@@ -123,6 +123,13 @@ ACCOUNTS: dict[str, Account] = {a.id: a for a in (
             "An entry reads its script aloud with your ElevenLabs voices.",
             (Field("ELEVENLABS_API_KEY", "ElevenLabs API key"),),
             "https://elevenlabs.io/app/settings/api-keys"),
+    Account("itch-io", "itch.io",
+            "A game pack pushes your builds to your itch.io page with butler, itch.io's own "
+            "uploader.",
+            (Field("BUTLER_API_KEY", "itch.io API key"),),
+            "https://itch.io/user/settings/api-keys",
+            ("Sign in to itch.io and open Settings, then API keys.",
+             "Generate a new API key and paste it here.")),
 )}
 
 

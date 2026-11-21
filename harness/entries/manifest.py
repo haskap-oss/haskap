@@ -1048,10 +1048,12 @@ class PackSkill(_Strict):
     # Its folder, relative to the pack's source ("." for a repository that is one skill).
     path: str
     # What the skill may do, by the tiers of an entry's risk: R0 only instructions and the
-    # files it writes; R1 it also runs scripts it bundles (each command checked first). A
-    # skill that needs the network, an account or a key (R2) or acts in the real world (R3)
-    # is not offered: an entry's sandbox has no network of its own.
-    risk: Literal["R0", "R1"] = "R0"
+    # files it writes; R1 it also runs scripts it bundles (each command checked first); R2 it
+    # also reaches a service with the person's account or key (its pack's accounts, through
+    # Haskap's one way out); R3 it acts in the real world (publishes, orders, posts). Every
+    # skill is offered with all it does; its tier says how far it reaches, and its pack's
+    # risk tier covers its riskiest skill.
+    risk: Literal["R0", "R1", "R2", "R3"] = "R0"
     # What of the skill does not work in the sandbox (an optional deploy step), in plain words.
     note: str = ""
 
@@ -1299,7 +1301,9 @@ class Pack(_Strict):
     #   broker, after the host's own, as PKG_CONFIG_PATH (their pkgconfig folders) and
     #   LIBRARY_PATH (the folders, where the C linker finds a library it is told to link).
     #   Only build-time search paths into the read-only installation; never where programs are
-    #   loaded from (LD_LIBRARY_PATH stays refused).
+    #   loaded from (LD_LIBRARY_PATH stays refused). A pack pinned for several computers names
+    #   each one's folder (x86_64-linux-gnu, aarch64-linux-gnu): only those this installation
+    #   has are named.
     libraries: tuple[str, ...] = ()
     # Whether every program started in its host's jail is also checked at the kernel before
     # it runs (harness.runtime.execve_guard: refused unless Haskap's command check allows

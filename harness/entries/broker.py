@@ -589,6 +589,16 @@ class Broker:
         root, image_env = _container_root(entry.manifest)
         env = {**image_env, **{str(k): str(v) for k, v in (plan.get("env") or {}).items()}}
         env.setdefault("PATH", "/usr/bin:/bin")
+        # The third-party accounts its skill pack declares (manifest accounts: an itch.io key
+        # for butler, a lab platform's token) that the person connected in the pack's Setup
+        # (harness.entries.accounts), under each tool's own variable. They pass to the jail as
+        # the grant tokens do, beside the stripped environment (never in argv or env, which
+        # strip any credential), and only on this computer: they never go to a machine.
+        pack_secrets: dict[str, str] = {}
+        if pack_m is not None and pack_m.pack is not None and pack_m.accounts and not remote:
+            from harness.entries import accounts as entry_accounts
+
+            pack_secrets = entry_accounts.env_for(pack_m)
         if pack_m is not None and pack_m.pack is not None:
             # Its tools' own settings (manifest pack.env, checked to be none of Haskap's or a
             # control's), never over one the host set; "{install}" in one is its read-only
@@ -833,6 +843,8 @@ class Broker:
         # only until the grant is revoked), so a variable holding exactly one passes, under
         # whatever name the entry's client reads its key from.
         tokens = {k: v for k, v in env.items() if GRANT_TOKEN.fullmatch(v)}
+        # Its pack's connected accounts, never over a variable its host set.
+        tokens.update({k: v for k, v in pack_secrets.items() if k not in env})
         from harness.entries import needs as entry_needs
 
         gpu = entry_needs.gpu_mode(entry.manifest)
@@ -1693,8 +1705,10 @@ def _StackEgress(hosts, **kw):
 
 # Returns: {"PKG_CONFIG_PATH", "LIBRARY_PATH"} for skill pack ``pack``'s libraries (manifest
 #   pack.libraries, folders of its installation): each folder's pkgconfig/ and the folder,
-#   after those ``env`` already names.
-# Errors: Refused when it is not installed as pinned, or a folder is not in its installation.
+#   after those ``env`` already names; a folder this computer's installation lacks (another
+#   platform's) is left out, and {} when it has none of them.
+# Errors: Refused when it is not installed as pinned, or a folder leads out of its
+#   installation.
 def _library_paths(pack, env: dict) -> dict[str, str]:
     root = install.installed(pack)
     if root is None:
@@ -1703,9 +1717,14 @@ def _library_paths(pack, env: dict) -> dict[str, str]:
     found = []
     for rel in pack.manifest.pack.libraries:
         lib = (root / rel).resolve()
-        if root not in lib.parents or not lib.is_dir():
+        if root not in lib.parents:
             raise Refused(f"{pack.manifest.name}: {rel} is not in its installation")
-        found.append(lib)
+        if lib.is_dir():
+            # A folder of another computer's libraries (aarch64-linux-gnu on an x86-64 one,
+            # none on a Mac) is not in this installation, and not named.
+            found.append(lib)
+    if not found:
+        return {}
     out = {}
     for name, dirs in (("PKG_CONFIG_PATH", [d / "pkgconfig" for d in found]),
                        ("LIBRARY_PATH", found)):

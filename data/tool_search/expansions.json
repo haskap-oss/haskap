@@ -1982,6 +1982,14 @@
     "People ask for this when wanting stunning slides without PowerPoint or build tools."
    ]
   },
+  "gamedev-skills/ai-behavior-trees-utility-ai": {
+   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
+   "lines": [
+    "People ask for this when an enemy keeps chasing after it lost sight of the player, or restarts its action every frame.",
+    "People ask for this when an NPC flip-flops between two choices and they want utility scoring with response curves.",
+    "People ask for this when they want a behavior tree with a blackboard, decorators and reactive composites in any language."
+   ]
+  },
   "gamedev-skills/audio-design": {
    "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
    "lines": [
@@ -1989,6 +1997,14 @@
     "People ask for this when making music react to combat, varying repetitive footsteps or fixing a mix that clips or pumps.",
     "People ask for this when setting up adaptive music layers and FMOD or Wwise-style audio systems.",
     "People ask for this when the soundscape feels repetitive or too loud in a game."
+   ]
+  },
+  "gamedev-skills/bevy-ecs": {
+   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
+   "lines": [
+    "People ask for this when they are making a game in Rust with Bevy.",
+    "People ask for this when Bevy panics with a query conflict (B0001) or old code uses removed APIs.",
+    "People ask for this when they want Bevy systems, states, observers or headless tests."
    ]
   },
   "gamedev-skills/camera-systems": {
@@ -2009,6 +2025,23 @@
     "People ask for this when balancing rewards and runs in a roguelike deckbuilder."
    ]
   },
+  "gamedev-skills/create-game-assets": {
+   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
+   "lines": [
+    "People ask for this when they need a consistent set of sprites, tiles, icons or textures for a game.",
+    "People ask for this when AI-generated game art has fake transparency, drifting style or the wrong sizes.",
+    "People ask for this when they want a style guide and an asset manifest with licence and provenance records.",
+    "People ask for this when they need to check what to disclose about AI-made art before a Steam release."
+   ]
+  },
+  "gamedev-skills/defold-core": {
+   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
+   "lines": [
+    "People ask for this when they are making a game in Defold with Lua.",
+    "People ask for this when Defold on_input never fires or a collection proxy never loads.",
+    "People ask for this when a Defold message could not be found when dispatching, or a Bob build fails."
+   ]
+  },
   "gamedev-skills/dialogue-systems": {
    "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
    "lines": [
@@ -2016,6 +2049,14 @@
     "People ask for this when working with .ink or .yarn files, dialogue variables, conditions and localization IDs.",
     "People ask for this when a conversation dead-ends or branches wrongly.",
     "People ask for this when deciding whether to build or adopt a dialogue tool."
+   ]
+  },
+  "gamedev-skills/ebitengine-game": {
+   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
+   "lines": [
+    "People ask for this when they want to make a 2D game in Go with Ebitengine.",
+    "People ask for this when Ebitengine pixel art looks blurry, key presses are missed or the game stutters.",
+    "People ask for this when they need to build a Go game for desktop, the browser (WASM) or mobile."
    ]
   },
   "gamedev-skills/fps-shooter": {
@@ -2072,6 +2113,135 @@
     "People ask for this when building start menus or pause screens that work with mouse and controller alike."
    ]
   },
+  "gamedev-skills/godot-2d-movement": {
+   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
+   "lines": [
+    "People ask for this when a Godot 2D character will not move, falls through the floor or is_on_floor() is always false.",
+    "People ask for this when they want platformer run and jump or top-down eight-way movement in Godot 4.",
+    "People ask for this when slopes or one-way platforms misbehave in a Godot CharacterBody2D."
+   ]
+  },
+  "gamedev-skills/godot-3d-essentials": {
+   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
+   "lines": [
+    "People ask for this when a Godot 3D scene renders black or washed out, or a mesh is invisible.",
+    "People ask for this when they are setting up a Godot camera, lights, sky, fog and materials.",
+    "People ask for this when a child node rotates on the wrong axis in Godot because of local versus global transforms."
+   ]
+  },
+  "gamedev-skills/godot-animation": {
+   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
+   "lines": [
+    "People ask for this when a Godot AnimationTree's travel() does nothing or an animation will not play.",
+    "People ask for this when a Godot tween snaps back or the log says Animation not found.",
+    "People ask for this when they want animation state machines, sprite animations or tweens in Godot 4."
+   ]
+  },
+  "gamedev-skills/godot-audio": {
+   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
+   "lines": [
+    "People ask for this when they are wiring sound effects, music or volume sliders in Godot.",
+    "People ask for this when a Godot sound is silent, cut off, does not loop or ignores its audio bus.",
+    "People ask for this when they want music synced to the beat in Godot using the playback position."
+   ]
+  },
+  "gamedev-skills/godot-csharp": {
+   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
+   "lines": [
+    "People ask for this when they write Godot scripts in C# or want to port GDScript to C#.",
+    "People ask for this when a Godot C# project fails to build, or will not export to the web or Android.",
+    "People ask for this when they need signals, exports and the lifecycle methods in Godot's C# API."
+   ]
+  },
+  "gamedev-skills/godot-export": {
+   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
+   "lines": [
+    "People ask for this when they need to export a Godot game for Windows, Linux, macOS, the web or Android.",
+    "People ask for this when Godot says No export template found, or the web build is blank.",
+    "People ask for this when files are missing only in the exported Godot build, or saving works only in the editor.",
+    "People ask for this when they want command-line Godot exports for CI."
+   ]
+  },
+  "gamedev-skills/godot-gdscript": {
+   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
+   "lines": [
+    "People ask for this when GDScript gives parse errors such as Cannot infer the type.",
+    "People ask for this when a Godot coroutine never resumes or an @onready variable is null.",
+    "People ask for this when they are porting Godot 3 GDScript to Godot 4."
+   ]
+  },
+  "gamedev-skills/godot-gdscript-headless-testing": {
+   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
+   "lines": [
+    "People ask for this when they want Godot tests to run headless in CI and fail the job on errors.",
+    "People ask for this when a headless Godot run hangs or exits 0 despite SCRIPT ERROR lines.",
+    "People ask for this when they need a GitHub Actions job that gates merges on GDScript tests."
+   ]
+  },
+  "gamedev-skills/godot-multiplayer": {
+   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
+   "lines": [
+    "People ask for this when they want online or LAN co-op in a Godot game.",
+    "People ask for this when a Godot RPC is rejected, spawned nodes are missing on clients or state does not sync.",
+    "People ask for this when they need a host and join flow with ENet in Godot 4."
+   ]
+  },
+  "gamedev-skills/godot-nodes-scenes": {
+   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
+   "lines": [
+    "People ask for this when they are spawning bullets or enemies from reusable Godot scenes.",
+    "People ask for this when Godot says Node not found or previously freed instance.",
+    "People ask for this when a Godot project broke after files were moved and scene paths no longer resolve."
+   ]
+  },
+  "gamedev-skills/godot-physics": {
+   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
+   "lines": [
+    "People ask for this when objects pass through each other in Godot or body_entered never fires.",
+    "People ask for this when a Godot raycast hits the shooter itself, or collision layers and masks are confusing.",
+    "People ask for this when they want hurtboxes and hitboxes with Area nodes in Godot."
+   ]
+  },
+  "gamedev-skills/godot-resources": {
+   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
+   "lines": [
+    "People ask for this when they want items, stats or enemy settings as data files in Godot.",
+    "People ask for this when editing one enemy's data in Godot changes every enemy.",
+    "People ask for this when a Godot .tres resource stops loading."
+   ]
+  },
+  "gamedev-skills/godot-shaders": {
+   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
+   "lines": [
+    "People ask for this when they are writing a .gdshader or get a SHADER ERROR in Godot.",
+    "People ask for this when they want to set Godot shader parameters from GDScript.",
+    "People ask for this when a Godot shader effect looks washed out or sorts wrongly."
+   ]
+  },
+  "gamedev-skills/godot-signals-groups": {
+   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
+   "lines": [
+    "People ask for this when Godot nodes need to talk to each other without hard references.",
+    "People ask for this when a Godot signal handler fires twice or never, or the log says already connected.",
+    "People ask for this when they want an event bus or group broadcasts in Godot."
+   ]
+  },
+  "gamedev-skills/godot-tilemap": {
+   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
+   "lines": [
+    "People ask for this when they are building 2D tile levels in Godot.",
+    "People ask for this when Godot tiles have no collision or a click lands on the wrong cell.",
+    "People ask for this when they need to port a deprecated Godot TileMap to TileMapLayer."
+   ]
+  },
+  "gamedev-skills/godot-ui-control": {
+   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
+   "lines": [
+    "People ask for this when Godot menus or HUD overlap or drift when the window is resized.",
+    "People ask for this when Godot buttons ignore the gamepad or an invisible panel swallows clicks.",
+    "People ask for this when they want themes, containers and anchors for Godot UI."
+   ]
+  },
   "gamedev-skills/input-systems": {
    "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
    "lines": [
@@ -2081,6 +2251,14 @@
     "People ask for this when supporting keyboard, touch and gamepad at once with Godot InputMap."
    ]
   },
+  "gamedev-skills/itch-publish": {
+   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
+   "lines": [
+    "People ask for this when they want to upload or update a game on itch.io.",
+    "People ask for this when an itch.io HTML5 game downloads instead of playing, or the web build is blank or 403.",
+    "People ask for this when butler says invalid target or they want itch.io uploads from CI."
+   ]
+  },
   "gamedev-skills/level-design": {
    "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
    "lines": [
@@ -2088,6 +2266,22 @@
     "People ask for this when designing metroidvania gates, key and door placement, and checking that nobody gets soft-locked.",
     "People ask for this when players get lost, a key sits behind its own door, or pacing feels off.",
     "People ask for this when blocking out a map with primitives and gathering playtest feedback."
+   ]
+  },
+  "gamedev-skills/love2d-core": {
+   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
+   "lines": [
+    "People ask for this when they are making a game in LÖVE (Love2D) with Lua.",
+    "People ask for this when LÖVE pixel art is blurry, the blue error screen appears or speed depends on frame rate.",
+    "People ask for this when they want saves with love.filesystem or a scripted test run of a LÖVE game."
+   ]
+  },
+  "gamedev-skills/performance-optimization": {
+   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
+   "lines": [
+    "People ask for this when a game has low frame rate, stutter or a hitch the first time something happens.",
+    "People ask for this when they want to profile a Godot, Unity, Unreal or Roblox game and find out if it is CPU- or GPU-bound.",
+    "People ask for this when draw calls, garbage collection spikes or spawning many objects slow their game down."
    ]
   },
   "gamedev-skills/phaser-arcade-physics": {
@@ -2115,6 +2309,14 @@
     "People ask for this when setting fixed timestep, interpolation, continuous collision detection, damping, mass and collision layer matrices.",
     "People ask for this when the physics simulation disagrees with the render frame rate.",
     "People ask for this when making physics tuning decisions that work across engines."
+   ]
+  },
+  "gamedev-skills/pixijs-rendering": {
+   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
+   "lines": [
+    "People ask for this when they make a 2D browser game or playable ad with PixiJS.",
+    "People ask for this when a PixiJS canvas is blank, clicks do not fire or dragging stops at the sprite edge.",
+    "People ask for this when they are migrating PixiJS v7 code to v8."
    ]
   },
   "gamedev-skills/platformer": {
@@ -2153,6 +2355,78 @@
     "People ask for this when building the board rules engine and move resolution order."
    ]
   },
+  "gamedev-skills/pygame-core": {
+   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
+   "lines": [
+    "People ask for this when they are making a 2D game in Python with pygame.",
+    "People ask for this when a pygame window says not responding or the game runs at different speeds on different PCs.",
+    "People ask for this when pygame and pygame-ce conflict, or they want headless pygame tests."
+   ]
+  },
+  "gamedev-skills/roblox-characters": {
+   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
+   "lines": [
+    "People ask for this when a Roblox character script breaks after respawn.",
+    "People ask for this when Roblox animations do not play or replicate, or sprint code fights the Humanoid.",
+    "People ask for this when they work with R6, R15 or custom rigs and Tools in Roblox."
+   ]
+  },
+  "gamedev-skills/roblox-datastores": {
+   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
+   "lines": [
+    "People ask for this when Roblox players lose their saved data or items duplicate after teleport.",
+    "People ask for this when Roblox DataStore calls fail with too many requests.",
+    "People ask for this when they want leaderboards or session locking with Roblox DataStores."
+   ]
+  },
+  "gamedev-skills/roblox-luau": {
+   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
+   "lines": [
+    "People ask for this when they are writing Roblox Luau scripts and a LocalScript does not run.",
+    "People ask for this when a Roblox client gets nil after joining or wait() needs replacing.",
+    "People ask for this when they want typed Luau checked with selene and luau-lsp."
+   ]
+  },
+  "gamedev-skills/roblox-networking": {
+   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
+   "lines": [
+    "People ask for this when a Roblox remote trusts the client or exploiters spam remotes.",
+    "People ask for this when Roblox hits register wrongly and they need server-side hit validation.",
+    "People ask for this when they want rate limits and server authority for RemoteEvents."
+   ]
+  },
+  "gamedev-skills/roblox-physics": {
+   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
+   "lines": [
+    "People ask for this when Roblox parts fall through the floor or jitter, or Touched is unreliable.",
+    "People ask for this when a Roblox raycast hits the shooter or BodyMovers need replacing with constraints.",
+    "People ask for this when they want collision groups or network ownership set up in Roblox."
+   ]
+  },
+  "gamedev-skills/roblox-simulator-economy": {
+   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
+   "lines": [
+    "People ask for this when they are balancing a Roblox simulator, tycoon or idle game economy.",
+    "People ask for this when they want upgrade cost curves, rebirth pacing or egg odds worked out.",
+    "People ask for this when players earn currency they should not in a Roblox game."
+   ]
+  },
+  "gamedev-skills/roblox-studio-workflow": {
+   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
+   "lines": [
+    "People ask for this when an agent edits an existing Roblox place or Rojo project and must not break it.",
+    "People ask for this when they want to know how to prove a Roblox change works and report what was tested.",
+    "People ask for this when they work through Roblox Studio's MCP tools or a Rojo project."
+   ]
+  },
+  "gamedev-skills/roblox-ui": {
+   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
+   "lines": [
+    "People ask for this when they are building Roblox HUDs, shops or settings menus.",
+    "People ask for this when Roblox UI clips on phones, resets on respawn or loses controller focus.",
+    "People ask for this when they want scale and offset sizing, layouts and safe areas in Roblox UI."
+   ]
+  },
   "gamedev-skills/roguelike": {
    "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
    "lines": [
@@ -2180,6 +2454,14 @@
     "People ask for this when old save versions must keep loading after an update."
    ]
   },
+  "gamedev-skills/shader-programming": {
+   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
+   "lines": [
+    "People ask for this when they want to understand how a dissolve, outline, fresnel rim or post effect works.",
+    "People ask for this when they need to port a GLSL shader to HLSL or another engine.",
+    "People ask for this when a shader shows specks or shimmers on mobile and they want the maths fixed."
+   ]
+  },
   "gamedev-skills/survival-crafting": {
    "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
    "lines": [
@@ -2187,6 +2469,22 @@
     "People ask for this when setting gathering, recipes, tech trees, carry weight, hunger, temperature or base building.",
     "People ask for this when crafting consumes too many materials or survival needs feel like chores.",
     "People ask for this when balancing resource scarcity and escalating threats."
+   ]
+  },
+  "gamedev-skills/threejs-gltf-loading": {
+   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
+   "lines": [
+    "People ask for this when a glTF or GLB model is invisible or tiny in three.js.",
+    "People ask for this when three.js decoder files return 404 or model animations never play.",
+    "People ask for this when cloned three.js characters share one skeleton."
+   ]
+  },
+  "gamedev-skills/threejs-materials-lighting": {
+   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
+   "lines": [
+    "People ask for this when a three.js mesh renders black or washed out.",
+    "People ask for this when three.js shadows are missing or full of acne.",
+    "People ask for this when they want HDR environment lighting and tone mapping in three.js."
    ]
   },
   "gamedev-skills/threejs-scene-setup": {
