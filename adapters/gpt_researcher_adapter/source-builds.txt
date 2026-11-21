@@ -1,0 +1,15 @@
+# adapters/gpt_researcher_adapter/source-builds.txt
+# Purpose: Its dependencies published only as source (overrides.txt keeps them out of the
+#   wheel lock), each PyPI's archive by its sha256, built into a wheel in the install's jail
+#   with no network on the pinned Zig, CMake and Ninja and installed into its environment
+#   (install.source_builds, harness.entries.source_build); their build requirements are in
+#   build-requirements.lock:
+#   * sgmllib3k 1.0.0: feedparser's, for its arXiv retriever;
+#   * langdetect 1.0.9: unstructured's language detection, imported by every unstructured
+#     partition (its Markdown, Word, PowerPoint, CSV, Excel and EPUB documents; its one wheel
+#     is for Python 2);
+#   * docopt 0.6.2: declared by its pyproject.toml.
+# Used by: adapters/gpt_researcher_adapter/manifest.yaml (install.source_builds).
+https://files.pythonhosted.org/packages/9e/bd/3704a8c3e0942d711c1299ebf7b9091930adae6675d7c8f476a7ce48653c/sgmllib3k-1.0.0.tar.gz --hash=sha256:7868fb1c8bfa764c1ac563d3cf369c381d1325d36124933a726f29fcdaa812e9
+https://files.pythonhosted.org/packages/0e/72/a3add0e4eec4eb9e2569554f7c70f4a3c27712f40e3284d483e88094cc0e/langdetect-1.0.9.tar.gz --hash=sha256:cbc1fef89f8d062739774bd51eda3da3274006b3661d199c2655f6b3f6d605a0
+https://files.pythonhosted.org/packages/a2/55/8f8cab2afd404cf578136ef2cc5dfb50baa1761b68c9da1fb1e4eed343c9/docopt-0.6.2.tar.gz --hash=sha256:49b3a825280bd66b3aa83585ef59c4a8c82f2c8a522dbe754a8bc8d08c85c491

@@ -11,6 +11,15 @@
 # one way out, which allows exactly the hosts the given servers name (network.input_hosts),
 # recorded with the run, each connection counted. Its langchain-mcp-adapters (the client its
 # MCP retriever imports, from its own requirements.txt) is pinned in requirements.lock.
+# Its own options are all there, set on the task's first lines (runner.settings_of): its arXiv
+# retriever ("arxiv: on": arXiv's API and its papers through its one way out, network.hosts),
+# its inline pictures ("images: on": Gemini's image models through Haskap's Gemini route,
+# network.gemini, paid by the Gemini API key inside the run's spending limit), and its PDF and
+# Word copies of the report (on unless "pdf: off" or "docx: off": md2pdf with WeasyPrint, and
+# htmldocx). Its dependencies published only as source (sgmllib3k for the arXiv retriever,
+# langdetect for unstructured's documents, docopt) are built at install time in a jail with no
+# network on the pinned Zig (install.source_builds), so it reads every document type its
+# loader knows.
 schema: 1
 id: gpt-researcher
 name: GPT Researcher
@@ -39,20 +48,31 @@ install:
   # Its command line (cli.py) and the backend it imports live beside the package in the
   # repository, so it runs from the read-only upstream folder.
   source_use: path
+  # sgmllib3k, langdetect and docopt, published only as source (overrides.txt keeps them out
+  # of the wheel lock): built in the install's jail with no network on the pinned Zig.
+  source_builds: source-builds.txt
+  source_build_requirements: build-requirements.lock
 entry_points:
   - id: research
     summary: Answers the question in a cited report, from the web and the documents it is given.
     argv: [python, cli.py]
     inputs:
+      # The question, optionally after first lines "arxiv: on", "images: on", "pdf: off" or
+      # "docx: off" (its settings).
       - {name: task, kind: task}
-      # A folder of documents (PDF, text, HTML); without it, the files in its workspace;
-      # with web search, none is needed.
+      # A folder of documents (PDF, text, HTML, Markdown, Word, PowerPoint, CSV, Excel,
+      # EPUB); without it, the files in its workspace; with web search, none is needed.
       - {name: documents, kind: files, required: false}
       # MCP servers to ask as well (JSON: GPT Researcher's own server configs, or
       # {"mcpServers": ...}); they may also be given in an ```mcp block of the task.
       - {name: mcp, kind: data, required: false}
     outputs:
       - {name: report, kind: report, glob: "outputs/*.md"}
+      # Its PDF and Word copies of the report, as its command line writes them.
+      - {name: report_pdf, kind: pdf, glob: "outputs/*.pdf", required: false}
+      - {name: report_docx, kind: word, glob: "outputs/*.docx", required: false}
+      # Its inline pictures, with "images: on".
+      - {name: images, kind: image, glob: "outputs/images/**/*.png", required: false}
     timeout_s: 1800
 models:
   protocol: openai-chat
@@ -66,6 +86,9 @@ models:
     kimi_sub: rehost
     glm_sub: rehost
     copilot_sub: rehost
+  # Its inline pictures' google-genai client hard-codes Google's address: stood in for in its
+  # jail and sent to Haskap's Gemini route on the run's grant, paid by the Gemini API key.
+  intercept: [generativelanguage.googleapis.com]
 network:
   models: proxy-only
   # Haskap's search service is its retriever (adapters/gpt_researcher_adapter/shim).
@@ -73,6 +96,11 @@ network:
   # The remote MCP servers it is given: exactly their hosts, port 443, through its one way
   # out, recorded with the run.
   input_hosts: true
+  # Its arXiv retriever ("arxiv: on"): arXiv's API and the papers it reads, port 443, through
+  # its one way out, recorded with the run.
+  hosts: [export.arxiv.org, arxiv.org]
+  # Its inline pictures ("images: on"): Gemini's image models through Haskap's Gemini route.
+  gemini: true
 sandbox:
   workspace: ro
 compute:
@@ -96,6 +124,8 @@ risk:
     - "Without MCP servers it only reads: Haskap's search and fetch (each search and page recorded) and the documents given; it writes its report in its outputs folder."
     - "With MCP servers you give it, its model calls their tools, which can do whatever those servers do: a remote server may act on an account of yours and its effects can be hard to undo."
     - "A remote MCP server is reached only at the host you name, on port 443, through Haskap's way out, each connection recorded; a local one runs in its sandbox, its command checked first."
+    - "With arxiv: on, its arXiv retriever asks arXiv's API and reads the papers it finds at arxiv.org, through Haskap's way out, each connection recorded."
+    - "With images: on, it asks Gemini's image models for its pictures through Haskap's Gemini route, paid by your Gemini API key within the run's spending limit."
 tests:
   offline: [tests/entries/test_gpt_researcher_adapter.py]
   live: [claude_sub, chatgpt_sub]
@@ -161,6 +191,15 @@ graph:
           when: When you give it documents.
           when_tag: If documents are given
           does: Loads your documents and searches them for each sub-query, side by side.
+        - id: arxiv
+          kind: tool
+          label: arXiv
+          note: Its arXiv retriever
+          when: "With arxiv: on."
+          when_tag: If arXiv is on
+          does: >-
+            Searches arXiv for each sub-query and reads the papers it finds, through Haskap's
+            way out.
         - id: mcp
           kind: tool
           label: Your MCP servers
@@ -189,11 +228,28 @@ graph:
           does: >-
             Writes an objective research report from the passages, citing its sources, and
             gives it a title.
+        - id: pictures
+          kind: tool
+          label: Pictures
+          note: Gemini's image models
+          when: "With images: on."
+          when_tag: If pictures are on
+          does: >-
+            Draws up to three pictures for the report's sections through Haskap's Gemini route
+            and places them in the report.
+        - id: copies
+          kind: tool
+          label: PDF and Word
+          note: md2pdf, htmldocx
+          does: Writes the report's PDF and Word copies beside it, unless you turned one off.
   edges:
     - {from: chooser, to: [first, planner]}
     - {from: first, to: planner}
-    - {from: planner, to: [web, docs, mcp]}
+    - {from: planner, to: [web, docs, arxiv, mcp]}
     - {from: web, to: rank}
+    - {from: arxiv, to: rank}
     - {from: docs, to: rank}
     - {from: mcp, to: rank}
     - {from: rank, to: writer}
+    - {from: writer, to: [pictures, copies]}
+    - {from: pictures, to: copies}
