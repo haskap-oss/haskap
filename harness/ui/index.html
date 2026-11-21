@@ -2846,7 +2846,10 @@ async function loadSidebar(quiet){
   if (agents && Array.isArray(agents.planner)) plannerRows = agents.planner;
   if (hostRuns && Array.isArray(hostRuns.runs)) {
     entryRunRows = Object.fromEntries(hostRuns.runs.map(x => [x.run_id, {state: x.state, outcome: x.outcome, goal: x.goal || '',
-      step: x.step || null, asking: x.asking || 0, pr: x.pr || null}]));
+      step: x.step || null, asking: x.asking || 0, pr: x.pr || null, purpose: x.purpose || '', entry: x.entry || '',
+      entry_name: x.entry_name || '', entry_point: x.entry_point || '', reason: x.reason || '', started: x.started || ''}]));
+    // Entries' services and scheduled jobs: their corner notifications (page/entry_setup.js).
+    if (typeof entryServiceNotices === 'function') entryServiceNotices();
     // A pull request that became ready or failed while you are elsewhere: a corner toast
     // (page/run_cards.js), named with the conversation its run is in.
     if (typeof crPrToasts === 'function') crPrToasts(hostRuns.runs, rid => plannerRows.find(c => (c.runs || []).some(r => r.run_id === rid)) || null);
@@ -2858,6 +2861,33 @@ async function loadSidebar(quiet){
   sidebarData = {sessions: sessions || []};
   if (view.kind === 'session') updateComposer();
   paintSidebar(true);
+}
+// What a background run is doing, by its purpose (harness.ui.host_runs.BACKGROUND).
+const BG_WHAT = {service: p => p || 'service', scheduled: () => 'scheduled jobs', setup: () => 'adding an extra'};
+// Returns: the runs Haskap started in the background as sidebar items, newest first: each
+// entry's service and scheduled jobs' latest run, a setup step while it runs, and any of them
+// that waits on you (a question, a browser approval, a spending limit, a stop).
+function backgroundItems(){
+  const rows = Object.entries(entryRunRows).filter(([, r]) => r.purpose && BG_WHAT[r.purpose]);
+  rows.sort((a, b) => String(b[1].started).localeCompare(String(a[1].started)));
+  const seen = new Set(), out = [];
+  for (const [id, r] of rows) {
+    const key = r.entry + '/' + r.purpose + '/' + r.entry_point;
+    const needs = r.state === 'waiting' || r.state === 'paused' || (r.state === 'running' && r.asking > 0);
+    const live = r.state === 'running' || r.state === 'starting';
+    if (seen.has(key) && !needs) continue;
+    if (r.purpose === 'setup' && !live && !needs) continue;
+    seen.add(key);
+    const word = r.state === 'running' && r.asking > 0 ? 'Waiting for your answer'
+      : r.state === 'paused' && r.reason === 'budget' ? 'Paused at its spending limit'
+      : r.state === 'running' ? (r.purpose === 'service' ? 'Answering' : 'Running')
+      : typeof entryRunStateWords === 'function' ? entryRunStateWords(r.state, r.outcome) : r.state;
+    out.push({kind: 'entryrun', id, label: (r.entry_name || r.entry) + ' · ' + BG_WHAT[r.purpose](r.entry_point),
+      ts: r.started, needs, running: live && !needs, runState: r.state, background: true,
+      dot: needs ? 'warn' : live ? 'run' : r.state === 'ended' ? (r.outcome === 'completed' ? 'ok' : 'err') : 'err',
+      st: needs ? 'waiting' : live ? 'running' : '', meta: word, runs: []});
+  }
+  return out;
 }
 // Draws the sidebar from sidebarData: jobs in flight, then the conversations with their runs, by
 // project or by day (page/projects.js projDrawList). A conversation in the Trash is not listed.
@@ -2878,9 +2908,12 @@ function paintSidebar(notice){
   }
   all = all.filter(it => !it.nestedIn);
   all.sort((a, b) => (b.ts || '').localeCompare(a.ts || ''));
-  if (notice) noticeCompletions(all.flatMap(c => [c, ...(c.runs || [])]));
+  // Runs Haskap started in the background (an entry's service, its scheduled jobs, a setup
+  // step): their own group, and with the rest in Needs your attention, running and the toasts.
+  const bg = backgroundItems();
+  if (notice) noticeCompletions([...all.flatMap(c => [c, ...(c.runs || [])]), ...bg]);
 
-  const flat = all.flatMap(it => [it, ...(it.runs || [])]);
+  const flat = [...all.flatMap(it => [it, ...(it.runs || [])]), ...bg];
   const needs = flat.filter(it => it.needs), live = flat.filter(it => it.running && !it.needs);
   // Drawn off the page, then patched in (patchChildren): what did not change stays as it is.
   const jobs = el('div');
@@ -2909,7 +2942,13 @@ function paintSidebar(notice){
   }
   const list = el('div');
   projDrawList(list, all, drawByDate);
-  if (!all.length && !projQuery) list.append(el('div', 'dim', 'Nothing yet. Describe a change below to start.'));
+  if (bg.length && !projQuery) {
+    const g = el('div', 'group', 'Background'); g.dataset.part = 'side-background';
+    g.title = 'Runs Haskap started on its own: entries’ services, scheduled jobs and setup steps';
+    list.append(g);
+    for (const it of bg) list.append(rowFor(it));
+  }
+  if (!all.length && !bg.length && !projQuery) list.append(el('div', 'dim', 'Nothing yet. Describe a change below to start.'));
   patchChildren($('#jobs'), jobs); patchChildren($('#list'), list);
   if (projQuery) projMarkSel();
   // The first paint can come before page/trash.js has run; it paints the link when it does.

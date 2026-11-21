@@ -95,7 +95,8 @@
 #                                           model picker (harness.ui.model_picker)
 # GET/POST /api/entry-accounts...          catalog entries' own accounts
 #                                           (harness.ui.entry_accounts_routes)
-# GET  /api/entry-setup, /api/entry-memory, /api/entries/<id>/..., POST ...   an installed
+# GET  /api/entry-setup, /api/entry-memory, /api/entry-services, /api/entries/<id>/...,
+#      POST ...                             an installed
 #                                           entry's Setup (harness.ui.entry_setup_routes)
 
 from __future__ import annotations

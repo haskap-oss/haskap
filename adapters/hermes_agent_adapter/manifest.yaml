@@ -11,7 +11,8 @@
 # it whole: every tool of its CLI's own toolsets is offered; what it learns and keeps (its
 # memory, the skills it writes, its scheduled jobs, its session history and the packages it
 # installs on first use) persists across runs in the home Haskap keeps for it (sandbox.home);
-# its messaging gateways run as a long-lived service its page starts and stops (entry point
+# its messaging gateways run as a long-lived service Haskap keeps running while a bot is
+# connected with who may message it, until the person turns it off on its page (entry point
 # gateway); Haskap fires its scheduled jobs as runs of their own (entry point cron); its own
 # accounts (its bots, Nous Portal, fal.ai) are connected on its page; its computer use drives its
 # own virtual display with the pinned desktop driver.
@@ -135,10 +136,14 @@ entry_points:
     timeout_s: 3600
   - id: gateway
     summary: >-
-      Runs its messaging gateway as a long-lived service, answering you through the bots you
-      connected (Telegram, Discord, Slack) until you stop it.
+      Its messaging gateway: it answers you through the bots you connected (Telegram, Discord,
+      Slack). Haskap runs it on its own once a bot is connected and you chose who may message it.
     argv: [hermes, gateway, run]
     service: true
+    # It runs with the bots connected (each with who may message it), restarted when that set
+    # changes (harness.entries.services).
+    service_accounts: [telegram, discord, slack]
+    service_name: messaging gateway
     outputs:
       - {name: report, kind: report, required: false}
     timeout_s: 604800

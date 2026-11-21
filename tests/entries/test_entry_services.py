@@ -1,0 +1,255 @@
+# tests/entries/test_entry_services.py
+# Purpose: Checks that Haskap runs an installed entry's long-lived service on its own
+#   (harness.entries.services, Hermes Agent's messaging gateway): with no bot connected nothing
+#   starts and its words say what to connect; a bot with nobody allowed stays off and says to
+#   choose who; a bot with who may message it starts it in the background (purpose "service",
+#   on what is left of its own spending limit) and its status names the bots and who; Turn off
+#   stops it and keeps it off across a restart of Haskap; connecting or disconnecting a bot
+#   starts it again with the new set, and disconnecting the last stops it; an unexpected stop is
+#   started again after a capped backoff, with a plain notice after repeated failures; at its
+#   spending limit it pauses and says so, and goes on when the limit is raised; what waits on
+#   the person (a question) is said, never answered for them; the corner notifications' feed;
+#   and its scheduled jobs' own limit, a skipped job said, and a job turned off and on. Every
+#   run is a stand-in (no host, no model, no bot); tokens are stand-ins.
+# Used by: pytest (scripts/run_tests.py collects it).
+
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from harness.entries import accounts, homes, registry, schedules, services, setup
+
+
+class _State:
+    pass
+
+
+class _Runs:
+    """Stand-in runs: what host_runs.start/stop/resume were asked, and each run's state."""
+
+    def __init__(self):
+        self.runs: dict[str, dict] = {}
+        self.started: list[dict] = []
+        self.stopped: list[str] = []
+        self.resumed: list[tuple[str, dict]] = []
+        self.waiting: dict[str, list] = {}
+
+    def start(self, state, entry_id, body):
+        run = f"run-{len(self.started) + 1}"
+        self.started.append({"entry": entry_id, **body})
+        self.runs[run] = {"state": "running", "status": {}, "spent_usd": 0.0}
+        return 202, {"run_id": run}
+
+    def stop(self, state, run):
+        self.stopped.append(run)
+        self.runs[run] = {"state": "interrupted", "status": {}, "spent_usd":
+                          self.runs[run].get("spent_usd")}
+        return 202, {"ok": True}
+
+    def resume(self, state, run, body):
+        self.resumed.append((run, body))
+        self.runs[run] = {**self.runs[run], "state": "running", "status": {}}
+        return 202, {"ok": True}
+
+
+@pytest.fixture
+def hermes(tmp_path, monkeypatch):
+    from harness import paths
+    from harness.ui import host_runs
+
+    monkeypatch.setattr(paths, "data_dir", lambda: tmp_path / "data")
+    monkeypatch.setattr(setup, "_installed", lambda e: e.id == "hermes-agent")
+    monkeypatch.setattr(accounts, "store_path", lambda: tmp_path / "cfg" / "entry-accounts.json")
+    monkeypatch.setattr(schedules, "_model_for", lambda state, i: "openai/gpt-4.1-mini")
+    runs = _Runs()
+    monkeypatch.setattr(host_runs, "start", runs.start)
+    monkeypatch.setattr(host_runs, "stop", runs.stop)
+    monkeypatch.setattr(host_runs, "resume", runs.resume)
+    monkeypatch.setattr(services, "_describe", lambda state, run: (
+        {"run_id": run, **runs.runs[run]} if run in runs.runs else None))
+    monkeypatch.setattr(services, "_waiting_on", lambda state, run: runs.waiting.get(run, []))
+    services._SEEN.clear()
+    e = registry.get("hermes-agent")
+    p = next(x for x in e.manifest.entry_points if x.id == "gateway")
+    return e, p, runs
+
+
+def _telegram(who="12345"):
+    accounts.save("telegram", {"TELEGRAM_BOT_TOKEN": "stand-in-telegram-token-1111",
+                               "TELEGRAM_ALLOWED_USERS": who})
+
+
+def test_no_bot_starts_nothing_and_says_what_to_connect(hermes):
+    e, p, runs = hermes
+    assert services.tick(_State()) == []
+    st = services.status(_State(), e, p)
+    assert st["state"] == "needs_bot" and not runs.started
+    assert st["line"] == ("Message Hermes from Telegram, Discord or Slack. Connect one to "
+                          "start.")
+    assert [a["state"] for a in st["accounts"]] == ["none", "none", "none"]
+
+
+def test_a_bot_with_nobody_allowed_stays_off_and_says_so(hermes):
+    e, p, runs = hermes
+    accounts.save("telegram", {"TELEGRAM_BOT_TOKEN": "stand-in-telegram-token-1111"})
+    services.tick(_State())
+    st = services.status(_State(), e, p)
+    assert not runs.started and st["state"] == "needs_who"
+    assert st["line"] == "Choose who may message Hermes on Telegram."
+    # Its token never reaches a run without who may talk to it.
+    assert accounts.env_for(e.manifest) == {}
+
+
+def test_a_bot_with_who_may_message_starts_it_and_turn_off_keeps_it_off(hermes):
+    e, p, runs = hermes
+    _telegram()
+    (key, did), = services.tick(_State())
+    assert key == "hermes-agent/gateway" and did == "started run-1"
+    (body,) = runs.started
+    assert body["entry_point"] == "gateway" and body["purpose"] == "service"
+    assert body["works_on"] == "nothing" and body["max_usd"] == services.DEFAULT_USD
+    services.tick(_State())          # it is running now: said once
+    st = services.status(_State(), e, p)
+    assert st["state"] == "answering" and st["running"]
+    assert st["line"] == "Hermes is answering on Telegram · for 12345"
+    assert [n["kind"] for n in services.notices()["notices"]] == ["answering"]
+    # Turn off: stopped, and off it stays, across a restart of Haskap too.
+    st = services.turn(_State(), e, p, False)
+    assert runs.stopped == ["run-1"] and st["state"] == "off" and not st["on"]
+    assert "It stays off until you turn it on" in st["line"]
+    services._SEEN.clear()
+    services.tick(_State())
+    assert len(runs.started) == 1
+    # Turn on: it starts at once.
+    services.turn(_State(), e, p, True)
+    assert len(runs.started) == 2
+
+
+def test_bots_changing_restart_it_with_the_new_set_and_the_last_one_stops_it(hermes):
+    e, p, runs = hermes
+    _telegram()
+    services.tick(_State())
+    accounts.save("slack", {"SLACK_BOT_TOKEN": "stand-in-xoxb-2222",
+                            "SLACK_APP_TOKEN": "stand-in-xapp-3333", "SLACK_ALLOWED_USERS": "U1"})
+    assert services.tick(_State()) == [("hermes-agent/gateway", "stopping: changed")]
+    assert runs.stopped == ["run-1"]
+    assert services.tick(_State()) == [("hermes-agent/gateway", "started run-2")]
+    services.tick(_State())
+    st = services.status(_State(), e, p)
+    assert st["line"] == "Hermes is answering on Telegram and Slack · for 12345, U1"
+    # Its stop was Haskap's: not a failure.
+    assert st["failures"] == 0
+    accounts.disconnect("telegram")
+    accounts.disconnect("slack")
+    assert services.tick(_State()) == [("hermes-agent/gateway", "stopping: needs")]
+    assert runs.stopped == ["run-1", "run-2"]
+    services.tick(_State())
+    assert len(runs.started) == 2 and services.status(_State(), e, p)["state"] == "needs_bot"
+
+
+def test_an_unexpected_stop_restarts_it_after_a_capped_backoff_with_a_notice(hermes):
+    e, p, runs = hermes
+    _telegram()
+    now = 1_900_000_000.0
+    services.tick(_State(), now)
+    services.tick(_State(), now + 1)
+    for n in range(1, 5):
+        last = f"run-{n}"
+        runs.runs[last] = {"state": "ended", "status": {"detail": "it exited"}, "spent_usd": 0.1}
+        services.tick(_State(), now + n * 1000)
+        st = services.status(_State(), e, p, now + n * 1000)
+        assert st["state"] == "retrying" and st["failures"] == n, st
+        wait = services.BACKOFF[min(n, len(services.BACKOFF)) - 1]
+        assert "starts it again in" in st["line"]
+        assert services.tick(_State(), now + n * 1000 + wait - 1) == []
+        assert services.tick(_State(), now + n * 1000 + wait) == [
+            ("hermes-agent/gateway", f"started run-{n + 1}")]
+        services.tick(_State(), now + n * 1000 + wait + 1)
+    kinds = [x["kind"] for x in services.notices()["notices"]]
+    assert "failing" in kinds and kinds.count("stopped") == 4
+    st = services.status(_State(), e, p, now + 4000)
+    assert st["failures"] == 4
+
+
+def test_its_spending_limit_pauses_it_says_so_and_raising_it_lets_it_go_on(hermes):
+    e, p, runs = hermes
+    _telegram()
+    services.save_choice(e.id, p.id, max_usd=2)
+    services.tick(_State())
+    assert runs.started[0]["max_usd"] == 2.0
+    runs.runs["run-1"] = {"state": "paused", "status": {"status": "paused", "reason": "budget"},
+                          "spent_usd": 2.0}
+    services.tick(_State())
+    st = services.status(_State(), e, p)
+    assert st["state"] == "limit" and st["spent_usd"] == 2.0
+    assert st["line"].startswith("Paused: Hermes reached its $2.00 spending limit")
+    assert services.notices()["notices"][-1]["kind"] == "limit"
+    assert not runs.resumed and len(runs.started) == 1
+    services.set_limit(_State(), e, p, 5)
+    assert runs.resumed == [("run-1", {"max_usd": 5.0})]
+
+
+def test_what_waits_on_you_is_said_never_answered(hermes):
+    e, p, runs = hermes
+    _telegram()
+    services.tick(_State())
+    runs.waiting["run-1"] = [("q1", "May I post this to the team channel?")]
+    services.tick(_State())
+    st = services.status(_State(), e, p)
+    assert st["state"] == "asking" and st["asking"] == ["May I post this to the team channel?"]
+    ev = services.notices()["notices"][-1]
+    assert ev["kind"] == "asking" and ev["run"] == "run-1"
+    assert "waiting for your answer" in ev["words"]
+    # Nothing answered it: it still waits.
+    services.tick(_State())
+    assert runs.waiting["run-1"] and [n["kind"] for n in services.notices()["notices"]].count(
+        "asking") == 1
+
+
+def test_scheduled_jobs_have_their_own_limit_skips_are_said_and_jobs_turn_off(hermes,
+                                                                          monkeypatch):
+    e, _p, runs = hermes
+    h = homes.home("hermes-agent")
+    (h / "cron").mkdir()
+    (h / "cron" / "jobs.json").write_text(json.dumps({"jobs": [
+        {"id": "j1", "name": "Morning summary", "schedule": {"display": "every day at 08:00"},
+         "next_run_at": "2026-01-01T08:00:00+00:00", "enabled": True,
+         "origin": {"platform": "telegram"}}]}))
+    now = 1_800_000_000.0
+    monkeypatch.setattr(schedules, "_model_for", lambda state, i: "")
+    schedules.tick(_State(), now)
+    (ev,) = services.notices()["notices"]
+    assert ev["kind"] == "skipped" and ev["words"].startswith("Skipped at ")
+    assert "no connection can run" in ev["words"]
+    schedules.tick(_State(), now)    # said once per due time
+    assert len(services.notices()["notices"]) == 1
+    monkeypatch.setattr(schedules, "_model_for", lambda state, i: "openai/gpt-4.1-mini")
+    schedules.tick(_State(), now)
+    assert runs.started[-1]["purpose"] == "scheduled" and runs.started[-1]["max_usd"] == 5.0
+    view = schedules.jobs_view(_State(), e)
+    (job,) = view["jobs"]
+    assert job["name"] == "Morning summary" and job["on"] and job["when"] == "every day at 08:00"
+    assert job["added"].startswith("Added by Hermes from Telegram")
+    assert view["limit"]["max_usd"] == 5.0
+    # Turned off in its own jobs file: not due any more; on again: due.
+    assert schedules.turn_job(e, "j1", False) == "Morning summary"
+    saved = json.loads((h / "cron" / "jobs.json").read_text())["jobs"][0]
+    assert saved["enabled"] is False and saved["state"] == "paused"
+    assert saved["next_run_at"] == "2026-01-01T08:00:00+00:00"
+    assert schedules.due(now) == []
+    schedules.turn_job(e, "j1", True)
+    assert [j["id"] for _e, _p, js in schedules.due(now) for j in js] == ["j1"]
+    with pytest.raises(ValueError):
+        schedules.turn_job(e, "nope", True)
+
+
+def test_its_service_scheduled_and_setup_points_are_never_a_plans_steps(hermes):
+    from harness.haskap_agents import catalog_view
+
+    e, _p, _runs = hermes
+    assert [x["id"] for x in catalog_view._entry_points(e.manifest)] == ["solve"]
+    for point in ("gateway", "cron", "extras"):
+        assert "not a step a plan can run" in catalog_view.step_refusal(e.id, point)
+    assert catalog_view.step_refusal(e.id, "solve") == ""

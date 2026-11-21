@@ -20,9 +20,13 @@
 #     found by its message_uid.
 #   Hermes's own triggers run as they do for its own writes. Nothing a run deleted is deleted
 #   from the home (a merge never loses a row). Only the columns both databases have are copied.
+#   A session the person forgot (forget: removed from the home's database with its messages
+#   and model usage, under the same lock, and its id kept in FORGOTTEN beside the database) is
+#   never merged back by a run that still holds it.
 #   The rest of state.db (its gateway's runtime state) is the run's own and is not merged.
 # Used by: adapters/hermes_agent_adapter/runner.py (prepare: start_copy; interpret:
-#   merge_back), tests/entries/test_hermes_agent_adapter.py.
+#   merge_back), adapters/hermes_agent_adapter/kept.py (forget),
+#   tests/entries/test_hermes_agent_adapter.py, tests/entries/test_entry_kept.py.
 
 from __future__ import annotations
 
@@ -36,6 +40,8 @@ from pathlib import Path
 # Its session history's tables keyed by their own ids, merged by key.
 KEYED = ("system_prompts", "sessions", "session_model_usage")
 MESSAGES = "messages"
+# The sessions the person forgot (one id a line), beside the home's database.
+FORGOTTEN = "forgotten-sessions.txt"
 # Columns of a message the home assigns afresh (its id; its display order, which Hermes's
 # trigger derives from the id).
 FRESH = ("id", "display_order")
@@ -93,6 +99,49 @@ def _has(con, schema: str, table: str) -> bool:
                        (table,)).fetchone() is not None
 
 
+# Returns: The ids of the sessions the person forgot, kept beside ``kept_db``.
+def forgotten(kept_db: Path) -> set[str]:
+    try:
+        text = (Path(kept_db).parent / FORGOTTEN).read_text(encoding="utf-8")
+    except OSError:
+        return set()
+    return {x.strip() for x in text.splitlines() if x.strip()}
+
+
+# Forgets session ``session_id``: its row, its messages and its model usage leave the home's
+# database (under its merge lock), and its id is kept so no run's merge brings it back.
+# Returns: Whether the home had it.
+def forget(kept_db: Path, session_id: str) -> bool:
+    session_id = str(session_id or "")
+    if not session_id or not Path(kept_db).is_file():
+        return False
+    with _locked(kept_db):
+        con = sqlite3.connect(Path(kept_db).resolve().as_uri(), uri=True, timeout=120,
+                              isolation_level=None)
+        try:
+            con.execute("BEGIN IMMEDIATE")
+            had = con.execute("SELECT 1 FROM sessions WHERE id = ?",
+                              (session_id,)).fetchone() is not None
+            for table in (MESSAGES, "session_model_usage"):
+                if _has(con, "main", table):
+                    con.execute(f"DELETE FROM main.{table} WHERE session_id = ?", (session_id,))
+            con.execute("DELETE FROM main.sessions WHERE id = ?", (session_id,))
+            con.execute("COMMIT")
+        except BaseException:
+            with contextlib.suppress(sqlite3.Error):
+                con.execute("ROLLBACK")
+            raise
+        finally:
+            con.close()
+        if had:
+            gone = forgotten(kept_db) | {session_id}
+            note = Path(kept_db).parent / FORGOTTEN
+            tmp = note.with_name(note.name + ".tmp")
+            tmp.write_text("".join(x + "\n" for x in sorted(gone)), encoding="utf-8")
+            os.replace(tmp, note)
+    return had
+
+
 # Merges what the run added and changed in ``run_db`` (against its baseline ``base_db``, absent
 # for a run that started with no store) into the home's ``kept_db``; the run's store becomes the
 # home's when the home has none.
@@ -125,6 +174,13 @@ def merge_back(run_db: Path, base_db: Path | None, kept_db: Path) -> dict:
                         got["sessions"] = n
             if _has(con, "main", MESSAGES) and _has(con, "r", MESSAGES):
                 got["messages"] = _merge_messages(con, base is not None)
+            # What the person forgot stays forgotten, whatever the run still held.
+            for sid in forgotten(kept_db):
+                for table in (MESSAGES, "session_model_usage"):
+                    if _has(con, "main", table):
+                        con.execute(f"DELETE FROM main.{table} WHERE session_id = ?", (sid,))
+                if _has(con, "main", "sessions"):
+                    con.execute("DELETE FROM main.sessions WHERE id = ?", (sid,))
             con.execute("COMMIT")
         except BaseException:
             with contextlib.suppress(sqlite3.Error):

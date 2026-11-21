@@ -1,13 +1,21 @@
 # harness/entries/schedules.py
 # Purpose: Fires the scheduled jobs an installed catalog entry keeps in the home Haskap holds for it
 #   (Hermes Agent's cron jobs): when one is due, Haskap starts a run of the entry's scheduled
-#   entry point (`scheduled: true`, Hermes Agent's `cron`, which runs its own due jobs) as it
-#   starts any run from the entry's page (harness.ui.host_runs.start): the same controls, a grant
-#   of its own on a connection the entry works on, the default spending limit, recorded in the
-#   runs list like any run. Which jobs are due, and each job's next time, are the entry's own
-#   (its jobs file, which its run advances under its own lock), so a job fires once.
+#   entry point (`scheduled: true`, Hermes Agent's `cron`, which runs its own due jobs) in the
+#   background (harness.ui.host_runs.start, purpose "scheduled": every control of a run, a grant
+#   of its own on a connection the entry works on, no decision step afterwards, its report and
+#   Activity kept, listed in the sidebar's Background group), on what is left of its scheduled
+#   jobs' own spending limit across their runs (set on its Setup; at the limit nothing starts and
+#   a run that reached it pauses, said once on its Setup and in a corner notification, and it
+#   goes on when the limit is raised). A job skipped because no connection can run it is said
+#   the same way. Which jobs are due, and each job's next time, are the entry's own (its jobs
+#   file, which its run advances under its own lock), so a job fires once. Its Setup lists each
+#   job in words (jobs_view: its name, when it runs, its next time "tomorrow 09:00", who added it
+#   and during which run) with Turn off or on (turn_job, through its adapter, as its own pause
+#   and resume do).
 # Used by: harness.ui.server (UIState's run-control loop, every TICK_SECONDS),
-#   tests/entries/test_entry_schedules.py.
+#   harness.ui.entry_setup_routes (jobs_view, turn_job), tests/entries/test_entry_schedules.py,
+#   tests/entries/test_entry_services.py.
 
 from __future__ import annotations
 
@@ -61,22 +69,212 @@ def _model_for(state, entry_id: str) -> str:
     return next((c["ref"] for c in form.get("connections") or () if c.get("works")), "")
 
 
+# Returns: Time ``ts`` (a Unix time) as a person reads it, in this computer's time zone: "today
+#   14:30", "tomorrow 09:00", "Mon 09:00" within a week, else "3 Dec 09:00"; "" for none.
+def plain_time(ts, now: float | None = None) -> str:
+    if ts is None:
+        return ""
+    now = time.time() if now is None else now
+    t, today = datetime.fromtimestamp(float(ts)), datetime.fromtimestamp(now).date()
+    days = (t.date() - today).days
+    hm = t.strftime("%H:%M")
+    if days == 0:
+        return f"today {hm}"
+    if days == 1:
+        return f"tomorrow {hm}"
+    if days == -1:
+        return f"yesterday {hm}"
+    if 1 < days < 7:
+        return f"{t.strftime('%a')} {hm}"
+    return f"{t.day} {t.strftime('%b')} {hm}"
+
+
 # Starts a run for each entry with a job due now (one per entry and due time: the request id
-# names them, so a second tick starts nothing new for the same time).
+# names them, so a second tick starts nothing new for the same time), on what is left of its
+# scheduled jobs' own spending limit (harness.entries.services.choice: across their runs; at
+# the limit nothing starts, and it says so once, in its Setup and a corner notification). A job
+# skipped because no connection can run it is said the same way ("Skipped at 09:00: no
+# connection can run it"). A run paused at that limit goes on once the person raises it.
 # Returns: [(entry id, run id or "", why not)] for each entry with due jobs.
 def tick(state, now: float | None = None) -> list[tuple[str, str, str]]:
+    from harness.entries import services
+
+    now = time.time() if now is None else now
+    out = []
+    for e, point in services.background():
+        if getattr(point, "scheduled", False):
+            with services._LOCK:
+                doc = services._load(e.id, point.id)
+                _follow(state, e, point.id, doc, now)
+                services._save(e.id, point.id, doc)
+    for e, point, jobs in due(now):
+        with services._LOCK:
+            doc = services._load(e.id, point)
+            got = _start(state, e, point, jobs, doc, now)
+            services._save(e.id, point, doc)
+        out.append(got)
+    return out
+
+
+# Keeps what its scheduled runs spent up to date, says once when one paused at its limit, and
+# lets that one go on when the limit was raised.
+def _follow(state, e, point: str, doc: dict, now: float) -> None:
+    from harness.entries import services
+    from harness.ui import host_runs
+
+    for run in doc["runs"][-5:]:
+        d = services._describe(state, run)
+        if d is not None and d.get("spent_usd") is not None:
+            doc["spent"][run] = d["spent_usd"]
+        if not services._at_limit(d):
+            continue
+        want = services.choice(e.id, point)
+        left = round(want["max_usd"] - services._spent(doc), 2)
+        if doc.get("limit_said") != run:
+            doc["limit_said"] = run
+            services._event(doc, "limit", f"{services.short_name(e)}'s scheduled jobs paused at "
+                            f"their ${want['max_usd']:.2f} spending limit. Raise it on its page "
+                            "to let them run.", run, now)
+        if left >= 0.01:
+            code, _got = host_runs.resume(state, run, {
+                "max_usd": round(float(d.get("spent_usd") or 0) + left, 2)})
+            if code < 300:
+                doc["limit_said"] = ""
+
+
+def _start(state, e, point: str, jobs: list, doc: dict, now: float) -> tuple[str, str, str]:
+    from harness.entries import services
+    from harness.ui import host_runs
+
+    name = services.short_name(e)
+    first = min(str(j.get("next")) for j in jobs)
+    at = plain_time(_when(first), now).split(" ")[-1] or first
+    want = services.choice(e.id, point)
+    left = round(want["max_usd"] - services._spent(doc), 2)
+    if left < 0.01:
+        if doc.get("skipped_for") != first:
+            doc["skipped_for"] = first
+            services._event(doc, "skipped", f"Skipped at {at}: {name}'s scheduled jobs reached "
+                            f"their ${want['max_usd']:.2f} spending limit. Raise it on its page.",
+                            "", now)
+        return (e.id, "", "its scheduled jobs reached their spending limit")
+    model = _model_for(state, e.id)
+    if not model:
+        if doc.get("skipped_for") != first:
+            doc["skipped_for"] = first
+            services._event(doc, "skipped", f"Skipped at {at}: no connection can run "
+                            f"{name}'s scheduled jobs. Connect one in Settings, Models.", "", now)
+        return (e.id, "", "no connection it works on can run it now")
+    status, got = host_runs.start(state, e.id, {
+        "entry_point": point, "model": model, "works_on": "nothing", "purpose": "scheduled",
+        "max_usd": left, "request_id": f"schedule-{e.id}-{first}"[:128]})
+    run = str(got.get("run_id") or "")
+    if status in (200, 202) and run and not got.get("repeated"):
+        doc["runs"].append(run)
+        doc["spent"][run] = 0.0
+        doc["skipped_for"] = ""
+    elif status not in (200, 202) and doc.get("skipped_for") != first:
+        doc["skipped_for"] = first
+        services._event(doc, "skipped", f"Skipped at {at}: {got.get('error') or status}", "",
+                        now)
+    return (e.id, run, "" if status in (200, 202) else str(got.get("error") or status))
+
+
+# Returns: Entry ``entry``'s scheduled jobs as its Setup shows them: [{"id", "name" (its own,
+#   or what it does), "when" (its schedule in its words), "next" ("tomorrow 09:00"), "on",
+#   "added" ("Added by Hermes from Telegram during its run of 3 Dec 09:12"), "last" (how its
+#   last run went)}], with its scheduled entry point's {"max_usd", "spent_usd", "events"} as
+#   "limit".
+def jobs_view(state, entry) -> dict:
+    from harness.entries import services, setup
+
+    home = setup.home_path(entry)
+    rows = _jobs(home) if home is not None else []
+    point = next((p for p in entry.manifest.entry_points if getattr(p, "scheduled", False)),
+                 None)
+    name = services.short_name(entry)
+    runs = _entry_runs(state, entry.id)
+    out = []
+    for j in rows:
+        jid = str(j.get("id") or "")
+        on = j.get("enabled", True) is not False
+        made = _when(j.get("created_at"))
+        origin = j.get("origin") if isinstance(j.get("origin"), dict) else {}
+        where = str(origin.get("platform") or origin.get("source") or "").strip()
+        during = next((r for r in runs if r["start"] <= (made or 0) <= r["end"]), None)
+        added = f"Added by {name}" + (f" from {where.title()}" if where else "") + (
+            f" during its run of {plain_time(during['start'])}" if during else (
+                f" {plain_time(made)}" if made else ""))
+        last = str(j.get("last_status") or "")
+        out.append({"id": jid, "name": str(j.get("name") or j.get("prompt") or jid)[:120],
+                    "when": _schedule_words(j), "on": on,
+                    "next": plain_time(_when(j.get("next_run_at"))) if on else "",
+                    "added": added + ".",
+                    "last": (f"Last ran {plain_time(_when(j.get('last_run_at')))}"
+                             + (f": {last}" if last else "") + ".") if j.get("last_run_at")
+                    else ""})
+    limit = {}
+    if point is not None:
+        with services._LOCK:
+            doc = services._load(entry.id, point.id)
+        want = services.choice(entry.id, point.id)
+        limit = {"point": point.id, "max_usd": want["max_usd"],
+                 "spent_usd": services._spent(doc),
+                 "events": list(reversed(doc["events"][-5:]))}
+    return {"jobs": out, "limit": limit}
+
+
+def _jobs(home) -> list[dict]:
+    import json
+
+    try:
+        data = json.loads((home / "cron" / "jobs.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    jobs = data.get("jobs") if isinstance(data, dict) else data
+    return [j for j in (jobs if isinstance(jobs, list) else []) if isinstance(j, dict)]
+
+
+def _schedule_words(j: dict) -> str:
+    s = j.get("schedule")
+    if isinstance(s, dict):
+        return str(s.get("display") or j.get("schedule_display") or s.get("expr") or "")
+    return str(j.get("schedule_display") or s or "")
+
+
+# Returns: Entry ``entry_id``'s runs as windows: [{"run_id", "start", "end"}] (Unix times).
+def _entry_runs(state, entry_id: str) -> list[dict]:
+    from pathlib import Path
+
+    from harness.host import runs
     from harness.ui import host_runs
 
     out = []
-    for e, point, jobs in due(now):
-        model = _model_for(state, e.id)
-        if not model:
-            out.append((e.id, "", "no connection it works on can run it now"))
+    try:
+        listed = runs.list_runs(host_runs.root_of(state))[:200]
+    except Exception:  # noqa: BLE001 - no runs folder: none
+        return out
+    for r in listed:
+        node = host_runs._entry_node(host_runs._read(Path(r["folder"]) / "host" / "workflow.json"))
+        if node.get("entry") != entry_id:
             continue
-        first = min(str(j.get("next")) for j in jobs)
-        status, got = host_runs.start(state, e.id, {
-            "entry_point": point, "model": model, "works_on": "nothing",
-            "request_id": f"schedule-{e.id}-{first}"[:128]})
-        out.append((e.id, str(got.get("run_id") or ""),
-                    "" if status in (200, 202) else str(got.get("error") or status)))
+        start = _when(r.get("started"))
+        if start is None:
+            continue
+        end = time.time() if r.get("state") == "running" else _when(
+            (r.get("status") or {}).get("at")) or start + 86400
+        out.append({"run_id": r["run_id"], "start": start, "end": end})
     return out
+
+
+# Turns job ``job_id`` of entry ``entry``'s scheduled jobs off or on, through its adapter
+# (its runner's home_turn_job: in its own jobs file under its own lock, as its own pause and
+# resume do). Returns: Its name.  Errors: ValueError for a job it does not have.
+def turn_job(entry, job_id: str, on: bool) -> str:
+    from harness.entries import setup
+
+    home = setup.home_path(entry)
+    fn = getattr(setup._adapter_module(entry), "home_turn_job", None) if home else None
+    if fn is None:
+        raise ValueError("it keeps no scheduled jobs here")
+    return str(fn(home, str(job_id or ""), bool(on)))

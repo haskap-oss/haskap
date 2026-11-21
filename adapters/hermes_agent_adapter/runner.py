@@ -13,7 +13,8 @@
 #     task and exits with the turn's outcome (0 completed, 1 failed or stopped partway, 130
 #     interrupted). Its local gateway (which every chat turn runs through) starts inside the
 #     jail, on loopback, and ends with it. gateway: `hermes gateway run`, its messaging gateway
-#     as a long-lived service its page starts and stops, answering through the bots connected.
+#     as a long-lived service Haskap runs while a bot is connected with who may message it
+#     (harness.entries.services), answering through the bots connected.
 #     cron: `hermes cron tick`, its due scheduled jobs, started by Haskap at each one's time
 #     (harness.entries.schedules). extras: one Python extra installed into the home Haskap
 #     keeps for it (extras.py, run by its own Python in its jail), started by its page's Setup;
@@ -86,10 +87,14 @@
 #     or on fal.ai when the person connected it;
 #   * its own accounts (its Telegram, Discord and Slack bots, Nous Portal, fal.ai), connected on
 #     its page's Setup (harness.entries.accounts), written into its .env for the run only (0600,
-#     emptied when the run ends);
+#     emptied when the run ends); its gateway answers only each bot's allowed users (never
+#     everyone: GATEWAY_ALLOW_ALL_USERS false), and ignores anyone else, never sending a
+#     pairing code (unauthorized_dm_behavior: ignore);
 #   * its configuration, its hook allowlist and its .env bound read-only (LaunchPlan.sealed),
 #     so nothing it does while it runs can change its settings or switch off its hook.
-# Used by: harness.entries.run (loaded from this file as RUNNER).
+# Used by: harness.entries.run (loaded from this file as RUNNER), harness.entries.setup (its
+#   Setup and what it keeps: home_listing, home_items, home_item_text, home_forget,
+#   check_extra).
 
 from __future__ import annotations
 
@@ -235,6 +240,11 @@ def config(ctx) -> dict:
         # What it installs on first use goes to its store in the home Haskap keeps for it.
         "security": {"allow_lazy_installs": True},
         "telemetry": {"shared_metrics": {"enabled": False, "send": False}},
+        # Its messaging gateway answers only the people the person allowed on each bot (the
+        # account's who-may-talk-to-it field): anyone else is ignored, never sent a pairing
+        # code (its default "pair" would let an allowed user, or the agent itself, approve a
+        # stranger with `hermes pairing approve`).
+        "unauthorized_dm_behavior": "ignore",
         **({"mcp_servers": web} if web else {}),
     }
 
@@ -251,11 +261,13 @@ def kept_home(ctx) -> Path:
 
 
 # Returns: Its .env's text for ``ctx``: the accounts the person connected for it
-#   (harness.entries.accounts.env_for), one KEY="value" a line, its documented variables.
+#   (harness.entries.accounts.env_for), one KEY="value" a line, its documented variables; and
+#   never everyone allowed on its gateway (GATEWAY_ALLOW_ALL_USERS false: only each bot's
+#   allowed users).
 def dotenv_text(ctx) -> str:
     from harness.entries import accounts
 
-    lines = []
+    lines = ['GATEWAY_ALLOW_ALL_USERS="false"']
     for k, v in sorted(accounts.env_for(ctx.entry.manifest).items()):
         lines.append(k + "=" + json.dumps(v))
     return "".join(line + "\n" for line in lines)
@@ -588,6 +600,34 @@ def home_listing(home: Path) -> dict:
                        if not p.startswith("skills/.")],
             "schedules": schedules(home), "packages": packages(home),
             "extras": extras.listing(home, lock_path(entry) if entry is not None else None)}
+
+
+# What it keeps, as a person reads it, for Settings > Memory and its Setup
+# (harness.entries.setup.kept; kept.py): each thing by kind with a readable name, its text as
+# Markdown, and Forget one at a time.
+def home_items(home: Path) -> list[dict]:
+    from adapters.hermes_agent_adapter import kept
+
+    return kept.items(home)
+
+
+def home_item_text(home: Path, item: str) -> str:
+    from adapters.hermes_agent_adapter import kept
+
+    return kept.text(home, item)
+
+
+def home_forget(home: Path, item: str) -> None:
+    from adapters.hermes_agent_adapter import kept
+
+    kept.forget(home, item)
+
+
+# Turns one of its scheduled jobs off or on (harness.entries.schedules.turn_job; kept.py).
+def home_turn_job(home: Path, job_id: str, on: bool) -> str:
+    from adapters.hermes_agent_adapter import kept
+
+    return kept.turn_job(home, job_id, on)
 
 
 # Returns: Its scheduled jobs as it keeps them (cron/jobs.json in the home Haskap keeps).

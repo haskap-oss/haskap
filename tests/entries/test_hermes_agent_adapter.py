@@ -266,6 +266,9 @@ def test_its_configuration_reaches_only_the_proxy_and_offers_every_tool(tmp_path
     assert hook["command"].startswith("/usr/bin/python3 -I ") and str(HOOK) in hook["command"]
     assert c["hooks_auto_accept"] is True
     assert c["approvals"]["mode"] == "off"
+    # Its gateway ignores anyone not allowed: never a pairing code a stranger could be
+    # approved with.
+    assert c["unauthorized_dm_behavior"] == "ignore"
     # Nothing it offers is taken away: no toolset chosen, no tool, turn limit or bridge off.
     for key in ("toolsets", "platform_toolsets", "agent", "tools", "custom_toolsets"):
         assert key not in c, key
@@ -355,7 +358,8 @@ def test_its_launch_keeps_what_it_learns_in_its_home_and_seals_its_settings(tmp_
     assert ctx.entry.source_dir in plan.ro
     # Its connected accounts only, in its sealed .env, 0600; nothing in its environment.
     env_file = hermes / ".env"
-    assert env_file.read_text() == f'FAL_KEY="{STANDIN_TOKEN}"\n'
+    # Its gateway never allows everyone: only each bot's allowed users.
+    assert env_file.read_text() == f'GATEWAY_ALLOW_ALL_USERS="false"\nFAL_KEY="{STANDIN_TOKEN}"\n'
     assert oct(env_file.stat().st_mode & 0o777) == "0o600"
     assert STANDIN_TOKEN not in json.dumps(plan.env)
     # Its package manager's store and computer use's desktop driver.
