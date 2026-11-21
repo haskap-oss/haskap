@@ -691,7 +691,7 @@
    "pinned": "0e0fcacddcc892eb92a1b7873ff9d68159c47571",
    "lines": [
     "People ask for this when they want an AI helper that already knows their company's data warehouse, its tables, metrics and terminology, so analysis questions stop starting from zero.",
-    "People ask for this when they ask for a data analysis skill for their own BigQuery, Snowflake, Postgres or Databricks database, built by looking at its schemas and asking the analysts questions.",
+    "People ask for this when asking for a data analysis skill for their own BigQuery, Snowflake, Postgres or Databricks database, built by looking at its schemas and asking the analysts questions.",
     "People ask for this when analysts keep explaining the same quirks (which table to trust, how revenue is defined, what a status code means) and they want that written down once.",
     "People ask for this when an existing data skill gives wrong or vague answers and they want to add context about a domain, a metric or a table."
    ]
@@ -1339,7 +1339,7 @@
    "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
    "lines": [
     "People ask for this when they ask to review changes or a pull request, find bugs, audit a codebase or check whether a fix is safe to ship; this copy only points to the maintained skill in the AI Shipping Kit.",
-    "People ask for this when they want a second opinion on a change an AI wrote before it goes out.",
+    "People ask for this when wanting a second opinion on a change an AI wrote before it goes out.",
     "People ask for this when they are not sure a bug fix really fixes the problem or whether it breaks something nearby."
    ]
   },
@@ -1474,7 +1474,7 @@
    "lines": [
     "People ask for this when they want to find where the code does something other than what the docs, spec or comments say; this copy only points to the maintained skill in the AI Shipping Kit.",
     "People ask for this when they suspect a feature was built differently from how it was described and want the gaps listed.",
-    "People ask for this when they are checking a spec, README or ticket against what the code really does."
+    "People ask for this when checking a spec, README or ticket against what the code really does."
    ]
   },
   "pm-skills/interview-script": {
@@ -1510,16 +1510,16 @@
     "People ask for this when they want to run a quick poll in a meeting, workshop or training and decide from the result.",
     "People ask for this when they need dot-voting on a shortlist, a confidence vote or a fist of five to see if the team is committed.",
     "People ask for this when they want a word cloud for a retro or kickoff, or a quiz at the end of a training session.",
-    "People ask for this when they ask how to word a poll question and what to do with the answers afterwards."
+    "People ask for this when asking how to word a poll question and what to do with the answers afterwards."
    ]
   },
   "pm-skills/live-qa": {
    "pinned": "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef",
    "lines": [
     "People ask for this when they are running questions from the audience at an all-hands, AMA, webinar, product launch, sprint review or talk.",
-    "People ask for this when they want people to ask anonymously and upvote, with someone screening the questions before the room sees them.",
+    "People ask for this when wanting people to ask anonymously and upvote, with someone screening the questions before the room sees them.",
     "People ask for this when they need every question from a session answered or given an owner, and turned into a FAQ afterwards.",
-    "People ask for this when they ask how to plan, moderate and follow up an audience Q&A."
+    "People ask for this when asking how to plan, moderate and follow up an audience Q&A."
    ]
   },
   "pm-skills/market-segments": {
@@ -3206,6 +3206,204 @@
     "People ask for this when saying \"design a bracket\", \"model this part\" or \"change the hole size\"."
    ]
   },
+  "trail-of-bits-skills/address-sanitizer": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they want to build and run code under AddressSanitizer to catch buffer overflows and use-after-free.",
+    "People ask for this when fuzzing C, C++ or Rust code with unsafe blocks or FFI and want memory errors detected.",
+    "People ask for this when they have a memory corruption crash or an ASan stack trace they cannot read.",
+    "People ask for this when asking how to set up ASAN_OPTIONS or find leaks with LeakSanitizer."
+   ]
+  },
+  "trail-of-bits-skills/adjudicate-regression": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they have evidence from source and live testing and must decide whether it shows a new regression or a reason to rule it out.",
+    "People ask for this when a candidate regression needs a verdict from someone who did not reproduce it themselves.",
+    "People ask for this when weighing reproduction and replay results to accept or exclude a regression finding.",
+    "People ask for this when a regression campaign needs a fair judgement on each candidate."
+   ]
+  },
+  "trail-of-bits-skills/aflpp": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they want to fuzz a C or C++ project with AFL++ across many CPU cores.",
+    "People ask for this when fuzzing a mature codebase, or libFuzzer stopped finding anything new and they want to try something else.",
+    "People ask for this when they need help with instrumentation modes, persistent mode, corpus minimisation or sorting out crashes.",
+    "People ask for this when asking what the afl-fuzz status screen is telling them."
+   ]
+  },
+  "trail-of-bits-skills/agentic-actions-auditor": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they want GitHub Actions workflows checked for security holes where an AI coding agent runs in CI, such as Claude Code Action, Gemini CLI or Codex.",
+    "People ask for this when they worry that an issue title, pull request body or comment from a stranger could reach an AI agent in a pipeline and act as a prompt injection.",
+    "People ask for this when reviewing workflow files for risky settings: expression injection, unsafe sandbox options, or an allowlist that lets any user trigger the agent.",
+    "People ask for this when asking whether letting an AI agent run on pull requests from forks is safe."
+   ]
+  },
+  "trail-of-bits-skills/algorand-vulnerability-scanner": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they are auditing Algorand smart contracts written in TEAL or PyTeal.",
+    "People ask for this when wanting to check an Algorand app or smart signature for rekeying attacks, unchecked transaction fees or missing field validation.",
+    "People ask for this when asking for a security review of an Algorand project before it launches.",
+    "People ask for this when needing to find access control problems in stateful Algorand applications."
+   ]
+  },
+  "trail-of-bits-skills/atheris": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they want to fuzz a Python package or a Python C extension.",
+    "People ask for this when hunting for memory corruption in a native extension used from Python and want AddressSanitizer on.",
+    "People ask for this when asking how to write a fuzz harness for Python with FuzzedDataProvider.",
+    "People ask for this when choosing between Atheris and Hypothesis for testing a Python target."
+   ]
+  },
+  "trail-of-bits-skills/audit-augmentation": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they have SARIF results from Semgrep or CodeQL and want them placed onto a code graph.",
+    "People ask for this when wanting weAudit annotations or binary analysis findings overlaid on call graph data.",
+    "People ask for this when asking which findings are more serious because of the code around them, such as how far they spread or whether untrusted input reaches them.",
+    "People ask for this when wanting audit findings grouped by severity and visualised."
+   ]
+  },
+  "trail-of-bits-skills/audit-context-building": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they are starting a security audit, threat model or architecture review on code they have never seen and need to understand it first.",
+    "People ask for this when wanting to know what each function assumes, what it promises and what it depends on elsewhere before anyone hunts for bugs.",
+    "People ask for this when earlier review findings could not be judged because nobody had mapped how the system fits together.",
+    "People ask for this when asking for a deep read-through of a codebase to build a mental model, not a list of vulnerabilities."
+   ]
+  },
+  "trail-of-bits-skills/audit-prep-assistant": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they are about to hand their repository to outside security auditors and want it ready for review.",
+    "People ask for this when asking what auditors need from a project, and what to fix, clean up or document before the audit begins.",
+    "People ask for this when they want to set review goals, run static analysis, raise test coverage and remove dead code ahead of a security review.",
+    "People ask for this when they need flowcharts, user stories and inline comments written so reviewers can follow the code."
+   ]
+  },
+  "trail-of-bits-skills/burpsuite-project-parser": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they have a Burp Suite project file (.burp) and want to search it from the command line.",
+    "People ask for this when needing to find a pattern in captured HTTP response headers or bodies.",
+    "People ask for this when they want the proxy history, site map or audit findings dumped out of a Burp project.",
+    "People ask for this when asking to analyse web traffic saved in a Burp Suite session."
+   ]
+  },
+  "trail-of-bits-skills/c-review": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they want a security review of a C or C++ program for memory corruption, integer overflow, use-after-free or race conditions.",
+    "People ask for this when auditing a native daemon, service or library that runs in user space on Linux, macOS or Windows.",
+    "People ask for this when asking for a thorough bug hunt across a C/C++ codebase, with a written report.",
+    "People ask for this when checking for type confusion or unsafe memory handling in older native code."
+   ]
+  },
+  "trail-of-bits-skills/cairo-vulnerability-scanner": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they are auditing Cairo smart contracts on StarkNet.",
+    "People ask for this when wanting to check for felt252 arithmetic overflow, signature replay or address conversion mistakes in Cairo code.",
+    "People ask for this when reviewing a bridge or contract that sends messages between Ethereum and StarkNet (L1 to L2).",
+    "People ask for this when asking for a security check of a StarkNet project before launch."
+   ]
+  },
+  "trail-of-bits-skills/cargo-fuzz": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they want to fuzz a Rust crate and need cargo-fuzz set up.",
+    "People ask for this when asking how to write a fuzz_target! harness, including one with structured inputs.",
+    "People ask for this when they have unsafe blocks or FFI in Rust code and want to exercise them with random inputs.",
+    "People ask for this when cargo fuzz found a crash and they need to reproduce and understand it."
+   ]
+  },
+  "trail-of-bits-skills/chrome-mcp-troubleshooting": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when Claude in Chrome tools fail with \"Browser extension is not connected\".",
+    "People ask for this when browser automation through Claude works erratically, times out, or stopped working after an update.",
+    "People ask for this when they switched between Claude Code in the terminal and the Claude desktop app and the Chrome connection broke.",
+    "People ask for this when the native host process is running but the browser tools still will not connect."
+   ]
+  },
+  "trail-of-bits-skills/code-improver": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they want code, a skill, a plugin or a folder improved automatically until a review comes back clean.",
+    "People ask for this when asking for a review-and-fix loop that uses a particular reviewer they name.",
+    "People ask for this when they say \"improve this until the review passes\" and want findings tracked across rounds, with a stop when fixes are not getting anywhere.",
+    "People ask for this when wanting repeated rounds of fixing without the loop wandering outside the files they picked."
+   ]
+  },
+  "trail-of-bits-skills/code-maturity-assessor": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they want a maturity scorecard for a smart contract or blockchain codebase, with ratings backed by evidence.",
+    "People ask for this when asking how mature, well tested or well documented a project is, judged against a rubric.",
+    "People ask for this when they need a review of arithmetic safety, access control, complexity, documentation, testing and MEV risk, ending in a priority-ordered roadmap.",
+    "People ask for this when an investor, auditor or team lead wants to know how ready a protocol's code is for production."
+   ]
+  },
+  "trail-of-bits-skills/codeql": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they want to scan a codebase for vulnerabilities with CodeQL, including building its database.",
+    "People ask for this when asking for taint tracking or data flow analysis to see if untrusted input reaches a dangerous place.",
+    "People ask for this when they say \"run a SAST scan\" or \"find vulnerabilities in this repo\" for Python, JavaScript, Go, Java, C/C++, C#, Ruby or Swift.",
+    "People ask for this when wanting to teach CodeQL about their project's own sources and sinks."
+   ]
+  },
+  "trail-of-bits-skills/constant-time-analysis": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they are writing or reviewing cryptographic code and worry about timing side channels.",
+    "People ask for this when they use division, modulo or a branch on a secret value such as a key, nonce or plaintext and want to know if it leaks.",
+    "People ask for this when asking whether code is constant-time, in C, C++, Go, Rust, Swift, Java, Python, JavaScript or another language.",
+    "People ask for this when wanting compiled assembly or bytecode checked for variable-time instructions in a signature, encryption or key derivation routine."
+   ]
+  },
+  "trail-of-bits-skills/constant-time-testing": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they want to measure whether a running cryptographic implementation leaks secrets through how long it takes.",
+    "People ask for this when asking about dudect, Timecop or Valgrind-based checking of a compiled binary.",
+    "People ask for this when they suspect a timing attack and want statistical evidence for or against it.",
+    "People ask for this when they need help reading the result of a timing test."
+   ]
+  },
+  "trail-of-bits-skills/cosmos-vulnerability-scanner": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they are auditing a Cosmos SDK chain, custom x/ modules or CosmWasm contracts.",
+    "People ask for this when they worry about bugs that could halt a chain, lose funds or make nodes disagree on state.",
+    "People ask for this when reviewing IBC integrations or checking a Cosmos chain's security before launch.",
+    "People ask for this when asking for a bug hunt across a Cosmos module with each finding saved as its own markdown file."
+   ]
+  },
+  "trail-of-bits-skills/coverage-analysis": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they want to know which code a fuzzing campaign actually reaches.",
+    "People ask for this when a fuzzer has stopped finding new paths and they want to know why some code is never hit.",
+    "People ask for this when they need to read llvm-cov or lcov reports and turn the uncovered parts into better harnesses, seeds or dictionaries.",
+    "People ask for this when they changed a harness and want to check whether it got better."
+   ]
+  },
+  "trail-of-bits-skills/crypto-protocol-diagram": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they want a sequence diagram of a cryptographic protocol, such as a handshake or key exchange, drawn from code, an RFC, a paper or pseudocode.",
+    "People ask for this when asking for a diagram of TLS, Noise, Signal, X3DH, Double Ratchet, FROST or Diffie-Hellman message flow.",
+    "People ask for this when they have a ProVerif or Tamarin model and want to see it as a diagram.",
+    "People ask for this when needing to see who sends what to whom, with the crypto operations marked."
+   ]
+  },
   "trail-of-bits-skills/cvss-scoring": {
    "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
    "lines": [
@@ -3213,6 +3411,24 @@
     "People ask for this when they have to put a severity on a security finding for a report and want it justified rather than guessed.",
     "People ask for this when rating attack vector, attack complexity, privileges required, user interaction and impact on confidentiality, integrity and availability.",
     "People ask for this when asking \"what's the CVSS for this?\" or comparing the severity of several findings."
+   ]
+  },
+  "trail-of-bits-skills/devcontainer-setup": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they want to add a devcontainer to a project so it opens in an isolated development environment.",
+    "People ask for this when wanting Claude Code to run in a sandboxed container with Python, Node, Rust or Go tooling already installed.",
+    "People ask for this when asking for a container setup that keeps their settings and caches between rebuilds.",
+    "People ask for this when they need a consistent, safe environment for letting an AI agent work on a repository."
+   ]
+  },
+  "trail-of-bits-skills/diagramming-code": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they want diagrams of how a codebase is organised, such as call graphs, class hierarchies or module dependency maps.",
+    "People ask for this when asking for a complexity heatmap showing which functions are the most tangled.",
+    "People ask for this when they want to see how data flows from user input toward sensitive code.",
+    "People ask for this when they need Mermaid diagrams they can paste into documentation."
    ]
   },
   "trail-of-bits-skills/differential-review": {
@@ -3224,6 +3440,42 @@
     "People ask for this when finding which modified lines have no test covering them and writing up the security review as a markdown report."
    ]
   },
+  "trail-of-bits-skills/dimensional-analysis": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they suspect unit mix-ups or decimal scaling mistakes, such as adding values in different units or using the wrong token's decimals.",
+    "People ask for this when wanting code annotated with comments saying the unit of each value.",
+    "People ask for this when reviewing a DeFi protocol or other maths-heavy code for WAD or RAY scale errors and formulas that combine incompatible values.",
+    "People ask for this when asking for a dimensional analysis of financial or off-chain arithmetic."
+   ]
+  },
+  "trail-of-bits-skills/dwarf-expert": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they need to inspect DWARF debug information in a compiled binary with dwarfdump, llvm-dwarfdump or readelf.",
+    "People ask for this when they have a question about the DWARF standard, a DIE tree or DW_TAG and DW_AT entries.",
+    "People ask for this when they want to check whether a binary's debug info is valid.",
+    "People ask for this when writing code that reads DWARF with libdwarf, pyelftools or gimli."
+   ]
+  },
+  "trail-of-bits-skills/entry-point-analyzer": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they want to list every function in a smart contract that changes state and can be called from outside, to plan an audit.",
+    "People ask for this when asking which functions are public, admin-only, role-restricted or limited to other contracts.",
+    "People ask for this when they need to find privileged operations and access control patterns in Solidity, Vyper, Solana, Move, TON or CosmWasm code.",
+    "People ask for this when wanting a structured audit report of a contract's external entry points that leaves out read-only functions."
+   ]
+  },
+  "trail-of-bits-skills/firebase-apk-scanner": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they have an Android APK and want to know whether its Firebase setup is misconfigured.",
+    "People ask for this when wanting to check for open Firebase databases, public storage buckets, weak authentication or exposed cloud functions in a mobile app.",
+    "People ask for this when doing an authorised mobile app security audit and need to test the Firebase endpoints it talks to.",
+    "People ask for this when asking whether an app leaks data through Firebase."
+   ]
+  },
   "trail-of-bits-skills/fp-check": {
    "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
    "lines": [
@@ -3231,6 +3483,231 @@
     "People ask for this when a scanner or another reviewer flagged a vulnerability and they doubt it can actually be reached or exploited.",
     "People ask for this when tracing a suspected finding from attacker input to the dangerous code to reach a true positive or false positive verdict with evidence.",
     "People ask for this when working through a batch of suspected findings to throw out the false alarms, not to find new bugs."
+   ]
+  },
+  "trail-of-bits-skills/fuzzing-dictionary": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they are fuzzing a parser, network protocol or file format and want to give the fuzzer the keywords and magic bytes it expects.",
+    "People ask for this when coverage stalls at input validation, or the target compares input against fixed strings.",
+    "People ask for this when they want tokens pulled out of source code, headers, binaries or a spec and put into a dictionary file.",
+    "People ask for this when asking how to use a dictionary with libFuzzer or AFL++."
+   ]
+  },
+  "trail-of-bits-skills/fuzzing-obstacles": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when a fuzzer is stuck at a checksum, hash check or magic-value test and cannot get past it.",
+    "People ask for this when coverage shows large regions of code hidden behind validation that random input will not satisfy.",
+    "People ask for this when they want to turn off such checks in a fuzzing build only, without creating false crashes.",
+    "People ask for this when the target uses time-based seeds or other changing global state that makes fuzzing unreliable."
+   ]
+  },
+  "trail-of-bits-skills/genotoxic": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they ran mutation testing and have a pile of surviving mutants to go through.",
+    "People ask for this when wanting to separate real test gaps from false alarms, and find good targets for fuzzing.",
+    "People ask for this when they use necessist and want to understand which test statements are unnecessary.",
+    "People ask for this when asking where their tests are weak, using the call structure of the code to rank what matters."
+   ]
+  },
+  "trail-of-bits-skills/gh-cli": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they are working with GitHub URLs, pull requests, issues, releases or raw file links and want them fetched properly.",
+    "People ask for this when they need access to a private repository or want to avoid hitting API rate limits.",
+    "People ask for this when an agent is about to use curl or a web fetch on a GitHub page and should use the authenticated gh command instead.",
+    "People ask for this when asking how to read or change GitHub issues and pull requests from the command line."
+   ]
+  },
+  "trail-of-bits-skills/github-triage": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they want a repository's open issues and pull requests sorted out and prioritised.",
+    "People ask for this when asking to close issues that are already fixed, with a comment pointing at the commit or PR that fixed them.",
+    "People ask for this when they want ready or bot-made pull requests merged and unreviewed ones looked at.",
+    "People ask for this when they need open issues linked to their pending fix PRs, with a rough priority and size guess for the rest."
+   ]
+  },
+  "trail-of-bits-skills/goal-prompt": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they want a /goal command written for Claude Code or Codex that keeps an agent working until a condition is met.",
+    "People ask for this when they have a rough long-running task and ask to turn it into a clear, copy-ready goal objective.",
+    "People ask for this when asking to rewrite, tighten or shorten a goal prompt that is too long or vague.",
+    "People ask for this when they need a goal condition a checker can actually judge as done or not done."
+   ]
+  },
+  "trail-of-bits-skills/graph-evolution": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they want to compare the structure of code between two commits, tags or folders, not just the text.",
+    "People ask for this when asking whether a change opened new attack paths, grew the blast radius or moved a privilege boundary.",
+    "People ask for this when reviewing what changed between two audit snapshots.",
+    "People ask for this when they suspect a text diff hides security-relevant changes."
+   ]
+  },
+  "trail-of-bits-skills/guidelines-advisor": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they ask whether their smart contract project follows good development practice.",
+    "People ask for this when wanting advice on contract design, inheritance, events, documentation, dependencies or test strategy.",
+    "People ask for this when reviewing upgradeability, proxies or delegatecall patterns against a set of guidelines.",
+    "People ask for this when wanting plain-English documentation, specifications and architecture diagrams generated from a smart contract codebase."
+   ]
+  },
+  "trail-of-bits-skills/harness-writing": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they are writing their first fuzzing harness for C, C++ or Rust, such as LLVMFuzzerTestOneInput or a fuzz_target.",
+    "People ask for this when their fuzzing campaign finds nothing, or reports crashes that will not reproduce.",
+    "People ask for this when they need to turn raw random bytes into structured input for an API.",
+    "People ask for this when asking what to fuzz together and how to keep the harness deterministic."
+   ]
+  },
+  "trail-of-bits-skills/hunt-regressions": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they want possible regressions found by looking at a pinned change and the code that calls it.",
+    "People ask for this when listing candidates for what a pull request or commit may have broken, before anything is reproduced.",
+    "People ask for this when asking what else a change could affect and which callers to check.",
+    "People ask for this when a regression investigation needs its first list of suspects."
+   ]
+  },
+  "trail-of-bits-skills/implement-patch": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when a bug has been confirmed in a local project and they want it fixed at the root, not just where it showed up.",
+    "People ask for this when wanting similar bugs searched for, tests added and one local commit made for the fix.",
+    "People ask for this when an independent check agreed that the bug is real and the next step is the patch.",
+    "People ask for this when asking for a fix that covers the underlying rule being broken rather than a one-line workaround."
+   ]
+  },
+  "trail-of-bits-skills/interpreting-culture-index": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they share a Culture Index survey or profile (PDF or JSON) and ask what someone's traits mean.",
+    "People ask for this when wanting to compare profiles across a team, work out the mix of drive, patience and glue, or spot signs of burnout.",
+    "People ask for this when hiring and want a profile of the ideal candidate or help debriefing after an interview.",
+    "People ask for this when they need coaching tips for managing a person, planning onboarding or mediating a conflict based on behavioural profiles."
+   ]
+  },
+  "trail-of-bits-skills/let-fate-decide": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they give a vague, casual instruction like \"idk\", \"whatever\", \"YOLO\" or \"let fate decide\".",
+    "People ask for this when wanting a tarot spread drawn to pick a direction when the plan is unclear.",
+    "People ask for this when an agent is about to pick arbitrarily between several reasonable approaches and a bit of randomness would do.",
+    "People ask for this when they are being playful and want a card reading to guide the next step instead of more questions."
+   ]
+  },
+  "trail-of-bits-skills/libafl": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they want to build a custom fuzzer in Rust with LibAFL.",
+    "People ask for this when libFuzzer and AFL++ do not fit their target, architecture or research idea and they need more control.",
+    "People ask for this when they want to write their own mutator, scheduler or feedback for fuzzing.",
+    "People ask for this when fuzzing something unusual, like an embedded target or a custom runtime."
+   ]
+  },
+  "trail-of-bits-skills/libfuzzer": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they want to start fuzzing a C or C++ library with libFuzzer and Clang.",
+    "People ask for this when writing or debugging an LLVMFuzzerTestOneInput harness.",
+    "People ask for this when asking whether to use libFuzzer or AFL++.",
+    "People ask for this when a libFuzzer run finds nothing and they want to know why, or need help with corpus, dictionary or sanitizer settings."
+   ]
+  },
+  "trail-of-bits-skills/mermaid-to-proverif": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they have a Mermaid sequence diagram of a crypto protocol and want a ProVerif model made from it.",
+    "People ask for this when wanting to formally check a protocol for secrecy, authentication, forward secrecy or replay attacks.",
+    "People ask for this when asking for a .pv file for the ProVerif verifier.",
+    "People ask for this when turning a protocol design into something a tool can check."
+   ]
+  },
+  "trail-of-bits-skills/modern-cpp": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they are writing new C++ and want it to use modern C++20, C++23 or C++26 style.",
+    "People ask for this when wanting old code modernised: smart pointers instead of raw pointers, concepts instead of SFINAE, std::print instead of printf, std::expected instead of error codes.",
+    "People ask for this when working on security-critical C++ and want habits that avoid whole classes of bugs.",
+    "People ask for this when asking what the current best practice is for C++ code."
+   ]
+  },
+  "trail-of-bits-skills/modern-python": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they are starting a new Python project and want it set up with uv, ruff and ty.",
+    "People ask for this when moving a project off pip, Poetry, mypy or black.",
+    "People ask for this when writing a standalone Python script and want its dependencies and linting handled the modern way.",
+    "People ask for this when asking which tools to use for packaging, linting and type checking in Python today."
+   ]
+  },
+  "trail-of-bits-skills/mutation-testing": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they want to set up mutation testing with mewt or muton.",
+    "People ask for this when they have mutation campaign results and want to understand which mutants survived and why.",
+    "People ask for this when they need to tell harmless equivalent mutants from real gaps in their tests.",
+    "People ask for this when wanting bugs found by looking at which code changes their tests failed to catch."
+   ]
+  },
+  "trail-of-bits-skills/open-sourcing": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they ask to open source a project or make a private repository public.",
+    "People ask for this when wanting to check a repository is ready for public release: no secrets left in it, a licence chosen, docs and CI in place.",
+    "People ask for this when they need help choosing a licence for their project.",
+    "People ask for this when wanting release automation and packaging set up before a public launch."
+   ]
+  },
+  "trail-of-bits-skills/ossfuzz": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they want to enrol an open-source project in OSS-Fuzz for continuous fuzzing.",
+    "People ask for this when they have an OSS-Fuzz bug report and need to reproduce the crash locally.",
+    "People ask for this when they need to write a project.yaml, Dockerfile and build.sh and test the build before submitting.",
+    "People ask for this when asking what OSS-Fuzz needs before it accepts a project."
+   ]
+  },
+  "trail-of-bits-skills/patching-bugs": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they have one named bug, or a bug theory they can test, in a local codebase and want a patch commit with a report a reviewer can check.",
+    "People ask for this when they need independent proof that a fix works and does not break anything else.",
+    "People ask for this when they want the whole path from reproducing a bug to a reviewed patch run as one process.",
+    "People ask for this when a reviewer asks for evidence, not just a diff."
+   ]
+  },
+  "trail-of-bits-skills/post-patch-validation": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when a security fix exists and they want to know whether it really works before merging or calling the bug fixed.",
+    "People ask for this when they have an AI-written patch, remediation commit or proposed upstream fix and want it tested adversarially.",
+    "People ask for this when they want the original exploit and variants of it tried on the patched and unpatched code, side by side.",
+    "People ask for this when asking whether the patch broke existing behaviour or introduced a new security problem."
+   ]
+  },
+  "trail-of-bits-skills/pr-improver": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they want the changes on their branch cleaned up until a PR review finds nothing serious, before they open or update a pull request.",
+    "People ask for this when saying \"fix this PR until review passes\" or \"run review-and-fix on my changes\".",
+    "People ask for this when they want review comments fixed automatically, limited to the folders the branch touched.",
+    "People ask for this when they already have a PR review tool installed and want it run in a loop with fixes after each round."
+   ]
+  },
+  "trail-of-bits-skills/prepare-regression": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they are starting a regression investigation and need the before and after source pinned down.",
+    "People ask for this when wanting the context of a pull request or commit range gathered: what changed, by whom and why.",
+    "People ask for this when they have a PR URL or a commit range and need it set up for later steps.",
+    "People ask for this when a regression hunt needs a fixed baseline to work from."
    ]
   },
   "trail-of-bits-skills/property-based-testing": {
@@ -3242,6 +3719,141 @@
     "People ask for this when writing Echidna or Medusa invariants for Solidity, or judging whether a shrunk counterexample is a wrong property or a real bug."
    ]
   },
+  "trail-of-bits-skills/prove-patch": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when a local security patch commit needs independent proof that it works.",
+    "People ask for this when wanting the original exploit rerun against the patched code, plus a check that the fix stays within its stated scope.",
+    "People ask for this when asking to compare behaviour before the patch, after it and with the original reproduction unchanged.",
+    "People ask for this when someone must confirm a security fix holds before it is accepted."
+   ]
+  },
+  "trail-of-bits-skills/regression-hunt": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they want to check whether specific pull requests or commits, merged or not, caused regressions.",
+    "People ask for this when running a regression campaign across many changes and need it coordinated.",
+    "People ask for this when they want to resume a regression investigation from saved progress.",
+    "People ask for this when asking what a recent change broke."
+   ]
+  },
+  "trail-of-bits-skills/replay-regression": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when someone supplied a proof-of-concept for a regression and they want it run again independently on fresh before and after deployments.",
+    "People ask for this when they need a second, separate check that a reported regression is real.",
+    "People ask for this when they have a full reproduction package and want it replayed by someone other than its author.",
+    "People ask for this when asking to confirm a regression on live systems, not just on paper."
+   ]
+  },
+  "trail-of-bits-skills/report-regressions": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they want a regression report put together with each claim linked to its evidence.",
+    "People ask for this when they have saved results from a regression campaign and need the final write-up built or refreshed.",
+    "People ask for this when asking for a summary of which changes caused regressions and what proves it.",
+    "People ask for this when a reviewer asks for one document covering every decision in a regression hunt."
+   ]
+  },
+  "trail-of-bits-skills/reproduce-bug": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they have a named bug in a runtime or compiler and want it reproduced on its own, with a proof-of-concept.",
+    "People ask for this when a bug report says something crashes or misbehaves and they need to see it happen in a local checkout first.",
+    "People ask for this when they need a finding and a baseline checkout turned into a working reproduction package.",
+    "People ask for this when the first step of fixing a bug is making it fail on demand."
+   ]
+  },
+  "trail-of-bits-skills/reproduce-regression": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they have a candidate regression and want the before and after systems deployed to build a live proof-of-concept.",
+    "People ask for this when needing to show that a change broke something by running both versions.",
+    "People ask for this when asking for a working demonstration of a regression a code review only suspected.",
+    "People ask for this when a candidate needs a reproduction package others can replay."
+   ]
+  },
+  "trail-of-bits-skills/review-walkthrough": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they want an interactive web page that walks a reviewer through a branch's changes, step by step.",
+    "People ask for this when asking for a diff split into logical pieces with explanations and key review findings.",
+    "People ask for this when they need help reading a large pull request in a sensible order.",
+    "People ask for this when wanting a shareable, self-contained HTML walkthrough of a code change."
+   ]
+  },
+  "trail-of-bits-skills/rust-review": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they want a security review of Rust code, especially anything with unsafe blocks, FFI or concurrency.",
+    "People ask for this when auditing a crate, service or library for memory safety problems, data races, panics that cause denial of service or async mistakes.",
+    "People ask for this when asking whether the safe and unsafe boundary in a Rust project is sound.",
+    "People ask for this when they need a thorough bug hunt through a Rust codebase."
+   ]
+  },
+  "trail-of-bits-skills/ruzzy": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they want to fuzz a Ruby library or gem.",
+    "People ask for this when needing to test the native C extension of a gem for memory safety.",
+    "People ask for this when asking how fuzzing is done in Ruby at all.",
+    "People ask for this when wanting a Ruby fuzz harness built on libFuzzer with sanitizers."
+   ]
+  },
+  "trail-of-bits-skills/sarif-parsing": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they have SARIF files from CodeQL, Semgrep or another scanner and want to read them.",
+    "People ask for this when needing to filter, deduplicate or merge scan findings, or convert them to another format.",
+    "People ask for this when they want scan results aggregated for a CI/CD pipeline.",
+    "People ask for this when asking to make sense of a long list of static analysis alerts."
+   ]
+  },
+  "trail-of-bits-skills/second-opinion": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they want an independent code review from another AI tool, such as Codex or Antigravity, on their uncommitted changes, a branch or a commit.",
+    "People ask for this when saying \"get a second opinion\" or ask for a Codex or Gemini review.",
+    "People ask for this when they want a different reviewer's view of a change before merging.",
+    "People ask for this when wanting review findings reported without anything being fixed or posted online."
+   ]
+  },
+  "trail-of-bits-skills/secure-workflow-guide": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they ask where to start on smart contract security, or want to secure a contract from start to deployment rather than chase one bug.",
+    "People ask for this when they have a Slither report and need help triaging it.",
+    "People ask for this when they want a security check on every check-in or just before deploying a contract.",
+    "People ask for this when wanting security properties written down for fuzzing or formal verification, plus diagrams of how the contract behaves."
+   ]
+  },
+  "trail-of-bits-skills/semgrep": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they want a Semgrep security scan of a codebase.",
+    "People ask for this when asking to find bugs and vulnerabilities with static analysis and get the results merged into one SARIF file.",
+    "People ask for this when they want to see and approve the plan, such as which rulesets will run, before the scan starts.",
+    "People ask for this when wanting either a full scan or only the important findings at medium to high confidence."
+   ]
+  },
+  "trail-of-bits-skills/semgrep-rule-creator": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they want to write a custom Semgrep rule for a bug pattern or security issue.",
+    "People ask for this when they need static analysis checks specific to their own codebase and coding habits.",
+    "People ask for this when asking for a Semgrep rule with tests and validation, ready for real use.",
+    "People ask for this when they have found a bug and want a rule that catches the same mistake elsewhere."
+   ]
+  },
+  "trail-of-bits-skills/semgrep-rule-variant-creator": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they have a Semgrep rule for one language and want versions for other languages.",
+    "People ask for this when asking to port a rule to Go, Java, JavaScript, Python or other target languages.",
+    "People ask for this when they want each language's rule to come with its own tests.",
+    "People ask for this when growing a rule set to cover more of the languages their team uses."
+   ]
+  },
   "trail-of-bits-skills/sharp-edges": {
    "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
    "lines": [
@@ -3249,6 +3861,159 @@
     "People ask for this when users of their library keep misusing it in insecure ways and they wonder if the design itself is the problem.",
     "People ask for this when finding footguns like dangerous defaults, algorithm choice left to the caller, silent failures and stringly-typed security settings.",
     "People ask for this when checking whether a crypto or auth interface is secure by default and misuse-resistant."
+   ]
+  },
+  "trail-of-bits-skills/skill-improver": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they wrote a Claude Code skill and want its quality improved until a review passes.",
+    "People ask for this when saying \"fix my skill\" or ask for a skill improvement loop.",
+    "People ask for this when they need to resume an improvement loop after it stopped and asked for help.",
+    "People ask for this when a skill reviewer flagged problems and they want them fixed round by round with a record of what changed."
+   ]
+  },
+  "trail-of-bits-skills/slicing-code-context": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they want to hand a small piece of code, such as one function with its callers and callees, to a smaller or locally hosted model without sharing the whole repository.",
+    "People ask for this when they need focused analysis or patch proposals on a function, class or call path from a cheaper model.",
+    "People ask for this when limiting what a constrained helper agent gets to see.",
+    "People ask for this when wanting a bounded slice of code chosen using the call graph."
+   ]
+  },
+  "trail-of-bits-skills/solana-vulnerability-scanner": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they are auditing a Solana program, whether native Rust or built with Anchor.",
+    "People ask for this when wanting to check for arbitrary cross-program invocation, weak program-derived address checks, or missing signer and owner checks.",
+    "People ask for this when asking for a security review of a Solana program before it goes to mainnet.",
+    "People ask for this when they are worried about fake sysvar accounts or account validation mistakes."
+   ]
+  },
+  "trail-of-bits-skills/spec-to-code-compliance": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they want to check whether code matches the document that describes it, such as a whitepaper, protocol spec or design doc.",
+    "People ask for this when asking which requirements the code follows, which it contradicts and which are missing.",
+    "People ask for this when they need to find behaviour in the code that no document mentions.",
+    "People ask for this when they suspect an implementation has drifted from its specification and want the gaps listed."
+   ]
+  },
+  "trail-of-bits-skills/substrate-vulnerability-scanner": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they are auditing Substrate or Polkadot pallets or a FRAME runtime.",
+    "People ask for this when wanting to find arithmetic overflow, panics that can crash nodes, wrong weights or weak origin checks in a pallet.",
+    "People ask for this when asking for a pre-launch security review of a custom Substrate chain.",
+    "People ask for this when they worry about denial of service or unauthorised access through runtime code."
+   ]
+  },
+  "trail-of-bits-skills/supply-chain-risk-auditor": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they want a project's dependencies checked for supply chain risk before a release or an engagement.",
+    "People ask for this when asking which npm, PyPI or Go packages are abandoned, archived, or controlled by a single publisher.",
+    "People ask for this when they need known advisories matched to the exact versions in their lockfile.",
+    "People ask for this when they worry that installing a package could run harmful scripts on their machine."
+   ]
+  },
+  "trail-of-bits-skills/taint-trace": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when a taint analysis tool misses flows, cannot resolve framework bindings or gives false positives.",
+    "People ask for this when wanting to fix the sources, sinks and sanitizers a static analyser uses so it fits their codebase.",
+    "People ask for this when asking why untrusted input does not seem to reach a dangerous call in the analyser's results.",
+    "People ask for this when wanting an existing taint analyser rerun after its models are repaired."
+   ]
+  },
+  "trail-of-bits-skills/testing-handbook-generator": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they want a new skill written from a page of the Trail of Bits Testing Handbook (appsec.guide).",
+    "People ask for this when they need existing handbook-based skills refreshed after the handbook changed.",
+    "People ask for this when they mention the testing handbook or appsec.guide and want it turned into skills for Claude Code.",
+    "People ask for this when maintaining a set of security testing skills built from that handbook."
+   ]
+  },
+  "trail-of-bits-skills/token-integration-analyzer": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they are about to integrate or accept arbitrary ERC20 or ERC721 tokens in a protocol and want the risks checked.",
+    "People ask for this when wanting a token implementation tested for conformity to the ERC20 or ERC721 standard.",
+    "People ask for this when asking about odd tokens that charge fees on transfer, rebase, skip return values or can blocklist addresses.",
+    "People ask for this when wanting a review of owner privileges and on-chain facts like supply and holder concentration for a token contract."
+   ]
+  },
+  "trail-of-bits-skills/ton-vulnerability-scanner": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they are auditing smart contracts on TON written in FunC.",
+    "People ask for this when wanting to check Jetton token handling for fake Jetton contracts.",
+    "People ask for this when they are worried about integers misused as booleans, or forwarding TON without checking gas.",
+    "People ask for this when asking for a security review of a TON contract before launch."
+   ]
+  },
+  "trail-of-bits-skills/trailmark": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they want a graph of a codebase's functions, classes and calls for security analysis, from source or binaries.",
+    "People ask for this when asking which call paths run from user input to sensitive functions, or where the complexity hotspots are.",
+    "People ask for this when they want to map the attack surface, list entry points, trace taint or measure the blast radius of a change.",
+    "People ask for this when needing to import SARIF, weAudit or other findings and look at them on the graph."
+   ]
+  },
+  "trail-of-bits-skills/trailmark-finding-triage": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they have one security finding, such as a SARIF result, an annotation or a suspicious function, and want to know whether it is reachable.",
+    "People ask for this when needing to decide if a static analysis result is worth acting on before writing an exploit.",
+    "People ask for this when they want evidence gathered on a finding's entry paths, taint, callers and callees.",
+    "People ask for this when asking what to manually check next for a candidate issue."
+   ]
+  },
+  "trail-of-bits-skills/trailmark-review-gate": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they are reviewing a branch, pull request, fix commit or release diff and want a security check of its structure before merge.",
+    "People ask for this when wanting to catch new entry points, new tainted paths or removed validation and authorisation calls.",
+    "People ask for this when asking whether a change made sensitive code newly reachable or widened a privilege boundary.",
+    "People ask for this when wanting a short evidence packet reviewers can cite beside the line-by-line review."
+   ]
+  },
+  "trail-of-bits-skills/trailmark-structural": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they want a full structural analysis of a codebase: hotspots, taint, blast radius, privilege boundaries and attack surface.",
+    "People ask for this when asking for detailed structural data on a target for a larger analysis run.",
+    "People ask for this when they need counts and summaries of proxy nodes, type references or entry point details from the code graph.",
+    "People ask for this when saying \"run the structural analysis\" on a project."
+   ]
+  },
+  "trail-of-bits-skills/trailmark-summary": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they want a quick structural overview of a codebase: which languages it uses, how many entry points it has and what it depends on.",
+    "People ask for this when another analysis step needs a short summary of the target before going deeper.",
+    "People ask for this when asking for a code summary without a long analysis.",
+    "People ask for this when wanting a first look at an unfamiliar project."
+   ]
+  },
+  "trail-of-bits-skills/trailmark-variant-neighborhood": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they found one vulnerability and want to find similar ones elsewhere in the code.",
+    "People ask for this when asking for sibling functions, shared callers and callees or code using the same sensitive operation as a known bug.",
+    "People ask for this when they need candidate places to look for variants of an issue, to feed into a Semgrep rule or a manual review.",
+    "People ask for this when wanting review targets, not confirmed findings."
+   ]
+  },
+  "trail-of-bits-skills/validate-bug": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when someone supplied a bug and a proof-of-concept package and they want it rerun and judged independently before any patching.",
+    "People ask for this when wanting to know if a reported bug is real, or a false alarm or a mistake in the report.",
+    "People ask for this when asking for a second pair of eyes on a PoC before spending time on a fix.",
+    "People ask for this when a finding needs a clear verdict on whether it reproduces."
    ]
   },
   "trail-of-bits-skills/variant-analysis": {
@@ -3260,6 +4025,15 @@
     "People ask for this when triaging a list of look-alike code sites against a known root cause."
    ]
   },
+  "trail-of-bits-skills/vector-forge": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they want new cryptographic test vectors that exercise code their current tests miss.",
+    "People ask for this when asking where their Wycheproof or other test vector coverage falls short.",
+    "People ask for this when they want mutation testing used to find tests that let broken code through, and new vectors made to catch it.",
+    "People ask for this when they need a cross-implementation test suite for a crypto primitive, with proof the new vectors help."
+   ]
+  },
   "trail-of-bits-skills/vulnerability-triage-brocards": {
    "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
    "lines": [
@@ -3267,6 +4041,42 @@
     "People ask for this when they are flooded with security reports, many from automated tools, and need a quick way to dismiss the weak ones fairly.",
     "People ask for this when applying rules of thumb like no vulnerability without a threat model, outside real usage, or from documented behavior.",
     "People ask for this when deciding whether to accept, dismiss or ask for more information on a security finding before deeper analysis."
+   ]
+  },
+  "trail-of-bits-skills/writing-lean-proofs": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they are proving a theorem or formalising mathematics or a specification in Lean 4.",
+    "People ask for this when wanting Lean proofs reviewed for readability, or long tactic proofs broken into lemmas.",
+    "People ask for this when they have sorry placeholders to fill in, or proofs that are slow or hit maxHeartbeats timeouts.",
+    "People ask for this when designing a Lean library following Mathlib conventions, or writing custom tactics, macros or linters."
+   ]
+  },
+  "trail-of-bits-skills/wycheproof": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they want to test a cryptographic implementation against Project Wycheproof's test vectors.",
+    "People ask for this when asking whether their AES, RSA, ECDSA or ECDH code stands up to known attacks and edge cases.",
+    "People ask for this when two crypto libraries give different answers on the same input and they need to find out which is wrong.",
+    "People ask for this when they need help reading a failed test vector result."
+   ]
+  },
+  "trail-of-bits-skills/yara-rule-authoring": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they want to write YARA or YARA-X rules to detect malware.",
+    "People ask for this when reviewing or speeding up an existing YARA rule, or cutting its false positives.",
+    "People ask for this when they need to migrate rules from legacy YARA to YARA-X.",
+    "People ask for this when asking how to pick good strings for a detection signature, or hunt for threats and indicators of compromise."
+   ]
+  },
+  "trail-of-bits-skills/zeroize-audit": {
+   "pinned": "149d7b21f4067765b82e67029730b42d228ef4b4",
+   "lines": [
+    "People ask for this when they want to check that secrets such as keys, passwords or tokens are wiped from memory after use in C, C++ or Rust.",
+    "People ask for this when they suspect the compiler removed code that clears sensitive data.",
+    "People ask for this when auditing cryptographic or authentication code for leftover secrets.",
+    "People ask for this when they need assembly-level evidence that a wipe really happens."
    ]
   },
   "ui-ux-pro-max/ui-ux-pro-max": {
