@@ -33,17 +33,21 @@
 # and fonts): Markdown output, as ARS does without them. Its update check is off
 # (ARS_UPDATE_CHECK=0); its scripts run on the system Python as its plugin's do.
 #
-# Its checkpoints: the task is the person's own turn; a checkpoint the task does not answer
-# ends the run with its question in the report, and in the pipeline each FULL and MANDATORY
-# checkpoint is a reset boundary in its Material Passport (ARS_PASSPORT_RESET=1, its own
-# switch), continued by a new run with resume_from_passport=<hash>.
+# Its checkpoints and dialogues: the person answers them during the run through Haskap's
+# ask_person tool (harness.entries.ask_person), the run held while it waits: every checkpoint,
+# its Socratic modes (deep-research socratic, academic-paper plan, academic-paper-reviewer
+# guided, revision-coach) one question at a time, and its consent questions. The task's own
+# answer to a checkpoint is taken first; a question no one answers ends the run there, with it
+# in the report. Its pipeline goes on past each answered checkpoint, as ARS does by default
+# (ARS_PASSPORT_RESET unset); resume_from_passport=<hash> still resumes an earlier passport.
 schema: 1
 id: academic-research-skills
 name: Academic Research Skills
 summary: >-
   Teams of agents for academic work: research from verified sources, the paper written,
   reviewed by five reviewers, revised and checked for integrity, or studies screened for a
-  systematic review. It stops at each checkpoint for your decision.
+  systematic review. It asks you at each checkpoint and waits for your decision, and can
+  think a question or a paper through with you, one question at a time.
 outcome: Research, write and review an academic paper
 kind: skill-pack
 shelf: research
@@ -77,10 +81,8 @@ pack:
     agents: agents
     hooks: hooks
     folders: [scripts]
-  # Its own documented switches: each checkpoint of the pipeline a reset boundary; no update
-  # check (it would reach GitHub).
+  # Its own documented switch: no update check (it would reach GitHub).
   env:
-    ARS_PASSPORT_RESET: "1"
     ARS_UPDATE_CHECK: "0"
   # One brief for every entry point, naming the skill each starts ({entry_point}).
   brief: brief.md
@@ -101,7 +103,8 @@ entry_points:
   - id: research
     summary: >-
       Researches a question with Deep Research's team of agents: sources searched, verified
-      and graded, synthesised and written up as a report, challenged by its devil's advocate.
+      and graded, synthesised and written up as a report, challenged by its devil's advocate;
+      or, in its Socratic mode, finds the question with you, one question at a time.
     uses: change
     inputs:
       - {name: task, kind: task}
@@ -112,7 +115,8 @@ entry_points:
   - id: write
     summary: >-
       Writes an academic paper with Academic Paper's team: its configuration, outline,
-      arguments, draft, citation check, abstract and peer review.
+      arguments, draft, citation check, abstract and peer review; or plans it with you chapter
+      by chapter, or coaches you through reviewers' comments.
     uses: change
     inputs:
       - {name: task, kind: task}
@@ -123,7 +127,8 @@ entry_points:
   - id: review
     summary: >-
       Reviews the manuscript in your files with a five-reviewer panel, then an editorial
-      decision and a revision roadmap; the manuscript is never changed.
+      decision and a revision roadmap, or walks you through its issues one by one; the
+      manuscript is never changed.
     uses: change
     inputs:
       - {name: task, kind: task}
@@ -170,6 +175,7 @@ risk:
     - Its skills run the Python scripts its repository ships, on files in the working copy; each command is checked before it runs.
     - On Claude Code its own two hooks run its shipped scripts at the start and before each write; they can refuse a write, never allow one Haskap refuses.
     - It searches and reads public pages and Semantic Scholar's public API through Haskap, on the run's limits; its sandbox has no other way out.
+    - It asks you questions while it runs and waits for your answers; the run is held while a question waits.
 tests:
   offline: [tests/entries/test_skill_packs.py, tests/entries/test_academic_research_skills_pack.py]
   live: []
@@ -180,8 +186,9 @@ tests:
 # Academic Paper's eight phases (academic-paper/SKILL.md); the reviewer's three phases with its
 # conformance and synthesis checks (academic-paper-reviewer/SKILL.md, "v3.6.2 Sprint Contract
 # Hard Gate"); and SR-Screener's seven phases (sr-screener/SKILL.md). Each "Your go-ahead" is a
-# checkpoint of its own: the run stops there unless the task answers it. Steps that are a
-# dialogue with you (Socratic modes, revision coaching) are left out: a run cannot hold one.
+# checkpoint of its own: it asks you there and the run waits for your answer (unless the task
+# answers it). Its dialogue modes (Socratic, guided, revision coaching) run inside these steps,
+# one question to you at a time, through the same tool (harness.entries.ask_person).
 graph:
   rows:
     - id: research
@@ -197,11 +204,11 @@ graph:
         - id: go-research
           kind: check
           label: Your go-ahead
-          note: Ends this run
+          note: Asks you
           does: >-
-            The stage's checkpoint, with what it made and its decision dashboard: recorded in
-            the Material Passport, and the run stops unless the task answers it. You continue
-            with resume_from_passport.
+            The stage's checkpoint, with what it made and its decision dashboard, recorded in
+            the Material Passport: it asks you, and the run waits for your answer unless the
+            task gave it.
     - id: write
       label: 2 Write
       steps:
@@ -213,7 +220,7 @@ graph:
         - id: go-write
           kind: check
           label: Your go-ahead
-          note: Ends this run
+          note: Asks you
           does: The stage's checkpoint, as after research.
     - id: integrity
       label: 2.5 Integrity
@@ -241,8 +248,8 @@ graph:
           label: Your decision
           note: Accept, revise or reject
           does: >-
-            A checkpoint that cannot be skipped: you choose from the editorial decision; the
-            run stops here.
+            A checkpoint that cannot be skipped: it asks you to choose from the editorial
+            decision, and waits for your answer.
     - id: revise
       label: 4 Revise
       steps:
@@ -254,7 +261,7 @@ graph:
         - id: go-revise
           kind: check
           label: Your go-ahead
-          note: Ends this run
+          note: Asks you
           does: The stage's checkpoint, as after research.
     - id: rereview
       label: 3' Re-review, 4' Re-revise
@@ -352,8 +359,11 @@ graph:
             - id: go-scope
               kind: check
               label: Your go-ahead
-              note: Ends this run
-              does: You confirm the question and method before any search; the run stops here unless the task answers it.
+              note: Asks you
+              does: >-
+                It asks you to confirm the question and method before any search (in its
+                socratic mode, after a dialogue with you that finds the question), and waits
+                for your answer unless the task gave it.
         - id: investigate
           label: Investigate
           steps:
@@ -457,12 +467,13 @@ graph:
               note: The paper's configuration
               does: >-
                 Sets the paper type, discipline, journal, citation style, language and length,
-                from the task.
+                from the task and its questions to you (in its plan mode, a Socratic dialogue
+                that plans each chapter with you).
             - id: go-config
               kind: check
               label: Your go-ahead
-              note: Ends this run
-              does: You confirm the configuration; the run stops here unless the task answers it.
+              note: Asks you
+              does: It asks you to confirm the configuration, and waits for your answer unless the task gave it.
         - id: sources
           label: Sources
           steps:
@@ -485,7 +496,7 @@ graph:
               kind: check
               label: Your go-ahead
               note: Approve the outline
-              does: You approve or change the outline; the run stops here unless the task answers it.
+              does: It asks you to approve or change the outline, and waits for your answer unless the task gave it.
         - id: argue
           label: Argue
           steps:
@@ -562,8 +573,9 @@ graph:
               label: Your go-ahead
               note: Confirm the cards
               does: >-
-                You confirm the reviewer cards before any reviewer starts; the run stops here
-                unless the task says to skip it.
+                It asks you to confirm the reviewer cards before any reviewer starts, and waits
+                for your answer unless the task says to skip it. (In its guided mode, it then
+                walks you through the issues one question at a time.)
         - id: panel
           label: Panel
           steps:
@@ -623,7 +635,7 @@ graph:
               kind: check
               label: Your go-ahead
               note: Confirm the protocol
-              does: No record is read until you confirm the rules; the run stops here unless the task does.
+              does: No record is read until you confirm the rules; it asks you, and waits for your answer unless the task gave it.
         - id: records
           label: Records
           steps:

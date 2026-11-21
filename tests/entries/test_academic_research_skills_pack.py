@@ -146,9 +146,9 @@ def test_its_web_is_haskaps_and_it_has_no_key_or_way_out_of_its_own():
     for host in m.pack.hosts:
         (srv,) = web_tool.servers(web_ctx(Path("/nonexistent"), ID, host=host)).values()
         assert srv["tools"] == ["fetch", "search"]
-    # Its own switches only: each pipeline checkpoint a reset boundary, no update check.
-    # Never a cross-model model, a key or an endpoint.
-    assert dict(m.pack.env) == {"ARS_PASSPORT_RESET": "1", "ARS_UPDATE_CHECK": "0"}
+    # Its own switch only: no update check. Its checkpoints are answered in the run (no reset
+    # boundaries). Never a key or an endpoint.
+    assert dict(m.pack.env) == {"ARS_UPDATE_CHECK": "0"}
 
 
 # ------------------------------------------------------------------ its plugin parts
@@ -272,8 +272,13 @@ def test_the_brief_names_the_skill_the_checkpoints_and_what_is_off(tmp_path, poi
     assert f"You were started as **{point}**" in text and f"`{point}`: `{skill}`" in text
     assert str(e.source_dir) in text and f"{tmp_path / 'out'}/report.md" in text
     assert "{" + "source}" not in text and "{" + "entry_point}" not in text
-    assert "No one can answer you during this run" in text
-    assert "resume_from_passport=<hash>" in text and "ARS_PASSPORT_RESET=1" in text
+    # The person answers its checkpoints, its dialogue modes and its consent questions during
+    # the run, through Haskap's ask tool; its pipeline goes on past each, as ARS does by default.
+    assert "Ask the person, and wait for their answer" in text
+    assert "mcp__haskap-ask__ask_person" in text
+    for mode in ("`socratic`", "`plan`", "`guided`", "`revision-coach`"):
+        assert mode in text
+    assert "`ARS_PASSPORT_RESET` is not set" in text and "resume_from_passport=<hash>" in text
     assert "https://api.semanticscholar.org/graph/v1/paper/search" in text
     assert "`fetch`" in text and "no `S2_API_KEY`" in text
     assert "`ARS_CROSS_MODEL` is not set" in text and "no Pandoc or tectonic" in text
