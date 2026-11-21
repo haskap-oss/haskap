@@ -329,6 +329,12 @@ function catalogCard(e){
       catalogFollow(c, e, ins, box, go, j);
     };
     ins.onclick = go;
+    if (e.licence_accept && !e.licence_accept.accepted) {
+      // A licence to accept first (its Setup, in its pop-up): Install opens it to read.
+      ins.textContent = 'Read licence to install'; ins.dataset.needsLicence = '1';
+      ins.setAttribute('aria-label', 'Read and accept ' + e.licence_accept.title + ' to install ' + e.name);
+      ins.onclick = () => catalogPopOpen(e.id, 'workflow', true);
+    }
     acts.append(ins);
     if (e.install) catalogFollow(c, e, ins, box, go, e.install);
   }
@@ -611,9 +617,9 @@ function catalogWorkflow(body, e){
   catalogSetup(page, e);
   // A skill pack: Use it.
   if (e.kind === 'skill-pack') { const use = el('section', 'cat-use'); use.dataset.part = 'catalog-use'; page.append(use); catalogUse(use, e); }
-  // Its Setup (accounts, services, scheduled jobs, what it keeps), only once it is installed
-  // (page/entry_setup.js).
-  if (e.installed && typeof drawEntrySetup === 'function') {
+  // Its Setup (accounts, services, scheduled jobs, what it keeps), only once it is installed,
+  // and before then the licence it asks to be accepted first, if any (page/entry_setup.js).
+  if ((e.installed || e.licence_accept) && typeof drawEntrySetup === 'function') {
     const setupBox = el('div'); setupBox.dataset.part = 'catalog-setup'; page.append(setupBox); drawEntrySetup(setupBox, e);
   }
   body.append(page, foot);

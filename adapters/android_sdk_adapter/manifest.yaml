@@ -1,0 +1,226 @@
+# adapters/android_sdk_adapter/manifest.yaml
+# Purpose: Android SDK ("Build apps for Android"): Google's Android SDK command-line tools,
+#   platform-tools, build-tools 36, the Android 36 and 37 platforms, NDK r27c and CMake 3.22.1,
+#   with Eclipse Temurin JDK 17, given to a host agent (Claude Code, Codex or OpenCode), and to
+#   Game Dev Skills' runs once it is installed (that pack's pack.companions), where Godot exports
+#   Android builds with it.
+# Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.packs,
+#   harness.entries.broker (a companion of Game Dev Skills), tests/entries/test_android_sdk.py.
+#
+# Non-free: Google publishes the SDK only as downloads under its Android Software Development Kit
+# License Agreement (no repository licenses it), which allows it only for making apps for
+# Android and which Google's own sdkmanager makes everyone accept before it installs anything.
+# So it is in the non-free area (harness.entries.areas), labelled so where its licence is shown,
+# never on a shelf of its own (it sits with the games), and Haskap installs it only once the
+# person has read and accepted that agreement in its Setup (install.accept,
+# harness.entries.licence_accept): who accepted it, when, and the hash of the text are kept in
+# its state, and a changed text is asked again. Its source record (nonfree_upstream/android-sdk)
+# is a vendor terms record: the agreement's text as Google's repository2-3.xml gives it
+# (<license id="android-sdk-license">, dated January 16, 2019), pinned by its sha256.
+#
+# The SDK's parts are Google's own downloads, the files and sha256 Unity's 6000.3.29f1 release
+# names (adapters/unity_adapter, each equal to the sha1 in Google's repository2-3.xml where
+# Google still lists it), laid out as sdkmanager lays them out; Temurin JDK 17 (GPL-2.0 with the
+# Classpath exception, the JDK Godot's Android export asks for) by GitHub's sha256 of its release
+# asset. Google publishes the SDK's Linux tools for x86-64 only, so it is installed on Linux
+# x86-64; its macOS downloads are not pinned yet, so a Mac is refused as not installed.
+# A debug keystore (androiddebugkey, the password "android", as Android Studio makes one) is
+# generated with the JDK's keytool when it is installed (install.builds, in a sandbox with no
+# network), so debug builds are signed from the first run; release builds use the project's own
+# keystore.
+schema: 1
+id: android-sdk
+name: Android SDK
+summary: >-
+  Google's Android SDK for building and signing Android apps: the command-line tools,
+  platform-tools (adb), build-tools 36, the Android 36 and 37 platforms, NDK r27c and CMake, with
+  JDK 17 and a debug keystore. Game Dev Skills exports Godot games to Android with it once it is
+  installed.
+outcome: Build apps for Android
+kind: skill-pack
+shelf: games
+group: games
+upstream:
+  kind: vendor-terms
+  # Google's repository index, whose android-sdk-license element is the agreement's text.
+  repo: https://dl.google.com/android/repository/repository2-3.xml
+  commit: ""
+  # The date the agreement's text gives itself.
+  tag: "2019-01-16"
+  licence: LicenseRef-Android-SDK-License
+  licence_files: [TERMS.txt]
+  authors: Google LLC (the SDK); the Eclipse Adoptium project (Temurin JDK 17)
+source:
+  path: nonfree_upstream/android-sdk
+install:
+  method: release
+  # The agreement the person accepts in its Setup before it is installed.
+  accept:
+    title: Android Software Development Kit License Agreement
+    file: TERMS.txt
+    sha256: 1f8729233617b193fd619213792ae16a41b95d2bbbf525dfe66998252ba68b16
+  release:
+    # The command-line tools (sdkmanager, avdmanager, apkanalyzer, lint) as cmdline-tools/latest.
+    linux-x64:
+      url: https://dl.google.com/android/repository/commandlinetools-linux-15641748_latest.zip
+      sha256: a66d5ef0238fc0162e9c1446602ce0dd41702d4dd7a94d2ce42d12b7f80baf7e
+      size: 174244366
+      unpack: zip
+      to: sdk/cmdline-tools/latest
+      strip: 1
+  program: sdk/cmdline-tools/latest/bin/sdkmanager
+  extra:
+    linux-x64:
+      - url: https://dl.google.com/android/repository/platform-tools_r37.0.1-linux.zip
+        sha256: d230f13842f60f782a8645f9c813f8f845bf36089ea7289f28c48f17979313f1
+        size: 9054187
+        unpack: zip
+        to: sdk
+      - url: https://dl.google.com/android/repository/build-tools_r36_linux.zip
+        sha256: 5d9ac77fb6ff43d9da518a337b4fcf8f9097113df531d99ccefe80ef7ce8250b
+        size: 63737259
+        unpack: zip
+        to: sdk/build-tools/36.0.0
+        strip: 1
+      - url: https://dl.google.com/android/repository/platform-36_r02.zip
+        sha256: 37607369a28c5b640b3a7998868d45898ebcb777565a0e85f9acf36f29631d2e
+        size: 65878410
+        unpack: zip
+        to: sdk/platforms
+      - url: https://dl.google.com/android/repository/platform-37.0_r02.zip
+        sha256: 840b23e827f96e64aea4c89a1194aac3dc5f6bad37edb231c5c795d890330e8d
+        size: 67281901
+        unpack: zip
+        to: sdk/platforms
+      # NDK r27c is 27.2.12479018, where sdkmanager puts it.
+      - url: https://dl.google.com/android/repository/android-ndk-r27c-linux.zip
+        sha256: 59c2f6dc96743b5daf5d1626684640b20a6bd2b1d85b13156b90333741bad5cc
+        size: 663987688
+        unpack: zip
+        to: sdk/ndk/27.2.12479018
+        strip: 1
+      - url: https://dl.google.com/android/repository/cmake-3.22.1-linux.zip
+        sha256: 9196644852a978012caf7a4067ba1898debf6cc204c3341562771e31080d6869
+        size: 22308647
+        unpack: zip
+        to: sdk/cmake/3.22.1
+      # Eclipse Temurin JDK 17.0.21.1+2, by GitHub's sha256 of the release asset.
+      - url: https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.21.1%2B2/OpenJDK17U-jdk_x64_linux_hotspot_17.0.21.1_2.tar.gz
+        sha256: 0b0ac5eab6db6abaec68c9913bcddb31321e5da411c45073d520d9c125e6f7b4
+        size: 193630735
+        unpack: tar.gz
+        to: jdk
+        strip: 1
+  builds:
+    linux-x64:
+      # The debug keystore Android debug builds are signed with, made by the JDK's own keytool.
+      - name: Android debug keystore
+        source: jdk
+        path: [jdk/bin]
+        steps:
+          - [keytool, -genkeypair, -keystore, "{install}/debug.keystore", -storetype, PKCS12,
+             -storepass, android, -keypass, android, -alias, androiddebugkey, -keyalg, RSA,
+             -keysize, "2048", -validity, "10000", -dname, "CN=Android Debug,O=Android,C=US",
+             -noprompt]
+        makes: [debug.keystore]
+pack:
+  # Claude Code first: it is the Claude plan's own client; Codex is the ChatGPT plan's.
+  hosts: [claude-code, codex, opencode]
+  tools:
+    sdkmanager: sdk/cmdline-tools/latest/bin/sdkmanager
+    avdmanager: sdk/cmdline-tools/latest/bin/avdmanager
+    apkanalyzer: sdk/cmdline-tools/latest/bin/apkanalyzer
+    adb: sdk/platform-tools/adb
+    apksigner: sdk/build-tools/36.0.0/apksigner
+    zipalign: sdk/build-tools/36.0.0/zipalign
+    aapt2: sdk/build-tools/36.0.0/aapt2
+    d8: sdk/build-tools/36.0.0/d8
+    java: jdk/bin/java
+    javac: jdk/bin/javac
+    keytool: jdk/bin/keytool
+    jarsigner: jdk/bin/jarsigner
+  brief: brief.md
+  # The SDK's and the JDK's own settings, and Godot's for its Android export: the SDK and JDK
+  # (Godot's editor takes ANDROID_HOME and JAVA_HOME as its export/android paths) and the debug
+  # keystore made at install (Godot's documented GODOT_ANDROID_KEYSTORE_DEBUG_PATH and _USER;
+  # its password is Godot's own default for a debug keystore, "android").
+  env:
+    ANDROID_HOME: "{install}/sdk"
+    ANDROID_SDK_ROOT: "{install}/sdk"
+    ANDROID_NDK_HOME: "{install}/sdk/ndk/27.2.12479018"
+    JAVA_HOME: "{install}/jdk"
+    GODOT_ANDROID_KEYSTORE_DEBUG_PATH: "{install}/debug.keystore"
+    GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
+entry_points:
+  - id: build
+    summary: >-
+      Builds, signs or checks the Android app in the working copy as the task asks, with the
+      Android SDK's tools and the project's own build.
+    uses: change
+    inputs:
+      - {name: task, kind: task}
+    outputs:
+      - {name: change, kind: files}
+    timeout_s: 3600
+network:
+  models: proxy-only
+  search: none
+  # A Gradle build's dependencies (Google's Maven repository, Maven Central, the Gradle plugin
+  # portal), more hosts than a manifest names: through the public-web way out, each connection
+  # checked, recorded and counted.
+  web: public
+sandbox:
+  workspace: rw
+compute:
+  local: true
+  machine: true
+  platforms: [linux-x64]
+  gpu: none
+  # A Gradle build's daemon and the NDK's compilers beside its host.
+  memory_mb: 8192
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search: recorded
+  risky_commands: hooks
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R2
+  reasons:
+    - "It runs Google's Android SDK, programs that are not open source, under Google's licence agreement, which you accept before it is installed; Haskap asks before a plan uses it whether the work is an Android app."
+    - The project's own Gradle build scripts and the SDK's tools run in the sandbox; each command the agent runs is checked first.
+    - "A Gradle build's dependencies come from public repositories through the public-web way out; each connection is recorded."
+tests:
+  offline: [tests/entries/test_skill_packs.py, tests/entries/test_android_sdk.py,
+            tests/entries/test_licence_accept.py]
+  live: [claude_sub, chatgpt_sub]
+graph:
+  rows:
+    - id: build
+      label: Build the app
+      steps:
+        - id: developer
+          kind: agent
+          label: Android developer
+          note: Your coding agent
+          does: >-
+            Changes the app as the task asks and builds it with the project's own build (Gradle,
+            or Godot's Android export) on the pinned SDK and JDK.
+    - id: check
+      label: Check the package
+      steps:
+        - id: sign
+          kind: check
+          label: apksigner verify
+          note: Signed and aligned
+          does: >-
+            Checks the APK or app bundle it built is aligned and signed (the debug keystore for
+            a debug build), and looks inside it with apkanalyzer.
+  loops:
+    - {id: rounds, rows: [build, check], label: Until its checks pass}
+  edges:
+    - {from: developer, to: sign}
+    - {from: sign, to: developer, back: true, label: "A check fails: fix it"}
+    - {from: sign, to: end, label: When they pass}

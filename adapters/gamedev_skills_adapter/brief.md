@@ -16,6 +16,11 @@ descriptions. Their engines are installed for you, each a pinned release, on you
   {install}/templates ~/.local/share/godot/export_templates/4.7.2.stable` (and
   `{install}/mono-templates` as `4.7.2.stable.mono`). Or name them in a preset's
   `custom_template/release` and `custom_template/debug`.
+- **Android exports** need the catalog's Android SDK entry, which the person installs on its
+  own (Google's licence). When `ANDROID_HOME` is set, it is installed: Godot's Android export
+  takes its SDK (`ANDROID_HOME`), JDK 17 (`JAVA_HOME`) and debug keystore
+  (`GODOT_ANDROID_KEYSTORE_DEBUG_PATH`) as its settings, and `apksigner` and `adb` are on your
+  PATH. When it is not set, say that an Android export needs the Android SDK entry.
 - **Rust 1.99.1** (`cargo`, `rustc`, `rustfmt`, `cargo-clippy`) for Bevy, with the ALSA,
   libudev, Wayland and xkbcommon files Bevy links against on Linux.
 - **Go 1.27.4** (`go`, `gofmt`) for Ebitengine, with the X11 and GL headers its build needs.

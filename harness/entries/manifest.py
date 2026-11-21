@@ -291,6 +291,24 @@ class Build(_Strict):
         return self
 
 
+# A licence the person reads and accepts in an entry's Setup before Haskap installs it (a
+# vendor's SDK licence that its own installer would make them accept): its title as the vendor
+# gives it, its text (a file of the entry's pinned source: its vendor terms record's text), and
+# that text's sha256, so what is accepted is exactly what is pinned and a changed licence is
+# asked again (harness.entries.licence_accept).
+class Acceptance(_Strict):
+    title: str
+    file: str
+    sha256: str
+
+    @model_validator(mode="after")
+    def _sound(self) -> Acceptance:
+        _inside(self.file, "install.accept.file")
+        if not re.fullmatch(r"[0-9a-f]{64}", self.sha256) or not self.title.strip():
+            raise ValueError("install.accept names the licence's title and its text's sha256")
+        return self
+
+
 class Install(_Strict):
     # "none": nothing to install, only for a skill pack (its skills are read from its
     #   pinned source; its host entry is installed on its own).
@@ -362,6 +380,10 @@ class Install(_Strict):
     #   computer use's desktop driver), installed with it for this machine and readable in its
     #   jail; its adapter puts them where it looks for them.
     toolchains: tuple[str, ...] = ()
+    # A licence the person must accept before it is installed (Google's Android SDK licence
+    #   agreement), shown in its Setup with an Accept button (harness.entries.licence_accept);
+    #   None for one that asks nothing.
+    accept: Acceptance | None = None
 
     @field_validator("toolchains")
     @classmethod
@@ -1257,8 +1279,10 @@ _PACK_ENV_REFUSED_SUFFIXES = ("_PROXY", "_KEY", "_TOKEN", "_SECRET", "_BASE_URL"
 # The one kind of path a pack's env may set: where a tool finds what the pack pinned in its own
 # read-only installation (its value "{install}/..."), never a folder elsewhere and never a
 # search path for programs or libraries: Playwright's browsers folder (the pinned browser
-# build it starts, unpacked there).
-_PACK_ENV_INSTALL_PATHS = frozenset({"PLAYWRIGHT_BROWSERS_PATH"})
+# build it starts, unpacked there); Godot's Android export's debug keystore (the one the
+# Android SDK entry makes when it is installed).
+_PACK_ENV_INSTALL_PATHS = frozenset({"PLAYWRIGHT_BROWSERS_PATH",
+                                     "GODOT_ANDROID_KEYSTORE_DEBUG_PATH"})
 
 
 # What a skill pack is: the host agents it runs on (in order of preference) and what it
@@ -1381,6 +1405,13 @@ class Pack(_Strict):
     #   program (Unity's editor for Game Dev Skills' unity-* skills), those skills read from
     #   that pack's source, unmodified at its pin and under its licence.
     skills_from: str = ""
+    # Listed skill packs whose tools and settings its runs are given too, when the person has
+    #   installed them (and accepted their licence, if they ask for one): a non-free companion
+    #   that a free pack's skills use where it is there, never one it needs (Game Dev Skills'
+    #   Godot exports Android builds with the Android SDK). Its tools come after the pack's own
+    #   (a name the pack has is the pack's), its settings never over the pack's
+    #   (harness.entries.broker, _companions).
+    companions: tuple[str, ...] = ()
     # Programs of the pack's own installation (install.method release: the engine its
     #   instructions run, such as Godot), by the command name its instructions call them by
     #   ({"godot": "<path in the installation>"}): each is bound read-only into its host's
@@ -1790,6 +1821,9 @@ class EntryManifest(_Strict):
                                      "which are not free")
             elif not self.upstream.commit:
                 raise ValueError("upstream.commit is required with a source copy")
+        if self.install.accept is not None and self.source is None:
+            raise ValueError("install.accept's licence text is a file of the entry's pinned "
+                             "source")
         ids = [e.id for e in self.entry_points]
         if len(ids) != len(set(ids)):
             raise ValueError("entry point ids must be unique")

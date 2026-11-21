@@ -2136,6 +2136,11 @@
     }
    ]
   },
+  "android-sdk": {
+   "pinned": "",
+   "area": "non-free",
+   "skills": []
+  },
   "blender-mcp": {
    "pinned": "8f40787fbde8e6d8fe51c5a3553e5635fff40d2b",
    "area": "main",

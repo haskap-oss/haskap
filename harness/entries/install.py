@@ -332,6 +332,14 @@ def install(entry: Entry, *, index_url: str = "", data_url: str = "") -> str:
     why = entry.source_refusal()
     if why:
         _refuse(f"refused: {why}")
+    # A licence the person must accept first (install.accept): refused until they accept
+    # exactly its pinned text in its Setup (harness.entries.licence_accept).
+    from harness.entries import licence_accept
+
+    try:
+        licence_accept.require(entry)
+    except licence_accept.NotAccepted as exc:
+        _refuse(f"refused: {exc}")
     _restore_skills_source(entry)
     m = entry.manifest.install
     if m.method == "binary" and m.toolchain not in BINARIES:

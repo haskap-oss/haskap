@@ -9,7 +9,9 @@
 # release asset when pinned), on its host's PATH (pack.tools, pack.platform_tools), all open
 # source:
 # * Godot 4.7.2 (MIT), the standard and the .NET builds, with every platform's export templates
-#   for both, and the .NET 9 SDK 9.0.319 (MIT): the godot-* skills;
+#   for both, and the .NET 9 SDK 9.0.319 (MIT): the godot-* skills; Godot's Android exports use
+#   the catalog's Android SDK entry (non-free: Google's licence) where the person installed it
+#   (pack.companions), never needed;
 # * Rust 1.99.1 (MIT or Apache-2.0): bevy-ecs, with the ALSA, libudev, Wayland and xkbcommon
 #   files Bevy links against on Linux (Ubuntu 26.04's packages, LGPL-2.1-or-later and MIT);
 # * Go 1.27.4 (BSD-3-Clause): ebitengine-game, with the X11 and GL headers (Ubuntu 26.04's
@@ -1036,6 +1038,10 @@ pack:
   # What Bevy's builds link against on Linux, with their pkg-config files (the folder of the
   # computer it is installed on; the other is not there).
   libraries: [sysroot/usr/lib/x86_64-linux-gnu, sysroot/usr/lib/aarch64-linux-gnu]
+  # Non-free companions its skills use where the person installed them, never needed: the
+  # Android SDK (Google's licence, accepted in its Setup), with which godot-export's Android
+  # export runs (its SDK, JDK 17 and debug keystore are Godot's export settings).
+  companions: [android-sdk]
   python: venv
   brief: brief.md
   # Its toolchains' own switches: no telemetry, first-run messages or update notices; Cargo's

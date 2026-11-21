@@ -10,6 +10,10 @@
 //   generic row of the installed entries with something to set up (none: no row), Settings >
 //   Memory's entries' memory under each entry's name, and the Connect in place a plan or run
 //   card shows for an account its entry can use that is not connected (entryAccountsInline).
+//   A licence the entry asks to be accepted before it is installed (Google's Android SDK
+//   licence) is the one part shown before then too: its text, Accept (POST
+//   /api/entries/<id>/licence/accept with the shown text's sha256), and once accepted, who
+//   accepted it and when; a licence that changed since is asked again.
 // Used by: page/catalog.js (catalogWorkflow: drawEntrySetup), index.html drawSystemSection
 //   (drawInstalledEntriesRow), page/memory.js (drawEntryMemory), page/plan.js
 //   (entryAccountsInline); reads GET /api/entries/<id>/setup, /api/entries/<id>/home-file,
@@ -25,6 +29,7 @@ const ENTRY_SETUP_CSS = `
 .es-files{display:flex;gap:6px;flex-wrap:wrap}
 .es-mono{font-family:var(--mono);font-size:12.5px;overflow-wrap:anywhere}
 .es-inline{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:13.5px;margin:6px 0}
+.es-licence-text{max-height:260px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-family:var(--mono);font-size:12px;margin:0;padding:10px;border:1px solid var(--line, rgba(127,127,127,.3));border-radius:8px}
 `;
 (() => { const st = document.createElement('style'); st.textContent = ENTRY_SETUP_CSS; document.head.append(st); })();
 
@@ -108,16 +113,54 @@ function entryHomeChip(id, name, path){
   b.onclick = () => entryHomeFilePop(id, name, path); return b;
 }
 
-// Draws installed entry e's Setup into box (after its facts). Nothing for one not installed.
+// Returns: the Licence group of a Setup for licence l of entry e (harness.entries.licence_accept):
+// its text to read, and Accept, or who accepted it and when. done(licence) is told an acceptance.
+function entryLicenceGroup(e, l, done){
+  const g = el('div', 'es-group'); g.dataset.part = 'entry-setup-licence';
+  g.dataset.accepted = l.accepted ? '1' : '0';
+  g.append(el('h5', null, 'Licence to accept'));
+  const head = el('div', 'es-row');
+  head.append(el('b', 'es-grow', l.title), setTag(l.accepted ? 'Accepted' : 'Not accepted', l.accepted ? 'ok' : ''));
+  g.append(head);
+  if (l.accepted) {
+    const when = (l.accepted_at || '').replace('T', ' ').replace('+00:00', ' UTC');
+    const p = el('p', 'dim', 'Accepted by ' + (l.accepted_by || 'you') + (when ? ' on ' + when : '') + '.');
+    p.dataset.part = 'entry-licence-who'; g.append(p);
+  } else {
+    g.append(el('p', 'dim', (l.changed ? 'The licence changed since you accepted it. ' : '')
+      + 'Haskap installs ' + e.name + ' only after you read and accept this licence.'));
+  }
+  if (l.problem) { const p = el('p', 'problem', l.problem); p.dataset.part = 'entry-licence-problem'; g.append(p); }
+  if (l.text) {
+    const t = el('pre', 'es-licence-text', l.text); t.dataset.part = 'entry-licence-text';
+    t.tabIndex = 0; t.setAttribute('aria-label', l.title); g.append(t);
+  }
+  if (!l.accepted && l.text) {
+    const row = el('div', 'es-row');
+    const b = el('button', 'primary small', 'Accept'); b.type = 'button'; b.dataset.part = 'entry-licence-accept';
+    const msg = el('span', 'dim'); msg.setAttribute('role', 'status'); msg.dataset.part = 'entry-licence-msg';
+    b.onclick = async () => { b.disabled = true; msg.textContent = 'Saving…';
+      const out = await post('/api/entries/' + encodeURIComponent(e.id) + '/licence/accept', {sha256: l.sha256}).catch(x => ({error: String(x)}));
+      if (!out || out.error || !out.licence) { b.disabled = false; msg.textContent = (out && out.error) || 'It could not be saved.'; return; }
+      if (done) done(out.licence); };
+    row.append(b, msg); g.append(row);
+  }
+  return g;
+}
+
+// Draws entry e's Setup into box (after its facts): an installed one's, or, for one not
+// installed, the licence it asks to be accepted before it is installed (nothing when none).
 async function drawEntrySetup(box, e){
   box.textContent = '';
-  if (!e.installed) return;
+  if (!e.installed && !e.licence_accept) return;
   let d; try { d = await api('/api/entries/' + encodeURIComponent(e.id) + '/setup'); } catch (_) { return; }
   const s = d.setup; if (!s) return;
   const sec = el('section', 'es-setup'); sec.dataset.part = 'entry-setup'; sec.id = 'entry-setup-' + e.id;
   const h = el('h4', null, 'Setup'); h.id = 'entry-setup-h-' + e.id; sec.setAttribute('aria-labelledby', h.id); sec.append(h);
   const redraw = () => drawEntrySetup(box, e);
   const group = (title, part) => { const g = el('div', 'es-group'); g.dataset.part = part; g.append(el('h5', null, title)); sec.append(g); return g; };
+  if (s.licence) sec.append(entryLicenceGroup(e, s.licence, l => { if (e.licence_accept) e.licence_accept.accepted = l.accepted; redraw(); }));
+  if (!s.installed) { box.append(sec); return; }
   if ((s.accounts || []).length) {
     const g = group('Accounts', 'entry-setup-accounts');
     for (const a of s.accounts) g.append(entryAccountRow(a, redraw));

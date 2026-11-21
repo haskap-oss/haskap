@@ -616,6 +616,13 @@ class Broker:
                     if whole and not Path(v).exists():
                         continue
                 env.setdefault(k, v)
+            # The companion packs it uses where the person installed them (pack.companions:
+            # the Android SDK for Game Dev Skills' Godot), their tools after its own and their
+            # settings never over its own.
+            more, companion_env = _companions(pack_entry, self.base, pack_mounts)
+            pack_mounts = [*pack_mounts, *more]
+            for k, v in companion_env.items():
+                env.setdefault(k, v)
             if pack_m.pack.account is not None and not remote:
                 # Its own account with its vendor (harness.entries.vendor_signins): Haskap's folder
                 # for it, read-write in the jail at its own path, its tools pointed at it by
@@ -1639,6 +1646,14 @@ def _pack_tool_mounts(req: dict, base: Path | None):
     pack = registry.get(str(req["pack"]), base)
     if pack is None:
         raise Refused(f"no skill pack {req['pack']!r}")
+    from harness.entries import licence_accept
+
+    # A licence the person must accept first (install.accept) is accepted, as pinned, before
+    # it runs, whatever is installed (harness.entries.licence_accept).
+    try:
+        licence_accept.require(pack)
+    except licence_accept.NotAccepted as exc:
+        raise Refused(str(exc)) from exc
     try:
         root, found = packs.tools(pack)
     except ValueError as exc:
@@ -1682,6 +1697,45 @@ def _pack_tool_mounts(req: dict, base: Path | None):
         out += [("--ro-bind", str(tool), str(tool)),
                 *(("--symlink", str(tool), f"{packs.TOOLS_INSIDE}/{name}") for name in ctools)]
     return pack, out
+
+
+# Returns: (the jail arguments, the environment) giving pack ``pack``'s runs its companion packs
+#   (manifest pack.companions) that are here: each one installed as pinned and, when it asks for
+#   a licence to be accepted (install.accept), accepted as pinned (harness.entries.
+#   licence_accept); its installation read-only at its own path, each of its tools a link in
+#   packs.TOOLS_INSIDE unless ``taken`` (the pack's own jail arguments) already links that name,
+#   and its settings (its pack.env, "{install}" filled in). One not installed or not accepted is
+#   left out, so the pack runs as it does without it. ([], {}) for a pack with none.
+def _companions(pack, base: Path | None,
+                taken: list[tuple[str, ...]]) -> tuple[list[tuple[str, ...]], dict[str, str]]:
+    p = pack.manifest.pack if pack is not None else None
+    if p is None or not p.companions:
+        return [], {}
+    from harness.entries import licence_accept, packs
+
+    names = {Path(m[2]).name for m in taken if m[0] == "--symlink"}
+    out: list[tuple[str, ...]] = []
+    env: dict[str, str] = {}
+    for cid in p.companions:
+        other = registry.get(cid, base)
+        if other is None or other.manifest.pack is None or not licence_accept.accepted(other):
+            continue
+        try:
+            root, found = packs.tools(other)
+        except ValueError:
+            continue
+        if root is None or other.source_refusal():
+            continue
+        out.append(("--ro-bind", str(root), str(root)))
+        for name, prog in found:
+            if name not in names:
+                names.add(name)
+                out.append(("--symlink", str(prog), f"{packs.TOOLS_INSIDE}/{name}"))
+        for k, v in other.manifest.pack.env.items():
+            v = v.replace("{install}", str(root))
+            if not (v.startswith(str(root) + "/") and not Path(v).exists()):
+                env.setdefault(k, v)
+    return out, env
 
 
 # Returns: (the jail arguments, the environment) giving pack ``pack``'s scripts the host
