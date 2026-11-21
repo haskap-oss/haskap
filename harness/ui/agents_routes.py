@@ -65,9 +65,14 @@
 #                                           while its plan's recorded limit stands
 # GET  /api/agents/c/<id>/workflow          the haskap-host/1 workflow that runs its plan, to
 #                                           save
+# POST /api/agents/<agent id>/roster {models: [{route, model}]}  an agent's roster of models in
+#                                           order (Haskap, a guest, an agent of the person's:
+#                                           harness.haskap_agents.spread); 200 {ok, roster},
+#                                           400 {ok: false, error} in plain words
 # GET  /api/memory, POST /api/memory/..., POST /api/agents/c/<id>/memory   project memory
 #                                           (harness.ui.memory_routes)
-# GET  /api/composer/models, POST /api/composer/model   the composer's model picker
+# GET  /api/composer/models, POST /api/composer/model, /api/composer/spread   the composer's
+#                                           model picker and its Spread models pill
 #                                           (harness.ui.model_picker)
 # GET/POST /api/entry-accounts...          catalog entries' own accounts
 #                                           (harness.ui.entry_accounts_routes)
@@ -597,6 +602,19 @@ def post(handler, path: str, body: dict) -> bool:
                     _STARTED.clear()
                 _STARTED[rid] = dict(out)
         handler._json(status, out)
+        return True
+    m = re.match(r"^/api/agents/([A-Za-z0-9][A-Za-z0-9_.-]{0,80})/roster$", path)
+    if m:
+        # An agent's roster of models, edited on its View agent (page/myagents.js):
+        # {"models": [{route, model}]} in order (harness.haskap_agents.spread.save_roster).
+        from harness.haskap_agents import spread
+
+        try:
+            spread.save_roster(m.group(1), body.get("models"))
+        except spread.RosterRefused as exc:
+            handler._json(400, {"ok": False, "error": str(exc)})
+            return True
+        handler._json(200, {"ok": True, "roster": spread.roster_view(m.group(1))})
         return True
     m = re.match(r"^/api/agents/c/([^/]+)/(say|answer|invite|dismiss|retry|approve-more|stop|"
                  r"retry-guest|save-agent|survey|survey-reject)$", path)

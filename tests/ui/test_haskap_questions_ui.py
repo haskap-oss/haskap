@@ -34,7 +34,7 @@ SURVEY = {"questions": [
         {"label": "Claude Opus 5.5 on your Claude plan", "value": REF,
          "detail": "Recommended: the strongest you have"},
         {"label": "GPT-6 Luna on your ChatGPT plan", "value": "chatgpt/gpt-6-luna"}]},
-    {"question": "Spread the reviewers over another model family?", "sets": "spread_reviewers",
+    {"question": "Use what Haskap remembers about this project?", "sets": "memory",
      "options": [{"label": "Yes", "value": "on"}, {"label": "No", "value": "off"}]},
     {"question": "A spending limit for the run?", "sets": "max_usd",
      "options": [{"label": "$5", "value": "5"}, {"label": "$20", "value": "20"}]}]}
@@ -159,7 +159,8 @@ def test_questions_come_in_a_panel_and_the_answers_set_up_the_plan(world, tmp_pa
                for t in after["said"]), after["said"]
     assert after["setup"] == ("claude-opus-5-5 on Claude plan · This PC · works on a copy of your "
                               "project · up to $12.00 · from your answers"), after["setup"]
-    assert after["chips"] == ["Spread reviewers"]
+    # (Spreading the models is the composer's Spread models pill now, not a question.)
+    assert after["chips"] == ["Project memory"]
     assert after["send"] is False and after["place"] == "Message Haskap, or type @ to bring an agent into this chat"
     assert "The person answered your questions" in made[0].texts[1]
     assert phone[0] <= phone[1] + 1, phone

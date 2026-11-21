@@ -96,6 +96,19 @@ function composerVoiceAttach(){
         return () => { if (x) { undo(); x.classList.remove('cmp-mm-extra'); if (opts) opts.prepend(x); } };
       },
     },
+    // The Spread models pill (harness.haskap_agents.spread): shown when more than one connection
+    // is connected; this conversation's own (everyone in it picks again, and the conversation is
+    // read again for the lines that says), or on the home the choice new conversations start with.
+    spread: {
+      shown: () => !!window.HaskapModelPicker && window.HaskapModelPicker.several(convId()),
+      on: () => !!window.HaskapModelPicker && window.HaskapModelPicker.spreadOn(convId()),
+      toggle: async on => {
+        const cid = convId();
+        const r = await window.HaskapModelPicker.setSpread(cid, on);
+        if (r && r.ok && cid && typeof npRefresh === 'function') npRefresh();
+        return r;
+      },
+    },
   });
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', composerVoiceAttach);

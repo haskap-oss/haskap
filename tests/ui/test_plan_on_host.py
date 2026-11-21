@@ -282,8 +282,6 @@ def test_the_answers_set_up_the_run_and_its_modifiers(ui, world):  # noqa: F811
             {"label": "Claude Haiku 5.5", "value": CLAUDE}, {"label": "GPT", "value": "x/y"}]},
         {"question": "A limit?", "sets": "max_usd", "options": [{"label": "$3", "value": "3"},
                                                                 {"label": "$9", "value": "9"}]},
-        {"question": "Spread reviewers?", "sets": "spread_reviewers", "options": [
-            {"label": "Yes", "value": "on"}, {"label": "No", "value": "off"}]},
         {"question": "Remember?", "sets": "memory", "options": [{"label": "Yes", "value": "on"},
                                                                 {"label": "No", "value": "off"}]}]}
     world["script"]([[("call", "ask_questions", survey), ("text", "Questions.")],
@@ -293,14 +291,17 @@ def test_the_answers_set_up_the_run_and_its_modifiers(ui, world):  # noqa: F811
     cid = r["id"]
     _until(ui, f"/api/agents/c/{cid}", lambda v: v.get("surveys") and not v["speaking"])
     assert call(ui, "POST", f"/api/agents/c/{cid}/survey", {"answers": [
-        {"choice": 0}, {"choice": 0}, {"choice": 0}, {"choice": 0}]})[0] == 202
+        {"choice": 0}, {"choice": 0}, {"choice": 0}]})[0] == 202
     _until(ui, f"/api/agents/c/{cid}", lambda v: v.get("task") and not v["speaking"])
+    # The composer's Spread models pill, on for this conversation (no longer a question).
+    assert call(ui, "POST", "/api/composer/spread", {"conversation": cid, "on": True}) == (
+        200, {"ok": True, "spread": True})
     form = call(ui, "GET", f"/api/agents/c/{cid}/plan")[1]
     assert form["setup"]["model"] == CLAUDE and form["setup"]["max_usd"] == 3.0
     assert set(form["setup"]["from_answers"]) == {"model", "max_usd", "memory"}
     assert form["setup_line"].endswith("up to $3.00 · from your answers")
     assert form["setup_line"].startswith("claude-haiku-5-5 on Claude")
-    assert form["chips"] == ["Spread reviewers", "Project memory"]
+    assert form["chips"] == ["Spread models", "Project memory"]
     status, out = call(ui, "POST", f"/api/agents/c/{cid}/start",
                        {"task_version": 1, "request_id": "start-setup"})
     assert status == 202, out

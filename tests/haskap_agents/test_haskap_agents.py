@@ -34,7 +34,7 @@ SURVEY = {"questions": [
                  {"label": "Claude Haiku 5.5 on your Claude plan", "value": CLAUDE}]},
     {"question": "A spending limit?", "sets": "max_usd",
      "options": [{"label": "$5", "value": "5"}, {"label": "$20", "value": "20"}]},
-    {"question": "Spread reviewers?", "sets": "spread_reviewers",
+    {"question": "Use project memory?", "sets": "memory",
      "options": [{"label": "Yes", "value": "on"}, {"label": "No", "value": "off"}]}]}
 TASK = {"title": "Fix the login bug", "goal": "Users can log in again",
         "done_when": ["the login test passes"],
@@ -165,7 +165,7 @@ def test_questions_before_a_plan_come_together_once_a_turn(tmp_path):
     assert view["state"] == "asking"
     s = view["surveys"]
     assert len(s) == 1 and [q["sets"] for q in s[0]["questions"]] == [
-        "other", "model", "max_usd", "spread_reviewers"]
+        "other", "model", "max_usd", "memory"]
     assert s[0]["questions"][0]["options"][0]["label"] == "Python"
     assert s[0]["answers"] is None and not s[0]["rejected"]
     # A survey is answered through its panel, never by a message.
@@ -217,10 +217,11 @@ def test_answers_are_the_persons_message_and_set_up_the_run(tmp_path):
     assert view["state"] == "proposed"
     setup = view["setup"]
     assert setup["model"] == CHATGPT and setup["max_usd"] == 12.0
-    assert setup["spread_reviewers"] is True and setup["notes"] == ["Which language? Python"]
-    assert planner.modifiers_of(view) == [{"kind": "spread_reviewers",
-                                           "settings": {"models": []}}]
-    assert planner.chips_of(view) == ["Spread reviewers"]
+    assert setup["memory"] is True and setup["notes"] == ["Which language? Python"]
+    # Spreading the models is the composer's Spread models pill (off here), not a question.
+    assert "spread_reviewers" not in setup and view["spread"] is False
+    assert planner.modifiers_of(view) == []
+    assert planner.chips_of(view) == ["Project memory"]
     t = view["task"]
     assert t["version"] == 1 and t["kill_criteria"] == ["the fix needs a schema change"]
     assert t["assumptions"] == [{"n": 1, "text": "the bug is in the session code"},
