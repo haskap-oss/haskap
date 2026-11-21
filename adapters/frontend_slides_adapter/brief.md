@@ -23,6 +23,9 @@ it as it is written.
   started in the background). The person opens it from the run's page ("Open live preview");
   name each preview's file and its style in the style question, then stop the server once
   they have picked.
+- **Its PowerPoint conversion works.** `python` on your PATH has python-pptx: run
+  `python {source}/plugins/frontend-slides/skills/frontend-slides/scripts/extract-pptx.py
+  <input.pptx> <output_dir>` as its Phase 4 says; do not install anything.
 - **Work in the working copy.** Write the deck there as one HTML file, as the skill says, and
   finish with a short summary of the style chosen and the slides.
 

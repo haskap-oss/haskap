@@ -155,7 +155,7 @@ def test_its_pinned_source_is_never_removed(two_installed, monkeypatch):
     assert (w["src"] / "main.py").is_file()
 
 
-@pytest.mark.parametrize("entry_id", ["claude-code", "frontend-slides"])
+@pytest.mark.parametrize("entry_id", ["claude-code", "explain-simply"])
 def test_a_binary_or_a_skill_pack_is_not_uninstalled(entry_id, tmp_path, monkeypatch):
     monkeypatch.setattr(toolchains, "install_root", lambda: tmp_path / "toolchains")
     e = registry.get(entry_id)
