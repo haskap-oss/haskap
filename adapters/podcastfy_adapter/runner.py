@@ -20,9 +20,11 @@
 #   * the pages the task names are read through Haskap's fetch; its documents are the
 #     ``documents`` input (else the workspace's): PDFs read by its own PDF reader, text files
 #     as text; a YouTube link is read by its own YouTube transcriber (YouTube's transcript
-#     service, through the public-web way out). Its topic search (Gemini's Google search) and
-#     its image input (Gemini) need the person's own Gemini key, which Haskap cannot connect
-#     yet.
+#     service, through the public-web way out). ``topic:`` has its own topic search (Gemini
+#     with Google Search grounding, its own google-genai client reaching Haskap's Gemini route
+#     through the interception of generativelanguage.googleapis.com: paid by the Gemini API
+#     key, its searches counted and recorded); pictures among its documents are its image
+#     material, given to the run's model as inline pictures.
 #   The podcast and transcript are written to podcast.mp3 and transcript.txt in its outputs
 #   folder, with podcast.json.
 # Used by: harness.entries.run (loaded from this file as RUNNER).
@@ -50,7 +52,10 @@ MAX_DOCUMENTS = 20
 TEXT_TYPES = frozenset({"txt", "md", "markdown"})
 _URL = re.compile(r"^\s*url\s*:\s*(\S+)\s*$", re.IGNORECASE)
 _SETTING = re.compile(r"^\s*(language|length|name|tagline|style|voices|transcript-only|"
-                      r"instructions)\s*:\s*(.*?)\s*$", re.IGNORECASE)
+                      r"instructions|topic)\s*:\s*(.*?)\s*$", re.IGNORECASE)
+# The pictures it takes as material (its image_paths), at most MAX_IMAGES of them.
+IMAGE_TYPES = frozenset({"png", "jpg", "jpeg", "webp", "gif"})
+MAX_IMAGES = 10
 # The two hosts' Kokoro voices for each language Kokoro reads, by the language's name in
 # lower case (Kokoro has one French voice: both hosts share it).
 HOST_VOICES = {
@@ -135,7 +140,23 @@ def parse_task(text: str) -> dict:
             "voices": list(voices), "tts": tts, "name": settings.get("name", ""),
             "tagline": settings.get("tagline", ""),
             "style": [s.strip() for s in settings.get("style", "").split(",") if s.strip()],
-            "instructions": settings.get("instructions", "")}
+            "instructions": settings.get("instructions", ""),
+            "topic": settings.get("topic", "").strip()}
+
+
+# Returns: The pictures among its documents (the ``documents`` input, else the workspace),
+#   at most MAX_IMAGES.
+def images_of(ctx) -> list[Path]:
+    given = ctx.inputs.get("documents")
+    folder = Path(given) if given is not None else ctx.workspace
+    if folder.is_file():
+        found = [folder]
+    elif folder.is_dir():
+        found = [p for p in sorted(folder.rglob("*")) if p.is_file() and not p.is_symlink()
+                 and not any(part.startswith(".") for part in p.relative_to(folder).parts)]
+    else:
+        found = []
+    return [p for p in found if p.suffix.lower().lstrip(".") in IMAGE_TYPES][:MAX_IMAGES]
 
 
 # Returns: (its PDFs, its text documents) in the ``documents`` input (else the workspace).
@@ -189,9 +210,10 @@ class _Runner:
             raise ValueError("Podcastfy needs a task: notes, pages or settings")
         req = parse_task(Path(task).read_text(encoding="utf-8"))
         pdfs, texts = documents_of(ctx)
-        if not (req["urls"] or req["notes"] or pdfs or texts):
-            raise ValueError("there is nothing to make a podcast of: give notes, url: lines "
-                             "or documents")
+        images = images_of(ctx)
+        if not (req["urls"] or req["notes"] or pdfs or texts or images or req["topic"]):
+            raise ValueError("there is nothing to make a podcast of: give notes, url: lines, "
+                             "a topic: line or documents")
         install = Path(ctx.install_dir)
         why = pinned_files.problem(ctx.entry, install, kokoro.MODEL, kokoro.VOICES,
                                    *(f"{Path(p).name}.json" for p in PROMPTS))
@@ -205,6 +227,7 @@ class _Runner:
         bare = ctx.model.split("/", 1)[1] if "/" in ctx.model else ctx.model
         request = {"urls": req["urls"], "notes": req["notes"],
                    "pdfs": [str(p) for p in pdfs], "texts": [str(p) for p in texts],
+                   "images": [str(p) for p in images], "topic": req["topic"],
                    "documents": [p.name for p in pdfs + texts],
                    "voices": req["voices"], "tts": req["tts"], "longform": req["longform"],
                    "transcript_only": req["transcript_only"],
@@ -235,7 +258,9 @@ class _Runner:
                              "on Podcastfy's page (Setup)")
         # The person's ElevenLabs key, when its voices are asked for: only in this run's own
         # .env (its Config reads it there), never in its environment.
-        env_file = "OPENAI_API_KEY=kokoro\n" + (
+        # Its Gemini client's key is a placeholder: the in-jail forwarder replaces whatever it
+        # sends with the run's grant (manifest intercept), and the proxy adds the real key.
+        env_file = "OPENAI_API_KEY=kokoro\nGEMINI_API_KEY=haskap-intercepted\n" + (
             f"ELEVENLABS_API_KEY={keys['ELEVENLABS_API_KEY']}\n"
             if req["tts"] == "elevenlabs" else "")
         (work / ".env").write_text(env_file, encoding="utf-8")

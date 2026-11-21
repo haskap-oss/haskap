@@ -107,6 +107,10 @@ models:
     kimi_sub: rehost
     glm_sub: rehost
     copilot_sub: rehost
+  # Its topic search's own google-genai client hard-codes Google's address: stood in for in
+  # its jail and sent to Haskap's Gemini route on the run's grant (the manifest module's
+  # header), paid by the Gemini API key.
+  intercept: [generativelanguage.googleapis.com]
 network:
   models: proxy-only
   search: none
@@ -117,6 +121,8 @@ network:
   # read-aloud service), through the public-web way out within the run's web limit, each
   # connection recorded.
   web: public
+  # Its topic search: Gemini with Google Search grounding, through Haskap's Gemini route.
+  gemini: true
 # Its own accounts (harness.entries.accounts), connected on its page's Setup: ElevenLabs for its
 # ElevenLabs voices, its key written only into the run's own .env.
 accounts: [elevenlabs]
