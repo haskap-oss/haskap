@@ -5,7 +5,7 @@
 #   in the pop-up; choosing saves at once and the row and card follow. Haskap's choice is the
 #   composer's (Haskap's model for new conversations, its backups kept); an agent of the
 #   person's saves its primary with PUT /api/agent-profiles/<id>, its backups kept, and keeps no
-#   effort; a guest has no Change. An old #agent-profiles/<id> address opens Agents and
+#   effort; a guest has no Change (its Model line is its default roster's first model). An old #agent-profiles/<id> address opens Agents and
 #   workflows, and no page code links to the editor that was there. "Made by" links to the
 #   maker's GitHub page. Screenshots of the open menu at 1440 and 390, light and dark
 #   (HASKAP_TEST_SHOTS).
@@ -157,7 +157,12 @@ def test_a_custom_agent_s_change_saves_its_primary_and_a_guest_has_none(plan, tm
     try:
         _open_page(page, plan)
         critic = _view(page, "critic")
-        assert not critic["change"] and critic["model"] == agents_page.GUEST_MODEL, critic
+        # Its Model line is its default roster's first model (from the Claude plan connected).
+        from harness.haskap_agents import spread
+
+        rows = spread.roster_view("critic")
+        assert rows and critic["model"] == agents_page._guest_model(rows, True), (critic, rows)
+        assert not critic["change"] and critic["model"].startswith(rows[0]["name"] + " · "), critic
         page.js("document.querySelector('.modal.aw-doc [data-part=pop-close]').click(); return 1")
         v = _view(page, mine.id)
         assert v["change"], v

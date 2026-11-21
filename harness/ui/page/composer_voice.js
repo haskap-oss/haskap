@@ -35,7 +35,9 @@ async function callFromFresh(){
   callStarting = true; callRefused = '';
   const from = JSON.stringify(view);
   const r = await post('/api/agents/planner/call', {connection: callConnection(), request_id: requestId(),
-    effort: window.HaskapModelPicker ? window.HaskapModelPicker.effort('') : ''})
+    effort: window.HaskapModelPicker ? window.HaskapModelPicker.effort('') : '',
+    // The Spread models pill as set on the home, for this conversation only.
+    spread: window.HaskapModelPicker && window.HaskapModelPicker.takeHomeSpread ? window.HaskapModelPicker.takeHomeSpread() : null})
     .catch(e => reachError(e));
   callStarting = false;
   if (!r || !r.id) {
@@ -98,7 +100,8 @@ function composerVoiceAttach(){
     },
     // The Spread models pill (harness.haskap_agents.spread): shown when more than one connection
     // is connected; this conversation's own (everyone in it picks again, and the conversation is
-    // read again for the lines that says), or on the home the choice new conversations start with.
+    // read again for the lines that says), or on the home the choice for the conversation it
+    // starts. The general switch, for every conversation, is on Agents and workflows.
     spread: {
       shown: () => !!window.HaskapModelPicker && window.HaskapModelPicker.several(convId()),
       on: () => !!window.HaskapModelPicker && window.HaskapModelPicker.spreadOn(convId()),

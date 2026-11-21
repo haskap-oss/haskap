@@ -6,7 +6,8 @@
 #   spent (requests, dollars, and the plan's usage limit used while it works), how long it
 #   usually takes (your past runs, else the manifest's measured minutes), the tool doing the work,
 #   what it takes and makes; a finished step keeps its own numbers; and the ledger carries
-#   Spread's pick and reason for each plan step.
+#   Spread's pick and reason for each plan step, or "Spread off for this agent" when its agent's
+#   own pill keeps it out.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ from tests.ui.test_entry_start import ready  # noqa: F401 - the fixture
 CID = "planner-5ec0de7a11b0a2c3"
 LUNA = "chatgpt/gpt-6-luna"
 SPREAD_WHY = "spread: a different family from Haskap"
+OFF = "Spread off for this agent"
 ASK = "always scan on the lab box"
 
 
@@ -254,6 +256,31 @@ def test_the_plan_cards_steps_carry_their_reasons(ui, monkeypatch):  # noqa: F81
     assert s2["spread"] is False and s2["model_name"] == "" and s2["model_why"] == ""
     assert s2["asked"] == [{"text": ASK, "said": "2026-11-17"}]
     assert (s2["machine"], s2["machine_label"]) == ("lab-box", "Lab box")
+
+
+# A step whose agent's own Spread pill keeps it out (Spread on, Haskap's pill off) says
+# "Spread off for this agent" where Spread's reason is said: its details and the plan card,
+# whose model is then the run's own.
+def test_a_step_kept_out_by_its_agent_s_pill_says_so(ui, world, monkeypatch):  # noqa: F811
+    from harness.ui import plan_runs
+
+    off = [{k: v for k, v in s.items() if k not in ("model", "spread", "model_why")}
+           for s in plan_of()]
+    off[0].update(spread_off=True, model_why=OFF)
+    ledger.update(CID, {"kind": "plan", "task_version": 1, "steps": off, "setup": {},
+                        "connection": "claude-code/claude-opus-5-5"})
+    s = _steps(ui)[WRITE]["details"]
+    assert s["spread"] is False and s["spread_off"] is True and s["model_why"] == OFF
+    scan = _steps(ui)[SCAN]["details"]
+    assert scan["spread_off"] is False and scan["model_why"] == ""
+    monkeypatch.setattr(planner, "get", lambda cid: {"id": cid, "task": TASK, "plan": off,
+                                                     "connection": "claude-code/claude-opus-5-5"})
+    status, f = plan_runs.plan_form(ui["state"], CID)
+    assert status == 200, f
+    s1, s2 = f["steps"]
+    assert s1["spread_off"] is True and s1["spread"] is False and s1["model_why"] == OFF
+    assert s1["model_name"] == step_details.model_name("claude-code/claude-opus-5-5")
+    assert not s2.get("spread_off") and s2["model_why"] == ""
 
 
 # The ledger keeps Spread's pick and its reason on each plan step, and says it as why the model

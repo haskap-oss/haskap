@@ -206,6 +206,15 @@ async function hostPlanFill(v, node, loading, {say, scope = '', picture = false}
       const r = el('span', 'dim', ' · spread'); r.dataset.part = 'plan-step-spread'; r.title = st.model_why || '';
       md.append('Model: ' + st.model_name, r);
       li.append(md);
+    } else if (st.spread_off) {
+      // Spread is on here, but Haskap's own pill (Agents and workflows) keeps its steps out.
+      const md = el('div', 'plan-credit'); md.dataset.part = 'plan-step-model';
+      const r = el('span', 'dim', (st.model_name ? ' · ' : '') + (st.model_why || 'Spread off for this agent'));
+      r.dataset.part = 'plan-step-spread-off';
+      r.title = 'Haskap’s Spread pill is off on Agents and workflows, so this step uses the first available model on its list.';
+      if (st.model_name) md.append('Model: ' + st.model_name);
+      md.append(r);
+      li.append(md);
     }
     if (!st.installed && !installsShown.has(st.entry)) {
       installsShown.add(st.entry);

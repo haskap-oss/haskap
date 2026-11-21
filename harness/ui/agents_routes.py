@@ -19,7 +19,7 @@
 # GET  /api/agents                          conversations, connections, guests
 # POST /api/agents/planner {request, connection, spoken, request_id, attachments,
 #                           acknowledge_partial, workflow, from_session, edit_of, intent,
-#                           effort, library}
+#                           effort, library, spread}
 #                                           start (202 {job, id}: the conversation is made at
 #                                           once, its first turn runs in the background); the
 #                                           files attached (checked as the earlier planner
@@ -32,11 +32,13 @@
 #                                           (New agent): Haskap is to make an agent; "workflow"
 #                                           (New workflow): a workflow to run again; pack: the
 #                                           skill pack chosen in the Catalog; opening: true
-#                                           keeps Haskap's opening as the first message
+#                                           keeps Haskap's opening as the first message;
+#                                           spread: the composer's Spread models pill set on
+#                                           the home, for this conversation only
 # GET  /api/agents/opening?for=agent|workflow&pack=<id>
 #                                           Haskap's own first message of New agent or New
 #                                           workflow, with three suggestions (no model call)
-# POST /api/agents/planner/call {connection, effort, request_id}
+# POST /api/agents/planner/call {connection, effort, request_id, spread}
 #                                           a conversation for a voice call started on a
 #                                           fresh chat (200 {id}): no message, no turn; the
 #                                           first thing said is its request and title
@@ -81,8 +83,13 @@
 #                                           save
 # POST /api/agents/<agent id>/roster {models: [{route, model}]}  an agent's roster of models in
 #                                           order (Haskap, a guest, an agent of the person's:
-#                                           harness.haskap_agents.spread); 200 {ok, roster},
-#                                           400 {ok: false, error} in plain words
+#                                           harness.haskap_agents.spread); {default: true} puts a
+#                                           built-in guest's back to its default; 200 {ok, roster,
+#                                           follows_default}, 400 {ok: false, error} in plain words
+# POST /api/agents/<agent id>/spread {on}   an agent's own Spread pill (default on); 200 {ok,
+#                                           on, spread}
+# POST /api/agents/spread {on}              the general Spread models switch, for every
+#                                           conversation; 200 {ok, spread: {general, agents}}
 # GET  /api/memory, POST /api/memory/..., POST /api/agents/c/<id>/memory   project memory
 #                                           (harness.ui.memory_routes)
 # GET  /api/composer/models, POST /api/composer/model, /api/composer/spread   the composer's
@@ -541,8 +548,10 @@ def call_conversation(state, body: dict) -> tuple[int, dict]:
                 from harness import memory
 
                 memory.sync(project["path"], host_runs.root_of(state))
+            spread = body.get("spread")
             conv = planner.create_for_call(conn, project=project,
-                                           effort=str(body.get("effort") or "").strip())
+                                           effort=str(body.get("effort") or "").strip(),
+                                           spread=spread if isinstance(spread, bool) else None)
         except Exception as exc:  # noqa: BLE001 - mapped by _error, re-raised when not ours
             return _error(exc)
         out = {"id": conv.id}
@@ -633,10 +642,14 @@ def post(handler, path: str, body: dict) -> bool:
             if body.get("opening") is True and text("intent") in ("agent", "workflow"):
                 status, got = opening_of(handler.state, text("intent"), text("pack"))
                 said = got.get("text", "") if status == 200 else ""
+            # The composer's Spread models pill as set on the home for this conversation only
+            # (absent: it follows the person's general switch).
+            spread = body.get("spread")
             conv = planner.create(req, conn, spoken=spoken, files=files, workflow=workflow,
                                   continues=continues, project=project, intent=text("intent"),
                                   effort=text("effort"), agent=text("agent"),
-                                  pack=text("pack"), opening=said)
+                                  pack=text("pack"), opening=said,
+                                  spread=spread if isinstance(spread, bool) else None)
         except Exception as exc:  # noqa: BLE001 - mapped by _error, re-raised when not ours
             handler._json(*_error(exc))
             return True
@@ -665,18 +678,55 @@ def post(handler, path: str, body: dict) -> bool:
                 _STARTED[rid] = dict(out)
         handler._json(status, out)
         return True
-    m = re.match(r"^/api/agents/([A-Za-z0-9][A-Za-z0-9_.-]{0,80})/roster$", path)
-    if m:
-        # An agent's roster of models, edited on its View agent (page/myagents.js):
-        # {"models": [{route, model}]} in order (harness.haskap_agents.spread.save_roster).
+    if path == "/api/agents/spread":
+        # The general Spread models switch at the top of Agents and workflows (page/myagents.js):
+        # {"on": bool}, the person's setting for every conversation.
         from harness.haskap_agents import spread
 
+        if not isinstance(body.get("on"), bool):
+            handler._json(400, {"ok": False, "error": "Say whether Spread models is on."})
+            return True
         try:
-            spread.save_roster(m.group(1), body.get("models"))
+            spread.set_general(body["on"])
+        except OSError:
+            handler._json(500, {"ok": False, "error": "Your settings could not be saved."})
+            return True
+        handler._json(200, {"ok": True, "spread": spread.state()})
+        return True
+    m = re.match(r"^/api/agents/([A-Za-z0-9][A-Za-z0-9_.-]{0,80})/(roster|spread)$", path)
+    if m and m.group(2) == "spread":
+        # An agent's own Spread pill on its card (page/myagents.js): {"on": bool}.
+        from harness.haskap_agents import spread
+
+        if not isinstance(body.get("on"), bool):
+            handler._json(400, {"ok": False, "error": "Say whether this agent spreads."})
+            return True
+        try:
+            spread.set_takes_part(m.group(1), body["on"])
         except spread.RosterRefused as exc:
             handler._json(400, {"ok": False, "error": str(exc)})
             return True
-        handler._json(200, {"ok": True, "roster": spread.roster_view(m.group(1))})
+        except OSError:
+            handler._json(500, {"ok": False, "error": "Your settings could not be saved."})
+            return True
+        handler._json(200, {"ok": True, "on": spread.takes_part(m.group(1)),
+                            "spread": spread.state()})
+        return True
+    if m:
+        # An agent's roster of models, edited on its View agent (page/myagents.js):
+        # {"models": [{route, model}]} in order (harness.haskap_agents.spread.save_roster);
+        # {"default": true} puts a built-in guest's back to its default, which follows what is
+        # connected.
+        from harness.haskap_agents import spread
+
+        try:
+            spread.save_roster(m.group(1), None if body.get("default") is True
+                               else body.get("models"))
+        except spread.RosterRefused as exc:
+            handler._json(400, {"ok": False, "error": str(exc)})
+            return True
+        handler._json(200, {"ok": True, "roster": spread.roster_view(m.group(1)),
+                            "follows_default": spread.follows_default(m.group(1))})
         return True
     m = re.match(r"^/api/agents/c/([^/]+)/(say|answer|invite|dismiss|retry|approve-more|stop|"
                  r"retry-guest|save-agent|survey|survey-reject|idle|library-remove)$", path)
