@@ -99,9 +99,12 @@ PANEL = """const p = document.getElementById('np-survey'), inner = document.quer
 
 def test_questions_come_in_a_panel_and_the_answers_set_up_the_plan(world, tmp_path,  # noqa: F811
                                                                     monkeypatch):
+    from harness.haskap_agents import spread
     from tests.haskap_agents.test_haskap_agents import TASK
     from tests.support.browser import Page
 
+    # Haskap's own Spread models pill off: the chips below are the answers' only.
+    spread.set_takes_part("haskap", False)
     made = _stand_in(world, tmp_path, monkeypatch,
                      [[("call", "ask_questions", SURVEY), ("text", "A few questions first.")],
                       [("call", "propose_task", TASK), ("text", "Here is the plan.")]])
@@ -162,7 +165,7 @@ def test_questions_come_in_a_panel_and_the_answers_set_up_the_plan(world, tmp_pa
                for t in after["said"]), after["said"]
     assert after["setup"] == ("claude-opus-5-5 on Claude plan · This PC · works on a copy of your "
                               "project · up to $12.00 · from your answers"), after["setup"]
-    # (Spreading the models is the general switch on Agents and workflows now, not a question.)
+    # (Spreading the models is each agent's own pill on Agents and workflows, not a question.)
     assert after["chips"] == ["Project memory"]
     assert after["send"] is False and after["place"] == "Message Haskap, or type @ to bring an agent into this chat"
     assert "The person answered your questions" in made[0].texts[1]

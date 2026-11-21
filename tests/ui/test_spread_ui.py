@@ -1,9 +1,9 @@
 # tests/ui/test_spread_ui.py
 # Purpose: Spread models on the real page (harness.haskap_agents.spread; page/composer.js,
 #   page/composer_models.js, page/myagents.js): the composer has no Spread models pill, with one
-#   connection or several and with the general switch on or off (Spread is set only on Agents and
-#   workflows); with the general switch on, a conversation's guests spread (the join line when
-#   Spread picked, and the quiet system line when a guest stays on its first model); a roster
+#   connection or several and with every agent's pill on or off (Spread is set only on Agents and
+#   workflows); with their pills on, a conversation's guests spread (the join line when Spread
+#   picked, and the quiet system line when every family on a guest's list is in use); a roster
 #   edited in View agent (Add a model from the picker, the listed ones dimmed, reorder by arrows
 #   and by drag, remove), saved at once. Screenshots of the composer, the roster editor and the
 #   system line at 1280 and 390, light and dark (HASKAP_TEST_SHOTS).
@@ -85,7 +85,7 @@ def test_no_pill_with_several_connections(six, tmp_path, width, height):  # noqa
             _media(page, scheme)
             _shot(page, f"composer-{width}-{scheme}.png")
         _media(page, "light")
-        ap.set_spread_choice(True)
+        spread.set_all(False)
         signin.open_signed_in(page, six, "/")
         _no_pill(page)
         assert not page.errors, page.errors
@@ -93,16 +93,15 @@ def test_no_pill_with_several_connections(six, tmp_path, width, height):  # noqa
         page.close()
 
 
-# With the general switch on (Agents and workflows) a conversation's guests spread: a guest Spread
-# placed on another family says it on its join line, and one that finds no other family stays on
-# its first model and a quiet line says so in the chat, as joining and leaving are said. The
-# conversation's composer has no pill either.
+# With their pills on (the default) a conversation's guests spread: a guest Spread placed on
+# another family says it on its join line, and one that finds every family on its list in use
+# takes the least used and a quiet line says so in the chat, as joining and leaving are said.
+# The conversation's composer has no pill either.
 @pytest.mark.parametrize("width,height", [(1280, 900), (390, 844)])
-def test_the_general_switch_spreads_a_conversation_and_the_quiet_line(six, tmp_path, monkeypatch, width, height):  # noqa: F811
+def test_the_pills_spread_a_conversation_and_the_quiet_line(six, tmp_path, monkeypatch, width, height):  # noqa: F811
     planner_standin.install(monkeypatch)
     spread.save_roster("critic", [ROW["claude"], ROW["chatgpt"]])
     spread.save_roster("reviewer", [ROW["claude"], ROW["chatgpt"]])
-    ap.set_spread_choice(True)
     page = Page(tmp_path / f"chrome-{width}", width=width, height=height)
     try:
         _start(page, six)
@@ -121,9 +120,11 @@ def test_the_general_switch_spreads_a_conversation_and_the_quiet_line(six, tmp_p
             const n = [...document.querySelectorAll('[data-part=np-notice]')];
             n[n.length - 1].scrollIntoView({block: 'center'});
             return n.map(x => x.innerText.trim())""")
-        astra, opus = spread.name_of(CHATGPT), spread.name_of(CLAUDE)
+        astra = spread.name_of(CHATGPT)
+        rev = page.js(f"return (await api('/api/agents/c/{cid}')).guests[1]")
         assert notices[-3:] == [f"Critic joined · on {astra} (spread)", "Reviewer joined the conversation",
-                                f"Reviewer stays on {opus}: no other model family it can use is connected"], notices
+                                f"Reviewer is on {spread.name_of(rev['connection'])}: every model family on its "
+                                "list is in use, so it takes the one fewest others use"], notices
         style = page.js("""const n = [...document.querySelectorAll('[data-part=np-notice]')];
             return n.map(x => x.className + '|' + x.getAttribute('role'))""")
         assert len(set(style)) == 1 and style[0] == "np-notice|status", style
