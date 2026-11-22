@@ -198,7 +198,7 @@ class Relocation(VenvFixture):
         cfg = (copy / "pyvenv.cfg").read_text()
         self.assertIn(f"home = {os.path.dirname(os.path.realpath(PYTHON))}", cfg)
         self.assertNotIn(str(self.venv), cfg)
-        out = subprocess.run(argv, capture_output=True, text=True, env={"PATH": "/usr/bin"})
+        out = subprocess.run(argv, capture_output=True, text=True, env={"PATH": "/usr/bin"}, check=False)
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertEqual(out.stdout.splitlines(), [str(copy), "probe-ok"])
         script = copy / "bin" / "probe-script"
@@ -211,7 +211,7 @@ class Relocation(VenvFixture):
         else:
             self.assertTrue(text.startswith(f"#!{copy}/bin/python"))
         self.assertNotIn(str(self.venv), text)
-        out = subprocess.run([str(script)], capture_output=True, text=True)
+        out = subprocess.run([str(script)], capture_output=True, text=True, check=False)
         self.assertEqual(out.stdout, "script probe-ok\n", out.stderr)
         for path in [copy, *copy.rglob("*")]:
             if not path.is_symlink():
@@ -444,7 +444,7 @@ class Bundled(VenvFixture):
             argv=[str(venv / "bin" / "python"), "-c",
                   "import sys; print(sys.prefix); print(sys.base_prefix)"], readable=[venv])
         self.space.finish(job)
-        out = subprocess.run(argv, capture_output=True, text=True, env={"PATH": "/usr/bin"})
+        out = subprocess.run(argv, capture_output=True, text=True, env={"PATH": "/usr/bin"}, check=False)
         self.assertEqual(out.returncode, 0, out.stderr)
         prefix, base = out.stdout.splitlines()
         self.assertTrue(Path(prefix).is_relative_to(self.space.root), prefix)

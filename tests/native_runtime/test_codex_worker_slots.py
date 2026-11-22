@@ -129,7 +129,7 @@ class ToolSocketStandIn:
                                    readable=[self.workspace])
         self.argvs.append(argv)
         done = subprocess.run(argv, cwd=self.workspace, env={"PATH": "/usr/bin:/bin"},
-                              capture_output=True, text=True, timeout=60)
+                              capture_output=True, text=True, timeout=60, check=False)
         return {"content": [{"type": "text", "text": done.stdout}],
                 "isError": done.returncode != 0, "stderr": done.stderr}
 
@@ -297,7 +297,7 @@ class SameUserCodexThroughLease(unittest.TestCase):
         self.assertEqual(argv[0], macos_seatbelt.SANDBOX_EXEC)
         done = subprocess.run(argv, cwd=self.work, capture_output=True, text=True, timeout=120,
                               env={"PATH": "/usr/bin:/bin", "HOME": str(self.home),
-                                   "CODEX_HOME": str(self.home), "ACCESS_TOKEN": SECRET})
+                                   "CODEX_HOME": str(self.home), "ACCESS_TOKEN": SECRET}, check=False)
         self.assertEqual(done.returncode, 0, done.stderr)
         report = json.loads(done.stdout.strip().splitlines()[-1])
         # The model client holds its token in its environment only.

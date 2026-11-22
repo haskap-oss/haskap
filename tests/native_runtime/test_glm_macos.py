@@ -184,7 +184,7 @@ class MacGlmSession(_Base):
         # The probe's config is carried like the CLI's own variables.
         jailed = glm_macos.command(_flags(), profile=self.profile, the_gate=rt.gate, env=env)
         done = subprocess.run(jailed, env=env, cwd=str(cc.work_dir(self.profile)),
-                              stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
+                              stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60, check=False)
         self.assertEqual(done.returncode, 0, done.stderr)
         out = json.loads(done.stdout)
         self.assertEqual(out["token"], FAKE_KEY)
@@ -382,7 +382,7 @@ class CarriedEnvironment(unittest.TestCase):
         argv = macos_seatbelt.command([os.path.realpath(sys.executable), "-I", "-S", "-c", code],
                                       [], carry=["KEEP"])
         done = subprocess.run(argv, env={"PATH": "/usr/bin:/bin", "KEEP": "1", "DROP": "2"},
-                              capture_output=True, text=True, timeout=30)
+                              capture_output=True, text=True, timeout=30, check=False)
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(json.loads(done.stdout), {"KEEP": "1", "DROP": None})
 

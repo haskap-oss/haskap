@@ -315,7 +315,7 @@ class RealChromeTests(unittest.TestCase):
             for grant, ok in (([app], True), ([], False)):
                 policy = macos_seatbelt.profile([work], readable=grant)
                 done = subprocess.run([macos_seatbelt.SANDBOX_EXEC, "-p", policy, str(exe),
-                                       "--version"], capture_output=True, text=True, timeout=60)
+                                       "--version"], capture_output=True, text=True, timeout=60, check=False)
                 self.assertEqual(done.returncode == 0, ok, done.stdout + done.stderr)
                 if ok:
                     self.assertIn("Google Chrome", done.stdout)

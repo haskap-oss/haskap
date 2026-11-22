@@ -380,7 +380,7 @@ def stage_python(destination: Path = RUNTIME_DEFAULT, tag: str | None = None, so
                                     ('import importlib,json,sys\n'
                                     f'for m in {IMPORTS!r}: importlib.import_module(m)\n'
                                     'print(json.dumps(list(sys.version_info[:3])))')],
-                                   env=env, cwd=work, capture_output=True, text=True, timeout=300)
+                                   env=env, cwd=work, capture_output=True, text=True, timeout=300, check=False)
             if probe.returncode != 0:
                 detail = (probe.stderr.strip().splitlines() or ['no detail'])[-1]
                 raise ValueError('Refused: the staged Python cannot import its packages: ' + detail)
@@ -390,7 +390,7 @@ def stage_python(destination: Path = RUNTIME_DEFAULT, tag: str | None = None, so
             check = subprocess.run([str(python), '-I', '-B', str(source / 'desktop/native-macos/runtime/launcher.py'),
                                     '--check', '--source-root', str(source), '--data-root',
                                     str(work / 'data')], env=env, cwd=work, capture_output=True,
-                                   text=True, timeout=300)
+                                   text=True, timeout=300, check=False)
             report = json.loads((check.stdout.strip().splitlines() or ['{}'])[-1])
             if check.returncode != 0 or report.get('missing_packages') or not report.get('python_supported'):
                 raise ValueError('Refused: the launcher check failed on the staged Python: '

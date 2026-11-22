@@ -146,7 +146,7 @@ class Kernel(unittest.TestCase):
         return subprocess.run([macos_seatbelt.SANDBOX_EXEC, "-p", policy, sys.executable, "-I",
                                "-S", "-c", code, *map(str, args)], capture_output=True,
                               text=True, timeout=20, pass_fds=pass_fds,
-                              env={"PATH": "/usr/bin:/bin"})
+                              env={"PATH": "/usr/bin:/bin"}, check=False)
 
     def test_a_port_grant_does_not_keep_a_listener_on_loopback(self):
         # Why the server binds nothing: Seatbelt's local filter matches the port only.
@@ -233,7 +233,7 @@ class Kernel(unittest.TestCase):
             argv = macos_seatbelt.command(["/usr/bin/true"], [tempfile.gettempdir()],
                                           inherited_listener=(lst.fileno(), port + shift))
             proc = subprocess.run(argv, pass_fds=(lst.fileno(),), timeout=20,
-                                  env={"PATH": "/usr/bin:/bin"})
+                                  env={"PATH": "/usr/bin:/bin"}, check=False)
             lst.close()
             self.assertEqual(proc.returncode, 126, host)
 

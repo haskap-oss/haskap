@@ -84,7 +84,7 @@ class ProcessVisibility(unittest.TestCase):
             argv = [macos_seatbelt.SANDBOX_EXEC, "-p", policy, *argv]
         done = subprocess.run(argv, capture_output=True, text=True, timeout=30,
                               env={"PATH": "/usr/bin:/bin", "HOME": str(self.tmp),
-                                   "TMPDIR": str(self.tmp)})
+                                   "TMPDIR": str(self.tmp)}, check=False)
         self.assertEqual(done.returncode, 0, done.stderr[-500:])
         return json.loads(done.stdout)
 
@@ -172,7 +172,7 @@ class ProcessVisibility(unittest.TestCase):
         for argv in commands:
             done = subprocess.run([macos_seatbelt.SANDBOX_EXEC, "-p", policy, *argv], cwd=work,
                                   capture_output=True, text=True, timeout=120,
-                                  env={"PATH": "/usr/bin:/bin", "HOME": str(work), "TMPDIR": str(work)})
+                                  env={"PATH": "/usr/bin:/bin", "HOME": str(work), "TMPDIR": str(work)}, check=False)
             self.assertEqual(done.returncode, 0, (argv, done.stderr[-400:]))
             self.assertTrue(done.stdout.strip(), argv)
 
@@ -269,9 +269,9 @@ class ModelClientTokens(unittest.TestCase):
         """(unsandboxed, confined tool) results for KERN_PROCARGS2 and KERN_PROCARGS."""
         argv = [sys.executable, "-I", "-S", "-c", TOKEN_READER, str(pid), self.token]
         env = {"PATH": "/usr/bin:/bin", "HOME": str(self.tmp)}
-        outside = subprocess.run(argv, capture_output=True, text=True, env=env).stdout.strip()
+        outside = subprocess.run(argv, capture_output=True, text=True, env=env, check=False).stdout.strip()
         inside = subprocess.run([macos_seatbelt.SANDBOX_EXEC, "-p", macos_seatbelt.profile([self.tmp]),
-                                 *argv], capture_output=True, text=True, env=env).stdout.strip()
+                                 *argv], capture_output=True, text=True, env=env, check=False).stdout.strip()
         return outside, inside
 
     def test_a_glm_style_carried_token_is_unreadable_from_a_confined_tool(self):
@@ -291,7 +291,7 @@ class ModelClientTokens(unittest.TestCase):
             sleeper, deadline = None, time.monotonic() + 10
             while time.monotonic() < deadline and sleeper is None:
                 kids = subprocess.run(["/usr/bin/pgrep", "-P", str(client.pid)],
-                                      capture_output=True, text=True).stdout.split()
+                                      capture_output=True, text=True, check=False).stdout.split()
                 sleeper = int(kids[0]) if kids else None
                 time.sleep(0.1)
             self.assertIsNotNone(sleeper)

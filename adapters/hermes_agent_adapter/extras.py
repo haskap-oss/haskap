@@ -326,7 +326,7 @@ def _run_hook(python: str, benv: Path, src: Path, backend: str, bpath: list[str]
               out: Path, env: dict):
     proc = subprocess.run([python, "-I", "-c", _HOOK, str(benv), backend, ":".join(bpath), hook,
                            str(out)], cwd=src, env=env, capture_output=True, text=True,
-                          timeout=BUILD_TIMEOUT)
+                          timeout=BUILD_TIMEOUT, check=False)
     tail = (proc.stdout + proc.stderr)[-1500:]
     line = next((x for x in reversed(proc.stdout.splitlines()) if x.startswith("HASKAP-HOOK ")),
                 None)
@@ -368,11 +368,11 @@ def fetch_git(url: str, commit: str, dest: Path) -> Path:
     for args in (["init", "-q"], ["fetch", "-q", "--depth", "1", url, commit],
                  ["-c", "advice.detachedHead=false", "checkout", "-q", "FETCH_HEAD"]):
         proc = subprocess.run(["git", *args], cwd=dest, env=env, capture_output=True,
-                              text=True, timeout=600)
+                              text=True, timeout=600, check=False)
         if proc.returncode:
             raise BuildFailed(f"git {args[0]} of {url} failed: {(proc.stderr or '')[-600:]}")
     head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=dest, env=env, capture_output=True,
-                          text=True).stdout.strip()
+                          text=True, check=False).stdout.strip()
     if head != commit:
         raise Refused(f"{url} gave commit {head}, not the {commit} its uv.lock pins")
     return dest

@@ -118,7 +118,7 @@ class LaunchdRendering(unittest.TestCase):
             out.write(macos_worker.render_plist(self.slot, self.layout, owner_uid=OWNER,
                                                 owner_gid=20, python="/usr/bin/python3"))
             out.flush()
-            done = subprocess.run(["plutil", "-lint", out.name], capture_output=True, text=True)
+            done = subprocess.run(["plutil", "-lint", out.name], capture_output=True, text=True, check=False)
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
 
 
@@ -840,7 +840,7 @@ class InstallerPlans(unittest.TestCase):
         before = macos_worker.Layout().helper.exists()
         with tempfile.TemporaryDirectory() as tmp:
             done = subprocess.run([str(HELPER / "install.sh"), "--dry-run", "--render", tmp],
-                                  capture_output=True, text=True, timeout=60)
+                                  capture_output=True, text=True, timeout=60, check=False)
             if before:
                 self.skipTest("a helper is installed; the fresh-install dry run does not apply")
             self.assertEqual(done.returncode, 0, done.stderr)
@@ -850,7 +850,7 @@ class InstallerPlans(unittest.TestCase):
             self.assertEqual(plistlib.loads(rendered.read_bytes())["UserName"], "_haskapw1")
         self.assertEqual(macos_worker.Layout().helper.exists(), before)
         uninstall = subprocess.run([str(HELPER / "uninstall.sh"), "--dry-run"], capture_output=True,
-                                   text=True, timeout=60)
+                                   text=True, timeout=60, check=False)
         self.assertEqual(uninstall.returncode, 1)
         self.assertIn("nothing installed", uninstall.stderr)
 

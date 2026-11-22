@@ -205,7 +205,7 @@ def test_a_real_installation_holds_the_built_runtime():
                 "dist/cli-runtime/cliResultOutput.js", "dist/cli-runtime/mcpDoctor.js"):
         assert (found / rel).is_file(), rel
     version = subprocess.run([str(found / install.PINNED_NODE), "--version"],
-                             capture_output=True, text=True, timeout=60).stdout.strip()
+                             capture_output=True, text=True, timeout=60, check=False).stdout.strip()
     assert version == f"v{e.manifest.install.node}"
 
 
