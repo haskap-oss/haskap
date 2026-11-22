@@ -405,7 +405,7 @@ def test_backgrounds_an_animation_and_a_picture_through_indexeddb(served, tmp_pa
         aurora = page.js("""const l = document.querySelector('.haskap-backdrop');
             return [HaskapBackdrop.get().effect, l.dataset.renderer, l.hidden, document.querySelector('.as-background-row span').textContent]""")
         drawn = {}
-        for effect in ("aurora", "silk", "tide", "grid", "fireflies", "mesh", "constellation", "rain", "contours", "bokeh"):
+        for effect in ("aurora", "silk", "tide", "bokeh"):
             drawn[effect] = page.js(f"""HaskapBackdrop.apply({{effect: {json.dumps(effect)}}}); await new Promise(r => setTimeout(r, 120));
                 const l = document.querySelector('.haskap-backdrop');
                 return [l.dataset.renderer, l.hidden, l.getAnimations({{subtree: true}}).length > 0 || {json.dumps(effect)} === 'silk']""")
@@ -498,13 +498,49 @@ def test_blocked_storage_leaves_the_page_working(served, tmp_path):
     assert "storage is blocked" in refused, refused
 
 
+# The background list is None, Aurora, Silk, Tide, Bokeh and Your picture. A background saved
+# before the others were removed (Fireflies in use, Rain on glass in a theme of one's own) loads
+# as None: no error, the rest of the saved choice kept.
+OLD_SAVED = """(() => { if (localStorage.getItem('haskap_backdrop_v1')) return;
+  localStorage.setItem('haskap_backdrop_v1', JSON.stringify({version: 1, effect: 'fireflies', intensity: 0.4, speed: 30, colors: ['#112233', '#445566', '#778899']}));
+  localStorage.setItem('haskap.appearance.v1', JSON.stringify({version: 2, theme: 'st-old12345', savedThemes: [{id: 'st-old12345', name: 'Old rain',
+    colors: {light: {}, dark: {}}, style: {}, text: {}, material: {}, background: {effect: 'rain', intensity: 0.3}}]}));
+})();"""
+
+
+def test_the_pruned_list_and_an_old_saved_effect_loads_as_none(served, tmp_path):
+    page = _open(served, tmp_path, before=OLD_SAVED)
+    try:
+        loaded = page.js("""const b = HaskapBackdrop.get(), t = HaskapAppearance.getPreferences().savedThemes[0];
+            return {effect: b.effect, speed: b.speed, intensity: b.intensity, theme: t.name, themeEffect: t.background.effect,
+                    hidden: document.querySelector('.haskap-backdrop').hidden, effects: HaskapBackdrop.effects()}""")
+        _look(page)
+        row = page.js("return document.querySelector('.as-background-row span').textContent")
+        page.click("#as-change-background")
+        page.js("await until(() => document.getElementById('tw-effect-off')); return 1")
+        names = page.js("return [...document.querySelectorAll('[data-part=theme-wizard] input[name=tw-effect]')]"
+                        ".map(i => [i.value, i.closest('label').querySelector('b').textContent])")
+        page.js("document.getElementById('tw-cancel').click(); await until(() => !document.querySelector('[data-part=theme-wizard]')); return 1")
+        page.js("HaskapBackdrop.apply({effect: 'aurora'}); HaskapAppearance.choose('st-old12345'); return 1")
+        applied = page.js("await new Promise(r => setTimeout(r, 150)); return [HaskapAppearance.current(), HaskapBackdrop.get().effect]")
+        assert page.errors == [], page.errors
+    finally:
+        page.close()
+    assert loaded == {"effect": "off", "speed": 30, "intensity": 0.4, "theme": "Old rain", "themeEffect": "off", "hidden": True,
+                      "effects": ["off", "aurora", "silk", "tide", "bokeh", "image"]}, loaded
+    assert row == "None", row
+    assert names == [["off", "None"], ["aurora", "Aurora"], ["silk", "Silk"], ["tide", "Tide"], ["bokeh", "Bokeh"],
+                     ["image", "Your picture"]], names
+    assert applied == ["st-old12345", "off"], applied
+
+
 # Reduced motion: an animation shows as a still frame (on screen, nothing moving). A hidden tab
 # stops it, and it moves again when the tab comes back.
 def test_reduced_motion_gives_a_still_frame_and_a_hidden_tab_stops_it(served, tmp_path):
     still, moving = {}, {}
     page = _open(served, tmp_path, reduced=True)
     try:
-        for effect in ("aurora", "tide", "grid", "fireflies", "mesh", "constellation", "rain", "contours", "bokeh"):
+        for effect in ("aurora", "tide", "bokeh"):
             still[effect] = page.js(f"""HaskapBackdrop.apply({{effect: {json.dumps(effect)}}}); await new Promise(r => setTimeout(r, 100));
                 const l = document.querySelector('.haskap-backdrop');
                 return [l.hidden, l.dataset.renderer, l.dataset.animate, l.getAnimations({{subtree: true}}).length]""")
@@ -521,7 +557,7 @@ def test_reduced_motion_gives_a_still_frame_and_a_hidden_tab_stops_it(served, tm
         moving["back"] = page.js("""Object.defineProperty(document, 'hidden', {configurable: true, get: () => false});
             document.dispatchEvent(new Event('visibilitychange')); const l = document.querySelector('.haskap-backdrop');
             return [l.hidden, l.dataset.animate]""")
-        for effect in ("mesh", "constellation", "rain", "contours", "bokeh"):
+        for effect in ("bokeh",):
             moving[effect] = page.js(f"""HaskapBackdrop.apply({{effect: {json.dumps(effect)}}}); await new Promise(r => setTimeout(r, 100));
                 const l = document.querySelector('.haskap-backdrop'), on = [l.hidden, l.dataset.animate, l.getAnimations({{subtree: true}}).length > 0];
                 Object.defineProperty(document, 'hidden', {{configurable: true, get: () => true}}); document.dispatchEvent(new Event('visibilitychange'));
@@ -533,7 +569,7 @@ def test_reduced_motion_gives_a_still_frame_and_a_hidden_tab_stops_it(served, tm
         page.close()
     for effect, got in still.items():
         assert got == [False, effect, "false", 0], (effect, got)
-    for effect in ("mesh", "constellation", "rain", "contours", "bokeh"):
+    for effect in ("bokeh",):
         assert moving.pop(effect) == [[False, "true", True], [True, "false"]], effect
     assert moving == {"tide": [False, "true", True], "hidden": [True, "false"], "back": [False, "true"]}, moving
 
@@ -578,13 +614,13 @@ def test_no_sideways_scroll_at_1280_and_390(served, tmp_path, width, scheme):
 
 
 
-# Each new animation, drawn in light and dark (screenshots), visible and moving in both.
+# Bokeh, drawn in light and dark (screenshots), visible in both.
 @pytest.mark.parametrize("scheme", ["light", "dark"])
-def test_the_new_animations_draw_in_light_and_dark(served, tmp_path, scheme):
+def test_bokeh_draws_in_light_and_dark(served, tmp_path, scheme):
     page = _open(served, tmp_path, scheme=scheme)
     seen = {}
     try:
-        for effect in ("mesh", "constellation", "rain", "contours", "bokeh"):
+        for effect in ("bokeh",):
             seen[effect] = page.js(f"""HaskapBackdrop.apply({{effect: {json.dumps(effect)}, intensity: .35}}); await new Promise(r => setTimeout(r, 600));
                 const l = document.querySelector('.haskap-backdrop'), part = l.querySelector('[data-only~={effect}]');
                 const r = part.getBoundingClientRect();

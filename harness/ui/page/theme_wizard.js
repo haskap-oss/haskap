@@ -26,7 +26,7 @@
     density:{compact:'More fits on screen.',comfortable:'The usual spacing.',spacious:'More room between things.'},
     composer:{page:'The composer sits on the page color.',raised:'The composer is a step lighter than the page.'}
   };
-  const EFFECT_ABOUT={off:['None','A plain background. The default.'],aurora:['Aurora','Soft colored light drifting slowly.'],silk:['Silk','Flowing ribbons of color.'],tide:['Tide','Gentle waves rolling along the bottom.'],grid:['Dot grid','A fine grid of dots gliding past.'],fireflies:['Fireflies','Small glowing points that drift and fade.'],mesh:['Gradient mesh','Broad fields of color turning slowly.'],constellation:['Constellation','Stars joined by fine lines, drifting and twinkling.'],rain:['Rain on glass','Drops running down a window, beads catching the light.'],contours:['Contours','Topographic lines around two summits, breathing slowly.'],bokeh:['Bokeh','Large soft discs of out-of-focus light.'],image:['Your picture','A picture of your own, dimmed and blurred to taste.']};
+  const EFFECT_ABOUT={off:['None','A plain background. The default.'],aurora:['Aurora','Soft colored light drifting slowly.'],silk:['Silk','Flowing ribbons of color.'],tide:['Tide','Gentle waves rolling along the bottom.'],bokeh:['Bokeh','Large soft discs of out-of-focus light.'],image:['Your picture','A picture of your own, dimmed and blurred to taste.']};
   const DRAFT_IMAGE='img-draft',CURRENT_IMAGE='img-current';
   const clone=v=>JSON.parse(JSON.stringify(v));
   const make=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n;};
@@ -169,16 +169,10 @@
     // The background, as a still frame.
     const b=draft.background||{effect:'off'},c=b.colors||['#6F8F82','#72709C','#8296B5'],fx=view.fx;
     fx.style.cssText='';view.dim.style.opacity='0';fx.dataset.effect=b.effect;
-    const strength=Math.min(1,(b.intensity??.25)*({aurora:1,silk:1,tide:1.3,grid:1.6,fireflies:1.8,mesh:1.1,constellation:1.9,rain:1.7,contours:1.8,bokeh:1.4}[b.effect]||1)*1.6);
+    const strength=Math.min(1,(b.intensity??.25)*({aurora:1,silk:1,tide:1.3,bokeh:1.4}[b.effect]||1)*1.6);
     if(b.effect==='aurora')fx.style.cssText='background:radial-gradient(ellipse at 25% 30%,'+c[0]+',transparent 55%),radial-gradient(ellipse at 75% 65%,'+c[1]+',transparent 55%),radial-gradient(ellipse at 60% 15%,'+c[2]+',transparent 50%);opacity:'+strength;
     else if(b.effect==='silk')fx.style.cssText='background:conic-gradient(from 210deg at 45% 55%,'+c[0]+','+c[1]+','+c[2]+','+c[0]+');-webkit-mask:radial-gradient(ellipse at 50% 50%,#000 10%,transparent 72%);mask:radial-gradient(ellipse at 50% 50%,#000 10%,transparent 72%);opacity:'+strength*.7;
     else if(b.effect==='tide')fx.style.cssText='background:radial-gradient(140% 38% at 30% 104%,'+c[0]+' 0 60%,transparent 61%),radial-gradient(130% 30% at 75% 104%,'+c[1]+' 0 60%,transparent 61%),radial-gradient(120% 22% at 50% 104%,'+c[2]+' 0 60%,transparent 61%);opacity:'+strength*.8;
-    else if(b.effect==='grid')fx.style.cssText='background-image:radial-gradient(circle,'+c[0]+' 1.2px,transparent 1.7px);background-size:16px 16px;-webkit-mask:radial-gradient(ellipse at 50% 42%,#000 18%,transparent 78%);mask:radial-gradient(ellipse at 50% 42%,#000 18%,transparent 78%);opacity:'+strength;
-    else if(b.effect==='fireflies')fx.style.cssText='background:'+[[12,22,0],[30,70,1],[48,35,2],[66,80,0],[80,24,1],[90,58,2],[22,48,1],[58,60,0]].map(([x,y,i])=>'radial-gradient(circle at '+x+'% '+y+'%,'+c[i]+' 0 3px,transparent 6px)').join(',')+';opacity:'+strength;
-    else if(b.effect==='mesh')fx.style.cssText='background:radial-gradient(circle at 18% 22%,'+c[0]+',transparent 55%),radial-gradient(circle at 82% 20%,'+c[1]+',transparent 55%),radial-gradient(circle at 22% 82%,'+c[2]+',transparent 55%),radial-gradient(circle at 80% 80%,'+c[0]+',transparent 55%);opacity:'+strength;
-    else if(b.effect==='constellation')fx.style.cssText='background:'+[[14,20],[30,38],[52,18],[70,34],[86,22],[22,66],[44,58],[64,74],[84,62]].map(([x,y])=>'radial-gradient(circle at '+x+'% '+y+'%,'+c[1]+' 0 2px,transparent 3px)').join(',')+',linear-gradient(20deg,transparent 49.7%,'+c[0]+' 50%,transparent 50.3%),linear-gradient(-34deg,transparent 49.7%,'+c[0]+' 50%,transparent 50.3%);opacity:'+strength;
-    else if(b.effect==='rain')fx.style.cssText='background:repeating-linear-gradient(97deg,transparent 0 26px,'+c[0]+' 26px 27.5px);-webkit-mask:linear-gradient(transparent,#000 30%,#000 70%,transparent);mask:linear-gradient(transparent,#000 30%,#000 70%,transparent);opacity:'+strength*.7;
-    else if(b.effect==='contours')fx.style.cssText='background:repeating-radial-gradient(ellipse 135% 100% at 34% 42%,transparent 0 13px,'+c[0]+' 13px 14.5px),repeating-radial-gradient(ellipse 135% 100% at 74% 68%,transparent 0 15px,'+c[2]+' 15px 16.5px);opacity:'+strength*.6;
     else if(b.effect==='bokeh')fx.style.cssText='background:'+[[14,24,40,0],[40,70,28,1],[60,30,52,2],[82,66,34,0],[28,46,22,2]].map(([x,y,r,i])=>'radial-gradient(circle at '+x+'% '+y+'%,'+c[i]+' 0 '+r+'px,transparent '+(r+10)+'px)').join(',')+';opacity:'+strength*.6;
     else if(b.effect==='image'&&pictureURL){fx.style.cssText='background:center/cover no-repeat url("'+pictureURL+'");filter:blur('+Math.round((b.blur||0)/2)+'px);transform:scale('+(b.blur?1.06:1)+')';view.dim.style.opacity=String((b.dim??30)/100);}
   }
@@ -351,7 +345,7 @@
       controls.append(make('p','tw-lead','None is the default. Animations move slowly, stop while the tab is hidden, and stay still when your system asks for reduced motion.'));
       const options=Object.fromEntries(Object.entries(EFFECT_ABOUT).map(([k,[name]])=>[k,name])),about=Object.fromEntries(Object.entries(EFFECT_ABOUT).map(([k,[,text]])=>[k,text]));
       controls.append(radioCards('tw-effect','Background',options,b.effect==='image'&&!b.image?'image':b.effect,v=>{b.effect=v;render();},about));
-      if(['aurora','silk','tide','grid','fireflies','mesh','constellation','rain','contours','bokeh'].includes(b.effect)){
+      if(['aurora','silk','tide','bokeh'].includes(b.effect)){
         const g=make('div','tw-fields');
         g.append(slider('Strength',0,60,1,Math.round((b.intensity??.25)*100),'%',n=>{b.intensity=n/100;render(true);},'tw-intensity'),slider('One cycle takes',8,60,1,b.speed??24,' seconds',n=>{b.speed=n;render(true);},'tw-speed'));
         for(let i=0;i<3;i++){const wrap=make('label','tw-color'),pair=make('div','tw-pair'),color=make('input');color.type='color';color.value=b.colors[i];color.setAttribute('aria-label','Animation color '+(i+1));color.id='tw-effect-color-'+i;color.oninput=()=>{b.colors=[...b.colors];b.colors[i]=color.value.toUpperCase();render(true);};pair.append(color);wrap.append(make('span',null,'Color '+(i+1)),pair);g.append(wrap);}

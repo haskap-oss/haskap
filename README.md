@@ -205,8 +205,7 @@ a small pop-up of its own where Haskap's own model (the one chosen for Haskap, t
 model proxy and its spending limit) makes one from a few words. Send more to change it, then save
 it or adjust it in Create a theme; nothing is remembered once the pop-up closes. Your own themes can be edited, duplicated or deleted.
 The background is none by default; **Change background** picks an animation (Aurora, Silk, Tide,
-Dot grid, Fireflies, Gradient mesh, Constellation, Rain on glass, Contours, Bokeh) or a picture of
-your own, kept in this browser. Every theme shows the same Haskap logo
+Bokeh) or a picture of your own, kept in this browser. Every theme shows the same Haskap logo
 and uses the fonts bundled with Haskap. Your choices stay local.
 
 The new-conversation screen uses the existing 350 greetings, selected for your

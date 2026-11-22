@@ -34,8 +34,7 @@ DENSITY = ("compact", "comfortable", "spacious")
 WEIGHTS = (400, 500, 600, 700, 800)
 # The backgrounds a described theme may ask for (page/ambient_background.js EFFECTS, without a
 # picture: a picture is the person's own).
-EFFECTS = ("off", "aurora", "silk", "tide", "grid", "fireflies", "mesh", "constellation",
-           "rain", "contours", "bokeh")
+EFFECTS = ("off", "aurora", "silk", "tide", "bokeh")
 REQUIRED = {"name", "light", "dark", "material", "corners", "borders", "shadows", "density",
             "body_font", "heading_font", "heading_weight", "background"}
 OPTIONAL = {"background_colors"}

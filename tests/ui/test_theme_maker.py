@@ -105,6 +105,13 @@ def test_hard_to_read_colours_are_fixed_and_said(world):
     (lambda d: {**d, "corners": "blob"}, "corners 'blob' is not one of"),
     (lambda d: {**d, "body_font": "Comic Sans"}, "is not a bundled font"),
     (lambda d: {**d, "background": "image"}, "background 'image' is not one of"),
+    # The animations no longer offered are refused like any other name.
+    (lambda d: {**d, "background": "grid"}, "background 'grid' is not one of"),
+    (lambda d: {**d, "background": "fireflies"}, "background 'fireflies' is not one of"),
+    (lambda d: {**d, "background": "mesh"}, "background 'mesh' is not one of"),
+    (lambda d: {**d, "background": "constellation"}, "background 'constellation' is not one of"),
+    (lambda d: {**d, "background": "rain"}, "background 'rain' is not one of"),
+    (lambda d: {**d, "background": "contours"}, "background 'contours' is not one of"),
     (lambda d: {**d, "script": "alert(1)"}, "added keys Haskap does not use: script"),
     (lambda d: {k: v for k, v in d.items() if k != "dark"}, "left out dark"),
     (lambda d: {**d, "light": d["dark"]}, "light colours had a dark background"),

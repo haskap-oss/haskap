@@ -94,7 +94,8 @@
     const B=window.HaskapBackdrop;
     if(!src||typeof src!=='object')return {effect:'off'};
     if(B?.validate){const v=B.validate({...src,version:1});const out={};for(const key of ['effect','colors','intensity','speed','paused','image','dim','blur'])if(v[key]!==undefined)out[key]=v[key];return out;}
-    return {effect:typeof src.effect==='string'&&/^[a-z]{2,16}$/.test(src.effect)?src.effect:'off'};
+    // Without the background module: a name it offers, else None (a removed one loads as None).
+    return {effect:['aurora','silk','tide','bokeh'].includes(src.effect)?src.effect:'off'};
   }
   // One theme record (built-in, saved or the wizard's draft), checked as strictly as the live
   // preferences; a broken entry is dropped, never repaired into live values.
@@ -582,7 +583,7 @@
   }
   function field(label){const wrap=make('label','as-field');wrap.append(make('span',null,label));return wrap;}
   function range(label,key,value,suffix){const wrap=field(label),head=wrap.firstChild,out=make('output','as-value',prefs.material[key]===undefined?'Default':value+suffix),input=make('input');head.append(out);input.type='range';input.min=LIMITS[key][0];input.max=LIMITS[key][1];input.step=2;input.value=value;input.setAttribute('aria-label',label);input.oninput=()=>{const n=Number(input.value);prefs.material[key]=n;out.textContent=n+suffix;input.setAttribute('aria-valuetext',n+suffix);persist();};wrap.append(input);return wrap;}
-  const BACKGROUND_NAMES={off:'None',aurora:'Aurora',silk:'Silk',tide:'Tide',grid:'Dot grid',fireflies:'Fireflies',mesh:'Gradient mesh',constellation:'Constellation',rain:'Rain on glass',contours:'Contours',bokeh:'Bokeh',image:'Your picture'};
+  const BACKGROUND_NAMES={off:'None',aurora:'Aurora',silk:'Silk',tide:'Tide',bokeh:'Bokeh',image:'Your picture'};
   // Settings, Voice and look: every theme as a tile (built-in first, then the person's own with
   // Edit, Duplicate and Delete under each), Create a theme, the background, the sidebar's width
   // and Reset appearance. Choosing a tile applies that theme at once, on this browser.
