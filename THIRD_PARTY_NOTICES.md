@@ -315,7 +315,7 @@ with Haskap's own stroke font; no font file is used.
 
 `./setup.sh install writing` installs pinned offline tools into their own
 folder under the toolchains folder (never `.venv`). Tectonic 0.17.0 is MIT;
-Graphviz 16.1.0 is EPL-2.0; Mermaid CLI 12.0.0 and Puppeteer 25.10.0 are MIT.
+Graphviz 16.1.0 is EPL-2.0; Mermaid CLI 12.2.0 and Puppeteer 25.18.1 are MIT.
 M4 1.4.20 and Bison 3.8.2 are GPL-3.0 and are used only as separate build
 programs; Flex 2.6.4 is BSD-2-Clause. Their official source archives and
 Graphviz's are pinned by SHA-256 and built in user space. M4 applies the reviewed

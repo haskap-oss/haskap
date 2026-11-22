@@ -632,16 +632,16 @@ writing:
       app: cmake-4.4.4-macos-universal/CMake.app
       checked: "2026-11-03"
   mermaid:
-    version: "12.0.0"
-    url: https://registry.npmjs.org/@mermaid-js/mermaid-cli/-/mermaid-cli-12.0.0.tgz
-    sha256: b5b43bc60c2e6bc87f7d12ab3e6e78883c799213ea5b015363fecdd5e6363c84
+    version: "12.2.0"
+    url: https://registry.npmjs.org/@mermaid-js/mermaid-cli/-/mermaid-cli-12.2.0.tgz
+    sha256: 5aea6d89f3c54cfdff969430e1bcdc0212459806d74fd450d4a36d3144869a3b
     licence: MIT
     lockfile: config/writing/mermaid/package-lock.json
-    lockfile_sha256: a0f48ab282fd5e8df49548969e50a37b13f622c5385696572b34bdf4837f5566
-    puppeteer_version: "25.10.0"
-    puppeteer_sha256: 43a6eee31582e2aecab646a7ea40de67843166c3bcc61176d7de6f26c5c82030
+    lockfile_sha256: 9ee50b8ce7007f8396af41e26bf4f0c24fc563a3d6db4af3d5e46648ec5b044c
+    puppeteer_version: "25.18.1"
+    puppeteer_sha256: f6d24ed52b9d95424d44afbf29c1ce0fd9c2e4b3e5cd23fff57f6512a45e5be5
     # macOS uses this same package and lockfile on every machine: the tarball is platform-neutral,
-    # npm ci checks every dependency against the lockfile's sha512 (checked 2026-11-02), and its
+    # npm ci checks every dependency against the lockfile's sha512 (checked 2026-11-22), and its
     # install scripts (Puppeteer's browser download) are off; the browser is the verified Chrome.
   checked: "2026-11-01"          # official source/package digests; tool/template licences in THIRD_PARTY_NOTICES.md
 # git for Haskap's own git calls (harness/runtime/host_git.py), built only where this
