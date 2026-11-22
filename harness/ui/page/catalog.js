@@ -20,9 +20,15 @@
 //   in a sandbox: page/entry_setup.js entrySigninBox); a skill pack's has Use it under them
 //   (catalogUse: Ask Haskap to use it, Make an agent with it, Add to a workflow, or Install
 //   first). A card says where the entry runs, and an entry this computer cannot run has Install
-//   off with the reason beside it before it is pressed (install_block). At the top,
-//   All · Agents · Skill packs filters the cards, keeping each shelf's groups and star order, and is
-//   remembered by this browser only (catalogFilter*).
+//   off with the reason beside it before it is pressed (install_block). An entry that can't work
+//   without something (a sign-in, an account, a licence to accept, a GPU: its needs,
+//   harness.ui.catalog_needs) has a small "Needs a Unity account" badge under its name and a
+//   matching Needs row in View workflow, quiet once met ("✓ Unity account connected"); what one
+//   feature needs (Hermes's bots) is a quieter line (catalogNeeds, catalogFeatureNeeds). Within
+//   each group the entries that need nothing come first, then those with a requirement, each by
+//   stars (the server's order, kept as it is here). At the top,
+//   All · Agents · Skill packs filters the cards, keeping each shelf's groups and that order, and
+//   is remembered by this browser only (catalogFilter*).
 // Used by: index.html (render, the popstate handler: catalogKeep); reads GET
 //   /api/catalog, /api/catalog/<id>/graph and /api/catalog/installs, and posts
 //   /api/catalog/<id>/install and /api/catalog/<id>/uninstall (harness.ui.entries_routes,
@@ -122,6 +128,20 @@ const CATALOG_CSS = `
 /* A notice in an entry's View workflow: what to know before using it. */
 .cat-notice{margin:10px 0 0;padding:10px 12px;border:1px solid color-mix(in srgb,var(--st-warning) 40%,var(--line));border-radius:var(--r-box);background:color-mix(in srgb,var(--st-warning) 7%,transparent);font-size:13px;line-height:1.5}
 .cat-filter-note:empty{display:none}
+/* "Needs a Unity account": a small badge outlined in the theme's warning tone (never alarming:
+   its words stay in ink), on a card and in View workflow's Needs row; once met, a quiet one
+   ("✓ Unity account connected"). A feature's need is a quieter line under it. */
+.cat-needs{display:flex;flex-wrap:wrap;gap:5px;min-width:0}
+.cat-need{display:inline-flex;align-items:center;gap:6px;max-width:100%;box-sizing:border-box;padding:2px 9px;border:1px solid color-mix(in srgb,var(--st-warning) 70%,var(--line));
+  border-radius:min(10px,var(--r-cap));background:color-mix(in srgb,var(--st-warning) 10%,transparent);color:var(--ink);font-size:12px;font-weight:550;line-height:1.4;overflow-wrap:anywhere}
+.cat-need::before{content:"";flex:none;width:6px;height:6px;border-radius:50%;background:var(--st-warning)}
+.cat-need.met{border-color:var(--line-soft);background:transparent;color:var(--dim);font-weight:500}
+.cat-need.met::before{display:none}
+.cat-card.cat-card-off .cat-need:not(.met){color:var(--ink)}
+.cat-facts dd .cat-needs{margin:1px 0 0}
+.cat-card p.cat-feature-need,.cat-entry p.cat-feature-need{margin:0;font-size:12px;color:var(--dim);overflow-wrap:anywhere}
+.cat-entry p.cat-feature-need{margin:4px 0 0;font-size:13px;line-height:1.5}
+.cat-card.cat-card-off p.cat-feature-need{color:var(--faint)}
 /* A skill pack's Use it, in its View workflow: three ways to use it, or Install first. */
 .cat-use{display:grid;gap:10px;margin:18px 0 0;padding:14px 0 0;border-top:1px solid var(--line-soft);min-width:0}
 .cat-use h4{margin:0;font-size:14px;font-weight:600;color:var(--ink)}
@@ -218,6 +238,46 @@ function catalogWorksBest(e, full){
   const tools = parts.find(x => x.kind === 'tools' && x.how);
   if (full && tools) { const how = el('span', 'cat-works-how', ' ' + tools.how); how.dataset.part = 'catalog-works-how'; p.append(how); }
   return p;
+}
+
+// The badges of what entry e can't work without (its needs, harness.ui.catalog_needs): "Needs a
+// Unity account" outlined in the warning tone, or, once met, a quiet "✓ Unity account connected";
+// the same on its card and in View workflow's Needs row. Returns the element, or null for an
+// entry that needs nothing.
+function catalogNeeds(e){
+  const needs = e.needs || [];
+  if (!needs.length) return null;
+  const box = el('div', 'cat-needs'); box.dataset.part = 'catalog-needs';
+  box.setAttribute('role', 'list'); box.setAttribute('aria-label', 'What ' + e.name + ' needs');
+  for (const n of needs) {
+    const met = !!(n.met && n.done);
+    const b = el('span', 'cat-need' + (met ? ' met' : ''), met ? n.done : n.text);
+    b.dataset.part = 'catalog-need'; b.dataset.kind = n.kind || ''; b.dataset.met = String(met);
+    b.setAttribute('role', 'listitem');
+    box.append(b);
+  }
+  return box;
+}
+// Says that entry e's need of kind ('signin', 'licence') is now met (or not): its badge on its
+// card and in its open View workflow is drawn again (signed in at its vendor, its licence
+// accepted in its Setup: page/entry_setup.js). Returns nothing.
+function catalogNeedMet(e, kind, met){
+  const n = (e.needs || []).find(x => x.kind === kind);
+  if (!n || !!n.met === !!met) return;
+  n.met = !!met; catalogCardRedraw(e);
+  const row = document.querySelector('[data-part=entry-workflow-sheet][data-entry="' + e.id + '"] [data-part=catalog-needs]');
+  const now = catalogNeeds(e); if (row && now) row.replaceWith(now);
+}
+// The quieter lines of what one feature of entry e needs (its feature_needs: "Messaging from your
+// phone needs a Telegram bot, Discord bot or Slack app"), never a need of the whole entry, or,
+// once one is connected, what is. Returns the elements ([] for none).
+function catalogFeatureNeeds(e){
+  return (e.feature_needs || []).map(f => {
+    const met = !!(f.met && f.done);
+    const p = el('p', 'cat-feature-need', (met ? f.done : f.text) + (met ? '' : '.'));
+    p.dataset.part = 'catalog-feature-need'; p.dataset.met = String(met);
+    return p;
+  });
 }
 
 // ---- Installing an entry (POST /api/catalog/<id>/install: harness.entries.install_queue) ----
@@ -351,7 +411,10 @@ function catalogCard(e){
   // Drawn again (installed, uninstalled): it keeps the filter's choice.
   const page = document.querySelector('#thread [data-part=catalog]');
   if (page) { const f = CATALOG_FILTERS.find(x => x[0] === catalogFilterNow()); if (f && !f[2](c.dataset.kind)) c.hidden = true; }
-  c.append(el('h4', null, e.name), el('p', null, e.summary));
+  c.append(el('h4', null, e.name));
+  // What it can't work without, under its name, where it is seen first.
+  const needs = catalogNeeds(e); if (needs) c.append(needs);
+  c.append(el('p', null, e.summary));
   const meta = el('div', 'cat-meta');
   const inst = el('span', null, entryInstallWords(e)); inst.dataset.part = 'catalog-installed';
   meta.append(el('span', null, catalogVersion(e.credit) + ' · ' + catalogLicence(e.credit)),
@@ -414,7 +477,7 @@ function catalogCard(e){
   const best = catalogWorksBest(e, false);
   c.append(meta);
   if (best) c.append(best);
-  c.append(acts, box);
+  c.append(...catalogFeatureNeeds(e), acts, box);
   return c;
 }
 
@@ -688,19 +751,25 @@ function catalogWorkflow(body, e){
     const ro = catalogFact(dl, 'Runs on', e.runs_on); ro.dataset.part = 'catalog-runs-on-fact';
     if (e.install_block_why && !e.installed) { const why = el('p', 'cat-risk-about', e.install_block_why); why.dataset.part = 'catalog-install-blocked-why'; ro.append(why); }
   }
+  // What it can't work without: the card's badges, in a row of their own.
+  const needs = catalogNeeds(e);
+  if (needs) catalogFact(dl, 'Needs', needs).dataset.part = 'catalog-needs-fact';
   const risk = catalogFact(dl, 'Risk', ''), word = el('span', null, catalogRisk(e.risk));
   word.dataset.part = 'catalog-risk'; risk.append(word);
   if ((e.risk || {}).about) {
     const about = el('p', 'cat-risk-about', e.risk.about); about.dataset.part = 'catalog-risk-about'; risk.append(about);
   }
-  // Its accounts, before it is installed too: the ones it needs, then one line of the optional ones.
+  // Its accounts, before it is installed too: the ones it needs, then one line of the optional ones,
+  // then what one feature needs (its gateway's bots: a quieter line, never a need of the entry).
   const accts = e.accounts || [];
   if (accts.length) {
     const dd = catalogFact(dl, 'Accounts', ''); dd.dataset.part = 'catalog-accounts';
-    const need = accts.filter(a => a.required), opt = accts.filter(a => !a.required);
+    const feature = new Set((e.feature_needs || []).flatMap(f => f.accounts || []));
+    const need = accts.filter(a => a.required), opt = accts.filter(a => !a.required && !feature.has(a.id));
     const billed = accts.filter(a => a.billed).map(a => a.name);
     if (need.length) dd.append(el('div', null, 'Needs your ' + need.map(a => a.name).join(', ') + '.'));
     if (opt.length) { const o = el('div', null, 'Optional: ' + opt.map(a => a.name).join(', ')); o.dataset.part = 'catalog-accounts-optional'; dd.append(o); }
+    dd.append(...catalogFeatureNeeds(e));
     if (billed.length) { const b = el('p', 'cat-risk-about', billed.join(', ') + ': billed to your account, outside your spending limit.'); b.dataset.part = 'catalog-accounts-billed'; dd.append(b); }
   }
   const foot = el('div', 'cat-pop-foot'); foot.dataset.part = 'entry-workflow-foot';
@@ -740,7 +809,8 @@ function catalogSetup(page, e){
 function catalogAccount(dd, e){
   dd.dataset.part = 'catalog-account';
   const a = e.signin;
-  dd.append(entrySigninBox(e.id, a, v => { a.signed_in = !!v.signed_in; }));
+  // Signed in or out: its Needs badge, here and on its card behind, says so at once.
+  dd.append(entrySigninBox(e.id, a, v => { a.signed_in = !!v.signed_in; catalogNeedMet(e, 'signin', a.signed_in); }));
   // A program that updates itself (SteamCMD): the version it last updated itself to.
   if (a.updated_to) { const u = el('p', 'cat-risk-about', 'It updated itself to version ' + a.updated_to + (a.updated_at ? ' (recorded ' + String(a.updated_at).replace('T', ' ').replace('+00:00', ' UTC') + ')' : '') + '.'); u.dataset.part = 'catalog-account-updated'; dd.append(u); }
 }

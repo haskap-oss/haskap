@@ -2,7 +2,8 @@
 # Purpose: How popular each catalog entry is: its repository's star count, kept in
 #   config/entry-stars.json with the day it was read; the order of a shelf group's cards (most
 #   stars first); and the popular entries setup installs by default (DEFAULT_STARS).
-# Used by: harness.ui.entries_routes (the Catalog's order within each group), harness.setup_cli
+# Used by: harness.ui.catalog_needs (the Catalog's order within each group, after its rule that
+#   entries with a requirement go last), harness.haskap_agents.opening, harness.setup_cli
 #   (the entries ./setup.sh installs by default), scripts/entry_stars.py (which writes the file),
 #   tests/entries/test_entry_stars.py.
 #

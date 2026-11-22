@@ -107,15 +107,22 @@ def test_the_catalog_lists_entries_on_their_shelves_with_credit_and_support(ui):
         ("Review", "Review docs, pages and changes")]
     assert [g["title"] for g in sw["groups"]] == ["Coding agents", "Skills for your coding agent",
                                                  "Teams of agents", "Testing"]
-    # Each group's cards by their GitHub stars, most first (config/entry-stars.json).
+    # Each group's cards: those that need nothing first, then those with a requirement (a
+    # sign-in, account, licence or GPU: harness.ui.catalog_needs), each part by its GitHub
+    # stars, most first (config/entry-stars.json), one whose stars were not read last.
     from harness.entries import stars
 
     assert {"claude-code", "codex"} <= set(sw["groups"][0]["entries"])
+    needy = {c["id"]: bool(c["needs"]) for c in cat["entries"]}
     for s in cat["shelves"]:
         for g in s["groups"]:
-            counts = [stars.count(i) for i in g["entries"]]
-            assert None not in counts, (g["id"], counts)
-            assert counts == sorted(counts, reverse=True), (g["id"], g["entries"])
+            flags = [needy[i] for i in g["entries"]]
+            assert flags == sorted(flags), (g["id"], g["entries"])
+            for part in (False, True):
+                counts = [stars.count(i) for i in g["entries"] if needy[i] == part]
+                known = [n for n in counts if n is not None]
+                assert counts[:len(known)] == known, (g["id"], counts)
+                assert known == sorted(known, reverse=True), (g["id"], g["entries"])
     content = next(s for s in cat["shelves"] if s["id"] == "content")
     assert [g["title"] for g in content["groups"]][1] == "Voice, podcasts and music"
     secure = next(s for s in cat["shelves"] if s["id"] == "secure")

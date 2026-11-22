@@ -623,6 +623,11 @@ class EntryPoint(_Strict):
     service_accounts: tuple[str, ...] = ()
     # What a person calls the service ("messaging gateway"), for its page's words. "": its id.
     service_name: str = ""
+    # What the service lets the person do, as a sentence starts ("Messaging from your phone"),
+    # for the catalog's quiet line of what that one feature needs ("Messaging from your phone
+    # needs a Telegram bot, Discord bot or Slack app": harness.ui.catalog_needs). "": "Its
+    # <service_name>".
+    service_does: str = ""
     # Started by Haskap when one of its entry's scheduled jobs (kept in its home) is due
     # (harness.entries.schedules), with no task, under every control of a run.
     scheduled: bool = False
@@ -652,9 +657,10 @@ class EntryPoint(_Strict):
             if port is None or port.kind != "scan-findings" or not port.required:
                 raise ValueError(f"entry point {self.id!r}: its check's findings must be one "
                                  "of its required outputs, of kind scan-findings")
-        if (self.service_accounts or self.service_name) and not self.service:
-            raise ValueError(f"entry point {self.id!r}: service_accounts and service_name are "
-                             "a service's")
+        if (self.service_accounts or self.service_name or self.service_does) \
+                and not self.service:
+            raise ValueError(f"entry point {self.id!r}: service_accounts, service_name and "
+                             "service_does are a service's")
         if (self.max_connections == 1) != bool(self.one_connection.strip()):
             raise ValueError(f"entry point {self.id!r}: max_connections 1 is declared with "
                              "one_connection, the plain reason it takes one connection")
