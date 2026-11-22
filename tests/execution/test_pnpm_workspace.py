@@ -10,7 +10,7 @@
 # candidate's own code, a `catalog:` range as its catalog's, and holds each package's
 # package.json to the root's lockfile.
 #
-# Behaviour of the pinned pnpm 10.34.7 these rules rest on (tried on these stand-in
+# Behaviour of the pinned pnpm 10.34.9 these rules rest on (tried on these stand-in
 # workspaces): installing in a package's directory installs the whole workspace from the
 # root's lockfile; `--filter <pkg>` without `...`, and `recursiveInstall: false` at the
 # root, leave packages without their dependencies and exit 0; a pnpm-workspace.yaml's
