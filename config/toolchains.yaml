@@ -905,18 +905,105 @@ voice:
   # ONNX by k2-fsa (gtcrn_simple.onnx, the file sherpa-onnx's own speech-enhancement examples
   # load; the repository carries no other file). Its licence is checked against licence_policy
   # before it is installed. Checked 2026-11-21: the file against Hugging Face's LFS sha256.
+  # GTCRN is the default, and the one a setup that never picked one keeps using. choices are the
+  # other noise-removal models one may pick in Settings (harness.voice.denoise), pinned the same
+  # way, each downloaded only when the person presses Download, into a folder of its own, and
+  # checked at install like GTCRN (the check clip cleaned by it, and the default speech model
+  # must still hear its words). The words the person reads (label, summary, memory_mb) are not
+  # part of a model's folder digest (source, revision, files, licence), so editing them installs
+  # nothing again. memory_mb is what the model adds to one transcription's address-space limit
+  # (harness.voice.transcribe.limits): measured here on 2026-11-21 with sherpa-onnx 2.0.1 on a
+  # 120-second clip, each of the five adds about 370 MB of address space and at most 125 MB
+  # resident, so each is given 512. Time to clean the 6.6-second check clip, 4 threads on this
+  # PC's Ryzen AI Max+ 395 (model load not counted): GTCRN 0.22 s, DPDFNet 0.15 s,
+  # DPDFNet 2 0.32 s, DPDFNet 4 0.47 s, DPDFNet 8 0.90 s.
   denoise:
     id: gtcrn
+    label: GTCRN
     name: GTCRN speech enhancement
+    kind: gtcrn
+    summary: Tiny, the smallest download. Fine for a steady hum, such as a fan or an air conditioner.
     licence: MIT
     source: https://huggingface.co/csukuangfj/speech-enhancement-models
     revision: ccf4b25730940483dbb210d7d251d56e1531d0b4
-    memory_mb: 1024
+    memory_mb: 512
     files:
       model:
         path: gtcrn_simple.onnx
         size: 535638
         sha256: e77603ac0c23dac3227dd2d7135b3a585cbee2679048aecfa886657d3ae1b534
+    # DPDFNet (Rika, Sapir and Gus, Ceva, arXiv:2512.16420): DeepFilterNet2 with dual-path RNN
+    # blocks added (0, 2, 4 or 8 of them; more blocks, more work per clip). The 16 kHz models,
+    # the ones sherpa-onnx's own examples name for speech recognition, from Ceva's own Hugging
+    # Face repository (csukuangfj/speech-enhancement-models carries only GTCRN; sherpa-onnx's
+    # docs name huggingface.co/Ceva-IP/DPDFNet and its GitHub release "speech-enhancement-models"
+    # as the two places to get them, and only the first has a fixed revision). Each ONNX file
+    # carries the metadata sherpa-onnx's DPDFNet loader reads (model_type dpdfnet, profile
+    # dpdfnet_16khz, sample_rate, n_fft, hop_length, ...).
+    # Licence of the weights: Apache-2.0, read 2026-11-21 in the model card at this revision
+    # (its "license: apache-2.0" metadata and its "License: Apache-2.0" section) and in
+    # github.com/ceva-ip/DPDFNet (LICENSE, the Apache License 2.0, at commit 9bd9844a227b).
+    # Engine: sherpa-onnx 2.0.1 runs them (OfflineSpeechDenoiserModelConfig's dpdfnet field,
+    # OfflineSpeechDenoiserDpdfNetModelConfig(model=...)); checked 2026-11-21 in the installed
+    # 2.0.1 wheel by cleaning the check clip with each.
+    # Checked 2026-11-21: each file against Hugging Face's LFS size and sha256 and a download.
+    choices:
+      dpdfnet:
+        label: DPDFNet
+        name: DPDFNet baseline (16 kHz)
+        kind: dpdfnet
+        summary: Built on DeepFilterNet2; a much bigger model than GTCRN, and as quick.
+        licence: Apache-2.0
+        source: https://huggingface.co/Ceva-IP/DPDFNet
+        revision: dd6818d00f50c836fed43a6243ebe49116de5964
+        memory_mb: 512
+        files:
+          model:
+            path: onnx/baseline.onnx
+            size: 8722707
+            sha256: 371d26182aff0e1e0d31354e24c81f79cd57458f5a7dd003fc10a7ebf64255e0
+      dpdfnet2:
+        label: DPDFNet 2
+        name: DPDFNet 2 (16 kHz)
+        kind: dpdfnet
+        summary: Two long-range blocks added; more careful, and about twice DPDFNet's time.
+        licence: Apache-2.0
+        source: https://huggingface.co/Ceva-IP/DPDFNet
+        revision: dd6818d00f50c836fed43a6243ebe49116de5964
+        memory_mb: 512
+        files:
+          model:
+            path: onnx/dpdfnet2.onnx
+            size: 10178747
+            sha256: 4f0ee28935b4a32abecc717d745416976565834d839601acf43031094b4dc94c
+      dpdfnet4:
+        label: DPDFNet 4
+        name: DPDFNet 4 (16 kHz)
+        kind: dpdfnet
+        summary: Four long-range blocks; for a loud room, about three times DPDFNet's time.
+        licence: Apache-2.0
+        source: https://huggingface.co/Ceva-IP/DPDFNet
+        revision: dd6818d00f50c836fed43a6243ebe49116de5964
+        memory_mb: 512
+        files:
+          model:
+            path: onnx/dpdfnet4.onnx
+            size: 11633337
+            sha256: 42a386d3601922f474c4309927e1f471cce422e9bd8e3fd3967bb943bac36c01
+      dpdfnet8:
+        label: DPDFNet 8
+        name: DPDFNet 8 (16 kHz)
+        kind: dpdfnet
+        summary: Eight long-range blocks; the most thorough and the slowest, about six times DPDFNet's time.
+        licence: Apache-2.0
+        source: https://huggingface.co/Ceva-IP/DPDFNet
+        revision: dd6818d00f50c836fed43a6243ebe49116de5964
+        memory_mb: 512
+        files:
+          model:
+            path: onnx/dpdfnet8.onnx
+            size: 14542517
+            sha256: 899d4f23f3ff86edbffa8c537e4bcbdc49da1b4e84e0ef390611e0604a3b26cb
   # The voice call's speech (harness/voice/speech.py), installed on the first call into a folder
   # of its own (not part of voice input's pins: runtime.pinned leaves it out). Spoken by the
   # installed engine above: sherpa-onnx 2.0.1 reads Kokoro with a lexicon and no espeak-ng (it

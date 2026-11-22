@@ -1,7 +1,7 @@
 // harness/ui/page/settings_kit.js
 // Purpose: The parts every Settings section is built from: a card (an optional heading and
 //   sub-line, then rows), a row (title and one line under it on the left, its control on the
-//   right), a switch, an On | Off choice that says its state in words (setOnOff), a status dot, a small tag, a fold (a row with a chevron that opens to show
+//   right), a switch that says On or Off beside it, an On | Off choice that says its state in words (setOnOff), a status dot, a small tag, a fold (a row with a chevron that opens to show
 //   long content), a pop-up (the page's dialog, sheet(), with its title, a close button, Escape
 //   and focus handled) and the chevron itself (New agent's ⌄ drawn pointing right when closed and
 //   turned down when open). Also the one look of every <details> disclosure in the page: the
@@ -47,9 +47,12 @@ const SETTINGS_KIT_CSS = `
 .set-link{border:0;background:none;color:var(--link);text-decoration:underline;text-underline-offset:3px;cursor:pointer;font-size:13px;padding:0;min-height:0;font-weight:500}
 .set-link:hover:not(:disabled){background:none;color:var(--link)}
 .set-link.bad{color:var(--st-failed)}
-/* A switch with no words beside it: its name is its aria-label (the row's title says it). */
-button.set-sw{min-height:34px;padding:0 2px;flex:none}
+/* A switch whose name is its aria-label (the row's title says it), with its state in words
+   beside it: On or Off, following aria-checked. */
+button.set-sw{min-height:34px;padding:0 2px;flex:none;gap:8px}
 button.set-sw .switch-label{display:none}
+button.set-sw::after{content:"Off";font-size:13px;font-weight:600;color:var(--ink);min-width:2.2em;text-align:left}
+button.set-sw[aria-checked=true]::after{content:"On"}
 /* On | Off in words (setOnOff): the app's segmented control; the one in force is tinted and
    ringed in the accent, with a check before On, so it reads in every theme. */
 .set-seg{display:inline-flex;flex:none;padding:2px;border-radius:min(9px,var(--r-cap));background:var(--panel);box-shadow:inset 0 0 0 1px var(--line-soft)}
@@ -200,8 +203,9 @@ function setTag(text, tone){ const t = el('span', 'set-tag' + (tone ? ' ' + tone
 // Returns: a link-styled button.
 function setLink(text, cls){ const b = el('button', 'set-link' + (cls ? ' ' + cls : ''), text); b.type = 'button'; return b; }
 
-// A switch without words beside it (its name is `label`), on when `on`. onChange(next) saves the
-// change and resolves to true when it was kept; the switch is put back when it was not.
+// A switch (its name is `label`), on when `on`, that says its state in words beside it: On or
+// Off (drawn by CSS from aria-checked, so it always matches). onChange(next) saves the change and
+// resolves to true when it was kept; the switch is put back when it was not.
 // Returns: the button (role switch, aria-checked).
 function setSwitch(on, label, onChange, id){
   const b = el('button', 'switch set-sw'); b.type = 'button'; if (id) b.id = id;

@@ -3,16 +3,21 @@
 //   smallest first, then Parakeet) with its state (✓ Downloaded, Downloading · 45% with Cancel,
 //   Not downloaded with Download), the one in use marked and picked only once downloaded, Delete
 //   for a downloaded one not in use; whether the microphone is ready; "Clean up background noise
-//   first" (a switch, its model's state, and Try it: 5 seconds recorded here, heard with and
-//   without the filter, side by side); and the state of Haskap's own voice (Kokoro).
+//   first" (a switch that says On or Off, the noise-removal models picked the same way as the
+//   speech models, and Try it: 5 seconds recorded here, heard with and without the one picked,
+//   side by side); the two voice filters ("Leave out sounds that aren't words", "Leave out lines
+//   the model makes up in silence": a switch each, with examples of what the model writes and
+//   what gets typed); and the state of Haskap's own voice (Kokoro).
 // Used by: inlined into the page by harness.ui.server.page_bytes; index.html drawLookSettings
 //   (drawVoiceSettings, voiceSpeechLine).
 //
 // Reads GET /api/voice/status (harness.voice.route.status: the pinned models with their states,
 // the one in use, whether the microphone is ready, the noise filter) and writes through POST
-// /api/voice/transcribe with {op: "download" | "cancel" | "choose" | "remove", model} and
-// {op: "denoise", on} / "denoise_download" / "denoise_cancel" / "try_denoise" (harness.voice
-// .choices, harness.voice.denoise). While a download runs, or voice is getting ready, the status
+// /api/voice/transcribe with {op: "download" | "cancel" | "choose" | "remove", model},
+// {op: "denoise", on}, {op: "denoise_download" | "denoise_cancel" | "denoise_choose" |
+// "denoise_remove", model}, "try_denoise" (harness.voice.choices, harness.voice.denoise) and
+// {op: "filter", filter: "sounds" | "made_up", on} (harness.voice.speech_filter). While a
+// download runs, or voice is getting ready, the status
 // is read again every second (the page's usual polling). Everything runs on this computer:
 // Try it's recording goes only to Haskap here and is not kept. Served after index.html's own
 // script, so it uses the page's helpers (el, api, post, sentence, announce) and settings_kit.js.
@@ -46,6 +51,17 @@ const VOICE_SETTINGS_CSS = `
 .vs-heard h4{margin:0 0 4px;font-size:12.5px;font-weight:600;color:var(--dim)}
 .vs-heard p{margin:0;font-size:13.5px;overflow-wrap:anywhere}
 .vs-heard p.vs-none{color:var(--dim);font-style:italic}
+/* The noise-removal models under their switch: one block with the switch's row above it. */
+.set-row.vs-sub{border-top:0;padding-top:0}
+.vs-sub-t{font-size:13px}
+.vs-try{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:10px 0 0}
+/* A filter's examples: what the model writes, and what gets typed. */
+.vs-examples{flex-basis:100%;width:100%;table-layout:fixed;border-collapse:collapse;font-size:13px;margin:2px 0 0}
+.vs-examples th{text-align:left;font-weight:600;color:var(--dim);font-size:12px;padding:6px 8px;border-bottom:1px solid var(--line-soft)}
+.vs-examples th:first-child{width:52%}
+.vs-examples td{padding:7px 8px;border-bottom:1px solid var(--line-soft);vertical-align:top;overflow-wrap:anywhere}
+.vs-examples td.vs-wrote{font-family:var(--mono);font-size:12.5px;color:var(--dim)}
+.vs-examples td.vs-none{color:var(--dim);font-style:italic}
 `;
 // Adds VOICE_SETTINGS_CSS to the page head once, when this script loads.
 (() => { const s = document.createElement('style'); s.id = 'voice-settings-css'; s.textContent = VOICE_SETTINGS_CSS; document.head.append(s); })();
@@ -76,8 +92,9 @@ async function drawVoiceSettings(card){
   const said = setStatus('voice-settings-said');
   let polling = 0, trying = false, tried = null;
   const tellMic = () => { if (window.HaskapVoice && HaskapVoice.status) HaskapVoice.status(true); };
+  const filterRowsOf = () => (d.denoise && d.denoise.choices) || [];
   const busy = () => (d.choices || []).some(c => c.state === 'downloading')
-    || (d.denoise && d.denoise.state === 'downloading') || (d.ready && d.ready.state === 'preparing');
+    || filterRowsOf().some(c => c.state === 'downloading') || (d.ready && d.ready.state === 'preparing');
   const refresh = async () => {
     try { d = await api('/api/voice/status'); } catch (e) { if (e && e.message === 'locked') throw e; return; }
     tellMic(); paint();
@@ -88,16 +105,18 @@ async function drawVoiceSettings(card){
     polling = setTimeout(async () => {
       polling = 0; if (!wrap.isConnected) return;
       const before = (d.choices || []).filter(c => c.state === 'downloading').map(c => c.id);
-      const filterBefore = d.denoise && d.denoise.state;
+      const filtersBefore = filterRowsOf().filter(c => c.state === 'downloading').map(c => c.id);
       await refresh();
-      for (const id of before) {
-        const now = (d.choices || []).find(c => c.id === id);
-        if (now && now.state === 'downloaded') { said.textContent = now.name + ' is downloaded. Pick it to use it.'; announce(said.textContent); }
+      const tell = (now, pickWords) => {
+        if (now && now.state === 'downloaded') { said.textContent = now.name + ' is downloaded. ' + pickWords; announce(said.textContent); }
         else if (now && now.state === 'failed') said.textContent = now.name + ' was not downloaded: ' + sentence(now.error || 'try again.');
         else if (now && now.state === 'not_downloaded') said.textContent = now.name + ': download cancelled. Nothing of it was kept.';
+      };
+      for (const id of before) tell((d.choices || []).find(c => c.id === id), 'Pick it to use it.');
+      for (const id of filtersBefore) {
+        const now = filterRowsOf().find(c => c.id === id);
+        tell(now, now && now.picked ? (d.denoise.on ? 'It cleans each clip now.' : 'Turn the noise filter on to use it.') : 'Pick it to clean with it.');
       }
-      if (filterBefore === 'downloading' && d.denoise && d.denoise.state !== 'downloading')
-        said.textContent = d.denoise.state === 'downloaded' ? 'The noise filter is downloaded.' : d.denoise.state === 'failed' ? 'The noise filter was not downloaded: ' + sentence(d.denoise.error || 'try again.') : 'Noise filter download cancelled.';
       poll();
     }, 1000);
   };
@@ -121,33 +140,36 @@ async function drawVoiceSettings(card){
     });
   };
 
-  // One model's line: its radio (only once downloaded), name, size, words, state and action.
-  const modelLine = c => {
-    const li = el('li', 'vs-model'); li.dataset.model = c.id; li.dataset.state = c.state; li.dataset.inUse = String(!!c.in_use);
-    li.dataset.part = 'voice-model';
-    const radio = el('input'); radio.type = 'radio'; radio.name = 'voice-model'; radio.id = 'vs-pick-' + c.id; radio.value = c.id;
-    radio.checked = !!c.in_use; radio.disabled = c.state !== 'downloaded';
-    radio.onchange = () => { if (radio.checked && !c.in_use) model(c, 'choose'); };
+  // One model's line in a list (the speech models, or the noise-removal models): its radio (only
+  // once downloaded), name, size, words, state and action. o: {group (the radios' name), prefix
+  // (of the ids), part, picked (whether it is the one picked), inUse (the words after its name),
+  // busy (a download of the list is under way), act(c, op), deletable}.
+  const pickLine = (c, o) => {
+    const li = el('li', 'vs-model'); li.dataset.model = c.id; li.dataset.state = c.state; li.dataset.inUse = String(!!o.picked);
+    li.dataset.part = o.part;
+    const radio = el('input'); radio.type = 'radio'; radio.name = o.group; radio.id = o.prefix + 'pick-' + c.id; radio.value = c.id;
+    radio.checked = !!o.picked; radio.disabled = c.state !== 'downloaded';
+    radio.onchange = () => { if (radio.checked && !o.picked) o.act(c, 'choose'); };
     const label = el('label'); label.htmlFor = radio.id;
-    const meta = [c.in_use ? 'in use' : '', voiceSize(c.size)].filter(Boolean).join(' · ');
+    const meta = [o.picked ? o.inUse : '', voiceSize(c.size)].filter(Boolean).join(' · ');
     const top = el('span'); top.append(el('span', 'vs-name', c.name), el('span', 'vs-meta', ' · ' + meta));
     label.append(top);
     if (c.summary) label.append(el('span', 'vs-sum', c.summary));
     if (c.state !== 'downloaded') label.title = 'Download it first, then pick it.';
     const actBox = el('span', 'vs-act'); actBox.append(voiceStateTag(c));
     if (c.state === 'downloading') {
-      const b = el('button', null, 'Cancel'); b.type = 'button'; b.id = 'vs-cancel-' + c.id; b.disabled = !!c.cancelling;
-      b.setAttribute('aria-label', 'Cancel the download of ' + c.name); b.onclick = () => model(c, 'cancel'); actBox.append(b);
+      const b = el('button', null, 'Cancel'); b.type = 'button'; b.id = o.prefix + 'cancel-' + c.id; b.disabled = !!c.cancelling;
+      b.setAttribute('aria-label', 'Cancel the download of ' + c.name); b.onclick = () => o.act(c, 'cancel'); actBox.append(b);
     } else if (c.state !== 'downloaded') {
-      const b = el('button', null, 'Download'); b.type = 'button'; b.id = 'vs-download-' + c.id;
+      const b = el('button', null, 'Download'); b.type = 'button'; b.id = o.prefix + 'download-' + c.id;
       b.setAttribute('aria-label', 'Download ' + c.name + ' (' + voiceSize(c.size) + ')');
-      b.disabled = (d.choices || []).some(x => x.state === 'downloading');
+      b.disabled = !!o.busy;
       if (b.disabled) b.title = 'One download at a time.';
-      b.onclick = () => model(c, 'download'); actBox.append(b);
-    } else if (!c.in_use && !c.default) {
-      const b = setLink('Delete'); b.id = 'vs-delete-' + c.id; b.setAttribute('aria-label', 'Delete ' + c.name);
-      b.title = 'Delete its files (' + voiceSize(c.size) + '). You can download it again.';
-      b.onclick = () => model(c, 'remove'); actBox.append(b);
+      b.onclick = () => o.act(c, 'download'); actBox.append(b);
+    } else if (!o.picked && o.deletable) {
+      const b = setLink('Delete'); b.id = o.prefix + 'delete-' + c.id; b.setAttribute('aria-label', 'Delete ' + c.name);
+      b.title = 'Delete its file' + (o.prefix === 'vs-' ? 's' : '') + ' (' + voiceSize(c.size) + '). You can download it again.';
+      b.onclick = () => o.act(c, 'remove'); actBox.append(b);
     }
     li.append(radio, label, actBox);
     if (c.state === 'downloading') {
@@ -157,6 +179,8 @@ async function drawVoiceSettings(card){
     if (c.state === 'failed' && c.error) li.append(el('p', 'vs-err', 'Not downloaded: ' + sentence(c.error)));
     return li;
   };
+  const modelLine = c => pickLine(c, {group: 'voice-model', prefix: 'vs-', part: 'voice-model', picked: !!c.in_use, inUse: 'in use',
+    busy: (d.choices || []).some(x => x.state === 'downloading'), act: model, deletable: !c.default});
 
   // The microphone's state, as its buttons say it.
   const readyLine = () => {
@@ -168,57 +192,111 @@ async function drawVoiceSettings(card){
     return p;
   };
 
-  // "Clean up background noise first": the switch, its model's state, and Try it.
+  // A noise-removal model's op: download, cancel, choose (pick) or remove (Delete).
+  const filterModel = (c, op) => {
+    const words = {download: 'Downloading ' + c.name + ' (' + voiceSize(c.size) + ')…', cancel: 'Cancelling the download of ' + c.name + '…',
+      choose: 'Switching the noise filter to ' + c.name + '…', remove: 'Deleting ' + c.name + '…'}[op];
+    return act({op: {download: 'denoise_download', cancel: 'denoise_cancel', choose: 'denoise_choose', remove: 'denoise_remove'}[op], model: c.id}, words).then(r => {
+      if (!r) return;
+      said.textContent = op === 'choose' ? 'The noise filter now uses ' + c.name + '.'
+        : op === 'remove' ? 'Deleted ' + c.name + '. Download it again whenever you like.'
+        : op === 'download' ? 'Downloading ' + c.name + ' (' + voiceSize(c.size) + ') in the background. ' + (c.picked ? 'It is used once it is downloaded.' : 'Pick it once it is downloaded.')
+        : 'Cancelling the download of ' + c.name + '…';
+      announce(said.textContent);
+    });
+  };
+
+  // "Clean up background noise first": the switch (On or Off in words), the list of
+  // noise-removal models to pick from, and Try it.
   const denoiseRows = () => {
     const f = d.denoise || {};
     if (!f.pinned) return [];
+    const rows = f.choices || [];
+    const picked = rows.find(c => c.picked) || {};
     const desc = el('span');
-    desc.append('A small noise-removal model cleans each clip before Whisper writes it down, and adds a moment per clip. It can help with steady background noise; use Try it to see whether it helps where you are. It only cleans what you say, never Haskap’s own voice.');
-    const line = el('span', 'vs-model-line'); line.id = 'voice-denoise-model';
-    line.append(el('span', null, 'Model: ' + (f.name || 'speech enhancement') + ', run by the speech engine Haskap already uses · ' + voiceSize(f.size)), voiceStateTag(f));
-    if (f.state === 'downloading') {
-      const b = setLink('Cancel'); b.id = 'voice-denoise-cancel'; b.disabled = !!f.cancelling;
-      b.onclick = () => act({op: 'denoise_cancel'}, 'Cancelling the noise filter’s download…'); line.append(b);
-    } else if (f.state !== 'downloaded') {
-      const b = setLink('Download'); b.id = 'voice-denoise-download';
-      b.onclick = () => act({op: 'denoise_download'}, 'Downloading the noise filter (' + voiceSize(f.size) + ')…'); line.append(b);
+    desc.append('A noise-removal model cleans each clip before the speech model writes it down. Bigger ones are more thorough and take a little longer. It only cleans what you say, never Haskap’s own voice.');
+    if (f.on && picked.state !== 'downloaded') {
+      const w = el('span', 'vs-model-line', 'It starts cleaning once ' + (picked.name || 'the model picked') + ' is downloaded.'); w.id = 'voice-denoise-waiting'; desc.append(w);
     }
-    if (f.state === 'failed' && f.error) line.append(el('span', 'vs-err', 'Not downloaded: ' + sentence(f.error)));
-    if (f.on && f.state !== 'downloaded') line.append(el('span', null, 'It starts cleaning once it is downloaded.'));
-    desc.append(line);
     const sw = setSwitch(!!f.on, 'Clean up background noise first', async on => {
       const r = await act({op: 'denoise', on}, on ? 'Turning the noise filter on…' : 'Turning the noise filter off…');
       if (!r) return false;
-      said.textContent = on ? (r.denoise && r.denoise.state === 'downloaded' ? 'The noise filter is on: each clip is cleaned before it is written down.' : 'The noise filter is on and downloading; it starts once it is downloaded.') : 'The noise filter is off.';
+      const now = ((r.denoise || {}).choices || []).find(c => c.picked) || {};
+      said.textContent = on ? (now.state === 'downloaded' ? 'The noise filter is on: each clip is cleaned with ' + now.name + ' before it is written down.' : 'The noise filter is on and ' + (now.name || 'its model') + ' is downloading; it starts once it is downloaded.') : 'The noise filter is off.';
       announce(said.textContent); return true;
     }, 'voice-denoise');
-    const row = setRow('Clean up background noise first', desc, sw); row.dataset.part = 'voice-denoise-row';
-    // Try it: 5 seconds from this browser's microphone, heard without and with the filter.
+    const row = setRow('Clean up background noise first', desc, sw); row.dataset.part = 'voice-denoise-row'; row.id = 'voice-denoise-row';
+    // The noise-removal models, picked like the speech models.
+    const box = el('div', 'set-row vs-block vs-sub'); box.dataset.part = 'voice-denoise-models-row'; box.id = 'voice-denoise-models-row';
+    const head = el('p', 'set-t vs-sub-t', 'Noise-removal model'); head.id = 'voice-denoise-models-h';
+    const list = el('ul', 'vs-models'); list.id = 'voice-denoise-models'; list.setAttribute('role', 'radiogroup'); list.setAttribute('aria-labelledby', head.id);
+    const busyNow = rows.some(c => c.state === 'downloading');
+    for (const c of rows) list.append(pickLine(c, {group: 'voice-denoise-model', prefix: 'vd-', part: 'voice-denoise-model', picked: !!c.picked,
+      inUse: f.on ? 'in use' : 'picked', busy: busyNow, act: filterModel, deletable: true}));
+    const note = el('p', 'vs-note', 'Each is pinned and checked before it’s used, like the speech models. Try it compares what Haskap heard with and without the one in use.');
+    // Try it: 5 seconds from this browser's microphone, heard without and with the one picked.
     const tryBtn = el('button', null, trying ? 'Recording…' : 'Try it: record 5 seconds'); tryBtn.type = 'button'; tryBtn.id = 'voice-try';
     const ready = (d.ready || {}).state === 'ready';
-    tryBtn.disabled = trying || f.state !== 'downloaded' || !ready;
-    tryBtn.title = f.state !== 'downloaded' ? 'Download the noise filter first.' : !ready ? 'Voice is not ready yet.' : 'Records 5 seconds here; nothing is kept.';
+    tryBtn.disabled = trying || picked.state !== 'downloaded' || !ready;
+    tryBtn.title = picked.state !== 'downloaded' ? 'Download ' + (picked.name || 'the noise filter') + ' first.' : !ready ? 'Voice is not ready yet.' : 'Records 5 seconds here; nothing is kept.';
     const out = el('div', 'vs-try-out'); out.id = 'voice-try-result'; out.hidden = !tried;
     const cell = (title, r, id) => {
       const c = el('div', 'vs-heard'); c.id = id; c.append(el('h4', null, title));
       const text = r && r.text ? r.text : '';
       c.append(el('p', text ? null : 'vs-none', text || 'No words were heard.')); return c;
     };
-    if (tried) out.append(cell('Without the filter', tried.raw, 'voice-try-raw'), cell('With the filter', tried.cleaned, 'voice-try-cleaned'));
+    if (tried) out.append(cell('Without cleaning', tried.raw, 'voice-try-raw'), cell('With ' + (tried.name || 'the filter'), tried.cleaned, 'voice-try-cleaned'));
     tryBtn.onclick = async () => {
       if (!window.HaskapVoice || !HaskapVoice.recordFor) return;
       trying = true; tried = null; paint();
       const rec = await HaskapVoice.recordFor(5, left => { said.textContent = 'Recording… ' + Math.ceil(left) + ' s left. Say something with some noise around you.'; });
       if (rec.error) { trying = false; said.textContent = rec.error; paint(); return; }
-      said.textContent = 'Turning it into text twice on this computer, without and with the filter…';
+      said.textContent = 'Turning it into text twice on this computer, without and with ' + (picked.name || 'the filter') + '…';
       const r = await post('/api/voice/transcribe', {op: 'try_denoise', audio: rec.audio, language: (navigator.language || '').slice(0, 2).toLowerCase()}).catch(e => ({error: String(e)}));
       trying = false;
       if (r.error) { said.textContent = 'Not tried: ' + sentence(r.error); paint(); return; }
-      tried = r; said.textContent = 'Here is what Haskap heard, without and with the filter.'; announce(said.textContent); paint();
+      tried = r; said.textContent = 'Here is what Haskap heard, without and with ' + (r.name || 'the filter') + '.'; announce(said.textContent); paint();
     };
-    const tryRow = setRow(null, 'You’ll see what Haskap heard with and without the filter.', tryBtn, out);
-    tryRow.dataset.part = 'voice-try-row'; tryRow.id = 'voice-try-row';
-    return [row, tryRow];
+    const tryBox = el('div', 'vs-try'); tryBox.id = 'voice-try-row'; tryBox.dataset.part = 'voice-try-row';
+    tryBox.append(tryBtn, out);
+    box.append(head, list, note, tryBox);
+    return [row, box];
+  };
+
+  // A table of what the model writes and what gets typed (examples the server put through the
+  // real filter, so it always says what it does).
+  const examples = (rows, writes, id) => {
+    const t = el('table', 'vs-examples'); t.id = id;
+    const hd = el('tr'); hd.append(el('th', null, writes), el('th', null, 'What gets typed'));
+    const thead = el('thead'); thead.append(hd);
+    const tb = el('tbody');
+    for (const x of rows || []) {
+      const tr = el('tr'); tr.append(el('td', 'vs-wrote', x.raw), el('td', x.typed ? null : 'vs-none', x.typed || 'nothing')); tb.append(tr);
+    }
+    t.append(thead, tb); return t;
+  };
+
+  // The two voice filters' rows: each a switch (On or Off in words), a line and its examples.
+  const filterRows = () => {
+    const f = d.filters || {};
+    const one = (which, title, line, writes, on, offWords) => {
+      const sw = setSwitch(!!f[which], title, async next => {
+        const r = await act({op: 'filter', filter: which, on: next}, (next ? 'Turning on: ' : 'Turning off: ') + title + '…');
+        if (!r) return false;
+        said.textContent = next ? on : offWords; announce(said.textContent); return true;
+      }, 'voice-filter-' + which);
+      const row = setRow(title, line, sw); row.id = 'voice-filter-' + which + '-row'; row.dataset.part = 'voice-filter-row';
+      row.append(examples(((f.examples || {})[which]), writes, 'voice-filter-' + which + '-examples'));
+      return row;
+    };
+    return [
+      one('sounds', 'Leave out sounds that aren’t words',
+        'When Whisper hears noise, music or silence it writes a tag instead of words. With this on, those tags never reach your message. Turn it off to see exactly what the model wrote.',
+        'What the model writes', 'Tags such as [Music] are left out of what you say.', 'What the model writes is typed exactly as it wrote it.'),
+      one('made_up', 'Leave out lines the model makes up in silence',
+        'On a near-silent clip, Whisper sometimes invents a stock line it learned from subtitles. A line is left out only when it is the whole clip and the clip was quiet, so if you really say “Thank you” it’s still typed.',
+        'What the model writes on a quiet clip', 'Lines the model makes up in silence are left out.', 'Lines the model makes up in silence are typed too.'),
+    ];
   };
 
   const paint = () => {
@@ -230,7 +308,7 @@ async function drawVoiceSettings(card){
     const note = el('p', 'vs-note', 'A model must be downloaded before you can pick it. Each is pinned and checked before it’s used. The microphone button says “Getting voice ready…” until the chosen one is ready.');
     box.append(head, list, note, readyLine());
     if (d.notice) { const n = el('p', 'notice', d.notice); n.id = 'voice-settings-notice'; box.append(n); }
-    wrap.append(box, ...denoiseRows(), setRow(null, null, said));
+    wrap.append(box, ...denoiseRows(), ...filterRows(), setRow(null, null, said));
   };
   paint();
   poll();
