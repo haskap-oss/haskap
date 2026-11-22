@@ -98,12 +98,23 @@ def test_its_pin_licence_shelf_and_skills(pack_id):
         assert name in text, f"{pack_id}'s manifest does not say why {name} is left out"
 
 
+# The packs that declare an exception, and the compute it covers: Trail of Bits' Docker and kind
+# steps need Haskap's container daemon, which only this computer has (bca3f9c7), so it declares
+# the machine exception for every connection. Every other pack declares none.
+MACHINE_ONLY = {"trail-of-bits-skills"}
+
+
+# On this computer every pack works on every connection; an exception is only the declared one.
 @pytest.mark.parametrize("pack_id", sorted(PACKS))
 def test_it_works_on_every_connection(pack_id):
     m = registry.load_one(pack_id).manifest
     refused = {c: support.adapter_refusal(m, c, "local") for c in manifest.CONNECTIONS}
     assert len(refused) == 8 and {c: w for c, w in refused.items() if w} == {}
-    assert not m.exceptions
+    if pack_id in MACHINE_ONLY:
+        assert {(x.connection, tuple(x.compute)) for x in m.exceptions} == \
+            {(c, ("machine",)) for c in manifest.CONNECTIONS}
+    else:
+        assert not m.exceptions
 
 
 @pytest.mark.parametrize("pack_id", sorted(PYTHON))
