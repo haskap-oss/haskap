@@ -18,9 +18,10 @@ function node() {
     setAttribute(name, value) {this.attributes[name] = value;}};
 }
 const nodes = {'#target': node(), '#target-name': node(), '#gh': node()};
-let opens = 0, stepPaints = 0;
+let opens = 0, stepPaints = 0, composerUpdates = 0;
 const context = vm.createContext({meta: {}, gh: {connected: false}, ghLoaded: true,
-  $: selector => nodes[selector], openGithub() {opens++;}, paintSteps() {stepPaints++;}});
+  $: selector => nodes[selector], openGithub() {opens++;}, paintSteps() {stepPaints++;},
+  updateComposer() {composerUpdates++;}});
 vm.runInContext(['repoLabel', 'localRepoLabel', 'chosenRepoLabel', 'localDirectoryName', 'paintTarget', 'paintGithub'].map(actual).join('\n'), context);
 let checks = 0;
 function local(meta, expected) {
@@ -46,7 +47,9 @@ context.gh = {connected: true, login: 'actual-owner'}; context.paintGithub();
 assert.equal(nodes['#gh'].textContent, 'GitHub @actual-owner');
 assert(nodes['#target'].title.includes('GitHub connected as @actual-owner'));
 assert.equal(nodes['#target-name'].textContent, 'owner/remote · feature');
-assert(!nodes['#target'].title.includes('not connected')); assert.equal(stepPaints, 1); checks++;
+assert(!nodes['#target'].title.includes('not connected')); assert.equal(stepPaints, 1);
+// The start page's composer unlocks (or locks) with the steps.
+assert.equal(composerUpdates, 1); checks++;
 context.meta = {repo_chosen:true,repo_path:'/workspace/my-local-folder',repo_github:'owner/origin'};
 context.paintTarget();
 assert.equal(nodes['#gh'].textContent, 'Connected to my-local-folder');
