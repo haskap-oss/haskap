@@ -146,7 +146,7 @@ package declares.
 
 | Component | Version | Source | Licence |
 |---|---|---|---|
-| Python packages in `requirements.lock` (212) | pinned there | PyPI | each package's own, in `.venv/lib/python3.12/site-packages/*.dist-info/` |
+| Python packages in `requirements.lock` (226) | pinned there | PyPI | each package's own, in `.venv/lib/python3.12/site-packages/*.dist-info/` |
 | uv | `config/toolchains.yaml` | github.com/astral-sh/uv releases | Apache-2.0 or MIT |
 | Python 3.12 (when the computer has none) | chosen by uv | python-build-standalone, through uv | Python Software Foundation License, with the licences of its bundled components (`lib/python3.12/LICENSE.txt`) |
 | Node.js | `config/toolchains.yaml` | nodejs.org | MIT, with the licences of its bundled components (`LICENSE` in its folder) |
@@ -229,7 +229,7 @@ Python, so it needs no Homebrew or system Python. These are inside
 | Component | Version | Source | Licence |
 |---|---|---|---|
 | CPython, as python-build-standalone's relocatable `install_only_stripped` build | `python_runtime` in `config/toolchains.yaml` (3.12.16, release 20261026) | github.com/astral-sh/python-build-standalone releases, checked against the release's `SHA256SUMS` | Python Software Foundation License 2.0 (`python/lib/python3.12/LICENSE.txt`). The build statically links third-party libraries (OpenSSL, SQLite, XZ, zlib, bzip2, libffi, Tcl/Tk and others), each under its own licence; python-build-standalone lists them in the `PYTHON.json` of its full release archives (not in the `install_only` archive). A release build should copy those texts into the app; this development build does not yet |
-| Python packages in `requirements.lock` (212, less those in `config/lock-excludes.txt`) | pinned there | PyPI, each checked against its hash by the pinned uv | each package's own, in `python/lib/python3.12/site-packages/*.dist-info/`; the non-permissive ones are listed above |
+| Python packages in `requirements.lock` (226, less those in `config/lock-excludes.txt`) | pinned there | PyPI, each checked against its hash by the pinned uv | each package's own, in `python/lib/python3.12/site-packages/*.dist-info/`; the non-permissive ones are listed above |
 | OpenHands Software Agent SDK packages | `system_upstream/openhands-sdk` (d98fd95005fb) | built from the pinned upstream copy in this checkout | MIT |
 
 The uv that installs the packages is used at build time only and is not in the
@@ -302,7 +302,7 @@ it finds one.
 
 | Component | Version | Source | Licence |
 |---|---|---|---|
-| pypdf (PDF text) | 6.16.1 (the version `requirements.lock` pins) | PyPI wheel | BSD-3-Clause |
+| pypdf (PDF text) | 6.21.4 (the version `requirements.lock` pins) | PyPI wheel | BSD-3-Clause |
 | openpyxl (Excel workbooks) | 3.1.5 | PyPI wheel | MIT |
 | et-xmlfile (used by openpyxl) | 2.0.0 | PyPI wheel | MIT; it holds code from the Python standard library under the Python Software Foundation License, whose text it includes |
 
