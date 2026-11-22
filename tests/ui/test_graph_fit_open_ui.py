@@ -57,9 +57,13 @@ def _check(got: dict, where: str) -> None:
 
 @pytest.mark.parametrize("width,height", [(1440, 900), (390, 844)])
 def test_graphs_open_fitted(world, tmp_path, monkeypatch, width, height):  # noqa: F811
+    from harness.entries import install
     from tests.support import planner_standin
 
     monkeypatch.setattr(agents_page, "workflows", _workflows)
+    # The plan's entries count as installed here, whatever this computer has: Haskap asks before
+    # planning with one that is not (f5950f42), which is not what this test is about.
+    monkeypatch.setattr(install, "installed", lambda entry: tmp_path)
     standin = planner_standin.install(monkeypatch)
     standin.queue.append([("call", "propose_task", {
         "title": "Build it and check it", "goal": "A tested build",

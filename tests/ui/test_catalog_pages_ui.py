@@ -178,28 +178,38 @@ def test_catalog_shelves_as_tabs_and_view_workflow(journey, tmp_path, monkeypatc
         page.click("[data-part=catalog-card][data-entry=\"mini-swe-agent\"] [data-view=workflow]")
         page.js(DETAILS + " await new Promise(r => setTimeout(r, 100)); return 1")
         _centred(_box(page), 561)
+        # Installed here (where ./setup.sh installed it), its Setup follows the rows
+        # (page/catalog.js, 3be7f5f5); what is read below is the rest of the pop-up, the same
+        # installed or not.
         entry = page.js("""const s = document.querySelector('[data-part=entry-workflow-sheet]');
             const repo = s.querySelector('[data-part=entry-repo]');
-            return {hash: location.hash, behind: !!document.querySelector('#thread [data-part=catalog]'),
+            const installed = !!(catalogData.entries.find(x => x.id === 'mini-swe-agent') || {}).installed;
+            const setup = s.querySelector('[data-part=catalog-setup]'); if (setup) setup.hidden = true;
+            const out = {installed, setup: !!setup, hash: location.hash, behind: !!document.querySelector('#thread [data-part=catalog]'),
               title: s.querySelector('h3').textContent,
               repo: repo.href, slug: repo.innerText, mark: !!repo.querySelector('svg.gh-mark'),
               owner: getComputedStyle(repo.querySelector('.cat-repo-owner')).color,
               name: getComputedStyle(repo.querySelector('b')).fontWeight,
-              order: [...s.querySelector('[data-part=catalog-entry]').children].map(c => c.dataset.part || c.className),
+              order: [...s.querySelector('[data-part=catalog-entry]').children].map(c => c.dataset.part || c.className)
+                .filter(p => p !== 'catalog-setup'),
               facts: [...s.querySelectorAll('[data-part=catalog-credit] dt')].map(d => d.textContent),
               values: [...s.querySelectorAll('[data-part=catalog-credit] dd')].map(d => d.textContent),
               risk: s.querySelector('[data-part=catalog-risk]').textContent,
               about: (s.querySelector('[data-part=catalog-risk-about]') || {}).textContent,
-              heads: [...s.querySelectorAll('h4')].map(h => h.textContent),
+              heads: [...s.querySelectorAll('h4')].filter(h => !h.closest('[data-part=catalog-setup]')).map(h => h.textContent),
               credit: !!s.querySelector('[data-part=entry-credit-line]'),
               text: s.innerText,
-              boxes: [...s.querySelectorAll('[data-part=catalog-entry] *')].filter(x => parseFloat(getComputedStyle(x).borderTopWidth) > 0).length,
+              boxes: [...s.querySelectorAll('[data-part=catalog-entry] *')].filter(x => !x.closest('[data-part=catalog-setup]'))
+                .filter(x => parseFloat(getComputedStyle(x).borderTopWidth) > 0).length,
               graph: !!s.querySelector('.g-host'),
               gone: ['catalog-graph', 'catalog-inside', 'compute-picker', 'entry-start', 'entry-runs', 'catalog-exceptions',
                      'catalog-support', 'catalog-does']
                 .filter(p => s.querySelector('[data-part=' + p + ']')),
-              back: !!s.querySelector('button.back')}""")
+              back: !!s.querySelector('button.back')};
+            if (setup) setup.hidden = false;
+            return out;""")
         assert entry["hash"] == "#catalog/mini-swe-agent" and entry["behind"]
+        assert entry["setup"] == entry["installed"], entry
         assert entry["title"] == "mini-swe-agent"
         assert entry["repo"] == "https://github.com/SWE-agent/mini-swe-agent/tree/v2.4.6", entry
         assert entry["slug"].startswith("SWE-agent / mini-swe-agent") and entry["slug"].endswith("↗"), entry
@@ -392,7 +402,8 @@ def test_view_graph_opens_the_entrys_graph_over_the_catalog(journey, tmp_path):
 
 # View workflow says what its risk means under the Risk row's word, in the dim secondary text: the
 # tier's sentence without its word, then the manifest's reasons as plain sentences (Claude Code:
-# Low, no reasons; Gas City: Medium, with its reason), no bullets or boxes, nothing else changed.
+# Low, with its reasons since every entry's risk carries them, 43221bdd; Gas City: Medium, with
+# its reason), no bullets or boxes, nothing else changed.
 # At 1440 px and 390 px; with HASKAP_TEST_SHOTS set each is saved as a screenshot.
 def test_view_workflow_says_what_its_risk_means(journey, tmp_path):
     page = _page(journey, tmp_path)
@@ -432,7 +443,8 @@ def test_view_workflow_says_what_its_risk_means(journey, tmp_path):
         assert got["facts"] == ["Pinned version", "Licence", "Made by", "Risk"], got
         assert not TIER_CODE.search(got["text"]), got["text"]
     assert seen[("claude-code", 1440)]["word"] == "Low"
-    assert seen[("claude-code", 1440)]["about"] == "It works only in its sandbox on your files."
+    assert seen[("claude-code", 1440)]["about"].startswith(
+        "It works only in its sandbox on your files. Works in its sandbox on a copy of your project")
     assert seen[("gascity", 1440)]["word"] == "Medium"
     assert seen[("gascity", 1440)]["about"].startswith(
         "It can change things outside its sandbox that you can undo. Several agents change a copy")
@@ -674,6 +686,11 @@ def test_new_planner_plans_invites_a_guest_and_shows_its_workflow(journey, tmp_p
                                                     "points": ["sessions expire"]}), ("text", "Check expiry first.")]])
     monkeypatch.setattr(broker, "session", op)
     monkeypatch.setattr(hosting, "connected_refs", lambda prefer="", **_kw: [CLAUDE])
+    # The plan's entries count as installed here, whatever this computer has: Haskap asks before
+    # planning with one that is not (f5950f42), which is not what this test is about.
+    from harness.entries import install
+
+    monkeypatch.setattr(install, "installed", lambda entry: tmp_path)
     page = _page(journey, tmp_path)
     try:
         page.js("location.hash = '#planner'; await until(() => document.getElementById('np-start'), 15000); return 1")
@@ -700,7 +717,8 @@ def test_new_planner_plans_invites_a_guest_and_shows_its_workflow(journey, tmp_p
         assert "Haskap's checks" in flow and "Your decision" in flow and "Download workflow" in flow, flow
         assert "you ask for changes: back to 1" in flow, flow
         assert not page.js("return !!document.getElementById('np-design')")
-        assert page.js("return document.getElementById('title').textContent") == "Haskap"
+        # No title above a conversation (0faf2914).
+        assert page.js("return document.getElementById('title').textContent") == ""
         # The conversation's chat box is the composer; the Critic comes in by @mention.
         page.js("""await until(() => !document.getElementById('send').disabled, 15000);
             const box = document.getElementById('input');
