@@ -347,6 +347,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
     used = [connection, *(c.connection for c in more)] if calls_model else []
     ran = False
     account_env = None
+    ctx = None
     try:
         ctx = RunContext(
             entry=entry, entry_point=point, install_dir=installed, workspace=workspace,
@@ -635,6 +636,9 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         if not ran:
             with contextlib.suppress(Exception):
                 _grants_ended(revoked, (pack or entry).id, "failed", emit)
+            # Prepared but never launched: its clean-up still happens.
+            if ctx is not None:
+                _runner_ended(runner, ctx)
     try:
         memory = exited.get("memory") or {}
         if memory:
@@ -681,7 +685,9 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
     except BaseException:
         with contextlib.suppress(Exception):
             _grants_ended(revoked, (pack or entry).id, "failed", emit)
+        _runner_ended(runner, ctx)
         raise
+    _runner_ended(runner, ctx)
     _grants_ended(revoked, (pack or entry).id, ENDED.get(outcome.status, "failed"), emit)
     emit({"event": "adapter_finished", "entry_id": (pack or entry).id, "entry_point": point.id,
           "status": outcome.status, "detail": outcome.detail,
@@ -706,6 +712,16 @@ ENDED = {"completed": "finished", "stopped": "stopped", "failed": "failed"}
 #   ProxyState.revoke_grant said, its use) pairs) of entry ``entry_id``'s run, ended for
 #   ``why`` ("finished", "stopped" or "failed"), or "expired" for a grant whose keep-alive had
 #   lapsed before it was revoked.
+# Runs ``runner``'s optional clean-up (Runner.ended, harness.entries.contract) for ``ctx``, once
+#   the run is over however it ended. A clean-up that fails is ignored: it never changes how the
+#   run is recorded.
+def _runner_ended(runner, ctx) -> None:
+    ended = getattr(runner, "ended", None)
+    if callable(ended):
+        with contextlib.suppress(Exception):
+            ended(ctx)
+
+
 def _grants_ended(revoked: list[tuple[dict, str]], entry_id: str, why: str, emit) -> None:
     for r, use in revoked:
         emit({"event": "adapter_grant_revoked", "entry_id": entry_id,

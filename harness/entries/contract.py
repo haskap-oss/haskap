@@ -198,3 +198,8 @@ class Runner(Protocol):
     #   collected and checked (``outputs``, ``problems``).
     def interpret(self, ctx: RunContext, returncode: int, outputs: tuple[OutputFile, ...],
                   problems: tuple[str, ...]) -> Outcome: ...
+
+    # Optional (a runner may leave it out): clean-up that must happen however the run ended
+    #   (finished, stopped, refused, out of memory or failed), e.g. emptying a file of secrets
+    #   it wrote for the run. harness.entries.run calls ended(ctx) once, after the run, on every
+    #   path; interpret is called only when the program exited by itself.

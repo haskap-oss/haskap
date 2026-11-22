@@ -556,13 +556,18 @@ class _Runner:
                           # computer's own compilers are hidden from its jail.
                           system_build_tools=point != EXTRAS_POINT)
 
+    # Empties its .env (its connected accounts' tokens, written for this run only), however the
+    #   run ended: harness.entries.run calls it after a stop, a refusal or a failure too.
+    def ended(self, ctx):
+        dotenv = ctx.scratch / "hermes-home" / ".env"
+        if dotenv.is_file() and not dotenv.is_symlink():
+            dotenv.write_text("", encoding="utf-8")
+
     # Returns: For solve, completed when it exited 0 and its last event is a result with exit
     #   code 0 and no error, every output present; for gateway and cron, completed when it
     #   exited 0; failed otherwise, saying what it reported. Its .env is emptied first.
     def interpret(self, ctx, returncode, outputs, problems):
-        dotenv = ctx.scratch / "hermes-home" / ".env"
-        if dotenv.is_file() and not dotenv.is_symlink():
-            dotenv.write_text("", encoding="utf-8")
+        self.ended(ctx)
         # What its run added to its session history, merged into the home Haskap keeps for it.
         db = ctx.scratch / "hermes-home" / STATE_DB
         if db.is_file() and not db.is_symlink():
