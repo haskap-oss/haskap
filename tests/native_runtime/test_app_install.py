@@ -181,10 +181,10 @@ class NativeCodexInstall(_Env):
     def test_package_integrity_member_digest_and_kind_are_enforced(self):
         good = _codex_tarball()
         cases = [
-            dict(tarball=good, integrity_of=good + b"x"),                       # npm integrity differs
-            dict(tarball=_codex_tarball(b"#!/bin/sh\necho other\n")),            # executable digest differs
-            dict(tarball=_codex_tarball(name="package/other")),                  # member missing
-            dict(tarball=_codex_tarball(symlink=True)),                          # member not a regular file
+            {"tarball": good, "integrity_of": good + b"x"},                       # npm integrity differs
+            {"tarball": _codex_tarball(b"#!/bin/sh\necho other\n")},            # executable digest differs
+            {"tarball": _codex_tarball(name="package/other")},                  # member missing
+            {"tarball": _codex_tarball(symlink=True)},                          # member not a regular file
         ]
         for case in cases:
             with self.subTest(case=list(case)), \
@@ -347,7 +347,8 @@ class Routes(unittest.TestCase):
         tree = ast.parse((ROOT / "harness/ui/server.py").read_text())
         methods = [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name in ("do_GET", "_do_post")]
         namespace = {"urlparse": urlparse, "parse_qs": parse_qs}
-        exec(compile(ast.Module(body=methods, type_ignores=[]), "<actual server routes>", "exec"), namespace)
+        # Runs server.py's own route methods, parsed from its source, to test them in isolation.
+        exec(compile(ast.Module(body=methods, type_ignores=[]), "<actual server routes>", "exec"), namespace)  # noqa: S102
         cls.methods = namespace
 
     def request(self, method, path, *, locked=False, local=True, same_site=True, body=None, busy=False):

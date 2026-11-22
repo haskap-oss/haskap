@@ -254,9 +254,9 @@ class Launch(unittest.TestCase):
 
     @unittest.skipUnless(sys.platform == "darwin", "macOS")
     def test_jail_argv_is_refused_while_not_ready(self):
-        with patch.object(kimi_macos, "readiness", return_value=(False, "NOT READY: why")):
-            with self.assertRaises(ks.ServerError) as err:
-                ks.jail_argv(["/usr/bin/true"], ro=[], home=self.root, workdir=self.root)
+        with patch.object(kimi_macos, "readiness", return_value=(False, "NOT READY: why")), \
+                self.assertRaises(ks.ServerError) as err:
+            ks.jail_argv(["/usr/bin/true"], ro=[], home=self.root, workdir=self.root)
         self.assertEqual(err.exception.code, "unavailable")
         self.assertIn("NOT READY", str(err.exception))
 

@@ -42,7 +42,7 @@ CLOSED_BY = {
     # These sysctls close only when both the process-info deny and the
     # sysctl deny are present; either one alone leaves them readable.
     "host_process_entry": {PROCESS_INFO, SYSCTL},
-    **dict.fromkeys(ARGUMENTS, {PROCESS_INFO, SYSCTL}),
+    **{name: {PROCESS_INFO, SYSCTL} for name in ARGUMENTS},
 }
 CLOSED_WITHOUT_RULES = ("host_task_port", "host_ps")
 HOST_CODE = "import os,sys,ctypes,json\nr={}\n" + macos_seatbelt.HOST_PROCESS_CODE + "print(json.dumps(r))"

@@ -35,11 +35,11 @@ AWAY = "document.hasFocus = () => false; window.dispatchEvent(new Event('blur'))
 BACK = "delete document.hasFocus; window.dispatchEvent(new Event('focus')); return 1"
 
 
-def _open(ui, tmp_path, w=1280, h=900, name="chrome"):
+def _open(server, tmp_path, w=1280, h=900, name="chrome"):
     page = Page(tmp_path / name, w, h)
     # A focused window, as a person at the computer has.
     page.call("Emulation.setFocusEmulationEnabled", enabled=True)
-    signin.open_signed_in(page, ui, "/")
+    signin.open_signed_in(page, server, "/")
     page.js("await until(() => typeof NOTIF === 'object' && NOTIF.loaded, 20000); return 1")
     return page
 
@@ -54,11 +54,11 @@ def _poll(page):
     return page.js("await notifPoll(); return 1")
 
 
-def _conversation(ui, objective):
+def _conversation(server, objective):
     s = spec_session.Session(session_id=spec_session.new_session_id(), objective=objective)
     spec_session.append(s, "human", objective, request_id="r-" + s.session_id)
     spec_session.append(s, "spec", "Which file should change?")
-    spec_session.save(s, ui["state"].tickets_root)
+    spec_session.save(s, server["state"].tickets_root)
     return s.session_id
 
 

@@ -109,8 +109,8 @@ def listing(entry, home: Path | None) -> dict:
     if got is None:
         got = {"memory": sorted(str(p.relative_to(home)) for p in home.rglob("*.md")
                                 if p.is_file() and not p.is_symlink())[:200]}
-    for k in out:
-        if isinstance(got.get(k), type(out[k])):
+    for k, default in out.items():
+        if isinstance(got.get(k), type(default)):
             out[k] = got[k]
     return out
 

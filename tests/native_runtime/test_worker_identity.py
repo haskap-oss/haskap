@@ -23,6 +23,7 @@ import threading
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from typing import ClassVar
 from unittest.mock import patch
 
 from harness.runtime import macos_exec, macos_sandbox, macos_seatbelt, macos_worker
@@ -276,8 +277,8 @@ class LauncherLeases(unittest.TestCase):
 
 
 class LauncherIdentity(unittest.TestCase):
-    config = {"protocol": 1, "owner_uid": OWNER}
-    slot = {"index": 1, "uid": 470, "gid": 470, "root": "/nonexistent"}
+    config: ClassVar[dict] = {"protocol": 1, "owner_uid": OWNER}
+    slot: ClassVar[dict] = {"index": 1, "uid": 470, "gid": 470, "root": "/nonexistent"}
 
     def test_exact_slot_identity_required(self):
         ok = launcher.identity_problems(self.config, self.slot, uid=470, euid=470, gid=470, egid=470,
@@ -464,7 +465,7 @@ class ReadinessLogic(unittest.TestCase):
         self.assertIn("host process arguments", reason)
 
     def test_other_seatbelt_failures_refuse_even_with_a_verified_boundary(self):
-        (ready, reason), readiness = self.available(
+        (ready, _reason), readiness = self.available(
             [self.host, "native Seatbelt confinement controls failed"], (True, ""))
         self.assertFalse(ready)
         readiness.assert_not_called()
@@ -511,7 +512,7 @@ class ReadinessLogic(unittest.TestCase):
             layout.config.write_text(json.dumps({"protocol": 1, "owner_uid": os.getuid(), "slots": []}))
             problems = macos_worker.installation_problems(layout)
             self.assertTrue(problems and "root-owned" in problems[0], problems)
-            summary, found = macos_worker.boundary_probe(layout)
+            _summary, found = macos_worker.boundary_probe(layout)
         self.assertEqual(found[0], macos_worker.REASON_INVALID)
 
     def test_controls_must_all_hold_inside_the_worker_uid(self):
@@ -590,9 +591,9 @@ class ReadinessLogic(unittest.TestCase):
                               return_value=(False, macos_worker.REASON_INVALID)), \
                  patch.object(macos_sandbox, "same_user_ready", return_value=False), \
                  patch.object(macos_worker, "acquire") as acquire, \
-                 patch.object(macos_exec, "Service") as service:
-                with self.assertRaises(confine_check.ConfinementRefused):
-                    macos_sandbox.run_supervised(["/usr/bin/true"], binds, cwd=tmp)
+                 patch.object(macos_exec, "Service") as service, \
+                 self.assertRaises(confine_check.ConfinementRefused):
+                macos_sandbox.run_supervised(["/usr/bin/true"], binds, cwd=tmp)
             acquire.assert_not_called()
             service.assert_not_called()
 

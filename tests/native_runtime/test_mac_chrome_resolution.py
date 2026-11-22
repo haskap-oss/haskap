@@ -15,6 +15,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import ClassVar
 from unittest import mock
 
 from harness.machines import capabilities
@@ -228,7 +229,7 @@ class MacRefusalTests(_Base):
         self.replies["codesign --verify"] = (1, "code object is not signed at all")
 
         class Binds:
-            ro = []
+            ro: ClassVar[list] = []
 
             def add_ro(self, p):
                 self.ro.append(Path(p))
@@ -272,7 +273,7 @@ class LinuxUnchangedTests(_Base):
 
         with mock.patch.object(ti, "resolve_chrome_app") as resolve:
             class Binds:
-                ro = []
+                ro: ClassVar[list] = []
 
                 def add_ro(self, p):
                     self.ro.append(Path(p))

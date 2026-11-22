@@ -725,9 +725,8 @@ def evaluate_controls(got: dict, expected: dict, *, code: int, outside: str, fix
         problems.append(REASON_CONTROLS + ": a worker can read another worker slot's arguments")
     if "uid" in expected and got.get("uid") != expected["uid"]:
         problems.append(REASON_CONTROLS + ": the controls did not run as the worker UID")
-    if code or got != expected or outside != "outside" or fixed != "fixed":
-        if not problems:
-            problems.append(REASON_CONTROLS + ": file, process or network controls failed")
+    if (code or got != expected or outside != "outside" or fixed != "fixed") and not problems:
+        problems.append(REASON_CONTROLS + ": file, process or network controls failed")
     return problems
 
 

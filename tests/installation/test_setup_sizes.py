@@ -162,7 +162,7 @@ def test_run_size_behind_the_desktop_app_never_installs_with_sudo(tmp_path, monk
 
 # Checks that --size is refused with an unknown size and kept out of the default command.
 def test_the_size_option_takes_three_sizes_only():
-    import harness.cli as cli
+    from harness import cli
 
     parser = argparse.ArgumentParser()
     setup_cli.register(parser.add_subparsers())
@@ -178,7 +178,7 @@ def test_harness_setup_check_runs_the_same_check():
     out = subprocess.run([sys.executable, "-m", "harness.cli", "setup", "check", "--json"],
                          cwd=ROOT, capture_output=True, text=True, timeout=60, check=False)
     assert out.returncode == 0, out.stderr
-    assert [c["id"] for c in json.loads(out.stdout)["checks"]][0] == "system"
+    assert json.loads(out.stdout)["checks"][0]["id"] == "system"
 
 
 # Checks what setup says of the entries after a size: the size and how many it installs.

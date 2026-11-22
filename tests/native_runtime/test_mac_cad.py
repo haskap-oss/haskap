@@ -149,9 +149,9 @@ class RealViewer(unittest.TestCase):
     def test_the_viewer_does_not_start_without_the_chrome_grants(self):
         review = self.review()
         with mock.patch.object(macos_seatbelt, "chrome_rules", return_value=[]), \
-                mock.patch("harness.runtime.confine_check.chrome_problems", return_value=[]):
-            with self.assertRaises(self.cv.ViewerError):
-                review.call("parts")
+                mock.patch("harness.runtime.confine_check.chrome_problems", return_value=[]), \
+                self.assertRaises(self.cv.ViewerError):
+            review.call("parts")
 
     def test_a_file_outside_the_review_folder_is_not_shown(self):
         review = self.cv.Review(self.step)               # not copied into review.work

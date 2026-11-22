@@ -98,7 +98,7 @@ def validate_port(value: str) -> int:
 
 def validate_endpoint(endpoint: str) -> None:
     """Never send source, credentials, or a loopback-published service to a remote daemon."""
-    if endpoint.startswith("unix:///") or endpoint.startswith("npipe:////./pipe/"):
+    if endpoint.startswith(("unix:///", "npipe:////./pipe/")):
         return
     raise DesktopError(
         "Haskap requires a local Docker engine. Remote TCP/SSH contexts are refused. "

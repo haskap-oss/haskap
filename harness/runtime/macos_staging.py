@@ -584,13 +584,12 @@ class Workspace:
                 if mapped is not None:
                     new_argv.append(mapped)
                     continue
+                # The whole read-only runtime tree (a package needs its
+                # siblings), never more than that tree.
                 if os.path.isabs(arg) and not keep(os.path.realpath(arg)) and \
-                        self._runtime_root(os.path.realpath(arg)) is not None:
-                    # The whole read-only runtime tree (a package needs its
-                    # siblings), never more than that tree.
-                    if stage(arg):
-                        new_reads.append(self._translate(
-                            self._runtime_root(os.path.realpath(arg))))
+                        self._runtime_root(os.path.realpath(arg)) is not None and stage(arg):
+                    new_reads.append(self._translate(
+                        self._runtime_root(os.path.realpath(arg))))
                 found = embedded_path(arg)
                 if found is not None:
                     prefix, values, write = found

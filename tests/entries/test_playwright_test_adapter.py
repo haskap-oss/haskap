@@ -107,10 +107,10 @@ def test_every_download_is_pinned_to_the_projects_own_builds():
             "darwin-arm64": node["darwin-arm64"]["sha256"]}
     tags = {"linux-x64": "linux64", "linux-arm64": "linux-arm64", "darwin-x64": "mac-x64",
             "darwin-arm64": "mac-arm64"}
-    for p in shas:
+    for p, sha in shas.items():
         assert m.release[p].url.endswith(
             f"/156.0.8078.4/{tags[p]}/chrome-headless-shell-{tags[p]}.zip"), p
-        assert m.extra[p][0].sha256 == shas[p], p
+        assert m.extra[p][0].sha256 == sha, p
     assert _pw().manifest.platforms == ("linux-x64", "linux-arm64", "darwin-x64",
                                         "darwin-arm64")
 

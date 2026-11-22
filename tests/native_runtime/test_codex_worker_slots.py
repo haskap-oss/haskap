@@ -187,11 +187,11 @@ class NotReady(unittest.TestCase):
               patch.object(native, "installed") as installed,
               patch.object(macos_seatbelt, "profile") as profile,
               patch.object(macos_seatbelt, "command") as same_user,
-              patch.object(subprocess, "Popen") as popen):
-            with self.assertRaises(cr.RuntimeUnavailable) as caught:
-                native.command(["/opt/homebrew/codex", "app-server", "--listen", "stdio://"],
-                               home=Path("/private/tmp/h"), workdir=Path("/private/tmp/w"),
-                               binary_dir=Path("/opt/homebrew"))
+              patch.object(subprocess, "Popen") as popen,
+              self.assertRaises(cr.RuntimeUnavailable) as caught):
+            native.command(["/opt/homebrew/codex", "app-server", "--listen", "stdio://"],
+                           home=Path("/private/tmp/h"), workdir=Path("/private/tmp/w"),
+                           binary_dir=Path("/opt/homebrew"))
         self.assertIn(HELPER_ABSENT, str(caught.exception))
         installed.assert_not_called()
         profile.assert_not_called()
@@ -210,9 +210,9 @@ class NotReady(unittest.TestCase):
             with (a, b, c,
                   patch.object(cr, "model_catalog") as catalog,
                   patch.object(macos_seatbelt, "command") as same_user,
-                  patch.object(spawner, "spawn") as spawn):
-                with self.assertRaises(cr.RuntimeUnavailable) as caught:
-                    server.start()
+                  patch.object(spawner, "spawn") as spawn,
+                  self.assertRaises(cr.RuntimeUnavailable) as caught):
+                server.start()
             self.assertIn(HELPER_ABSENT, str(caught.exception))
             self.assertFalse(home.exists())
             catalog.assert_not_called()

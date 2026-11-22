@@ -26,7 +26,7 @@ def run_scan(target_url: str, outputs_dir: Path) -> int:
         )
         container.start()
         try:
-            exit_code, output = container.exec_run(
+            _exit_code, _output = container.exec_run(
                 ["zap-baseline.py", "-t", target_url,
                  "-J", REPORT_PATH_IN_CONTAINER,
                  "-z", "-silent",

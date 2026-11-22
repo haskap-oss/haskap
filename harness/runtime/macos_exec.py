@@ -416,23 +416,23 @@ class Service:
             seatbelt._endpoint(body["proxy"], url=True)
             env.update({name: body["proxy"] for name in confine.PROXY_ENV})
             env.update(NO_PROXY=confine.NO_PROXY, no_proxy=confine.NO_PROXY)
-        options = dict(
-            readable=[*reads, *([probe_read] if probe_read else [])],
-            hidden=[*self.hidden, *body["hidden"]],
-            net=body["net"],
-            proxy=body.get("proxy", ""),
-            indexes=body.get("indexes", ()),
-            app=body.get("app", ()),
-            protected=body["protected"],
-            chrome=chrome,
-            denied=[
+        options = {
+            "readable": [*reads, *([probe_read] if probe_read else [])],
+            "hidden": [*self.hidden, *body["hidden"]],
+            "net": body["net"],
+            "proxy": body.get("proxy", ""),
+            "indexes": body.get("indexes", ()),
+            "app": body.get("app", ()),
+            "protected": body["protected"],
+            "chrome": chrome,
+            "denied": [
                 *self.denied,
                 self.auth,
                 self.path,
                 self.private / "requests",
                 *([probe_deny] if probe_deny else []),
             ],
-        )
+        }
         return argv, writes, options, env, str(cwd)
 
     def handle(self, connection):

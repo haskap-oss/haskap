@@ -273,7 +273,7 @@ def _backoff(failures: int) -> int:
 
 
 def _wait_words(seconds: float) -> str:
-    s = max(1, int(round(seconds)))
+    s = max(1, round(seconds))
     return f"{s} s" if s < 60 else f"{round(s / 60)} min"
 
 

@@ -82,7 +82,7 @@ class MacSockets(unittest.TestCase):
         proc, port = self.start()
         self.assertGreater(len(ks.tree(proc.pid)), 1, "the listener is the shell's child")
         self.assertIn(port, ks.listening_ports(proc.pid))
-        other, other_port = self.start()
+        _other, other_port = self.start()
         self.assertNotIn(other_port, ks.listening_ports(proc.pid))
 
     def test_token_goes_only_to_the_started_tree(self):
@@ -95,10 +95,9 @@ class MacSockets(unittest.TestCase):
 
     def test_an_unaccepted_connection_is_not_taken_for_ours(self):
         proc, port = self.start(accept=False)
-        with socket.create_connection(("127.0.0.1", port)) as c:
-            with patch.object(macos_sockets.time, "monotonic",
-                              side_effect=[0.0] + [10.0] * 50):
-                why = ks._owned_by(c, proc.pid)
+        with socket.create_connection(("127.0.0.1", port)) as c, \
+                patch.object(macos_sockets.time, "monotonic", side_effect=[0.0] + [10.0] * 50):
+            why = ks._owned_by(c, proc.pid)
         self.assertIn("could not tell", why)
 
     def test_identity_reads(self):

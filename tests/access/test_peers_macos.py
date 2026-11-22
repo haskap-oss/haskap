@@ -78,14 +78,14 @@ class MacPeers(unittest.TestCase):
         who = peers.of_connection(conn)
         self.assertEqual(who, peers.Caller(f"seatbelt:{p.pid}", True))
         # Its child holds a second connection; it is named by the same sandbox.
-        conn2, peer2 = self.srv.accept()
+        conn2, _peer2 = self.srv.accept()
         self.addCleanup(conn2.close)
         self.assertEqual(peers.of_connection(conn2), who)
 
     @unittest.skipUnless(os.path.exists(SANDBOX), "needs sandbox-exec")
     def test_two_sandboxes_get_different_names(self):
-        a, ca = self.start([SANDBOX, "-p", POLICY % self.port, sys.executable, "-I", "-S", "-c", CLIENT, str(self.port)])
-        b, cb = self.start([SANDBOX, "-p", POLICY % self.port, sys.executable, "-I", "-S", "-c", CLIENT, str(self.port)])
+        _a, ca = self.start([SANDBOX, "-p", POLICY % self.port, sys.executable, "-I", "-S", "-c", CLIENT, str(self.port)])
+        _b, cb = self.start([SANDBOX, "-p", POLICY % self.port, sys.executable, "-I", "-S", "-c", CLIENT, str(self.port)])
         self.assertNotEqual(peers.of_connection(ca).namespace, peers.of_connection(cb).namespace)
 
     def test_gone_process_and_unknown_connection_are_same(self):

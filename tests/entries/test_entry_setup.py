@@ -109,7 +109,7 @@ def test_a_due_job_starts_one_run_of_its_scheduled_entry_point(home, monkeypatch
     ((e, point, jobs),) = schedules.due(now)
     assert (e.id, point, [j["id"] for j in jobs]) == ("hermes-agent", "cron", ["j1"])
     assert schedules.tick(_State(), now) == [("hermes-agent", "r-1", "")]
-    (i, body), = started
+    (_i, body), = started
     assert body["entry_point"] == "cron" and body["model"] == "openai/gpt-4.1-mini"
     assert body["request_id"] == "schedule-hermes-agent-2026-01-01T08:00:00+00:00"
     # In the background, on its jobs' own spending limit (never a person's start).

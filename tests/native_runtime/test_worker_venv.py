@@ -192,7 +192,7 @@ class Relocation(VenvFixture):
         self.assertEqual(env["VIRTUAL_ENV"], str(copy))
         self.assertEqual(env["PATH"], f"{copy}/bin:/usr/bin")
         # The project tree is staged without its venv; the venv is its own copy.
-        staged_proj = [Path(r) for r in reads if Path(r).name == "proj"][0]
+        staged_proj = next(Path(r) for r in reads if Path(r).name == "proj")
         self.assertTrue((staged_proj / "main.py").is_file())
         self.assertFalse(os.path.lexists(staged_proj / ".venv"))
         cfg = (copy / "pyvenv.cfg").read_text()
@@ -250,7 +250,7 @@ class Relocation(VenvFixture):
 
     def test_a_venv_outside_the_grants_is_not_relocated(self):
         venv = make_venv(self.case / "v")
-        job, argv, _w, reads, *_ = self.prepare(argv=[str(venv / "bin" / "python")],
+        job, argv, _w, _reads, *_ = self.prepare(argv=[str(venv / "bin" / "python")],
                                                 readable=[self.proj])
         self.space.finish(job)
         self.assertEqual(argv, [str(venv / "bin" / "python")])
@@ -339,7 +339,7 @@ class Refusal(VenvFixture):
     @unittest.skipUnless(list(Path.home().glob(".local/share/uv/python/cpython-3.*/bin/python3")),
                          "no uv-managed Python on this host")
     def test_a_real_uv_managed_venv_is_refused(self):
-        uv = sorted(Path.home().glob(".local/share/uv/python/cpython-3.*/bin/python3"))[0]
+        uv = min(Path.home().glob(".local/share/uv/python/cpython-3.*/bin/python3"))
         venv = self.case / "realuv"
         subprocess.run([str(uv), "-m", "venv", "--without-pip", str(venv)], check=True,
                        capture_output=True, env={"PYTHONDONTWRITEBYTECODE": "1",
@@ -393,7 +393,7 @@ class Bundled(VenvFixture):
                                                 readable=[venv])
         self.space.finish(job)
         copy = Path(argv[0]).parents[1]
-        runtime = [Path(r) for r in reads if Path(r).name == "runtime"][0]
+        runtime = next(Path(r) for r in reads if Path(r).name == "runtime")
         self.assertTrue(runtime.is_relative_to(self.space.root / "venvs"))
         interp = runtime / "python" / "bin" / "python3.12"
         self.assertEqual(os.readlink(copy / "bin" / "python3.12"), str(interp))
@@ -424,7 +424,7 @@ class Bundled(VenvFixture):
             self.prepare(argv=[str(venv / "bin" / "python")], readable=[venv])
 
     def test_without_the_manifest_the_same_interpreter_is_refused(self):
-        rt, venv = self.make_runtime()
+        _rt, venv = self.make_runtime()
         with self.assertRaisesRegex(StagingError, "only in the owner's home"):
             self.prepare(argv=[str(venv / "bin" / "python")], readable=[venv])
 
@@ -531,7 +531,7 @@ class SameUserVenvEndToEnd(VenvFixture):
 
     def test_the_policy_grants_nothing_outside_the_run_and_system_places(self):
         jobs = []
-        policy, argv, env, cwd = self.service.validate_worker(
+        policy, argv, env, _cwd = self.service.validate_worker(
             {"argv": [str(self.venv / "bin" / "python"), "-V"], "cwd": str(self.proj),
              "writable": [str(self.proj)], "readable": [str(self.proj)], "hidden": [],
              "protected": [], "net": "none", "proxy": "", "indexes": [], "app": [],

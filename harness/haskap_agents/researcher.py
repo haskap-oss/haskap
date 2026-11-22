@@ -626,9 +626,8 @@ def speak(conv, row: dict, text: str, opener, *, asked: str = "person") -> dict:
     if held is not None:
         r = {"status": "failed", "failure": {"detail": "the plan's usage limit stands"}}
     else:
-        from harness.voice import call_tools
-
         from harness.haskap_agents import activity
+        from harness.voice import call_tools
 
         server = tools.Server(tools_for(conv, turn, connection),
                               recorder=activity.Recorder(conv.id, conv.root, ID, NAME))

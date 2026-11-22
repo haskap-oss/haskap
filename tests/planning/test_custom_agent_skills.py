@@ -207,7 +207,7 @@ def test_an_edit_conversation_tells_haskap_the_agents_skills(packs, tmp_path):
     assert "Skills: premortem from premortem, red-team-review from plan-critique" in words
     # Proposed changes that do not name skills keep the ones it carries.
     change = {k: v for k, v in AGENT.items() if k != "skills"}
-    op, made = opener([[("call", "propose_agent", {**change, "instructions": "Read it twice."}),
+    op, _made = opener([[("call", "propose_agent", {**change, "instructions": "Read it twice."}),
                         ("text", "Here are the changes.")]])
     v = planner.first_turn(conv, op)
     assert [s["skill"] for s in v["agent"]["skills"]] == ["premortem", "red-team-review"]

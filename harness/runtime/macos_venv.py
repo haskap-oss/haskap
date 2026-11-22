@@ -632,7 +632,7 @@ def relocate(plan: Plan, dest: str, *, interpreter: str, skip) -> dict:
     dfd_root = _open_dir(dest)
     try:
         for rel in sorted(found, key=lambda r: (r.count("/"), r)):
-            kind, info, link = found[rel]
+            kind, _info, link = found[rel]
             parts = rel.split("/")
             sfd = _mkdirs_src(sfd_root, parts[:-1])
             try:

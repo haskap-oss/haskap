@@ -340,9 +340,9 @@ class RealMermaid(unittest.TestCase):
         self.assertEqual(sorted(p.name for p in (work / "out").iterdir()),
                          ["flow.pdf", "flow.svg"])
         with mock.patch.object(macos_seatbelt, "chrome_rules", return_value=[]), \
-                mock.patch("harness.runtime.confine_check.chrome_problems", return_value=[]):
-            with self.assertRaises(diagrams.RenderError):
-                diagrams.render(source, out_dir=work / "out2")
+                mock.patch("harness.runtime.confine_check.chrome_problems", return_value=[]), \
+                self.assertRaises(diagrams.RenderError):
+            diagrams.render(source, out_dir=work / "out2")
 
 
 if __name__ == "__main__":
