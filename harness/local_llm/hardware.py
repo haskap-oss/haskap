@@ -20,6 +20,8 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from harness.runtime.run_env import subprocess_env
+
 # The share of this computer's memory a model's server may need and still be said to fit (the
 # rest is left for the system, Haskap and the person's own programs).
 FIT_SHARE = 0.75
@@ -66,7 +68,8 @@ def _nvidia_smi() -> tuple[str, int]:
         return "", 0
     try:
         out = subprocess.run([smi, "--query-gpu=name,memory.total", "--format=csv,noheader,nounits"],
-                             capture_output=True, text=True, timeout=10, check=False).stdout
+                             capture_output=True, text=True, timeout=10, check=False,
+                             env=subprocess_env(harness_tools=False)).stdout
     except (OSError, subprocess.TimeoutExpired):
         return "", 0
     first = (out.strip().splitlines() or [""])[0]

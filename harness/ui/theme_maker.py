@@ -223,14 +223,14 @@ def _bounded(value, key: str, top: int, where: str) -> int:
 # within their bounds. ``fallback`` names it when the model did not.
 # Returns: {name, layers: [{kind, colors, count, size, speed, direction, softness, opacity}]}.
 # Errors: ThemeError naming the first thing that is not allowed.
-def custom_animation(spec: dict, fallback: str) -> dict:
-    if extra := set(spec) - {"name", "layers"}:
+def custom_animation(anim: dict, fallback: str) -> dict:
+    if extra := set(anim) - {"name", "layers"}:
         raise ThemeError(f"its background added keys Haskap does not use: {', '.join(sorted(extra))}")
-    name = spec.get("name", fallback)
+    name = anim.get("name", fallback)
     name = " ".join(name.split()) if isinstance(name, str) else ""
     if not name or len(name) > CUSTOM_NAME or any(ord(ch) < 32 or ord(ch) == 127 for ch in name):
         raise ThemeError("its background name was not a short text")
-    layers = spec.get("layers")
+    layers = anim.get("layers")
     if not isinstance(layers, list) or not 1 <= len(layers) <= CUSTOM_LAYERS:
         raise ThemeError(f"its background layers were not a list of 1 to {CUSTOM_LAYERS}")
     out = []

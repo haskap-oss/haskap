@@ -294,8 +294,10 @@ def cmd_install(args: argparse.Namespace) -> int:
 # Returns: ./setup.sh check's exit status.
 def cmd_check(args: argparse.Namespace) -> int:
     script = install.harness_root() / "setup.sh"
+    from harness.runtime.run_env import subprocess_env
+
     return subprocess.run(["/bin/bash", str(script), "check", *(["--json"] if args.json else [])],
-                          check=False).returncode
+                          check=False, env=subprocess_env(harness_tools=False)).returncode
 
 
 # Prints the installed components, the owner sign-in steps and whether this
