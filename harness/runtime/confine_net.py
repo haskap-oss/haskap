@@ -2,9 +2,10 @@
 # Purpose: Seccomp supervisor that checks every connect, bind and listen of a confined process tree.
 # Used by: loaded by file path by harness.runtime.confine (_net_module; not imported by name);
 #   tests/security/test_terminal_net.py and test_terminal_net_boundaries.py import it directly.
-# Every process confine.py starts runs under this supervisor, in one of three modes:
+# Every process confine.py starts runs under this supervisor, in one of these modes:
 # registry-only (--registries: the allow-listing proxy, harness.runtime.terminal_net),
-# no network (--no-network) and open (--open). The run sandbox shares the host's network
+# no network (--no-network), open (--open), app-scoped (--app) and loopback-only
+# (--loopback: a model server Haskap runs, which reaches only what its own tree listens on). The run sandbox shares the host's network
 # and Landlock tells TCP ports apart, never addresses, so the address of every connection
 # is checked here, outside the confined tree. confine.py applies Landlock to this process
 # before it calls run, so the supervisor acts inside the terminal's own Landlock domain.
@@ -25,6 +26,8 @@
 # - registry-only: the proxy's exact address and port, the configured loopback indexes,
 #   and a loopback address where every listening socket that could take the connection
 #   is held by this tree (0.0.0.0 and :: count as loopback); nothing else;
+# - loopback-only: only a loopback address where every listening socket that could take
+#   the connection is held by this tree (no proxy, no index, no other address);
 # - open: every non-loopback address, any non-stream (UDP) connect, loopback port 53,
 #   and the configured loopback indexes; other loopback ports as registry-only;
 # - Unix paths only to a socket file beneath a writable place (and the systemd-resolved
@@ -437,14 +440,17 @@ class Policy:
     # app, when not None, is the app-scoped allow-list: the exact (ip, port) endpoints of
     # the application Haskap started. In that mode the connect decision is this set and
     # nothing else (no proxy, no indexes, no tree-held loopback, no resolver).
+    # loopback is the loopback-only mode: with no proxy, the tree's own loopback listeners
+    # (and nothing else) may be reached.
     def __init__(self, proxy, writable: list[str], scoped: bool, open_: bool = False,
-                 indexes=(), app=None) -> None:
+                 indexes=(), app=None, loopback: bool = False) -> None:
         self.proxy = proxy
         self.writable = [w.rstrip("/") or "/" for w in writable]
         self.scoped = scoped
         self.open = open_
         self.indexes = set(indexes)
         self.app = None if app is None else set(app)
+        self.loopback = bool(loopback)
         self._told: set = set()
         self._tell_lock = threading.Lock()
 
@@ -467,6 +473,7 @@ class Policy:
                  if self.open else
                  "only the copy of the application Haskap started on this computer"
                  if self.app is not None else
+                 "only what it listens on itself on this computer" if self.loopback else
                  "the package registries through Haskap's proxy (HTTPS_PROXY), and on "
                  "this computer only what it listens on itself" if self.proxy is not None
                  else "no network")
@@ -514,7 +521,9 @@ class Policy:
                     or target in self.indexes):
                 return 0
         elif self.proxy is None:
-            return errno.EACCES
+            if not self.loopback:
+                return errno.EACCES
+            # Loopback-only: on to the tree-held listener check below, nothing else.
         elif target == self.proxy or target in self.indexes:
             # The proxy, or a package index configured on loopback (reached
             # directly: NO_PROXY names loopback).
@@ -920,6 +929,7 @@ def proxy_address(url: str):
 #   resolved writable places for the Unix connect check; scoped says whether Landlock
 #   scopes abstract Unix sockets; indexes ("address:port", unparsable ones dropped) are
 #   used only with a proxy or open_; parent is the PID whose end kills the tree.
+#   loopback (only with neither proxy, open_ nor app) is the loopback-only mode.
 # Returns: supervise's result (the command's exit code, negative for a signal, 127 when
 #   the command cannot be executed); 126 when proxy is not a loopback address literal
 #   with a port, or when the filter cannot be installed or its listener does not arrive.
@@ -931,7 +941,7 @@ def proxy_address(url: str):
 def run(argv: list[str], env: dict[str, str], *, proxy: str | None = None,
         writable: list[str] = (), scoped: bool = False, open_: bool = False,
         local_open: bool = False, indexes: list[str] = (), app: list[str] | None = None,
-        parent: int = 0) -> int:
+        parent: int = 0, loopback: bool = False) -> int:
     where = None
     if proxy is not None:
         where = proxy_address(proxy)
@@ -945,7 +955,7 @@ def run(argv: list[str], env: dict[str, str], *, proxy: str | None = None,
     policy = Policy(where, list(writable), scoped, open_,
                     [e for e in (_address(x) for x in indexes) if e]
                     if open_ or where is not None else [],
-                    app=allow)
+                    app=allow, loopback=loopback and where is None and not open_ and allow is None)
     # This process stands where the shell stood: the leader of the
     # terminal's session (``confined_shell`` is started in one of its own). It
     # takes the terminal as its controlling one, as the shell would have, so
