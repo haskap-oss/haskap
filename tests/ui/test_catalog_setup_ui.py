@@ -50,6 +50,10 @@ def _scheme(page, scheme):
 # companion, which opens the Android SDK's page.
 def test_cards_say_where_they_run_and_turn_install_off(journey, tmp_path, monkeypatch):
     monkeypatch.setattr(install, "platform_key", lambda: "darwin-arm64")
+    # Nothing installed, whatever this computer has, so every card offers Install.
+    real = install_queue.state_of
+    monkeypatch.setattr(install_queue, "state_of", lambda e: {**real(e), "installed": False})
+    monkeypatch.setattr(install, "installed", lambda e: None)
     page = _page(journey, tmp_path)
     try:
         page.js("location.hash = '#catalog';"
