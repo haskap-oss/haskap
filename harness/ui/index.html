@@ -5384,8 +5384,18 @@ async function drawAccess(page, mine){
   // Only a browser on the execution computer, connected directly, can change it.
   const why = d.unavailable || (d.local ? '' : platformText('Only a browser on the execution computer, connected to it directly, can turn this on or off.'));
   const form = el('div', 'set-fold-body'); form.id = 'access-enable'; form.hidden = true;
+  // One click turns it on with the address shown (the saved one or the first suggestion); only
+  // with no address, or one Haskap refuses, does the address field open (with why) instead.
+  const askAddress = words => { form.hidden = false; if (words) msg.textContent = words;
+    const i = document.getElementById('access-origin'); if (i) i.focus(); };
   const sw = setSwitch(!!d.enabled, 'Open Haskap from another device', async on => {
-    if (on) { form.hidden = false; const i = document.getElementById('access-origin'); if (i) i.focus(); return false; }
+    if (on) {
+      const want = d.origin || (d.suggestions || [])[0] || '';
+      if (!want) { askAddress('Give the address another device will open, then Turn on browser access.'); return false; }
+      const r = await post('/api/access/enable', {origin: want}).catch(reachError);
+      if (r && r.ok) { setTimeout(redraw, 260); return true; }
+      askAddress((r && r.error) || 'Browser access could not be turned on with ' + want + '.'); return false;
+    }
     const r = await post('/api/access/disable', {}).catch(reachError);
     if (r.ok) { redraw(); return true; }
     msg.textContent = r.error || 'Browser access could not be turned off.'; return false;
@@ -5394,13 +5404,19 @@ async function drawAccess(page, mine){
   const row = setRow('Open Haskap from another device', desc, sw, msg);
   sec.append(row);
   if (why) { const w = el('p', 'set-d', why); w.id = 'access-unavailable'; row.querySelector('.set-grow').append(w); }
-  if (!d.enabled && d.local && !d.unavailable) {
-    // Turning it on: the address another device opens, then Turn on.
+  if (d.enabled && d.local && !d.unavailable) {
+    // On: the address can be changed (Turn on again with the new one).
+    const ch = el('button', 'link small', 'Change address'); ch.type = 'button'; ch.id = 'access-change';
+    ch.onclick = () => { form.hidden = !form.hidden; if (!form.hidden) document.getElementById('access-origin')?.focus(); };
+    desc.append(' ', ch);
+  }
+  if (d.local && !d.unavailable) {
+    // The address another device opens: asked for when it cannot be turned on as it is, or to change it.
     const inp = el('input'); inp.type = 'text'; inp.id = 'access-origin'; inp.value = d.origin || (d.suggestions || [])[0] || '';
     inp.setAttribute('list', 'access-suggest');
     const dl = el('datalist'); dl.id = 'access-suggest'; for (const o of d.suggestions || []) { const op = el('option'); op.value = o; dl.append(op); }
-    const on = el('button', 'primary', 'Turn on browser access'); on.id = 'access-on'; on.type = 'button';
-    const cancel = el('button', null, 'Cancel'); cancel.type = 'button'; cancel.onclick = () => { form.hidden = true; sw.focus(); };
+    const on = el('button', 'primary', d.enabled ? 'Use this address' : 'Turn on browser access'); on.id = 'access-on'; on.type = 'button';
+    const cancel = el('button', null, 'Cancel'); cancel.type = 'button'; cancel.onclick = () => { form.hidden = true; msg.textContent = ''; sw.focus(); };
     on.onclick = async () => { on.disabled = true; const r = await post('/api/access/enable', {origin: inp.value}).catch(reachError);
       if (r.ok) redraw(); else { on.disabled = false; msg.textContent = r.error || 'Browser access could not be turned on.'; } };
     const acts = el('div', 'set-actions'); acts.append(cancel, on);

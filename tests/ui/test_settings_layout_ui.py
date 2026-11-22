@@ -167,8 +167,9 @@ def test_machines_details_and_add_machine_pop_ups(journey, tmp_path):
         page.close()
 
 
-# Access & devices: How access works opens and closes; turning browser access on asks for the
-# address first (nothing is turned on by the switch alone).
+# Access & devices: How access works opens and closes; one click on the switch turns browser
+# access on with the address shown (the saved one or the first suggestion), and the address
+# field opens only when there is none; on, the address can be changed; off again in one click.
 def test_access_how_it_works_and_the_switch(journey, tmp_path):
     page = _page(journey, tmp_path)
     try:
@@ -178,10 +179,21 @@ def test_access_how_it_works_and_the_switch(journey, tmp_path):
         assert _close(page) == "access-how"
         sw = page.js("""const sw = document.getElementById('access-switch');
           if (sw.disabled) return {disabled: true};
-          sw.click(); await until(() => !document.getElementById('access-enable').hidden, 5000);
-          return {disabled: false, checked: sw.getAttribute('aria-checked'), field: !!document.getElementById('access-origin'),
-                  on: !!document.getElementById('access-on')}""")
-        assert sw["disabled"] or (sw["checked"] == "false" and sw["field"] and sw["on"]), sw
+          sw.click();
+          await until(() => document.getElementById('access-origin-now') || !document.getElementById('access-enable').hidden, 5000);
+          const now = document.getElementById('access-origin-now');
+          return {disabled: false, on: !!now, origin: now ? now.textContent : '',
+                  field: !document.getElementById('access-enable')?.hidden, change: !!document.getElementById('access-change')}""")
+        if not sw["disabled"]:
+            if sw["on"]:
+                assert sw["origin"].startswith("https://") and sw["change"], sw
+                page.js("document.getElementById('access-change').click(); await until(() => !document.getElementById('access-enable').hidden); return 1")
+                assert page.js("return document.getElementById('access-on').innerText") == "Use this address"
+                page.js("""document.getElementById('access-switch').click();
+                  await until(() => !document.getElementById('access-origin-now')); return 1""")
+                assert page.js("return document.getElementById('access-switch').getAttribute('aria-checked')") == "false"
+            else:
+                assert sw["field"], sw
         assert not page.errors, page.errors
     finally:
         page.close()
