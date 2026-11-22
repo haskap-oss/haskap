@@ -2,8 +2,10 @@
 // tests/ui_refresh/check_backdrop.js: the page's background module (harness/ui/page/ambient_background.js)
 // in Node, with a WebGL test double: preferences (an old Bokeh, layered or removed choice loads as
 // None), the settings a shader names in tagged lines, the shader the graphics card is given, compile
-// errors in plain words, the renderer policy (hidden, offscreen, reduced motion, paused), the
-// readability veil, the six ready-made shaders, and that nothing listens to the pointer.
+// errors in plain words, the renderer policy (hidden, offscreen, reduced motion, paused),
+// readability (each area of the page takes the theme's light or dark look as a whole, with
+// hysteresis; no veil or page-colour wash exists; a sealed frame's brightness report is checked),
+// the six ready-made shaders, and that nothing listens to the pointer.
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
 const root = process.argv[2] || path.resolve(__dirname, '../..');
 const source = fs.readFileSync(path.join(root, 'harness/ui/page/ambient_background.js'), 'utf8');
@@ -46,9 +48,14 @@ for (const effect of ['bokeh', 'custom', 'grid', 'fireflies', 'mesh', 'constella
 checks++;
 // Every field is checked: values names and numbers or hex colours only, keys of the right shape.
 const safe = api.validate({version: 1, effect: 'aurora', values: {u_speed: 2, 'bad name': 1, u_glow: 'red', u_leaf: '#aabbcc', u_x: Infinity, u_y: '#fff;}'}, image: '../x', item: 'y-<script>',
-  paused: 'yes', dim: 500, blur: -3, veil: 200, scale: 9, fps: 47, auto: 'no', name: 'A\u0000 name  here'});
+  paused: 'yes', dim: 500, blur: -3, veil: 200, scale: 9, fps: 47, match: 'no', calm: 1, name: 'A\u0000 name  here'});
 same(safe.values, {u_speed: 2, u_leaf: '#AABBCC'}); assert.equal(safe.image, ''); assert.equal(safe.item, ''); assert.equal(safe.paused, false);
-same([safe.dim, safe.blur, safe.veil, safe.scale, safe.fps, safe.auto, safe.name], [80, 0, 95, 1, 60, true, 'A name here']); checks++;
+same([safe.dim, safe.blur, safe.scale, safe.fps, safe.match, safe.calm, safe.name], [80, 0, 1, 60, true, false, 'A name here']); checks++;
+// The earlier veil's settings load without error: automatic off becomes Match off; the veil and
+// its column are gone.
+const old = api.validate({version: 1, effect: 'fog', auto: false, focus: true, veil: 50});
+assert.equal(old.match, false); assert.equal(old.calm, false); for (const k of ['veil', 'focus', 'auto']) assert.equal(k in old, false);
+assert.equal(api.validate({version: 1, auto: false, match: true}).match, true); same([api.get().match, api.get().calm], [true, false]); checks++;
 // The earlier animations' three colours become the ready-made shader's own; a file or item is needed by its kind.
 same(api.validate({version: 1, effect: 'tide', colors: ['#112233', 'bad', '#445566']}).values, {u_color1: '#112233', u_color3: '#445566'});
 for (const effect of ['image', 'video', 'shader', 'code']) assert.equal(api.validate({version: 1, effect}).effect, 'off');
@@ -87,10 +94,47 @@ assert.equal(api.rendererState(pic, {media: true, reducedTransparency: true}).vi
 const vid = {version: 1, effect: 'video', image: 'img-y-abcdef123456'};
 assert.equal(api.rendererState(vid, {media: true}).animate, true); assert.equal(api.rendererState(vid, {media: true, reducedMotion: true}).animate, false);
 assert.equal(api.rendererState({version: 1, effect: 'code', item: 'y-abcdef123456'}, {source: true}).renderer, 'code'); checks++;
-// Readability: the veil makes the ink read at 4.5 to 1 over what is drawn.
-assert.equal(api.veilFor([[0.96, 0.96, 0.95, 1]], '#F7F7F5', '#1B1D21'), 0);
-const dark = Array.from({length: 96}, () => [0.05, 0.06, 0.1, 1]), v = api.veilFor(dark, '#F7F7F5', '#1B1D21');
-assert(v > 0.5 && v <= 0.95, v); assert.equal(api.veilFor([[0, 0, 0, 0]], '#F7F7F5', '#1B1D21'), 0); assert.equal(api.veilFor([], '#FFFFFF', '#000000'), 0); checks++;
+// Readability: no veil. The cells an area covers; the contrast text reaches over nine in ten.
+const grid = fill => Array.from({length: 96}, (_, i) => fill(i % 12, Math.floor(i / 12)));
+const night = grid(() => [0.05, 0.06, 0.1, 1]), day = grid(() => [0.95, 0.95, 0.94, 1]);
+const inks = {light: '#222A29', dark: '#ECEFF1'}, base = '#F3F4F3';
+assert.equal(api.cellsIn(night, {left: 0, top: 0, right: 100, bottom: 100}, 1200, 800).length, 1);
+assert.equal(api.cellsIn(night, {left: 0, top: 0, right: 1200, bottom: 800}, 1200, 800).length, 96); same(api.cellsIn([], {left: 0, top: 0, right: 1, bottom: 1}, 1, 1), []);
+assert(api.lowContrast(night, inks.light, base) < 2 && api.lowContrast(night, inks.dark, base) > 10);
+assert.equal(api.lowContrast([[0, 0, 0, 0]], inks.light, base), api.contrast(inks.light, base)); assert.equal(api.lowContrast([], inks.light, base), Infinity); checks++;
+// The look that reads better, kept until the other reads clearly better (hysteresis).
+assert.equal(api.toneFor(night, inks, base), 'dark'); assert.equal(api.toneFor(day, inks, base), 'light'); assert.equal(api.toneFor(night, inks, base, 'light'), 'dark');
+const mid = grid(() => [0.49, 0.49, 0.49, 1]), L = api.lowContrast(mid, inks.light, base), D = api.lowContrast(mid, inks.dark, base);
+assert(Math.max(L, D) / Math.min(L, D) < 1.15, [L, D]); assert.equal(api.toneFor(mid, inks, base, 'light'), 'light'); assert.equal(api.toneFor(mid, inks, base, 'dark'), 'dark'); checks++;
+// Areas: over a dark sample an area is given the dark look (data-tone), over a light one the
+// light look (none: it is the page's own); off, every area keeps the theme's own colours, and
+// plain says how badly its text reads; code that reports nothing takes the dark look.
+class Node_ { constructor(parent){ this.attrs = {}; this.parentElement = parent || null; this.painted = []; }
+  getAttribute(k){ return this.attrs[k] ?? null; } setAttribute(k, v){ this.attrs[k] = String(v); } removeAttribute(k){ delete this.attrs[k]; }
+  closest(sel){ let n = this; while (n) { if (sel === '[data-tone]' && n.attrs['data-tone']) return n; n = n.parentElement; } return null; } }
+const half = grid(i => i < 6 ? [0.04, 0.05, 0.08, 1] : [0.96, 0.96, 0.95, 1]);
+const side = new Node_(), chat = new Node_(), paint = [];
+let got = api.applyTones([{node: side, rect: {left: 0, top: 0, right: 300, bottom: 800}}, {node: chat, rect: {left: 700, top: 0, right: 1200, bottom: 800}}],
+  {samples: half, w: 1200, h: 800, base, inks, scheme: 'light', match: true, paint: (n, t) => paint.push(t)});
+same(got.tones, ['dark', 'light']); assert.equal(side.getAttribute('data-tone'), 'dark'); assert.equal(chat.getAttribute('data-tone'), null); same(paint, ['dark']);
+assert(got.contrast >= 4.5, got); assert(got.plain < 2, got); checks++;
+// An area inside another follows it unless its own background differs; in a dark page a light area says so.
+const box = new Node_(side); api.applyTones([{node: box, rect: {left: 0, top: 0, right: 300, bottom: 100}}], {samples: half, w: 1200, h: 800, base, inks, scheme: 'light', match: true});
+assert.equal(box.getAttribute('data-tone'), null);
+const lit = new Node_(); api.applyTones([{node: lit, rect: {left: 700, top: 0, right: 1200, bottom: 800}}], {samples: half, w: 1200, h: 800, base: '#141618', inks, scheme: 'dark', match: true});
+assert.equal(lit.getAttribute('data-tone'), 'light'); checks++;
+got = api.applyTones([{node: side, rect: {left: 0, top: 0, right: 300, bottom: 800}}], {samples: half, w: 1200, h: 800, base, inks, scheme: 'light', match: false});
+assert.equal(side.getAttribute('data-tone'), null); assert(got.plain < 4.5); same(got.tones, ['light']);
+const sealed = new Node_(); api.applyTones([{node: sealed, rect: {left: 0, top: 0, right: 10, bottom: 10}}], {samples: null, w: 1200, h: 800, base, inks, scheme: 'light', match: true, fallback: 'dark'});
+assert.equal(sealed.getAttribute('data-tone'), 'dark'); checks++;
+// A sealed frame's report: 96 cells of brightness and coverage, numbers only, or "cannot tell".
+const cells = Array.from({length: 192}, (_, i) => i % 2 ? 1 : 0.2), read = api.readReport({type: 'background-brightness', known: true, cells});
+assert.equal(read.length, 96); assert(Math.abs(read[0][0] - 0.4845) < 0.01 && read[0][3] === 1);
+assert.equal(api.readReport({type: 'background-brightness', known: false}), null);
+for (const bad of [{type: 'other'}, {type: 'background-brightness', known: true, cells: cells.slice(1)}, {type: 'background-brightness', known: true, cells: cells.map((v, i) => i === 3 ? 'x' : v)},
+  {type: 'background-brightness', known: true, cells: cells.map((v, i) => i === 4 ? 2 : v)}, null]) assert.equal(api.readReport(bad), undefined);
+// No veil anywhere: nothing paints the page's colour over the background.
+assert(!/veil/i.test(source.replace(/\/\/[^\n]*/g, ''))); assert(!('veilFor' in api)); checks++;
 // The six ready-made shaders: each names Speed and its colours, none has a mouse, a texture or a directive.
 for (const r of api.ready()) {
   const ps = api.params(r.source), names = ps.map(p => p.name);
@@ -127,7 +171,10 @@ mockGL = {VERTEX_SHADER: 1, FRAGMENT_SHADER: 2, COMPILE_STATUS: 3, LINK_STATUS: 
   assert.equal(frames.size, 0); assert.equal(layer.dataset.animate, 'false'); assert(draws > held); reduced.matches = false; reduced.fire('change'); checks++;
   // Its settings reach the shader; the frame time is measured and a slow one reported.
   api.apply({values: {u_speed: 2}}); for (const [id, fn] of [...timers]) { timers.delete(id); fn(); }
-  const st = api.state(); assert.equal(typeof st.frameMs, 'number'); assert.equal(typeof st.heavy, 'boolean'); assert(st.veil >= 0); checks++;
+  const st = api.state(); assert.equal(typeof st.frameMs, 'number'); assert.equal(typeof st.heavy, 'boolean'); assert.equal(typeof st.tones, 'object'); assert.equal('veil' in st, false);
+  // The layer holds no veil: only the calm (hidden unless asked for) and the two look marks.
+  const classes = layer.children.map(n => n.className); assert(!classes.some(c => /veil/.test(c))); assert(classes.includes('haskap-calm'));
+  assert.equal(layer.children.find(n => n.className === 'haskap-calm').hidden, true); checks++;
   // A lost context stops it, and it comes back when restored.
   let prevented = false; canvas.fire('webglcontextlost', {preventDefault(){ prevented = true; }}); assert(prevented); assert.equal(frames.size, 0); assert.equal(layer.dataset.fallback, 'webgl-context-lost');
   canvas.fire('webglcontextrestored'); await tick(); assert.equal(layer.dataset.fallback, ''); checks++;

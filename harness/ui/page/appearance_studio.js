@@ -210,6 +210,7 @@
   /* Opal glass at night: a fine light edge and a soft sheen, so the glass reads on a dark page. */
   @media(prefers-color-scheme:dark){:root:not([data-theme=light])[data-material=opal] :is(.side,.composer .box){box-shadow:inset 0 0 0 1px var(--chrome-line),inset 0 1px 0 var(--pearl-glint),8px 18px 40px var(--pearl-depth)}}
   :root[data-theme=dark][data-material=opal] :is(.side,.composer .box){box-shadow:inset 0 0 0 1px var(--chrome-line),inset 0 1px 0 var(--pearl-glint),8px 18px 40px var(--pearl-depth)}
+  :root[data-material=opal] :is(.side[data-tone=dark],.composer[data-tone=dark] .box){box-shadow:inset 0 0 0 1px var(--chrome-line),inset 0 1px 0 var(--pearl-glint),8px 18px 40px var(--pearl-depth)}
   /* Materials. Opal glass is the page's own look (index.html); the others take the glass away. */
   :root[data-material]:not([data-material=opal]) :is(.side,.composer .box,.modal.signin .sheet,.hdr .menu){backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
   :root[data-material]:not([data-material=opal]) .side{background:var(--side);border:1px solid transparent;box-shadow:var(--surface-shadow,none)}
@@ -221,7 +222,7 @@
   :root[data-material=solid]:not([data-material=opal]) .side{background:var(--raised);border-color:var(--line-soft)}
   :root[data-material=outlined] :is(${SURFACES}),:root[data-material=outlined] .composer .box:focus-within{background:var(--bg);border:1px solid var(--line)}
   :root[data-material=outlined] .msg.me .txt{background:transparent;border:1px solid var(--line)}
-  :root[data-shadows=soft]{--surface-shadow:var(--shadow-sm)}:root[data-shadows=deep]{--surface-shadow:var(--shadow-md)}:root[data-shadows=hard]{--surface-shadow:3px 3px 0 var(--ink)}:root[data-shadows=none]{--surface-shadow:none}
+  :root[data-shadows=soft],:root[data-shadows=soft] [data-tone]{--surface-shadow:var(--shadow-sm)}:root[data-shadows=deep],:root[data-shadows=deep] [data-tone]{--surface-shadow:var(--shadow-md)}:root[data-shadows=hard],:root[data-shadows=hard] [data-tone]{--surface-shadow:3px 3px 0 var(--ink)}:root[data-shadows=none]{--surface-shadow:none}
   /* Borders: None leaves the surfaces to their fill; Strong draws them in the text color. */
   :root[data-borders=none] :is(${SURFACES}),:root[data-borders=none] .composer .box:focus-within{border-color:transparent!important}
   :root[data-borders=strong] :is(${SURFACES}),:root[data-borders=strong] .composer .box:focus-within{border:1px solid var(--ink)}
@@ -293,6 +294,9 @@
   function lookCSS(look){
     const t=look.text,m=look.material,st=look.style;
     let css=':root:not([data-theme=dark]){'+schemeCSS(look,'light')+'}:root[data-theme=dark]{'+schemeCSS(look,'dark')+'}@media(prefers-color-scheme:dark){:root:not([data-theme=light]){'+schemeCSS(look,'dark')+'}}';
+    // An area of the page in a look of its own (data-tone, page/ambient_background.js): the
+    // theme's light or dark look set on the area, whatever the page's.
+    css+='html [data-tone=light]{'+schemeCSS(look,'light')+'}html [data-tone=dark]{'+schemeCSS(look,'dark')+'}';
     const corners=cornerCSS(st.corners,m.radius);if(corners)css+=':root{'+corners+'}';
     if(t.bodyFont)css+='body{font-family:'+FONTS[t.bodyFont]+'!important;font-style:'+(FONT_STYLES[t.bodyFont]||'normal')+'!important}';
     if(t.fontSize)css+='body{font-size:'+t.fontSize+'px!important}.msg .txt,.composer textarea,.settings-body p,.settings-body label,.as-field{font-size:'+t.fontSize+'px!important}';
@@ -302,7 +306,7 @@
     if(t.displaySize)css+='.empty h2{font-size:clamp(32px,5vw,'+t.displaySize+'px)!important}';
     const density={compact:8,comfortable:14,spacious:21}[t.density];if(density)css+='.conv{padding-top:'+density+'px!important;padding-bottom:'+density+'px!important}.empty .step{padding-top:'+density+'px!important;padding-bottom:'+density+'px!important}.settings-body .pcard{padding:'+density+'px!important}.set-row,.set-fold-head{padding-top:'+Math.round(density*.95)+'px!important;padding-bottom:'+Math.round(density*.95)+'px!important}';
     if(st.material==='opal'&&m.blur!==undefined)css+='.side,.composer .box,.modal.signin .sheet{backdrop-filter:blur('+m.blur+'px)!important;-webkit-backdrop-filter:blur('+m.blur+'px)!important}';
-    if(st.material==='opal'&&m.opacity!==undefined)css+=':root{--as-glass:color-mix(in srgb,var(--as-material-base,var(--raised)) '+m.opacity+'%,transparent)}.side,.composer .box,.modal.signin .sheet{background:var(--as-glass)!important}';
+    if(st.material==='opal'&&m.opacity!==undefined)css+=':root,[data-tone]{--as-glass:color-mix(in srgb,var(--as-material-base,var(--raised)) '+m.opacity+'%,transparent)}.side,.composer .box,.modal.signin .sheet{background:var(--as-glass)!important}';
     return css;
   }
   // Moves ``fg`` toward black or white (whichever needs less) until it reads at 4.5 to 1 on

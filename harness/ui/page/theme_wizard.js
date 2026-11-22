@@ -3,7 +3,8 @@
 //   it, all by hand, with no model. "Describe a theme" is a small pop-up of its own
 //   (openDescribe): Haskap's own model makes a theme and a background of its own from what you
 //   write (harness.ui.theme_maker), the background is checked on this computer's graphics card
-//   (compiled, fixed by the model when it does not compile, up to 3 tries, and test-rendered), you
+//   (compiled, fixed by the model when it does not compile, up to 3 tries, test-rendered, and
+//   made lighter when it is unusually long or heavy, up to 2 tries, never refused), you
 //   send more to change it, and Save theme keeps both or Adjust it opens them here. Six pages, Back
 //   and Next inside the pop-up, a step list showing where you are, and a live preview of a small
 //   Haskap (sidebar, a chat message, a card, the composer) drawn in the theme being made, its
@@ -12,11 +13,19 @@
 //   name and save. "Change background" in Settings opens the background page on its own.
 //   The background page: None or one of the six ready-made animations, "Describe one" (Haskap
 //   writes a background alone), the person's own files (a picture, a video or GIF, code), Yours
-//   (everything made or uploaded: use, rename, duplicate, export, import, delete), and
-//   Readability. A shader's tagged settings are sliders and colour pickers; "Every setting" opens
-//   its code in an editor with a live preview, a compile error said in plain words; "Duplicate
-//   and edit" copies a ready-made background or one of Yours. Nothing is refused for size: a
-//   large file or a heavy background is warned about.
+//   (everything made or uploaded: use, rename, duplicate, export, delete), and
+//   Readability. A shader's tagged settings are sliders and colour pickers, with Drawing
+//   resolution and Frame rate as plain sliders beside them. Code is edited only for one of Yours:
+//   "Edit code" in Yours opens it in an editor with a live preview, a compile error said in plain
+//   words; "Duplicate and edit" copies a ready-made background or one of Yours into Yours and
+//   opens that editor. Nothing is refused for size: a large file or a heavy background is warned
+//   about.
+//   Readability: "Match text to the background" (on by default) gives each part of the preview
+//   (the sidebar, the conversation, the composer) the theme's light or dark look as a whole,
+//   whichever reads better over the background behind it, exactly as the page does
+//   (page/ambient_background.js applyTones); no colour is laid over the background. Off, the
+//   theme's colours stay as chosen and a plain warning says when text is hard to read. "Calmer
+//   behind the conversation" softly blurs the background behind the messages only.
 //   Nothing changes on the page until Save (or Use this background): the preview alone shows
 //   the draft. Code never runs in this page: shaders only through WebGL, code files only in the
 //   sealed frame (page/ambient_background.js).
@@ -134,7 +143,6 @@
   .tw-settings input[type=color]{width:100%;height:32px;padding:2px;border:1px solid var(--line);border-radius:var(--r-input);background:var(--raised);cursor:pointer}
   .tw-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
   .tw-more{display:grid;gap:8px;min-width:0}
-  .tw-more>summary{cursor:pointer;font-size:13px;font-weight:500;width:max-content}
   .tw-code{width:100%;min-height:200px;font:12px/1.5 var(--mono,ui-monospace,monospace);white-space:pre;tab-size:2;resize:vertical}
   .tw-code-said{font-size:12.5px;margin:0;white-space:pre-wrap;color:var(--dim)}.tw-code-said.bad{color:var(--st-failed)}.tw-code-said.ok{color:var(--st-completed)}
   .tw-yours{list-style:none;margin:0;padding:0;display:grid;gap:6px}
@@ -144,8 +152,11 @@
   .tw-yours input[type=radio]{width:auto;margin:0;flex:none}
   .tw-yname{min-width:0;display:grid}.tw-yname b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;font-size:13px}
   .tw-yacts{display:flex;gap:2px;flex-wrap:wrap}
-  .tw-read{display:grid;gap:10px}
-  .tw-swrow{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:13px}
+  .tw-yours-empty{padding:16px 14px;gap:0}.tw-yours-empty h3{font-size:14px;margin:0 0 4px;padding:0;border:0;letter-spacing:normal;font-weight:600}.tw-yours-empty p{font-size:12.5px}
+  .tw-read{display:grid;gap:14px}
+  .tw-readopt{display:grid;gap:3px;min-width:0}
+  .tw-swrow{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:13px;font-weight:500}
+  .tw-readopt>.tw-note{max-width:60ch}
   .tw-confirm .sheet{width:min(440px,100%)}
   /* Describe a theme: Haskap's steps, folded when done, the theme's colours and the background's settings. */
   .tw-dsteps{list-style:none;margin:2px 0 0;padding:0;display:grid;gap:5px;font-size:13px}
@@ -170,7 +181,6 @@
   /* The preview: a small Haskap drawn with the draft's variables, set on .tw-preview alone. */
   .tw-preview{position:relative;height:330px;overflow:hidden;border:1px solid var(--line);border-radius:var(--r-card);background:var(--bg);color:var(--ink);font-family:var(--tw-body);font-style:var(--tw-body-style,normal);font-size:calc(var(--tw-size,14px) * .82);line-height:1.45;isolation:isolate}
   .tw-fx{position:absolute;inset:0;z-index:0;pointer-events:none}
-  .tw-fx-dim{position:absolute;inset:0;pointer-events:none;z-index:0}
   .tw-app{position:relative;z-index:1;display:grid;grid-template-columns:32% minmax(0,1fr);gap:var(--tw-gap,10px);padding:10px;height:100%}
   .tw-side{display:flex;flex-direction:column;gap:6px;padding:10px 8px;border-radius:var(--r-side);border:1px solid transparent;min-width:0;
     background:linear-gradient(135deg,var(--pearl-sheen),transparent 60%),var(--chrome);box-shadow:inset 0 1px 0 var(--pearl-glint),inset 0 -1px 0 var(--pearl-rim-shadow),4px 10px 22px var(--pearl-depth);backdrop-filter:blur(14px) saturate(1.4);-webkit-backdrop-filter:blur(14px) saturate(1.4)}
@@ -246,12 +256,12 @@
   // Returns: the theme colours a background draws with in draft's palette for scheme.
   function paletteFor(draft,scheme){const p=window.HaskapAppearance.paletteOf(draft.colors,scheme);return {bg:p.background,ink:p.ink,accent:p.accent,panel:p.panel};}
   // Draws background b behind the preview view (page/ambient_background.js preview). opts: theme()
-  // (the colours), still, onReady(result, preview).
+  // (the colours), still, onReady(result, preview), onSample() when code reports its brightness.
   // Returns: {stop(), setValues(v), setSource(src), sample(), view} or null with no background.
   function previewBackground(view,b,opts={}){
-    const B=window.HaskapBackdrop;view.dim.style.background='none';
+    const B=window.HaskapBackdrop;
     if(!B?.preview||!b||b.effect==='off')return null;
-    const fx=B.preview(view.fx,b,{theme:opts.theme,still:opts.still,scale:1,onReady:r=>{opts.onReady?.(r,fx);}});
+    const fx=B.preview(view.fx,b,{theme:opts.theme,still:opts.still,scale:1,onReady:r=>{opts.onReady?.(r,fx);},onSample:()=>opts.onSample?.()});
     return fx;
   }
   // A small Haskap as it is today: the sidebar (New conversation, the pages, projects with their
@@ -259,7 +269,7 @@
   // in its bubble with its name, a finished run) and the message box with its model and voice.
   function buildPreview(){
     const root=make('div','tw-preview');root.setAttribute('aria-hidden','true');root.dataset.part='theme-preview';
-    const fx=make('div','tw-fx'),dim=make('div','tw-fx-dim');fx.dataset.part='theme-preview-background';
+    const fx=make('div','tw-fx'),calm=make('div','haskap-calm');fx.dataset.part='theme-preview-background';calm.hidden=true;calm.dataset.part='theme-preview-calm';
     const app=make('div','tw-app'),side=make('div','tw-side'),brand=make('div','tw-brand'),logo=make('img');logo.alt='';logo.src='/assets/haskap.png';brand.append(logo,document.createTextNode('Haskap'));
     const nav=make('div','tw-nav');for(const w of ['Catalog','Agents and workflows','Library'])nav.append(make('span',null,w));
     side.append(brand,make('span','tw-new','+ New conversation'),nav,make('span','tw-proj','Projects'));
@@ -272,8 +282,8 @@
     const card=make('div','tw-card');card.dataset.part='theme-preview-card';card.append(make('b',null,'Run finished'),make('span','tw-chip','Passed'),make('span','tw-btn','Open'));
     const composer=make('div','tw-composer');composer.dataset.part='theme-preview-composer';
     composer.append(make('span','tw-ph','A new idea, a small fix, a big what if…'),make('span','tw-model','Model'),make('span','tw-send'));
-    main.append(bubble,reply,card,composer);app.append(side,main);root.append(fx,dim,app);
-    return {root,fx,dim};
+    main.append(bubble,reply,card,composer);app.append(side,main);root.append(fx,calm,app);
+    return {root,fx,calm};
   }
   // ---------------------------------------------------------------- controls
   function radioCards(name,legend,options,value,onPick,about){
@@ -309,7 +319,7 @@
     let draft={name:editing?base.name:'',colors:clone(base.colors),style:clone(base.style),text:clone(base.text),material:clone(base.material||{}),background:pickBg(clone(base.background||{effect:'off'}))};
     // Readability and drawing settings are the person's own, kept with the page's background.
     const now=B?.get?B.get():{};
-    let reading={auto:now.auto!==false,focus:now.focus!==false,veil:now.veil??30,scale:now.scale??.5,fps:now.fps??30};
+    let reading={match:now.match!==false,calm:now.calm===true,scale:now.scale??.5,fps:now.fps??30};
     if(only&&B?.get)draft.background=pickBg(now);
     // Describe a theme: what was asked, and what Haskap made of it (made: {model, fixed}).
     let described=opts.made?String(opts.made.described||''):'',made=null;
@@ -339,7 +349,7 @@
     const saveButton=make('button','primary',only?'Use this background':editing?'Save changes':'Save theme');saveButton.type='button';saveButton.id='tw-save';saveButton.onclick=()=>only?useBackground():save(false);
     pop.foot.append(cancel,gapNode,back,next,saveNew,saveButton);
     // Closing, saved or not: the preview's background is stopped.
-    function finish(){if(closed)return;closed=true;observer?.disconnect();fx?.stop();fx=null;}
+    function finish(){if(closed)return;closed=true;observer?.disconnect();clearInterval(toneLoop);clearTimeout(toneTimer);fx?.stop();fx=null;}
     function close(){finish();pop.close();}
     const observer=typeof MutationObserver==='function'?new MutationObserver(()=>{if(!pop.wrap.isConnected)finish();}):null;
     observer?.observe(document.body,{childList:true});
@@ -353,30 +363,39 @@
       const b=draft.background,liveHere=STEPS[step][0]==='background';
       const key=[b.effect,b.item,b.image,b.blur,b.dim,b.paused,liveHere,b.effect==='code'?codeVersion:''].join('|');
       if(key!==fxKey){fx?.stop();fxKey=key;heavyMs=0;fxError='';
-        fx=previewBackground(view,b,{theme:palette,still:!liveHere||b.paused,onReady:(r,own)=>{if(closed||own!==fx)return;fxError=r.ok?'':r.error;
+        fx=previewBackground(view,b,{theme:palette,still:!liveHere||b.paused,onSample:()=>paintTonesPreview(),onReady:(r,own)=>{if(closed||own!==fx)return;fxError=r.ok?'':r.error;
           if(r.ok&&own.view){const c=own.view;const cv=view.fx.querySelector('canvas');const area=Math.max(1,(cv?.width||1)*(cv?.height||1));
             const page=(window.innerWidth||1280)*(window.innerHeight||800)*Math.pow(Math.min(window.devicePixelRatio||1,2)*reading.scale,2);
             heavyMs=Math.round(c.measure(6)*page/area*10)/10;if(!liveHere||b.paused)c.still();}
-          paintHeavy();paintVeilPreview();}});}
+          paintHeavy();paintTonesPreview();}});}
       else{fx?.setValues(b.values||{});if(fx?.view&&!fx.view.running())fx.view.draw();}
-      paintVeilPreview();
+      paintTonesPreview();
     }
-    let veilTimer=0;
-    // The preview's veil, as the page's will be: from the background's own brightness when
-    // automatic (a sealed frame's code gets a strong one), else the person's.
-    function paintVeilPreview(){clearTimeout(veilTimer);veilTimer=setTimeout(()=>{if(closed)return;
-      const b=draft.background;if(!B?.veilFor||b.effect==='off'){view.dim.style.background='none';return;}
-      const pal=palette();let k=reading.veil/100;
-      if(reading.auto){const s=b.effect==='code'?null:fx?.sample?.();k=b.effect==='code'?.6:s?B.veilFor(s,pal.bg,pal.ink):0;}
-      const r=view.root.getBoundingClientRect(),m=view.root.querySelector('.tw-main')?.getBoundingClientRect();
-      const col=reading.focus&&m?[m.left-r.left,m.right-r.left]:null;
-      const [cr,cg,cb]=[1,3,5].map(i=>parseInt(pal.bg.slice(i,i+2),16)),c=a=>'rgba('+cr+','+cg+','+cb+','+Math.max(0,Math.min(.95,a)).toFixed(3)+')';
-      view.dim.dataset.veil=String(k);
-      view.dim.style.background=!k?'none':col?'linear-gradient(90deg,'+c(k*.3)+' 0,'+c(k*.3)+' '+Math.max(0,col[0]-30)+'px,'+c(Math.min(.95,k+.15))+' '+col[0]+'px,'+c(Math.min(.95,k+.15))+' '+col[1]+'px,'+c(k*.3)+' '+(col[1]+30)+'px)':c(k);},60);}
+    // Readability in the preview, as on the page: each part takes the theme's light or dark look
+    // as a whole, whichever reads better over the background behind it (a sealed frame's code by
+    // what its helper reports, the dark look when it cannot tell); the calm sits behind the
+    // messages. Looked at again every two seconds while the background moves.
+    let toneTimer=0,lastRead={contrast:Infinity,plain:Infinity};
+    const toneLoop=setInterval(()=>{if(!closed&&STEPS[step][0]==='background'&&draft.background.effect!=='off')paintTonesPreview();},2000);
+    function paintTonesPreview(){clearTimeout(toneTimer);toneTimer=setTimeout(()=>{if(closed||!B?.applyTones)return;
+      const b=draft.background,off=b.effect==='off',r=view.root.getBoundingClientRect();
+      const rel=n=>{const q=n.getBoundingClientRect();return {left:q.left-r.left,top:q.top-r.top,right:q.right-r.left,bottom:q.bottom-r.top};};
+      const full={light:A.paletteOf(draft.colors,'light'),dark:A.paletteOf(draft.colors,'dark')},look={colors:full,style:draft.style};
+      const areas=['.tw-side','.tw-main','.tw-composer'].map(q=>view.root.querySelector(q)).filter(Boolean).map(node=>({node,rect:rel(node)}));
+      lastRead=B.applyTones(areas,{samples:off?null:(fx?.sample?.()||null),w:r.width||1,h:r.height||1,base:palette().bg,inks:{light:full.light.ink,dark:full.dark.ink},scheme,
+        fallback:b.effect==='code'?'dark':'',match:reading.match&&!off,paint:(node,tone)=>{node.style.cssText=tone?A.schemeCSS(look,tone):'';}});
+      const main=view.root.querySelector('.tw-main'),comp=view.root.querySelector('.tw-composer');
+      if(reading.calm&&!off&&main){const m=rel(main),c=comp?rel(comp):null;B.placeCalm(view.calm,{left:m.left,right:m.right,top:m.top,bottom:c?c.top:m.bottom});}else view.calm.hidden=true;
+      paintReadWarn();},60);}
+    // The plain warning under Match text to the background, when it is off and text is hard to
+    // read over the background (a warning, never a limit).
+    function paintReadWarn(){const slot=controls.querySelector('#tw-read-warn');if(!slot)return;slot.replaceChildren();
+      const low=lastRead.plain;if(reading.match||draft.background.effect==='off'||!Number.isFinite(low)||low>=4.5)return;
+      slot.append(make('b',null,'!'),make('span',null,'Text is hard to read over parts of this background (about '+low.toFixed(1)+' to 1; 4.5 to 1 is the aim). Match text to the background fixes this.'));}
     // The warning that a background is heavy on this computer (never a refusal).
     function paintHeavy(){const slot=controls.querySelector('#tw-heavy');if(!slot)return;slot.replaceChildren();
       if(fxError){slot.append(make('b',null,'!'),make('span',null,'It does not draw here: '+fxError));return;}
-      if(heavyMs>14)slot.append(make('b',null,'!'),make('span',null,'This background is heavy on this computer; on battery it may drain faster. A lower drawing resolution or frame rate (in Every setting) makes it lighter.'));}
+      if(heavyMs>14)slot.append(make('b',null,'!'),make('span',null,'This background is heavy on this computer; on battery it may drain faster. A lower drawing resolution or frame rate makes it lighter.'));}
     let codeVersion=0;
     function render(previewOnly){
       paintPreview(view,draft,scheme);syncBackground();
@@ -509,45 +528,56 @@
         if(value==='image'&&b.effect==='image'&&b.image&&!b.item)draft.background={...b};}
       render();
     }
-    // A shader's settings (from its tagged lines), Duplicate and edit, and Every setting (its code
-    // with a live preview, and how it is drawn).
+    // A shader's settings (from its tagged lines), how it is drawn (Drawing resolution and Frame
+    // rate), Duplicate and edit, and the code editor when one of Yours is open to edit.
     function shaderOptions(box,b,ready,rec){
       const src=ready?ready.source:rec?.source||'';
       const ps=B.params(src),pal=palette();
       const head=make('div','tw-dbg-head');head.append(make('b',null,'Background: '+effectName(b)),make('small',null,ps.length?'Move these to change it':'This one has no settings of its own'));box.append(head);
-      if(ps.length){const g=make('div','tw-settings');g.dataset.part='background-settings';b.values=b.values||{};g.append(...settingFields(ps,b.values,pal,()=>{fx?.setValues(b.values);paintVeilPreview();},'tw-set-'));box.append(g);}
+      if(ps.length){const g=make('div','tw-settings');g.dataset.part='background-settings';b.values=b.values||{};g.append(...settingFields(ps,b.values,pal,()=>{fx?.setValues(b.values);paintTonesPreview();},'tw-set-'));box.append(g);}
+      box.append(drawingFields());
       const warn=make('p','tw-warn');warn.id='tw-heavy';warn.setAttribute('role','status');box.append(warn);
       const acts=make('div','tw-actions'),dup=make('button',null,'Duplicate and edit');dup.type='button';dup.id='tw-duplicate-edit';
       dup.onclick=()=>duplicateAndEdit(ready?{name:ready.name+' copy',kind:'shader',origin:'you',source:ready.source,values:b.values}:rec);acts.append(dup);box.append(acts);
-      box.append(everySetting(src,!!ready,rec));
+      if(rec&&rec.kind==='shader'&&codeOpen===rec.id)box.append(shaderEditor(rec));
     }
-    // Every setting: the shader's code in an editor, the preview recompiled as it is written (a
-    // compile error said in plain words), and how backgrounds are drawn on this computer.
-    function everySetting(src,isReady,rec){
-      const d=make('details','tw-more');d.id='tw-every-setting';d.open=!!openEditor;openEditor=false;d.append(make('summary',null,'Every setting'));
-      const area=make('textarea','tw-code');area.id='tw-shader-code';area.spellcheck=false;area.value=src;area.setAttribute('aria-label','Shader code');area.rows=12;
-      const said=make('p','tw-code-said');said.id='tw-shader-said';said.setAttribute('role','status');said.textContent=isReady?'A ready-made background: saving your changes keeps them as a copy in Yours.':'Changes show in the preview as you type.';
+    // Drawing resolution and Frame rate: plain sliders, lighter on the graphics card when lower.
+    function drawingFields(){
+      const g=make('div','tw-fields');g.dataset.part='background-drawing';
+      const rates=[15,30,60],at=Math.max(0,rates.indexOf(reading.fps));
+      const rate=make('label','tw-field'),head=make('span',null,'Frame rate'),out=make('output',null,rates[at]+' a second'),input=make('input');head.append(out);
+      input.type='range';input.min=0;input.max=2;input.step=1;input.value=at;input.id='tw-fps';input.setAttribute('aria-label','Frame rate');input.setAttribute('aria-valuetext',rates[at]+' a second');
+      input.oninput=()=>{const n=rates[Number(input.value)]||30;reading.fps=n;out.textContent=n+' a second';input.setAttribute('aria-valuetext',n+' a second');};rate.append(head,input);
+      g.append(slider('Drawing resolution',25,100,5,Math.round(reading.scale*100),'%',n=>{reading.scale=n/100;},'tw-scale'),rate);
+      const wrap=make('div','tw-group');wrap.append(g,make('p','tw-note','A lower drawing resolution or frame rate is lighter on the graphics card and battery.'));return wrap;
+    }
+    // The code editor of a shader in Yours: its code, the preview recompiled as it is written (a
+    // compile error said in plain words, Save held), Save changes and Close.
+    function shaderEditor(rec){
+      const d=make('div','tw-more');d.id='tw-code-editor';d.dataset.part='background-code-editor';
+      d.append(make('b',null,'Code of '+rec.name));
+      const area=make('textarea','tw-code');area.id='tw-shader-code';area.spellcheck=false;area.value=rec.source||'';area.setAttribute('aria-label','Code of '+rec.name);area.rows=12;
+      const said=make('p','tw-code-said');said.id='tw-shader-said';said.setAttribute('role','status');said.textContent='Changes show in the preview as they are typed.';
       const keep=make('button','primary small','Save changes');keep.type='button';keep.id='tw-shader-save';let ok=true,timer=0;
+      const done=make('button','small','Close the editor');done.type='button';done.id='tw-shader-close';done.onclick=()=>{codeOpen='';render();controls.querySelector('#tw-duplicate-edit')?.focus();};
       area.oninput=()=>{clearTimeout(timer);timer=setTimeout(async()=>{if(closed||!fx)return;const r=await fx.setSource(area.value);ok=r.ok;keep.disabled=!ok;
         said.className='tw-code-said '+(r.ok?'ok':'bad');said.textContent=r.ok?'It compiles and runs.':'It did not compile. '+r.error;},350);};
-      keep.onclick=async()=>{if(!ok)return;const text=area.value;
-        if(isReady||!rec){const added=await B.yours.add({name:effectName(draft.background)+' copy',kind:'shader',origin:'you',source:text,values:draft.background.values});
-          if(!added){said.className='tw-code-said bad';said.textContent='This browser is not keeping files for Haskap (its storage is blocked or full), so the copy could not be kept.';return;}
-          mine=[added,...mine];useRecord(added,true);openEditor=true;render();say('Kept as '+added.name+' in Yours.');}
-        else{const up=await B.yours.update(rec.id,{source:text});if(up){mine=mine.map(x=>x.id===up.id?up:x);said.className='tw-code-said ok';said.textContent='Saved.';say('Saved.');}}};
-      const acts=make('div','tw-actions');acts.append(keep);
-      const g=make('div','tw-fields');
-      g.append(slider('Drawing resolution',25,100,5,Math.round(reading.scale*100),'%',n=>{reading.scale=n/100;},'tw-scale'),
-        choose('Frame rate cap',[['15','15 a second'],['30','30 a second'],['60','60 a second']],String(reading.fps),v=>{reading.fps=Number(v);},'tw-fps'));
-      d.append(area,said,acts,g,make('p','tw-note','Lower resolution and frame rate are lighter on the graphics card and battery. A shader gets u_res, u_time and the theme colours u_bg, u_ink, u_accent and u_panel, and snoise(vec3) for noise. Lines such as // @range u_speed "Speed" 0.1 2.0 1.0 or // @color u_glow "Glow" #FFAA00 become the settings above.'));
+      keep.onclick=async()=>{if(!ok)return;const up=await B.yours.update(rec.id,{source:area.value});
+        if(!up){said.className='tw-code-said bad';said.textContent='This browser is not keeping files for Haskap (its storage is blocked or full), so the change could not be kept.';return;}
+        mine=mine.map(x=>x.id===up.id?up:x);said.className='tw-code-said ok';said.textContent='Saved.';say('Saved.');};
+      const acts=make('div','tw-actions');acts.append(keep,done);
+      d.append(area,said,acts,make('p','tw-note','A shader gets u_res, u_time and the theme colours u_bg, u_ink, u_accent and u_panel, and snoise(vec3) for noise. Lines such as // @range u_speed "Speed" 0.1 2.0 1.0 or // @color u_glow "Glow" #FFAA00 become its sliders and colour pickers.'));
       return d;
     }
-    let openEditor=false;
+    // The one of Yours open in the code editor (its id), or ''.
+    let codeOpen='';
+    // Edit code in Yours: chooses rec and opens its code.
+    function editCode(rec){useRecord(rec);codeOpen=rec.id;render();say('The code of '+rec.name+' is open to edit.');(controls.querySelector('#tw-shader-code')||controls.querySelector('#tw-code-text'))?.focus();}
     async function duplicateAndEdit(spec){
       if(!spec)return;let added;
       if(spec.id)added=await B.yours.duplicate(spec.id);else added=await B.yours.add(spec);
       if(!added){say('This browser is not keeping files for Haskap, so the copy could not be kept.');return;}
-      mine=[added,...mine];useRecord(added,true);openEditor=true;render();say(added.name+' is in Yours, open to edit.');
+      mine=[added,...mine];useRecord(added,true);codeOpen=added.id;render();say(added.name+' is in Yours, open to edit.');
       (controls.querySelector('#tw-shader-code')||controls.querySelector('#tw-code-text'))?.focus();
     }
     // A drop zone of the page's own look: drop a file or choose one; then the file's name and size,
@@ -602,6 +632,9 @@
         const added=await B.yours.add({name:f.name.replace(/\.[^.]+$/,'')||f.name,file:f.name,kind,origin:'upload',source:text,lang:/\.m?js$/i.test(f.name)?'js':'html'});
         if(!added){status.textContent='This browser is not keeping files for Haskap, so the file cannot be used.';return;}
         sizeWarning(warn,f.size,'code');mine=[added,...mine];useRecord(added);render();say((kind==='shader'?'Shader':'Code')+' ready.');}),warn,status);
+      const note=make('p','tw-note','It runs with no network and no access to Haskap’s page or your session, and never sees the mouse.');
+      // One of Yours shows its code only when it is open to edit (Edit code in Yours).
+      if(rec&&rec.kind==='code'&&codeOpen!==rec.id){box.append(note);return;}
       const run=make('button',null,rec&&rec.kind==='code'?'Save and run in the sealed frame':'Run in the sealed frame');run.type='button';run.id='tw-code-run';
       run.onclick=async()=>{const text=area.value,lang=/^\s*</.test(text)?'html':'js';
         if(rec&&rec.kind==='code'){const up=await B.yours.update(rec.id,{source:text,lang});if(up){mine=mine.map(x=>x.id===up.id?up:x);codeVersion++;render();say('Saved and running.');}return;}
@@ -609,30 +642,30 @@
         if(!added){status.textContent='This browser is not keeping files for Haskap, so the code cannot be kept.';return;}
         mine=[added,...mine];useRecord(added);render();say('Running in the sealed frame.');};
       const field=make('label','tw-field');field.append(make('span',null,rec&&rec.kind==='code'?'Its code':'Or write it here'),area);
-      box.append(field,make('div','tw-actions'),make('p','tw-note','It runs with no network and no access to Haskap’s page or your session, and never sees the mouse.'));box.lastChild.previousSibling.append(run);
+      const acts=make('div','tw-actions');acts.append(run);
+      if(rec&&rec.kind==='code'){const done=make('button',null,'Close the editor');done.type='button';done.id='tw-code-close';done.onclick=()=>{codeOpen='';render();};acts.append(done);}
+      box.append(field,acts,note);
     }
     // Yours: everything made or uploaded, kept on this browser: use, rename, duplicate, export or
-    // delete each; import one exported before.
+    // delete each, and edit the code of a shader or code of one's own.
     function yoursList(){
       const fs=make('fieldset','tw-group');fs.dataset.part='background-yours';fs.append(make('legend',null,'Yours'));
       if(!mineLoaded)fs.append(make('p','tw-note','Looking on this browser…'));
-      else if(!mine.length)fs.append(make('p','tw-note','Backgrounds you make or upload are kept here, on this browser.'));
+      else if(!mine.length){
+        // Empty: the Library's empty state (page/library.js .pcard.lib-empty), a size smaller.
+        const empty=make('section','pcard lib-empty tw-yours-empty');empty.dataset.part='background-yours-empty';
+        empty.append(make('h3',null,'No backgrounds yet'),make('p',null,'Backgrounds you upload, write or have Haskap make are kept here, on this browser.'));fs.append(empty);}
       const list=make('ul','tw-yours');
       for(const r of mine){
         const li=make('li');li.dataset.item=r.id;const label=make('label'),radio=make('input');radio.type='radio';radio.name='tw-yours';radio.id='tw-use-'+r.id;radio.checked=bgPick==='yours:'+r.id;
         radio.setAttribute('aria-label','Use '+r.name);radio.onchange=()=>{if(radio.checked){useRecord(r);render();say(r.name+' is chosen.');}};
         const txt=make('span','tw-yname');txt.append(make('b',null,r.name),make('span','tw-note',KIND_WORDS[r.kind]+' · '+ORIGIN_WORDS[r.origin]+' · '+sizeText(r.size)));label.append(radio,txt);
         const acts=make('span','tw-yacts');
-        for(const [word,fn] of [['Rename',()=>askRename(r)],['Duplicate',()=>duplicate(r)],['Export',()=>exportRecord(r)],['Delete',()=>askDelete(r)]]){const b=make('button','link small',word);b.type='button';b.dataset.act=word.toLowerCase();b.setAttribute('aria-label',word+' '+r.name);b.onclick=fn;acts.append(b);}
+        const code=r.kind==='shader'||r.kind==='code';
+        for(const [word,fn] of [['Rename',()=>askRename(r)],...(code?[['Edit code',()=>editCode(r)]]:[]),['Duplicate',()=>duplicate(r)],['Export',()=>exportRecord(r)],['Delete',()=>askDelete(r)]]){const b=make('button','link small',word);b.type='button';b.dataset.act=word.toLowerCase().replace(' ','-');b.setAttribute('aria-label',word+' '+r.name);b.onclick=fn;acts.append(b);}
         li.append(label,acts);list.append(li);
       }
       fs.append(list);
-      const imp=make('input');imp.type='file';imp.accept='.json,application/json';imp.hidden=true;imp.id='tw-import-file';
-      const ib=make('button',null,'Import');ib.type='button';ib.id='tw-import';ib.onclick=()=>imp.click();
-      const said=make('p','tw-note');said.id='tw-yours-said';said.setAttribute('role','status');
-      imp.onchange=async()=>{const f=imp.files[0];imp.value='';if(!f)return;try{const rec=await B.yours.importFile(f);mine=[rec,...mine];render();say(rec.name+' imported.');const s=controls.querySelector('#tw-yours-said');if(s)s.textContent=rec.name+' imported.';}
-        catch(e){said.textContent=e?.reason==='storage'?'This browser is not keeping files for Haskap, so it cannot be imported.':'That is not a background exported from Haskap.';}};
-      const acts=make('div','tw-actions');acts.append(ib,imp);fs.append(acts,said);
       return fs;
     }
     async function duplicate(r){const added=await B.yours.duplicate(r.id);if(added){mine=[added,...mine];render();say(added.name+' added.');}}
@@ -658,16 +691,19 @@
         if(up){mine=mine.map(x=>x.id===up.id?up:x);if(draft.background.item===up.id)draft.background.name=up.name;render();say('Renamed to '+up.name+'.');}};
       i.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();yes.click();}};s.foot.append(no,yes);setTimeout(()=>{i.select();i.focus();},0);
     }
-    // Readability: kept automatically (on by default), stronger behind the conversation, or a
-    // veil of the person's own.
+    // Readability: Match text to the background (on by default) and Calmer behind the
+    // conversation, each with a line saying what it does; a plain warning when matching is off
+    // and text is hard to read; for code, how its brightness is known.
     function readability(){
       const fs=make('fieldset','tw-group');fs.dataset.part='background-readability';fs.append(make('legend',null,'Readability'));const box=make('div','tw-read');
-      const sw=(on,label,id,change)=>{const row=make('div','tw-swrow');row.append(make('span',null,label));
-        row.append(typeof setSwitch==='function'?setSwitch(on,label,next=>{change(next);return true;},id):(()=>{const b=make('button','switch set-sw',on?'On':'Off');b.type='button';b.id=id;b.setAttribute('role','switch');b.setAttribute('aria-checked',String(on));b.setAttribute('aria-label',label);b.onclick=()=>{const n=b.getAttribute('aria-checked')!=='true';b.setAttribute('aria-checked',String(n));b.textContent=n?'On':'Off';change(n);};return b;})());return row;};
-      box.append(sw(reading.auto,'Keep text readable automatically','tw-read-auto',n=>{reading.auto=n;render();controls.querySelector('#tw-read-auto')?.focus();}),
-        sw(reading.focus,'Stronger behind the conversation','tw-read-focus',n=>{reading.focus=n;paintVeilPreview();}));
-      if(!reading.auto)box.append(slider('Veil',0,95,1,reading.veil,'%',n=>{reading.veil=n;paintVeilPreview();},'tw-veil'));
-      box.append(make('p','tw-note',reading.auto?'Haskap sets the veil so text reads at 4.5 to 1 or better over whatever is moving.':'You set the veil.'));
+      const sw=(on,label,id,about,change)=>{const opt=make('div','tw-readopt'),row=make('div','tw-swrow');row.append(make('span',null,label));
+        row.append(typeof setSwitch==='function'?setSwitch(on,label,next=>{change(next);return true;},id):(()=>{const b=make('button','switch set-sw',on?'On':'Off');b.type='button';b.id=id;b.setAttribute('role','switch');b.setAttribute('aria-checked',String(on));b.setAttribute('aria-label',label);b.onclick=()=>{const n=b.getAttribute('aria-checked')!=='true';b.setAttribute('aria-checked',String(n));b.textContent=n?'On':'Off';change(n);};return b;})());
+        const note=make('p','tw-note',about);note.id=id+'-about';row.lastChild.setAttribute('aria-describedby',note.id);opt.append(row,note);return opt;};
+      const match=sw(reading.match,'Match text to the background','tw-read-match','Text turns light over dark parts of the background and dark over light parts. Each area takes on the theme’s whole dark or light look, so nothing sits on a white block.',
+        n=>{reading.match=n;paintTonesPreview();});
+      const warn=make('p','tw-warn');warn.id='tw-read-warn';warn.setAttribute('role','status');match.append(warn);
+      box.append(match,sw(reading.calm,'Calmer behind the conversation','tw-read-calm','Softly blurs and dims the background behind the messages only. The rest of the page stays vivid.',n=>{reading.calm=n;paintTonesPreview();}));
+      if(draft.background.effect==='code')box.append(make('p','tw-note','Code runs sealed off from the page. A small Haskap helper inside it reports only how bright it is; when it cannot tell, the areas take the dark look.'));
       fs.append(box);return fs;
     }
     // 6. Name and save.
@@ -708,6 +744,10 @@
     setTimeout(()=>{if(!closed)(controls.querySelector('input:checked')||controls.querySelector('h4'))?.focus();},0);
     return {close,step:i=>go(i),draft:()=>clone(draft),reading:()=>clone(reading),save,node:sheetNode,preview:()=>fx,heavy:()=>heavyMs};
   }
+  // When Describe a theme makes a working shader lighter: over this many characters, or slower
+  // than this many milliseconds a frame as the page would draw it (the background page's heavy
+  // warning). The browser tests set them, so the pass runs, or not, whatever the computer.
+  const LIGHTEN={long:30000,heavyMs:14};
   // ---------------------------------------------------------------- settings of a shader
   const fmt=n=>Math.abs(n)>=10?String(Math.round(n)):String(Math.round(n*100)/100);
   // Returns: a field for each of a shader's settings ps (page/ambient_background.js params): a
@@ -733,7 +773,9 @@
   // and the background's settings. Send more to change it: the words sent here go with each
   // request, and the background's current code, so it is revised rather than made again. Save
   // theme keeps both (the background also in Yours) and applies them; Adjust it opens them in
-  // Create a theme. opts.only 'background': Describe one, a background alone; Use it keeps it in
+  // Create a theme. A working shader that is unusually long or heavy is sent back once or twice to
+  // be made lighter with the same look (lighten); one still long or heavy is kept, with a plain
+  // warning. opts.only 'background': Describe one, a background alone; Use it keeps it in
   // Yours and gives it to opts.onUse(record) (or applies it).
   // Returns: {close, send(text)}.
   function openDescribe(opts={}){
@@ -765,6 +807,11 @@
     const gap=make('span','tw-foot-gap');pop.foot.append(cancel,gap);if(!only)pop.foot.append(adjust);pop.foot.append(keep);
     // made: {theme, fixed, described, bg: {name, source} or null, values}.
     let asks=[],made=null,making=false,closed=false,live=null;
+    // A shader over LIGHTEN.long characters, or slower than LIGHTEN.heavyMs a frame as the page would draw it
+    // (pageMs: a test-render's time at 640 by 400 scaled to this window at the drawing resolution
+    // in use, as the background page measures it), is sent to be made lighter.
+    const pageMs=ms=>{const scale=B.get?.().scale??.5,px=(window.innerWidth||1280)*(window.innerHeight||800)*Math.pow(Math.min(window.devicePixelRatio||1,2)*scale,2);return Math.round((ms||0)*px/(640*400)*10)/10;};
+    const fps=ms=>Math.max(1,Math.min(60,Math.round(1000/Math.max(ms,1))));
     const close=()=>{if(closed)return;closed=true;live?.stop();live=null;if(comp){comp.endVoice?.();comp.destroy?.();}pop.close();};
     cancel.onclick=close;
     // One message, drawn like a conversation with Haskap (page/new_planner.js np-msg): Haskap's in its
@@ -786,7 +833,8 @@
     function stepper(body){const ul=make('ul','tw-dsteps');ul.dataset.part='describe-steps';body.append(ul);
       return {ul,step(text){const li=make('li');li.dataset.s='run';const sp=make('span',null,text);li.append(make('i'),sp);ul.append(li);scroll();return li;},
         done(li,s,text,small){li.dataset.s=s;const sp=li.querySelector('span');sp.textContent=text;if(small)sp.append(make('small',null,small));scroll();}};}
-    // Compiles and test-renders bg's shader, sending an error back to be fixed (up to 3 tries).
+    // Compiles and test-renders bg's shader, sending an error back to be fixed (up to 3 tries),
+    // then makes a working one that is unusually long or heavy lighter (lighten).
     // Returns: {name, source, fixes, ms} or null when it could not be made to work.
     async function check(bg,steps,description){
       let source=bg.source,name=bg.name,fixes=0;
@@ -796,7 +844,7 @@
         const problem=!t.compiled?t.error:!t.ok?'It compiles, but '+t.error.charAt(0).toLowerCase()+t.error.slice(1):'';
         if(!problem){steps.done(li,'ok','It compiles');const li2=steps.step('Test-rendering a few frames…');
           steps.done(li2,'ok','Test-rendered 3 frames','Moving, not blank, about '+Math.max(1,Math.min(60,Math.round(1000/Math.max(t.ms,1))))+' frames a second here');
-          return {name,source,fixes,ms:t.ms};}
+          return lighten({name,source,fixes,ms:t.ms},steps,description);}
         if(fixes>=3){steps.done(li,'bad',only?'It still did not work after 3 tries':'Its background still did not work after 3 tries, so the theme has none',problem.split('\n')[0]);return null;}
         steps.done(li,'run',(t.compiled?'The test frames showed a problem':'Your graphics card found an error')+'; fixing it…',problem.split('\n')[0]+' (try '+(fixes+1)+' of 3)');
         let r;try{r=await post('/api/appearance/describe/fix',{description,shader:source,error:problem,only:only?'background':''});}catch(_){r=null;}
@@ -805,6 +853,38 @@
         fixes++;steps.done(li,'fix',(t.compiled?'The test frames showed a problem':'Your graphics card found an error')+' and I fixed it',problem.split('\n')[0]+' (try '+fixes+' of 3)');
         source=r.background.source;name=r.background.name||name;
       }
+    }
+    // The optimize pass: a working shader over LIGHTEN.long characters, or heavy on this page (its frame
+    // time as the page would draw it, the measure the background page warns at), goes back to be
+    // rewritten lighter and shorter with the same look, up to 2 tries. The lighter one is kept
+    // only when it still compiles, renders cleanly and is lighter or shorter; otherwise the one
+    // that works stays. Nothing is refused: one still long or heavy is kept, with a warning.
+    // Returns: cur, or the lighter shader ({name, source, fixes, ms}); null when closed.
+    async function lighten(cur,steps,description){
+      for(let tries=0;tries<2;tries++){
+        const long=cur.source.length>LIGHTEN.long,heavy=pageMs(cur.ms)>LIGHTEN.heavyMs;if(!long&&!heavy)return cur;
+        const li=steps.step('Making it lighter…');
+        let r;try{r=await post('/api/appearance/describe/fix',{description,shader:cur.source,reason:heavy?'heavy':'long',ms:pageMs(cur.ms),only:only?'background':''});}catch(_){r=null;}
+        if(closed)return null;
+        if(!r||!r.background||typeof r.background.source!=='string'){steps.done(li,'fix','Kept the version that works',(r&&r.error)||'The request to make it lighter failed.');return cur;}
+        const src=r.background.source,t=await B.testRender(src);if(closed)return null;
+        // Lighter: clearly faster (a frame time is never exact) and not much longer; shorter: not
+        // clearly slower. The same shader again is neither.
+        const lighter=t.ms<cur.ms*.8,shorter=src.length<cur.source.length;
+        if(t.ok&&src.trim()!==cur.source.trim()&&(lighter&&src.length<=cur.source.length*1.2||shorter&&t.ms<=cur.ms*1.5)){
+          steps.done(li,'ok','Made it lighter',(shorter?src.length.toLocaleString()+' characters, was '+cur.source.length.toLocaleString():'')+(shorter&&lighter?'; ':'')+(lighter?'about '+fps(t.ms)+' frames a second here, was '+fps(cur.ms):''));
+          cur={name:r.background.name||cur.name,source:src,fixes:cur.fixes,ms:t.ms};}
+        else steps.done(li,'fix','Kept the version that works',t.ok?'The rewrite was not lighter or shorter.':'The rewrite did not render cleanly: '+String(t.error||'').split('\n')[0]);
+      }
+      return cur;
+    }
+    // A plain warning (never a refusal) for a shader still long or heavy after lighten.
+    function weightWarning(cur){
+      const long=cur.source.length>LIGHTEN.long,heavy=pageMs(cur.ms)>LIGHTEN.heavyMs;if(!long&&!heavy)return null;
+      const p=make('p','tw-warn');p.dataset.part='describe-weight-warning';
+      p.append(make('b',null,'!'),make('span',null,heavy?'This background is heavy on this computer; on battery it may drain faster. A lower drawing resolution or frame rate makes it lighter.'
+        :'This background’s code is long ('+cur.source.length.toLocaleString()+' characters); it may take a moment longer to start. It works as it is.'));
+      return p;
     }
     async function send(text){
       const next=String(text??input.value).trim();if(making||closed)return;
@@ -838,6 +918,7 @@
         :(revising?'Done: the background is revised. The preview shows it now.':'Here is “'+(t.name||'Your theme')+'”'+(made.bg?', with a background of its own, “'+bgName+'”.':made.ready?', with the '+effectName({effect:made.ready})+' background.':bgIn?'. I could not get its background to work, so it has none.':'.')
           +(made.fixed.length?' I made '+made.fixed.length+' colour'+(made.fixed.length>1?'s':'')+' easier to read.':''));
       b.append(make('div',null,words_));
+      const weight=checked?weightWarning(checked):null;if(weight)b.append(weight);
       const look=t?{name:t.name,colors:t.colors,style:{...A.defaults().style,...t.style},text:t.text||{},material:{}}:A.currentLook();
       if(t){const p=A.paletteOf(t.colors,A.mode()),sw=make('div','tw-dswatches');sw.append(...[p.background,p.panel,p.accent,p.ink,p.dim].map(c=>{const s=make('span');s.style.background=c;return s;}),document.createTextNode('Theme colours'));b.append(sw);}
       const view=buildPreview();paintPreview(view,look,A.mode());b.append(view.root);
@@ -876,5 +957,5 @@
     setTimeout(()=>input.focus(),0);
     return {close,send};
   }
-  window.HaskapThemeWizard=Object.freeze({open,openBackground:()=>open({only:'background'}),openDescribe});
+  window.HaskapThemeWizard=Object.freeze({open,openBackground:()=>open({only:'background'}),openDescribe,lighten:LIGHTEN});
 })();
