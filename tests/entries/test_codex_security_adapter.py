@@ -8,11 +8,7 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
-import pytest
-
-from harness.entries import broker, install, registry, support
+from harness.entries import broker, registry
 from harness.entries.contract import RunContext
 from harness.entries.manifest import CONNECTIONS
 

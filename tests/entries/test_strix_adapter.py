@@ -8,11 +8,9 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 
-from harness.entries import broker, install, registry, support
+from harness.entries import broker, registry
 from harness.entries.contract import RunContext
 from harness.entries.manifest import CONNECTIONS
 
@@ -206,7 +204,6 @@ def test_runner_argv_parses_against_strixs_real_cli(tmp_path):
 def test_the_old_buggy_argv_would_be_rejected():
     # Guards the fix: -m <model> is Strix's scan mode (bad choice) and --max-budget-usd 0
     # fails its >0 validator. Both must be rejected by Strix's own option definitions.
-    import argparse
 
     parser = _strix_scan_parser()
     with pytest.raises(SystemExit):

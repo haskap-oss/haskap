@@ -28,7 +28,6 @@ from tests.support.team_world import (
     ANTHROPIC_API,
     CLAUDE,
     CONFIG,
-    GLM_API,
     GLM_CODING,
     GLM_PLAN,
     sel,

@@ -882,9 +882,7 @@ class Planner(Conversation):
                 self.close()
         with self.mu:
             qs = self.doc.get("questions") or []
-            if self.open_survey() is not None:
-                self.doc["state"] = "asking"
-            elif qs and qs[-1].get("answer") is None:
+            if self.open_survey() is not None or qs and qs[-1].get("answer") is None:
                 self.doc["state"] = "asking"
             elif self.doc.get("task"):
                 self.doc["state"] = "proposed"

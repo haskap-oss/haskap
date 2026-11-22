@@ -10,10 +10,10 @@ import fnmatch
 import hashlib
 import json
 import os
-from pathlib import Path
 import subprocess
 import tomllib
 import zipfile
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PRIVATE = ('.env', '.env.*', '*.key', '*.pem', '*.p12', '*.pfx', '*id_rsa*', '*id_ed25519*',

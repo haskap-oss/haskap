@@ -1,5 +1,4 @@
 """Real-kernel checks of harness.access.peers on macOS (libproc, sandbox_check, LOCAL_PEERPID)."""
-import json
 import os
 import socket
 import subprocess
@@ -12,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from harness.access import peers  # noqa: E402
+from harness.access import peers
 
 MAC = sys.platform == "darwin"
 SANDBOX = "/usr/bin/sandbox-exec"

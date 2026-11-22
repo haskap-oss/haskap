@@ -216,7 +216,6 @@ def _codex_world(tmp_path, monkeypatch, script):
 def _role(role, schema_cls, config, *, work, resume_dir, replay_from=None):
     from harness.config import ModelSpec
     from harness.subscription import plan_role
-
     from tests.support.call_scope import call_scope
 
     spec = ModelSpec(model="openai/gpt-5.6-terra", api_key_env="OPENAI_API_KEY")

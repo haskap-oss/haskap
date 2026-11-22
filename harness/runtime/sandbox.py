@@ -124,6 +124,7 @@ def homes() -> list[Path]:
 # secret folders, and in each home the SSH, git, gh, netrc, Docker, GnuPG and keyring
 # files. The list is fixed: a credential stored anywhere else is not covered by it.
 def secret_paths() -> list[Path]:
+    from harness.entries.accounts import store_path as entry_accounts_path
     from harness.paths import (
         claude_code_home,
         codex_home,
@@ -134,8 +135,6 @@ def secret_paths() -> list[Path]:
         token_path,
     )
     from harness.runtime import legacy_names
-
-    from harness.entries.accounts import store_path as entry_accounts_path
 
     out = [token_path(), token_path().parent, provider_keys_path(), subscriptions_path(),
            entry_accounts_path(),

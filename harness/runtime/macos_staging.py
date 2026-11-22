@@ -95,9 +95,9 @@ class VenvCopy:
 # Paths embedded in one argument: "--opt=/path", "-X/path" (also "-X=/path")
 # and "key=/path". Only a value that starts with "/" is a path candidate, so
 # relative values, URLs ("https://...") and plain words are left alone.
-_LONG_OPTION = re.compile(r"(--[A-Za-z0-9][A-Za-z0-9._-]*=)(/.*)", re.S)
-_SHORT_OPTION = re.compile(r"(-[A-Za-z]=?)(/.*)", re.S)
-_KEY_VALUE = re.compile(r"([A-Za-z_][A-Za-z0-9_.-]*=)(/.*)", re.S)
+_LONG_OPTION = re.compile(r"(--[A-Za-z0-9][A-Za-z0-9._-]*=)(/.*)", re.DOTALL)
+_SHORT_OPTION = re.compile(r"(-[A-Za-z]=?)(/.*)", re.DOTALL)
+_KEY_VALUE = re.compile(r"([A-Za-z_][A-Za-z0-9_.-]*=)(/.*)", re.DOTALL)
 # Option or key names whose value a tool writes. Any other embedded path is
 # authorised as a read; a misclassified write still meets the per-tool
 # Seatbelt policy, which grants writes only to staged write grants, and a

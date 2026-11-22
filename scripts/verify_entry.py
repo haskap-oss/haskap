@@ -92,8 +92,12 @@ def opencode() -> bool:
 
 
 def hermes_agent() -> bool:
-    from tests.entries.test_hermes_agent_adapter import (AGAIN, failures, failures_again,
-                                                         scenario)
+    from tests.entries.test_hermes_agent_adapter import (
+        AGAIN,
+        failures,
+        failures_again,
+        scenario,
+    )
 
     ok = True
     for provider, model, path in (("openai", "openai/gpt-4.1-mini", "/chat/completions"),
@@ -120,7 +124,8 @@ def hermes_agent() -> bool:
         ok = ok and not failed
     # Two overlapping runs on one home: both keep their sessions.
     from tests.entries.test_hermes_agent_adapter import (
-        test_two_overlapping_jailed_runs_both_keep_their_sessions as overlapping)
+        test_two_overlapping_jailed_runs_both_keep_their_sessions as overlapping,
+    )
 
     with tempfile.TemporaryDirectory(dir="/var/tmp") as t:
         try:
@@ -134,8 +139,7 @@ def hermes_agent() -> bool:
     from tests.entries import test_hermes_agent_adapter as hermes
 
     own_installer = hermes.test_a_tool_asking_its_own_installer_for_an_extra_gets_it
-    source_build = getattr(
-        hermes, "test_its_extras_run_builds_source_only_extras_with_the_pinned_toolchain_alone")
+    source_build = hermes.test_its_extras_run_builds_source_only_extras_with_the_pinned_toolchain_alone
 
     for name, check in (("source-only extras built with the pinned toolchain alone", source_build),
                         ("a tool's own install of a missing extra", own_installer)):

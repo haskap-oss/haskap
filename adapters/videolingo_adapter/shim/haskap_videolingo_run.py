@@ -127,9 +127,8 @@ def wait(base: str, steps: list[str]) -> dict:
 # Starts its API (api.app) with uvicorn on 127.0.0.1:``port`` in a thread, from the app folder
 # (the working directory). Returns: once it answers.
 def start_api(port: int) -> None:
-    import uvicorn
-
     import api as videolingo_api
+    import uvicorn
 
     server = uvicorn.Server(uvicorn.Config(videolingo_api.app, host="127.0.0.1", port=port,
                                            log_level="warning", workers=1))

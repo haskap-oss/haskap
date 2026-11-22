@@ -49,7 +49,7 @@ def _hostable(monkeypatch):
     # (steps whose entries are installed would otherwise take families of their own).
     monkeypatch.setattr(hosting, "connected_refs", lambda prefer="", paid=False: [])
     monkeypatch.setattr(spread, "default_options", lambda rts=None: [])
-    no_model = lambda s: False  # noqa: E731
+    no_model = lambda s: False
     monkeypatch.setattr(spread, "_step_calls_model", no_model)
     monkeypatch.setattr(spread.assign_steps, "__kwdefaults__",
                         {"works": lambda s, r: False, "calls": no_model})
@@ -318,7 +318,7 @@ def test_everyone_picks_again_when_haskap_s_model_changes(tmp_path, monkeypatch)
 def test_plan_steps_spread_and_are_recorded():
     doc = {"connection": CLAUDE, "guests": [],
            "plan": [{"n": 1, "entry": "a"}, {"n": 2, "entry": "b"}, {"n": 3, "entry": "c"}]}
-    calls = lambda s: s["entry"] != "c"  # noqa: E731 - step 3 calls no model
+    calls = lambda s: s["entry"] != "c"
     spread.assign_steps(doc, [CLAUDE, CHATGPT, KIMI], works=lambda s, r: True, calls=calls)
     s1, s2, s3 = doc["plan"]
     assert (s1["model"], s1["spread"]) == (CHATGPT, True)
@@ -433,7 +433,7 @@ def test_an_agent_whose_pill_is_off_does_not_spread(tmp_path, monkeypatch):
 def test_plan_steps_follow_haskap_s_pill(tmp_path):
     doc = {"connection": CLAUDE, "guests": [],
            "plan": [{"n": 1, "entry": "a"}, {"n": 2, "entry": "b"}, {"n": 3, "entry": "c"}]}
-    calls = lambda s: s["entry"] != "c"  # noqa: E731 - step 3 calls no model
+    calls = lambda s: s["entry"] != "c"
     spread.assign_steps(doc, [CLAUDE, CHATGPT, KIMI], works=lambda s, r: True, calls=calls)
     assert doc["plan"][0]["model"] == CHATGPT
     spread.set_takes_part("haskap", False)

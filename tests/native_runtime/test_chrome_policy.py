@@ -94,7 +94,7 @@ class RuleShape(unittest.TestCase):
     def test_command_carries_the_grant_only_when_asked(self):
         plain = macos_seatbelt.command(["/bin/true"], [self.work])
         chrome = macos_seatbelt.command(["/bin/true"], [self.work], chrome=True)
-        policy = lambda argv: argv[argv.index("--") - 1]  # noqa: E731
+        policy = lambda argv: argv[argv.index("--") - 1]
         self.assertNotIn("launchservicesd", policy(plain))
         self.assertIn("launchservicesd", policy(chrome))
 
@@ -243,7 +243,7 @@ class RealChrome(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.root, True)
         (self.root / "page.html").write_text(PAGE)
 
-    def policy(self, chrome=True):  # noqa: D401 - True, "webgl" or False
+    def policy(self, chrome=True):
         return macos_seatbelt.profile([self.root], readable=[self.app], chrome=chrome)
 
     def test_a_local_page_renders_under_the_chrome_policy(self):
@@ -297,7 +297,7 @@ class RealChrome(unittest.TestCase):
     def test_the_chrome_controls_are_real_outcomes(self):
         # The same control code with no Chrome grants: LaunchServices and the socket refused;
         # unconfined: the WindowServer answers, so a False above is the policy's.
-        run = lambda policy: json.loads(subprocess.run(  # noqa: E731
+        run = lambda policy: json.loads(subprocess.run(
             [macos_seatbelt.SANDBOX_EXEC, "-p", policy, sys.executable, "-I", "-S", "-c",
              macos_seatbelt.CHROME_CONTROL_CODE, str(self.root), str(self.root / "page.html")],
             capture_output=True, text=True, timeout=20, check=True).stdout)

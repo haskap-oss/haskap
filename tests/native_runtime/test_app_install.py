@@ -27,9 +27,9 @@ from urllib.parse import parse_qs, urlparse
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from harness import desktop_host, install  # noqa: E402
-from harness.runtime import app_install, toolchain_install  # noqa: E402
-from harness.subscription import native_claude, native_codex  # noqa: E402
+from harness import install
+from harness.runtime import app_install, toolchain_install
+from harness.subscription import native_claude, native_codex
 
 MAC = sys.platform == "darwin"
 FAKE_CLAUDE = b"#!/bin/sh\necho '" + native_claude.SUPPORTED_VERSION.encode() + b" (Claude Code)'\n"

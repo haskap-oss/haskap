@@ -27,7 +27,6 @@ from pathlib import Path
 import pytest
 
 from harness.decide import spec_session
-from harness.research import routes
 from harness.runtime import agent_profiles as ap
 from tests.support import signin
 from tests.support import team_world as tw

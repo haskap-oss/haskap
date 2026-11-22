@@ -72,10 +72,10 @@ _BY_GROUP = {
     ("secure", "apps"): {"web"}, ("quality", "docs"): {"docs"}, ("quality", "pages"): {"web"},
 }
 # More signals an entry fits, by words of its name, outcome and summary.
-_BY_WORDS = ((re.compile(r"kubernetes|terraform|\bci\b|devops|deploy", re.I), {"infra"}),
-             (re.compile(r"interface|\bui\b|front ?end|landing page|website|\bsite\b", re.I),
+_BY_WORDS = ((re.compile(r"kubernetes|terraform|\bci\b|devops|deploy", re.IGNORECASE), {"infra"}),
+             (re.compile(r"interface|\bui\b|front ?end|landing page|website|\bsite\b", re.IGNORECASE),
               {"web"}),
-             (re.compile(r"python", re.I), {"python"}))
+             (re.compile(r"python", re.IGNORECASE), {"python"}))
 # A pack's group in a word or two, for "like Slidev (slides)".
 _GROUP_WORDS = {
     "coding-agents": "coding", "skills": "coding", "teams": "coding", "testing": "testing",

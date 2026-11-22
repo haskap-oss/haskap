@@ -132,7 +132,7 @@ def test_forget_one_at_a_time_and_a_session_stays_forgotten(home, tmp_path):
 
 
 class _Handler:
-    class state:  # noqa: N801 - a stand-in UIState
+    class state:
         host_runs_root = None
 
     def __init__(self):

@@ -25,8 +25,8 @@ import subprocess
 import tempfile
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable
 
 MAX_INPUT = 64 * 1024
 MAX_TEXT = 16 * 1024

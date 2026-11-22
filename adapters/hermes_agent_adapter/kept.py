@@ -105,7 +105,7 @@ def skill_name(text: str, slug: str) -> str:
     fm, body = front_matter(text)
     title = str(fm.get("title") or "").strip()
     if not title:
-        m = re.search(r"^#\s+(.+)$", body, re.M)
+        m = re.search(r"^#\s+(.+)$", body, re.MULTILINE)
         if m:
             title = re.split(r"\s+[—–-]\s+|:\s|\s+\(", m.group(1).strip(), maxsplit=1)[0]
             title = re.sub(r"\s+Skill$", "", title).strip(" #*`")

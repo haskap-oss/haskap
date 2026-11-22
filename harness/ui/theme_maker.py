@@ -109,7 +109,7 @@ def on_accent(accent: str) -> str:
 def readable(fg: str, grounds: list[str], target: float = 4.5) -> str:
     if all(contrast(fg, g) >= target for g in grounds):
         return fg
-    best = fg
+    best, best_step = fg, 21
     for end in ("#000000", "#FFFFFF"):
         for step in range(1, 21):
             c = _mix(fg, end, step / 20)
@@ -151,7 +151,7 @@ def fix_contrast(p: dict, label: str) -> list[str]:
 # Errors: ThemeError when there is none.
 def _json_of(answer: str) -> dict:
     text = answer.strip()
-    fence = re.search(r"```(?:json)?\s*(\{.*\})\s*```", text, re.S)
+    fence = re.search(r"```(?:json)?\s*(\{.*\})\s*```", text, re.DOTALL)
     if fence:
         text = fence.group(1)
     elif not text.startswith("{"):

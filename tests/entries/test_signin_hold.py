@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import json
 import subprocess
-import threading
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -24,8 +23,15 @@ import pytest
 from harness.entries import broker, registry, signin_hold
 from harness.subscription import claude_code as cc
 from harness.subscription import claude_runtime as cr
-from tests.subscriptions.test_claude_refresh import _expire_signin, _together, _token_requests
-from tests.subscriptions.test_claude_runtime import _turn, world  # noqa: F401 - the fixture
+from tests.subscriptions.test_claude_refresh import (
+    _expire_signin,
+    _together,
+    _token_requests,
+)
+from tests.subscriptions.test_claude_runtime import (  # noqa: F401 - the fixture
+    _turn,
+    world,
+)
 from tests.support.claude_standin import needs_claude_code
 
 # The dormant sign-in path the provider rules keep Haskap from using, exercised against the

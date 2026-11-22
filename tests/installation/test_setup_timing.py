@@ -23,7 +23,7 @@ def entries_asked(monkeypatch):
 # A default run installs the popular catalog entries after the runtimes; --required-only none.
 def test_a_default_run_installs_the_popular_entries_and_required_only_none(
         monkeypatch, capsys, entries_asked):
-    monkeypatch.setattr(install, 'components', lambda: [])
+    monkeypatch.setattr(install, 'components', list)
     monkeypatch.setattr(install, 'missing_required', lambda found: [])
     assert setup_cli._run(args()) == 0
     assert entries_asked == [[setup_cli.ENTRIES_POPULAR]]

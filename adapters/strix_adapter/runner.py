@@ -13,8 +13,9 @@ import glob
 import shutil
 from pathlib import Path
 
-from adapters._shared import model_env, outputs as collect_outputs, scanner
-from harness.entries.contract import LaunchPlan, Outcome
+from adapters._shared import model_env, scanner
+from adapters._shared import outputs as collect_outputs
+from harness.entries.contract import LaunchPlan
 
 HERE = Path(__file__).resolve().parent
 

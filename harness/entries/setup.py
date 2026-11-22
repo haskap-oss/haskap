@@ -234,7 +234,7 @@ def _tree_size(path: Path) -> tuple[int, float]:
 def readable_skill_name(text: str, slug: str) -> str:
     import re
 
-    head = re.search(r"^#\s+(.+)$", text, re.M)
+    head = re.search(r"^#\s+(.+)$", text, re.MULTILINE)
     if head:
         return re.split(r"\s+[—–-]\s+|:\s|\s+\(", head.group(1).strip(), maxsplit=1)[0][:80]
     return " ".join(w[:1].upper() + w[1:] for w in re.split(r"[-_\s]+", slug) if w)[:80]

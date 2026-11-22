@@ -13,7 +13,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from install_inventory import InventoryError, UNINSTALLER, verify_inventory
+from install_inventory import UNINSTALLER, InventoryError, verify_inventory
 
 REGISTRY_KEY = r'Software\Microsoft\Windows\CurrentVersion\Uninstall\f1e6d938-a74e-53ad-a8f4-ac6fec903bef'
 FIELDS = ('DisplayName', 'DisplayVersion', 'Publisher', 'DisplayIcon',

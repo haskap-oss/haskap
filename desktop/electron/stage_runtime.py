@@ -13,7 +13,6 @@ any Python 3.10+ can run it; downloads go through macOS's curl (system trust sto
 """
 from __future__ import annotations
 
-from pathlib import Path
 import fnmatch
 import hashlib
 import json
@@ -24,6 +23,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT = Path(__file__).resolve().parent / 'staged' / 'Haskap'
