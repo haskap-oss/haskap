@@ -135,7 +135,7 @@ def call(base: str, path: str, *, method: str = "GET", body=None, headers=None,
 def outbox_code(address: str = OWNER_EMAIL, *, after: int = 0) -> str:
     found = [m for m in probes.outbox_messages()[after:] if m.get("to") == address]
     assert found, f"no code was emailed to {address}"
-    m = re.search(r"Your Haskap code is (\d{6})\.", found[-1]["body"])
+    m = re.search(r"Your Haskap OSS [a-z -]+ is (\d{6})\.", found[-1]["body"])
     assert m, found[-1]["body"]
     return m.group(1)
 

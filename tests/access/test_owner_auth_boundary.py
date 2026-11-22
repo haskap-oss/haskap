@@ -177,7 +177,7 @@ def test_the_demo_signs_a_person_in_through_its_mailbox_page_only(demo):
     with opener.open(demo["mailbox_url"], timeout=10) as r:
         page = r.read().decode()
     assert "Simulated mailbox" in page and demo["owner_email"] in page
-    code = re.search(r"Your Haskap code is (\d{6})\.", page).group(1)
+    code = re.search(r"Your Haskap OSS [a-z -]+ is (\d{6})\.", page).group(1)
     st, done, _ = call(base, "/api/auth/verify", method="POST",
                        body={"pending": pending["pending"], "binding": pending["binding"],
                              "code": code})

@@ -43,14 +43,15 @@ from harness.paths import local_only
 GMAIL_STANDIN_ENV = "HASKAP_GMAIL_SMTP_STANDIN"
 NATIVE_DESKTOP_ENV = "HASKAP_NATIVE_DESKTOP"
 
-SUBJECT = "Haskap sign-in code"
+SUBJECT = "Haskap OSS sign-in code"
 OUTBOX_SENDER = "haskap@localhost"
+# What each code is called, in the subject ("Haskap OSS <name>") and the first line.
 PURPOSES = {
-    "sign_in": "sign in to Haskap",
-    "enroll": "finish setting up Haskap",
-    "recover": "recover access to Haskap",
-    "password": "change your Haskap password",
-    "email": "change the email address of your Haskap",
+    "sign_in": "sign-in code",
+    "enroll": "setup code",
+    "recover": "recovery code",
+    "password": "code to change your password",
+    "email": "code to change your email address",
 }
 
 
@@ -130,32 +131,44 @@ def _loopback_origin(origin: str) -> bool:
         return False
 
 
-# Returns: The message text: the code, what it was asked for (PURPOSES), where
-#   to enter it, its expiry, and what to do about a code nobody asked for.
+# Returns: The message text: the code and what it is for (PURPOSES), where to enter it, its
+#   expiry, and what to do about a code nobody asked for.
+# Where: in the app when the code was asked for from the desktop app's own window; for an
+#   ordinary install on this computer, the Haskap OSS app or the page's own address (the
+#   person may use either); any other address is always named, so a page elsewhere asking for
+#   the code stands out.
 def body(code: str, *, minutes: int = 10, origin: str = "", purpose: str = "sign_in") -> str:
     desktop = _desktop_mail(origin)
     if desktop == "native":
-        instruction = "Enter it only in the Haskap app on the Mac where you requested it."
-    elif desktop == "container":
-        # The same window on Windows, Linux or a Mac: the app, not a browser address.
-        instruction = "Enter it only in the Haskap app on the computer where you requested it."
+        where = "Enter it only in the Haskap OSS app on the Mac where you asked for it."
+    elif desktop:
+        # The app's own window on Linux, Windows or a Mac: the app, not a browser address.
+        where = "Enter it only in the Haskap OSS app on the computer where you asked for it."
+    elif origin and _loopback_origin(origin):
+        where = ("Enter it only in Haskap OSS on the computer where you asked for it: in the "
+                 f"Haskap OSS app, or in your browser at {origin}.")
+    elif origin:
+        where = f"Enter it only on the Haskap OSS page at {origin}."
     else:
-        where = f"the Haskap page at {origin}" if origin else "the Haskap page"
-        instruction = f"Enter it only on {where}."
-    what = PURPOSES.get(purpose, PURPOSES["sign_in"])
-    return (f"Your Haskap code is {code}.\n\n"
-            f"It was asked for to {what}. {instruction} It expires in "
-            f"{minutes} minutes and works once.\n\n"
-            "If you did not ask for it, do not share it with anyone. Someone who knows your "
-            "Haskap password may be trying to sign in: change the password in Haskap, under "
-            "Settings, Access.\n")
+        where = "Enter it only in Haskap OSS on the computer where you asked for it."
+    name = PURPOSES.get(purpose, PURPOSES["sign_in"])
+    return (f"Your Haskap OSS {name} is {code}.\n\n"
+            f"{where} It expires in {minutes} minutes and works once.\n\n"
+            "Didn't ask for this code? Don't share it with anyone. Someone who knows your "
+            "Haskap OSS password may be trying to get in, so change your password in Haskap "
+            "OSS under Settings, Access.\n")
+
+
+# Returns: The subject of a code email for purpose: "Haskap OSS <what the code is>".
+def subject(purpose: str = "sign_in") -> str:
+    return "Haskap OSS " + PURPOSES.get(purpose, PURPOSES["sign_in"])
 
 
 # Returns: The code email from sender to to, with Subject, Date and Message-ID.
 def compose(to: str, code: str, *, sender: str, minutes: int = 10, origin: str = "",
             purpose: str = "sign_in") -> EmailMessage:
     msg = EmailMessage()
-    msg["Subject"] = SUBJECT
+    msg["Subject"] = subject(purpose)
     msg["From"] = sender
     msg["To"] = to
     msg["Date"] = formatdate(localtime=True)

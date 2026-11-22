@@ -118,17 +118,17 @@ def test_container_code_email_names_the_app(monkeypatch):
     monkeypatch.setenv(desktop_host.CONTAINER_ENV, "1")
     for origin in ("http://127.0.0.1:8765", "http://localhost:8765", "http://[::1]:8765", ""):
         text = mailer.body("123456", origin=origin, purpose="enroll")
-        assert "Enter it only in the Haskap app on the computer where you requested it." in text
-        assert "http://" not in text and "Haskap app on the Mac" not in text
+        assert "Enter it only in the Haskap OSS app on the computer where you asked for it." in text
+        assert "http://" not in text and "Haskap OSS app on the Mac" not in text
     monkeypatch.delenv(desktop_host.CONTAINER_ENV)
     monkeypatch.setenv(mailer.NATIVE_DESKTOP_ENV, "1")
-    assert "Haskap app on the Mac" in mailer.body("123456", origin="http://127.0.0.1:8765")
+    assert "Haskap OSS app on the Mac" in mailer.body("123456", origin="http://127.0.0.1:8765")
 
 
 # Proves a non-loopback or disguised origin stays visible in the email even in the
 # container, and an ordinary install names its page's address as before.
 def test_container_code_email_keeps_other_origins_visible(monkeypatch):
-    assert "the Haskap page at http://127.0.0.1:8765." in mailer.body("1", origin="http://127.0.0.1:8765")
+    assert "in your browser at http://127.0.0.1:8765." in mailer.body("1", origin="http://127.0.0.1:8765")
     monkeypatch.setenv(desktop_host.CONTAINER_ENV, "1")
     for origin in ("https://haskap.example.invalid", "http://127.0.0.1.evil.invalid:8765",
                    "http://user@127.0.0.1:8765"):
