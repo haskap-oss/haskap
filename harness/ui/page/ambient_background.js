@@ -177,16 +177,17 @@ float curtain(vec2 p, float t, float seed){
   return shape * (0.6 + 0.4 * snoise(vec3(x * 1.6, seed + 9.0, t * 0.5)));
 }
 float star(vec2 p){
-  vec2 cell = floor(p * vec2(120.0, 70.0));
+  vec2 q = p * vec2(60.0, 34.0), cell = floor(q), f = fract(q) - 0.5;
   float h = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
-  return step(0.996, h) * (0.5 + 0.5 * sin(u_time * 0.8 + h * 60.0));
+  vec2 at = vec2(fract(h * 17.0), fract(h * 31.0)) * 0.6 - 0.3;
+  return step(0.985, h) * smoothstep(0.09, 0.0, length(f - at)) * (0.55 + 0.45 * sin(u_time * 0.8 + h * 60.0));
 }
 void main(){
   vec2 uv = gl_FragCoord.xy / u_res;
   vec2 p = vec2(uv.x * u_res.x / u_res.y, uv.y);
   float t = u_time * u_speed * 0.12;
   vec3 col = mix(u_sky * 1.6, u_sky, uv.y);
-  col += vec3(star(uv)) * u_stars * smoothstep(0.3, 0.9, uv.y);
+  col += vec3(star(p)) * u_stars * smoothstep(0.3, 0.9, uv.y);
   float g = curtain(p, t, 1.7), v = curtain(p + vec2(0.4, 0.08), t * 0.9, 5.3);
   col += u_green * g * 0.9 + u_violet * v * 0.7;
   gl_FragColor = vec4(col, 1.0);
