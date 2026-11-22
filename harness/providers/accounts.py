@@ -1436,15 +1436,18 @@ def _key_route(a: Adapter, allowed: dict[str, bool], cwd: Path | None) -> Route:
 
 # The Local model connection (harness.providers.local_models): connected once its server's
 # address and models are saved in Settings (a key is optional: only for a server started with
-# one), off when the person turned it off; the models it offers are the ones saved.
+# one), or, Haskap's way, once a downloaded model is picked (harness.local_llm); off when the
+# person turned it off; the models it offers are the ones saved, or the one picked.
 def _local_route(a: Adapter, allowed: dict[str, bool]) -> Route:
     from harness.providers import local_models
 
     setup = local_models.load()
     if setup is None:
         return Route(a, False, False, "not_connected",
-                     "Add your local model server's address and models in Settings, Model "
-                     "providers.", None)
+                     ("Download a local model and pick it in Settings, Models, Local model."
+                      if local_models.haskap_way() else
+                      "Add your local model server's address and models in Settings, Model "
+                      "providers."), None)
     offered = frozenset(setup.models)
     if not allowed.get(a.id, True):
         return _off(a, offered)

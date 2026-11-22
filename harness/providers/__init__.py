@@ -464,8 +464,10 @@ CARDS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
         ("A Copilot plan's premium requests or AI credits are shared with your other Copilot "
          "apps, such as your editor."),)),
     ("local", "Local model", (
-        ("A model server you run yourself, such as llama.cpp's server, Ollama or vLLM: its "
-         "address and the models it serves. A key only if the server was started with one."),)),
+        ("A model on this computer: Haskap installs a pinned runtime and model and runs it for "
+         "you (once you say yes), or a model server you run yourself, such as llama.cpp's "
+         "server, Ollama or vLLM: its address and the models it serves. A key only if the "
+         "server was started with one."),)),
 )
 
 
