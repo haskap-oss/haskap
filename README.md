@@ -204,12 +204,13 @@ pop-up that walks through six pages with a live preview, all by hand; **Describe
 a small pop-up of its own where Haskap's own model (the one chosen for Haskap, through Haskap's
 model proxy and its spending limit) makes one from a few words, with a background of its own: a
 shader written for the description in the theme's colours, checked on your graphics card first
-(a compile error goes back to the model to be fixed, up to three tries) and test-rendered. Send
-more to change it, then save it or adjust it in Create a theme; nothing is remembered once the
-pop-up closes. Your own themes can be edited, duplicated or deleted.
+(a compile error goes back to the model to be fixed, up to three tries) and test-rendered. Ask
+for just a new background and Haskap makes a background alone, kept in Yours, with your theme
+colours unchanged. Send more to change it, then use it or adjust it in Create a theme; nothing
+is remembered once the pop-up closes. Your own themes can be edited, duplicated or deleted.
 The background is none by default. **Change background** offers six ready-made animations
 (Aurora, Silk, Tide, Fog, Clouds and Northern lights), all drawn by WebGL shaders in your theme's
-colours; **Describe one**, where Haskap writes a background for you; and your own files: a picture,
+colours, and your own files: a picture,
 a video or GIF, or code (an .html or .js file, or a .glsl shader). A shader's settings are colour
 pickers and sliders, and **Every setting** opens its code with a live preview. Code runs only in a
 sealed frame with no network and no access to Haskap's page or your session; a shader runs only on

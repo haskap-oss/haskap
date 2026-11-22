@@ -18,20 +18,22 @@
 #   A shader never runs anywhere but WebGL: no JavaScript from a model is ever evaluated.
 #   Anything else is refused; a color pair that is hard to read is fixed (moved toward black or
 #   white until it reads at 4.5 to 1) and said.
-#   "Describe one" (the Background pop-up) asks for a background alone. A follow-up sends the
-#   background's current shader, so it is revised rather than made again.
+#   When the person asks only for a background ("just a new background, keep my colours"), the
+#   model answers with a background alone ({name, shader}, as a fix does) and the person's theme
+#   colours stay as they are. A follow-up sends the background's current shader, so it is
+#   revised rather than made again.
 # Used by: harness.ui.entries_routes.post (after the owner's session and the same-site rule
 #   were checked); harness/ui/page/theme_wizard.js; tests/ui/test_theme_maker.py.
 #
-# POST /api/appearance/describe {description, shader?, only?: "background"}
+# POST /api/appearance/describe {description, shader?}
 #   200 {"theme": {name, colors: {light, dark}, style, text, background}, "model", "fixed": [...]}
-#       (with only "background": {"background": {name, source}, "model"})
+#       or, when only a background was asked for, {"background": {name, source}, "model"}
 #   409 {"error", "models": true}   no model is connected for Haskap
 #   422 {"error", "model"}          the model's answer was not a theme Haskap can use
 #   502 {"error", "model"}          the request failed (the limit, the connection)
-# POST /api/appearance/describe/fix {description, shader, error, only?}
+# POST /api/appearance/describe/fix {description, shader, error}
 #   200 {"background": {name, source}, "model"}; 400, 409, 422 and 502 as above.
-# POST /api/appearance/describe/fix {description, shader, reason: "heavy" | "long", ms?, only?}
+# POST /api/appearance/describe/fix {description, shader, reason: "heavy" | "long", ms?}
 #   the optimize pass: the shader works but is too heavy (ms: its frame time) or too long; the
 #   answer is a lighter, shorter shader with the same look, in the same object as a fix.
 
@@ -171,11 +173,17 @@ def instructions() -> str:
         '"shader": the background\'s fragment shader as one JSON string}, written for this '
         f"description in the theme's colours; or, only when one fits better, one of "
         f'{", ".join(EFFECTS)} ("off" for none).\n'
+        "A background alone: when the request asks only for a background or an animation (for "
+        'example "just a new background", "keep my colours", "only change the animation"), answer '
+        'instead with ONE JSON object with exactly the keys "name" (a short name for the '
+        'background, at most 40 characters) and "shader" (its fragment shader as one JSON string), '
+        "and nothing else: the person's theme colours stay as they are, and the shader draws in "
+        "them through u_bg, u_ink, u_accent and u_panel. Otherwise answer with a whole theme.\n"
         + SHADER_GUIDE +
         "Do not name or imitate any company or product. Choose what fits the description.")
 
 
-# Returns: What the model is told for a background alone (Describe one, and every fix).
+# Returns: What the model is told for a background alone (every fix and optimize pass).
 def background_instructions() -> str:
     return (
         "You write animated backgrounds for Haskap, a web app for working with AI agents. Answer "
@@ -228,10 +236,16 @@ def background_of(doc, fallback: str = "") -> dict:
     return {"name": name, "source": shader_text(doc["shader"])}
 
 
-# Checks a background alone (Describe one, or a fix). Returns: {name, source}.
+# Checks a background alone (one asked for in Describe a theme, or a fix). Returns: {name, source}.
 # Errors: ThemeError naming the first thing that is not allowed.
 def parse_background(answer: str) -> dict:
     return background_of(_json_of(answer))
+
+
+# Returns: Whether ``doc`` (the model's answer to a theme request) is a background alone: a
+#   shader and perhaps its name, none of a theme's keys.
+def is_background(doc) -> bool:
+    return isinstance(doc, dict) and "shader" in doc and set(doc) <= {"name", "shader"}
 
 
 def _lum(hex_: str) -> float:
@@ -450,29 +464,29 @@ def _current(source) -> str:
     return f"\n\nIts background's current shader (revise it; keep what was not asked to change):\n```glsl\n{src}\n```" if src else ""
 
 
-# Asks Haskap's model for a theme for ``description`` (or, ``only`` "background", a background
-# alone); ``shader`` is the background's current code, for a follow-up that revises it.
+# Asks Haskap's model for a theme for ``description``, or a background alone when that is all it
+# asks for (the model decides; is_background tells the answers apart); ``shader`` is the
+# background's current code, for a follow-up that revises it.
 # Inputs: post, a stand-in for the proxy's HTTP request (tests).
 # Returns: (status, body) as the endpoint answers (the module's header).
-def make(state, description, *, shader: str = "", only: str = "", post=None) -> tuple[int, dict]:
+def make(state, description, *, shader: str = "", post=None) -> tuple[int, dict]:
     words = _words(description, MAX_DESCRIPTION)
     if not words:
-        return 400, {"error": "Describe the background you want first." if only == "background"
-                     else "Describe the theme you want first."}
-    if only == "background":
-        user = f"Make a background for: {words}" + _current(shader)
-        status, got = _ask(state, user, background_instructions(), post=post)
-        if status:
-            return status, got
+        return 400, {"error": "Describe the theme you want first."}
+    status, got = _ask(state, f"Make a theme for: {words}" + _current(shader), instructions(), post=post)
+    if status:
+        return status, got
+    try:
+        alone = is_background(_json_of(got["answer"]))
+    except ThemeError:
+        alone = False
+    if alone:
         try:
             background = parse_background(got["answer"])
         except ThemeError as exc:
             return 422, {"error": f"The answer was not a background Haskap can use: {exc}. Try "
                                   "again, perhaps with a different description.", "model": got["model"]}
         return 200, {"background": background, "model": got["model"], "request_id": got["request_id"]}
-    status, got = _ask(state, f"Make a theme for: {words}" + _current(shader), instructions(), post=post)
-    if status:
-        return status, got
     try:
         theme, fixed = parse(got["answer"])
     except ThemeError as exc:
@@ -525,11 +539,10 @@ def post(handler, path: str, body) -> bool:
     if not isinstance(body, dict):
         handler._json(400, {"error": "The request could not be read."})
         return True
-    only = "background" if body.get("only") == "background" else ""
     shader = body.get("shader") if isinstance(body.get("shader"), str) else ""
     if path.endswith("/fix"):
         handler._json(*fix(handler.state, body.get("description"), shader, body.get("error"),
                            reason=str(body.get("reason") or ""), ms=body.get("ms") or 0))
     else:
-        handler._json(*make(handler.state, body.get("description"), shader=shader, only=only))
+        handler._json(*make(handler.state, body.get("description"), shader=shader))
     return True
