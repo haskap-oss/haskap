@@ -2,9 +2,10 @@
 # Purpose: Checks Sign in with Claude through the real page with real clicks at desktop
 #   and phone widths, and each way a person meets the Claude Code card's sign-in.
 # Used by: pytest (scripts/run_tests.py collects it).
-# The path is Settings, Models, the Anthropic card's Claude Code subscription
-# route; Anthropic's page (the stand-in's) approved from a second browser, as from
-# another device; the code pasted; the card then showing the account; Help; Sign out.
+# The path is Settings, Models, Claude's line in Connect another and its Connect pop-up
+# (Connected / Connect another, cf143f62); Anthropic's page (the stand-in's) approved from a
+# second browser, as from another device; the code pasted; Claude then a row in Connected
+# showing the account; Help; Sign out, after which Claude is a line in Connect another again.
 # Also covered: Cancel, an expired sign-in, a refused code, a sign-in Claude ended,
 # usage credits and another sign-in method. The UI server and the pinned Claude Code it
 # starts are the product's; Anthropic is the stand-in (tests/support/claude_standin.py).
@@ -39,7 +40,7 @@ CARD = "document.getElementById('route-claude-code')"
 
 # Saves a screenshot of target, with the window grown to fit it (at most 2400 px tall),
 # when a shots folder is set.
-def _shot(page, name, size="desktop", target="provider-anthropic"):
+def _shot(page, name, size="desktop", target="route-claude-code"):
     if not SHOTS.name:
         return
     SHOTS.mkdir(parents=True, exist_ok=True)
@@ -68,6 +69,19 @@ def _reload(page) -> None:
             " return 1")
 
 
+# Whether Claude is not connected as the page shows it: a line in Connect another, and no row in
+# Connected (a Connect pop-up does not say "Not connected": it goes without saying there).
+def _not_connected(page) -> bool:
+    return page.js("return !!document.getElementById('connect-row-claude-code')"
+                   " && !document.querySelector('#provider-cards #route-claude-code')")
+
+
+# Returns the open Connect pop-up's title and its whole text, waiting for it.
+def _pop(page) -> dict:
+    return page.js("const s = await until(() => document.querySelector('.modal [data-part=connect-pop]'), 15000);"
+                   " return {title: s.querySelector('h3').innerText, text: s.innerText}")
+
+
 # Returns the visible text of the element with id_, or "".
 def _text(page, id_: str) -> str:
     return page.js(f"return (document.getElementById({json.dumps(id_)}) || {{}}).innerText || ''")
@@ -83,8 +97,8 @@ def _fits(page) -> None:
     assert m["doc"] <= m["win"] and m["card"] <= 0 and not m["wide"], m
 
 
-# Opens the signed-in page at the Claude Code card in a browser of the given size and
-# waits for the element wait.
+# Opens the signed-in page at Claude in Settings, Models (its Connect pop-up when not connected,
+# else its row in Connected, opened) in a browser of the given size and waits for the element wait.
 # Returns: The Page.
 def _open(journey, tmp_path, size, name="chrome", wait="claude-connect"):
     from tests.support.browser import Page
@@ -125,21 +139,21 @@ def _msg(page, text: str, timeout: int = 30000) -> None:
             " return 1")
 
 
-# Checks at each size the not-connected card, the sign-in link and waiting state, the
-# signed-in card with account, plan and usage link and no code or token in the page,
-# Claude's Help section, and Sign out after confirmation.
+# Checks at each size the Connect pop-up, the sign-in link and waiting state, the signed-in row
+# with account, plan and usage link and no code or token in the page, Claude's Help section, and
+# Sign out after confirmation.
 @pytest.mark.parametrize("size", ["desktop", "mobile"])
 def test_sign_in_with_claude_through_the_card_then_help_and_sign_out(claude, journey, tmp_path, size):
     world = claude.world
     page = _open(journey, tmp_path, size)
     try:
-        before = _card(page)
-        assert "Claude Code subscription" in before and "Not connected" in before
+        pop = _pop(page)
+        before = pop["text"]
+        assert pop["title"] == "Connect Claude" and _not_connected(page)
+        assert "Claude · subscription" in _text(page, "connect-row-claude-code")
         # What the plan can charge is always shown; the rest is behind Learn more.
         assert "Sign in with Claude" in before and "usage credits" in before
         assert "Check model" not in before and "Not checked" not in before
-        heads = page.js("return [...document.querySelectorAll('#provider-anthropic [data-part=provider-route] h4')].map(h => h.innerText)")
-        assert heads == ["Claude Code subscription", "Anthropic API"]
         assert "terminal" not in before.lower(), "the terminal way is in Help only"
         _fits(page)
         _shot(page, f"{size}-1-not-connected.png", size)
@@ -160,6 +174,9 @@ def test_sign_in_with_claude_through_the_card_then_help_and_sign_out(claude, jou
         code = _anthropics_page(tmp_path, link["href"])
         _paste(page, code)
         page.js("await until(() => document.getElementById('who-claude-code'), 30000); return 1")
+        # The page's own read of the listing can move Claude to Connected a moment before the
+        # sign-in's redraw puts "Signed in." on its row: wait for that row's message.
+        _msg(page, "Signed in.")
         text = _card(page)
         assert "Signed in as owner@example.org" in _text(page, "who-claude-code")
         # The plan is said once, in the Usage block, as Claude Code reported it.
@@ -203,8 +220,13 @@ def test_sign_in_with_claude_through_the_card_then_help_and_sign_out(claude, jou
         assert sheet["confirm"] and "asks Anthropic to end the sign-in" in sheet["text"], sheet
         page.click("#claude-signout-yes")
         _msg(page, "Signed out.")
-        text = _card(page)
-        assert "Disconnected" in text and "Sign in with Claude" in text and "Claude ended" not in text
+        # Signed out, Claude is a line in Connect another again, saying so; its pop-up offers
+        # Sign in with Claude.
+        assert _not_connected(page)
+        row = _text(page, "connect-row-claude-code")
+        assert "Signed out." in row and "Claude ended" not in row, row
+        page.click("#connect-claude-code")
+        assert "Sign in with Claude" in _pop(page)["text"]
         assert world.revoked and si.account() is None
         assert page.errors == []
     finally:
@@ -222,7 +244,7 @@ def test_cancel_expiry_a_refused_code_and_an_ended_sign_in_are_said_plainly(
         page.js("await until(() => document.getElementById('claude-cancel'), 30000); return 1")
         page.click("#claude-cancel")
         _msg(page, "Sign-in cancelled.")
-        assert "Not connected" in _card(page) and not page.js("return !!document.getElementById('claude-attempt')")
+        assert _not_connected(page) and not page.js("return !!document.getElementById('claude-attempt')")
 
         monkeypatch.setattr(si, "ATTEMPT_SECONDS", 3)
         page.click("#claude-connect")
@@ -236,7 +258,7 @@ def test_cancel_expiry_a_refused_code_and_an_ended_sign_in_are_said_plainly(
         _paste(page, "standin-not-approved#" + state)
         _msg(page, "Anthropic did not accept that code.")
         assert "Codes work once and only for the sign-in that showed them" in _card(page)
-        assert "Not connected" in _card(page)
+        assert _not_connected(page)
         _shot(page, "desktop-5-refused-code.png")
 
         claude.sign_in()
@@ -282,9 +304,16 @@ def test_cancel_expiry_a_refused_code_and_an_ended_sign_in_are_said_plainly(
         assert str(cc.config_dir()) in _card(page)
         settings.unlink()
         _reload(page)
-        page.js("await until(() => document.getElementById('claude-connect'), 30000); return 1")
-        page.js("await until(() => !document.getElementById('warn-claude-code'), 30000); return 1")
-        assert "Not connected" in _card(page) and si.account() is None
+        # The listing may first give Claude Code's last reading (the helper, so a row in
+        # Connected); the row asks Claude Code again and Claude goes back to Connect another,
+        # whose Connect pop-up offers Sign in with Claude with no warning.
+        page.js("await until(() => document.getElementById('connect-row-claude-code')"
+                " && !document.querySelector('#provider-cards #route-claude-code'), 30000); return 1")
+        if not page.js("return !!document.querySelector('.modal #claude-connect')"):
+            page.click("#connect-claude-code")
+        page.js("await until(() => document.querySelector('.modal #claude-connect'), 30000); return 1")
+        assert not page.js("return !!document.getElementById('warn-claude-code')")
+        assert _not_connected(page) and si.account() is None
         assert page.errors == []
     finally:
         page.close()

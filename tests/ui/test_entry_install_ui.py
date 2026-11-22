@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import pytest
 
-from tests.entries.test_uninstall import _running_host_run
+from tests.entries.test_entry_uninstall import _running_host_run
 from tests.support import signin
 from tests.support.browser import CHROME
 from tests.support.install_standin import InstallStandIn
@@ -258,7 +258,10 @@ def _theme(page, name) -> None:
         page.js("localStorage.setItem('haskap.appearance.v1', " + json.dumps(json.dumps(prefs)) + "); return 1")
     else:
         page.js("localStorage.removeItem('haskap.appearance.v1'); return 1")
-    page.js("location.reload(); return 1")
+    # A script run right after location.reload() can still run in the old document: the new one
+    # is the one without the mark set here, once it has loaded.
+    page.js("window.__beforeReload = true; location.reload(); return 1")
+    page.js("await until(() => !window.__beforeReload && document.readyState === 'complete', 60000); return 1")
     page.js("await until(() => document.querySelector('[data-part=catalog-tabs] [data-tab=games]'), 60000);"
             " document.querySelector('[data-part=catalog-tabs] [data-tab=games]').click();"
             " await until(() => " + CARD.replace("{id}", "godogen") + ", 30000);"

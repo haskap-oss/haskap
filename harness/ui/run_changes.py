@@ -245,7 +245,8 @@ def answer(folder: Path, pid: str, decision: str) -> dict:
 
 
 # Returns: The run's workflow with proposal ``rec`` applied (checked as a host workflow).
-# Errors: ValueError (harness.host.workflow.HostWorkflowError among them) when it cannot be.
+# Errors: ValueError (harness.host.workflow.HostWorkflowError among them, and a guest agent whose
+#   skill cannot be used here) when it cannot be.
 def _apply(folder: Path, rec: dict) -> dict:
     from harness.host import workflow as hw
 
@@ -254,9 +255,16 @@ def _apply(folder: Path, rec: dict) -> dict:
     if kind == "agent":
         from harness.entries import injection
         from harness.haskap_agents import groupchat
+        from harness.haskap_agents.conversation import AgentError
 
         g = groupchat.GUESTS.get(rec.get("agent") or "")
-        task = ((groupchat.instructions(g) + "\n\n") if g is not None else "") + (
+        try:
+            said = groupchat.instructions(g) if g is not None else ""
+        except AgentError as exc:
+            # The guest's skill cannot be used here (its pinned source not fetched, say): the
+            # proposal is refused with that reason, not left to end the request unanswered.
+            raise ValueError(str(exc)) from None
+        task = ((said + "\n\n") if g is not None else "") + (
             hw._review_brief({"of": rec["after"]})
             + (f"\n\nThe person asked: {rec['text']}" if rec.get("text") else ""))
         node = {"id": f"{rec.get('agent') or 'agent'}-{rec['id'][5:]}"[:40], "type": "agent",

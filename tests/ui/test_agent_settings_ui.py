@@ -12,12 +12,16 @@ from pathlib import Path
 import pytest
 
 from harness.catalog import agent_settings
-from harness.runtime import confine
+from harness.runtime import confine, toolchains
 from tests.journeys.test_ui_journey import CAN, CHROME, WHY
 from tests.ui.test_workflow_pages import _page
 
 ROOT = Path(__file__).resolve().parents[2]
-NODE = next((str(p) for p in ROOT.glob("haskap-data/toolchains/node-*/bin/node")), "node")
+# The pinned Node that checks the page parts, found where ./setup.sh installed it
+# (toolchains.node(), which follows HASKAP_TOOLCHAINS, so a worktree finds its checkout's), else
+# one on PATH.
+_PINNED_NODE = toolchains.node()
+NODE = str(_PINNED_NODE["bin"] / "node") if _PINNED_NODE else "node"
 
 
 @pytest.mark.parametrize("part", ["agent_settings.js", "myagents.js", "graph.js"])

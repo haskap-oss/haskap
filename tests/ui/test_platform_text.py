@@ -202,7 +202,9 @@ def test_linux_and_container_pages_keep_their_text():
     html = (ROOT / "harness/ui/index.html").read_text()
     # Every Mac-only branch in the page is behind nativeMac(); the Linux text is still there.
     assert "through the HTTPS gateway or through an SSH tunnel" in html
-    assert ".venv/bin/harness access sessions list and revoke" in html
+    # "How access works" (a pop-up since the Settings rebuild, cf143f62) names the terminal's
+    # session commands, each as code.
+    assert "'.venv/bin/harness access sessions list'), ' and ', el('code', null, 'revoke'), ' do the same from a terminal.'" in html
     assert "On the computer that runs Haskap, run ./setup.sh in the Haskap folder" in html
     for source in ("harness/compute/resources.py", "harness/compute/routing.py"):
         assert "This PC" in (ROOT / source).read_text()
@@ -210,12 +212,14 @@ def test_linux_and_container_pages_keep_their_text():
 
 def test_mac_access_and_setup_fallback_text_is_branched_on_the_mac():
     html = (ROOT / "harness/ui/index.html").read_text()
-    intro = html[html.index("function accessIntro()"):html.index("function settingsLoader")]
+    # "How access works" (accessHow, the Settings rebuild's pop-up, cf143f62): the Mac's words
+    # first, behind nativeMac(); the gateway, the sign-out refusal and the terminal's session
+    # commands only off the Mac.
+    intro = html[html.index("function accessHow()"):html.index("function settingsLoader")]
     assert intro.index("nativeMac()") < intro.index("HTTPS gateway")
     assert "Haskap window" in intro.split("HTTPS gateway")[0]
-    at = html.index("A revoked browser is refused")
-    assert "nativeMac()" in html[at - 120:at]
-    assert "Revoke or sign out any of them here, on this page." in html
+    assert intro.index("nativeMac()") < intro.index("A browser you sign out is refused on its next request.")
+    assert intro.index("if (!nativeMac())") < intro.index("access sessions list")
     fallback = html[html.index("Quit Haskap and open it again"):][:300]
     assert "new setup link" in fallback
     assert html.index("nativeMac()\n    ? 'Quit Haskap") < html.index("On the computer that runs Haskap, run ./setup.sh in the Haskap folder")

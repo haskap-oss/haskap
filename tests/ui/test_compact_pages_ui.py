@@ -27,7 +27,10 @@ SHOTS = shots_folder("compact-pages")
 # whole page was over 6000 px for seven before folding).
 PHONE_PER_CONNECTION = 120
 # A Help page: at most this much text (the whole of Help was nearly 40 000 characters on one page).
-HELP_PAGE = 12000
+# The longest is Model providers, one question per connection; it was 12 000 until the Local model
+# question gained "Haskap runs it for you" (d489f108, the local models feature) and rose to about
+# 12 600.
+HELP_PAGE = 13000
 
 # Connected as drawn: its height, and per row whether its details show and its chevron's state.
 PROVIDERS = """const cards = [...document.querySelectorAll('#provider-cards > [data-part=provider-route]')];

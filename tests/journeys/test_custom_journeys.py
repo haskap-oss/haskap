@@ -114,9 +114,10 @@ def start_custom(page, sid: str, wid: str, ticket: str, request_id: str) -> tupl
 
 # Journey G (page part): an imported agent file that asks for every tool and whose instructions
 # ask for the web, GitHub and secrets is shown first (nothing written), then imported into My
-# agents with no model, Web search Off, project context Off, no Web access and registry-only
-# Downloads; it keeps only the other tools it asked for by capability, and its instructions
-# grant nothing.
+# agents with no model, project context Off, no Web access and registry-only Downloads; it keeps
+# only the other tools it asked for by capability, and its instructions grant nothing. (Web search
+# is On for every agent since 33ab43fc, with nothing saved for this one; whether an agent can
+# search at all is its Web access, which it does not get.)
 def test_journey_g_an_imported_agent_gains_nothing(journey, tmp_path):
     from harness.catalog import custom
     from tests.support.browser import Page
@@ -154,7 +155,7 @@ def test_journey_g_an_imported_agent_gains_nothing(journey, tmp_path):
     a = custom.get(cid)
     assert a is not None and "project_context" not in a.capabilities and a.downloads == "registries", a
     assert view == {"title": "Eager helper", "model": "No model chosen yet"}, view
-    assert got["web"] == "off" and got["saved"] is None, got
+    assert got["web"] == "on" and got["saved"] is None, got
     assert sorted(a.capabilities) == ["read_files", "run_commands"], a.capabilities
     eff = custom.effective(cid)
     assert not {"web_access", "network_commands"} & {t["id"] for t in eff["tools"] if t["on"]}, eff

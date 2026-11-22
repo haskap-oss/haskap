@@ -280,7 +280,11 @@ def test_the_catalog_filter_keeps_groups_and_star_order(world, tmp_path):
         want = {s: [[g, ids] for g, ids in groups if ids] for s, groups in packs["order"] if s in got}
         assert got == want, (got, want)
         assert all(packs["kinds"][i] == "skill-pack" for groups in got.values() for _g, ids in groups for i in ids)
-        assert sum(len(ids) for groups in got.values() for _g, ids in groups) == 36
+        # Every skill pack in the catalog, each once (36 when this was written; packs added
+        # since, such as the 2026-11-19 ones, count too).
+        shown = [i for groups in got.values() for _g, ids in groups for i in ids]
+        assert sorted(shown) == sorted(i for i, k in packs["kinds"].items() if k == "skill-pack"), shown
+        assert len(shown) >= 36, shown
         for tab, hidden, count in packs["tabs"]:
             n = sum(len(ids) for _g, ids in got[tab])
             assert hidden == (n == 0) and count == f"({n})", (tab, hidden, count)

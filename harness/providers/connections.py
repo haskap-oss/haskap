@@ -665,6 +665,9 @@ def connections(rts: dict | None = None) -> list[dict]:
 # The words a person reads for a connection's plan (``plan_tier``'s answer ``tier``): "label",
 # its tier as shown ("Pro (100)" for ChatGPT's "prolite"; absent when no tier is named), and
 # "choice_names", each plan choice's words ("Pro $100") (harness.providers.plan_names).
+# GitHub Copilot's plan has no label: its card shows the plan exactly as GitHub reports it
+# ("individual (monthly_subscriber_quota)", harness.subscription.copilot_signin.plan_name), which
+# title-casing would garble into words GitHub never said.
 def tier_words(route_id: str, tier: dict) -> dict:
     from harness.providers import plan_names
 
@@ -673,6 +676,6 @@ def tier_words(route_id: str, tier: dict) -> dict:
     name = str(tier.get("name") or "")
     if name and route_id == "chatgpt":
         out["label"] = plan_names.chatgpt_tier(name)
-    elif name:
+    elif name and route_id != "copilot":
         out["label"] = plan_names.title(name)
     return out
