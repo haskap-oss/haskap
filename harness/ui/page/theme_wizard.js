@@ -5,14 +5,17 @@
 //   write (harness.ui.theme_maker), the background is checked on this computer's graphics card
 //   (compiled, fixed by the model when it does not compile, up to 3 tries, test-rendered, and
 //   made lighter when it is unusually long or heavy, up to 2 tries, never refused), you
-//   send more to change it, and Save theme keeps both or Adjust it opens them here. Six pages, Back
+//   send more to change it, and Use this theme keeps both or Adjust it opens them here. Asked
+//   only for a background ("just a new background, keep my colours"), Haskap makes a background
+//   alone in the theme colours in use, checked the same way, and Use this background keeps it in
+//   Yours and puts it in use; the theme stays as it is. Six pages, Back
 //   and Next inside the pop-up, a step list showing where you are, and a live preview of a small
 //   Haskap (sidebar, a chat message, a card, the composer) drawn in the theme being made, its
 //   background drawing behind it. Pages: start from a style; colors for light and dark, with
 //   readability warnings; shape (corners, material, borders, shadows, density); type; background;
 //   name and save. "Change background" in Settings opens the background page on its own.
-//   The background page: None or one of the six ready-made animations, "Describe one" (Haskap
-//   writes a background alone), the person's own files (a picture, a video or GIF, code), Yours
+//   The background page: None or one of the six ready-made animations, the person's own files
+//   (a picture, a video or GIF, code), Yours
 //   (everything made or uploaded: use, rename, duplicate, export, delete), and
 //   Readability. A shader's tagged settings are sliders and colour pickers, with Drawing
 //   resolution and Frame rate as plain sliders beside them. Code is edited only for one of Yours:
@@ -495,15 +498,12 @@
     function stepBackground(){
       const b=draft.background;
       controls.append(make('p','tw-lead','None is the default. Animations stop while the tab is hidden and stay still when your system asks for reduced motion. They never react to the mouse. Big or heavy ones get a warning; nothing is refused.'));
-      // The ready-made animations, and Describe one.
+      // The ready-made animations.
       const card=(value,name,line,group)=>{const l=make('label','tw-card-choice'),i=make('input','tw-sr');i.type='radio';i.name='tw-effect';i.value=value;i.id='tw-effect-'+value;i.checked=bgPick===value;
         i.onchange=()=>{if(!i.checked)return;choosePick(value);};l.append(i,make('b',null,name));if(line)l.append(make('span',null,line));group.append(l);return l;};
       const fs1=make('fieldset','tw-group');fs1.append(make('legend',null,'Animations'));const g1=make('div','tw-cards');g1.setAttribute('role','radiogroup');
       card('off','None','A plain background. The default.',g1);for(const r of B?.ready?.()||[])card(r.id,r.name,r.about,g1);
-      const describe=make('button',null,'Describe one');describe.type='button';describe.id='tw-describe-background';
-      describe.onclick=()=>openDescribe({only:'background',onUse:rec=>{if(closed)return;mine=[rec,...mine.filter(x=>x.id!==rec.id)];useRecord(rec);render();say(rec.name+' is chosen.');}});
-      fs1.append(g1,make('div','tw-actions'));fs1.lastChild.append(describe);
-      fs1.append(make('p','tw-note','Describe one: say the look you want and Haskap makes a new animation for you. It is kept in Yours.'));
+      fs1.append(g1);
       // From your files.
       const fs2=make('fieldset','tw-group');fs2.append(make('legend',null,'From your files'));const g2=make('div','tw-cards');
       const own=bgPick.startsWith('yours:')?recOf(bgPick.slice(6)):null,fileNow=own?own.kind==='shader'?'':own.kind:bgPick;
@@ -771,26 +771,28 @@
   // time is measured). The reply shows Haskap's steps as they happen, folded to one line under its
   // name when done, then the theme's colours, the preview with the background drawing behind it,
   // and the background's settings. Send more to change it: the words sent here go with each
-  // request, and the background's current code, so it is revised rather than made again. Save
-  // theme keeps both (the background also in Yours) and applies them; Adjust it opens them in
+  // request, and the background's current code, so it is revised rather than made again. Use
+  // this theme keeps both (the background also in Yours) and applies them; Adjust it opens them in
   // Create a theme. A working shader that is unusually long or heavy is sent back once or twice to
   // be made lighter with the same look (lighten); one still long or heavy is kept, with a plain
-  // warning. opts.only 'background': Describe one, a background alone; Use it keeps it in
-  // Yours and gives it to opts.onUse(record) (or applies it).
+  // warning. When the person asks only for a background, Haskap's answer is a background alone
+  // (harness.ui.theme_maker is_background), drawn in the theme colours in use and checked the
+  // same way; Use this background keeps it in Yours and gives it to opts.onUse(record), or puts
+  // it in use, and the theme stays as it is. A background alone that follows a theme made here
+  // becomes that theme's background.
   // Returns: {close, send(text)}.
   function openDescribe(opts={}){
     const A=window.HaskapAppearance,B=window.HaskapBackdrop;if(!A)return null;css();
-    const only=opts.only==='background',title=only?'Describe a background':'Describe a theme';
+    const title='Describe a theme';
     const pop=typeof setPop==='function'?setPop(title,{part:'theme-describe-pop',cls:'tw-describe-pop'}):sheet(title,'set-pop tw-describe-pop');
-    const sheetNode=pop.wrap.querySelector('.sheet');sheetNode.dataset.part='theme-describe-pop';if(only)sheetNode.dataset.only='background';
-    if(only)pop.wrap.style.zIndex='1250';
+    const sheetNode=pop.wrap.querySelector('.sheet');sheetNode.dataset.part='theme-describe-pop';
     const thread=make('div','tw-dthread np-msgs');thread.dataset.part='theme-describe-thread';thread.setAttribute('aria-live','polite');
     const said=make('p','tw-describe-status');said.id='tw-describe-status';said.setAttribute('role','status');
     // The message box: the page's own composer (page/composer.js), with its voice (the round button
     // talks while the box is empty) and its send arrow; no call, no @ list, no model or approval chip.
     let comp=null,input,send_;
     if(window.HaskapComposer){
-      comp=window.HaskapComposer.create({placeholder:only?'For example: ink slowly spreading in water':'For example: cozy autumn library',label:title,onSend:t=>send(t),
+      comp=window.HaskapComposer.create({placeholder:'For example: cozy autumn library',label:title,onSend:t=>send(t),
         model:null,call:null,approval:false,voice:true,mentions:()=>Promise.resolve([])});
       comp.el.classList.add('tw-dcomposer');comp.el.dataset.part='theme-describe-composer';
       input=comp.el.querySelector('textarea');send_=comp.el.querySelector('.send');
@@ -803,10 +805,13 @@
     input.id='tw-describe';input.maxLength=400;send_.id='tw-make';
     const cancel=make('button',null,'Close');cancel.type='button';cancel.id='tw-describe-close';
     const adjust=make('button',null,'Adjust it');adjust.type='button';adjust.id='tw-adjust';adjust.disabled=true;
-    const keep=make('button','primary',only?'Use it':'Save theme');keep.type='button';keep.id=only?'tw-use-made':'tw-save-made';keep.disabled=true;
-    const gap=make('span','tw-foot-gap');pop.foot.append(cancel,gap);if(!only)pop.foot.append(adjust);pop.foot.append(keep);
-    // made: {theme, fixed, described, bg: {name, source} or null, values}.
+    const keep=make('button','primary','Use this theme');keep.type='button';keep.id='tw-use-made';keep.disabled=true;
+    const gap=make('span','tw-foot-gap');pop.foot.append(cancel,gap,adjust,keep);
+    // made: {theme (null for a background alone), fixed, described, bg: {name, source} or null,
+    // values, ready}.
     let asks=[],made=null,making=false,closed=false,live=null;
+    // The buttons say what they keep: a theme, or a background alone (which has nothing to adjust).
+    const label=()=>{const alone=!!made&&!made.theme;keep.textContent=alone?'Use this background':'Use this theme';adjust.hidden=alone;};
     // A shader over LIGHTEN.long characters, or slower than LIGHTEN.heavyMs a frame as the page would draw it
     // (pageMs: a test-render's time at 640 by 400 scaled to this window at the drawing resolution
     // in use, as the background page measures it), is sent to be made lighter.
@@ -822,8 +827,7 @@
       if(who==='me')m.dataset.who='person';else{m.dataset.who='planner';m.dataset.logo='';m.dataset.mark='';m.append(make('div','np-who','Haskap'));}
       const body=make('div','tw-dbody');m.append(body);thread.append(m);thread.scrollTop=thread.scrollHeight;return body;};
     const hello=bubble('haskap');hello.dataset.part='theme-describe-hello';
-    hello.textContent=only?'Tell me the background you want: a mood, a scene or a few colours, such as ink spreading in water or slow embers. I’ll write it, check it on your graphics card, and you can change it with the sliders or send more. It is kept in Yours when you use it.'
-      :'Tell me the look you want: a mood, a place or a few colours, such as a cozy autumn library or neon with sharp corners. I’ll make a theme and a background of its own you can save or adjust, and you can send more to change it. I forget it all once this closes.';
+    hello.textContent='Tell me the look you want: a mood, a place or a few colours, such as a cozy autumn library or neon with sharp corners. I can make a whole theme with a background of its own, or just a new background that keeps your current colours. You can send more to change it, then use it. I forget it all once this closes.';
     const modelsLink=()=>{const a=make('a',null,'Open Models');a.href='#settings/models';a.id='tw-open-models';
       a.onclick=e=>{e.preventDefault();close();if(typeof goSection==='function')goSection('models');else location.hash='#settings/models';};return a;};
     // What is sent: the words of this pop-up, the latest last, within the 400 characters a request takes.
@@ -834,9 +838,10 @@
       return {ul,step(text){const li=make('li');li.dataset.s='run';const sp=make('span',null,text);li.append(make('i'),sp);ul.append(li);scroll();return li;},
         done(li,s,text,small){li.dataset.s=s;const sp=li.querySelector('span');sp.textContent=text;if(small)sp.append(make('small',null,small));scroll();}};}
     // Compiles and test-renders bg's shader, sending an error back to be fixed (up to 3 tries),
-    // then makes a working one that is unusually long or heavy lighter (lighten).
+    // then makes a working one that is unusually long or heavy lighter (lighten). themed: the
+    // background belongs to a theme (which then has none when it cannot be made to work).
     // Returns: {name, source, fixes, ms} or null when it could not be made to work.
-    async function check(bg,steps,description){
+    async function check(bg,steps,description,themed){
       let source=bg.source,name=bg.name,fixes=0;
       for(;;){
         const li=steps.step(fixes?'Checking it again…':'Checking it on your graphics card…');
@@ -845,9 +850,9 @@
         if(!problem){steps.done(li,'ok','It compiles');const li2=steps.step('Test-rendering a few frames…');
           steps.done(li2,'ok','Test-rendered 3 frames','Moving, not blank, about '+Math.max(1,Math.min(60,Math.round(1000/Math.max(t.ms,1))))+' frames a second here');
           return lighten({name,source,fixes,ms:t.ms},steps,description);}
-        if(fixes>=3){steps.done(li,'bad',only?'It still did not work after 3 tries':'Its background still did not work after 3 tries, so the theme has none',problem.split('\n')[0]);return null;}
+        if(fixes>=3){steps.done(li,'bad',themed?'Its background still did not work after 3 tries, so the theme has none':'It still did not work after 3 tries',problem.split('\n')[0]);return null;}
         steps.done(li,'run',(t.compiled?'The test frames showed a problem':'Your graphics card found an error')+'; fixing it…',problem.split('\n')[0]+' (try '+(fixes+1)+' of 3)');
-        let r;try{r=await post('/api/appearance/describe/fix',{description,shader:source,error:problem,only:only?'background':''});}catch(_){r=null;}
+        let r;try{r=await post('/api/appearance/describe/fix',{description,shader:source,error:problem});}catch(_){r=null;}
         if(closed)return null;
         if(!r||!r.background||typeof r.background.source!=='string'){steps.done(li,'bad','I could not fix it',(r&&r.error)||'The request failed.');return null;}
         fixes++;steps.done(li,'fix',(t.compiled?'The test frames showed a problem':'Your graphics card found an error')+' and I fixed it',problem.split('\n')[0]+' (try '+fixes+' of 3)');
@@ -864,7 +869,7 @@
       for(let tries=0;tries<2;tries++){
         const long=cur.source.length>LIGHTEN.long,heavy=pageMs(cur.ms)>LIGHTEN.heavyMs;if(!long&&!heavy)return cur;
         const li=steps.step('Making it lighter…');
-        let r;try{r=await post('/api/appearance/describe/fix',{description,shader:cur.source,reason:heavy?'heavy':'long',ms:pageMs(cur.ms),only:only?'background':''});}catch(_){r=null;}
+        let r;try{r=await post('/api/appearance/describe/fix',{description,shader:cur.source,reason:heavy?'heavy':'long',ms:pageMs(cur.ms)});}catch(_){r=null;}
         if(closed)return null;
         if(!r||!r.background||typeof r.background.source!=='string'){steps.done(li,'fix','Kept the version that works',(r&&r.error)||'The request to make it lighter failed.');return cur;}
         const src=r.background.source,t=await B.testRender(src);if(closed)return null;
@@ -888,40 +893,51 @@
     }
     async function send(text){
       const next=String(text??input.value).trim();if(making||closed)return;
-      if(!next){said.textContent=only?'Describe the background you want first.':'Describe the theme you want first.';input.focus();return;}
+      if(!next){said.textContent='Describe the theme or background you want first.';input.focus();return;}
       bubble('me').textContent=next;if(comp)comp.clear();else input.value='';said.textContent='';
       making=true;if(comp)comp.setBusy(true);send_.disabled=true;
       const revising=!!made?.bg,t0=performance.now(),b=bubble('haskap');b.dataset.part='theme-describe-made';const steps=stepper(b);
-      const first=steps.step(revising?'Revising the background…':only?'Writing the background…':'Choosing colours, type and shape, and writing a background…');
-      let r;try{r=await post('/api/appearance/describe',{description:words(next),shader:made?.bg?.source||'',only:only?'background':''});}catch(e){r={error:'Haskap could not be reached. Try again in a moment.'};}
+      const first=steps.step(revising?'Revising the background…':'Working out what to make…');
+      let r;try{r=await post('/api/appearance/describe',{description:words(next),shader:made?.bg?.source||''});}catch(e){r={error:'Haskap could not be reached. Try again in a moment.'};}
       const finish=()=>{making=false;send_.disabled=false;if(comp)comp.setBusy(false);};
       if(closed){finish();return;}
-      const theme=only?null:r&&r.theme,bgIn=only?r&&r.background:theme&&theme.background&&theme.background.effect==='shader'?{name:theme.background.name,source:theme.background.source}:null;
-      if(!r||(only?!bgIn:!theme)){finish();steps.ul.remove();b.parentNode.classList.add('problem');b.append((r&&r.error)||'That did not work.');if(r&&r.models)b.append(' ',modelsLink());input.focus();return;}
-      if(only)steps.done(first,'ok',revising?'Revised the background':'Wrote the background','“'+bgIn.name+'”');
+      // A theme, or a background alone (asked for on its own: the theme colours stay as they are).
+      const theme=r&&r.theme||null,alone=!theme&&!!(r&&r.background);
+      const bgIn=alone?r.background:theme&&theme.background&&theme.background.effect==='shader'?{name:theme.background.name,source:theme.background.source}:null;
+      if(!theme&&!alone){finish();steps.ul.remove();b.parentNode.classList.add('problem');b.append((r&&r.error)||'That did not work.');if(r&&r.models)b.append(' ',modelsLink());input.focus();return;}
+      // A background alone after a theme made here becomes that theme's background.
+      const base=alone?made?.theme||null:theme;
+      if(alone)steps.done(first,'ok',revising?'Revised the background':'Wrote a background alone','“'+bgIn.name+'”, '+(base?'for “'+base.name+'”':'in your current theme colours'));
       else{steps.done(first,'ok','Chose colours, type and shape','“'+theme.name+'”');
         if(bgIn){const li=steps.step('Writing the background…');steps.done(li,'ok',revising?'Revised the background':'Wrote a background of its own','“'+bgIn.name+'”');}}
-      const checked=bgIn?await check(bgIn,steps,words(next)):null;
+      const checked=bgIn?await check(bgIn,steps,words(next),!!base):null;
       finish();if(closed)return;
       asks.push(next);
-      const values=revising&&checked?clone(made.values||{}):{};
-      made={theme:theme||made?.theme||null,fixed:(r.fixed||[]),described:asks.join('. Then: '),bg:checked?{name:checked.name,source:checked.source}:null,values,ready:!only&&theme?.background?.effect&&theme.background.effect!=='shader'?theme.background.effect:''};
+      // A background alone that could not be made to work leaves what was made before as it was.
+      const failed=alone&&!checked;
+      if(!failed){const values=revising&&checked?clone(made.values||{}):{};
+        made={theme:base,fixed:alone?[]:(r.fixed||[]),described:asks.join('. Then: '),bg:checked?{name:checked.name,source:checked.source}:null,values,ready:!alone&&theme?.background?.effect&&theme.background.effect!=='shader'?theme.background.effect:''};}
       // The steps fold to one line, directly under Haskap's name.
       const secs=Math.max(1,Math.round((performance.now()-t0)/1000)),fixes=checked?checked.fixes:0;
-      const what=revising?'revised the background':only?'made the background':checked?'made the theme and its background':'made the theme';
+      const what=failed?'tried a background':revising?'revised the background':alone?'made the background':checked?'made the theme and its background':'made the theme';
       const fold=make('button','tw-dfold');if(typeof uiChevron==='function')fold.append(uiChevron());fold.append(document.createTextNode('Worked for '+secs+' s · '+what+(fixes?' · fixed '+fixes+' error'+(fixes>1?'s':''):'')));fold.type='button';fold.dataset.part='describe-fold';
       fold.setAttribute('aria-expanded','false');steps.ul.hidden=true;fold.onclick=()=>{const o=fold.getAttribute('aria-expanded')!=='true';fold.setAttribute('aria-expanded',String(o));steps.ul.hidden=!o;};
       b.prepend(fold);
-      // The reply: what was made, the theme's colours, the preview with its background, the settings.
+      if(failed){b.append(make('div',null,'I could not make that background work. Try describing it another way.'+(made?' What I made before is unchanged.':'')));
+        scroll();said.textContent=made?'Send more to change it, or use it.':'';say('It did not work.');input.focus();return;}
+      // The reply: what was made, the theme's colours (or the ones in use, kept), the preview with
+      // its background, the settings.
       const t=made.theme,bgName=made.bg?made.bg.name:'';
-      const words_=only?(made.bg?(revising?'Done: “'+bgName+'” is revised. The preview shows it now.':'Here is “'+bgName+'”. Move the sliders to change it, or send more.'):'I could not make that background work. Try describing it another way.')
+      const words_=alone?(revising?(t?'Done: the background is revised. The preview shows it now.':'Done: “'+bgName+'” is revised. The preview shows it now.')
+          :t?'Here is “'+bgName+'”, a new background for “'+(t.name||'Your theme')+'”.':'Here is “'+bgName+'”, a new background in your current theme colours. Move the sliders to change it, or send more.')
         :(revising?'Done: the background is revised. The preview shows it now.':'Here is “'+(t.name||'Your theme')+'”'+(made.bg?', with a background of its own, “'+bgName+'”.':made.ready?', with the '+effectName({effect:made.ready})+' background.':bgIn?'. I could not get its background to work, so it has none.':'.')
           +(made.fixed.length?' I made '+made.fixed.length+' colour'+(made.fixed.length>1?'s':'')+' easier to read.':''));
       b.append(make('div',null,words_));
       const weight=checked?weightWarning(checked):null;if(weight)b.append(weight);
       const look=t?{name:t.name,colors:t.colors,style:{...A.defaults().style,...t.style},text:t.text||{},material:{}}:A.currentLook();
-      if(t){const p=A.paletteOf(t.colors,A.mode()),sw=make('div','tw-dswatches');sw.append(...[p.background,p.panel,p.accent,p.ink,p.dim].map(c=>{const s=make('span');s.style.background=c;return s;}),document.createTextNode('Theme colours'));b.append(sw);}
-      const view=buildPreview();paintPreview(view,look,A.mode());b.append(view.root);
+      {const p=A.paletteOf(look.colors,A.mode()),sw=make('div','tw-dswatches');sw.dataset.part='describe-colours';
+        sw.append(...[p.background,p.panel,p.accent,p.ink,p.dim].map(c=>{const s=make('span');s.style.background=c;return s;}),document.createTextNode(t?'Theme colours':'Your theme colours, kept as they are'));b.append(sw);}
+      const view=buildPreview();paintPreview(view,look,A.mode());view.root.setAttribute('aria-label',t?'Preview of '+(t.name||'the theme')+(made.bg?' with its background':''):'Preview of '+bgName+' in your current theme');b.append(view.root);
       live?.stop();live=null;for(const old of thread.querySelectorAll('.tw-dbg input[id]'))old.removeAttribute('id');
       const background=made.bg?{effect:'shader',source:made.bg.source,values:made.values}:made.ready?{effect:made.ready}:null;
       if(background)live=previewBackground(view,background,{theme:()=>paletteFor(look,A.mode())});
@@ -929,9 +945,9 @@
         const ps=B.params(made.bg.source);if(ps.length){const g=make('div','tw-settings');g.append(...settingFields(ps,made.values,paletteFor(look,A.mode()),()=>live?.setValues(made.values),'tw-dset-'));box.append(g);}
         b.append(box);}
       scroll();
-      adjust.disabled=!made.theme;keep.disabled=only?!made.bg:!made.theme;
-      said.textContent=only?(made.bg?'Send more to change it, or use it.':''):'Send more to change it, or save it.';
-      say(only?(made.bg?bgName+' is ready.':'It did not work.'):(t.name||'A theme')+' is ready.');input.focus();
+      adjust.disabled=!made.theme;keep.disabled=false;label();
+      said.textContent='Send more to change it, or use it.';
+      say((t?t.name||'A theme':bgName)+' is ready.');input.focus();
     }
     // Keeps the background made in Yours. Returns: the theme background naming it, {effect:'off'}
     // when there is none, or null when this browser keeps nothing.
@@ -944,7 +960,8 @@
       const background=kept.background||kept;const m={...made,theme:{...made.theme,background}};close();open({made:m});};
     keep.onclick=async()=>{
       if(!made)return;
-      if(only){const kept=await keepBackground();if(!kept?.rec){said.textContent='This browser is not keeping files for Haskap, so the background cannot be kept.';return;}
+      // A background alone: kept in Yours and put in use; the theme stays as it is.
+      if(!made.theme){const kept=await keepBackground();if(!kept?.rec){said.textContent='This browser is not keeping files for Haskap, so the background cannot be kept.';return;}
         close();if(opts.onUse)opts.onUse(kept.rec);else{B.apply({...kept.background,image:''});say(kept.rec.name+' background in use.');}return;}
       const t=made.theme;
       if(A.getPreferences().savedThemes.length>=24){said.textContent='You have 24 themes already: delete one in Settings first.';return;}

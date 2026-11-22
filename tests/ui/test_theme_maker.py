@@ -7,7 +7,8 @@
 #   ready-made one; a hard-to-read colour is fixed and said; an answer that is not JSON, or names a
 #   colour, font or choice outside the lists (Bokeh and an animation made of layers among them), or
 #   a shader that is not plain text with a main function, or that reads a texture, the mouse or a
-#   directive, is refused; Describe one asks for a background alone; a follow-up sends the current
+#   directive, is refused; asked only for a background, the theme route takes a background alone
+#   (the theme colours stay as they are); a follow-up sends the current
 #   shader; the fix route sends the shader and its compile error and takes the fixed one; with no
 #   model connected Haskap says so and points to Models.
 # Used by: pytest (scripts/run_tests.py collects it).
@@ -191,27 +192,50 @@ def test_a_shader_that_is_not_plain_text_is_refused(world, background, why):
     assert status == 422 and why in got["error"] and got["model"] == MODEL, got
 
 
-# Describe one: a background alone, with the background rules, revised from its current shader
-# when one is sent.
-def test_describe_one_asks_for_a_background_alone_and_revises_it(world):
+# Asked only for a background, the theme route accepts a background alone (the shape a fix
+# answers with): no theme, so the person's theme colours stay as they are. The model is told
+# when to answer that way, with the theme rules; a follow-up sends the current shader.
+def test_the_theme_route_accepts_a_background_alone(world):
     world.answers.append(json.dumps({"name": "Ink in water", "shader": SHADER}))
-    status, got = theme_maker.make(world.state, "ink slowly spreading in water", only="background")
+    status, got = theme_maker.make(world.state, "just a new background, keep my colours: ink in water")
     assert status == 200 and got["background"] == {"name": "Ink in water", "source": SHADER}, got
+    assert "theme" not in got and "fixed" not in got and got["model"] == MODEL, got
     body = world.srv.posts[-1]["body"]
-    assert body["system"] == theme_maker.background_instructions()
-    assert body["messages"][0]["content"][0]["text"] == "Make a background for: ink slowly spreading in water"
-    status, got = theme_maker.make(world.state, "slower", only="background", shader=SHADER)
-    assert status == 200, got
+    assert body["system"] == theme_maker.instructions()
+    assert body["messages"][0]["content"][0]["text"] == "Make a theme for: just a new background, keep my colours: ink in water"
+    assert "A background alone" in body["system"] and '"just a new background"' in body["system"]
+    # Through the POST route as the page sends it (there is no "only" any more: the model decides).
+    world.answers.append(json.dumps({"shader": SHADER, "name": "Ink, slower"}))
+
+    class Handler:
+        state = world.state
+        sent = None
+
+        def _json(self, status, body):
+            self.sent = (status, body)
+
+    h = Handler()
+    theme_maker.post(h, "/api/appearance/describe", {"description": "only change the animation: slower", "shader": SHADER})
+    status, got = h.sent
+    assert status == 200 and got["background"]["name"] == "Ink, slower" and "theme" not in got, got
     text = world.srv.posts[-1]["body"]["messages"][0]["content"][0]["text"]
-    assert text.startswith("Make a background for: slower") and "current shader" in text and SHADER in text, text
+    assert text.startswith("Make a theme for: only change the animation: slower") and "current shader" in text and SHADER in text, text
     # A theme's follow-up sends its background's code too.
     world.answers.append(json.dumps(GOOD))
-    theme_maker.make(world.state, "cozy. Then: warmer glow", shader=SHADER)
+    status, got = theme_maker.make(world.state, "cozy. Then: warmer glow", shader=SHADER)
+    assert status == 200 and got["theme"]["name"] == "Autumn library", got
     text = world.srv.posts[-1]["body"]["messages"][0]["content"][0]["text"]
     assert text.startswith("Make a theme for: cozy. Then: warmer glow") and SHADER in text, text
+    # A background alone is checked as one: a shader without main is refused as a background.
     world.answers.append(json.dumps({"name": "Ink", "shader": "float f(){return 1.0;}"}))
-    status, got = theme_maker.make(world.state, "ink", only="background")
-    assert status == 422 and "background shader had no main function" in got["error"], got
+    status, got = theme_maker.make(world.state, "just a new background")
+    assert status == 422 and "not a background Haskap can use" in got["error"] and "background shader had no main function" in got["error"], got
+    # A shader beside a theme's keys is neither: refused as a theme.
+    world.answers.append(json.dumps({"name": "Ink", "shader": SHADER, "light": GOOD["light"]}))
+    status, got = theme_maker.make(world.state, "anything")
+    assert status == 422 and "not a theme Haskap can use" in got["error"], got
+    assert theme_maker.is_background({"shader": "x"}) and not theme_maker.is_background({"name": "x"})
+    assert not theme_maker.is_background(GOOD)
 
 
 # The fix route: the page sends the shader and the graphics card's error; the model answers with
@@ -252,14 +276,14 @@ def test_the_fix_route_sends_the_error_and_takes_the_fixed_shader(world):
 
 
 # Nothing is refused for its length: a shader of 100,000 characters is a background, in a theme,
-# in Describe one and in a fix, and a follow-up sends the whole current shader.
+# as a background alone and in a fix, and a follow-up sends the whole current shader.
 def test_a_long_shader_is_never_refused(world):
     long = SHADER + "\n// " + "x" * 100_000
     world.answers.append(json.dumps({**GOOD, "background": {"name": "Leaves", "shader": long}}))
     status, got = theme_maker.make(world.state, "anything")
     assert status == 200 and got["theme"]["background"]["source"] == long.strip(), (status, got)
     world.answers.append(json.dumps({"name": "Leaves", "shader": long}))
-    status, got = theme_maker.make(world.state, "slower", only="background", shader=long)
+    status, got = theme_maker.make(world.state, "slower", shader=long)
     assert status == 200 and got["background"]["source"] == long.strip(), (status, got)
     assert long.strip() in world.srv.posts[-1]["body"]["messages"][0]["content"][0]["text"]
     status, got = theme_maker.fix(world.state, "x", long, "Line 3: an error")

@@ -14,8 +14,10 @@
 #   is idle (no pointer makes it draw); reduced motion gives a still frame and a hidden tab stops
 #   it; an old saved Bokeh or layered animation loads as None; blocked storage leaves the page
 #   working. Describe a theme, on the provider stand-in, makes the theme and its background (a
-#   compile error fixed on the second try, the folded line under Haskap's name, Save and Adjust);
-#   Describe one makes a background alone. No page scrolls sideways at 1280 or 390 pixels.
+#   compile error fixed on the second try, the folded line under Haskap's name, Use and Adjust),
+#   or, asked for just a new background, a background alone kept in Yours with the theme colours
+#   unchanged (the Background pop-up has no Describe one). No page scrolls sideways at 1280 or
+#   390 pixels.
 # Used by: pytest (scripts/run_tests.py collects it). HASKAP_TEST_SHOTS names a directory for
 #   screenshots (each theme, each step of the pop-up).
 
@@ -1134,7 +1136,7 @@ def test_describe_a_theme_on_the_stand_in_model(served, tmp_path, monkeypatch):
         page.type("cozy autumn library")
         page.click("#tw-make")
         refused = page.js("await until(() => document.querySelector('.tw-dmsg.haskap.problem'), 30000); return document.querySelector('.tw-dmsg.haskap.problem').textContent")
-        buttons_off = page.js("return [document.getElementById('tw-adjust').disabled, document.getElementById('tw-save-made').disabled]")
+        buttons_off = page.js("return [document.getElementById('tw-adjust').disabled, document.getElementById('tw-use-made').disabled]")
         page.type("cozy autumn library")
         page.click("#tw-make")
         made = page.js("""const b = await until(() => document.querySelector('[data-part=theme-describe-made] [data-part=describe-fold]')?.closest('.tw-dbody'), 60000);
@@ -1144,7 +1146,8 @@ def test_describe_a_theme_on_the_stand_in_model(served, tmp_path, monkeypatch):
                     expanded: fold.getAttribute('aria-expanded'), stepsHidden: b.querySelector('[data-part=describe-steps]').hidden,
                     text: fold.nextElementSibling.nextElementSibling.textContent, swatches: b.querySelectorAll('.tw-dswatches span').length,
                     bg: p.style.getPropertyValue('--bg').trim(), canvas: !!p.querySelector('[data-part=theme-preview-background] canvas'),
-                    sliders: [...b.querySelectorAll('.tw-dbg input')].map(i => i.id)}""", timeout=90)
+                    sliders: [...b.querySelectorAll('.tw-dbg input')].map(i => i.id),
+                    use: document.getElementById('tw-use-made').textContent, adjust: document.getElementById('tw-adjust').hidden}""", timeout=90)
         _shot(page, "describe-made-folded")
         page.click("[data-part=theme-describe-made] [data-part=describe-fold]")
         steps = page.js("""const b = document.querySelector('[data-part=theme-describe-made] [data-part=describe-steps]');
@@ -1156,7 +1159,7 @@ def test_describe_a_theme_on_the_stand_in_model(served, tmp_path, monkeypatch):
         page.click("#tw-make")
         page.js("await until(() => document.querySelectorAll('[data-part=describe-fold]').length === 2, 60000); return 1", timeout=90)
         second = page.js("const f = document.querySelectorAll('[data-part=describe-fold]')[1]; return [f.textContent.replace(/Worked for \\d+ s/, 'Worked for N s'), f.nextElementSibling.nextElementSibling.textContent]")
-        page.click("#tw-save-made")
+        page.click("#tw-use-made")
         page.js("await until(() => !document.querySelector('[data-part=theme-describe-pop]') && HaskapAppearance.getPreferences().savedThemes.length === 1, 15000); return 1")
         saved = page.js("""await new Promise(r => setTimeout(r, 500)); const t = HaskapAppearance.getPreferences().savedThemes[0], b = HaskapBackdrop.get(), y = await HaskapBackdrop.yours.get(t.background.item);
             return {name: t.name, current: HaskapAppearance.current() === t.id, theme: t.background.effect, effect: b.effect, item: b.item === t.background.item, values: t.background.values,
@@ -1196,6 +1199,8 @@ def test_describe_a_theme_on_the_stand_in_model(served, tmp_path, monkeypatch):
         srv.shutdown()
     assert manual, "Create a theme has no description box"
     assert opening["text"].startswith("Tell me the look you want") and opening["below"], opening
+    assert "a whole theme with a background of its own, or just a new background" in opening["text"] and "—" not in opening["text"], opening
+    assert made["use"] == "Use this theme" and made["adjust"] is False, made
     assert "The answer was not a theme Haskap can use: the answer was not JSON" in refused, refused
     assert buttons_off == [True, True], buttons_off
     assert made["fold"].startswith("Worked for ") and made["fold"].endswith(" s · made the theme and its background · fixed 1 error"), made
@@ -1230,9 +1235,18 @@ def test_describe_a_theme_on_the_stand_in_model(served, tmp_path, monkeypatch):
     assert texts[4] == "Make a theme for: cozy autumn library", texts[4]
 
 
-# Describe one, in the Background pop-up: a background alone, written, checked and test-rendered;
-# Use it keeps it in Yours (made by Haskap) and chooses it, sliders included.
-def test_describe_one_makes_a_background_alone(served, tmp_path, monkeypatch):
+# The theme in use, its colours and the saved themes: what a background alone leaves unchanged.
+THEME_NOW = """return {theme: HaskapAppearance.current(), saved: HaskapAppearance.getPreferences().savedThemes.length,
+  colors: JSON.stringify(HaskapAppearance.currentLook().colors), corners: document.documentElement.dataset.corners}"""
+
+
+# The Background pop-up has no Describe one: Describe a theme makes a background alone when that
+# is all the person asks for. Asked for "just a new background", Haskap's answer (on the stand-in)
+# is a background alone, written, checked and test-rendered; the reply says the theme colours are
+# kept, the button says Use this background (with nothing to adjust), and using it keeps it in
+# Yours (made by Haskap) and puts it in use, the same as choosing it in Yours, sliders included.
+# The theme and its colours are unchanged and no theme is saved.
+def test_describe_a_theme_makes_a_background_alone(served, tmp_path, monkeypatch):
     from harness.ui import theme_maker
     from tests.ui.test_theme_maker import SHADER
 
@@ -1242,43 +1256,70 @@ def test_describe_one_makes_a_background_alone(served, tmp_path, monkeypatch):
     try:
         page.js("HaskapThemeWizard.lighten.heavyMs = 1e9; return 1")
         _background_popup(page)
-        page.click("#tw-describe-background")
-        page.js("await until(() => document.querySelector('[data-part=theme-describe-pop][data-only=background]') && document.activeElement?.id === 'tw-describe'); return 1")
-        title = page.js("return document.querySelector('[data-part=theme-describe-pop] h3').textContent")
-        page.type("ink slowly spreading in water")
+        background_page = page.js("""const w = document.querySelector('[data-part=theme-wizard]');
+            return {button: !!document.getElementById('tw-describe-background'), words: /Describe one/.test(w.textContent),
+                    legends: [...w.querySelectorAll('[data-step=background] legend')].map(l => l.textContent)}""")
+        _shot(page, "background-page")
+        page.js("document.getElementById('tw-cancel').click(); return 1")
+        _wait_closed(page)
+        before = page.js(THEME_NOW)
+        page.click("#as-describe-theme")
+        page.js("await until(() => document.querySelector('[data-part=theme-describe-pop]') && document.activeElement?.id === 'tw-describe'); return 1")
+        page.type("just a new background, keep my colours: ink slowly spreading in water")
         page.click("#tw-make")
-        made = page.js("""const f = await until(() => document.querySelector('[data-part=describe-fold]'), 60000);
-            return [f.textContent.replace(/Worked for \\d+ s/, 'Worked for N s'), f.nextElementSibling.nextElementSibling.textContent, document.getElementById('tw-use-made').disabled]""", timeout=90)
+        made = page.js("""const f = await until(() => document.querySelector('[data-part=describe-fold]'), 60000), b = f.closest('.tw-dbody');
+            return {fold: f.textContent.replace(/Worked for \\d+ s/, 'Worked for N s'), text: f.nextElementSibling.nextElementSibling.textContent,
+                    colours: b.querySelector('[data-part=describe-colours]').textContent, preview: b.querySelector('.tw-preview').getAttribute('aria-label'),
+                    canvas: !!b.querySelector('[data-part=theme-preview-background] canvas'), sliders: [...b.querySelectorAll('.tw-dbg input')].map(i => i.id),
+                    use: document.getElementById('tw-use-made').textContent, disabled: document.getElementById('tw-use-made').disabled,
+                    adjust: document.getElementById('tw-adjust').hidden}""", timeout=90)
+        page.click("[data-part=describe-fold]")
+        steps = page.js(STEPS)
+        _shot(page, "describe-background-alone")
         page.click("#tw-use-made")
-        chosen = page.js("""await until(() => !document.querySelector('[data-part=theme-describe-pop]') && document.querySelector('[data-part=background-yours] input:checked'), 15000);
+        used = page.js("""await until(() => !document.querySelector('[data-part=theme-describe-pop]') && HaskapBackdrop.get().effect === 'shader', 15000);
+            await new Promise(r => setTimeout(r, 300)); const b = HaskapBackdrop.get(), y = await HaskapBackdrop.yours.list();
+            return {effect: b.effect, name: b.name, item: !!y[0] && b.item === y[0].id, yours: y.map(r => [r.name, r.origin, r.kind]),
+                    renderer: document.querySelector('.haskap-backdrop').dataset.renderer}""")
+        after = page.js(THEME_NOW)
+        # In the Background pop-up it is the one of Yours chosen, with its sliders.
+        _background_popup(page)
+        chosen = page.js("""await until(() => document.querySelector('[data-part=background-yours] input:checked'), 15000);
             return [document.querySelector('[data-part=background-yours] input:checked').getAttribute('aria-label'), document.querySelector('[data-part=background-yours] li .tw-note').textContent,
                     [...document.querySelectorAll('[data-part=background-settings] input')].map(i => i.dataset.setting)]""")
-        page.click("#tw-save")
-        _wait_closed(page)
-        used = page.js("await new Promise(r => setTimeout(r, 300)); return [HaskapBackdrop.get().effect, HaskapBackdrop.get().name, document.querySelector('.haskap-backdrop').dataset.renderer]")
         assert page.errors == [], page.errors
     finally:
         page.close()
         srv.shutdown()
-    assert title == "Describe a background"
-    assert made == ["Worked for N s · made the background", "Here is “Ink in water”. Move the sliders to change it, or send more.", False], made
+    assert background_page["button"] is False and background_page["words"] is False, background_page
+    assert background_page["legends"][:2] == ["Animations", "From your files"], background_page
+    assert made["fold"] == "Worked for N s · made the background", made
+    assert made["text"] == "Here is “Ink in water”, a new background in your current theme colours. Move the sliders to change it, or send more.", made
+    assert made["colours"] == "Your theme colours, kept as they are" and made["preview"] == "Preview of Ink in water in your current theme", made
+    assert made["canvas"] and made["sliders"] == ["tw-dset-u_leaf", "tw-dset-u_glow", "tw-dset-u_speed", "tw-dset-u_count"], made
+    assert made["use"] == "Use this background" and made["disabled"] is False and made["adjust"] is True, made
+    assert steps[0] == ["ok", "Wrote a background alone", "“Ink in water”, in your current theme colours"], steps
+    assert [s[1] for s in steps[1:]] == ["It compiles", "Test-rendered 3 frames"], steps
+    assert used == {"effect": "shader", "name": "Ink in water", "item": True, "yours": [["Ink in water", "haskap", "shader"]], "renderer": "shader"}, used
+    assert after == before and after["saved"] == 0, (before, after)
     assert chosen[0] == "Use Ink in water" and chosen[1].startswith("Shader · Made by Haskap from your words"), chosen
     assert chosen[2] == ["u_leaf", "u_glow", "u_speed", "u_count"], chosen
-    assert used == ["shader", "Ink in water", "shader"], used
-    assert srv.posts[0]["body"]["system"] == theme_maker.background_instructions()
-    assert srv.posts[0]["body"]["messages"][0]["content"][0]["text"] == "Make a background for: ink slowly spreading in water"
+    # One request, on the theme route with the theme rules: the model chose a background alone.
+    assert len(srv.posts) == 1 and srv.posts[0]["body"]["system"] == theme_maker.instructions()
+    assert srv.posts[0]["body"]["messages"][0]["content"][0]["text"] == "Make a theme for: just a new background, keep my colours: ink slowly spreading in water"
 
 
-# The steps of Describe one's latest reply: [state, words, small print] of each.
+# The steps of Describe a theme's latest reply: [state, words, small print] of each.
 STEPS = """return [...document.querySelectorAll('[data-part=theme-describe-made]:last-of-type [data-part=describe-steps] li')].map(li => [li.dataset.s, li.querySelector('span').firstChild.textContent, li.querySelector('small')?.textContent || ''])"""
 
 
-# The optimize pass, never a refusal: a shader over 30,000 characters is written, checked, and sent
-# back to be made shorter with the same look. A rewrite that is worse (longer) is discarded and
-# the working one kept; a better one (shorter, still compiling and rendering cleanly) is kept.
-# While it runs the step says "Making it lighter…", never a model's name. The server reads a
-# request larger than its usual 64 KiB for these routes.
-def test_describe_one_makes_a_long_shader_shorter(served, tmp_path, monkeypatch):
+# The optimize pass, never a refusal, on a background alone from Describe a theme: a shader over
+# 30,000 characters is written, checked, and sent back to be made shorter with the same look. A
+# rewrite that is worse (longer) is discarded and the working one kept; a better one (shorter,
+# still compiling and rendering cleanly) is kept. While it runs the step says "Making it
+# lighter…", never a model's name. The server reads a request larger than its usual 64 KiB for
+# these routes.
+def test_describe_a_background_alone_makes_a_long_shader_shorter(served, tmp_path, monkeypatch):
     from tests.ui.test_theme_maker import MODEL, SHADER
 
     srv = _stand_in(monkeypatch)
@@ -1289,7 +1330,7 @@ def test_describe_one_makes_a_long_shader_shorter(served, tmp_path, monkeypatch)
     def script(provider, body, n):
         text = body["messages"][0]["content"][0]["text"]
         asked.append(text)
-        if text.startswith("Make a background for"):
+        if text.startswith("Make a theme for"):
             return {"text": json.dumps({"name": "Ink in water", "shader": long})}
         tries = sum(1 for t in asked if "works but is too" in t)
         return {"text": json.dumps({"name": "Ink in water", "shader": worse if tries == 1 else SHADER})}
@@ -1298,10 +1339,10 @@ def test_describe_one_makes_a_long_shader_shorter(served, tmp_path, monkeypatch)
     page = _open(served, tmp_path)
     try:
         page.js("HaskapThemeWizard.lighten.heavyMs = 1e9; return 1")
-        _background_popup(page)
-        page.click("#tw-describe-background")
+        _look(page)
+        page.click("#as-describe-theme")
         page.js("await until(() => document.activeElement?.id === 'tw-describe'); return 1")
-        page.type("ink slowly spreading in water")
+        page.type("just a new background: ink slowly spreading in water")
         page.click("#tw-make")
         working = page.js("""const li = await until(() => [...document.querySelectorAll('[data-part=describe-steps] li')].find(l => l.dataset.s === 'run' && /lighter/.test(l.textContent)), 60000);
             return li.textContent""", timeout=90)
@@ -1309,7 +1350,7 @@ def test_describe_one_makes_a_long_shader_shorter(served, tmp_path, monkeypatch)
         steps = page.js(STEPS)
         _shot(page, "describe-made-shorter")
         page.click("#tw-use-made")
-        kept = page.js("""await until(() => !document.querySelector('[data-part=theme-describe-pop]') && document.querySelector('[data-part=background-yours] input:checked'), 15000);
+        kept = page.js("""await until(() => !document.querySelector('[data-part=theme-describe-pop]') && HaskapBackdrop.get().effect === 'shader', 15000);
             const y = await HaskapBackdrop.yours.list(); return {n: y.length, size: y[0].source.length}""")
         # A request larger than 64 KiB reaches the route (its own bound is 1 MB).
         big = page.js("""const r = await post('/api/appearance/describe/fix', {description: 'x', shader: 'void main(){ gl_FragColor = vec4(1.0); }\\n// ' + 'p'.repeat(200000), reason: 'long'});
@@ -1323,8 +1364,8 @@ def test_describe_one_makes_a_long_shader_shorter(served, tmp_path, monkeypatch)
     assert states[-2:] == ["fix", "ok"] and steps[-2][1] == "Kept the version that works" and steps[-2][2] == "The rewrite was not lighter or shorter.", steps
     assert steps[-1][1] == "Made it lighter" and "characters, was" in steps[-1][2], steps
     assert all(MODEL not in " ".join(s) and "claude" not in " ".join(s).lower() for s in steps), steps
-    optimize = [t for t in asked if "works but is too" in t and "written for: ink" in t]
-    assert len(optimize) == 2 and all(t.startswith("This background shader, written for: ink slowly spreading in water, works but is too long (") for t in optimize), optimize
+    optimize = [t for t in asked if "works but is too" in t and "written for: just" in t]
+    assert len(optimize) == 2 and all(t.startswith("This background shader, written for: just a new background: ink slowly spreading in water, works but is too long (") for t in optimize), optimize
     assert all("Rewrite it lighter and shorter, keeping the same look" in t for t in optimize)
     assert f"({len(long.strip())} characters, " in optimize[0] and " ms per frame)" in optimize[0], optimize[0][:200]
     assert kept == {"n": 1, "size": len(SHADER.strip())}, kept
@@ -1333,8 +1374,9 @@ def test_describe_one_makes_a_long_shader_shorter(served, tmp_path, monkeypatch)
 
 # A heavy shader (here every shader counts as heavy) is sent back to be made lighter, with its
 # frame time; when no rewrite is lighter or shorter after 2 tries, the working one is kept anyway
-# (never refused, however long) with the plain warning, and can be used.
-def test_describe_one_keeps_a_heavy_shader_with_a_warning(served, tmp_path, monkeypatch):
+# (never refused, however long) with the plain warning, and can be used, on a background alone
+# from Describe a theme.
+def test_describe_a_background_alone_keeps_a_heavy_shader_with_a_warning(served, tmp_path, monkeypatch):
     from tests.ui.test_theme_maker import SHADER
 
     srv = _stand_in(monkeypatch)
@@ -1349,10 +1391,10 @@ def test_describe_one_keeps_a_heavy_shader_with_a_warning(served, tmp_path, monk
     page = _open(served, tmp_path)
     try:
         page.js("HaskapThemeWizard.lighten.heavyMs = 0; return 1")
-        _background_popup(page)
-        page.click("#tw-describe-background")
+        _look(page)
+        page.click("#as-describe-theme")
         page.js("await until(() => document.activeElement?.id === 'tw-describe'); return 1")
-        page.type("ink slowly spreading in water")
+        page.type("just a new background: ink slowly spreading in water")
         page.click("#tw-make")
         page.js("await until(() => document.querySelector('[data-part=describe-fold]'), 60000); return 1", timeout=90)
         steps = page.js(STEPS)
@@ -1360,7 +1402,7 @@ def test_describe_one_keeps_a_heavy_shader_with_a_warning(served, tmp_path, monk
         usable = page.js("return !document.getElementById('tw-use-made').disabled")
         _shot(page, "describe-kept-heavy")
         page.click("#tw-use-made")
-        kept = page.js("""await until(() => !document.querySelector('[data-part=theme-describe-pop]') && document.querySelector('[data-part=background-yours] input:checked'), 15000);
+        kept = page.js("""await until(() => !document.querySelector('[data-part=theme-describe-pop]') && HaskapBackdrop.get().effect === 'shader', 15000);
             return (await HaskapBackdrop.yours.list())[0].source.length""")
         assert page.errors == [], page.errors
     finally:
