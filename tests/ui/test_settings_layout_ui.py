@@ -183,7 +183,9 @@ def test_access_how_it_works_and_the_switch(journey, tmp_path):
           await until(() => document.getElementById('access-origin-now') || !document.getElementById('access-enable').hidden, 5000);
           const now = document.getElementById('access-origin-now');
           return {disabled: false, on: !!now, origin: now ? now.textContent : '',
-                  field: !document.getElementById('access-enable')?.hidden, change: !!document.getElementById('access-change')}""")
+                  field: !document.getElementById('access-enable')?.hidden, change: !!document.getElementById('access-change'),
+                  list: document.getElementById('access-origin')?.hasAttribute('list') || !!document.querySelector('datalist')}""")
+        assert sw.get("list") in (None, False), sw  # suggestions are buttons, not the browser's drop-down arrow
         if not sw["disabled"]:
             if sw["on"]:
                 assert sw["origin"].startswith("https://") and sw["change"], sw
