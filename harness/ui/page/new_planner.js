@@ -678,11 +678,14 @@ function npTlSummary(actions){
   const s = parts.slice(0, 4).join(', ') + (parts.length > 4 ? ' and ' + (parts.length - 4) + ' more' : '');
   return s[0].toUpperCase() + s.slice(1);
 }
+// The steps whose result is the message itself (a guest's verdict): a done turn that only did
+// these shows no Timeline, which would only repeat the message.
+const NP_TL_SELF = new Set(['give_verdict']);
 // A turn's Timeline (t: a turn of v.activity), for the top of its message; null when it did nothing.
 function npTimeline(cid, t){
   const acts = t.actions || [];
   const live = t.state === 'working';
-  if (!acts.length && !live) return null;
+  if (!live && acts.every(a => NP_TL_SELF.has(a.kind) && a.state === 'done')) return null;
   const box = el('div', 'np-tl'); box.dataset.part = 'np-timeline'; box.dataset.turn = t.id; box.dataset.state = live ? 'working' : 'done';
   const key = cid + ':tl:' + t.id;
   const refused = acts.filter(a => a.state === 'refused'), failed = acts.filter(a => a.state === 'failed');
@@ -1233,7 +1236,7 @@ async function renderAgentConversation(cid){
     for (const t of turns.values()) {
       if (placed.has(t.id)) continue;
       if (t.state === 'working') { running = t; continue; }
-      if (!(t.actions || []).length) continue;
+      if (!(t.actions || []).length || !npTimeline(cid, t)) continue;
       const b = npTurnBubble(cid, t);
       const after = [...msgs.children].find(k => Number(k.dataset.at) > Number(t.t1 || t.t0));
       if (after) msgs.insertBefore(b, after); else msgs.append(b);
