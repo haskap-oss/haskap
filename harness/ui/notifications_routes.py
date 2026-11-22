@@ -219,7 +219,8 @@ def _say_runs(out: _Out, before: dict | None, now: dict, planner: dict) -> None:
         part = "service-toast" if r["purpose"] == "service" else "run-toast"
         common = {"open": {"kind": "entryrun", "id": rid}, "conversation": cid, "run": rid}
 
-        def need(flag: bool, was: bool, key: str, event: str, title: str, words: str, action: str):
+        def need(flag: bool, was: bool, key: str, event: str, title: str, words: str, action: str,
+                 *, where=where, part=part, common=common):
             if flag and not was:
                 out.add(event, title, words, where, key=key, action=action, part=part, **common)
             elif not flag and was:

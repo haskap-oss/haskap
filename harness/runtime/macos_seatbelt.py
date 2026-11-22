@@ -938,7 +938,7 @@ def _controls(chrome=False, grants=None, extra=None):
             )
             got = json.loads(result.stdout.strip())
             if not isinstance(got, dict):
-                raise ValueError("control output is not an object")
+                raise ValueError("control output is not an object")  # noqa: TRY004 - handled with the JSON errors
             code = result.returncode
             if chrome:
                 browser = subprocess.run(

@@ -227,7 +227,7 @@ def wheel_for(p: dict, tags: list, source: bool = True) -> dict:
         fname = w["url"].rsplit("/", 1)[-1]
         try:
             _n, _v, _b, wtags = parse_wheel_filename(fname)
-        except Exception:  # noqa: BLE001 - a name that is not a wheel's is never chosen
+        except Exception:  # noqa: BLE001, S112 - a name that is not a wheel's is never chosen
             continue
         score = min((rank[str(t)] for t in wtags if str(t) in rank), default=None)
         if score is not None and (best is None or score < best[0]):

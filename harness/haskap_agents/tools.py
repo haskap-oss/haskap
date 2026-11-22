@@ -82,7 +82,7 @@ class Server(rehost_tools.Tools):
             if action is not None:
                 try:
                     self.recorder.finish(action, text, bool(error))
-                except Exception:  # noqa: BLE001 - recording never stops a call
+                except Exception:  # noqa: BLE001, S110 - recording never stops a call
                     pass
         self.calls.append({"tool": name, "error": bool(error)})
         return {"content": [{"type": "text", "text": text}], "isError": bool(error)}

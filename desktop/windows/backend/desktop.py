@@ -373,7 +373,7 @@ class DockerBackend:
         try:
             report = json.loads(result.stdout)
             if not isinstance(report, dict):
-                raise ValueError("invalid report")
+                raise ValueError("invalid report")  # noqa: TRY004 - handled with the JSON errors
         except ValueError:
             report = {"detail": (result.stderr or result.stdout or "probe failed").strip()[-1000:]}
         if result.returncode or report.get("ok") is not True:

@@ -98,7 +98,7 @@ def main(argv=None):
             raise safety.UninstallError('This helper requires Linux.')
         process_request(args.from_app, check_only=args.check_only)
         return 0
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001 - any failure is reported, never a traceback
         print('Removal stopped: ' + str(error), file=sys.stderr)
         return 1
 

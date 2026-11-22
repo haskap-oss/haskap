@@ -90,7 +90,7 @@ def readiness() -> tuple[bool, str]:
     try:
         ok, why = macos_sandbox.available()
         routed = ok and (macos_sandbox.same_user_ready() or macos_worker.routing_enabled())
-    except Exception as exc:  # a probe that cannot run is not a ready sandbox
+    except Exception as exc:  # noqa: BLE001 - a probe that cannot run is not a ready sandbox
         ok, routed, why = False, False, f"the readiness check failed ({type(exc).__name__})"
     if not ok:
         return False, f"{NOT_READY}: {why or 'no reason given'}."
@@ -533,7 +533,7 @@ def chat_reply(output: bytes) -> str:
             continue
         event = json.loads(line)
         if not isinstance(event, dict):
-            raise ValueError("unreadable event")
+            raise ValueError("unreadable event")  # noqa: TRY004 - the documented unreadable-stream error
         kind = event.get("type")
         if kind in ("error", "turn.failed"):
             raise ValueError("turn failed")

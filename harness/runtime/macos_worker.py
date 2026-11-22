@@ -706,7 +706,7 @@ def run_controls(lease: Lease, *, host_pid: int, peer_pid=None) -> list:
         code, data = _launch_capturing(lease, argv, policy, paths["root"])
         got = json.loads(data.decode().strip() or "{}")
         if not isinstance(got, dict):
-            raise ValueError("control output is not an object")
+            raise ValueError("control output is not an object")  # noqa: TRY004 - handled with the JSON errors
     except (OSError, ValueError, WorkerError, subprocess.TimeoutExpired):
         return [REASON_CONTROLS + ": the controls did not run in the worker slot"]
     LAST_CONTROLS.update(got)

@@ -299,7 +299,7 @@ class ChatService:
             result = {"status": "done", "text": reply}
         except ChatError as exc:
             result = {"status": "error", "error": str(exc)}
-        except Exception:
+        except Exception:  # noqa: BLE001 - the job thread must always record an outcome
             result = {"status": "error", "error": "The native conversation could not complete. Check the connection and try a new message."}
         with self._lock:
             self._jobs[key].update(result)

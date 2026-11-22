@@ -25,7 +25,7 @@ import mimetypes
 import re
 import shutil
 import time
-from http.cookies import SimpleCookie
+from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -300,7 +300,7 @@ class PreviewHandler(BaseHTTPRequestHandler):
         cookies = SimpleCookie()
         try:
             cookies.load(self.headers.get("Cookie", ""))
-        except Exception:
+        except CookieError:
             pass
         mode = cookies.get("haskap_preview")
         return mode.value if mode and mode.value in SCENARIOS else self.server.scenario
@@ -363,7 +363,7 @@ class PreviewHandler(BaseHTTPRequestHandler):
                 raise ValueError("body too large")
             body = json.loads(self.rfile.read(size) or b"{}")
             if not isinstance(body, dict):
-                raise ValueError("expected object")
+                raise ValueError("expected object")  # noqa: TRY004 - handled with the JSON errors
         except (ValueError, json.JSONDecodeError):
             self._send(400, b'{"error":"Invalid preview request"}', "application/json")
             return
