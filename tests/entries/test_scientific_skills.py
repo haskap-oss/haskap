@@ -1,5 +1,5 @@
 # tests/entries/test_scientific_skills.py
-# Purpose: Checks the Scientific Skills pack (K-Dense's scientific-agent-skills, all 177 kept):
+# Purpose: Checks the Scientific Skills pack (K-Dense's scientific-agent-skills, 174 of 177 kept: the three with licences that are not free are not imported):
 #   155 offered (its OpenRouter, OpenAI and Anthropic calls through the proxy, its services on
 #   the person's connected accounts), each left out for its stated reason (a licence that is
 #   not open source, a tool outside Python, a package published only as source, a web app or
@@ -85,8 +85,10 @@ def test_every_account_free_skill_is_offered_and_each_left_out_says_why():
     assert e.source_refusal() == "" and packs.problems(e) == []
     offered = {s.name for s in m.pack.skills}
     kept = {p.name for p in (e.source_dir / "skills").iterdir() if p.is_dir()}
-    # Every skill is kept; those not offered are each named in its manifest with the reason.
-    assert len(kept) == 177 and len(offered) == 155 and offered <= kept
+    # Every skill but the three not free is kept; those not offered are each named in its
+    # manifest with the reason. The three not free are not on disk at all.
+    assert len(kept) == 174 and len(offered) == 155 and offered <= kept
+    assert not kept & {"rowan", "what-if-oracle", "deepspot-m"}
     header = (e.adapter_dir / "manifest.yaml").read_text()
     for name in kept - offered:
         assert f"# * {name}:" in header or f" {name}," in header or f", {name}:" in header, name

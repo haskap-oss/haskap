@@ -735,15 +735,14 @@ Each pack is kept unmodified in catalog_upstream/<id>, in full or in part as its
   1f837447b20bb6f0e72d87b80ece1c221c362c7d): MIT, Copyright (c) 2025 Corey Haines. Its
   collector runs on Node.js 24.21.0 (MIT), downloaded unmodified from nodejs.org at install.
 * scientific-agent-skills, for the scientific-skills entry (Scientific Skills)
-  (K-Dense-AI/scientific-agent-skills, commit 2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5; kept
-  whole in catalog_upstream/scientific-skills: all 177 skills and the licence, 155 offered):
+  (K-Dense-AI/scientific-agent-skills, commit 2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5; in
+  part in catalog_upstream/scientific-skills: 174 of its 177 skills and the licence, 155 offered):
   MIT, Copyright (c) 2025 K-Dense Inc.; most skills name a licence in their front matter,
   often that of the tool they describe (MIT, Apache-2.0, BSD, GPL, CC-BY-4.0 and others), and
-  primekg, glycoengineering and phylogenetics say "Unknown". Three skills in the pinned copy
-  declare licences that are not free and are kept only because the import is whole; none of
-  them is offered here: what-if-oracle (CC BY-NC-SA 4.0, offered only as the What-If Oracle
-  entry, below), rowan ("Proprietary (API key required)") and deepspot-m
-  (PolyForm-Noncommercial-1.0.0). Its scientific Python environment's 451 wheels are pinned by
+  primekg, glycoengineering and phylogenetics say "Unknown". The three skills whose licences
+  are not free are left out of the import, so they are never downloaded with this entry:
+  what-if-oracle (CC BY-NC-SA 4.0, offered only as the What-If Oracle entry, below), rowan
+  ("Proprietary (API key required)") and deepspot-m (PolyForm-Noncommercial-1.0.0). Its scientific Python environment's 451 wheels are pinned by
   hash in `adapters/scientific_skills_adapter/requirements.lock`, each under its own
   open-source licence (BSD, MIT, Apache-2.0, LGPL, GPL, MPL, CeCILL, ZPL and the PSF's; PyMuPDF
   2.0 and pymupdf4llm AGPL-3.0, with PyMuPDF's small built-in layout model; RDKit
