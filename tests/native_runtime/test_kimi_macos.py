@@ -51,8 +51,8 @@ def tearDownModule():
 
 
 def _base(extra: str) -> str:
-    return "\n".join(["(version 1)", "(deny default)", "(allow process-exec process-fork)",
-                      "(allow sysctl-read)", "(allow file-read*)", extra])
+    return ("(version 1)\n(deny default)\n(allow process-exec process-fork)\n"
+            f"(allow sysctl-read)\n(allow file-read*)\n{extra}")
 
 
 # Run inside a policy: binds 0.0.0.0:PORT (SO_REUSEADDR) and listens; prints whether it could.

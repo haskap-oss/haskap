@@ -115,7 +115,7 @@ def read_state(layout, labels) -> SystemState:
         if path.is_file():
             state.files[str(path)] = path.read_bytes()
     for path in [layout.base, layout.helper, layout.sockets, layout.workers,
-                 *[layout.workers / ("slot%d" % i) for i in range(1, model.MAX_SLOTS + 1)]]:
+                 *[layout.workers / f"slot{i:d}" for i in range(1, model.MAX_SLOTS + 1)]]:
         if path.is_dir():
             info = os.lstat(path)
             state.dirs[str(path)] = (info.st_uid, info.st_mode & 0o7777)
@@ -152,7 +152,8 @@ class Step:
 
     def describe(self):
         if self.argv:
-            return "%s\n    $ %s" % (self.text, " ".join(shlex.quote(a) for a in self.argv))
+            command = " ".join(shlex.quote(a) for a in self.argv)
+            return f"{self.text}\n    $ {command}"
         return self.text
 
 
@@ -166,8 +167,8 @@ def _dir_step(path, mode, uid, gid, state, ours, *, shared=False):
         owner, current = state.dirs[key]
         if shared and owner == 0 and not current & 0o022:
             return None
-        raise InstallError("%s exists and was not created by this installer" % key)
-    return Step("directory %s (%o, %d:%d)" % (path, mode, uid, gid),
+        raise InstallError(f"{key} exists and was not created by this installer")
+    return Step(f"directory {path} ({mode:o}, {uid:d}:{gid:d})",
                 mkdir=(key, mode, uid, gid), record={"dirs": [key]})
 
 
@@ -183,8 +184,8 @@ def install_plan(layout, state, *, owner_name, owner_uid, owner_gid, slots_count
     for slot in previous:
         if state.users.get(slot.name) not in (None, slot.uid) or \
                 state.groups.get(slot.name) not in (None, slot.gid):
-            raise InstallError("journaled worker account %s was changed outside the installer"
-                               % slot.name)
+            raise InstallError(f"journaled worker account {slot.name} was changed outside "
+                               "the installer")
     slots = model.allocate(slots_count, used_uids=state.users.values(),
                            used_gids=state.groups.values(), existing_users=state.users,
                            existing_groups=state.groups, previous=previous)
@@ -195,12 +196,12 @@ def install_plan(layout, state, *, owner_name, owner_uid, owner_gid, slots_count
     for slot in slots:
         plist = str(slot.plist(layout))
         if plist in state.files and plist not in ours:
-            raise InstallError("%s exists and was not created by this installer" % plist)
+            raise InstallError(f"{plist} exists and was not created by this installer")
         if slot.label in state.loaded and plist not in ours:
-            raise InstallError("launchd job %s exists and is not ours" % slot.label)
+            raise InstallError(f"launchd job {slot.label} exists and is not ours")
     for path in (layout.config, layout.launcher, layout.tool_probe):
         if str(path) in state.files and str(path) not in ours:
-            raise InstallError("%s exists and was not created by this installer" % path)
+            raise InstallError(f"{path} exists and was not created by this installer")
 
     launcher_bytes = launcher_bytes if launcher_bytes is not None else model.LAUNCHER_SOURCE.read_bytes()
     tool_probe_bytes = (tool_probe_bytes if tool_probe_bytes is not None
@@ -231,9 +232,9 @@ def install_plan(layout, state, *, owner_name, owner_uid, owner_gid, slots_count
         if slot.name not in state.groups:
             for argv in (["-create", "/Groups/" + slot.name],
                          ["-create", "/Groups/" + slot.name, "PrimaryGroupID", str(slot.gid)],
-                         ["-create", "/Groups/" + slot.name, "RealName", "Haskap worker %d" % slot.index],
+                         ["-create", "/Groups/" + slot.name, "RealName", f"Haskap worker {slot.index:d}"],
                          ["-create", "/Groups/" + slot.name, "Password", "*"]):
-                steps.append(Step("worker group %s (gid %d)" % (slot.name, slot.gid),
+                steps.append(Step(f"worker group {slot.name} (gid {slot.gid:d})",
                                   argv=[DSCL, "."] + argv,
                                   record={"groups": [slot.name]}))
         if slot.name not in state.users:
@@ -242,13 +243,13 @@ def install_plan(layout, state, *, owner_name, owner_uid, owner_gid, slots_count
                          ["-create", "/Users/" + slot.name, "PrimaryGroupID", str(slot.gid)],
                          ["-create", "/Users/" + slot.name, "UserShell", "/usr/bin/false"],
                          ["-create", "/Users/" + slot.name, "NFSHomeDirectory", "/var/empty"],
-                         ["-create", "/Users/" + slot.name, "RealName", "Haskap worker %d" % slot.index],
+                         ["-create", "/Users/" + slot.name, "RealName", f"Haskap worker {slot.index:d}"],
                          ["-create", "/Users/" + slot.name, "Password", "*"],
                          ["-create", "/Users/" + slot.name, "IsHidden", "1"]):
-                steps.append(Step("worker user %s (uid %d, non-login)" % (slot.name, slot.uid),
+                steps.append(Step(f"worker user {slot.name} (uid {slot.uid:d}, non-login)",
                                   argv=[DSCL, "."] + argv,
                                   record={"users": [slot.name]}))
-        steps.append(Step("journal worker slot %d" % slot.index,
+        steps.append(Step(f"journal worker slot {slot.index:d}",
                           record={"slots": [{"index": slot.index, "uid": slot.uid,
                                              "gid": slot.gid, "name": slot.name}]}))
     if any(s.name not in state.users or s.name not in state.groups for s in slots):
@@ -257,21 +258,21 @@ def install_plan(layout, state, *, owner_name, owner_uid, owner_gid, slots_count
     for slot in slots:
         root = slot.root(layout)
         steps.append(_dir_step(root, model.SLOT_MODE, 0, slot.gid, state, ours_dirs))
-        steps.append(Step("reset ACL of %s" % root, argv=[CHMOD, "-N", str(root)]))
-        steps.append(Step("owner access to %s run roots" % slot.name,
-                          argv=[CHMOD, "+a", "user:%s allow %s" % (owner_name, OWNER_ACL), str(root)]))
-        steps.append(Step("%s access to its own run roots only" % slot.name,
-                          argv=[CHMOD, "+a", "user:%s allow %s" % (slot.name, SLOT_ACL), str(root)]))
+        steps.append(Step(f"reset ACL of {root}", argv=[CHMOD, "-N", str(root)]))
+        steps.append(Step(f"owner access to {slot.name} run roots",
+                          argv=[CHMOD, "+a", f"user:{owner_name} allow {OWNER_ACL}", str(root)]))
+        steps.append(Step(f"{slot.name} access to its own run roots only",
+                          argv=[CHMOD, "+a", f"user:{slot.name} allow {SLOT_ACL}", str(root)]))
     if changed:
         for label in sorted(state.loaded & {s.label for s in slots}):
-            steps.append(Step("stop %s before replacing its files" % label,
+            steps.append(Step(f"stop {label} before replacing its files",
                               argv=[LAUNCHCTL, "bootout", "system/" + label], allow_fail=True))
         for path, data in files:
-            steps.append(Step("install %s" % path, write=(str(path), data, 0o644, 0, 0),
+            steps.append(Step(f"install {path}", write=(str(path), data, 0o644, 0, 0),
                               record={"files": [str(path)]}))
     for slot in slots:
         if changed or slot.label not in state.loaded:
-            steps.append(Step("register on-demand job %s (starts only on connection)" % slot.label,
+            steps.append(Step(f"register on-demand job {slot.label} (starts only on connection)",
                               argv=[LAUNCHCTL, "bootstrap", "system", str(slot.plist(layout))],
                               record={"labels": [slot.label]}))
     return steps
@@ -285,21 +286,21 @@ def uninstall_plan(layout, state, journal, *, remove_data=False, nonempty=()):
     slots = [model.Slot(int(s["index"]), int(s["uid"]), int(s["gid"])) for s in journal.get("slots", [])]
     blocked = [str(s.root(layout)) for s in slots if str(s.root(layout)) in nonempty]
     if blocked and not remove_data:
-        raise InstallError("worker run data remains in %s; re-run with --remove-worker-data "
-                           "to delete it" % ", ".join(blocked))
+        raise InstallError(f"worker run data remains in {', '.join(blocked)}; re-run with "
+                           "--remove-worker-data to delete it")
     for label in journal.get("labels", []):
-        steps.append(Step("unregister %s" % label, argv=[LAUNCHCTL, "bootout", "system/" + label],
+        steps.append(Step(f"unregister {label}", argv=[LAUNCHCTL, "bootout", "system/" + label],
                           allow_fail=True))
     for slot in slots:
         if state.users.get(slot.name) == slot.uid:
-            steps.append(Step("end every remaining %s process" % slot.name,
+            steps.append(Step(f"end every remaining {slot.name} process",
                               argv=[PKILL, "-KILL", "-U", str(slot.uid)], allow_fail=True))
     for path in journal.get("files", []):
-        steps.append(Step("remove %s" % path, remove=path))
+        steps.append(Step(f"remove {path}", remove=path))
     for slot in slots:
         root = str(slot.root(layout))
         if root in nonempty:
-            steps.append(Step("delete worker run data in %s" % root, rmtree=root))
+            steps.append(Step(f"delete worker run data in {root}", rmtree=root))
     # Only accounts this installer created, and only while their IDs still
     # match the journal (a partially journaled slot is matched by name alone).
     known = {s.name: s for s in slots}
@@ -310,15 +311,15 @@ def uninstall_plan(layout, state, journal, *, remove_data=False, nonempty=()):
             if not name.startswith(model.ACCOUNT_PREFIX) or name not in current:
                 continue
             if name in known and current[name] != ident(known[name]):
-                raise InstallError("worker %s %s changed outside the installer" % (kind, name))
-            steps.append(Step("delete worker %s %s" % (kind, name),
+                raise InstallError(f"worker {kind} {name} changed outside the installer")
+            steps.append(Step(f"delete worker {kind} {name}",
                               argv=[DSCL, ".", "-delete",
                                     ("/Users/" if kind == "user" else "/Groups/") + name]))
     steps.append(Step("remove the socket directory contents", rmtree=str(layout.sockets)
                       if str(layout.sockets) in journal.get("dirs", []) else None))
     steps.append(Step("remove the journal", remove=str(layout.journal)))
     for path in sorted(journal.get("dirs", []), key=lambda p: -len(p)):
-        steps.append(Step("remove directory %s if empty" % path, rmdir=path))
+        steps.append(Step(f"remove directory {path} if empty", rmdir=path))
     return [s for s in steps if s.argv or s.write or s.mkdir or s.remove or s.rmdir or s.rmtree
             or s.record]
 
@@ -367,7 +368,7 @@ def apply(steps, layout, *, journal, write_journal=True, out=sys.stdout):
             done = subprocess.run(step.argv, capture_output=True, text=True, check=False)
             if done.returncode and not step.allow_fail:
                 save()
-                raise InstallError("step failed (%s): %s" % (step.text, done.stderr.strip()[:300]))
+                raise InstallError(f"step failed ({step.text}): {done.stderr.strip()[:300]}")
         if step.mkdir:
             path, mode, uid, gid = step.mkdir
             if os.path.islink(path):
@@ -389,7 +390,7 @@ def apply(steps, layout, *, journal, write_journal=True, out=sys.stdout):
             try:
                 os.rmdir(step.rmdir)
             except OSError:
-                print("  kept non-empty %s" % step.rmdir, file=out)
+                print(f"  kept non-empty {step.rmdir}", file=out)
         if step.record:
             _merge(journal, step.record)
             if step.remove != str(layout.journal):
@@ -429,7 +430,7 @@ def _python(path):
             break
         info = os.stat(item)
         if info.st_uid != 0 or info.st_mode & 0o022:
-            raise InstallError("the worker interpreter %s is not root-owned and protected" % real)
+            raise InstallError(f"the worker interpreter {real} is not root-owned and protected")
     return real
 
 
@@ -470,7 +471,7 @@ def main(argv=None):
             steps = uninstall_plan(layout, state, journal, remove_data=args.remove_worker_data,
                                    nonempty=nonempty)
         if args.dry_run:
-            print("Dry run: %s plan (nothing is changed)" % args.action)
+            print(f"Dry run: {args.action} plan (nothing is changed)")
             print_plan(steps)
             if args.render:
                 for step in steps:
@@ -478,13 +479,13 @@ def main(argv=None):
                         target = args.render / step.write[0].lstrip("/")
                         target.parent.mkdir(parents=True, exist_ok=True)
                         target.write_bytes(step.write[1])
-                print("Rendered files under %s" % args.render)
+                print(f"Rendered files under {args.render}")
             return 0
         apply(steps, layout, journal=journal)
         print("Done. Restart Haskap to re-run the native readiness checks.")
         return 0
     except (InstallError, model.WorkerError, KeyError, OSError) as error:
-        print("worker helper %s refused: %s" % (args.action, error), file=sys.stderr)
+        print(f"worker helper {args.action} refused: {error}", file=sys.stderr)
         return 1
 
 

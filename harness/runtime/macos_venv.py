@@ -208,7 +208,7 @@ def _version(cfg: dict, venv: str) -> str:
     for key in ("version_info", "version"):
         match = _VERSION.match(cfg.get(key, ""))
         if match:
-            return "%s.%s" % match.groups()
+            return "{}.{}".format(*match.groups())
     try:
         libs = [n for n in os.listdir(os.path.join(venv, "lib"))
                 if re.fullmatch(r"python\d+\.\d+", n)]
@@ -313,7 +313,7 @@ def interpreter_files(manifest: dict):
     match = re.fullmatch(r"python/bin/python(\d+\.\d+)", binary)
     if not match:
         raise VenvError("the bundled runtime manifest names an unexpected interpreter")
-    return binary, "python/lib/libpython%s.dylib" % match.group(1)
+    return binary, f"python/lib/libpython{match.group(1)}.dylib"
 
 
 def verify_interpreter(runtime: str) -> dict:
@@ -424,9 +424,8 @@ def fingerprint(venv: str, skip, extra: str = "") -> str:
     """A key for the owner venv's current state (names, kinds, sizes, times, modes, links)."""
     digest = hashlib.sha256(extra.encode() + b"\n")
     for rel, (kind, info, link) in sorted(_scan(venv, skip).items()):
-        digest.update(("%s\0%s\0%d\0%d\0%o\0%s\n" % (
-            rel, kind, info.st_size, info.st_mtime_ns, stat.S_IMODE(info.st_mode),
-            link or "")).encode())
+        digest.update((f"{rel}\0{kind}\0{info.st_size:d}\0{info.st_mtime_ns:d}\0"
+                       f"{stat.S_IMODE(info.st_mode):o}\0{link or ''}\n").encode())
     return digest.hexdigest()
 
 
@@ -437,11 +436,11 @@ def snapshot(root: str) -> str:
         top = os.stat(root, follow_symlinks=False)
     except OSError:
         return ""
-    digest.update(("%d\0%d\0%o\n" % (top.st_ino, top.st_ctime_ns, top.st_mode)).encode())
+    digest.update(f"{top.st_ino:d}\0{top.st_ctime_ns:d}\0{top.st_mode:o}\n".encode())
     for rel, (kind, info, link) in sorted(_scan(root, lambda rel: False).items()):
-        digest.update(("%s\0%s\0%d\0%d\0%d\0%d\0%o\0%s\n" % (
-            rel, kind, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns,
-            info.st_mode, link or "")).encode())
+        digest.update((f"{rel}\0{kind}\0{info.st_ino:d}\0{info.st_size:d}\0"
+                       f"{info.st_mtime_ns:d}\0{info.st_ctime_ns:d}\0{info.st_mode:o}\0"
+                       f"{link or ''}\n").encode())
     return digest.hexdigest()
 
 
@@ -621,7 +620,7 @@ def relocate(plan: Plan, dest: str, *, interpreter: str, skip) -> dict:
             if key == "home":
                 line = "home = " + os.path.dirname(interpreter)
             elif key in ("executable", "base-executable"):
-                line = "%s = %s" % (key, interpreter)
+                line = f"{key} = {interpreter}"
             elif key == "command":
                 continue
             lines.append(line)
@@ -700,7 +699,7 @@ def copy_runtime(plan: Plan, dest: str) -> dict:
     """
     manifest = plan.manifest
     runtime = plan.runtime
-    site = "python/lib/python%s/site-packages/" % plan.version
+    site = f"python/lib/python{plan.version}/site-packages/"
     links = manifest.get("symlinks", {})
 
     def wanted(rel):

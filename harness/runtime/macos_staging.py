@@ -322,7 +322,7 @@ class Workspace:
         if not (os.path.isdir(path) or os.path.isfile(path)) or os.path.islink(path):
             raise StagingError("a staged path must be an existing file or directory")
         self.count += 1
-        holder = self.root / ("%s%02d" % ("rt" if runtime else "t", self.count))
+        holder = self.root / f"{'rt' if runtime else 't'}{self.count:02d}"
         holder.mkdir(mode=STAGE_DIR_MODE)
         name = os.path.basename(path) or "root"
         tree = Tree(path, str(holder / name), runtime=runtime,
@@ -360,7 +360,7 @@ class Workspace:
         if not parent.exists():
             parent.mkdir(mode=STAGE_DIR_MODE)
         self.venv_count += 1
-        holder = parent / ("%s%02d-%s" % (label[0], self.venv_count, label[1:17]))
+        holder = parent / f"{label[0]}{self.venv_count:02d}-{label[1:17]}"
         holder.mkdir(mode=STAGE_DIR_MODE)
         return holder
 
@@ -422,8 +422,8 @@ class Workspace:
         except venvs.VenvError as error:
             raise StagingError(str(error)) from None
         except OSError as error:
-            raise StagingError("a Python venv could not be relocated (%s)"
-                               % type(error).__name__) from None
+            raise StagingError("a Python venv could not be relocated "
+                               f"({type(error).__name__})") from None
         if current is not None:
             self.retired.append(current)
         self.venvs[owner] = copy

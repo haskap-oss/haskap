@@ -150,13 +150,13 @@ def test_an_installed_entry_shows_its_setup_and_connects_an_account(journey, tmp
         assert got["refused"].startswith("Not added: left-pad-not-locked (asked for while it worked)."), got
         assert got["msg"] == "stand-in refusal of hermes-agent[voice]", got
         # Connect Telegram: its Connect pop-up, a stand-in token pasted and saved.
-        page.js("""document.querySelector('[data-part=entry-account][data-account=telegram] [data-part=entry-account-connect]').click();
+        page.js(f"""document.querySelector('[data-part=entry-account][data-account=telegram] [data-part=entry-account-connect]').click();
             await until(() => document.querySelector('[data-part=entry-account-pop]'), 5000);
             const f = [...document.querySelectorAll('[data-part=entry-account-pop] [data-part=entry-account-field]')];
-            f[0].value = '%s'; f[1].value = '12345';
+            f[0].value = '{TOKEN}'; f[1].value = '12345';
             document.querySelector('[data-part=entry-account-save]').click();
             await until(() => document.querySelector('[data-part=entry-account][data-account=telegram][data-connected="1"]'), 10000);
-            return 1""" % TOKEN)
+            return 1""")
         assert accounts.connected("telegram")
         assert TOKEN not in page.js("return document.documentElement.outerHTML")
         # A memory file opens rendered as Markdown.

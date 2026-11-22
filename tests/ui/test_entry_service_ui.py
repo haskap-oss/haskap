@@ -161,13 +161,13 @@ def test_the_gateway_runs_on_its_own_and_says_where_it_is(journey, gateway):
         assert not page.js("return !!document.querySelector('[data-part=entry-service-start],[data-part=entry-service-open]')")
         _shoot(page, "no-bot")
         # A bot with nobody allowed: it stays off and says to choose who.
-        page.js("""document.querySelector('[data-part=entry-service-connect]').click();
+        page.js(f"""document.querySelector('[data-part=entry-service-connect]').click();
             await until(() => document.querySelector('[data-part=entry-account-pop]'), 5000);
             const f = [...document.querySelectorAll('[data-part=entry-account-pop] [data-part=entry-account-field]')];
-            f[0].value = '{}';
+            f[0].value = '{TOKEN}';
             document.querySelector('[data-part=entry-account-save]').click();
             await until(() => /say who may message/.test(document.querySelector('[data-part=entry-account-pop]').innerText), 10000);
-            document.querySelector('[data-part=entry-account-pop] [data-part=pop-close]').click(); return 1""".format(TOKEN))
+            document.querySelector('[data-part=entry-account-pop] [data-part=pop-close]').click(); return 1""")
         services.tick(state)
         assert not procs
         _redraw(page)

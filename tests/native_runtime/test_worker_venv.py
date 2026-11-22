@@ -84,7 +84,7 @@ PYTHON = VENV_PYTHON["python"] if VENV_PYTHON else sys.executable
 BASE = VENV_PYTHON["prefix"] if VENV_PYTHON else os.path.realpath(sys.base_prefix)
 SYSTEM = [BASE, "/usr", "/bin", "/System"]
 PACKAGE = "haskapvenvprobe"
-VERSION = VENV_PYTHON["version"] if VENV_PYTHON else "%d.%d" % sys.version_info[:2]
+VERSION = VENV_PYTHON["version"] if VENV_PYTHON else "{}.{}".format(*sys.version_info[:2])
 
 
 def make_wheel(folder: Path) -> Path:
@@ -101,7 +101,7 @@ def make_wheel(folder: Path) -> Path:
     record = []
     for name, data in files.items():
         digest = base64.urlsafe_b64encode(hashlib.sha256(data).digest()).rstrip(b"=").decode()
-        record.append("%s,sha256=%s,%d" % (name, digest, len(data)))
+        record.append(f"{name},sha256={digest},{len(data)}")
     record.append(dist + "/RECORD,,")
     path = folder / (PACKAGE + "-1.0-py3-none-any.whl")
     with zipfile.ZipFile(path, "w") as archive:
@@ -181,8 +181,8 @@ class Relocation(VenvFixture):
     def test_a_venv_is_relocated_read_only_and_runs_with_its_package(self):
         job, argv, writes, reads, _h, _p, env, _cwd = self.prepare(
             argv=[str(self.venv / "bin" / "python"), "-c",
-                  "import sys, %s as m; print(sys.prefix); print(m.VALUE)" % PACKAGE],
-            readable=[self.proj], env={"PATH": "%s/bin:/usr/bin" % self.venv,
+                  f"import sys, {PACKAGE} as m; print(sys.prefix); print(m.VALUE)"],
+            readable=[self.proj], env={"PATH": f"{self.venv}/bin:/usr/bin",
                                        "VIRTUAL_ENV": str(self.venv)})
         self.addCleanup(self.space.finish, job)
         copy = Path(argv[0]).parents[1]
@@ -190,13 +190,13 @@ class Relocation(VenvFixture):
         self.assertIn(str(copy), reads)
         self.assertEqual(writes, [])
         self.assertEqual(env["VIRTUAL_ENV"], str(copy))
-        self.assertEqual(env["PATH"], "%s/bin:/usr/bin" % copy)
+        self.assertEqual(env["PATH"], f"{copy}/bin:/usr/bin")
         # The project tree is staged without its venv; the venv is its own copy.
         staged_proj = [Path(r) for r in reads if Path(r).name == "proj"][0]
         self.assertTrue((staged_proj / "main.py").is_file())
         self.assertFalse(os.path.lexists(staged_proj / ".venv"))
         cfg = (copy / "pyvenv.cfg").read_text()
-        self.assertIn("home = %s" % os.path.dirname(os.path.realpath(PYTHON)), cfg)
+        self.assertIn(f"home = {os.path.dirname(os.path.realpath(PYTHON))}", cfg)
         self.assertNotIn(str(self.venv), cfg)
         out = subprocess.run(argv, capture_output=True, text=True, env={"PATH": "/usr/bin"})
         self.assertEqual(out.returncode, 0, out.stderr)
@@ -209,7 +209,7 @@ class Relocation(VenvFixture):
             self.assertTrue(text.startswith(
                 f'#!/bin/sh\n\'\'\'exec\' "{copy}/bin/python" "$0" "$@"\n\' \'\'\'\n'))
         else:
-            self.assertTrue(text.startswith("#!%s/bin/python" % copy))
+            self.assertTrue(text.startswith(f"#!{copy}/bin/python"))
         self.assertNotIn(str(self.venv), text)
         out = subprocess.run([str(script)], capture_output=True, text=True)
         self.assertEqual(out.stdout, "script probe-ok\n", out.stderr)
@@ -263,7 +263,7 @@ class Relocation(VenvFixture):
             with self.assertRaisesRegex(StagingError, "cannot write a Python venv"):
                 self.prepare(argv=["/bin/true"], writes=[grant])
         with self.assertRaisesRegex(StagingError, "venv|write grants"):
-            self.prepare(argv=["/bin/true", "-o%s/out.txt" % site], readable=[self.proj],
+            self.prepare(argv=["/bin/true", f"-o{site}/out.txt"], readable=[self.proj],
                          writes=[self.owner])
         self.assertTrue(all(not t.live for t in self.space.trees))
 
@@ -315,8 +315,8 @@ class Refusal(VenvFixture):
         (venv / "bin").mkdir(parents=True)
         (venv / "lib" / ("python" + version) / "site-packages").mkdir(parents=True)
         (venv / "pyvenv.cfg").write_text(
-            "home = %s\nimplementation = CPython\nversion_info = %s.0\n"
-            "include-system-site-packages = false\n" % (interp.parent, version))
+            f"home = {interp.parent}\nimplementation = CPython\nversion_info = {version}.0\n"
+            "include-system-site-packages = false\n")
         (venv / "bin" / "python").symlink_to(interp)
         return venv
 
@@ -363,7 +363,7 @@ class Bundled(VenvFixture):
         interp = py / "bin" / ("python" + version)
         interp.write_text("#!/bin/sh\necho fake\n")
         interp.chmod(0o755)
-        (py / "lib" / ("libpython%s.dylib" % version)).write_bytes(b"\0dylib")
+        (py / "lib" / (f"libpython{version}.dylib")).write_bytes(b"\0dylib")
         (py / "bin" / "python3").symlink_to("python" + version)
         files, links = {}, {}
         for path in sorted(rt.rglob("*")):
@@ -380,8 +380,8 @@ class Bundled(VenvFixture):
         (venv / "bin").mkdir(parents=True)
         (venv / "lib" / ("python" + version) / "site-packages").mkdir(parents=True)
         (venv / "pyvenv.cfg").write_text(
-            "home = %s\nversion = %s.1\nexecutable = %s\ncommand = %s -m venv %s\n"
-            % (interp.parent, version, interp, interp, venv))
+            f"home = {interp.parent}\nversion = {version}.1\nexecutable = {interp}\n"
+            f"command = {interp} -m venv {venv}\n")
         (venv / "bin" / ("python" + version)).symlink_to(interp)
         (venv / "bin" / "python").symlink_to("python" + version)
         return rt, venv
@@ -397,7 +397,7 @@ class Bundled(VenvFixture):
         self.assertTrue(runtime.is_relative_to(self.space.root / "venvs"))
         interp = runtime / "python" / "bin" / "python3.12"
         self.assertEqual(os.readlink(copy / "bin" / "python3.12"), str(interp))
-        self.assertIn("home = %s" % interp.parent, (copy / "pyvenv.cfg").read_text())
+        self.assertIn(f"home = {interp.parent}", (copy / "pyvenv.cfg").read_text())
         self.assertNotIn("command", (copy / "pyvenv.cfg").read_text())
         self.assertTrue((runtime / "python" / "lib" / "python3.12" / "os.py").is_file())
         self.assertFalse((runtime / "python" / "lib" / "python3.12" / "site-packages").exists())
@@ -503,12 +503,12 @@ class SameUserVenvEndToEnd(VenvFixture):
 
     def test_a_venv_tool_runs_imports_its_package_and_cannot_write_the_venv(self):
         script = (
-            "import sys, pathlib, %s as m\n"
+            f"import sys, pathlib, {PACKAGE} as m\n"
             "print(sys.prefix)\nprint(m.VALUE)\n"
             "try:\n    (pathlib.Path(sys.prefix) / 'planted.txt').write_text('x')\n"
             "    print('venv-writable')\n"
             "except OSError:\n    print('venv-read-only')\n"
-            "pathlib.Path('out.txt').write_text('from venv\\n')\n" % PACKAGE)
+            "pathlib.Path('out.txt').write_text('from venv\\n')\n")
         out, records = run_request(
             self.service, self.proj, [str(self.venv / "bin" / "python"), "-c", script],
             readable=[self.proj], writable=[self.proj])
