@@ -417,7 +417,7 @@ def test_the_approval_chip(world, tmp_path, width, height):  # noqa: F811
         # Nothing but the heading and the rows: when a change applies, R3 and GitHub are in Help.
         assert menu["lines"] == [], menu
         # What always asks, said where the mode is chosen.
-        assert menu["always"].startswith("Some things always ask you") and "Very high" in menu["always"], menu
+        assert menu["always"].startswith("In every mode, Haskap asks for your approval") and "Very high" in menu["always"], menu
         assert menu["focus"] == "ask" and menu["left"] >= 0 and menu["right"] <= menu["iw"], menu
         _placed(menu, width)
         assert page.js(CHIP)["expanded"] == "true"

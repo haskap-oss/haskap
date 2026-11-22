@@ -37,9 +37,9 @@ MODES: dict[str, tuple[str, str]] = {
                   "I keep everything for you and tell you what the checks found."),
 }
 # What asks whatever the mode, said where the mode is chosen (the chip's pop-up, Help).
-ALWAYS_ASKS = ("Some things always ask you, whatever you pick: anything rated Very high "
-               "risk (it posts, pays or can't be undone), and pushing to your GitHub "
-               "repository.")
+ALWAYS_ASKS = ("In every mode, Haskap asks for your approval before pushing to your GitHub "
+               "repository and before any action rated Very high risk: one that posts, pays "
+               "or can't be undone.")
 # Risk tiers that always ask, whatever the mode: actions in the real world.
 ALWAYS_ASK_TIERS = frozenset({"R3"})
 # How many earlier choices are kept to decide runs that finished before the latest change.

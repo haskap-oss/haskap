@@ -446,7 +446,6 @@ _ADAPTERS: tuple[Adapter, ...] = (
 CARDS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("anthropic", "Anthropic", ()),
     ("openai", "OpenAI", ()),
-    ("openrouter", "OpenRouter", ("Uses your OpenRouter balance and Haskap's approved API spending limit.",)),
     ("kimi", "Kimi", (
         ("Kimi Code and the Kimi Platform are separate accounts with separate keys and billing: "
          "a key for one does not work on the other."),)),
@@ -460,6 +459,7 @@ CARDS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("qwen", "Qwen (Alibaba Cloud)", (
         ("A Model Studio key works only in the region it was made in, and is billed to that "
          "Alibaba Cloud account."),)),
+    ("openrouter", "OpenRouter", ("Uses your OpenRouter balance and Haskap's approved API spending limit.",)),
     ("github", "GitHub Copilot", (
         ("A Copilot plan's premium requests or AI credits are shared with your other Copilot "
          "apps, such as your editor."),)),
