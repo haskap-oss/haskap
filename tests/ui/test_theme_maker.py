@@ -3,16 +3,20 @@
 #   (tests/support/provider_standin.py), never a live model: the request goes through Haskap's
 #   model proxy (an egress proxy of its own, a grant for the one request) on the planner's
 #   connection, with Haskap's rules as the system message and the description as the request;
-#   a good answer becomes a theme record; a hard-to-read colour is fixed and said; an answer
-#   that is not JSON, or names a colour, font or choice outside the lists (a removed background
-#   among them), is refused; an animation of the theme's own is accepted as its spec only, its
-#   numbers brought within bounds, and refused when it is anything else; with no model
-#   connected Haskap says so and points to Models.
+#   a good answer becomes a theme record with a background of its own (a shader, kept as text) or a
+#   ready-made one; a hard-to-read colour is fixed and said; an answer that is not JSON, or names a
+#   colour, font or choice outside the lists (Bokeh and an animation made of layers among them), or
+#   a shader that is not plain text with a main function, or that reads a texture, the mouse or a
+#   directive, is refused; Describe one asks for a background alone; a follow-up sends the current
+#   shader; the fix route sends the shader and its compile error and takes the fixed one; with no
+#   model connected Haskap says so and points to Models.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
 
 import json
+import re
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -20,6 +24,23 @@ import pytest
 from harness.ui import theme_maker
 
 MODEL = "anthropic/claude-sonnet-5"
+# A background shader as a model writes one: its settings tagged, in the theme's colours.
+SHADER = """// Falling leaves past a warm window.
+// @color u_leaf "Leaf colour" #D07A3C
+// @color u_glow "Glow colour" warm
+// @range u_speed "Speed" 0.1 2.0 1.0
+// @range u_count "How many" 4 40 22
+uniform vec3 u_leaf; uniform vec3 u_glow; uniform float u_speed; uniform float u_count;
+float h(float n){ return fract(sin(n) * 43758.5453); }
+void main(){
+  vec2 uv = gl_FragCoord.xy / u_res; float ar = u_res.x / u_res.y; vec2 p = vec2(uv.x * ar, uv.y);
+  vec3 col = mix(u_bg, u_panel, uv.y) + u_glow * 0.4 * exp(-3.5 * length(p - vec2(ar * 0.78, 0.72)));
+  for (float i = 0.0; i < 40.0; i++){ if (i >= u_count) break;
+    float y = 1.15 - fract(u_time * u_speed * 0.05 * (1.0 + h(i)) + h(i * 3.1));
+    float x = h(i * 7.3) * ar + 0.06 * snoise(vec3(i, u_time * u_speed * 0.2, 0.0));
+    col = mix(col, u_leaf, smoothstep(0.02, 0.0, length(p - vec2(x, y))) * 0.9); }
+  gl_FragColor = vec4(col, 1.0);
+}"""
 GOOD = {"name": "Autumn library",
         "light": {"background": "#F6F0E6", "ink": "#2A2119", "accent": "#8A3B12", "panel": "#FBF7F0",
                   "dim": "#5E5246", "border": "#DCCFBE"},
@@ -27,7 +48,7 @@ GOOD = {"name": "Autumn library",
                  "dim": "#C2B4A3", "border": "#4A3D31"},
         "material": "solid", "corners": "rounded", "borders": "subtle", "shadows": "soft",
         "density": "comfortable", "body_font": "sourceserif", "heading_font": "newsreader",
-        "heading_weight": 600, "background": "bokeh", "background_colors": ["#C07A3A", "#8A5A2B", "#E0B070"]}
+        "heading_weight": 600, "background": {"name": "Falling leaves", "shader": SHADER}}
 
 
 # The planner's connection, as the UI server's state answers it.
@@ -64,7 +85,7 @@ def world(tmp_path, monkeypatch):
         srv.shutdown()
 
 
-def test_a_description_becomes_a_theme_through_the_proxy(world):
+def test_a_description_becomes_a_theme_and_its_background_through_the_proxy(world):
     world.answers.append("Here it is:\n```json\n" + json.dumps(GOOD) + "\n```")
     status, got = theme_maker.make(world.state, "  cozy   autumn library ")
     assert status == 200, got
@@ -74,15 +95,27 @@ def test_a_description_becomes_a_theme_through_the_proxy(world):
     assert t["style"] == {"material": "solid", "corners": "rounded", "borders": "subtle", "shadows": "soft"}
     assert t["text"] == {"bodyFont": "sourceserif", "displayFont": "newsreader", "displayWeight": 600,
                          "density": "comfortable"}
-    assert t["background"] == {"effect": "bokeh", "colors": ["#C07A3A", "#8A5A2B", "#E0B070"]}
+    # The shader comes back as text, for the page to compile on the graphics card.
+    assert t["background"] == {"effect": "shader", "name": "Falling leaves", "source": SHADER}
     # One request, to the provider through the proxy (the stand-in answers only the saved key,
-    # which only the proxy holds),
-    # with Haskap's rules as the system message and the description as the request.
+    # which only the proxy holds), with Haskap's rules as the system message, the description as
+    # the request, and room for a shader in the answer.
     posts = world.srv.posts
     assert len(posts) == 1 and posts[0]["path"] == "/v1/messages", posts
     body = posts[0]["body"]
     assert body["model"] == "claude-sonnet-5" and body["system"] == theme_maker.instructions()
     assert body["messages"][0]["content"][0]["text"] == "Make a theme for: cozy autumn library"
+    assert body["max_tokens"] == theme_maker.ANSWER_TOKENS
+
+
+# A ready-made background may be named instead; an unnamed shader takes the theme's name.
+def test_a_ready_made_background_or_an_unnamed_shader(world):
+    world.answers.append(json.dumps({**GOOD, "background": "fog"}))
+    status, got = theme_maker.make(world.state, "misty morning")
+    assert status == 200 and got["theme"]["background"] == {"effect": "fog"}, got
+    world.answers.append(json.dumps({**GOOD, "background": {"shader": SHADER}}))
+    status, got = theme_maker.make(world.state, "misty morning")
+    assert status == 200 and got["theme"]["background"]["name"] == "Autumn library", got
 
 
 def test_hard_to_read_colours_are_fixed_and_said(world):
@@ -107,13 +140,16 @@ def test_hard_to_read_colours_are_fixed_and_said(world):
     (lambda d: {**d, "corners": "blob"}, "corners 'blob' is not one of"),
     (lambda d: {**d, "body_font": "Comic Sans"}, "is not a bundled font"),
     (lambda d: {**d, "background": "image"}, "background 'image' is not one of"),
-    # The animations no longer offered are refused like any other name.
+    # The backgrounds no longer offered are refused like any other name.
+    (lambda d: {**d, "background": "bokeh"}, "background 'bokeh' is not one of"),
+    (lambda d: {**d, "background": "custom"}, "background 'custom' is not one of"),
     (lambda d: {**d, "background": "grid"}, "background 'grid' is not one of"),
-    (lambda d: {**d, "background": "fireflies"}, "background 'fireflies' is not one of"),
-    (lambda d: {**d, "background": "mesh"}, "background 'mesh' is not one of"),
-    (lambda d: {**d, "background": "constellation"}, "background 'constellation' is not one of"),
     (lambda d: {**d, "background": "rain"}, "background 'rain' is not one of"),
-    (lambda d: {**d, "background": "contours"}, "background 'contours' is not one of"),
+    (lambda d: {**d, "background": ["aurora"]}, "background ['aurora'] is not one of"),
+    # An animation made of layers is no longer a background.
+    (lambda d: {**d, "background": {"name": "Embers", "layers": [{"kind": "blobs", "colors": ["#FF8800"]}]}},
+     "background added keys Haskap does not use: layers"),
+    (lambda d: {**d, "background_colors": ["#000000", "#111111", "#222222"]}, "added keys Haskap does not use: background_colors"),
     (lambda d: {**d, "script": "alert(1)"}, "added keys Haskap does not use: script"),
     (lambda d: {k: v for k, v in d.items() if k != "dark"}, "left out dark"),
     (lambda d: {**d, "light": d["dark"]}, "light colours had a dark background"),
@@ -126,95 +162,127 @@ def test_anything_outside_the_lists_is_refused(world, change, why):
     assert status == 422 and why in got["error"] and got["model"] == MODEL, got
 
 
-# An animation of the theme's own: the spec alone, its numbers brought within their bounds (a
-# direction turned round), the optional ones filled in, and named after the theme when unnamed.
-def test_an_animation_of_its_own_is_accepted_within_bounds(world):
-    doc = {**GOOD, "background": {"layers": [
-        {"kind": "blobs", "colors": ["#ff8800", "#FFCC00"], "count": 40, "size": 0, "speed": 11.6, "direction": -45,
-         "softness": 99, "opacity": 3},
-        {"kind": "gradient", "colors": ["#331100"], "count": 4},
-        {"kind": "waves", "colors": ["#224466", "#335577", "#446688"], "direction": 725.4}]}}
-    world.answers.append(json.dumps(doc))
-    status, got = theme_maker.make(world.state, "embers")
-    assert status == 200, got
-    bg = got["theme"]["background"]
-    assert bg["effect"] == "custom" and bg["colors"] == ["#C07A3A", "#8A5A2B", "#E0B070"], bg
-    assert bg["custom"] == {"name": "Autumn library", "layers": [
-        {"kind": "blobs", "colors": ["#FF8800", "#FFCC00"], "count": 5, "size": 1, "speed": 10, "direction": 315,
-         "softness": 10, "opacity": 5},
-        {"kind": "gradient", "colors": ["#331100"], "count": 1, "size": 5, "speed": 5, "direction": 0, "softness": 6,
-         "opacity": 60},
-        {"kind": "waves", "colors": ["#224466", "#335577", "#446688"], "count": 3, "size": 5, "speed": 5, "direction": 5,
-         "softness": 6, "opacity": 60}]}, bg
-    world.answers.append(json.dumps({**GOOD, "background": {"name": "  Embers  glow ", "layers": [
-        {"kind": "particles", "colors": ["#FFE0A0"], "count": 12}]}}))
-    status, got = theme_maker.make(world.state, "embers")
-    assert status == 200 and got["theme"]["background"]["custom"]["name"] == "Embers glow", got
-    assert got["theme"]["background"]["custom"]["layers"][0]["count"] == 12
+MAIN = "void main(){ gl_FragColor = vec4(u_accent, 1.0); }"
 
 
-LAYER = {"kind": "blobs", "colors": ["#FF8800"]}
-
-
+# The shader is checked as text: plain characters, a main function, no directive, texture or
+# mouse, nothing Haskap already gives it, within its size; its name a short text.
 @pytest.mark.parametrize("background,why", [
-    ({"layers": []}, "background layers were not a list of 1 to 3"),
-    ({"layers": [LAYER] * 4}, "background layers were not a list of 1 to 3"),
-    ({"layers": LAYER}, "background layers were not a list of 1 to 3"),
-    ({"name": "x"}, "background layers were not a list of 1 to 3"),
-    ({"layers": [LAYER], "css": "body{display:none}"}, "background added keys Haskap does not use: css"),
-    ({"layers": [{**LAYER, "kind": "script"}]}, "background layer 1 kind 'script' is not one of"),
-    ({"layers": [{**LAYER, "kind": "fireflies"}]}, "background layer 1 kind 'fireflies' is not one of"),
-    ({"layers": [LAYER, {**LAYER, "style": "filter:blur(9px)"}]}, "background layer 2 added keys Haskap does not use: style"),
-    ({"layers": [{**LAYER, "colors": ["url(https://example.com/x.png)"]}]}, "background layer 1 colours were not 1 to 3"),
-    ({"layers": [{**LAYER, "colors": ["#FF8800"] * 4}]}, "background layer 1 colours were not 1 to 3"),
-    ({"layers": [{**LAYER, "colors": []}]}, "background layer 1 colours were not 1 to 3"),
-    ({"layers": [{"kind": "blobs"}]}, "background layer 1 colours were not 1 to 3"),
-    ({"layers": [{**LAYER, "speed": "fast"}]}, "background layer 1 speed was not a number"),
-    ({"layers": [{**LAYER, "count": True}]}, "background layer 1 count was not a number"),
-    ({"layers": [{**LAYER, "size": float("nan")}]}, "background layer 1 size was not a number"),
-    ({"layers": ["blobs"]}, "background layer 1 was not an object"),
-    ({"name": "x" * 41, "layers": [LAYER]}, "background name was not a short text"),
-    ({"name": 7, "layers": [LAYER]}, "background name was not a short text"),
-    ({"name": "a\u0007b", "layers": [LAYER]}, "background name was not a short text"),
-    ("custom", "background 'custom' is not one of"),
-    (["aurora"], "background ['aurora'] is not one of"),
+    ({"name": "x"}, "background left out shader"),
+    ({"name": "x", "shader": MAIN, "css": "body{}"}, "background added keys Haskap does not use: css"),
+    ({"name": "x" * 41, "shader": MAIN}, "background name was not a short text"),
+    ({"name": 7, "shader": MAIN}, "background name was not a short text"),
+    ({"name": "x", "shader": 12}, "background shader was not text"),
+    ({"name": "x", "shader": "   "}, "background shader was not text"),
+    ({"name": "x", "shader": "float f(){ return 1.0; }"}, "background shader had no main function"),
+    ({"name": "x", "shader": "// void main(){}\nfloat f(){ return 1.0; }"}, "background shader had no main function"),
+    ({"name": "x", "shader": "#extension GL_OES_standard_derivatives : enable\n" + MAIN}, "#version, #extension or #include"),
+    ({"name": "x", "shader": "#version 300 es\n" + MAIN}, "#version, #extension or #include"),
+    ({"name": "x", "shader": "uniform sampler2D u_pic;\n" + MAIN}, "read a texture"),
+    ({"name": "x", "shader": "void main(){ gl_FragColor = texture2D(u_pic, vec2(0.0)); }"}, "read a texture"),
+    ({"name": "x", "shader": "uniform vec2 u_mouse;\n" + MAIN}, "reacted to the mouse"),
+    ({"name": "x", "shader": "void main(){ gl_FragColor = vec4(iMouse.x); }"}, "reacted to the mouse"),
+    ({"name": "x", "shader": "float snoise(vec3 p){ return 0.0; }\n" + MAIN}, "defined snoise"),
+    ({"name": "x", "shader": MAIN + "\u0007"}, "control characters"),
+    ({"name": "x", "shader": MAIN + "\n//" + "x" * 30000}, "longer than 30000 characters"),
 ])
-def test_an_animation_that_is_not_the_spec_is_refused(world, background, why):
+def test_a_shader_that_is_not_plain_text_is_refused(world, background, why):
     world.answers.append(json.dumps({**GOOD, "background": background}))
     status, got = theme_maker.make(world.state, "anything")
     assert status == 422 and why in got["error"] and got["model"] == MODEL, got
 
 
-# The instructions describe the spec: its kinds and every bound.
-def test_the_instructions_describe_the_spec():
+# Describe one: a background alone, with the background rules, revised from its current shader
+# when one is sent.
+def test_describe_one_asks_for_a_background_alone_and_revises_it(world):
+    world.answers.append(json.dumps({"name": "Ink in water", "shader": SHADER}))
+    status, got = theme_maker.make(world.state, "ink slowly spreading in water", only="background")
+    assert status == 200 and got["background"] == {"name": "Ink in water", "source": SHADER}, got
+    body = world.srv.posts[-1]["body"]
+    assert body["system"] == theme_maker.background_instructions()
+    assert body["messages"][0]["content"][0]["text"] == "Make a background for: ink slowly spreading in water"
+    status, got = theme_maker.make(world.state, "slower", only="background", shader=SHADER)
+    assert status == 200, got
+    text = world.srv.posts[-1]["body"]["messages"][0]["content"][0]["text"]
+    assert text.startswith("Make a background for: slower") and "current shader" in text and SHADER in text, text
+    # A theme's follow-up sends its background's code too.
+    world.answers.append(json.dumps(GOOD))
+    theme_maker.make(world.state, "cozy. Then: warmer glow", shader=SHADER)
+    text = world.srv.posts[-1]["body"]["messages"][0]["content"][0]["text"]
+    assert text.startswith("Make a theme for: cozy. Then: warmer glow") and SHADER in text, text
+    world.answers.append(json.dumps({"name": "Ink", "shader": "float f(){return 1.0;}"}))
+    status, got = theme_maker.make(world.state, "ink", only="background")
+    assert status == 422 and "background shader had no main function" in got["error"], got
+
+
+# The fix route: the page sends the shader and the graphics card's error; the model answers with
+# the fixed one, checked the same way.
+def test_the_fix_route_sends_the_error_and_takes_the_fixed_shader(world):
+    broken = SHADER.replace("vec3 col", "vec3 colr", 1)
+    world.answers.append(json.dumps({"name": "Falling leaves", "shader": SHADER}))
+
+    class Handler:
+        state = world.state
+        sent = None
+
+        def _json(self, status, body):
+            self.sent = (status, body)
+
+    h = Handler()
+    assert theme_maker.post(h, "/api/appearance/describe/fix", {
+        "description": "cozy autumn library", "shader": broken,
+        "error": "Line 10: “col” is used but never declared."}) is True
+    status, got = h.sent
+    assert status == 200 and got["background"] == {"name": "Falling leaves", "source": SHADER}, got
+    body = world.srv.posts[-1]["body"]
+    assert body["system"] == theme_maker.background_instructions()
+    text = body["messages"][0]["content"][0]["text"]
+    assert "cozy autumn library" in text and "Line 10: “col” is used but never declared." in text and broken in text, text
+    # Without the shader or the error there is nothing to fix; a fix that is still not a shader is refused.
+    theme_maker.post(h, "/api/appearance/describe/fix", {"description": "x", "shader": "", "error": "e"})
+    assert h.sent[0] == 400
+    theme_maker.post(h, "/api/appearance/describe/fix", {"description": "x", "shader": broken})
+    assert h.sent[0] == 400
+    world.answers.append(json.dumps({"name": "Leaves", "shader": "uniform vec2 u_mouse;\n" + MAIN}))
+    status, got = theme_maker.fix(world.state, "x", broken, "an error")
+    assert status == 422 and "reacted to the mouse" in got["error"], got
+    # Other paths are not this module's; a body that is not an object is refused.
+    assert theme_maker.post(h, "/api/appearance/other", {}) is False
+    theme_maker.post(h, "/api/appearance/describe", ["x"])
+    assert h.sent[0] == 400
+
+
+# The instructions give the model what a shader is given, its rules and a reference set of
+# building blocks, all Haskap's own writing.
+def test_the_instructions_describe_the_shader_and_its_building_blocks():
+    for text in (theme_maker.instructions(), theme_maker.background_instructions()):
+        for word in ("snoise(vec3 p)", "u_res", "u_time", "u_accent", "// @color u_name", "// @range u_name",
+                     "Layered noise", "Flowing noise", "Warping", "Soft gradients", "palette", "Light rays",
+                     "no textures", "mouse", "constant bounds"):
+            assert word in text, word
+        for borrowed in ("shadertoy", "iquilezles", "book of shaders", "thebookofshaders"):
+            assert borrowed not in text.lower(), borrowed
     text = theme_maker.instructions()
-    for word in ("blobs", "particles", "waves", "gradient", '"layers"', '"count"', '"size"', '"speed"',
-                 '"direction"', '"softness"', '"opacity"', "1 to 3 layers", "particles 1 to 20", "5 to 100 percent"):
-        assert word in text, word
-    assert "grid" not in text and "fireflies" not in text
+    assert "fog" in text and "northern" in text and "bokeh" not in text and "layers" not in text
 
 
 def test_no_model_connected_is_said_with_models(tmp_path):
     status, got = theme_maker.make(_State(tmp_path, None), "anything")
     assert status == 409 and got["models"] is True and "Settings, Models" in got["error"]
     assert theme_maker.make(_State(tmp_path, None), "   ")[0] == 400
+    assert theme_maker.fix(_State(tmp_path, None), "x", MAIN, "an error")[0] == 409
 
 
-# The backgrounds a described theme may ask for are the page's own (page/ambient_background.js),
-# without a picture (and an animation of its own is asked for as a spec); the spec's kinds and
-# bounds are the page's; the fonts are the bundled catalogue's.
+# The ready-made backgrounds a theme may name are the page's own (page/ambient_background.js
+# READY), and so are the uniforms it gives a shader; each ready-made shader passes the same
+# check a model's does; the fonts are the bundled catalogue's.
 def test_the_lists_match_the_page():
-    import re
-    from pathlib import Path
-
     page = (Path(theme_maker.__file__).parent / "page" / "ambient_background.js").read_text()
-    effects = json.loads(re.search(r"const EFFECTS=(\[[^\]]*\])", page).group(1).replace("'", '"'))
-    assert [e for e in effects if e not in ("image", "custom")] == list(theme_maker.EFFECTS)
-    assert theme_maker.EFFECTS == ("off", "aurora", "silk", "tide", "bokeh")
-    custom = json.loads(re.search(r"const CUSTOM=(\{.*?\});\n", page).group(1))
-    assert custom["kinds"] == theme_maker.CUSTOM_KINDS
-    assert {k: tuple(v) for k, v in custom["bounds"].items()} == theme_maker.CUSTOM_BOUNDS
-    assert custom["defaults"] == theme_maker.CUSTOM_DEFAULTS
-    assert (custom["layers"], custom["colors"], custom["name"]) == (theme_maker.CUSTOM_LAYERS, theme_maker.CUSTOM_COLORS,
-                                                                    theme_maker.CUSTOM_NAME)
+    ready = re.findall(r"^    (\w+): \{name: '", page, re.MULTILINE)
+    assert ["off", *ready] == list(theme_maker.EFFECTS)
+    provided = json.loads(re.search(r"const PROVIDED = (\[[^\]]*\])", page).group(1).replace("'", '"'))
+    assert tuple(provided) == theme_maker.PROVIDED
+    for source in re.findall(r"source: `(.*?)`\}", page, re.DOTALL):
+        assert theme_maker.shader_text(source) == source.strip("\n\r ")
+    assert len(re.findall(r"source: `", page)) == 6
     assert {"geist", "serif", "inter", "newsreader", "jetbrainsmono"} <= set(theme_maker.font_ids())

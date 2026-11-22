@@ -1,29 +1,37 @@
 # harness/ui/theme_maker.py
 # Purpose: "Describe a theme": the person types what they want ("cozy autumn library") and
 #   Haskap's own model (the model the planner uses, chosen in Agents and workflows)
-#   turns it into a theme. One request, through Haskap's model proxy (harness.runtime.proxy,
-#   the same path and grants as an explanation, harness.checks.review.ask) on a spending limit
-#   of its own; never a direct call to a vendor. The answer must be one strict JSON object:
-#   hex colors only, the material, corners, borders, shadows, density and background from
-#   their fixed lists, fonts from the bundled catalogue (harness/ui/page/00_font_catalog.js).
-#   The background may instead be an animation of the theme's own: a small spec of data (one
-#   to three layers of a fixed kind, hex colours and whole numbers within bounds), drawn by the
-#   page's fixed renderer; never code, CSS or a link. Numbers outside their bounds are brought
-#   within them. Anything else is refused; a color pair that is hard to read is fixed (moved toward black
-#   or white until it reads at 4.5 to 1) and said.
+#   turns it into a theme with a background of its own. One request, through Haskap's model
+#   proxy (harness.runtime.proxy, the same path and grants as an explanation,
+#   harness.checks.review.ask) on a spending limit of its own; never a direct call to a vendor.
+#   The answer must be one strict JSON object: hex colors only, the material, corners, borders,
+#   shadows and density from their fixed lists, fonts from the bundled catalogue
+#   (harness/ui/page/00_font_catalog.js), and a background: one of the ready-made ones by name, or
+#   one written for the description as a WebGL fragment shader (text) in the theme's colours,
+#   its settings named in tagged comment lines. The shader is checked here as text only (its
+#   size, characters, a main function, no texture, no mouse, no directive); it is compiled and
+#   test-rendered by the page on the person's graphics card (page/theme_wizard.js), which sends a
+#   compile error back here (/api/appearance/describe/fix) for the model to fix, up to 3 times.
+#   A shader never runs anywhere but WebGL: no JavaScript from a model is ever evaluated.
+#   Anything else is refused; a color pair that is hard to read is fixed (moved toward black or
+#   white until it reads at 4.5 to 1) and said.
+#   "Describe one" (the Background pop-up) asks for a background alone. A follow-up sends the
+#   background's current shader, so it is revised rather than made again.
 # Used by: harness.ui.entries_routes.post (after the owner's session and the same-site rule
 #   were checked); harness/ui/page/theme_wizard.js; tests/ui/test_theme_maker.py.
 #
-# POST /api/appearance/describe {description}
+# POST /api/appearance/describe {description, shader?, only?: "background"}
 #   200 {"theme": {name, colors: {light, dark}, style, text, background}, "model", "fixed": [...]}
+#       (with only "background": {"background": {name, source}, "model"})
 #   409 {"error", "models": true}   no model is connected for Haskap
 #   422 {"error", "model"}          the model's answer was not a theme Haskap can use
 #   502 {"error", "model"}          the request failed (the limit, the connection)
+# POST /api/appearance/describe/fix {description, shader, error, only?}
+#   200 {"background": {name, source}, "model"}; 400, 409, 422 and 502 as above.
 
 from __future__ import annotations
 
 import json
-import math
 import re
 import secrets
 from pathlib import Path
@@ -36,30 +44,27 @@ BORDERS = ("none", "subtle", "strong")
 SHADOWS = ("none", "soft", "deep", "hard")
 DENSITY = ("compact", "comfortable", "spacious")
 WEIGHTS = (400, 500, 600, 700, 800)
-# The built-in backgrounds a described theme may ask for (page/ambient_background.js EFFECTS,
-# without a picture, which is the person's own, and without "custom", which is asked for as an
-# animation spec instead, below).
-EFFECTS = ("off", "aurora", "silk", "tide", "bokeh")
-# A background animation of the theme's own: data only, drawn by the page's fixed renderer
-# (page/ambient_background.js CUSTOM, which these must match). One to three layers, each a kind
-# from this list (with the most of it one layer draws), up to three colours, and whole numbers
-# within these bounds (a number outside them is brought within; a direction turns round).
-CUSTOM_KINDS = {"blobs": 5, "particles": 20, "waves": 3, "gradient": 1}
-CUSTOM_ABOUT = {"blobs": "drifting soft blobs", "particles": "floating dots",
-                "waves": "waves flowing along the bottom", "gradient": "a slowly turning gradient"}
-CUSTOM_BOUNDS = {"count": (1, 20), "size": (1, 10), "speed": (1, 10), "direction": (0, 359),
-                 "softness": (0, 10), "opacity": (5, 100)}
-CUSTOM_DEFAULTS = {"count": 3, "size": 5, "speed": 5, "direction": 0, "softness": 6, "opacity": 60}
-CUSTOM_LAYERS, CUSTOM_COLORS, CUSTOM_NAME = 3, 3, 40
+# The ready-made backgrounds a described theme may name (page/ambient_background.js READY, with
+# "off" for none); a background of its own is a shader instead (below).
+EFFECTS = ("off", "aurora", "silk", "tide", "fog", "clouds", "northern")
 REQUIRED = {"name", "light", "dark", "material", "corners", "borders", "shadows", "density",
             "body_font", "heading_font", "heading_weight", "background"}
-OPTIONAL = {"background_colors"}
 HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
+# A shader the model writes: at most this many characters (a request's body holds 64 KiB) and
+# its name at most this long.
+MAX_SHADER, MAX_NAME = 30000, 40
 # What one theme may spend, at most (and never more than a planning conversation may).
 THEME_USD = 0.25
 TIMEOUT = 120.0
+# The longest answer asked for: a theme and its shader.
+ANSWER_TOKENS = 6000
 ROLE, STAGE = "designer", "spec"
 MAX_DESCRIPTION = 400
+MAX_ERROR = 2000
+# The uniforms and functions the page gives every shader (page/ambient_background.js PROVIDED
+# and the pinned noise3D.glsl).
+PROVIDED = ("u_res", "u_time", "u_bg", "u_ink", "u_accent", "u_panel")
+NOISE_NAMES = ("snoise", "mod289", "permute", "taylorInvSqrt")
 
 
 class ThemeError(ValueError):
@@ -72,36 +77,70 @@ def font_ids() -> list[str]:
     return re.findall(r'"id":\s*"([a-z][a-z0-9_-]*)"', text)
 
 
-# Returns: How the model may describe an animation of the theme's own (part of instructions()).
-def _custom_instructions() -> str:
-    kinds = ", ".join(f"{k} ({CUSTOM_ABOUT[k]})" for k in CUSTOM_KINDS)
-    most = ", ".join(f"{k} 1 to {n}" if n > 1 else f"{k} 1" for k, n in CUSTOM_KINDS.items())
-    b, d = CUSTOM_BOUNDS, CUSTOM_DEFAULTS
-    return (
-        "An animation of the theme's own is an object with exactly the keys "
-        f'"layers" and, optionally, "name" (a short name, at most {CUSTOM_NAME} characters). '
-        f'"layers" is a list of 1 to {CUSTOM_LAYERS} layers, drawn in order (the first at the '
-        'back). Each layer is an object with "kind", one of: ' + kinds + '; "colors", a list of '
-        f'1 to {CUSTOM_COLORS} "#RRGGBB" colours; and, optionally, these whole numbers: '
-        f'"count", how many ({most}; default {d["count"]}); '
-        f'"size", {b["size"][0]} to {b["size"][1]} (default {d["size"]}); '
-        f'"speed", {b["speed"][0]} (slowest) to {b["speed"][1]} (default {d["speed"]}); '
-        f'"direction", the way it moves in degrees, {b["direction"][0]} to {b["direction"][1]} '
-        "(0 right, 90 down, 180 left, 270 up; waves flow left or right; a gradient starts at "
-        f'this angle; default {d["direction"]}); '
-        f'"softness", {b["softness"][0]} (crisp edges) to {b["softness"][1]} (default '
-        f'{d["softness"]}); "opacity", {b["opacity"][0]} to {b["opacity"][1]} percent (default '
-        f'{d["opacity"]}). Nothing else: no other keys, code, CSS or links. Keep it calm: slow, '
-        "soft and few.\n")
+# What every shader is told: what it is given, its rules, and a reference set of building
+# blocks (Haskap's own, written for these instructions) so results look made, not random.
+SHADER_GUIDE = r"""
+A background is a GLSL ES 1.00 fragment shader for WebGL 1, drawn behind the whole page.
+Haskap already declares these (never declare them again):
+  precision; uniform vec2 u_res (the drawing size in pixels); uniform float u_time (seconds);
+  uniform vec3 u_bg, u_ink, u_accent, u_panel (the theme's colours, 0 to 1);
+  float snoise(vec3 p): simplex noise, about -1 to 1 (it comes with helpers named mod289,
+  permute and taylorInvSqrt: never define functions with those names, or snoise).
+Write main() and set gl_FragColor. Alpha 1.0 fills the page; a lower alpha lets the page's own
+colour show through (for light that floats over the page).
+Settings: put each one first, on its own comment line, then declare it as a uniform:
+  // @color u_name "Label" #RRGGBB      (or a theme colour instead of the hex: accent, warm,
+                                         cool, bg, ink or panel; warm and cool are the accent
+                                         turned a little round the colour wheel)
+  // @range u_name "Label" MIN MAX DEFAULT
+Give 3 to 6 settings, always "Speed" (u_speed, multiplying time) and the main colours, labelled
+in plain words. Start with one comment line saying what it is.
+Rules: no textures or samplers; nothing reacts to the mouse, a touch or any input (there is no
+mouse uniform); no #version, #extension or #include; loops only with constant bounds
+(for (int i = 0; i < 5; i++)); calm and slow (a full cycle takes 10 seconds or more); soft
+contrast without small busy detail, since text sits on top; light on the graphics card (at most
+about 6 octaves of noise and about 40 loop steps in all); at most about 70 lines.
+Building blocks to adapt:
+  // Coordinates that keep their shape on any screen.
+  vec2 uv = gl_FragCoord.xy / u_res;
+  vec2 p = vec2(uv.x * u_res.x / u_res.y, uv.y);
+  float t = u_time * u_speed * 0.05;
+  // Layered noise: detail at several scales, each finer and fainter.
+  float layered(vec3 q){ float v = 0.0, a = 0.5;
+    for (int i = 0; i < 5; i++){ v += a * snoise(q); q = q * 2.02 + vec3(3.1, -1.7, 4.3); a *= 0.5; }
+    return v; }
+  // Flowing noise: travel through the third dimension with time.
+  float flow = layered(vec3(p * 2.5, t));
+  // Warping: noise moves the coordinates of more noise, for folding, smoky, liquid shapes.
+  vec2 w = vec2(layered(vec3(p, t)), layered(vec3(p + vec2(5.2, 1.3), t)));
+  float f = 0.5 + 0.5 * layered(vec3(p + 1.6 * w, t * 0.7));
+  // Soft gradients: blend with smoothstep, never hard edges.
+  vec3 col = mix(u_bg, u_accent, smoothstep(0.15, 0.85, f));
+  // A palette from three colours along a value from 0 to 1.
+  vec3 three(float x, vec3 a, vec3 b, vec3 c){ return x < 0.5 ? mix(a, b, x * 2.0) : mix(b, c, x * 2.0 - 1.0); }
+  // A rolling colour cycle: each channel a cosine with its own phase.
+  vec3 cycle(float x, vec3 mid, vec3 swing, vec3 phase){ return mid + swing * cos(6.28318 * (x + phase)); }
+  // Light rays from a point: streaks by angle, fading with distance.
+  vec2 d = p - vec2(0.9, 1.15); float ang = atan(d.y, d.x);
+  float rays = pow(0.5 + 0.5 * snoise(vec3(ang * 7.0, 0.0, t)), 3.0) * exp(-length(d) * 1.4);
+  // A soft glow round a point.
+  float glow = exp(-dot(d, d) * 6.0);
+  // Small sparkles: a hash of each cell, twinkling slowly.
+  float h = fract(sin(dot(floor(p * 90.0), vec2(12.9898, 78.233))) * 43758.5453);
+  float spark = step(0.995, h) * (0.5 + 0.5 * sin(u_time * 0.7 + h * 50.0));
+  // Calm edges.
+  col *= 1.0 - 0.2 * length(uv - 0.5);
+""".strip("\n") + "\n"
 
 
-# Returns: What the model is told: the rules and the exact shape of its answer.
+# Returns: What the model is told for a theme: the rules and the exact shape of its answer.
 def instructions() -> str:
     fonts = ", ".join(font_ids())
     return (
-        "You design colour themes for Haskap, a web app for working with AI agents. "
-        "Answer with ONE JSON object and nothing else: no prose, no code fence.\n"
-        "Keys (all required unless marked optional):\n"
+        "You design colour themes for Haskap, a web app for working with AI agents, each with a "
+        "background of its own. Answer with ONE JSON object and nothing else: no prose, no code "
+        "fence.\n"
+        "Keys (all required):\n"
         '  "name": a short name, at most 40 characters;\n'
         '  "light" and "dark": each an object with exactly the keys background, ink (text), '
         "accent (buttons and links), panel (sidebar, cards, composer), dim (secondary text), "
@@ -114,12 +153,73 @@ def instructions() -> str:
         f'  "density": one of {", ".join(DENSITY)};\n'
         f'  "body_font" and "heading_font": each one of {fonts};\n'
         f'  "heading_weight": one of {", ".join(str(w) for w in WEIGHTS)};\n'
-        f'  "background": one of {", ".join(EFFECTS)} ("off" for none), or an animation of the '
-        "theme's own (below);\n"
-        '  "background_colors" (optional): three "#RRGGBB" colours for a background named above.\n'
-        + _custom_instructions() +
-
+        '  "background": an object {"name": a short name for it, at most 40 characters, '
+        '"shader": the background\'s fragment shader as one JSON string}, written for this '
+        f"description in the theme's colours; or, only when one fits better, one of "
+        f'{", ".join(EFFECTS)} ("off" for none).\n'
+        + SHADER_GUIDE +
         "Do not name or imitate any company or product. Choose what fits the description.")
+
+
+# Returns: What the model is told for a background alone (Describe one, and every fix).
+def background_instructions() -> str:
+    return (
+        "You write animated backgrounds for Haskap, a web app for working with AI agents. Answer "
+        "with ONE JSON object and nothing else: no prose, no code fence. Keys (both required): "
+        '"name", a short name, at most 40 characters; "shader", the background\'s fragment '
+        "shader as one JSON string.\n"
+        + SHADER_GUIDE +
+        "Do not name or imitate any company or product.")
+
+
+# Returns: ``text`` as a background shader the page may compile: stripped, at most MAX_SHADER
+#   characters, plain characters only (tabs and new lines allowed), with a main function and no
+#   directive, texture or mouse.
+# Errors: ThemeError naming the first thing that is not allowed.
+def shader_text(text) -> str:
+    if not isinstance(text, str) or not text.strip():
+        raise ThemeError("its background shader was not text")
+    src = text.strip("\n\r ")
+    if len(src) > MAX_SHADER:
+        raise ThemeError(f"its background shader was longer than {MAX_SHADER} characters")
+    if any((ord(ch) < 32 and ch not in "\t\n\r") or ord(ch) == 127 for ch in src):
+        raise ThemeError("its background shader held control characters")
+    code = re.sub(r"//[^\n]*|/\*.*?\*/", "", src, flags=re.DOTALL)
+    if not re.search(r"\bvoid\s+main\s*\(", code) and not re.search(r"\bmainImage\s*\(", code):
+        raise ThemeError("its background shader had no main function")
+    if re.search(r"^\s*#\s*(version|extension|include)\b", code, re.MULTILINE):
+        raise ThemeError("its background shader used a #version, #extension or #include line")
+    if re.search(r"\b(sampler2D|samplerCube|texture2D|textureCube|texture)\s*[\(\w]", code):
+        raise ThemeError("its background shader read a texture, and a background has none")
+    if re.search(r"mouse|touch", code, re.IGNORECASE):
+        raise ThemeError("its background shader reacted to the mouse, and a background never does")
+    for name in NOISE_NAMES:
+        if re.search(rf"\b(?:float|vec[234]|void)\s+{name}\s*\(", code):
+            raise ThemeError(f"its background shader defined {name}, which Haskap already gives it")
+    return src
+
+
+# Returns: ``doc`` (the model's background object) as {name, source}; ``fallback`` names it when
+#   the model did not.
+# Errors: ThemeError naming the first thing that is not allowed.
+def background_of(doc, fallback: str = "") -> dict:
+    if not isinstance(doc, dict):
+        raise ThemeError("its background was not an object")
+    if extra := set(doc) - {"name", "shader"}:
+        raise ThemeError(f"its background added keys Haskap does not use: {', '.join(sorted(extra))}")
+    if "shader" not in doc:
+        raise ThemeError("its background left out shader")
+    name = doc.get("name", fallback)
+    name = " ".join(name.split()) if isinstance(name, str) else ""
+    if not name or len(name) > MAX_NAME or any(ord(ch) < 32 or ord(ch) == 127 for ch in name):
+        raise ThemeError("its background name was not a short text")
+    return {"name": name, "source": shader_text(doc["shader"])}
+
+
+# Checks a background alone (Describe one, or a fix). Returns: {name, source}.
+# Errors: ThemeError naming the first thing that is not allowed.
+def parse_background(answer: str) -> dict:
+    return background_of(_json_of(answer))
 
 
 def _lum(hex_: str) -> float:
@@ -207,67 +307,17 @@ def _json_of(answer: str) -> dict:
     return doc
 
 
-# Returns: ``value`` (a number from the model) as a whole number within ``key``'s bounds: rounded
-#   and brought within them; a direction turns round instead (-90 is 270).
-# Errors: ThemeError when it is not a finite number.
-def _bounded(value, key: str, top: int, where: str) -> int:
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
-        raise ThemeError(f"its background {where} {key} was not a number")
-    low, high = CUSTOM_BOUNDS[key]
-    if key == "direction":
-        return int(round(value)) % 360
-    return max(low, min(top, int(round(value))))
-
-
-# Checks an animation of the theme's own (the spec in instructions()) and brings its numbers
-# within their bounds. ``fallback`` names it when the model did not.
-# Returns: {name, layers: [{kind, colors, count, size, speed, direction, softness, opacity}]}.
-# Errors: ThemeError naming the first thing that is not allowed.
-def custom_animation(anim: dict, fallback: str) -> dict:
-    if extra := set(anim) - {"name", "layers"}:
-        raise ThemeError(f"its background added keys Haskap does not use: {', '.join(sorted(extra))}")
-    name = anim.get("name", fallback)
-    name = " ".join(name.split()) if isinstance(name, str) else ""
-    if not name or len(name) > CUSTOM_NAME or any(ord(ch) < 32 or ord(ch) == 127 for ch in name):
-        raise ThemeError("its background name was not a short text")
-    layers = anim.get("layers")
-    if not isinstance(layers, list) or not 1 <= len(layers) <= CUSTOM_LAYERS:
-        raise ThemeError(f"its background layers were not a list of 1 to {CUSTOM_LAYERS}")
-    out = []
-    for i, layer in enumerate(layers, 1):
-        where = f"layer {i}"
-        if not isinstance(layer, dict):
-            raise ThemeError(f"its background {where} was not an object")
-        if extra := set(layer) - {"kind", "colors"} - set(CUSTOM_BOUNDS):
-            raise ThemeError(f"its background {where} added keys Haskap does not use: "
-                             f"{', '.join(sorted(extra))}")
-        kind = layer.get("kind")
-        if not isinstance(kind, str) or kind not in CUSTOM_KINDS:
-            raise ThemeError(f"its background {where} kind {kind!r} is not one of "
-                             f"{', '.join(CUSTOM_KINDS)}")
-        colors = layer.get("colors")
-        if (not isinstance(colors, list) or not 1 <= len(colors) <= CUSTOM_COLORS
-                or not all(isinstance(c, str) and HEX.match(c) for c in colors)):
-            raise ThemeError(f"its background {where} colours were not 1 to {CUSTOM_COLORS} "
-                             "#RRGGBB colours")
-        clean = {"kind": kind, "colors": [c.upper() for c in colors]}
-        for key in CUSTOM_BOUNDS:
-            top = CUSTOM_KINDS[kind] if key == "count" else CUSTOM_BOUNDS[key][1]
-            clean[key] = _bounded(layer.get(key, min(CUSTOM_DEFAULTS[key], top)), key, top, where)
-        out.append(clean)
-    return {"name": name, "layers": out}
-
-
 # Checks the model's answer and turns it into a theme record the page can show.
 # Returns: (theme, fixed): {name, colors: {light, dark}, style, text, background}, and the
-#   colour fixes made for readability.
+#   colour fixes made for readability. The background is {effect} for a ready-made one or
+#   {effect: "shader", name, source} for one written for the theme.
 # Errors: ThemeError naming the first thing that is not allowed.
 def parse(answer: str) -> tuple[dict, list[str]]:
     doc = _json_of(answer)
     keys = set(doc)
     if missing := REQUIRED - keys:
         raise ThemeError(f"it left out {', '.join(sorted(missing))}")
-    if extra := keys - REQUIRED - OPTIONAL:
+    if extra := keys - REQUIRED:
         raise ThemeError(f"it added keys Haskap does not use: {', '.join(sorted(extra))}")
     name = doc["name"]
     if not isinstance(name, str) or not name.strip() or len(name.strip()) > 40:
@@ -300,15 +350,9 @@ def parse(answer: str) -> tuple[dict, list[str]]:
     if doc["heading_weight"] not in WEIGHTS or isinstance(doc["heading_weight"], bool):
         raise ThemeError("its heading weight was not 400, 500, 600, 700 or 800")
     if isinstance(doc["background"], dict):
-        background = {"effect": "custom", "custom": custom_animation(doc["background"], name.strip())}
+        background = {"effect": "shader", **background_of(doc["background"], name.strip())}
     else:
         background = {"effect": doc["background"]}
-    if "background_colors" in doc:
-        bc = doc["background_colors"]
-        if (not isinstance(bc, list) or len(bc) != 3
-                or not all(isinstance(c, str) and HEX.match(c) for c in bc)):
-            raise ThemeError("its background colours were not three #RRGGBB colours")
-        background["colors"] = [c.upper() for c in bc]
     fixed = fix_contrast(colors["light"], "Light") + fix_contrast(colors["dark"], "Dark")
     theme = {"name": name.strip(), "colors": colors,
              "style": {"material": doc["material"], "corners": doc["corners"],
@@ -344,19 +388,15 @@ def _root(state) -> Path:
     return Path(host_runs.root_of(state)).parent / "theme-maker"
 
 
-# Asks Haskap's model for a theme for ``description``.
-# Inputs: post, a stand-in for the proxy's HTTP request (tests); ask, a stand-in for the
-#   whole request (tests).
-# Returns: (status, body) as the endpoint answers (the module's header).
-def make(state, description, *, post=None) -> tuple[int, dict]:
+# Asks Haskap's model once: ``system`` and ``user`` through the proxy, on the planner's connection.
+# Returns: (status, body) of a failure as the endpoint answers it, or (0, {"answer", "model",
+#   "request_id"}).
+def _ask(state, user: str, system: str, *, post=None) -> tuple[int, dict]:
     from harness.checks import review
     from harness.haskap_agents import gateway
     from harness.record.budget import BudgetExceeded, Ledger
     from harness.runtime import proxy
 
-    words = " ".join(str(description or "").split())[:MAX_DESCRIPTION]
-    if not words:
-        return 400, {"error": "Describe the theme you want first."}
     ref, why = connection(state)
     if not ref:
         return 409, {"error": f"{why} Connect a model in Settings, Models, and Haskap can make "
@@ -374,28 +414,96 @@ def make(state, description, *, post=None) -> tuple[int, dict]:
             try:
                 answer, meta = review.ask(
                     state=p.state, base_url=p.base_url, model=ref, call_id=call_id,
-                    user=f"Make a theme for: {words}", images=[], agent=run_id, post=post,
-                    timeout=TIMEOUT, system=instructions(), role=ROLE, use="theme")
+                    user=user, images=[], agent=run_id, post=post,
+                    timeout=TIMEOUT, system=system, role=ROLE, use="theme",
+                    max_tokens=ANSWER_TOKENS)
             finally:
                 ledger.settle(call_id, cost=0.0, tokens=0, outcome="theme")
     except review.ReviewError as exc:
         return 502, {"error": "The request failed: "
                               + "the ".join(str(exc).split("the reviewer's ")) + ".", "model": ref}
+    return 0, {"answer": answer, "model": ref, "request_id": str(meta.get("request_id") or "")}
+
+
+def _words(text, limit: int) -> str:
+    return " ".join(str(text or "").split())[:limit]
+
+
+# Returns: ``source`` (the background's code now) quoted for the model, or "".
+def _current(source) -> str:
+    src = source if isinstance(source, str) else ""
+    src = src[:MAX_SHADER].strip()
+    return f"\n\nIts background's current shader (revise it; keep what was not asked to change):\n```glsl\n{src}\n```" if src else ""
+
+
+# Asks Haskap's model for a theme for ``description`` (or, ``only`` "background", a background
+# alone); ``shader`` is the background's current code, for a follow-up that revises it.
+# Inputs: post, a stand-in for the proxy's HTTP request (tests).
+# Returns: (status, body) as the endpoint answers (the module's header).
+def make(state, description, *, shader: str = "", only: str = "", post=None) -> tuple[int, dict]:
+    words = _words(description, MAX_DESCRIPTION)
+    if not words:
+        return 400, {"error": "Describe the background you want first." if only == "background"
+                     else "Describe the theme you want first."}
+    if only == "background":
+        user = f"Make a background for: {words}" + _current(shader)
+        status, got = _ask(state, user, background_instructions(), post=post)
+        if status:
+            return status, got
+        try:
+            background = parse_background(got["answer"])
+        except ThemeError as exc:
+            return 422, {"error": f"The answer was not a background Haskap can use: {exc}. Try "
+                                  "again, perhaps with a different description.", "model": got["model"]}
+        return 200, {"background": background, "model": got["model"], "request_id": got["request_id"]}
+    status, got = _ask(state, f"Make a theme for: {words}" + _current(shader), instructions(), post=post)
+    if status:
+        return status, got
     try:
-        theme, fixed = parse(answer)
+        theme, fixed = parse(got["answer"])
     except ThemeError as exc:
         return 422, {"error": f"The answer was not a theme Haskap can use: {exc}. Try again, "
-                              "perhaps with a different description.", "model": ref}
-    return 200, {"theme": theme, "model": ref, "fixed": fixed,
-                 "request_id": str(meta.get("request_id") or "")}
+                              "perhaps with a different description.", "model": got["model"]}
+    return 200, {"theme": theme, "model": got["model"], "fixed": fixed,
+                 "request_id": got["request_id"]}
+
+
+# Asks Haskap's model to fix ``shader`` (written for ``description``), which the person's
+# graphics card refused with ``error`` (or whose test frames showed a problem).
+# Returns: (status, body) as the endpoint answers (the module's header).
+def fix(state, description, shader, error, *, post=None) -> tuple[int, dict]:
+    words = _words(description, MAX_DESCRIPTION)
+    src = shader.strip() if isinstance(shader, str) else ""
+    why = str(error or "").strip()[:MAX_ERROR]
+    if not src or not why:
+        return 400, {"error": "A fix needs the shader and what went wrong with it."}
+    if len(src) > MAX_SHADER:
+        return 400, {"error": f"The shader is longer than {MAX_SHADER} characters."}
+    user = (f"This background shader, written for: {words or 'a background'}, does not work on "
+            f"the graphics card. What went wrong:\n{why}\n\nThe shader:\n```glsl\n{src}\n```\n"
+            "Answer with the whole shader fixed, in the same JSON object.")
+    status, got = _ask(state, user, background_instructions(), post=post)
+    if status:
+        return status, got
+    try:
+        background = parse_background(got["answer"])
+    except ThemeError as exc:
+        return 422, {"error": f"The answer was not a background Haskap can use: {exc}.",
+                     "model": got["model"]}
+    return 200, {"background": background, "model": got["model"], "request_id": got["request_id"]}
 
 
 # Answers the POSTs this module owns. Returns: True when it answered.
 def post(handler, path: str, body) -> bool:
-    if path != "/api/appearance/describe":
+    if path not in ("/api/appearance/describe", "/api/appearance/describe/fix"):
         return False
     if not isinstance(body, dict):
         handler._json(400, {"error": "The request could not be read."})
         return True
-    handler._json(*make(handler.state, body.get("description")))
+    only = "background" if body.get("only") == "background" else ""
+    shader = body.get("shader") if isinstance(body.get("shader"), str) else ""
+    if path.endswith("/fix"):
+        handler._json(*fix(handler.state, body.get("description"), shader, body.get("error")))
+    else:
+        handler._json(*make(handler.state, body.get("description"), shader=shader, only=only))
     return True

@@ -492,7 +492,7 @@ def read_verdict(text: str, shown: list[Shown]) -> tuple[dict | None, list[str]]
 #   Chat Completions; the pictures as that protocol's inline image parts.
 # Errors: ReviewError when the route speaks neither.
 def request(route: str, bare: str, user: str, images: list, rehosted: bool,
-            system: str = INSTRUCTIONS) -> tuple[str, dict]:
+            system: str = INSTRUCTIONS, max_tokens: int = MAX_ANSWER_TOKENS) -> tuple[str, dict]:
     from harness import providers
     from harness.providers import wire
 
@@ -503,7 +503,7 @@ def request(route: str, bare: str, user: str, images: list, rehosted: bool,
         content = [{"type": "text", "text": user}] + [
             {"type": "image", "source": {"type": "base64", "media_type": m, "data": d}}
             for m, d in pics]
-        return "/v1/messages", {"model": bare, "max_tokens": MAX_ANSWER_TOKENS,
+        return "/v1/messages", {"model": bare, "max_tokens": max_tokens,
                                 "system": system,
                                 "messages": [{"role": "user", "content": content}]}
     if rehosted or wire.OPENAI_CHAT in protocols:
@@ -511,7 +511,7 @@ def request(route: str, bare: str, user: str, images: list, rehosted: bool,
             {"type": "image_url", "image_url": {"url": f"data:{m};base64,{d}"}}
             for m, d in pics]
         return "/chat/completions", {
-            "model": bare, "max_tokens": MAX_ANSWER_TOKENS,
+            "model": bare, "max_tokens": max_tokens,
             "messages": [{"role": "system", "content": system},
                          {"role": "user", "content": content if pics else user}]}
     raise ReviewError(f"the review cannot ask a model on {route}")
@@ -520,14 +520,15 @@ def request(route: str, bare: str, user: str, images: list, rehosted: bool,
 # Asks ``model`` once, through the run's proxy (``state``, ``base_url``) on a grant of its
 #   own for the admitted call ``call_id``, revoked when it is answered; ``on_revoked`` is
 #   given the grant's adapter_grant_revoked record. ``system``, ``role`` and ``use`` are the
-#   review's unless another of Haskap's own requests (an explanation) gives its own.
+#   review's unless another of Haskap's own requests (an explanation) gives its own; ``max_tokens``
+#   bounds the answer (a theme with its background shader asks for more).
 # Returns: (the answer's text, {"connection", "model", "answered_model", "grant_id",
 #   "request_id"}).
 # Errors: ReviewError for a failed request, or an answer from another model than asked.
 def ask(*, state, base_url: str, model: str, call_id: str, user: str, images: list,
         agent: str, on_revoked=None, post=None, timeout: float = TIMEOUT,
         system: str = INSTRUCTIONS, role: str = RUN_ROLE,
-        use: str = "review") -> tuple[str, dict]:
+        use: str = "review", max_tokens: int = MAX_ANSWER_TOKENS) -> tuple[str, dict]:
     from harness.entries import rehost, support
     from harness.runtime import risk_model
 
@@ -536,7 +537,7 @@ def ask(*, state, base_url: str, model: str, call_id: str, user: str, images: li
     route, bare = model.split("/", 1)
     connection = support.connection_of(route)
     plan = connection if connection in rehost.PLANS else ""
-    path, body = request(route, bare, user, images, bool(plan), system)
+    path, body = request(route, bare, user, images, bool(plan), system, max_tokens)
     token, gid = state.mint(role=role, entry_id=f"{role}:{agent}", adapter=route,
                             call_id=call_id, ttl=timeout + 30, rehost=plan)
     status, call = None, None
