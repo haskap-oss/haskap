@@ -2,6 +2,7 @@
 # Used by: pytest; all candidate code runs through the existing untrusted runner.
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from types import SimpleNamespace
@@ -13,6 +14,22 @@ from harness.decide import junit
 from harness.runtime import untrusted
 
 JS = "const {test}=require('node:test');\nconst assert=require('node:assert/strict');\n"
+
+
+# Fixture (per test): the pinned Node first on PATH, where a candidate's JavaScript acceptance
+#   test finds `node` (the runner starts the one on PATH, as a project's own test command does).
+# Errors: Skips when the pinned Node is not installed, or fails then under
+#   HASKAP_NODE_TESTS=required (make test-release, make test-browser).
+@pytest.fixture
+def node_on_path(monkeypatch):
+    from harness.runtime import toolchains
+
+    node = toolchains.node()
+    if node is None:
+        if os.environ.get("HASKAP_NODE_TESTS") == "required":
+            pytest.fail("the pinned Node is not installed here: ./setup.sh install node")
+        pytest.skip("the pinned Node is not installed here (./setup.sh install node)")
+    monkeypatch.setenv("PATH", f"{node['bin']}{os.pathsep}{os.environ.get('PATH', '')}")
 
 
 def test_mixed_runner_children_receive_only_runtime_environment(monkeypatch):
@@ -39,7 +56,8 @@ def test_mixed_runner_children_receive_only_runtime_environment(monkeypatch):
     ("throw Error('cannot load');", "failed"),
     ("test('ok',()=>{}); test.skip('later',()=>{});", "skipped"),
 ])
-def test_javascript_file_requires_a_complete_real_run(tmp_path, body, expected):
+def test_javascript_file_requires_a_complete_real_run(tmp_path, node_on_path, body,
+                                                        expected):
     tree = tmp_path / "tree"
     tree.mkdir()
     rel = "checks/acceptance.cjs"
@@ -59,7 +77,7 @@ def test_javascript_file_requires_a_complete_real_run(tmp_path, body, expected):
 
 
 @pytest.mark.toolchain
-def test_mixed_python_and_javascript_keep_individual_python_results(tmp_path):
+def test_mixed_python_and_javascript_keep_individual_python_results(tmp_path, node_on_path):
     tree = tmp_path / "tree"
     tree.mkdir()
     sources = {"test_py.py": "def test_ac1():\n    assert 1 == 1\n",
@@ -118,7 +136,8 @@ def test_missing_node_produces_an_error_case(tmp_path, monkeypatch):
     ("test('breaks',()=>assert.equal(2,3));", False),
     ("", False),
 ])
-def test_evaluate_run_never_drops_javascript_acceptance(tmp_path, ticket, body, passed):
+def test_evaluate_run_never_drops_javascript_acceptance(tmp_path, ticket, node_on_path, body,
+                                                        passed):
     from harness.models import BuildResult, Diff, SuiteResults
     from harness.specialists.runners import AcceptanceTests
 
