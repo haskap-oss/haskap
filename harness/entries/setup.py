@@ -10,7 +10,9 @@
 #   for the page's viewer and Forget one at a time), the packages it installed, the Python
 #   extras added to it on demand (an install its page shows inline, made by a setup step under
 #   every control of a run and never shown as a run: extra_job), with what was refused and why,
-#   and what was set up on its page (its setup activity: record, activity). Where it runs is
+#   and what was set up on its page (its setup activity: record, activity), and the model cache
+#   it keeps between runs (harness.entries.entry_cache: what it holds and its size, with Clear:
+#   clear_cache, never while a run of it uses it). Where it runs is
 #   not listed (adapters are to make entries work on every major system). Uninstalling hides
 #   all of it; what the home holds stays until the person deletes it from the entry's page
 #   (delete_home), never while one of its runs is running.
@@ -119,7 +121,9 @@ def listing(entry, home: Path | None) -> dict:
 #   {"accounts": [status with "required" and "why": harness.entries.accounts.uses], "services": [{"id", "summary"}], "home": bool (it keeps one),
 #   "has_data": bool (its home holds something), "memory", "skills", "schedules", "packages",
 #   "extras", "licence" (a licence it asks the person to accept:
-#   harness.entries.licence_accept.status; left out when none), "installed": True}. An entry
+#   harness.entries.licence_accept.status; left out when none), "cache" (the model cache it
+#   keeps between runs: harness.entries.entry_cache.view; left out when none), "installed":
+#   True}. An entry
 #   that is not installed but asks for a licence to be accepted first has {"licence",
 #   "installed": False}: its Install is refused until it is accepted.
 def setup_of(entry) -> dict | None:
@@ -133,9 +137,9 @@ def setup_of(entry) -> dict | None:
         return None if licence is None else {"licence": licence, "installed": False}
     services = [{"id": p.id, "summary": " ".join(p.summary.split())}
                 for p in m.entry_points if getattr(p, "service", False)]
-    if not (m.accounts or services or m.sandbox.home or licence):
+    if not (m.accounts or services or m.sandbox.home or licence or m.cache):
         return None
-    from harness.entries import accounts
+    from harness.entries import accounts, entry_cache
 
     home = home_path(entry)
     got = listing(entry, home)
@@ -143,7 +147,9 @@ def setup_of(entry) -> dict | None:
             "services": services, "home": bool(m.sandbox.home),
             "has_data": bool(home is not None and any(home.iterdir())),
             **got,
-            **({"licence": licence} if licence else {}), "installed": True}
+            **({"licence": licence} if licence else {}),
+            **({"cache": entry_cache.view(entry)} if m.cache is not None else {}),
+            "installed": True}
 
 
 # Records that the person accepted ``entry``'s licence (the text whose sha256 the Setup showed:
@@ -158,7 +164,8 @@ def accept_licence(entry, sha256: str) -> dict:
 
 
 # Returns: The installed entries with something to set up, in the catalog's order: [{"id",
-#   "name", "parts": [what: "accounts", "services", "memory", "schedules", "packages"],
+#   "name", "parts": [what: "accounts", "services", "memory", "schedules", "packages",
+#   "cache"],
 #   "missing": [names of the accounts it needs for its main work, not connected: never an
 #   optional one, a billed extra or a service's], "optional": [names of the others not
 #   connected, for one quiet line]}]; [] when there is none.
@@ -174,6 +181,8 @@ def installed_with_setup() -> list[dict]:
         if s["home"]:
             parts.append("memory")
         parts += [k for k in ("schedules", "packages") if s[k]]
+        if s.get("cache"):
+            parts.append("cache")
         # Optional accounts are not "to connect": one billed to the person's own account (an
         # extra it can use), and a service's (which runs once any one of them is connected).
         optional = {a for p in e.manifest.entry_points for a in getattr(p, "service_accounts", ())}
@@ -506,3 +515,22 @@ def delete_home(entry, *, running: bool = False) -> bool:
     shutil.rmtree(home)
     record(entry.id, "You forgot everything it kept.")
     return True
+
+
+# Clears entry ``entry``'s model cache (Clear on its Setup: harness.entries.entry_cache.clear),
+# recorded in its setup activity; refused while one of its runs is running (``running``) or
+# holds the cache.
+# Returns: Its cache's view after (entry_cache.view), with "freed": the space freed.
+# Errors: ValueError saying why it was not cleared.
+def clear_cache(entry, *, running: bool = False) -> dict:
+    from harness.entries import entry_cache, sizes
+
+    if entry.manifest.cache is None:
+        raise ValueError(f"{entry.manifest.name} keeps no model cache")
+    if running:
+        raise ValueError("a run of it is using its model cache now: clear it once that run ends")
+    freed = entry_cache.clear(entry)
+    record(entry.id, f"You cleared its model cache ({entry.manifest.cache.what}"
+                     + (f", {sizes.words(freed)}" if freed else "") + "): its next run downloads "
+                     "them again.")
+    return {**entry_cache.view(entry), "freed": freed}

@@ -30,6 +30,11 @@
 # gated models use); the run's deepspotm downloads them itself at the revision its SKILL.md pins,
 # 48be27af436a50e5c74175680ac2b7b2596a506b (an immutable commit), from Hugging Face's own hosts
 # only (network.hosts), and a plan that uses it waits until the token is connected.
+# They are downloaded once, not on every run: its model cache (cache, harness.entries.entry_cache)
+# keeps that revision's files in a folder of this entry's own beside its installation (removed
+# with it, cleared from its Setup), bound into its host's jail as the Hugging Face Hub cache.
+# Haskap records each file's sha256 after the first download and checks it before every later
+# run; a file that changed is deleted and downloaded again, and the run's record says so.
 schema: 1
 id: deepspot-m
 name: DeepSpot-M
@@ -91,8 +96,9 @@ notices:
   - >-
     DeepSpot-M's weights are gated by its authors: ask for access at
     https://huggingface.co/ratschlab/DeepSpotM (the form is for academic and public non-profit
-    researchers), then connect your Hugging Face token in this entry's Setup. Each run downloads
-    the weights (5.4 GB) with your token at the pinned revision.
+    researchers), then connect your Hugging Face token in this entry's Setup. Its first run
+    downloads the weights (5.4 GB) with your token at the pinned revision; Haskap keeps them for
+    later runs, checked against the sha256 it recorded, until you clear them in its Setup.
   - >-
     Its predictions are for research only, not for clinical or diagnostic use.
 entry_points:
@@ -119,6 +125,13 @@ network:
           cdn-lfs-eu-1.hf.co]
 sandbox:
   workspace: rw
+# Its gated weights, kept between runs (harness.entries.entry_cache): only the revision its
+# SKILL.md pins, as the Hugging Face Hub caches it (HF_HUB_CACHE in its host's jail).
+cache:
+  holds: huggingface-hub
+  what: DeepSpot-M's weights
+  revisions:
+    - {repo: ratschlab/DeepSpotM, revision: 48be27af436a50e5c74175680ac2b7b2596a506b}
 compute:
   local: true
   machine: true
@@ -139,7 +152,7 @@ controls:
 risk:
   tier: R2
   reasons:
-    - "It downloads DeepSpot-M's gated weights (5.4 GB) from Hugging Face with your token, at the pinned revision; Hugging Face sees the download as yours."
+    - "It downloads DeepSpot-M's gated weights (5.4 GB) from Hugging Face with your token, at the pinned revision; Hugging Face sees the download as yours. Haskap keeps them for later runs in a folder of this entry's own, each file checked against the sha256 it recorded after the first download (Hugging Face shows no hash Haskap could check that first download against)."
     - Its host runs the model and histolab on your slides in the sandbox, with the packages installed with it (each wheel checked against its hash); each command is checked first.
     - Its weights and code are non-commercial only, and its access form limits it to academic and public non-profit research; its predictions are for research, not clinical use.
 tests:

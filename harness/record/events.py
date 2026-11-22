@@ -3175,7 +3175,9 @@ class AdapterControl(AuditEvent):
     requests counted by Haskap's meter, its memory, the hosts and public web pages it
     reached and the web limit, its browser's limit and approvals, the hosts its run's inputs
     named that its way out allowed: hosts_allowed; the version a self-updating program of
-    its account, SteamCMD, updated itself to: self_update), each with ``reason`` in words; or a hold
+    its account, SteamCMD, updated itself to: self_update; its model cache checked before it
+    started and what it kept after, a file that changed deleted and downloaded again:
+    model_cache, harness.entries.entry_cache), each with ``reason`` in words; or a hold
     at one of its own steps' boundaries (step_boundary: the step it
     finished, in ``reason``) for Haskap or the person to step in (harness.entries.steering)."""
 
@@ -3187,7 +3189,7 @@ class AdapterControl(AuditEvent):
                      "memory_limit", "memory_used", "hosts_reached", "web_reached",
                      "web_limit", "browser_limit", "browser_approval", "browser_answer",
                      "step_boundary", "spending_cap", "hosts_allowed", "self_update",
-                     "grant_isolation"]
+                     "grant_isolation", "model_cache"]
     reason: str = ""
     grant_id: str
 

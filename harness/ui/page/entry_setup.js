@@ -27,6 +27,9 @@
 //     Python extras added to it behind a details toggle (each checked against its sha256), what
 //     was refused in plain words, and Add extra: an install shown inline (Haskap runs its setup
 //     step under every control of a run; no run page), its result listed when it ends;
+//   * the model cache it keeps between runs (entryCacheGroup: DeepSpot-M's gated weights): what
+//     it holds and its size, with one button that says its state ("Clear 5.4 GB", "Empty", "In
+//     use by a run");
 //   * what was done on its page (its setup activity). Where it runs is not listed: adapters are
 //     to make entries work on every major system.
 //   A licence the entry asks to be accepted before it is installed (Google's Android SDK
@@ -54,7 +57,8 @@
 //   and POSTs /api/entry-accounts/<id>[/disconnect],
 //   /api/entries/<id>/services/<point>, /api/entries/<id>/jobs/<job>,
 //   /api/entries/<id>/schedule-limit, /api/entries/<id>/kept/forget,
-//   /api/entries/<id>/home/delete, /api/entries/<id>/extras (harness.ui.entry_accounts_routes,
+//   /api/entries/<id>/home/delete, /api/entries/<id>/cache/clear,
+//   /api/entries/<id>/extras (harness.ui.entry_accounts_routes,
 //   harness.ui.entry_setup_routes).
 
 const ENTRY_SETUP_CSS = `
@@ -645,6 +649,37 @@ function entryPackagesGroup(e, s, redraw){
   return g;
 }
 
+// Returns: the model cache entry e keeps between runs (c: its Setup's cache,
+// harness.entries.entry_cache.view): what it holds and its size in one line, and one button
+// that says its state in words: "Clear 5.4 GB" while it holds files (asking once more, then
+// clearing), "Empty" while it holds none, "In use by a run" while a run of it uses it (both
+// disabled). Haskap fills it during the entry's runs; nothing here starts one.
+function entryCacheGroup(e, c, redraw){
+  const g = el('div', 'es-group'); g.dataset.part = 'entry-setup-cache';
+  g.append(el('h5', null, 'Kept between runs'));
+  const row = el('div', 'es-row');
+  const full = Number(c.bytes) > 0, size = String(c.size_words || '').replace(/^about /, '');
+  const sum = el('span', 'es-grow'); sum.dataset.part = 'entry-cache-summary';
+  sum.textContent = full
+    ? c.what + ': ' + size + ', each file checked against the sha256 Haskap recorded before every run.'
+    : c.what + ': none yet. Its next run downloads them once, and Haskap keeps them here for later runs.';
+  const b = esButton(c.in_use ? 'In use by a run' : full ? 'Clear ' + size : 'Empty', 'ghost small', 'entry-cache-clear');
+  b.dataset.state = c.in_use ? 'in-use' : full ? 'full' : 'empty';
+  b.disabled = !full || !!c.in_use;
+  if (full && !c.in_use) b.setAttribute('aria-label', 'Clear ' + c.what + ' (' + size + ')');
+  const msg = el('span', 'es-sub'); msg.setAttribute('role', 'status'); msg.dataset.part = 'entry-cache-msg';
+  b.onclick = async () => {
+    if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = 'Clear ' + size + '?';
+      b.setAttribute('aria-label', 'Yes, clear ' + c.what); msg.textContent = 'Its next run downloads ' + c.what + ' again.'; return; }
+    b.disabled = true;
+    const out = await post('/api/entries/' + encodeURIComponent(e.id) + '/cache/clear', {confirm: true}).catch(x => ({error: String(x)}));
+    if (!out || out.error) { msg.textContent = (out && out.error) || 'It could not be cleared.'; b.disabled = false; return; }
+    announce('Cleared ' + c.what + '.'); redraw();
+  };
+  row.append(sum, b); g.append(row, msg);
+  return g;
+}
+
 // Follows adding a Python extra (its setup step `job`) inline in msg until it ends, then done().
 async function entryExtraFollow(e, job, msg, done){
   for (;;) {
@@ -704,6 +739,7 @@ async function drawEntrySetup(box, e){
     }).catch(err => slot.replaceChildren(el('p', 'problem', 'Could not read what it keeps: ' + err)));
     const pk = entryPackagesGroup(e, s, redraw); if (pk) g.append(pk);
   }
+  if (s.cache) sec.append(entryCacheGroup(e, s.cache, redraw));
   if ((d.activity || []).length) {
     const g = group('Done here', 'entry-setup-activity');
     const ul = el('ul', 'es-events');

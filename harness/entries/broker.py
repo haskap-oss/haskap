@@ -347,6 +347,24 @@ class _Launch:
     # On a machine: its login shell (LaunchPlan.login_shell, Haskap's confined shell, checked
     # by _login_shell), which the machine names in a passwd of its own; "" otherwise.
     login_shell: str = ""
+    # Its hold on the model cache it keeps between runs (harness.entries.entry_cache.Session,
+    # bound at entry_cache.INSIDE), or None; and what checking it found before the jail
+    # started (or why it is not used: another run holds it), or None for an entry with none.
+    cache: object = None
+    cache_report: dict | None = None
+
+    # Ends its hold on its model cache (once): what is not of its pinned revisions removed, a
+    # file changed during the run deleted, each new file's sha256 recorded.
+    # Returns: What it did (entry_cache.Session.finish), or None.
+    def finish_cache(self) -> dict | None:
+        if self.cache is None:
+            return None
+        try:
+            return self.cache.finish()
+        except Exception as exc:  # noqa: BLE001 - the run's ending is recorded whatever happens
+            self.cache.release()
+            return {"phase": "unavailable", "what": self.cache.cache.what,
+                    "why": f"what this run downloaded could not be recorded ({exc})"}
 
     # Runs its stack's end jobs (exporting what was made into the run's outputs folder) and
     # tears the stack down. Returns: A line for each end job that failed.
@@ -367,8 +385,10 @@ class _Launch:
             self.stack = None
 
     # Removes the empty folders made for its covers, deepest first; one that is not empty
-    # any more is kept, and stops the container engine and the service stack if there are.
+    # any more is kept, and stops the container engine and the service stack if there are;
+    # first ends its hold on its model cache, if it still has one (finish_cache).
     def unmake(self) -> None:
+        self.finish_cache()
         if self.signin is not None:
             with contextlib.suppress(Exception):
                 (self.signin.close if hasattr(self.signin, "close") else self.signin.release)()
@@ -976,6 +996,7 @@ class Broker:
                 # wrapper, which asks this service first.
                 signin = signin_hold.Service(self.private_tmp)
                 mounts.append(("--bind", str(signin.path), signin_hold.SOCKET_INSIDE))
+        cache, cache_report = self._cache_for(entry, pack_entry, remote, mounts, env)
         if plan.get("no_system_build_tools"):
             # Its builds use only the pinned toolchain it is given: the computer's own
             # compilers and build tools are not there.
@@ -1003,7 +1024,7 @@ class Broker:
         except OSError as exc:
             _Launch(entry=entry, layout=layout, argv=argv, env=env, tokens=tokens, risk=None,
                     gpu=gpu, made=tuple(made), engine=engine, stack=stack, gate=gate,
-                    signin=signin).unmake()
+                    signin=signin, cache=cache).unmake()
             raise Refused(f"the empty folder {d} it must see could not be made: "
                           f"{exc.strerror}") from exc
         memory_mb = 0
@@ -1019,7 +1040,7 @@ class Broker:
                 # Never started without its limit.
                 _Launch(entry=entry, layout=layout, argv=argv, env=env, tokens=tokens,
                         risk=None, gpu=gpu, made=tuple(made), engine=engine, stack=stack,
-                        gate=gate, signin=signin).unmake()
+                        gate=gate, signin=signin, cache=cache).unmake()
                 what = "on its image with a memory limit" if root is not None else \
                     "with a memory and process limit"
                 raise Refused(f"{entry.manifest.name} runs {what}, and {why}")
@@ -1028,7 +1049,37 @@ class Broker:
                        risk=self._tmp_path(risk) if risk else None, gpu=gpu,
                        made=tuple(made), memory_mb=memory_mb, tasks_max=tasks_max,
                        engine=engine, tunnels=tuple(tunnelled), stack=stack, gate=gate,
-                       signin=signin, login_shell=login if remote else "")
+                       signin=signin, login_shell=login if remote else "",
+                       cache=cache, cache_report=cache_report)
+
+    # The model cache a launch of ``entry`` (with skill pack ``pack``, or None) keeps between
+    # runs (manifest cache, the pack's or its own: harness.entries.entry_cache), named here from
+    # the manifest, never by the run: taken for this launch and checked against what Haskap
+    # recorded, then bound read-write into ``mounts`` at entry_cache.INSIDE (the only writable
+    # place it adds, beside none of the run's) with its settings in ``env`` over any the run
+    # set. On a machine it is not given (the run there downloads its own copy: harness.entries
+    # .run says so), nor while another launch of the entry holds it, nor when it cannot be
+    # checked; the launch is never refused for it.
+    # Returns: (the entry_cache.Session held, or None; what was found, or None for no cache).
+    def _cache_for(self, entry, pack, remote: bool, mounts: list, env: dict):
+        from harness.entries import entry_cache
+
+        holder = entry_cache.keeper(entry, pack)
+        if holder is None or remote:
+            return None, None
+        what = holder.manifest.cache.what
+        session = entry_cache.Session(holder)
+        try:
+            report = session.begin()
+        except entry_cache.Busy:
+            return None, {"phase": "busy", "what": what}
+        except (OSError, ValueError) as exc:
+            return None, {"phase": "unavailable", "what": what,
+                          "why": f"it could not be checked ({exc}), so this run does not use "
+                                 "it and downloads its own copy"}
+        mounts.append(("--bind", str(session.files.resolve()), entry_cache.INSIDE))
+        env.update(entry_cache.env(holder.manifest.cache))
+        return session, report
 
     # The kernel-level exec check for one launch (harness.runtime.execve_guard), not yet
     # started: it refuses for an entry whose risky_commands delivery is execve-audit and
@@ -1553,7 +1604,9 @@ class Broker:
                                  **({"tasks_max": got.tasks_max} if got.tasks_max else {})}}
                      if watch is not None else {}),
                   **({"stack_events": got.stack.records[:told]}
-                     if got.stack is not None else {})})
+                     if got.stack is not None else {}),
+                  # Its model cache, checked before it started (harness.entries.entry_cache).
+                  **({"cache": got.cache_report} if got.cache_report else {})})
 
             def controls() -> None:
                 for line in iter(f.readline, b""):
@@ -1616,9 +1669,12 @@ class Broker:
                     tail.append(("\n".join(["Its server stack's last steps:", *stack_problems])
                                  + "\n")
                                 .encode())
+            # Its model cache, recorded once nothing in its jail can change it any more.
+            cache_done = got.finish_cache()
             got.unmake()
             updated = _self_update_record(req, self.base)
             send({"event": "exited", "returncode": code,
+                  **({"cache": cache_done} if cache_done else {}),
                   "stopped": stopped.is_set() or bool(ended["why"]),
                   "output": b"".join(tail).decode("utf-8", "replace")[-4000:],
                   **({"stack_events": stack_events, "stack_problems": stack_problems}

@@ -1,7 +1,8 @@
 <!-- adapters/deepspot_m_adapter/brief.md
 Purpose: What DeepSpot-M's host is told before the task: where its skill is, the Python and the
   histolab environment installed with it (nothing is installed while it runs), how its gated
-  weights are reached with the person's Hugging Face token at the pinned revision, and that it
+  weights are reached with the person's Hugging Face token at the pinned revision and kept in
+  its model cache between runs (harness.entries.entry_cache), and that it
   asks the person through Haskap's ask_person tool where the skill needs it. {source},
   {install} and {outputs} are filled in per run; this comment is left out.
 Used by: harness.entries.packs.brief (manifest pack.brief). -->
@@ -22,7 +23,12 @@ Its skill is in `{source}/skills/deepspot-m/`, read-only; follow it as it is wri
   `hf auth login`. Load the model with `revision="48be27af436a50e5c74175680ac2b7b2596a506b"`
   (the skill's pin), always. If the download is refused (401 or 403), the person's access has
   not been approved yet: say so (they ask for it at https://huggingface.co/ratschlab/DeepSpotM)
-  and stop that step. The weights are 5.4 GB; download them once per run.
+  and stop that step. The weights are 5.4 GB: Haskap keeps them between runs in this entry's
+  model cache, which `HF_HUB_CACHE` points to (checked by Haskap before this run started; on a
+  machine, or while another run uses it, it is not set and this run downloads its own copy),
+  so `from_pretrained` finds them there once a run has downloaded them. Leave
+  `HF_HUB_CACHE` and `HF_HOME` as they are and pass no `cache_dir`; anything other than that
+  revision's files is removed from the cache after the run.
 - **Ask the person where the skill needs it.** Use the `ask_person` tool (the `haskap-ask`
   server: `mcp__haskap-ask__ask_person` on Claude Code): it shows your question on the run page
   and waits for the answer, the run held meanwhile. Ask for the slide's resolution, the genes or

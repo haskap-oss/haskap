@@ -591,6 +591,15 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                                           for x, gid in zip(more, second_grants)))]}
                      if more else {}),
                   **({"host": entry.id, "host_commit": m.pin} if pack else {})})
+            if machine:
+                # Its model cache stays on this computer (harness.entries.entry_cache): on a
+                # machine its run downloads its own copy, which the record says.
+                from harness.entries import entry_cache
+
+                holder = entry_cache.keeper(entry, pack)
+                if holder is not None:
+                    _cache_said({"phase": "machine", "what": holder.manifest.cache.what},
+                                emit, grant_id)
             searching = [search_grant] if search_grant else []
             exited = _launch_and_wait(request, broker_path,
                                       _KeepAlive(proxy_state,
@@ -1323,6 +1332,18 @@ class _Live:
         return ""
 
 
+# Emits what the broker said of an entry's model cache (``report``: harness.entries.entry_cache
+# Session.begin or finish, or why it is not used), in words, as an ``adapter_control``
+# "model_cache" event; nothing for none.
+def _cache_said(report, emit, grant_id: str) -> None:
+    if not isinstance(report, dict) or not report.get("phase"):
+        return
+    from harness.entries import entry_cache
+
+    emit({"event": "adapter_control", "control": "model_cache",
+          "reason": entry_cache.words(report), "grant_id": grant_id})
+
+
 def _launch_and_wait(request: dict, broker_path: str, proxy_state, grant_id: str,
                      controls: Controls, timeout_s: int, emit, also=None,
                      hold=None, browser: _BrowserRun | None = None,
@@ -1365,6 +1386,8 @@ def _launch_and_wait(request: dict, broker_path: str, proxy_state, grant_id: str
                   **({"tasks_max": int(first["memory"]["tasks_max"])}
                      if first["memory"].get("tasks_max") else {}),
                   "unit": str(first["memory"].get("unit") or ""), "grant_id": grant_id})
+        # Its model cache, checked before it started (harness.entries.entry_cache).
+        _cache_said(first.get("cache"), emit, grant_id)
         answers: list[dict] = []
         done = threading.Event()
 
@@ -1475,6 +1498,8 @@ def _launch_and_wait(request: dict, broker_path: str, proxy_state, grant_id: str
             # Its server stack's gate refusals, its end jobs, its peak memory.
             if isinstance(ev, dict):
                 emit({**ev, "grant_id": grant_id})
+        # What its model cache kept of this run, each new file's sha256 recorded.
+        _cache_said(exited.get("cache"), emit, grant_id)
         if why:
             exited = {**exited, "stopped": True, "why": why}
         return exited
