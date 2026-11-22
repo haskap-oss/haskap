@@ -6,7 +6,7 @@
 # The real UI server, Haskap's session (harness.haskap_agents, opened through the plan
 # session broker) and the pinned Codex runtime are the product; the ChatGPT plan's provider is a
 # local stand-in (tests/support/planner_world.py) and no API key exists anywhere in the
-# installation. On a plan the conversation box plans with Haskap (ROADMAP M12), so a
+# installation. On a plan the conversation box plans with Haskap, so a
 # first message opens its conversation (#planner/<id>). The journeys run at desktop width, with
 # each state also checked to fit a phone screen. What they check, as a person meets it: before
 # Haskap is saved the first message cannot be sent and the composer says which

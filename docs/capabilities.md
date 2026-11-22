@@ -8,8 +8,7 @@ proven on every provider and computer.
 ## How far it was verified
 
 The original provider/workflow evidence below describes the Linux checkout.
-For desktop packages, see [desktop-app.md](desktop-app.md) and the current
-[Windows/Linux feature audit](windows-linux-features.md). Windows uses a local
+For desktop packages, see [desktop-app.md](desktop-app.md). Windows uses a local
 Docker Linux backend, not native Windows agent execution. Desktop packaging and
 backend health do not establish complete platform feature acceptance.
 

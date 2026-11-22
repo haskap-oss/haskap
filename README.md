@@ -275,6 +275,7 @@ and `node tests/ui_refresh/check_backdrop.js`.
 - [Workflows](docs/workflows.md) and [Publishing to Git](docs/workflows.md#publishing)
 - [Projects and conversations](docs/workflows.md#projects-and-the-conversation-list)
 - [Security](docs/security.md)
+- [Compliance](COMPLIANCE.md): licences, how subscriptions are used, and your data
 - [Troubleshooting](docs/troubleshooting.md)
 - [All documentation](docs/README.md)
 

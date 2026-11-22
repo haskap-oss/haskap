@@ -18,8 +18,8 @@
 #   its migration), tests/memory.
 #
 # The store is SQLite in Haskap's data folder (memory/memory.sqlite3) behind the MemoryStore
-# interface, so an open-source memory engine can replace it (ROADMAP: the evaluation of
-# Graphiti, Mem0 and Cognee). Recall is by shared words, weighted by rarity: the facts are
+# interface, so an open-source memory engine can replace it (Graphiti, Mem0 and Cognee were
+# evaluated). Recall is by shared words, weighted by rarity: the facts are
 # structured, few and short, so no embedding model or LLM is used to write or read them, and
 # nothing here sends anything anywhere.
 

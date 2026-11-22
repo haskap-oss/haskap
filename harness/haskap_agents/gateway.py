@@ -20,7 +20,7 @@
 #     Claude Code documents for gateways (ANTHROPIC_BASE_URL, ANTHROPIC_AUTH_TOKEN).
 # Used by: harness.haskap_agents.hosting (open_session, refusal, host_entry), tests/haskap_agents.
 #
-# Why this route (ROADMAP M4): each is the same session runtime a plan uses (one thread per
+# Why this route: each is the same session runtime a plan uses (one thread per
 # conversation, Stop, the program's own tools off and checked off at every start, Haskap's MCP
 # tools through the same bridge as the only tools, the same bubblewrap sandbox), so the agent
 # behaves the same on every connection; only where its requests go changes. The connection's

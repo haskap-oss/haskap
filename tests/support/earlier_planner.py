@@ -6,7 +6,7 @@
 #   (POST /api/session, POST /api/session/<id>/turn and /retry), then read the page as before.
 # Used by: tests/ui (test_ui_conversation.py, test_start_page.py, test_change_task_ui.py and the
 #   other tests of the earlier planner's conversation page), tests/journeys, tests/planning,
-#   tests/providers. Retired with the earlier planner (ROADMAP M13).
+#   tests/providers. Retired with the earlier planner.
 
 from __future__ import annotations
 

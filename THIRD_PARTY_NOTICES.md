@@ -1185,8 +1185,7 @@ Jinja2 and fsspec (BSD) and filelock (Unlicense).
 
 Project memory (`harness/memory/`) adds no third-party component: it is Haskap's own code on
 Python's built-in SQLite (public domain). No memory engine, embedding model or other model is
-installed for it. Graphiti, Mem0 and Cognee were evaluated and not adopted (ROADMAP.md, Project
-memory); if one is adopted later, it comes in as a catalog entry with its notices here.
+installed for it. Graphiti, Mem0 and Cognee were evaluated and not adopted; if one is adopted later, it comes in as a catalog entry with its notices here.
 
 ## Conversation memory
 

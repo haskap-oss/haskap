@@ -32,7 +32,7 @@
 # Haskap adds their text to that step's task (harness.ui.plan_runs). Its remember tool keeps
 # what the person asks to remember, only in their own words. The person can turn memory off
 # for the conversation (set_memory). The earlier planner's code is kept, unused by the
-# conversation box, until it is retired (ROADMAP M13). A run started from the plan lives in the
+# conversation box, until it is retired. A run started from the plan lives in the
 # same conversation: Haskap answers questions about it from the ledger, shows its deliverables
 # in the chat and proposes changes to it as cards (harness.haskap_agents.run_tools). Each
 # conversation also has Haskap's own workspace (harness.haskap_agents.workspace and

@@ -72,6 +72,9 @@ tickets/
 .demo/
 .dev-state/
 
+# Local design mockups (built from captures of the page; never shipped).
+/mockups/
+
 # Local UI review captures and generated design-hook cache.
 .impeccable/review/
 .impeccable/hook.cache.json

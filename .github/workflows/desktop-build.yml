@@ -2,7 +2,7 @@ name: Build desktop packages (no backend startup)
 on:
   workflow_dispatch:
   push:
-    branches: [ui/glass-desktop, making-it-lightweight, haskap/desktop-validation]
+    branches: [main]
     paths:
       - 'desktop/**'
       - 'harness/**'

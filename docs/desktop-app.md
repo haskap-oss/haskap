@@ -88,8 +88,7 @@ starts a backend or signs into an account. The debugger ends when the test app q
 Linux installed-package validation also exercised an owner-connected provider task
 through planning, building, repair, browser testing, independent reviews and GitHub
 draft publication. This evidence does not establish corresponding native Windows or
-macOS account flows. See `progress/goals.md` for the remaining platform checks and
-the distinction between a sample task and delivery of Haskap itself.
+macOS account flows.
 
 ## Setup commands in the app
 
@@ -104,7 +103,7 @@ same account directory and excluding API credential overrides. Start Haskap firs
 It requires a supported terminal: `x-terminal-emulator`, GNOME Terminal, Konsole
 or xterm. The person completes Claude Code's own login; the app does not relay
 credentials. This Linux action has automated coverage; a packaged interactive
-provider login still needs acceptance. See [feature audit](windows-linux-features.md).
+provider login still needs acceptance.
 
 **Removal.** On the macOS and Linux packages, **Settings → System → Remove Haskap**
 and **Backend → Remove Haskap…** remove the app entirely inside it: the bundled

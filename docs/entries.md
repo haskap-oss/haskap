@@ -1432,8 +1432,7 @@ project memory here". A run started without memory is given nothing, and nothing
 it.
 
 Memory is kept on this computer, in SQLite in Haskap's data folder (`memory/memory.sqlite3`).
-No model is asked to write or read it. Why no memory engine was adopted is in
-[ROADMAP.md](../ROADMAP.md). `scripts/live_memory.py <route/model>` checks it live with the Task
+No model is asked to write or read it, and no memory engine is used. `scripts/live_memory.py <route/model>` checks it live with the Task
 Planner, once.
 
 ## Stepping in, live signals, deliverables and modifiers
@@ -1991,4 +1990,3 @@ would break for good. Haskap's mirror covers that. It is built locally and is no
 * A writing step done by an entry still has its step's model describe the commit afterwards
   (how every writing step reports today); that should come from the entry's own outcome.
 
-The milestones after this one are in [ROADMAP.md](../ROADMAP.md).

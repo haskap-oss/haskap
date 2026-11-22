@@ -9,7 +9,7 @@ on:
         description: 'Seconds to measure the visible workspace'
         default: '60'
   push:
-    branches: [ui/glass-desktop, making-it-lightweight, haskap/desktop-validation]
+    branches: [main]
     paths:
       - 'desktop/electron/**'
       - 'harness/ui/**'
