@@ -48,7 +48,6 @@
       "runtime_manifest.cjs",
       "backends/*.cjs",
       "startup/**/*",
-      "workspace/preload.cjs",
       "package.json",
       "build/icon.png"
     ],

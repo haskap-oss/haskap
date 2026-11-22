@@ -21,6 +21,18 @@ function appAction(raw){
     const url=new URL(raw);
     if(url.protocol!=='haskap:'||url.hostname!=='app'||url.username||url.password||url.hash)return null;
     if(url.pathname==='/open-browser'&&!url.search)return{name:'open-browser'};
+    // A notification for the desktop to show (validated by notificationPayload), and the tray choice.
+    if(url.pathname==='/notify'){
+      const params=[...url.searchParams],keys=params.map(p=>p[0]);
+      if(new Set(keys).size!==keys.length||keys.some(k=>!['id','title','body','needs'].includes(k)))return null;
+      const q=Object.fromEntries(params);const notification=notificationPayload({id:q.id,title:q.title,body:q.body||'',needs:q.needs==='1'});
+      return notification?{name:'notify',notification}:null;
+    }
+    if(url.pathname==='/tray'){
+      const params=[...url.searchParams];
+      if(params.length===1&&params[0][0]==='on'&&(params[0][1]==='1'||params[0][1]==='0'))return{name:'tray',on:params[0][1]==='1'};
+      return null;
+    }
     if(url.pathname==='/remove'){
       const params=[...url.searchParams];
       if(params.length===1&&params[0][0]==='mode'&&(params[0][1]==='app'||params[0][1]==='all'))
@@ -53,7 +65,10 @@ function notificationPayload(raw){
   const title=text(raw.title,120);if(!title)return null;
   return{id,title,body:text(raw.body,300),needs:raw.needs===true};
 }
+// The one script main runs in the workspace when a notification is clicked: a fixed call with the notification's id,
+// which must be a token of letters, digits, - and _ (so the script is never built from other text); null otherwise.
+function notificationClickScript(id){if(typeof id!=='string'||!/^[A-Za-z0-9_-]{1,80}$/.test(id))return null;return 'window.HaskapNotifications&&window.HaskapNotifications.open("'+id+'")';}
 function workspaceCommandScript(command){return Object.hasOwn(WORKSPACE_COMMAND_SCRIPTS,command)?WORKSPACE_COMMAND_SCRIPTS[command]:null;}
 // backgroundThrottling is Electron's default, stated so a hidden or minimised window keeps Chromium's timer throttling.
 const WORKSPACE_PREFERENCES=Object.freeze({nodeIntegration:false,contextIsolation:true,sandbox:true,webSecurity:true,allowRunningInsecureContent:false,webviewTag:false,navigateOnDragDrop:false,backgroundThrottling:true});
-module.exports={STARTUP,REMOVE,backendURL,startupURL,startupContentType,backendNavigation,backendResource,externalURL,appAction,redact,bootLink,WORKSPACE_PREFERENCES,workspaceCommandScript,notificationPayload};
+module.exports={STARTUP,REMOVE,backendURL,startupURL,startupContentType,backendNavigation,backendResource,externalURL,appAction,redact,bootLink,WORKSPACE_PREFERENCES,workspaceCommandScript,notificationPayload,notificationClickScript};

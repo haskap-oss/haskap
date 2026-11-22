@@ -16,8 +16,9 @@
 //   starts with "(N) ", N being what needs you, and, when Settings > Notifications turns them
 //   on, the browser's notification (Web Notification API; one per event across tabs: its tag is
 //   the event's id, and a BroadcastChannel lets one tab alert) or, in the desktop app, the
-//   system's own (desktop/electron: Electron's Notification through the window's preload
-//   bridge, window.haskapDesktop), with a short sound for what needs you when chosen (never in
+//   system's own (desktop/electron: Electron's Notification, asked for through the app's fixed
+//   haskap://app/notify and /tray actions, never a bridge; a click comes back as
+//   window.HaskapNotifications.open(id)), with a short sound for what needs you when chosen (never in
 //   quiet hours or a voice call; a browser plays it only after the page was used). Several at
 //   once from one conversation are one notification ("3 updates in <conversation>"); clicking
 //   one shows Haskap and opens the item. And Settings > Notifications (drawNotificationSettings).
@@ -109,8 +110,15 @@ const NOTIF = {items: [], needs: 0, unread: 0, settings: null, loaded: false, kn
 // How often the list is read: while the page shows, and while it is away (a hidden tab's timers are
 // slowed by the browser anyway).
 const NOTIF_POLL = 3000, NOTIF_POLL_AWAY = 6000, NOTIF_DONE_MS = 20000;
-// The desktop app's bridge (desktop/electron/workspace/preload.cjs), or null in a browser.
-const notifDesk = () => (window.haskapDesktop && typeof window.haskapDesktop.notify === 'function') ? window.haskapDesktop : null;
+// In the desktop app (desktop/electron, whose page says Electron in its user agent): its fixed
+// application actions, asked for as the page's other ones are (window.open of a haskap://app
+// address, which the app intercepts and checks: policy.appAction); null in a browser.
+const NOTIF_DESK = /\bElectron\//.test(navigator.userAgent || '') ? Object.freeze({
+  notify: n => { const q = new URLSearchParams({id: n.id, title: n.title, body: n.body || ''}); if (n.needs) q.set('needs', '1');
+    (window.nativeOpen || window.open)('haskap://app/notify?' + q.toString()); },
+  setTray: on => { (window.nativeOpen || window.open)('haskap://app/tray?on=' + (on ? '1' : '0')); },
+}) : null;
+const notifDesk = () => NOTIF_DESK;
 // Away: the tab is hidden or the window does not have focus.
 const notifAway = () => document.hidden || !document.hasFocus();
 // The count in the page's title while away: what needs you (0 otherwise).
@@ -609,7 +617,7 @@ async function drawNotificationSettings(page){
 
 { const b = document.getElementById('notif-bell');
   if (b) { b.onclick = e => { e.preventDefault(); e.stopPropagation(); notifPanelToggle(); }; } }
-{ const desk = notifDesk();
-  if (desk && typeof desk.onNotificationClick === 'function') desk.onNotificationClick(id => notifOpenId(String(id || ''))); }
+// The desktop app's notification click: it shows the window and calls this with the item's id.
+window.HaskapNotifications = Object.freeze({open: id => notifOpenId(String(id || ''))});
 // The first read waits for the page's sign-in (the app's start): a locked page asks nothing.
 function notifStart(){ if (NOTIF.started) return; NOTIF.started = true; notifPoll().finally(() => notifSchedule()); }
