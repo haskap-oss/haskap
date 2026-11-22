@@ -6,14 +6,18 @@
 #   each with its start and end time, the tool, a short safe summary of its arguments (paths, the
 #   query, the command; never a file's contents or a secret, each value capped), a summary of its
 #   result (counts, exit status, matches, the size written), its state (running, done, failed,
-#   or refused with the refusal's reason), for an edit its diff (capped, the whole of it kept
+#   refused with the refusal's reason, or waiting for the person's yes on a voice call until they
+#   answer: wait_for_yes, answered), for an edit its diff (capped, the whole of it kept
 #   beside the record) and for a command its output's tail, live while it runs. The conversation's
-#   view returns it grouped by turn (view), the running turn included.
+#   view returns it grouped by turn (view), the running turn included; a voice call's poll reads
+#   the running turn alone (running).
 # Used by: harness.haskap_agents.tools (Server.call: Recorder), harness.haskap_agents.conversation
 #   (a turn of Haskap's: turn; Conversation.add tags each message with the running turn;
 #   Conversation.view: view), harness.haskap_agents.groupchat (a guest's turn), harness.
 #   haskap_agents.workspace_tools and researcher (what a call adds: note, refuse), harness.ui.
-#   workspace_routes (the whole diff: diff_of), tests/haskap_agents/test_activity.py.
+#   workspace_routes (the whole diff: diff_of), harness.voice.call (a question waiting for the
+#   person's yes: wait_for_yes, answered; the running turn for the call's tiles: running),
+#   tests/haskap_agents/test_activity.py.
 #
 # This only records: nothing a control enforces reads it or changes because of it, and a record
 # that cannot be written never fails the call. The workspace's own audit (workspace-audit.jsonl)
@@ -74,6 +78,10 @@ _MU = threading.RLock()
 _TURNS: dict[str, dict] = {}
 # The call under way in this thread: (conversation id, action).
 _LOCAL = threading.local()
+# The actions waiting for the person's yes now (wait_for_yes), in this process: action id ->
+#   {"cid", "turn", "root"}. One the record says waits that is not here (its question went with
+#   a restart or the call) shows as not answered.
+_WAITING: dict[str, dict] = {}
 
 # What each tool is, for the page: (kind, group). A tool not here is "tool".
 KINDS = {
@@ -98,6 +106,8 @@ KINDS = {
     "give_verdict": ("give_verdict", ""), "remember_request": ("standing", ""),
     "forget_request": ("standing", ""), "show_deliverable": ("show_deliverable", ""),
     "propose_change": ("propose_change", ""), "tell_step": ("tell_step", ""),
+    # A voice call's: asking the person to approve an action, or to confirm one (Yes or No).
+    "ask_person": ("ask_yes", ""), "ask_to_do": ("ask_yes", ""),
 }
 
 # Argument keys that may be summarized, by tool; every other key is left out (a file's text, an
@@ -337,6 +347,68 @@ def note(**fields) -> None:
 # Marks the call under way in this thread as refused, with ``why``.
 def refuse(why: str) -> None:
     note(state="refused", why=safe(why, WHY_CHARS))
+
+
+# Marks the call under way in this thread as waiting for the person's yes to ``what`` (a few
+#   words: what would be done), until answered says how it ended. Only records: the question
+#   itself is asked and answered where it always was (a voice call's Yes and No).
+# Returns: The action's id, or "" when no call is under way here.
+def wait_for_yes(what: str) -> str:
+    cur = getattr(_LOCAL, "call", None)
+    if not cur:
+        return ""
+    cid, a = cur[0], cur[1]
+    with _MU:
+        t = _TURNS.get(cid)
+        root = t.get("root") if t is not None and t["id"] == a.get("turn") else None
+        _WAITING[a["id"]] = {"cid": cid, "turn": a.get("turn"), "root": root}
+    note(state="waiting", target=safe(what, 200))
+    return a["id"]
+
+
+# Notes how action ``aid`` (wait_for_yes's) ended: ``state`` "done" (answered: ``meta`` says
+#   how, "you said yes"), "failed" (``why``) or "stopped" (not answered). Nothing when it no
+#   longer waits.
+def answered(aid: str, state: str, meta: str = "", why: str = "") -> None:
+    with _MU:
+        w = _WAITING.pop(str(aid or ""), None)
+    if w is None:
+        return
+    cid, root = w["cid"], w["root"]
+    fields = {"state": str(state), "t1": _now()}
+    if meta:
+        fields["meta"] = safe(meta, WHY_CHARS)
+    if why:
+        fields["why"] = safe(why, WHY_CHARS)
+    rec = None
+    with _MU:
+        t = _TURNS.get(cid)
+        a = next((x for x in t["actions"] if x.get("id") == aid), None) \
+            if t is not None and t["id"] == w["turn"] else None
+        if a is not None:
+            if a.get("state") == "running":         # its tool has not answered yet
+                a.setdefault("noted", {}).update(fields)
+                return
+            a.update(fields)
+            rec = {k: v for k, v in a.items()}
+    if rec is None:
+        last = next((d for d in reversed(_lines(cid, root))
+                     if d.get("e") == "act" and d.get("id") == aid), None)
+        if last is None:
+            return
+        rec = {**{k: v for k, v in last.items() if k != "e"}, **fields}
+    _append(cid, root, {"e": "act", **rec})
+
+
+# Action ``a`` as shown: one the record says waits for a yes nobody can give any more (not in
+#   _WAITING) is not answered.
+def _settled(a: dict) -> dict:
+    if a.get("state") == "waiting":
+        with _MU:
+            still = a.get("id") in _WAITING
+        if not still:
+            a.update(state="stopped", meta="not answered")
+    return a
 
 
 def _first_line(text) -> str:
@@ -700,10 +772,7 @@ def _lines(cid: str, root: Path | None) -> list[dict]:
 #   something, and the running one), "working" (a turn runs now), "now" (this computer's time,
 #   so the page's timers agree with it)}.
 def view(cid: str, root: Path | None = None, *, turns: int = VIEW_TURNS) -> dict:
-    with _MU:
-        live = _TURNS.get(cid)
-        live = {**{k: v for k, v in live.items() if k != "root"},
-                "actions": copy.deepcopy(live["actions"])} if live else None
+    live = running(cid)
     by: dict[str, dict] = {}
     order: list[str] = []
     for d in _lines(cid, root):
@@ -727,18 +796,35 @@ def view(cid: str, root: Path | None = None, *, turns: int = VIEW_TURNS) -> dict
             t["state"] = "stopped"            # it never ended here: Haskap was stopped
         if t["actions"]:
             t["actions"].sort(key=lambda a: a.get("t0") or 0)
+            for a in t["actions"]:
+                _settled(a)
             out.append(t)
     out = out[-turns:]
     if live:
-        for a in live["actions"]:
-            a.pop("noted", None)
-            scratch = a.pop("live", None)
-            if a.get("state") == "running" and scratch:
-                a["out"] = _tail_of(scratch)
-        out.append({"id": live["id"], "who": live["who"], "name": live["name"],
-                    "t0": live["t0"], "t1": None, "state": "working",
-                    "actions": live["actions"]})
+        out.append(live)
     return {"turns": out, "working": live is not None, "now": _now()}
+
+
+# Returns: Conversation ``cid``'s running turn as view gives it ({"id", "who", "name", "t0",
+#   "t1": None, "state": "working", "actions"}: a running command with its output's tail so far),
+#   or None. Read from this process only, so it is cheap to read often (a voice call's poll).
+#   brief: each action without its diff, output, results and arguments (what a call tile needs).
+def running(cid: str, *, brief: bool = False) -> dict | None:
+    heavy = ("diff", "out", "results", "args", "live", "noted")
+    with _MU:
+        t = _TURNS.get(cid)
+        if t is None:
+            return None
+        head = {k: t[k] for k in ("id", "who", "name", "t0")}
+        acts = [{k: v for k, v in a.items() if k not in heavy} for a in t["actions"]] if brief \
+            else copy.deepcopy(t["actions"])
+    for a in acts:
+        a.pop("noted", None)
+        scratch = a.pop("live", None)
+        if a.get("state") == "running" and scratch:
+            a["out"] = _tail_of(scratch)
+        _settled(a)
+    return {**head, "t1": None, "state": "working", "actions": acts}
 
 
 # Deletes conversation ``cid``'s record of what was done (a permanent deletion, with the
@@ -752,6 +838,6 @@ def remove(cid: str, root: Path | None = None) -> None:
         shutil.rmtree(_folder(cid, root) / DIFFS, ignore_errors=True)
 
 
-__all__ = ("KINDS", "Recorder", "begin_turn", "diff", "diff_of", "end_turn", "keep_diff", "note",
-           "record_path", "refuse", "remove", "running_turn", "safe", "summarize_args", "tail",
-           "turn", "view")
+__all__ = ("KINDS", "Recorder", "answered", "begin_turn", "diff", "diff_of", "end_turn",
+           "keep_diff", "note", "record_path", "refuse", "remove", "running", "running_turn", "safe",
+           "summarize_args", "tail", "turn", "view", "wait_for_yes")

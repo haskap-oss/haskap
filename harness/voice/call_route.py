@@ -5,7 +5,10 @@
 #   tests/voice/.
 #
 # GET  /api/voice/call?c=<conversation>&after=<seq>   the call and its events after seq
-#                                                    (404 {"call": null, "speech"} with none)
+#                                                    (404 {"call": null, "speech"} with none);
+#                                                    &work=full: what the running turn does
+#                                                    with its diffs and output (the Chat panel's
+#                                                    Timeline), else in brief (the tiles)
 # GET  /api/voice/call/clip?c=<conversation>&n=<clip> a clip to play (audio/wav)
 # GET  /api/voice/call/file?c=<conversation>          the Library picture on the stage now
 # GET  /api/voice/voices                              the voices, Haskap's, and whether speech
@@ -104,7 +107,7 @@ def get(path: str, query: dict, state=None):
             after = int(one("after") or 0)
         except ValueError:
             after = 0
-        return 200, {**c.view(after), "stage_tools": stage.state()}
+        return 200, {**c.view(after, work=one("work")), "stage_tools": stage.state()}
     if path == "/api/voice/call/clip":
         try:
             got = c.clip(int(one("n") or 0))

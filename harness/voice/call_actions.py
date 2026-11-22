@@ -363,6 +363,15 @@ def plan(call, intent: dict, doc: dict | None = None) -> dict:
                 {"route": "pause", "run_id": rid})
 
 
+# Returns: What a sentence said back (plan()'s "say") would do, in a few words, for the call's
+#   tile and the Timeline's step that waits for the person's yes ("I'll merge pull request #12.
+#   Shall I?" -> "Merge pull request #12"; "Go on to “tests”?" -> "Go on to “tests”").
+def what(say: str) -> str:
+    s = re.sub(r"\s*Shall I\?\s*$", "", str(say or "").strip())
+    s = re.sub(r"^I'll\s+", "", s).rstrip(".?! ")
+    return s[:1].upper() + s[1:]
+
+
 # Returns: A pending action for the call: {"id", "say", "do", "at", "asked"}.
 def pending(planned: dict) -> dict:
     return {"id": secrets.token_hex(5), "say": planned["say"], "do": planned["do"],

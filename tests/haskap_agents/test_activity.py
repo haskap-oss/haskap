@@ -215,6 +215,53 @@ def test_a_turn_cut_off_is_stopped_and_a_stopped_turn_says_so(home):
     del t
 
 
+# A question for the person's yes (a voice call's) is a step that waits: its words are what would
+# be done, it stays waiting after its tool answered and after its turn ended, and answered says
+# how it ended (in the running turn and in the record); one whose question went with a restart
+# shows as not answered. The running turn alone, brief, carries no diff, output or arguments.
+def test_a_step_waits_for_the_persons_yes_until_answered(home):
+    root = home / "convs"
+    cid = "planner-00000000000000ab"
+    t = activity.begin_turn(cid, root, "haskap", "Haskap")
+    rec = activity.Recorder(cid, root)
+    a = rec.start("ask_to_do", {"action": "merge"})
+    aid = activity.wait_for_yes("Merge pull request #12")
+    rec.finish(a, "The call asks the person.", False)
+    assert aid == a["id"] and activity.wait_for_yes("x") == ""        # no call under way now
+    live = activity.running(cid, brief=True)
+    step = live["actions"][0]
+    assert (step["kind"], step["state"], step["target"]) == ("ask_yes", "waiting",
+                                                            "Merge pull request #12")
+    assert "args" not in step and live["state"] == "working"
+    activity.end_turn(cid, root, t)
+    assert _acts({"activity": activity.view(cid, root)})[0]["state"] == "waiting"
+    activity.answered(aid, "done", "you said no")
+    got = _acts({"activity": activity.view(cid, root)})[0]
+    assert (got["state"], got["meta"]) == ("done", "you said no") and got["t1"] >= got["t0"]
+    activity.answered(aid, "done", "you said yes")                   # answered once
+    assert _acts({"activity": activity.view(cid, root)})[0]["meta"] == "you said no"
+    # Answered while its turn still runs: in the turn held here, then in the record.
+    t2 = activity.begin_turn(cid, root, "haskap", "Haskap")
+    b = rec.start("ask_person", {"action": "start_run"})
+    bid = activity.wait_for_yes("Start the plan's run")
+    rec.finish(b, "Asked.", False)
+    activity.answered(bid, "failed", "you approved it", why="The run did not start.")
+    now = activity.running(cid)["actions"][0]
+    assert (now["state"], now["why"]) == ("failed", "The run did not start.")
+    activity.end_turn(cid, root, t2)
+    # A question nobody can answer any more (Haskap restarted): not answered.
+    t3 = activity.begin_turn(cid, root, "haskap", "Haskap")
+    c = rec.start("ask_to_do", {})
+    activity.wait_for_yes("Pause the run")
+    rec.finish(c, "Asked.", False)
+    activity.end_turn(cid, root, t3)
+    with activity._MU:
+        activity._WAITING.clear()
+    last = _acts({"activity": activity.view(cid, root)})[-1]
+    assert (last["state"], last["meta"]) == ("stopped", "not answered")
+    assert activity.running(cid) is None
+
+
 # ----------------------------------------------------------------- guests and readers
 
 def test_a_guests_calls_are_its_own_turn_and_readers_and_lookups_are_recorded(home):
