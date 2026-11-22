@@ -4454,17 +4454,26 @@ function keyActions(r, row, msg, redraw){
   }
   return {form};
 }
-// Local model: the address of a server the person runs (llama.cpp's server, Ollama, vLLM) and
-// the models it serves, one a line, and a key only when the server was started with one.
-// Connect, or Save (POST /api/providers/local/setup), saves them and reads the server's model
-// list (no model is called); Refresh model list (POST /api/providers/local/check) reads it again;
-// Disconnect removes all three.
+// Local model, two ways (page/local_models.js localModelsPanel draws the choice and Haskap's way:
+// opting in, the runtime, the models, the server's state). "Your own server": the address of a
+// server the person runs (llama.cpp's server, Ollama, vLLM) and the models it serves, one a
+// line, and a key only when the server was started with one. Connect, or Save (POST
+// /api/providers/local/setup), saves them and reads the server's model list (no model is
+// called); Refresh model list (POST /api/providers/local/check) reads it again; Disconnect
+// removes all three (and stops a model Haskap runs). The server's form and its buttons show
+// only while "Your own server" is the way in force.
 // Returns {form, pre}.
 function localActions(r, row, msg, redraw){
-  const got = r.local || {address: '', models: []}, pre = [];
+  const got = r.local || {address: '', models: []}, pre = [], own = [];
+  const managed = !!got.managed;
+  const panel = el('div'); pre.push(panel);
   if (r.connected) { const p = el('p', 'pline'); p.id = 'local-where-' + r.id; p.dataset.part = 'local-where';
-    p.append('Server ', el('code', null, got.address), el('span', 'dim', ' · ' + got.models.length + (got.models.length === 1 ? ' model' : ' models')));
-    if (r.masked) p.append(el('span', 'dim', ' · key '), el('code', null, r.masked));
+    if (managed) p.append('Haskap runs ', el('code', null, got.models[0] || ''), el('span', 'dim', ' on this computer'));
+    else {
+      p.append('Server ', el('code', null, got.address), el('span', 'dim', ' · ' + got.models.length + (got.models.length === 1 ? ' model' : ' models')));
+      if (r.masked) p.append(el('span', 'dim', ' · key '), el('code', null, r.masked));
+      own.push(p);
+    }
     pre.push(p); }
   const form = el('form', 'pform'); form.autocomplete = 'off'; form.id = 'localform-' + r.id; form.dataset.part = 'local-form';
   form.hidden = r.connected;
@@ -4494,9 +4503,23 @@ function localActions(r, row, msg, redraw){
       const res = await post('/api/providers/local/check', {}).catch(err => ({ok: false, error: String(err)}));
       again.disabled = false; const c = res.check || {};
       msg.textContent = c.ok ? 'The server lists every model named.' : sentence(c.reason || res.error || 'The server could not be checked.'); };
-    row.append(ch, again, disconnectButton(r, redraw, {text: 'Haskap forgets the server’s address, its models and any key saved for it. New turns and runs that need it will not work until you connect it again.',
-      done: 'Disconnected. The server is no longer set up here.'}));
+    if (!managed) { row.append(ch, again); own.push(ch, again); }
+    row.append(disconnectButton(r, redraw, {text: managed ? 'Haskap stops the local model and the connection has no model. What was downloaded stays until you remove it in Local model.'
+      : 'Haskap forgets the server’s address, its models and any key saved for it. New turns and runs that need it will not work until you connect it again.',
+      done: 'Disconnected. The local model is no longer set up here.'}));
   }
+  // The way in force (told by the panel once it has read it): the server's form and buttons only
+  // for "Your own server".
+  let lastWay = '';
+  const onWay = way => {
+    if (way === lastWay) return;
+    lastWay = way;
+    const mine = way === 'own';
+    own.forEach(n => { n.hidden = !mine; });
+    // A connected server's form waits behind Change; otherwise it is shown for "own".
+    form.hidden = !mine || !!(r.connected && !managed);
+  };
+  if (typeof localModelsPanel === 'function') localModelsPanel(panel, msg, onWay).catch(() => null);
   return {form, pre};
 }
 // ChatGPT plan: OpenAI's own page, opened in a new tab from this computer; the page never sees a
@@ -4918,8 +4941,9 @@ const CONNECT_INFO = {
     steps: ['Open openrouter.ai, then Keys, then Create key.', 'Paste it below. Haskap checks it and reads the models.']},
   kimi: {what: 'A pay-per-use key from the Kimi Platform, an account apart from Kimi Code. Every request is billed there, within your spending cap.',
     steps: ['Open the Kimi Platform where your account is, then API keys, then Create.', 'Choose that region and paste the key below.']},
-  local: {what: 'An OpenAI-compatible server on this computer or your network: llama.cpp’s server, Ollama or vLLM. Nothing is billed.',
-    steps: ['Start your server (Ollama listens on :11434, llama.cpp on :8080, vLLM on :8000).', 'Give its address, ending in /v1, and the models it serves.', 'Haskap reads its model list to check it.']},
+  local: {what: 'A model on this computer. Haskap can install one and run it for you, or use an OpenAI-compatible server you run yourself (llama.cpp’s server, Ollama or vLLM). Nothing is billed.',
+    steps: ['Haskap runs it for you: say yes, pick a runtime to install, then download a model and pick it. Haskap starts it when it is needed.',
+      'Or your own server: start it (Ollama listens on :11434, llama.cpp on :8080, vLLM on :8000), then give its address, ending in /v1, and the models it serves.']},
 };
 // The plan's words on a connected row ("Max plan", "plan not reported"), or ''.
 function routePlanWords(r){
@@ -5404,9 +5428,10 @@ const HELP = [
     'A pay-per-use key from Alibaba Cloud Model Studio, for Qwen models, billed per token to your Alibaba Cloud account in the key’s region. A key works only in its region (Singapore or China). Once Singapore’s free quota for new accounts is used up, billing goes on unless Free Quota Only is on. Each call counts toward the run’s API spending limit.',
     '**Haskap cannot read or change** your balance or quotas. Settings: `modelstudio.console.alibabacloud.com` (Singapore) or `bailian.console.aliyun.com` (China).'],
    links: [['Model providers', 'settings', 'models']]},
-  {id: 'provider-local', sub: true, q: 'Local model (your own server)', a: [
-    'A model server you run yourself, on this computer or your network (llama.cpp’s server, Ollama or vLLM): anything that serves the OpenAI Chat Completions API and its model list. Give its address (ending in `/v1`; llama.cpp’s server listens on port 8080 of this computer, Ollama’s on 11434) and the names of the models it serves, and a key only if you started the server with one. Connect reads its model list; no model is called to check it. Haskap downloads no model and bundles no server.',
-    'Every request goes through Haskap’s proxy like any connection’s: on the run’s grant, within its limits, recorded with the run. It costs nothing, since your server bills nobody. A model’s family is read from its name (gpt-oss is OpenAI’s, Qwen is Alibaba’s…), so review by another family still holds.'],
+  {id: 'provider-local', sub: true, q: 'Local model', a: [
+    '**Haskap runs it for you.** Off until you say “Yes, I want to use local models”. Then pick one runtime for Haskap to install (llama.cpp, Ollama, or vLLM with an NVIDIA graphics card), download models for it and pick one. Each runtime and model is pinned and checked by its sha256 as it arrives, and tried once before it counts as installed. Settings says whether each suits and fits this computer before you download it. There is no Start button: Haskap starts the model when a request needs it, on this computer only, in a sandbox that reaches no network and reads only its own files, held to the model’s memory, and stops it after it sat idle.',
+    '**Your own server.** A model server you run yourself, on this computer or your network (llama.cpp’s server, Ollama or vLLM): anything that serves the OpenAI Chat Completions API and its model list. Give its address (ending in `/v1`; llama.cpp’s server listens on port 8080 of this computer, Ollama’s on 11434) and the names of the models it serves, and a key only if you started the server with one. Connect reads its model list; no model is called to check it.',
+    'Either way, every request goes through Haskap’s proxy like any connection’s: on the run’s grant, within its limits, recorded with the run. It costs nothing. A model’s family is its maker’s (gpt-oss is OpenAI’s, Qwen is Alibaba’s, Granite is IBM’s…), so review by another family still holds.'],
    links: [['Model providers', 'settings', 'models']]},
   {id: 'access', q: 'Access and devices', a: [
     '**Owner sign-in.** Every device and every way in asks for the owner’s email address and password, then a 6-digit code emailed to that address. A code works once, for 10 minutes, in the browser that asked for it. There is one owner: `./setup.sh` on the execution computer sets it up, and `./setup.sh recover-owner` there resets a forgotten password.',
