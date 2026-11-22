@@ -224,14 +224,17 @@ def test_the_switches_default_on_and_save(engine):
         speech_filter.set_setting("other", True)
 
 
-# A quiet clip and a loud clip saying the same stock line: left out only on the quiet one; with
-# the switch off, typed on both.
+# A quiet clip and a loud clip saying the same stock line: left out only on the quiet one (and
+# offered back); with the switch off, typed on both.
 def test_the_same_words_quiet_and_loud(engine):
     engine["text"] = "Thank you."
     assert transcribe.quiet(transcribe.read_wav(_quiet_clip()))
     assert not transcribe.quiet(transcribe.read_wav(_loud_clip()))
-    assert transcribe.transcribe(_quiet_clip())["text"] == ""
-    assert transcribe.transcribe(_loud_clip())["text"] == "Thank you."
+    quiet = transcribe.transcribe(_quiet_clip())
+    # Left out, but offered back ("unsure"), so the page can say so with Type it anyway.
+    assert (quiet["text"], quiet["unsure"], quiet["left_out"]) == ("", "Thank you.", ["made_up"])
+    loud = transcribe.transcribe(_loud_clip())
+    assert (loud["text"], loud["unsure"], loud["left_out"]) == ("Thank you.", "", [])
     speech_filter.set_setting("made_up", False)
     assert transcribe.transcribe(_quiet_clip())["text"] == "Thank you."
 

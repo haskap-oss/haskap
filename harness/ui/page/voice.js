@@ -35,6 +35,7 @@
 .vc-meter{position:relative;width:56px;height:6px;border-radius:min(3px,var(--r-cap));background:var(--line-soft);overflow:hidden}
 .vc-meter[hidden]{display:none}
 .vc-level{position:absolute;left:0;top:0;bottom:0;width:0;background:var(--accent);transition:width 60ms linear}
+.vc-keep{min-height:24px;padding:0 8px;font-size:12px;flex:none}
 .vc-said{font-size:12.5px;color:var(--dim);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .vc-go{font-size:12.5px;white-space:nowrap}
 .vc-go[hidden]{display:none}
@@ -228,11 +229,14 @@
     const said = document.createElement('span'); said.className = 'vc-said'; said.setAttribute('role', 'status');
     const go = document.createElement('a'); go.className = 'vc-go'; go.href = SETTINGS; go.hidden = true;
     go.textContent = 'Open Settings'; go.dataset.part = 'voice-settings-link';
-    root.append(btn, meter, said, go);
+    // Type it anyway: a line the filter took for one made up in silence, offered back.
+    const keep = document.createElement('button'); keep.type = 'button'; keep.className = 'vc-keep'; keep.hidden = true;
+    keep.textContent = 'Type it anyway'; keep.dataset.part = 'voice-keep';
+    root.append(btn, meter, said, keep, go);
     let rec = null, busy = false, raf = 0, downAt = 0, maxSeconds = 120, waiting = false;
     btn.title = 'Talk: click to start and again to stop, or hold and let go. The words go in at the cursor; nothing is sent.';
 
-    const say = t => { said.textContent = t || ''; said.title = t || ''; };
+    const say = t => { said.textContent = t || ''; said.title = t || ''; keep.hidden = true; keep.onclick = null; };
     // Draws the level meter and the elapsed time while recording; stops at the length limit.
     const tick = () => {
       if (!rec) return;
@@ -287,6 +291,14 @@
         if (samples.length < RATE * 0.25) { say('Too short to hear anything.'); return; }
         const res = await call({op: 'transcribe', audio: base64(wav(samples)), source: 'local', language: opts.language || (navigator.language || '').slice(0, 2).toLowerCase()});
         if (res.error) { say(res.error); return; }
+        if (!res.text && res.unsure) {
+          // Left out as a line made up in silence: said so, and offered back, never lost unseen.
+          const line = res.unsure;
+          say('Left out “' + line + '”: it sounded like silence.');
+          keep.hidden = false;
+          keep.onclick = () => { insertAtCursor(box, line); say(''); if (opts.onText) opts.onText(line); };
+          return;
+        }
         if (!res.text) { say('No words were heard.'); return; }
         // A chosen model that could not be used: the default heard it, and the notice says so.
         insertAtCursor(box, res.text); say(res.notice || '');
@@ -326,7 +338,7 @@
   // Records the microphone in this browser until stop() (Settings' Test your setup) or max
   // seconds, calling tick(seconds recorded) as it goes.
   // Returns: a Promise of {stop() (ends it; done then gives the clip), cancel() (ends it; done
-  //   gives {cancelled: true}), done: a Promise of {audio: a 16 kHz mono 16-bit WAV, base64},
+  //   gives {cancelled: true}), level() (the input level now, 0 to 1), done: a Promise of {audio: a 16 kHz mono 16-bit WAV, base64},
   //   {cancelled} or {error} in words}, or of {error} when the microphone cannot be opened. The
   //   microphone is released afterwards; nothing is stored.
   async function record(max, tick) {
@@ -353,7 +365,7 @@
       timer = setTimeout(step, 200);
     };
     step();
-    return {stop: () => finish('stop'), cancel: () => finish('cancel'), done};
+    return {stop: () => finish('stop'), cancel: () => finish('cancel'), level: () => (end ? r.level() : 0), done};
   }
 
   // Records seconds of the microphone (record() stopped after that long), calling tick(seconds

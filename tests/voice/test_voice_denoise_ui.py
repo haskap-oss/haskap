@@ -118,14 +118,17 @@ def test_the_noise_filter_its_models_and_try_it(auth, voice_world, tmp_path):  #
         page.click("#voice-try")
         page.js("await until(() => document.getElementById('voice-try-discard'), 5000); return 1")
         page.click("#voice-try-discard")
-        _until_said(page, "Recording discarded.")
+        page.js("await until(() => document.getElementById('voice-try-status').textContent === 'Recording discarded.'"
+                " && document.getElementById('voice-try-stage').dataset.step === 'idle', 5000); return 1")
         assert voice_world["heard"] == []
         # Record until Stop (no fixed length), heard twice, side by side; the cleaned side is what
         # gets typed (the switch is on), and says what the model wrote and which filter changed it.
         page.click("#voice-try")
-        page.js("await until(() => document.getElementById('voice-try').textContent === 'Stop and turn into text', 5000); return 1")
+        page.js("await until(() => document.getElementById('voice-try').textContent === 'Stop', 5000); return 1")
+        assert page.js("return document.getElementById('voice-try-stage').dataset.step") == "recording"
         page.js("await new Promise(r => setTimeout(r, 2500)); return 1", timeout=10)
-        assert page.js("return /Recording · 0:0[1-9]/.test(document.getElementById('voice-try-time').textContent)")
+        assert page.js("return /^0:0[1-9] \\/ 2:00$/.test(document.getElementById('voice-try-time').textContent)")
+        assert page.js("return parseFloat(document.getElementById('voice-try-level').style.width) > 0")
         page.click("#voice-try")
         page.js("await until(() => document.getElementById('voice-try-cleaned'), 30000); return 1", timeout=60)
         got = page.js("""return {raw: document.querySelector('#voice-try-raw p').textContent,
@@ -138,6 +141,8 @@ def test_the_noise_filter_its_models_and_try_it(auth, voice_world, tmp_path):  #
                        "cleanedTitle": "With DPDFNet · What gets typed",
                        "wrote": [("The model wrote “[Music] hello from a quiet room”. Changed by: "
                                   "Leave out sounds that aren’t words.")]}, got
+        assert page.js("return [document.getElementById('voice-try-stage').dataset.step,"
+                       " document.getElementById('voice-try').textContent]") == ["done", "Record again"]
         heard = voice_world["heard"]
         assert [h["cleaned"] for h in heard] == [False, True]
         # The length the person recorded (about 2.5 s of 16 kHz 16-bit mono), the same both times.

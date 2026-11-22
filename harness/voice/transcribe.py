@@ -281,7 +281,8 @@ def _cleaner(denoise, use_owner: bool):
 #   recorded as failed (harness.voice.choices.mark_failed) and the clip is turned into text with
 #   the default instead; the answer's "notice" says so in plain words.
 # Returns: {"text" (through the filters of Settings, harness.voice.speech_filter.apply), "wrote"
-#   (what the model wrote, before them), "left_out" (the filters that changed it), "language", "audio_seconds", "seconds", "model", "own_model", "silent", "cleaned" (whether
+#   (what the model wrote, before them), "left_out" (the filters that changed it), "unsure" (when
+#   the whole text was left out as a line made up in silence, that line, to offer back), "language", "audio_seconds", "seconds", "model", "own_model", "silent", "cleaned" (whether
 #   the noise filter cleaned it), "cleaned_by" (that model's name, or "")}, and "notice" after a
 #   fallback.
 # Errors: VoiceError (its kind says why): not installed, not a clip this reads, too long, the
@@ -307,7 +308,8 @@ def transcribe(data: bytes, *, source: str = "local", language: str = "",
             "own_model": model.owner, "cleaned": clean is not None,
             "cleaned_by": str(getattr(clean, "name", "") or "") if clean is not None else ""}
     if not chunks(clip):
-        return {"text": "", "wrote": "", "left_out": [], "language": "", "silent": True,
+        return {"text": "", "wrote": "", "left_out": [], "unsure": "", "language": "",
+                "silent": True,
                 "seconds": round(time.monotonic() - started, 3), **base}
     got = _run(clip, model, rt, language, cancel, clean)
     if not got.get("ok") and language and not (cancel is not None and cancel.is_set()):
@@ -332,7 +334,10 @@ def transcribe(data: bytes, *, source: str = "local", language: str = "",
 
     wrote = str(got.get("text") or "")
     text, left_out = speech_filter.applied(wrote, quiet=quiet(clip))
-    return {"text": text, "wrote": wrote.strip(), "left_out": left_out,
+    # A line left out as made up in silence is offered back ("unsure"): the page shows it with
+    # Type it anyway, so real words said softly are never lost unseen.
+    unsure = speech_filter.apply(wrote, quiet=False) if not text and "made_up" in left_out else ""
+    return {"text": text, "wrote": wrote.strip(), "left_out": left_out, "unsure": unsure,
             "language": str(got.get("language") or ""),
             "silent": False, "seconds": round(time.monotonic() - started, 3), **base,
             **({"notice": notice} if notice else {})}
