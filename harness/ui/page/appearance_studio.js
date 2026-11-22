@@ -24,7 +24,9 @@
   // every theme shows it (the theme tiles' small previews too).
   const LOGO='/assets/haskap.png';
   const LIMITS = {fontSize:[13,20], lineHeight:[1.4,1.9], displaySize:[40,80], opacity:[20,95], blur:[0,32], radius:[8,28], sidebarWidth:[220,340]};
-  const HIDEABLE=['intro','setup','suggestions','status','tabs','sidebar','composer'];
+  // What can be hidden. The sidebar and the message box never can: without them there is no way
+  // to reach a conversation or write one.
+  const HIDEABLE=['intro','setup','suggestions','status','tabs'];
   const ORDERS = {welcome:['intro','setup','suggestions'], run:['status','tabs']};
   // The choices a theme's shape is made of, with the words Settings shows for them.
   const CHOICES = {
@@ -153,7 +155,9 @@
   .as-field{display:grid;gap:8px;min-width:0;font-size:13px}.as-field > span{font-weight:500;display:flex;gap:8px}.as-field input[type=range]{width:100%;accent-color:var(--accent-fill)}
   .as-value{color:var(--dim);font-variant-numeric:tabular-nums;font-weight:400;margin-left:auto}
   .as-inline{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
-  .as-layout-hidden{display:none!important}.as-hidden-button{font-size:12px;min-height:32px;white-space:nowrap}.as-visibility-menu{position:fixed;z-index:1100;min-width:220px;max-width:calc(100vw - 16px);max-height:calc(100dvh - 16px);overflow:auto;padding:6px;background:var(--raised);border:1px solid var(--line);border-radius:var(--r-box);box-shadow:var(--shadow-md)}.as-visibility-menu button{display:block;width:100%;text-align:left;border:0;background:none;padding:10px 12px;border-radius:min(7px,var(--r-cap));min-height:40px;font-size:13px}.as-visibility-menu button:hover,.as-visibility-menu button:focus-visible{background:var(--panel)}
+  .as-layout-hidden{display:none!important}
+  .as-arranging .as-layout-ghost{animation:none!important;outline:1px dashed var(--faint)!important;outline-offset:3px}.as-layout-ghost>*:not(.as-ghost-tag):not([data-appearance-handle]){opacity:.38;filter:grayscale(1);pointer-events:none}
+  .as-ghost-tag{position:absolute;left:10px;top:-14px;z-index:6;display:inline-flex;align-items:center;gap:8px;list-style:none;padding:3px 4px 3px 10px;border-radius:var(--r-pill);background:var(--raised);border:1px solid var(--line);box-shadow:var(--shadow-md);color:var(--dim);font-size:12px}.as-ghost-tag button{min-height:24px!important;padding:0 10px!important;font-size:12px;border-radius:var(--r-pill)}.as-visibility-menu{position:fixed;z-index:1100;min-width:220px;max-width:calc(100vw - 16px);max-height:calc(100dvh - 16px);overflow:auto;padding:6px;background:var(--raised);border:1px solid var(--line);border-radius:var(--r-box);box-shadow:var(--shadow-md)}.as-visibility-menu button{display:block;width:100%;text-align:left;border:0;background:none;padding:10px 12px;border-radius:min(7px,var(--r-cap));min-height:40px;font-size:13px}.as-visibility-menu button:hover,.as-visibility-menu button:focus-visible{background:var(--panel)}
   .as-state{font-size:12px;color:var(--dim);min-height:20px}
   .as-region-grabbable,.as-shell-grabbable{position:relative;touch-action:pan-y}.as-region-drag{display:inline-flex!important;position:absolute;right:0;top:0;width:24px!important;min-width:24px;max-width:100%;min-height:28px!important;height:28px;padding:4px!important;border:0!important;border-radius:min(6px,var(--r-cap));background:transparent!important;color:var(--dim);justify-self:start;align-self:start;opacity:0;visibility:hidden;touch-action:none;user-select:none;-webkit-user-drag:none;cursor:grab;z-index:5;pointer-events:none;box-shadow:none!important}.as-region-drag svg{pointer-events:none;width:13px;height:18px;fill:currentColor}.as-arranging .as-region-drag{opacity:.75;visibility:visible;pointer-events:auto}.as-arranging .as-region-grabbable,.as-arranging .as-shell-grabbable{touch-action:none;user-select:none;cursor:grab}.as-is-dragging,.as-is-dragging *{cursor:grabbing!important}.as-arranging .as-region-grabbable *,.as-arranging .as-shell-grabbable *{user-select:none!important;-webkit-user-select:none!important;-webkit-user-drag:none!important;cursor:grab}.as-drag-origin{opacity:.25}.as-drag-preview{opacity:.92;box-shadow:var(--shadow-md);overflow:hidden}.as-region-drag:focus-visible{opacity:1}.as-region-drag:active{cursor:grabbing}.as-drop-region{outline:2px solid var(--accent);outline-offset:5px}.side>.as-shell-drag{top:13px;right:9px}.composer>.as-shell-drag{top:13px;right:28px}
   .as-grip-holder{position:absolute;top:0;right:0;width:24px;height:28px;list-style:none}.as-arrange-done{position:fixed;right:24px;bottom:24px;z-index:1100;border-radius:var(--r-pill);padding:0 22px;min-height:42px;background:var(--accent-fill);color:var(--on-accent);border-color:var(--accent-fill);box-shadow:var(--shadow-md)}
@@ -348,9 +352,10 @@
     if(prefs.layout.sidebar==='right'){if(!m.sidebarWidth)css+='.app{grid-template-columns:minmax(0,1fr) 246px!important}';css+='.app>.side{grid-column:2;grid-row:1}.app>.main{grid-column:1;grid-row:1}';}css+='}';
     if(prefs.layout.composer==='top')css+='.main>.hdr{order:0}.main>.composer{order:1}.main>.chat{order:2}.main>.actionbar{order:3}';
     css+='@media(prefers-reduced-transparency:reduce),(prefers-contrast:more){.side,.composer .box,.modal.signin .sheet{background:var(--raised)!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}}@media(forced-colors:active){.side,.composer .box,.modal.signin .sheet{background:Canvas!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}}';
-    for(const group of ['welcome','run'])for(const node of regionNodes(group))node.classList.toggle('as-layout-hidden',prefs.hidden.includes(node.dataset.appearanceRegion));
-    for(const [id,selector]of [['sidebar','.side'],['composer','.composer']])document.querySelector(selector)?.classList.toggle('as-layout-hidden',prefs.hidden.includes(id));
-    if(prefs.hidden.includes('sidebar'))css+='@media(min-width:861px){.app{grid-template-columns:minmax(0,1fr)!important}.app>.main{grid-column:1!important;grid-row:1}}';
+    // A hidden section is gone, except while arranging: then it shows greyed out, with Show.
+    for(const group of ['welcome','run'])for(const node of regionNodes(group)){const h=prefs.hidden.includes(node.dataset.appearanceRegion);node.classList.toggle('as-layout-hidden',h&&!editing);node.classList.toggle('as-layout-ghost',h&&editing);}
+    // Saved before the sidebar and the message box could no longer be hidden: shown again.
+    for(const selector of ['.side','.composer'])document.querySelector(selector)?.classList.remove('as-layout-hidden');
     if(live.textContent!==css)live.textContent=css;
     reorder('welcome');reorder('run');
     // The tiles show each theme in the scheme in use: drawn again when light and dark swap.
@@ -368,7 +373,7 @@
     if(status)status.textContent='Arrange workspace. Drag any part of a section, or use a grip’s arrow keys. Press Escape or Done to finish.';
   }
   function focusWorkspaceHeader(){const header=document.querySelector('.hdr');header?.setAttribute('tabindex','-1');header?.focus();}
-  function exit(){closeVisibilityMenu(false);cancelHold();editing=false;cancelPointer();document.documentElement.classList.remove('as-arranging');document.querySelector('.as-arrange-done')?.remove();focusWorkspaceHeader();}
+  function exit(){closeVisibilityMenu(false);cancelHold();editing=false;cancelPointer();document.documentElement.classList.remove('as-arranging');document.querySelector('.as-arrange-done')?.remove();decorate();focusWorkspaceHeader();}
   function armHold(event,surface){
     if(editing||event.button>0||event.isPrimary===false)return;
     if(event.target?.closest?.('input,textarea,select,[contenteditable]:not([contenteditable=false])'))return;
@@ -445,16 +450,17 @@
   function setHidden(id,hidden){
     if(id==='sidebar'&&hidden&&document.body.classList.contains('nav-open'))document.querySelector('#scrim')?.click?.();
     focusWorkspaceHeader();closeVisibilityMenu(false);
-    prefs.hidden=hidden?[...new Set([...prefs.hidden,id])]:prefs.hidden.filter(value=>value!==id);persist((labelOf[id]||id)+(hidden?' hidden.':' shown.'));const announcement=document.querySelector('#announce');if(announcement)announcement.textContent=(labelOf[id]||id)+(hidden?' hidden. Restore it from Hidden sections in the header.':' shown.');
-    document.querySelector('.as-hidden-button')?.focus();
+    if(hidden&&!HIDEABLE.includes(id))return;
+    prefs.hidden=hidden?[...new Set([...prefs.hidden,id])]:prefs.hidden.filter(value=>value!==id);persist((labelOf[id]||id)+(hidden?' hidden.':' shown.'));const announcement=document.querySelector('#announce');if(announcement)announcement.textContent=(labelOf[id]||id)+(hidden?' hidden. It stays greyed out while you arrange and is hidden when you press Done; arrange again to show it.':' shown.');
+    document.querySelector('[data-appearance-region="'+id+'"] .as-region-drag')?.focus();
   }
   function openVisibilityMenu(id,opener){
     closeVisibilityMenu(false);document.querySelectorAll('.as-visibility-menu').forEach(m=>uiMenuClose(m,{now:true}));menuOpener=opener;opener?.setAttribute('aria-expanded','true');
     const menu=make('div','as-visibility-menu');menu.setAttribute('role','menu');menu.setAttribute('aria-label','Workspace visibility');visibilityMenu=menu;
     const item=(text,action)=>{const button=make('button',null,text);button.type='button';button.setAttribute('role','menuitem');button.onclick=action;menu.append(button);return button;};
-    if(id&&editing)item('Hide '+labelOf[id],()=>setHidden(id,true));
-    for(const hidden of prefs.hidden)item('Show '+labelOf[hidden],()=>setHidden(hidden,false));
-    if(prefs.hidden.length>1)item('Show all hidden sections',()=>{closeVisibilityMenu(false);prefs.hidden=[];persist('All workspace sections shown.');const announcement=document.querySelector('#announce');if(announcement)announcement.textContent='All workspace sections shown.';focusWorkspaceHeader();});
+    // Only while arranging, from a section's grip: Hide it, or Show it when it is hidden (greyed out).
+    if(id&&editing&&HIDEABLE.includes(id))prefs.hidden.includes(id)?item('Show '+labelOf[id],()=>setHidden(id,false)):item('Hide '+labelOf[id],()=>setHidden(id,true));
+    if(editing&&prefs.hidden.length>1)item('Show all hidden sections',()=>{closeVisibilityMenu(false);prefs.hidden=[];persist('All workspace sections shown.');const announcement=document.querySelector('#announce');if(announcement)announcement.textContent='All workspace sections shown.';focusWorkspaceHeader();});
     if(!menu.children.length){closeVisibilityMenu();return;}
     menu.onkeydown=event=>{const buttons=Array.from(menu.children),index=buttons.indexOf(document.activeElement),next=event.key==='ArrowDown'?(index+1)%buttons.length:event.key==='ArrowUp'?(index+buttons.length-1)%buttons.length:event.key==='Home'?0:event.key==='End'?buttons.length-1:null;if(next!==null){event.preventDefault();buttons[next].focus();}else if(event.key==='Tab')closeVisibilityMenu();};
     document.body.append(menu);const rect=opener.getBoundingClientRect();menu.style.left=Math.max(8,Math.min(rect.left,(window.innerWidth||1000)-260))+'px';menu.style.top=Math.max(8,Math.min(rect.bottom+8,(window.innerHeight||800)-menu.getBoundingClientRect().height-8))+'px';uiMenuOpen(menu,opener);menu.children[0].focus();
@@ -462,12 +468,17 @@
   function decorate(){
     apply();
     const header=document.querySelector('.hdr');header?.setAttribute('aria-keyshortcuts','Control+Shift+Space');
-    if(header){let restore=header.querySelector('.as-hidden-button');if(prefs.hidden.length){if(!restore){restore=make('button','as-hidden-button ghost');restore.type='button';restore.setAttribute('aria-haspopup','menu');restore.onclick=()=>openVisibilityMenu(null,restore);header.append(restore);}restore.textContent='Hidden sections ('+prefs.hidden.length+')';}else restore?.remove();}
+    // No "Hidden sections" button: a hidden section comes back by arranging again.
+    header?.querySelector('.as-hidden-button')?.remove();
     for(const group of ['welcome','run']) for(const region of regionNodes(group)) {
       const id=region.dataset.appearanceRegion;region.classList.add('as-region-grabbable');prepareHold(region);
       const holder=Array.from(region.children).find(n=>n.dataset?.appearanceHandle==='true');let handle=holder?.dataset.appearanceGripHolder?holder.firstChild:holder;
       if(!handle){handle=grip(labelOf[id]);if(region.tagName.toLowerCase()==='ol'){const wrap=make('li','as-grip-holder');wrap.dataset.appearanceHandle='true';wrap.dataset.appearanceGripHolder='true';wrap.setAttribute('role','presentation');wrap.append(handle);region.prepend(wrap);}else region.prepend(handle);}
       handle.onpointerdown=event=>beginPointer(event,{group,id,corner:true},handle);
+      // While arranging, a hidden section says so, with Show.
+      let tag=Array.from(region.children).find(n=>n.classList?.contains('as-ghost-tag'));
+      if(editing&&prefs.hidden.includes(id)){if(!tag){tag=make(region.tagName.toLowerCase()==='ol'?'li':'span','as-ghost-tag');tag.setAttribute('role','presentation');const show=make('button',null,'Show');show.type='button';show.setAttribute('aria-label','Show '+labelOf[id]);show.onpointerdown=event=>event.stopPropagation();show.onclick=event=>{event.stopPropagation();setHidden(id,false);};tag.append(make('span',null,'Hidden'),show);region.append(tag);}}
+      else tag?.remove();
       handle.setAttribute('aria-haspopup','menu');handle.setAttribute('aria-label','Options for '+labelOf[id]);handle.onclick=event=>{if(event.detail===0&&editing)openVisibilityMenu(id,handle);};
       handle.title='Click for visibility options. Drag to reorder '+labelOf[id]+'. Or focus this grip and press Arrow Up or Arrow Down.';
       handle.ondragstart=e=>e.preventDefault();
