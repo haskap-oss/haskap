@@ -24,19 +24,22 @@ test('startup palette stays aligned with the canonical light and dark UI',()=>{
     for(const value of values)assert.ok(canonical.includes('--'+name+':'+value),name+':'+value);
   }
 });
-test('startup keeps Haskap branding, removes the subtitle and pins every button state to logo blue',()=>{
+test('startup keeps Haskap branding, removes the subtitle and pins every button state to berry',()=>{
   const folder=path.join(__dirname,'../startup');
   const html=fs.readFileSync(path.join(folder,'index.html'),'utf8'),css=fs.readFileSync(path.join(folder,'startup.css'),'utf8');
   assert.match(html,/<span>Haskap<\/span>/);
   assert.match(html,/>Start Haskap OSS<\/button>/);
   assert.doesNotMatch(html,/class="intro"|Start Haskap to open your workspace/);
-  assert.match(css,/\.start-button,\.start-button:hover:not\(:disabled\)\{[^}]*background:#4D6797;color:#FFF;border-color:#4D6797/);
+  // The logo's berry replaces the old slate blue everywhere, Start Haskap OSS included.
+  assert.doesNotMatch(css,/#4D6797/i);
+  assert.match(css,/\.start-button\{background:linear-gradient\(180deg,var\(--berry\),var\(--berry-shade\)\);color:var\(--on-berry\)/);
+  assert.match(css,/\.start-button,\.start-button:hover:not\(:disabled\)\{[^}]*color:var\(--on-berry\)/);
   assert.match(css,/\.start-button:disabled\{opacity:1;cursor:wait\}/);
-  assert.match(css,/\.start-button:focus-visible\{outline-color:#4D6797\}/);
+  assert.match(css,/\.start-button:focus-visible\{outline-color:var\(--berry\)\}/);
 });
 function fixture(start=async()=>{}){
   const node=()=>({disabled:false,hidden:true,textContent:'',dataset:{},attributes:{},children:[],append(...children){this.children.push(...children);},replaceChildren(...children){this.children=children;},setAttribute(name,value){this.attributes[name]=value;}});
-  const elements=Object.fromEntries(['status','log','log-empty','start','platform-requirements','requirements-title','python-doc','requirements-panel','requirements','startup-state','startup-details'].map(id=>[id,node()]));
+  const elements=Object.fromEntries(['status','log','log-empty','start','platform-requirements','requirements-title','python-doc','requirements-panel','requirements','startup-state','startup-details','card','welcome-title','lead','loader','loader-text','flow','steps','first-note','footer'].map(id=>[id,node()]));
   const details=elements['startup-details'];details.open=false;let onStatus;
   vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../startup/startup.js'),'utf8'),{document:{createElement:node,getElementById:id=>elements[id],querySelector:()=>details,querySelectorAll:()=>[]},window:{haskapDesktop:{start,onStatus:fn=>{onStatus=fn;}}}});
   return{elements,details,status:value=>onStatus(value)};

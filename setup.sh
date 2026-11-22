@@ -14,6 +14,8 @@
 #   ./setup.sh stop            stop the Haskap this script started (runs keep going)
 #   ./setup.sh install entry:<id>   install one catalog entry (entries:all: every one)
 #   ./setup.sh --required-only  what Haskap cannot start without: no catalog entry
+#   ./setup.sh --size medium    install one size: light, medium or full (what the desktop app asks)
+#   ./setup.sh check --json    only the checks of this computer, as JSON; installs nothing
 #   ./setup.sh link            a new setup link (the owner's setup) for the running Haskap
 #   ./setup.sh recover-owner   a link that sets a new password for the owner
 #   ./setup.sh --help          every option
@@ -67,6 +69,10 @@ every one. --required-only installs no entry.
 Commands:
   (none)             install what is missing, start Haskap, open it in the browser
   status [--json]    what is installed and set up, and whether Haskap is running
+  check [--json]     only check this computer (Linux and its machine, the sandbox: Landlock
+                     and bubblewrap, the system packages, Google Chrome, memory, free disk
+                     space, Incus); installs nothing, never asks for sudo, works before
+                     anything is installed
   stop               stop the Haskap this script started; runs keep going
   link               print a new setup link (the owner's setup) for the running Haskap
   recover-owner      print a link, for a browser on this computer, that sets a new
@@ -86,6 +92,15 @@ Options (with no command):
   --no-browser       print the address; open no browser
   --no-start         install only; start nothing
   --required-only    install only what Haskap cannot start without (no catalog entry)
+  --size SIZE        install exactly one size (what is installed already is kept):
+                       light   the model clients (Codex, Claude Code, the Kimi Code CLI, the
+                               GitHub Copilot CLI, Node) and the 10 most popular catalog entries
+                       medium  also the popular catalog entries, the document readers and
+                               tool search
+                       full    every catalog entry, also the CAD tools, offline LaTeX,
+                               Graphviz and Mermaid
+                     config/install_sizes.json says each one's size. Without --size, setup
+                     installs every tool and the popular catalog entries.
   --restart          restart a running Haskap for this checkout when it is idle
 EOF
 }
@@ -96,7 +111,7 @@ COMMAND=run
 ARGS=()
 if [ $# -gt 0 ]; then
 	case "$1" in
-	run | status | stop | link | recover-owner | install) COMMAND="$1"; shift ;;
+	run | status | stop | link | recover-owner | install | check) COMMAND="$1"; shift ;;
 	help | -h | --help) usage; exit 0 ;;
 	esac
 fi
@@ -108,11 +123,25 @@ for a in "$@"; do
 done
 
 # The options of the default command, checked before anything is installed.
+# SIZE: the size --size asks for (empty: the default installation).
+SIZE=""
 if [ "$COMMAND" = run ]; then
 	i=0
 	while [ "$i" -lt "${#ARGS[@]}" ]; do
 		case "${ARGS[$i]}" in
 		--no-browser | --no-start | --required-only | --restart) ;;
+		--size | --size=*)
+			n="${ARGS[$i]#--size}"
+			n="${n#=}"
+			if [ -z "$n" ]; then
+				i=$((i + 1))
+				n="${ARGS[$i]-}"
+			fi
+			case "$n" in
+			light | medium | full) SIZE="$n" ;;
+			*) fail "--size needs one of light, medium or full, for example: ./setup.sh --size medium" ;;
+			esac
+			;;
 		--port | --port=*)
 			n="${ARGS[$i]#--port}"
 			n="${n#=}"
@@ -127,6 +156,18 @@ if [ "$COMMAND" = run ]; then
 		*) fail "Unknown option: ${ARGS[$i]}. ./setup.sh --help lists the options. Nothing was changed." ;;
 		esac
 		i=$((i + 1))
+	done
+	if [ -n "$SIZE" ]; then
+		for a in "${ARGS[@]}"; do
+			[ "$a" != --required-only ] ||
+				fail "--size and --required-only cannot be used together: --required-only installs no catalog entry. Nothing was changed."
+		done
+	fi
+fi
+# check takes --json only.
+if [ "$COMMAND" = check ]; then
+	for a in "${ARGS[@]}"; do
+		[ "$a" = --json ] || fail "Unknown option for check: $a. It takes --json only. Nothing was changed."
 	done
 fi
 
@@ -147,34 +188,20 @@ installed() {
 }
 
 # status, stop, link, recover-owner and install change nothing here before handing over.
-if [ "$COMMAND" != run ]; then
+if [ "$COMMAND" != run ] && [ "$COMMAND" != check ]; then
 	installed || fail "Haskap is not installed in $ROOT yet. Run ./setup.sh first."
 	exec "$PY" -m harness.cli setup "$COMMAND" "${ARGS[@]}"
 fi
 
 # ------------------------------------------------------------------ this computer
 
-# The version, from pyproject.toml (PEP 440) in its display form, as
-# harness.display_version writes it: 0.1.0a1 is 0.1.0-alpha.1.
-VERSION="$(awk -F'"' '/^\[/ { p = ($0 == "[project]") } p && /^version *=/ { print $2; exit }' pyproject.toml 2>/dev/null || true)"
-if [[ "$VERSION" =~ ^([0-9][0-9.]*)(a|b|rc)([0-9]+)$ ]]; then
-	case "${BASH_REMATCH[2]}" in a) pre=alpha ;; b) pre=beta ;; *) pre=rc ;; esac
-	VERSION="${BASH_REMATCH[1]}-$pre.${BASH_REMATCH[3]}"
-fi
-say "Haskap ${VERSION:-(version unknown)} setup in $ROOT"
-say ""
-say "Checking this computer"
-
-[ "$(uname -s)" = Linux ] ||
-	fail "Haskap runs on Linux only (x86_64 or aarch64, kernel 6.12 or newer). This computer runs $(uname -s)."
 # The machines config/toolchains.yaml pins tools for (toolchains.PLATFORMS).
 MACHINE="$(uname -m)"
-case "$MACHINE" in
-x86_64 | aarch64) ;;
-*) fail "Haskap runs on x86_64 or aarch64 Linux only. This computer is $MACHINE." ;;
-esac
-[ "$(id -u)" != 0 ] ||
-	fail "Run ./setup.sh as your own user, not as root. It asks for sudo only to install system packages and set Incus up."
+# Behind the Linux desktop app (which sets HASKAP_LINUX_DESKTOP=1) setup never runs sudo: the
+# app has no terminal to ask for a password. A missing system package stops setup saying what
+# to run in a terminal, and Incus (optional) is left for later.
+NO_SUDO=0
+[ "${HASKAP_LINUX_DESKTOP:-}" != 1 ] || NO_SUDO=1
 
 # Landlock: read the ABI from the kernel when a Python is at hand, else go by
 # the kernel's version. Haskap checks the ABI itself again once installed.
@@ -190,103 +217,36 @@ print(max(0, libc.syscall(ctypes.c_long(444), None, ctypes.c_size_t(0), ctypes.c
 	k="$(uname -r | cut -d- -f1)"
 	if [ "$(printf '%s\n6.12\n' "$k" | sort -V | head -n1)" = 6.12 ]; then echo "$MIN_LANDLOCK"; else echo 0; fi
 }
-abi="$(landlock_abi)"
-abi_said="Landlock ABI $abi"
-command -v python3 >/dev/null 2>&1 || abi_said="Landlock (by the kernel's version)"
-if [ "${abi:-0}" -lt "$MIN_LANDLOCK" ]; then
-	fail "Haskap's sandbox needs Landlock ABI $MIN_LANDLOCK, which Linux 6.12 and newer provide.
-This kernel ($(uname -r)) provides ABI ${abi:-0}.
-  Ubuntu 24.04: install the hardware-enablement kernel (sudo apt-get install linux-generic-hwe-24.04) and restart.
-  Debian 12: install a kernel from bookworm-backports, or upgrade to Debian 13.
-Nothing was changed."
-fi
 
-# Commands setup and Haskap need, and the Debian/Ubuntu package for each.
+# Commands setup and Haskap need, and the Debian/Ubuntu package for each (the desktop
+# package's Depends, desktop/electron/package.json, names the same packages).
 NEED_CMDS=(git curl tar sha256sum ss bwrap gpgv)
 NEED_PKGS=(git curl tar coreutils iproute2 bubblewrap gpgv)
-missing_pkgs=()
-missing_cmds=()
-for i in "${!NEED_CMDS[@]}"; do
-	if ! command -v "${NEED_CMDS[$i]}" >/dev/null 2>&1; then
-		missing_cmds+=("${NEED_CMDS[$i]}")
-		missing_pkgs+=("${NEED_PKGS[$i]}")
+# Sets missing_cmds and missing_pkgs: the commands this computer lacks and their packages.
+find_missing() {
+	local i
+	missing_pkgs=()
+	missing_cmds=()
+	for i in "${!NEED_CMDS[@]}"; do
+		if ! command -v "${NEED_CMDS[$i]}" >/dev/null 2>&1; then
+			missing_cmds+=("${NEED_CMDS[$i]}")
+			missing_pkgs+=("${NEED_PKGS[$i]}")
+		fi
+	done
+	# The certificates curl and git check https downloads with (a minimal Debian or Ubuntu
+	# image has none, and curl then fails as if offline).
+	if [ -r /etc/debian_version ] && [ ! -s /etc/ssl/certs/ca-certificates.crt ]; then
+		missing_cmds+=("the CA certificates")
+		missing_pkgs+=(ca-certificates)
 	fi
-done
-# The certificates curl and git check https downloads with (a minimal Debian or Ubuntu
-# image has none, and curl then fails as if offline).
-if [ -r /etc/debian_version ] && [ ! -s /etc/ssl/certs/ca-certificates.crt ]; then
-	missing_cmds+=("the CA certificates")
-	missing_pkgs+=(ca-certificates)
-fi
-
-# Runs a command with its output added to the file $1 (to the terminal when $1 is
-# empty). When the command fails, prints the last 40 lines of that file to stderr.
-# Returns: the command's status.
-quietly() {
-	local log="$1" rc=0 lines from
-	shift
-	if [ -z "$log" ]; then
-		"$@"
-		return
-	fi
-	"$@" >>"$log" 2>&1 || rc=$?
-	if [ "$rc" -ne 0 ]; then
-		mapfile -t lines <"$log"
-		from=$((${#lines[@]} > 40 ? ${#lines[@]} - 40 : 0))
-		[ ${#lines[@]} -eq 0 ] || printf '%s\n' "${lines[@]:from}" >&2
-	fi
-	return "$rc"
 }
 
-# Installs system packages with sudo and apt (sudo's only other use is Incus's setup),
-# or stops saying what to run. apt's own output goes to a temporary log: on
-# failure its last lines are shown and the log is kept; on success it is removed.
-# Inputs: $1 what needs them (said when apt is not there), then the packages.
-apt_install() {
-	local why="$1"
-	shift
-	command -v apt-get >/dev/null 2>&1 && [ -r /etc/debian_version ] ||
-		fail "Install these with your system's package manager, then run ./setup.sh again:
-  $*   ($why)
-Setup installs system packages itself on Debian and Ubuntu only."
-	command -v sudo >/dev/null 2>&1 ||
-		fail "Installing $* needs sudo, which this computer does not have. As root, run
-  apt-get update && apt-get install -y $*
-then run ./setup.sh again."
-	say "  Installing $* with apt (sudo asks for your password)"
-	sudo -v ||
-		fail "sudo did not accept a password here (above), so nothing was installed. Run ./setup.sh
-again in a terminal, or as root run
-  apt-get update && apt-get install -y $*
-then run ./setup.sh again."
-	local log
-	log="$(mktemp "${TMPDIR:-/tmp}/haskap-apt.XXXXXX" 2>/dev/null)" || log=""
-	quietly "$log" sudo apt-get update -qq ||
-		apt_failed "$log" "apt could not update its package lists (above). Check the connection, then run ./setup.sh again."
-	quietly "$log" sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends "$@" ||
-		apt_failed "$log" "apt could not install $* (above). Run ./setup.sh again once apt works."
-	[ -z "$log" ] || rm -f "$log"
-}
-
-# Stops with the message $2, naming apt's log $1 when apt wrote anything there;
-# an empty log is removed.
-apt_failed() {
-	if [ -s "$1" ]; then
-		fail "$2 All of apt's output: $1"
-	fi
-	[ -z "$1" ] || rm -f "$1"
-	fail "$2"
-}
-
-if [ ${#missing_pkgs[@]} -gt 0 ]; then
-	apt_install "for the commands: ${missing_cmds[*]}" "${missing_pkgs[@]}"
-fi
-
-if ! probe="$(bwrap --ro-bind / / --unshare-pid --dev /dev --proc /proc true 2>&1)"; then
-	more=""
+# The AppArmor note for a bubblewrap that cannot make a sandbox: printed when this Ubuntu
+# restricts unprivileged user namespaces, else nothing.
+apparmor_note() {
 	if [ -r /proc/sys/kernel/apparmor_restrict_unprivileged_userns ] &&
 		[ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns)" = 1 ]; then
-		more="
+		printf '%s' "
 This Ubuntu restricts unprivileged user namespaces through AppArmor. Ubuntu's
 release notes describe two ways to allow them: an AppArmor profile for bwrap
 (Ubuntu 25.04 and later ship one, bwrap-userns-restrict), or turning the
@@ -295,12 +255,7 @@ restriction off for the whole system:
   sudo sysctl --system
 Choose what suits this computer; setup changes neither."
 	fi
-	fail "bubblewrap cannot make a sandbox here: ${probe##*$'\n'}${more}
-Haskap itself was not installed; run ./setup.sh again once bubblewrap works."
-fi
-say "  Linux $(uname -r) on $MACHINE, $abi_said, bubblewrap works"
-
-# ------------------------------------------------------------------ uv
+}
 
 # One value from config/toolchains.yaml: pin SECTION KEY.
 # A key in SECTION's block for this machine (aarch64:, as harness.runtime.toolchains.declared
@@ -348,6 +303,29 @@ DATA_ROOT="${DATA_ROOT:-$HASKAP_ROOT_DIR}"
 TOOLCHAINS="$(expand_home "$(trim "$(haskap_env TOOLCHAINS)")")"
 TOOLCHAINS="${TOOLCHAINS:-$DATA_ROOT/toolchains}"
 # <<< haskap-roots
+# Haskap's state folder (harness.paths.state_dir()), where setup writes its progress for the
+# desktop app (harness/setup_progress.py).
+if [ "$layout" = xdg ]; then
+	STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/haskap"
+else
+	STATE_DIR="$HASKAP_ROOT_DIR/state"
+fi
+# With --size: writes the progress file the desktop app reads (harness/setup_progress.py's
+# format) for setup's own part, Haskap and its Python environment, before Python runs: $1 its
+# state (active or done), its bytes so far the size of .venv. The other parts are written by
+# `harness setup run --size`; the app takes each part's size from config/install_sizes.json.
+write_progress() {
+	[ -n "$SIZE" ] || return 0
+	local file="$STATE_DIR/setup-progress.json" have=0 now
+	printf -v now '%(%s)T' -1
+	if [ -d .venv ] && command -v du >/dev/null 2>&1; then
+		have="$(du -sb .venv 2>/dev/null | cut -f1)" || have=0
+	fi
+	mkdir -p -m 700 "$STATE_DIR" 2>/dev/null || return 0
+	printf '{"format": 1, "size": "%s", "state": "installing", "started": %s, "updated": %s, "parts": [{"id": "haskap", "name": "Haskap and its Python environment", "state": "%s", "bytes": 0, "done_bytes": %s, "failed": 0}], "done_bytes": %s, "total_bytes": 0, "percent": 0}\n' \
+		"$SIZE" "$now" "$now" "$1" "${have:-0}" "${have:-0}" >"$file.$$" 2>/dev/null &&
+		mv -f "$file.$$" "$file" 2>/dev/null || rm -f "$file.$$" 2>/dev/null || true
+}
 
 # Prints the items of a list in config/toolchains.yaml (SECTION KEY: [a, b]), space-separated.
 pins() {
@@ -363,30 +341,25 @@ pins() {
 MIN_GIT=2.45.1
 GIT_VERSION="$(pin git version)"
 GIT_HOME="$TOOLCHAINS/git-$GIT_VERSION"
-have_git="$(git --version 2>/dev/null | awk '{ print $3 }' || true)"
-if [ -n "$GIT_VERSION" ] &&
-	[ "$(printf '%s\n%s\n' "$MIN_GIT" "${have_git:-0}" | sort -V | head -n1)" != "$MIN_GIT" ] &&
-	! { [ -x "$GIT_HOME/bin/git" ] && [ "$(cat "$GIT_HOME/.haskap-sha256" 2>/dev/null)" = "$(pin git sha256)" ]; }; then
-	say ""
-	say "git: ${have_git:-version unknown} is older than $MIN_GIT, which Haskap needs; setup builds git $GIT_VERSION for Haskap from its checked source"
-	git_pkgs=()
+# Prints the version of this computer's git (nothing when it has none).
+git_have() { git --version 2>/dev/null | awk '{ print $3 }' || true; }
+# True when Haskap's own git must be built here (this computer's is older than MIN_GIT, or
+# missing, and Haskap's is not built yet).
+git_build_needed() {
+	local have
+	have="$(git_have)"
+	[ -n "$GIT_VERSION" ] &&
+		[ "$(printf '%s\n%s\n' "$MIN_GIT" "${have:-0}" | sort -V | head -n1)" != "$MIN_GIT" ] &&
+		! { [ -x "$GIT_HOME/bin/git" ] && [ "$(cat "$GIT_HOME/.haskap-sha256" 2>/dev/null)" = "$(pin git sha256)" ]; }
+}
+# Prints the packages building git needs that are not installed, space-separated.
+git_build_missing() {
+	local p
 	for p in $(pins git build_packages); do
-		dpkg-query -W -f='${Status}' "$p" 2>/dev/null | grep -q 'ok installed' || git_pkgs+=("$p")
+		dpkg-query -W -f='${Status}' "$p" 2>/dev/null | grep -q 'ok installed' || printf '%s ' "$p"
 	done
-	if [ ${#git_pkgs[@]} -gt 0 ]; then
-		apt_install "to build git $GIT_VERSION for Haskap" "${git_pkgs[@]}"
-	fi
-fi
-# ------------------------------------------------------------------ Incus
+}
 
-# Incus runs a step in an instance of its own on this PC, or on another machine
-# (harness/machines). Setup installs it from Debian's or Ubuntu's own package,
-# initialises it once (incus admin init --minimal: a storage pool and a bridge) and
-# adds you to the incus group, whose members each get a restricted project of their
-# own (never incus-admin, which would be root's power). All through sudo, asked once.
-# Haskap is then started in that group at once (sg), so no signing out is needed.
-# Skipped with --required-only, and where the system has no Incus package of its own.
-INCUS_GROUP_NEW=0
 # True when $1 is one of this setup's options.
 has_arg() { local a; for a in "${ARGS[@]}"; do [ "$a" = "$1" ] && return 0; done; return 1; }
 # True when this Debian or Ubuntu has Incus in its own archive (Debian 13+, Ubuntu 24.04+).
@@ -400,7 +373,274 @@ incus_packaged() {
 	esac
 	return 1
 }
-if ! has_arg --required-only && command -v apt-get >/dev/null 2>&1 && incus_packaged; then
+
+# ------------------------------------------------------------------ check
+
+# Prints $1 as a JSON string: backslashes and quotes escaped, a line break as a space, other
+# control characters removed.
+json_str() {
+	local s="${1//\\/\\\\}"
+	s="${s//\"/\\\"}"
+	s="$(printf '%s' "$s" | tr '\n\t' '  ' | tr -d '\000-\037')"
+	printf '"%s"' "$s"
+}
+# Prints a number of bytes as a person reads it: "124 GB", "6.9 GB", "512 MB".
+bytes_said() {
+	awk -v n="${1:-0}" 'BEGIN { if (n >= 10e9) printf "%.0f GB", n / 1e9;
+		else if (n >= 1e9) printf "%.1f GB", n / 1e9; else printf "%.0f MB", n / 1e6 }'
+}
+# Prints the free bytes where Haskap installs its tools and entries (the toolchains folder, or
+# the nearest folder above it that exists), or nothing when df cannot say.
+free_bytes() {
+	local p="$TOOLCHAINS"
+	while [ ! -e "$p" ] && [ "$p" != / ]; do p="$(dirname "$p")"; done
+	df -P -B1 "$p" 2>/dev/null | awk 'NR == 2 { print $4 }'
+}
+
+# ./setup.sh check [--json]: the checks setup makes of this computer before it installs
+# anything, each as ok, fail (required: setup cannot go on) or warn (optional), with what to
+# do. Installs nothing and never runs sudo; needs nothing setup installs (no .venv). The
+# desktop app's first start shows it ("Check this computer").
+# Prints: with --json one JSON object {"format", "ok", "checks": [{"id", "name", "state",
+#   "required", "value", "detail"}], "machine", "memory_bytes", "free_bytes",
+#   "min_needs_bytes", "missing_packages"}; else one line per check.
+# Returns: 0 with --json (the result is in the JSON); else 1 when a required check fails.
+check_report() {
+	local rows=() ok=true state value detail name abi probe os_name kb mem free need pkgs=()
+	# Adds one check: id name state required value detail.
+	row() {
+		rows+=("{\"id\": $(json_str "$1"), \"name\": $(json_str "$2"), \"state\": $(json_str "$3"), \"required\": $4, \"value\": $(json_str "$5"), \"detail\": $(json_str "$6")}")
+		[ "$3" != fail ] || [ "$4" != true ] || ok=false
+		CHECK_LINES+=("$(printf '%-4s %s: %s%s' "$( [ "$3" = ok ] && echo ok || { [ "$3" = warn ] && echo '!' || echo '!!'; } )" "$2" "$5" "${6:+ ($6)}")")
+	}
+	CHECK_LINES=()
+	os_name="$( [ -r /etc/os-release ] && . /etc/os-release && printf '%s' "${PRETTY_NAME:-}" || true)"
+
+	# Linux, its machine, and not root.
+	case "$MACHINE" in x86_64) name="Linux on x86-64" ;; aarch64) name="Linux on ARM64" ;; *) name="Linux on $MACHINE" ;; esac
+	value="${os_name:-$(uname -s) $(uname -r)}"
+	if [ "$(uname -s)" != Linux ]; then
+		row system "Linux" fail true "$(uname -s)" "Haskap runs on Linux only (x86_64 or aarch64, kernel 6.12 or newer)."
+	elif [ "$MACHINE" != x86_64 ] && [ "$MACHINE" != aarch64 ]; then
+		row system "$name" fail true "$value" "Haskap runs on x86_64 or aarch64 Linux only."
+	elif [ "$(id -u)" = 0 ]; then
+		row system "$name" fail true "$value" "Run Haskap as your own user, not as root."
+	else
+		row system "$name" ok true "$value" ""
+	fi
+
+	# The sandbox: Landlock and bubblewrap.
+	abi="$(landlock_abi)"
+	if [ "${abi:-0}" -lt "$MIN_LANDLOCK" ]; then
+		row sandbox "Sandbox" fail true "Landlock ABI ${abi:-0}" "Haskap's sandbox needs Landlock ABI $MIN_LANDLOCK, which Linux 6.12 and newer provide; this kernel ($(uname -r)) provides ABI ${abi:-0}. Ubuntu 24.04: install the hardware-enablement kernel (sudo apt install linux-generic-hwe-24.04) and restart. Debian 12: install a kernel from bookworm-backports, or upgrade to Debian 13."
+	elif ! command -v bwrap >/dev/null 2>&1; then
+		row sandbox "Sandbox" fail true "bubblewrap missing" "Landlock ABI $abi works; bubblewrap is not installed (see System packages)."
+	elif ! probe="$(bwrap --ro-bind / / --unshare-pid --dev /dev --proc /proc true 2>&1)"; then
+		row sandbox "Sandbox" fail true "bubblewrap cannot make a sandbox" "${probe##*$'\n'}$(apparmor_note)"
+	else
+		row sandbox "Sandbox" ok true "works" "Landlock ABI $abi and bubblewrap"
+	fi
+
+	# The system packages setup needs (and, where this computer's git is too old, those
+	# building Haskap's own git needs).
+	find_missing
+	pkgs=("${missing_pkgs[@]}")
+	if command -v git >/dev/null 2>&1 && git_build_needed; then
+		# shellcheck disable=SC2207
+		pkgs+=($(git_build_missing))
+	fi
+	if [ ${#pkgs[@]} -eq 0 ]; then
+		row packages "System packages" ok true "installed" ""
+	elif command -v apt-get >/dev/null 2>&1 && [ -r /etc/debian_version ]; then
+		row packages "System packages" fail true "${pkgs[*]} missing" "Install them in a terminal with: sudo apt install ${pkgs[*]} (reinstalling the Haskap package installs those it depends on), then check again."
+	else
+		row packages "System packages" fail true "${pkgs[*]} missing" "Install them with this system's package manager, then check again."
+	fi
+
+	# Google Chrome, for the browser roles (a system package: never installed by the app).
+	if command -v google-chrome >/dev/null 2>&1 || command -v google-chrome-stable >/dev/null 2>&1 ||
+		[ -e /opt/google/chrome/chrome ]; then
+		row chrome "Google Chrome" ok false "found" "for browser checks"
+	else
+		row chrome "Google Chrome" warn false "not installed" "Optional. Only needed for browser checks. Install it later from google.com/chrome."
+	fi
+
+	# Memory.
+	kb="$(awk '/^MemTotal:/ { print $2 }' /proc/meminfo 2>/dev/null || true)"
+	mem=$(( ${kb:-0} * 1024 ))
+	# (in the binary units memory is sold and reported in: 64 GB of memory is 2^36 bytes)
+	row memory "Memory" ok false "$(awk -v n="$mem" 'BEGIN { printf "%.0f GB", n / 1073741824 }')" ""
+
+	# Free disk space where Haskap installs, against what its smallest size needs
+	# (config/install_sizes.json, scripts/install_sizes.py).
+	free="$(free_bytes)"
+	need="$(grep -o '"min_needs_bytes": *[0-9]*' config/install_sizes.json 2>/dev/null | grep -o '[0-9]*$' || true)"
+	if [ -z "$free" ]; then
+		row disk "Free disk space" warn true "not known" "The free space here could not be read."
+	elif [ -n "$need" ] && [ "$free" -lt "$need" ]; then
+		row disk "Free disk space" fail true "$(bytes_said "$free")" "Haskap's smallest size (Light) needs about $(bytes_said "$need") free. Free some space, then check again."
+	else
+		row disk "Free disk space" ok true "$(bytes_said "$free")" ""
+	fi
+
+	# Incus (optional).
+	if command -v incus >/dev/null 2>&1; then
+		row incus "Incus" ok false "installed" "Runs steps in machines of their own"
+	else
+		row incus "Incus" warn false "not installed" "Optional. Only needed to run steps in machines of their own. Install it later with sudo apt install incus."
+	fi
+
+	if has_arg --json; then
+		local joined="" r p list=""
+		for r in "${rows[@]}"; do joined="${joined:+$joined, }$r"; done
+		for p in "${pkgs[@]}"; do list="${list:+$list, }$(json_str "$p")"; done
+		printf '{"format": 1, "ok": %s, "checks": [%s], "machine": %s, "memory_bytes": %s, "free_bytes": %s, "min_needs_bytes": %s, "missing_packages": [%s]}\n' \
+			"$ok" "$joined" "$(json_str "$MACHINE")" "$mem" "${free:-null}" "${need:-null}" "$list"
+		return 0
+	fi
+	printf '%s\n' "Checking this computer (nothing is installed)" "${CHECK_LINES[@]}"
+	[ "$ok" = true ]
+}
+
+if [ "$COMMAND" = check ]; then
+	check_report
+	exit
+fi
+
+# ------------------------------------------------------------------ run
+
+# The version, from pyproject.toml (PEP 440) in its display form, as
+# harness.display_version writes it: 0.1.0a1 is 0.1.0-alpha.1.
+VERSION="$(awk -F'"' '/^\[/ { p = ($0 == "[project]") } p && /^version *=/ { print $2; exit }' pyproject.toml 2>/dev/null || true)"
+if [[ "$VERSION" =~ ^([0-9][0-9.]*)(a|b|rc)([0-9]+)$ ]]; then
+	case "${BASH_REMATCH[2]}" in a) pre=alpha ;; b) pre=beta ;; *) pre=rc ;; esac
+	VERSION="${BASH_REMATCH[1]}-$pre.${BASH_REMATCH[3]}"
+fi
+say "Haskap ${VERSION:-(version unknown)} setup in $ROOT"
+say ""
+say "Checking this computer"
+
+[ "$(uname -s)" = Linux ] ||
+	fail "Haskap runs on Linux only (x86_64 or aarch64, kernel 6.12 or newer). This computer runs $(uname -s)."
+case "$MACHINE" in
+x86_64 | aarch64) ;;
+*) fail "Haskap runs on x86_64 or aarch64 Linux only. This computer is $MACHINE." ;;
+esac
+[ "$(id -u)" != 0 ] ||
+	fail "Run ./setup.sh as your own user, not as root. It asks for sudo only to install system packages and set Incus up."
+
+abi="$(landlock_abi)"
+abi_said="Landlock ABI $abi"
+command -v python3 >/dev/null 2>&1 || abi_said="Landlock (by the kernel's version)"
+if [ "${abi:-0}" -lt "$MIN_LANDLOCK" ]; then
+	fail "Haskap's sandbox needs Landlock ABI $MIN_LANDLOCK, which Linux 6.12 and newer provide.
+This kernel ($(uname -r)) provides ABI ${abi:-0}.
+  Ubuntu 24.04: install the hardware-enablement kernel (sudo apt-get install linux-generic-hwe-24.04) and restart.
+  Debian 12: install a kernel from bookworm-backports, or upgrade to Debian 13.
+Nothing was changed."
+fi
+
+find_missing
+
+# Runs a command with its output added to the file $1 (to the terminal when $1 is
+# empty). When the command fails, prints the last 40 lines of that file to stderr.
+# Returns: the command's status.
+quietly() {
+	local log="$1" rc=0 lines from
+	shift
+	if [ -z "$log" ]; then
+		"$@"
+		return
+	fi
+	"$@" >>"$log" 2>&1 || rc=$?
+	if [ "$rc" -ne 0 ]; then
+		mapfile -t lines <"$log"
+		from=$((${#lines[@]} > 40 ? ${#lines[@]} - 40 : 0))
+		[ ${#lines[@]} -eq 0 ] || printf '%s\n' "${lines[@]:from}" >&2
+	fi
+	return "$rc"
+}
+
+# Installs system packages with sudo and apt (sudo's only other use is Incus's setup),
+# or stops saying what to run. apt's own output goes to a temporary log: on
+# failure its last lines are shown and the log is kept; on success it is removed.
+# Inputs: $1 what needs them (said when apt is not there), then the packages.
+apt_install() {
+	local why="$1"
+	shift
+	command -v apt-get >/dev/null 2>&1 && [ -r /etc/debian_version ] ||
+		fail "Install these with your system's package manager, then run ./setup.sh again:
+  $*   ($why)
+Setup installs system packages itself on Debian and Ubuntu only."
+	[ "$NO_SUDO" = 0 ] ||
+		fail "Haskap needs these system packages, which are not installed: $*   ($why)
+The app never asks for your password, so install them in a terminal:
+  sudo apt install $*
+(reinstalling the Haskap package installs those it depends on), then start Haskap again."
+	command -v sudo >/dev/null 2>&1 ||
+		fail "Installing $* needs sudo, which this computer does not have. As root, run
+  apt-get update && apt-get install -y $*
+then run ./setup.sh again."
+	say "  Installing $* with apt (sudo asks for your password)"
+	sudo -v ||
+		fail "sudo did not accept a password here (above), so nothing was installed. Run ./setup.sh
+again in a terminal, or as root run
+  apt-get update && apt-get install -y $*
+then run ./setup.sh again."
+	local log
+	log="$(mktemp "${TMPDIR:-/tmp}/haskap-apt.XXXXXX" 2>/dev/null)" || log=""
+	quietly "$log" sudo apt-get update -qq ||
+		apt_failed "$log" "apt could not update its package lists (above). Check the connection, then run ./setup.sh again."
+	quietly "$log" sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends "$@" ||
+		apt_failed "$log" "apt could not install $* (above). Run ./setup.sh again once apt works."
+	[ -z "$log" ] || rm -f "$log"
+}
+
+# Stops with the message $2, naming apt's log $1 when apt wrote anything there;
+# an empty log is removed.
+apt_failed() {
+	if [ -s "$1" ]; then
+		fail "$2 All of apt's output: $1"
+	fi
+	[ -z "$1" ] || rm -f "$1"
+	fail "$2"
+}
+
+if [ ${#missing_pkgs[@]} -gt 0 ]; then
+	apt_install "for the commands: ${missing_cmds[*]}" "${missing_pkgs[@]}"
+fi
+
+if ! probe="$(bwrap --ro-bind / / --unshare-pid --dev /dev --proc /proc true 2>&1)"; then
+	fail "bubblewrap cannot make a sandbox here: ${probe##*$'\n'}$(apparmor_note)
+Haskap itself was not installed; run ./setup.sh again once bubblewrap works."
+fi
+say "  Linux $(uname -r) on $MACHINE, $abi_said, bubblewrap works"
+
+if git_build_needed; then
+	have_git="$(git_have)"
+	say ""
+	say "git: ${have_git:-version unknown} is older than $MIN_GIT, which Haskap needs; setup builds git $GIT_VERSION for Haskap from its checked source"
+	# shellcheck disable=SC2207
+	git_pkgs=($(git_build_missing))
+	if [ ${#git_pkgs[@]} -gt 0 ]; then
+		apt_install "to build git $GIT_VERSION for Haskap" "${git_pkgs[@]}"
+	fi
+fi
+# ------------------------------------------------------------------ Incus
+
+# Incus runs a step in an instance of its own on this PC, or on another machine
+# (harness/machines). Setup installs it from Debian's or Ubuntu's own package,
+# initialises it once (incus admin init --minimal: a storage pool and a bridge) and
+# adds you to the incus group, whose members each get a restricted project of their
+# own (never incus-admin, which would be root's power). All through sudo, asked once.
+# Haskap is then started in that group at once (sg), so no signing out is needed.
+# Skipped with --required-only, where the system has no Incus package of its own, and
+# behind the desktop app (NO_SUDO), which says Incus is optional and how to add it.
+INCUS_GROUP_NEW=0
+if [ "$NO_SUDO" = 1 ]; then
+	command -v incus >/dev/null 2>&1 ||
+		say "Incus: not installed (optional: only needed to run steps in machines of their own; install it later with sudo apt install incus)"
+elif ! has_arg --required-only && command -v apt-get >/dev/null 2>&1 && incus_packaged; then
 	say ""
 	if ! command -v incus >/dev/null 2>&1; then
 		say "Incus: not installed; setup installs it so steps can run in instances of their own"
@@ -426,6 +666,8 @@ and set Incus up later."
 	say "Incus: $(incus --version 2>/dev/null || echo installed), yours through the incus group"
 fi
 
+# ------------------------------------------------------------------ uv
+
 UV_VERSION="$(pin uv version)"
 UV_URL="$(pin uv url)"
 UV_SHA="$(pin uv sha256)"
@@ -434,6 +676,7 @@ UV="$UV_HOME/$(pin uv binary)"
 [ -n "$UV_VERSION" ] && [ -n "$UV_URL" ] && [ -n "$UV_SHA" ] ||
 	fail "config/toolchains.yaml has no complete uv pin; this checkout looks damaged (git status shows what changed)."
 
+write_progress active
 say ""
 if [ -x "$UV" ] && [ "$(cat "$UV_HOME/.haskap-sha256" 2>/dev/null)" = "$UV_SHA" ]; then
 	say "uv $UV_VERSION: installed"
@@ -473,6 +716,7 @@ else
 	fi
 	"$UV" venv --quiet --python "$PY_VERSION" --allow-existing .venv
 fi
+write_progress active
 # The OpenHands SDK is installed from its pinned upstream copy,
 # system_upstream/openhands-sdk (the repository keeps only its record): fetched
 # at the recorded commit and used only when its tree hash is the record's. A
@@ -513,6 +757,7 @@ else
 	printf '%s\n' "$want" >.venv/.haskap-installed
 	say "  installed"
 fi
+write_progress done
 
 # ------------------------------------------------------------------ haskap-data
 

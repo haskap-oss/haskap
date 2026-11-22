@@ -2,6 +2,11 @@
 @font-face{font-family:Geist;src:url("assets/fonts/Geist-Variable.woff2") format("woff2");font-weight:100 900;font-style:normal;font-display:swap}
 @font-face{font-family:"Instrument Serif";src:url("assets/fonts/InstrumentSerif-Italic.woff2") format("woff2");font-weight:400;font-style:italic;font-display:swap}
 :root{color-scheme:light dark;--bg:#F3F4F3;--panel:#E9ECEB;--raised:#FBFCFB;--ink:#222A29;--dim:#58615F;--faint:#626C69;--line:#D6DCD9;--line-soft:#E2E6E3;--link:#354F46;--accent-fill:#354B43;--accent-hover:#253C33;--on-accent:#FFF;--error:#BA2623;--shadow-md:0 14px 38px rgba(37,52,44,.055)}
+/* Haskap's own colours, from the logo and its loading arcs: berry, light berry, deep plum, the
+   berry tint and leaf. Buttons are berry shading toward deep plum; the selected size and the
+   current step are outlined in berry on the tint; progress bars and links are berry; checkmarks
+   are leaf. */
+:root{--berry:#5E63AE;--berry-light:#94AAD6;--berry-deep:#2E2350;--berry-tint:#E7EAF6;--berry-shade:color-mix(in srgb,#5E63AE 78%,#2E2350);--leaf:#5F8150;--on-berry:#FFF;--warn:#A8620A}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 body{margin:0;min-height:100vh;display:grid;place-items:center;padding:40px 24px;background:var(--bg);color:var(--ink);font:14px/1.5 Geist,system-ui,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased;font-variant-ligatures:none;font-feature-settings:"liga" 0,"calt" 0}
@@ -11,11 +16,11 @@ h2{font-size:18px;font-weight:500;margin:28px 0 12px}
 p{font-size:14px;line-height:1.65;margin:0 0 18px}
 .actions{display:flex;gap:12px;flex-wrap:wrap;margin:24px 0}
 button{font:inherit;font-size:14.5px;font-weight:500;min-height:38px;padding:0 15px;border-radius:9px;background:var(--raised);color:inherit;border:1px solid var(--line);cursor:pointer;transition:background .16s ease-out,border-color .16s ease-out}
-button:hover:not(:disabled){background:var(--panel);border-color:var(--faint)}
-.actions button:first-child,.start-button{background:var(--accent-fill);color:var(--on-accent);border-color:var(--accent-fill);font-weight:600}
-.actions button:first-child:hover:not(:disabled),.start-button:hover:not(:disabled){background:var(--accent-hover);border-color:var(--accent-hover)}
+button:hover:not(:disabled){background:var(--berry-tint);border-color:var(--berry)}
+.actions button:first-child,.start-button{background:linear-gradient(180deg,var(--berry),var(--berry-shade));color:var(--on-berry);border-color:var(--berry-shade);font-weight:600}
+.actions button:first-child:hover:not(:disabled),.start-button:hover:not(:disabled){background:linear-gradient(180deg,var(--berry-shade),var(--berry-shade));border-color:var(--berry-shade)}
 button:disabled{opacity:.45;cursor:default}
-:focus-visible{outline:2px solid var(--link);outline-offset:2px}
+:focus-visible{outline:2px solid var(--berry);outline-offset:2px}
 details{margin:28px 0}summary{cursor:pointer}
 /* The page's chevron on every disclosure, never the filled triangle: right while closed, down when open. */
 details>summary{list-style:none}details>summary::-webkit-details-marker{display:none}
@@ -30,11 +35,11 @@ pre{max-height:260px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;f
 .welcome-card h1{font-size:clamp(36px,4.9vw,56px);max-width:19ch;margin:0 auto 18px}
 .startup-state{padding-top:22px;border-top:1px solid var(--line-soft)}
 #status{font-size:13px;line-height:1.6;color:var(--dim);margin:0 0 16px}
-/* The brand blue of the earlier logo, kept as the button colour; invariant across themes and states. */
-.start-button,.start-button:hover:not(:disabled){display:block;width:100%;min-height:42px;background:#4D6797;color:#FFF;border-color:#4D6797}
+/* Start Haskap OSS: berry in every state, in both themes. */
+.start-button,.start-button:hover:not(:disabled){display:block;width:100%;min-height:42px;color:var(--on-berry)}
 .start-button:disabled{opacity:1;cursor:wait}
-.start-button:focus-visible{outline-color:#4D6797}
-.startup-state[data-state="busy"] #status::before{content:"";display:inline-block;width:10px;height:10px;margin-right:9px;border:2px solid var(--line);border-top-color:var(--ink);border-radius:50%;vertical-align:-2px;animation:startup-spin 1s linear infinite}
+.start-button:focus-visible{outline-color:var(--berry)}
+.startup-state[data-state="busy"] #status::before{content:"";display:inline-block;width:10px;height:10px;margin-right:9px;border:2px solid var(--line);border-top-color:var(--berry);border-radius:50%;vertical-align:-2px;animation:startup-spin 1s linear infinite}
 .startup-state[data-state="error"] #status{color:var(--error)}
 .requirements-toggle{display:flex;align-items:center;justify-content:space-between;width:100%;margin-top:20px;padding:12px 0;background:transparent;border:0;border-top:1px solid var(--line-soft);border-radius:0;font-size:13px;color:var(--dim);text-align:left}
 .requirements-toggle:hover:not(:disabled){background:transparent;color:var(--ink)}
@@ -48,14 +53,73 @@ pre{max-height:260px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;f
 .requirements-list dd{margin:0;color:var(--dim);overflow-wrap:anywhere}
 .support-panel .setup-note{font-size:12px;color:var(--dim);margin:8px 0 0;padding-top:12px;border-top:1px solid var(--line-soft)}
 .documentation-actions{display:flex;gap:12px;flex-wrap:wrap;margin-top:16px}
-.documentation-actions button{background:transparent;border:0;border-radius:0;min-height:28px;padding:0;color:var(--link);font-size:12px;text-decoration:underline;text-underline-offset:3px}
+.documentation-actions button{background:transparent;border:0;border-radius:0;min-height:28px;padding:0;color:var(--berry);font-size:12px;text-decoration:underline;text-underline-offset:3px}
 .documentation-actions button:hover:not(:disabled){background:transparent;text-decoration-thickness:2px}
 .startup-details{margin:12px 0 0;text-align:left;border-top:1px solid var(--line-soft);padding-top:16px;color:var(--dim);font-size:13px}
 .log-empty{margin:14px 0 0;padding:14px 16px;border:1px solid var(--line-soft);border-radius:12px;font-size:12px;line-height:1.65;color:var(--dim)}
 .welcome pre{color:var(--ink);max-height:180px;text-align:left;font-size:12px}
 .welcome-footer{text-align:center;font-size:12px;line-height:1.7;color:var(--dim);margin-top:22px}
 @keyframes startup-spin{to{transform:rotate(360deg)}}
+/* The first start's steps. */
+.steps{display:flex;justify-content:center;gap:6px;flex-wrap:wrap;list-style:none;margin:-14px 0 18px;padding:0;font-size:12px;color:var(--dim)}
+.steps li{padding:3px 10px;border-radius:999px;border:1px solid var(--line-soft)}
+.steps li[data-on="true"]{background:var(--berry-tint);border-color:var(--berry);color:var(--ink);font-weight:500}
+.steps li[data-done="true"]{color:var(--ink)}
+.first-note{font-size:12px;color:var(--dim);margin:12px 0 0}
+.flow-card{text-align:left}
+.welcome-card.flow-card h1{margin-left:0;font-size:clamp(32px,4.2vw,44px)}
+.lead{color:var(--dim);margin:-6px 0 18px}
+/* The loading animation: two arcs in the logo's berries turning opposite ways (an inline SVG). */
+.loader{display:flex;align-items:center;gap:12px;color:var(--dim);font-size:13px;margin:-4px 0 16px}
+.twin{display:block;flex:none}
+.arc{fill:none;stroke-width:2.5;stroke-linecap:round;transform-box:fill-box;transform-origin:center}
+.arc-outer{stroke:var(--berry);animation:arc-spin 1.3s linear infinite}
+.arc-inner{stroke:var(--berry-light);animation:arc-back 1.9s linear infinite}
+@keyframes arc-spin{to{transform:rotate(360deg)}}
+@keyframes arc-back{to{transform:rotate(-360deg)}}
+.checks{list-style:none;margin:0 0 18px;padding:0;border:1px solid var(--line-soft);border-radius:12px;overflow:hidden}
+.checks li{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:10px;align-items:baseline;padding:10px 14px;border-top:1px solid var(--line-soft);font-size:13px}
+.checks li:first-child{border-top:0}
+.checks small{display:block;color:var(--dim);font-size:12px;overflow-wrap:anywhere}
+.check-value{color:var(--dim);font-size:12.5px;white-space:nowrap}
+.mark{font-weight:700}.mark-ok{color:var(--leaf)}.mark-warn{color:var(--warn);font-weight:800}.mark-fail{color:var(--error);font-weight:800}
+.part-name .mark{margin-right:6px}
+.flow-error{color:var(--error);font-size:13px}
+.flow-note{font-size:12.5px;color:var(--dim);margin:8px 0 14px}
+.sizes{display:grid;gap:10px;margin:0 0 14px}
+.size{display:grid;grid-template-columns:20px minmax(0,1fr) auto;gap:4px 12px;align-items:start;text-align:left;padding:14px 16px;border:1px solid var(--line);border-radius:12px;background:var(--raised);min-height:0;width:100%}
+.size:hover:not(:disabled){border-color:var(--berry);background:var(--raised)}
+.size[aria-checked="true"],.size[aria-checked="true"]:hover:not(:disabled){border-color:var(--berry);box-shadow:0 0 0 1px var(--berry) inset;background:var(--berry-tint)}
+.size .dot{width:16px;height:16px;border-radius:50%;border:1.5px solid var(--line);margin-top:3px}
+.size[aria-checked="true"] .dot{border-color:var(--berry);background:var(--berry);box-shadow:inset 0 0 0 3px var(--berry-tint)}
+.size-name{font-weight:600;font-size:15px}
+.size-name em{font-style:normal;font-weight:500;font-size:11.5px;color:var(--berry);border:1px solid var(--berry);border-radius:999px;padding:1px 8px;margin-left:8px;vertical-align:1px}
+.size-bytes{font-weight:600;white-space:nowrap}
+.size-line{grid-column:2/4;color:var(--dim);font-size:13px}
+.fit{grid-column:2/4;font-size:12px;color:var(--dim)}
+.fit[data-fits="false"]{color:var(--error)}
+.what{background:var(--bg);border:1px solid var(--line-soft);border-radius:12px;padding:12px 16px;margin:0 0 12px;font-size:13px}
+.what h3{font-size:13px;margin:4px 0 6px}
+.what ul{margin:0 0 8px;padding-left:18px}.what li{margin:2px 0}
+.what .not li{color:var(--dim)}
+.what details{margin:6px 0 0}.what summary{font-size:12.5px;color:var(--berry)}
+.entry-names{font-size:12.5px;color:var(--dim);margin:8px 0 0}
+.flow .start-button{margin-top:4px}
+.quiet-button{margin-top:12px}
+progress{-webkit-appearance:none;appearance:none;width:100%;border:0;border-radius:999px;overflow:hidden;background:var(--line-soft);accent-color:var(--berry)}
+progress::-webkit-progress-bar{background:var(--line-soft);border-radius:999px}
+progress::-webkit-progress-value{background:var(--berry);border-radius:999px}
+.overall{height:8px;margin:4px 0 6px}
+.overall-said{color:var(--dim);font-size:13px;margin:0 0 14px}
+.parts{list-style:none;margin:0 0 4px;padding:0;border:1px solid var(--line-soft);border-radius:12px;overflow:hidden}
+.parts li{padding:10px 14px;border-top:1px solid var(--line-soft);font-size:13px}
+.parts li:first-child{border-top:0}
+.part{display:flex;justify-content:space-between;gap:12px}
+.part-state{color:var(--dim);font-size:12.5px;white-space:nowrap}
+.parts progress{height:6px;margin-top:6px}
+.stopped{margin-top:12px}
 @media(prefers-color-scheme:dark){:root{--bg:#141618;--panel:#202326;--raised:#24272B;--ink:#ECEFF1;--dim:#BEC4C9;--faint:#ADB5BC;--line:#464D54;--line-soft:#333A41;--link:#D0DBE4;--accent-fill:#D0D7DE;--accent-hover:#E4E9EE;--on-accent:#20252A;--error:#FF8182;--shadow-md:0 4px 16px rgba(0,0,0,.35)}}
-@media(prefers-reduced-motion:reduce){.startup-state[data-state="busy"] #status::before{animation:none}button{transition:none}}
-@media(max-width:540px){body{padding:28px 20px}.welcome-card{padding:28px 22px 20px}.welcome-card h1{font-size:36px}.actions{gap:10px}.requirements-list>div{grid-template-columns:1fr;gap:3px}.support-panel{padding:14px}}
+@media(prefers-color-scheme:dark){:root{--berry:#8C93E0;--berry-light:#B7C6EC;--berry-tint:#262A44;--berry-shade:color-mix(in srgb,#8C93E0 88%,#2E2350);--leaf:#9CC08A;--on-berry:#15172A;--warn:#E0A253}}
+@media(prefers-reduced-motion:reduce){.startup-state[data-state="busy"] #status::before,.arc{animation:none}button{transition:none}}
+@media(max-width:540px){body{padding:28px 20px}.welcome-card{padding:28px 22px 20px}.welcome-card h1{font-size:36px}.actions{gap:10px}.requirements-list>div{grid-template-columns:1fr;gap:3px}.support-panel{padding:14px}.checks li{grid-template-columns:22px minmax(0,1fr)}.check-value{grid-column:2}}
 @media(max-height:640px){body{padding:18px 24px}.brand{margin-bottom:18px}.welcome-card{padding:22px 28px 16px}.welcome-card h1{font-size:36px;margin-bottom:12px}.intro{margin-bottom:18px}.startup-state{padding-top:16px}.welcome-footer{margin-top:14px}}

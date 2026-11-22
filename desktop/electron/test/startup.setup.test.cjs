@@ -1,0 +1,298 @@
+'use strict';
+// The Linux app's first start: 1 First start, 2 Check this computer, 3 Choose what to install,
+// 4 Installing, 5 Set up the owner (the workspace's own page). The startup window (startup.js
+// on a stand-in DOM), its host (main.cjs on stand-in Electron), setup_flow.cjs (the choice, the
+// sizes, the check and the progress file), the Linux commands, the colours and the .deb.
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),vm=require('node:vm'),{EventEmitter}=require('node:events');
+const flow=require('../setup_flow.cjs'),{nativeCommand}=require('../backends/linux.cjs'),runtime=require('../runtime.cjs');
+const ROOT=path.resolve(__dirname,'../../..'),STARTUP=path.join(__dirname,'../startup');
+const OFFER=flow.readSizes(ROOT);
+const tick=()=>new Promise(resolve=>setImmediate(resolve));
+const temp=()=>fs.mkdtempSync(path.join(os.tmpdir(),'haskap-setup-test-'));
+const CHECK={ok:true,free_bytes:200e9,memory_bytes:64*2**30,missing_packages:[],checks:[
+  {id:'system',name:'Linux on x86-64',state:'ok',required:true,value:'Ubuntu 26.04',detail:''},
+  {id:'sandbox',name:'Sandbox',state:'ok',required:true,value:'works',detail:'Landlock ABI 8 and bubblewrap'},
+  {id:'packages',name:'System packages',state:'ok',required:true,value:'installed',detail:''},
+  {id:'chrome',name:'Google Chrome',state:'ok',required:false,value:'found',detail:'for browser checks'},
+  {id:'memory',name:'Memory',state:'ok',required:false,value:'64 GB',detail:''},
+  {id:'disk',name:'Free disk space',state:'ok',required:true,value:'200 GB',detail:''},
+  {id:'incus',name:'Incus',state:'warn',required:false,value:'not installed',detail:'Optional. Only needed to run steps in machines of their own. Install it later with sudo apt install incus.'}]};
+
+// ------------------------------------------------------------------ the startup window
+
+function node(tag){return{tagName:String(tag).toUpperCase(),className:'',hidden:false,disabled:false,textContent:'',dataset:{},attributes:{},children:[],open:false,
+  append(...c){this.children.push(...c);},replaceChildren(...c){this.children=c;},setAttribute(k,v){this.attributes[k]=String(v);},getAttribute(k){return this.attributes[k];},removeAttribute(k){delete this.attributes[k];}};}
+// A node's text with its children's, as a person reads it.
+function text(n){if(typeof n==='string')return n;return (n.textContent||'')+n.children.map(text).join('');}
+function all(n,pred,out=[]){if(typeof n!=='string'){if(pred(n))out.push(n);for(const c of n.children)all(c,pred,out);}return out;}
+const byClass=(n,cls)=>all(n,x=>String(x.className).split(' ').includes(cls));
+const buttonNamed=(n,words)=>all(n,x=>x.tagName==='BUTTON'&&text(x)===words)[0];
+function startupWindow({check=async()=>({check:CHECK,sizes:OFFER,installed:null,more:false}),install=async()=>{}}={}){
+  const ids=['status','log','log-empty','start','platform-requirements','requirements-title','python-doc','requirements-panel','requirements','startup-state','startup-details','card','welcome-title','lead','loader','loader-text','flow','steps','first-note','footer'];
+  const elements=Object.fromEntries(ids.map(id=>[id,node(id==='start'?'button':'div')]));for(const id of ['flow','steps','loader','lead','first-note'])elements[id].hidden=true;
+  let onStatus;const calls={check:0,install:[],closed:0,start:0};
+  const desktop={start:async()=>{calls.start++;},check:async()=>{calls.check++;return check();},install:async size=>{calls.install.push(size);return install(size);},closeWindow:async()=>{calls.closed++;},documentation:async()=>{},onStatus:fn=>{onStatus=fn;}};
+  vm.runInNewContext(fs.readFileSync(path.join(STARTUP,'startup.js'),'utf8'),{document:{createElement:node,getElementById:id=>elements[id],querySelectorAll:()=>[]},window:{haskapDesktop:desktop}});
+  return{el:elements,calls,status:value=>onStatus(value)};
+}
+const pills=ui=>ui.el.steps.children.map(p=>({words:p.textContent,on:p.dataset.on==='true'}));
+
+test('first start: the steps, Start goes to the computer check, whose results and the optional Incus show',async()=>{
+  const ui=startupWindow();ui.status({message:'Ready to start Haskap.',busy:false,setup:{mode:'first'}});
+  assert.deepEqual(pills(ui).map(p=>p.words),['1. First start','2. Check this computer','3. Choose what to install','4. Installing','5. Set up the owner']);
+  assert.equal(pills(ui).find(p=>p.on).words,'1. First start');
+  assert.equal(ui.el['welcome-title'].textContent,'Your local workspace');assert.equal(ui.el.start.textContent,'Start Haskap OSS');assert.equal(ui.el['first-note'].hidden,false);
+  await ui.el.start.onclick();await tick();
+  assert.equal(ui.calls.check,1);assert.equal(ui.calls.start,0,'nothing starts before a size is chosen');
+  assert.equal(pills(ui).find(p=>p.on).words,'2. Check this computer');
+  assert.equal(ui.el['welcome-title'].textContent,'Checking this computer');assert.equal(ui.el.lead.textContent,'Nothing has downloaded yet.');
+  const rows=byClass(ui.el.flow,'checks')[0].children;
+  assert.deepEqual(rows.map(r=>text(r.children[1].children[0])),['Linux on x86-64','Sandbox','Google Chrome','Memory','Free disk space','Incus'],'the packages line shows only when something is missing');
+  const incus=rows.at(-1);assert.equal(text(incus.children[0]),'!');assert.equal(incus.dataset.state,'warn');
+  assert.match(text(incus),/Only needed to run steps in machines of their own\. Install it later with sudo apt install incus\./);
+  assert.equal(text(rows[0].children[0]),'✓');assert.match(rows[0].children[0].className,/mark-ok/);
+  buttonNamed(ui.el.flow,'Continue').onclick();
+  assert.equal(pills(ui).find(p=>p.on).words,'3. Choose what to install');
+});
+
+test('a required check that fails stops at step 2 and says what to do',async()=>{
+  const failing={...CHECK,ok:false,checks:CHECK.checks.map(c=>c.id==='packages'?{...c,state:'fail',value:'bubblewrap missing',detail:'Install them in a terminal with: sudo apt install bubblewrap (reinstalling the Haskap package installs those it depends on), then check again.'}:c)};
+  const ui=startupWindow({check:async()=>({check:failing,sizes:OFFER,installed:null})});ui.status({message:'',busy:false,setup:{mode:'first'}});
+  await ui.el.start.onclick();await tick();
+  assert.equal(buttonNamed(ui.el.flow,'Continue'),undefined);
+  assert.match(text(ui.el.flow),/sudo apt install bubblewrap/);assert.match(text(ui.el.flow),/cannot be installed on this computer yet/);
+  buttonNamed(ui.el.flow,'Check again').onclick();await tick();assert.equal(ui.calls.check,2);
+});
+
+test('the three sizes: Medium is the default, each says its size from install_sizes.json, what it is and whether it fits',async()=>{
+  const ui=startupWindow();ui.status({setup:{mode:'first'}});await ui.el.start.onclick();await tick();buttonNamed(ui.el.flow,'Continue').onclick();
+  assert.equal(ui.el['welcome-title'].textContent,'How much should Haskap install?');
+  const options=byClass(ui.el.flow,'size');assert.deepEqual(options.map(o=>o.dataset.size),['light','medium','full']);
+  assert.deepEqual(options.map(o=>o.attributes['aria-checked']),['false','true','false']);
+  assert.match(text(options[1]),/MediumDefault/);
+  const gb=n=>n>=10e9?Math.round(n/1e9)+' GB':(n/1e9).toFixed(1)+' GB';
+  for(const [i,id] of ['light','medium','full'].entries())assert.match(text(options[i]),new RegExp('about '+gb(OFFER.sizes[id].bytes)));
+  assert.match(text(options[0]),/The model clients and the 10 most popular catalog entries\./);
+  assert.match(text(options[1]),new RegExp('The '+OFFER.sizes.medium.entries.length+' most popular entries, the document readers and tool search'));
+  assert.match(text(options[2]),/Fits: 200 GB free on this computer\./);
+  const install=buttonNamed(ui.el.flow,'Install Medium (about '+gb(OFFER.sizes.medium.bytes)+')');assert(install,'the button names the size and its bytes');
+  const box=byClass(ui.el.flow,'what')[0];assert.match(text(box),/Medium includes/);assert.match(text(box),/Not included/);
+  assert.match(text(box),new RegExp('Which catalog entries \\('+OFFER.sizes.medium.entries.length+'\\)'));
+  assert.match(text(box),/Claude Code \(non-free\)/,'non-free entries are labelled where they are listed');
+  assert.match(text(ui.el.flow),/Some entries are labelled non-free/);
+  options[2].onclick();assert(buttonNamed(ui.el.flow,'Install Full (about '+gb(OFFER.sizes.full.bytes)+')'));
+  assert.equal(byClass(ui.el.flow,'what')[0].children.some(c=>text(c)==='Not included'),false,'Full leaves nothing out');
+});
+
+test('a size that does not fit says so and cannot be installed',async()=>{
+  const small={...CHECK,free_bytes:20e9};const ui=startupWindow({check:async()=>({check:small,sizes:OFFER,installed:null})});
+  ui.status({setup:{mode:'first'}});await ui.el.start.onclick();await tick();buttonNamed(ui.el.flow,'Continue').onclick();
+  const medium=byClass(ui.el.flow,'size')[1],fit=byClass(medium,'fit')[0];
+  assert.equal(fit.dataset.fits,'false');assert.match(text(fit),/Needs about \d+ GB free; this computer has 20 GB\./);
+  assert.equal(all(ui.el.flow,x=>x.id==='install')[0].disabled,true);
+  byClass(ui.el.flow,'size')[0].onclick();assert.equal(all(ui.el.flow,x=>x.id==='install')[0].disabled,false,'Light fits');
+});
+
+// A progress file as setup writes it, read by setup_flow as the host does.
+function progressFrom(file,chosen='medium'){const data=temp();fs.mkdirSync(path.join(data,'state'));fs.writeFileSync(path.join(data,'state','setup-progress.json'),JSON.stringify(file));return flow.progressView(OFFER,chosen,flow.readProgress(data));}
+
+test('installing: the rows, the bar and the percent are what the progress file says',async()=>{
+  const ui=startupWindow();ui.status({setup:{mode:'first'}});await ui.el.start.onclick();await tick();buttonNamed(ui.el.flow,'Continue').onclick();
+  all(ui.el.flow,x=>x.id==='install')[0].onclick();await tick();
+  assert.deepEqual(ui.calls.install,['medium']);assert.equal(ui.el['welcome-title'].textContent,'Installing Medium');
+  assert.equal(pills(ui).find(p=>p.on).words,'4. Installing');assert.equal(ui.el.loader.hidden,false);
+  const parts=OFFER.sizes.medium.parts;
+  const progress=progressFrom({format:1,size:'medium',state:'installing',percent:0,parts:[{id:'haskap',state:'done',bytes:0,done_bytes:0},{id:'clients',state:'active',bytes:parts[1].bytes,done_bytes:500e6},{id:'documents',state:'waiting',bytes:parts[2].bytes,done_bytes:0}]});
+  ui.status({busy:true,message:'Installing Haskap…',setup:{mode:'resume',size:'medium',installing:true},progress});
+  const rows=byClass(ui.el.flow,'parts')[0].children;
+  assert.equal(rows.length,parts.length);
+  assert.deepEqual(rows.map(r=>text(byClass(r,'part-state')[0])),['done','500 MB of 1.3 GB','waiting','waiting','waiting']);
+  assert.match(text(rows[0]),/^✓Haskap and its Python environment/);
+  assert.equal(all(rows[1],x=>x.tagName==='PROGRESS').length,1,'the active part has its own bar');
+  const bar=byClass(ui.el.flow,'overall')[0];assert.equal(bar.value,progress.percent);
+  assert.equal(text(byClass(ui.el.flow,'overall-said')[0]),progress.percent+'% · working out the time left','no time is made up before setup has moved');
+  buttonNamed(ui.el.flow,'Close the window').onclick();assert.equal(ui.calls.closed,1);
+  // Stopped: what finished is kept, and Try again installs the same size.
+  ui.status({busy:false,message:'Installing could not finish. It picks up where it left off when you try again; see Startup details.',setup:{mode:'resume',size:'medium',installing:true,failed:true},progress});
+  assert.equal(ui.el['startup-details'].open,true);assert.match(text(ui.el.flow),/picks up where it left off/);
+  buttonNamed(ui.el.flow,'Try again').onclick();await tick();assert.deepEqual(ui.calls.install,['medium','medium']);
+  // Done: step 5, the workspace's owner setup.
+  ui.status({busy:false,message:'Haskap’s workspace is ready.',setup:{mode:'installed',size:'medium',installed:'medium',installing:false}});
+  assert.equal(pills(ui).find(p=>p.on).words,'5. Set up the owner');assert.match(ui.el.lead.textContent,/Gmail address, a Haskap password, a Gmail app password/);
+});
+
+test('a reopened window with an install under way shows step 4 at once',()=>{
+  const ui=startupWindow();const progress=progressFrom({format:1,size:'full',state:'installing',parts:[{id:'haskap',state:'done'}]},'full');
+  ui.status({busy:true,setup:{mode:'resume',size:'full',installing:true},progress});
+  assert.equal(ui.el['welcome-title'].textContent,'Installing Full');assert.equal(byClass(ui.el.flow,'parts')[0].children.length,OFFER.sizes.full.parts.length);
+});
+
+test('Install more…: the sizes installed already are marked, and only a larger one installs',async()=>{
+  const ui=startupWindow({check:async()=>({check:CHECK,sizes:OFFER,installed:'medium',more:true})});
+  ui.status({busy:false,setup:{mode:'more',installed:'medium'}});await tick();
+  assert.equal(ui.el['welcome-title'].textContent,'Install more');assert.match(ui.el.lead.textContent,/only adds/);
+  const options=byClass(ui.el.flow,'size');assert.deepEqual(options.map(o=>o.disabled),[true,true,false]);
+  assert.equal(text(byClass(options[0],'fit')[0]),'Installed');assert.equal(options[2].attributes['aria-checked'],'true');
+  all(ui.el.flow,x=>x.id==='install')[0].onclick();await tick();assert.deepEqual(ui.calls.install,['full']);
+});
+
+test('the classic window is unchanged on other platforms and once installed',()=>{
+  for(const setup of [undefined,{mode:'plain'},{mode:'installed',installed:'light'}]){
+    const ui=startupWindow();ui.status({message:'Ready to start Haskap.',busy:false,setup});
+    assert.equal(ui.el.steps.hidden,true);assert.equal(ui.el['first-note'].hidden,true);
+    void ui.el.start.onclick();assert.equal(ui.calls.start,1);assert.equal(ui.calls.check,0);
+  }
+});
+
+// ------------------------------------------------------------------ the host
+
+function host({profile,launch=async()=> 'http://127.0.0.1:8765/#setup=private',focused=false}={}){
+  const windows=[],handlers=new Map(),launches=[],notes=[];let menu;
+  class Window extends EventEmitter{constructor(options){super();this.options=options;this.webContents=new EventEmitter();this.webContents.mainFrame={url:'haskap://startup/index.html'};this.webContents.session={setPermissionRequestHandler(){},setPermissionCheckHandler(){},webRequest:{onBeforeRequest(){}},on(){},removeListener(){}};this.sent=[];this.webContents.send=(channel,value)=>this.sent.push({channel,...value});this.webContents.getURL=()=>this.url||'';this.webContents.setWindowOpenHandler=()=>{};this.visible=true;this.focused=focused;this.destroyed=false;windows.push(this);}
+    isDestroyed(){return this.destroyed;}loadURL(url){this.url=url;return Promise.resolve();}show(){this.visible=true;}hide(){this.visible=false;}focus(){this.focused=true;}isVisible(){return this.visible;}isFocused(){return this.focused;}isMinimized(){return false;}flashFrame(){}
+    close(){const e={prevented:false,preventDefault(){this.prevented=true;}};this.emit('close',e);if(!e.prevented){this.destroyed=true;this.emit('closed');}return e;}}
+  class Note extends EventEmitter{constructor(options){super();this.options=options;notes.push(this);}show(){this.shown=true;}static isSupported(){return true;}}
+  const app=new EventEmitter();Object.assign(app,{isPackaged:false,setPath(){},getPath:()=>profile,requestSingleInstanceLock:()=>true,whenReady:()=>Promise.resolve(),quit(){}});
+  const electron={app,BrowserWindow:Window,Notification:Note,Menu:{buildFromTemplate:x=>x,setApplicationMenu:value=>{menu=value;}},dialog:{showMessageBox:async()=>({response:0})},ipcMain:{handle:(name,fn)=>handlers.set(name,fn)},protocol:{registerSchemesAsPrivileged(){},handle(){}},shell:{openExternal:async()=>{}}};
+  const stub={backendFor:()=>'native',stopLocal:async()=>{},prepareRoot:()=>ROOT,launch:async(root,action,options)=>{launches.push({action,size:options.size||null});return launch(root,action,options);}};
+  const main=path.join(__dirname,'../main.cjs');
+  const context={require:name=>name==='electron'?electron:name==='./runtime.cjs'?stub:name==='./policy.cjs'?require('../policy.cjs'):name==='./removal.cjs'?{}:name==='./legacy.cjs'?{offerRemoval:async()=>'skipped'}:name==='./setup_flow.cjs'?flow:name==='./signin.cjs'?{...require('../signin.cjs'),openTerminal:async()=>({})}:require(name),__dirname:path.dirname(main),process:{platform:'linux',env:{HASKAP_SKIP_LEGACY_CHECK:'1'},resourcesPath:'',execPath:process.execPath,pid:1},setTimeout,URL,Response,console};
+  vm.runInNewContext(fs.readFileSync(main,'utf8'),context,{filename:'main.cjs'});
+  const event=()=>{const w=windows.filter(x=>!x.destroyed&&String(x.url).startsWith('haskap://startup/')).at(-1);return{sender:w.webContents,senderFrame:w.webContents.mainFrame};};
+  // The startup page's last status (a page load replays the current one, as the window does).
+  const last=()=>{if(!windows[0].sent.length)windows[0].webContents.emit('did-finish-load');return windows[0].sent.filter(m=>m.channel==='haskap:status').at(-1);};
+  return{windows,handlers,launches,notes,event,last,get menu(){return menu;}};
+}
+const findItem=(menu,id)=>{for(const item of menu){if(item.id===id)return item;const c=item.submenu&&findItem(item.submenu,id);if(c)return c;}return null;};
+
+test('host: a first start runs nothing until a size is chosen; the check and the sizes come through validated',async()=>{
+  const profile=temp();const h=host({profile,launch:async(_r,action)=>action==='check'?'noise\n'+JSON.stringify({...CHECK,checks:[...CHECK.checks,{id:'evil',state:'ok'}]}):'http://127.0.0.1:8765/#setup=x'});await tick();
+  assert.equal(h.launches.length,0);assert.equal(h.last().setup.mode,'first');
+  await h.handlers.get('haskap:start')(h.event());assert.equal(h.launches.length,0,'Start before a size runs nothing');
+  const got=await h.handlers.get('haskap:check')(h.event());
+  assert.deepEqual(h.launches,[{action:'check',size:null}]);assert.equal(got.check.checks.length,7,'unknown checks are dropped');
+  assert.equal(got.sizes.sizes.medium.parts.length,OFFER.sizes.medium.parts.length);
+  assert.throws(()=>h.handlers.get('haskap:install')(h.event(),'everything'),/Unknown install size/);
+  assert.throws(()=>h.handlers.get('haskap:install')({sender:h.windows[0].webContents,senderFrame:{url:'https://evil.example/'}},'light'));
+  assert.equal(findItem(h.menu,'install-more').enabled,false,'nothing to add to yet');
+});
+
+test('host: installing records the size first, so a closed or restarted app resumes it; closing the window hides it',async()=>{
+  const profile=temp();let finish;const gate=new Promise(resolve=>{finish=resolve;});
+  const h=host({profile,launch:async(_r,action)=>{if(action==='run'){await gate;return 'http://127.0.0.1:8765/#setup=x';}return '';}});await tick();
+  const pending=h.handlers.get('haskap:install')(h.event(),'light');await tick();
+  assert.deepEqual(h.launches,[{action:'run',size:'light'}]);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(profile,'install-choice.json'),'utf8')),{size:'light',state:'installing',installed:null});
+  assert.equal(h.last().setup.installing,true);assert.equal(h.last().progress.rows.length,OFFER.sizes.light.parts.length);
+  const e=h.windows[0].close();assert.equal(e.prevented,true,'closing the window does not stop installing');assert.equal(h.windows[0].visible,false);
+  // The app restarted while installing: the same size carries on by itself.
+  const again=host({profile,launch:async()=>new Promise(()=>{})});await tick();await tick();
+  assert.deepEqual(again.launches,[{action:'run',size:'light'}]);assert.equal(again.last().setup.size,'light');
+  finish();await pending;
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(profile,'install-choice.json'),'utf8')),{size:'light',state:'installed',installed:'light'});
+  assert.equal(h.windows.length,2,'the workspace opens on the owner setup link');assert.equal(h.windows[1].url,'http://127.0.0.1:8765/#setup=x');
+  assert.equal(h.notes.length,1);assert.equal(h.notes[0].options.title,'Haskap is installed');assert.equal(h.notes[0].shown,true);
+});
+
+test('host: no notification when the window is in front; later starts keep the size; Install more… adds a larger one',async()=>{
+  const profile=temp();const h=host({profile,focused:true});await tick();
+  await h.handlers.get('haskap:install')(h.event(),'medium');assert.equal(h.notes.length,0);
+  // A later start: straight to the workspace with the installed size.
+  const later=host({profile});await tick();assert.equal(later.last().setup.mode,'installed');
+  await later.handlers.get('haskap:start')(later.event());assert.deepEqual(later.launches,[{action:'run',size:'medium'}]);
+  const more=findItem(later.menu,'install-more');assert.equal(more.label,'Install more…');assert.equal(more.enabled,true);
+  more.click();assert.equal(later.last().setup.mode,'more');assert.equal(later.last().setup.installed,'medium');
+  await later.handlers.get('haskap:install')(later.event(),'full');
+  assert.deepEqual(later.launches.at(-1),{action:'run',size:'full'});
+  assert.equal(JSON.parse(fs.readFileSync(path.join(profile,'install-choice.json'),'utf8')).installed,'full');
+  assert.equal(later.windows[0].destroyed,true,'with the workspace open, the startup window closes when the added size is installed');
+  // A smaller size later never lowers what is recorded as installed.
+  findItem(later.menu,'install-more').click();
+  await later.handlers.get('haskap:install')(later.event(),'light');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(profile,'install-choice.json'),'utf8')).installed,'full');
+});
+
+test('host: a failed install keeps the choice to resume and says it picks up where it left off',async()=>{
+  const profile=temp();const h=host({profile,launch:async()=>{throw Error('network down');}});await tick();
+  await h.handlers.get('haskap:install')(h.event(),'medium');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(profile,'install-choice.json'),'utf8')).state,'installing');
+  const last=h.last();assert.equal(last.setup.failed,true);assert.equal(last.busy,false);assert.match(last.message,/could not finish.*picks up where it left off/);assert.match(last.log,/network down/);
+});
+
+// ------------------------------------------------------------------ setup_flow, commands
+
+test('setup_flow: the check output is reduced to known checks and plain words',()=>{
+  const got=flow.parseCheck('some line\n'+JSON.stringify({ok:true,free_bytes:5,memory_bytes:'x',missing_packages:['bubblewrap','rm -rf /'],checks:[{id:'sandbox',state:'fail',required:true,name:'Sandbox\u0007',value:'x'.repeat(500),detail:'d'},{id:'other',state:'ok'},{id:'chrome',state:'boom'}]}));
+  assert.equal(got.ok,false,'a failing required check is not ok whatever ok says');assert.equal(got.checks.length,1);assert.equal(got.checks[0].name,'Sandbox');assert.equal(got.checks[0].value.length,120);
+  assert.equal(got.memory_bytes,0);assert.deepEqual(got.missing_packages,['bubblewrap']);
+  assert.throws(()=>flow.parseCheck('not json'),/no result/);
+});
+
+test('setup_flow: the choice, the modes and a progress file of another size',()=>{
+  const profile=temp(),data=temp();
+  assert.deepEqual(flow.mode(profile,data),{mode:'first',size:null,installed:null});
+  fs.mkdirSync(path.join(data,'toolchains'));assert.equal(flow.mode(profile,data).mode,'installed','an earlier installation runs as before');
+  flow.writeChoice(profile,{size:'full',state:'installing',installed:'light'});assert.deepEqual(flow.mode(profile,data),{mode:'resume',size:'full',installed:'light'});
+  assert.throws(()=>flow.writeChoice(profile,{size:'huge',state:'installing'}),/Unknown/);
+  fs.writeFileSync(path.join(profile,'install-choice.json'),'{"size":"../x","state":"installed"}');assert.equal(flow.readChoice(profile),null);
+  const view=progressFrom({size:'light',state:'done',parts:[]},'medium');assert.equal(view.rows.every(r=>r.state==='waiting'),true,'a file of another size counts as nothing');
+  assert.equal(progressFrom({size:'medium',state:'done',parts:[]}).percent,100);
+  assert.equal(flow.larger('light','full'),'full');assert.equal(flow.larger('medium','light'),'medium');
+});
+
+test('Linux commands: the check and a size are fixed arguments; other backends refuse them',()=>{
+  assert.deepEqual(nativeCommand('/r','check'),{command:'/bin/bash',args:['/r/setup.sh','check','--json']});
+  assert.deepEqual(nativeCommand('/r','run',{size:'medium'}),{command:'/bin/bash',args:['/r/setup.sh','run','--no-browser','--size','medium']});
+  assert.deepEqual(nativeCommand('/r','run'),{command:'/bin/bash',args:['/r/setup.sh','run','--no-browser']});
+  assert.throws(()=>nativeCommand('/r','run',{size:'--required-only'}),/Unknown install size/);
+  assert.throws(()=>nativeCommand('/r','stop',{size:'light'}),/Unknown install size/);
+  assert.deepEqual(runtime.commandFor('/r','run',{platform:'linux',arch:'x64',machine:'x86_64',size:'full'}).args.slice(-2),['--size','full']);
+  assert.throws(()=>runtime.commandFor('/r','check',{platform:'win32',arch:'x64',machine:'x86_64',python:{command:'py',prefix:[]}}),/native Linux only/);
+  assert.throws(()=>runtime.commandFor('/r','run',{platform:'win32',arch:'x64',machine:'x86_64',python:{command:'py',prefix:[]},size:'light'}),/native Linux only/);
+});
+
+test('the startup bridge stays minimal: fixed actions, and install takes one of three sizes',async()=>{
+  let exposed;const invoked=[];
+  vm.runInNewContext(fs.readFileSync(path.join(STARTUP,'preload.cjs'),'utf8'),{require:()=>({contextBridge:{exposeInMainWorld:(_n,api)=>{exposed=api;}},ipcRenderer:{invoke:(...a)=>{invoked.push(a);return Promise.resolve();},on(){},removeListener(){}}})});
+  assert.deepEqual(Object.keys(exposed).sort(),['cancelRemove','check','closeWindow','documentation','install','onRemoveRequest','onStatus','remove','start']);
+  await exposed.install('medium');await assert.rejects(exposed.install('medium; rm'),/Unknown install size/);
+  await exposed.check();await exposed.closeWindow();
+  assert.deepEqual(invoked,[['haskap:install','medium'],['haskap:check'],['haskap:close-window']]);
+});
+
+// ------------------------------------------------------------------ the look and the package
+
+test('colours: the logo’s berries in light and dark, berry buttons, outlines and bars, leaf checkmarks',()=>{
+  const css=fs.readFileSync(path.join(STARTUP,'startup.css'),'utf8');
+  for(const token of ['--berry:#5E63AE','--berry-light:#94AAD6','--berry-deep:#2E2350','--berry-tint:#E7EAF6','--leaf:#5F8150','--on-berry:#FFF'])assert(css.includes(token),token);
+  const dark=css.match(/@media\(prefers-color-scheme:dark\)\{:root\{--berry:[^}]*\}\}/)[0];
+  for(const token of ['--berry:#8C93E0','--berry-light:#B7C6EC','--berry-tint:#262A44','--leaf:#9CC08A','--on-berry:#15172A'])assert(dark.includes(token),token);
+  assert.match(css,/--berry-shade:color-mix\(in srgb,#5E63AE 78%,#2E2350\)/,'buttons shade toward deep plum');
+  assert.match(css,/\.size\[aria-checked="true"\][^{]*\{border-color:var\(--berry\);box-shadow:0 0 0 1px var\(--berry\) inset;background:var\(--berry-tint\)\}/);
+  assert.match(css,/\.steps li\[data-on="true"\]\{background:var\(--berry-tint\);border-color:var\(--berry\)/);
+  assert.match(css,/progress::-webkit-progress-value\{background:var\(--berry\)/);assert.match(css,/\.documentation-actions button\{[^}]*color:var\(--berry\)/);
+  assert.match(css,/\.mark-ok\{color:var\(--leaf\)\}/);assert.doesNotMatch(css,/#4D6797/i);
+});
+
+test('the twin-arc loader is an inline SVG turning opposite ways, stilled for reduced motion, within the logo guard and the CSP',()=>{
+  const html=fs.readFileSync(path.join(STARTUP,'index.html'),'utf8'),css=fs.readFileSync(path.join(STARTUP,'startup.css'),'utf8');
+  const svg=html.match(/<svg class="twin"[\s\S]*?<\/svg>/)[0];
+  assert.equal((svg.match(/<circle /g)||[]).length,2);assert.equal((svg.match(/stroke-dasharray=/g)||[]).length,2);
+  assert.match(css,/\.arc-outer\{stroke:var\(--berry\);animation:arc-spin 1\.3s linear infinite\}/);
+  assert.match(css,/\.arc-inner\{stroke:var\(--berry-light\);animation:arc-back 1\.9s linear infinite\}/);
+  assert.match(css,/@keyframes arc-spin\{to\{transform:rotate\(360deg\)\}\}/);assert.match(css,/@keyframes arc-back\{to\{transform:rotate\(-360deg\)\}\}/);
+  assert.match(css,/@media\(prefers-reduced-motion:reduce\)\{[^{]*\.arc\{animation:none\}/);
+  // The logo guard and the window's CSP: no mask, filter or radial gradient; no inline style or script.
+  assert.doesNotMatch(css,/brand-mark::|filter:|mask:|radial-gradient/);
+  assert.doesNotMatch(html,/\sstyle=|<style|<script>|\son[a-z]+="/);
+  assert.match(html,/script-src 'self'; style-src 'self'/);
+});
+
+test('the .deb depends on the system packages setup.sh needs, and suggests Incus',()=>{
+  const deb=require('../package.json').build.deb,setup=fs.readFileSync(path.join(ROOT,'setup.sh'),'utf8');
+  const need=setup.match(/^NEED_PKGS=\(([^)]*)\)/m)[1].split(/\s+/).filter(Boolean);
+  // tar and coreutils are Essential in Debian: always installed, never declared.
+  for(const pkg of [...need.filter(p=>!['tar','coreutils'].includes(p)),'ca-certificates'])assert(deb.depends.includes(pkg),pkg);
+  assert(deb.depends.includes('xdg-utils'));assert.deepEqual(deb.suggests,['incus']);assert(!deb.depends.some(d=>/incus/.test(d)));
+  assert(require('../package.json').build.files.includes('setup_flow.cjs'));
+});

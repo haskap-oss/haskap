@@ -6,6 +6,7 @@
 # What ./setup.sh runs once Haskap's own Python environment exists:
 #
 #     harness setup run [--port N] [--no-browser] [--no-start] [--required-only] [--restart]
+#                       [--size light|medium|full]
 #     harness setup status [--json]
 #     harness setup link            a new setup link for the running Haskap
 #     harness setup recover-owner   a recovery link: a new password for the existing owner
@@ -21,7 +22,11 @@
 # popular catalog entries (harness.entries.stars.defaults: the most-starred, with their total size
 # said first), unless --required-only (Haskap starts without them); the other entries are
 # installed later, from the Catalog, when Haskap asks to, or with `install entry:<id>` (`install
-# entries:all` for every one). Nothing installed is ever removed. It then starts Haskap in
+# entries:all` for every one). With --size (what the desktop app's first start passes) it
+# installs exactly that size's parts and entries instead (harness.setup_sizes) and writes its
+# progress for the app (harness.setup_progress). Behind the Linux desktop app nothing that needs
+# sudo is installed (Google Chrome is a system package): the app has no terminal for a password.
+# Nothing installed is ever removed. It then starts Haskap in
 # the background or finds the one already running for this checkout; and opens
 # the browser at the owner's setup link (printed only in this terminal) while
 # no owner exists, else at the sign-in page. Repeating it is safe: finished
@@ -36,7 +41,7 @@ import subprocess
 import sys
 import time
 
-from harness import desktop_host, install
+from harness import desktop_host, install, setup_progress, setup_sizes
 
 
 # Adds the setup subcommand and its subcommands to harness's argparse
@@ -57,6 +62,11 @@ def register(subparsers) -> None:
                    help="install only what Haskap cannot start without")
     r.add_argument("--restart", action="store_true",
                    help="restart a running Haskap for this checkout when it is idle")
+    r.add_argument("--size", choices=setup_sizes.SIZES, default=None,
+                   help="install exactly this size: light (the model clients and the 10 most "
+                        "popular catalog entries), medium (also the popular entries, the "
+                        "document readers and tool search) or full (every entry, the CAD and "
+                        "writing tools); what is installed already is kept")
     r.set_defaults(func=cmd_run)
 
     s = sub.add_parser("status", help="what is installed, what is set up, and whether Haskap "
@@ -64,6 +74,11 @@ def register(subparsers) -> None:
     s.add_argument("--port", type=int, default=None)
     s.add_argument("--json", action="store_true")
     s.set_defaults(func=cmd_status)
+
+    c = sub.add_parser("check", help="check this computer as ./setup.sh does before it installs "
+                                     "anything (installs nothing, never runs sudo)")
+    c.add_argument("--json", action="store_true")
+    c.set_defaults(func=cmd_check)
 
     k = sub.add_parser("link", help="print a new setup link for the running Haskap (first "
                                     "run: the owner's setup)")
@@ -118,11 +133,14 @@ ENTRY, ENTRIES_POPULAR, ENTRIES_ALL = "entry:", "entries:popular", "entries:all"
 #   (harness.entries.sizes). ``names``: entry:<id> names, entries:popular for the popular ones
 #   (harness.entries.stars.defaults: what setup installs by default) or entries:all for every
 #   entry. Entries already installed are left as they are; nothing is removed.
+#   ``size``: the install size these entries are (harness.setup_sizes), said in the first line,
+#   which is printed as for entries:popular; ``progress``: a harness.setup_progress.Progress told
+#   of each entry as it starts and ends (its "entries" part).
 # Returns: How many failed or were refused.
 # Side effects: Prints, for several, how many and their total size first; then one line per
 #   entry as it starts ("3 of 45: Godogen (about 2.1 GB) ..."), its installer's own lines and
 #   its time; then, for several, a summary.
-def install_entries(names: list[str]) -> int:
+def install_entries(names: list[str], *, size: str | None = None, progress=None) -> int:
     from harness.entries import install as entry_install
     from harness.entries import registry, sizes, stars
     from harness.runtime.toolchain_install import InstallError
@@ -133,7 +151,7 @@ def install_entries(names: list[str]) -> int:
         _say(f"  !! the catalog cannot be read: {exc}")
         return 1
     every = ENTRIES_ALL in names
-    popular = ENTRIES_POPULAR in names and not every
+    popular = (ENTRIES_POPULAR in names or size is not None) and not every
     wanted = list(listed) if every else list(dict.fromkeys(
         [*(stars.defaults(listed) if popular else ()),
          *(n.removeprefix(ENTRY) for n in names if n.startswith(ENTRY))]))
@@ -153,11 +171,17 @@ def install_entries(names: list[str]) -> int:
                 _say(f"  {listed[i].manifest.name}: installed as pinned")
             continue
         todo.append(i)
+    if progress is not None:
+        # The entries installed already count as done from the start.
+        progress.credit("entries", sum(sizes.estimate(i)["bytes"] or 0 for i in wanted
+                                       if i not in unknown and i not in todo))
     if every or popular:
         need = sum(sizes.estimate(i)["bytes"] or 0 for i in todo)
         kept = len(wanted) - len(unknown) - len(todo)
-        which = ("catalog entr" + ("y" if len(todo) == 1 else "ies")) if every else \
-            ("of the most popular catalog entr" + ("y" if len(todo) == 1 else "ies"))
+        plural = "y" if len(todo) == 1 else "ies"
+        which = (f"catalog entr{plural}" if every else
+                 f"of {setup_sizes.NAMES[size]}'s catalog entr{plural}" if size else
+                 f"of the most popular catalog entr{plural}")
         _say(f"Installing {len(todo)} {which} not installed yet "
              f"({sizes.words(need) or 'size not known'} in all; {kept} already installed "
              f"{'is' if kept == 1 else 'are'} kept"
@@ -166,14 +190,19 @@ def install_entries(names: list[str]) -> int:
     done = 0
     for n, i in enumerate(todo, 1):
         e = listed[i]
+        est = sizes.estimate(i)
+        if progress is not None:
+            progress.begin_item("entries", est["bytes"] or 0)
         why = sizes.room_problem([i], [e.manifest.name])
         if why:
             _say(f"  !! {why}")
             failed += 1
+            if progress is not None:
+                progress.end_item("entries", False)
             continue
-        size = sizes.estimate(i)["words"]
+        words = est["words"]
         count = f"{n} of {len(todo)}: " if len(todo) > 1 else ""
-        _say(f"  {count}{e.manifest.name}{f' ({size})' if size else ''} ...")
+        _say(f"  {count}{e.manifest.name}{f' ({words})' if words else ''} ...")
         started = time.monotonic()
         try:
             line = entry_install.install(e)
@@ -182,7 +211,11 @@ def install_entries(names: list[str]) -> int:
 
             _say("    !! " + plain_error(e.manifest.name, exc))
             failed += 1
+            if progress is not None:
+                progress.end_item("entries", False)
             continue
+        if progress is not None:
+            progress.end_item("entries", True)
         done += 1
         _say("    " + str(line).replace("\n", "\n    "))
         _say(f"    {e.manifest.name}: completed in {time.monotonic() - started:.1f}s")
@@ -197,7 +230,7 @@ def install_entries(names: list[str]) -> int:
 #   installs (the popular ones, unless --required-only: ``required_only``), and how to add the
 #   others (the Catalog's Install, Haskap's question, entry:<id>, entries:all with the space
 #   every one takes).
-def entries_note(required_only: bool = False) -> str:
+def entries_note(required_only: bool = False, size: str | None = None) -> str:
     from harness.entries import install as entry_install
     from harness.entries import registry, sizes, stars
 
@@ -216,6 +249,8 @@ def entries_note(required_only: bool = False) -> str:
     n = len(stars.defaults(listed))
     which = (f"With --required-only setup installs none of them (./setup.sh install "
              f"{ENTRIES_POPULAR} installs the {n} most popular)" if required_only else
+             f"{setup_sizes.NAMES[size]} installs {len(setup_sizes.entry_ids(size, listed))} "
+             "of them (by their GitHub stars)" if size else
              f"Setup installs the {n} most popular (by their GitHub stars)")
     return (f"Catalog entries: {have} of {len(listed)} installed. {which}; install the others "
             "from the Catalog (Install on its card), or say yes when Haskap asks to install one "
@@ -251,6 +286,16 @@ def cmd_install(args: argparse.Namespace) -> int:
     if entries:
         failed += install_entries(entries)
     return 1 if failed else 0
+
+
+# `harness setup check [--json]`: ./setup.sh's own checks of this computer (`./setup.sh check`,
+#   which needs nothing installed and is what the desktop app's first start runs), here for an
+#   installation that has Haskap's Python. Installs nothing; never runs sudo.
+# Returns: ./setup.sh check's exit status.
+def cmd_check(args: argparse.Namespace) -> int:
+    script = install.harness_root() / "setup.sh"
+    return subprocess.run(["/bin/bash", str(script), "check", *(["--json"] if args.json else [])],
+                          check=False).returncode
 
 
 # Prints the installed components, the owner sign-in steps and whether this
@@ -361,6 +406,73 @@ def _choose_port(args) -> tuple[int, str]:
     return other, f"Port {wanted} is in use by another program, so Haskap uses {other}."
 
 
+# Returns: True when component ``cid`` is installed with sudo (setup_sizes.SUDO_COMPONENTS) and
+#   this backend runs behind the Linux desktop app, which has no terminal to ask for a password:
+#   setup leaves it for the person to install.
+def _needs_sudo_here(cid: str) -> bool:
+    return cid in setup_sizes.SUDO_COMPONENTS and desktop_host.kind() == desktop_host.NATIVE_LINUX
+
+
+# Prints, behind the Linux desktop app, which system package setup left alone and how to
+# install it (Google Chrome, when it is missing).
+def _say_sudo_skipped(found: list) -> None:
+    for c in found:
+        if _needs_sudo_here(c.id) and c.state != "ready":
+            _say(f"  {c.name} ({c.feature}): not installed. The app installs no system package; "
+                 "install Google Chrome from google.com/chrome to use the browser roles.")
+
+
+# Installs size ``size`` (harness.setup_sizes): each of its parts in order, then its catalog
+#   entries, writing the progress file (harness.setup_progress) as it goes. A part already
+#   installed is marked done at once. ``failed`` gets (name, line) for each that did not install.
+# Returns: The components as found afterwards.
+# Side effects: As install_component and install_entries; writes the progress file, its state
+#   "done" at the end, "stopped" when interrupted (re-raised).
+def _install_size(size: str, found: list, failed: list) -> list:
+    parts = setup_sizes.parts(size)
+    prog = setup_progress.start(size, parts)
+    by_id = {c.id: c for c in found}
+    sudo = desktop_host.kind() != desktop_host.NATIVE_LINUX
+    wanted = setup_sizes.components(size, sudo=sudo)
+    _say(f"Installing {setup_sizes.NAMES[size]} (each download checked against its pinned digest "
+         "or signature; what is installed already is kept):")
+    _say_sudo_skipped(found)
+    try:
+        for part in parts:
+            pid = part["id"]
+            if pid in ("haskap", "entries"):
+                continue
+            todo = [by_id[c] for c in wanted if setup_sizes.part_of(c) == pid and c in by_id
+                    and by_id[c].installable and by_id[c].state != "ready"]
+            if not todo:
+                prog.done(pid)
+                continue
+            prog.begin(pid)
+            bad = 0
+            for c in todo:
+                _say(f"  {c.name} ({c.feature}) ...")
+                started = time.monotonic()
+                ok, line = install.install_component(c.id)
+                _say(("    " if ok else "    !! ") + line)
+                _say(f"    {c.name}: {'completed' if ok else 'failed'} in "
+                     f"{time.monotonic() - started:.1f}s")
+                if not ok:
+                    failed.append((c.name, line))
+                    bad += 1
+            prog.finish(pid, ok=bad < len(todo))
+        _say("")
+        ids = setup_sizes.entry_ids(size)
+        prog.begin("entries")
+        if install_entries([ENTRY + i for i in ids], size=size, progress=prog):
+            failed.append((f"some of {setup_sizes.NAMES[size]}'s catalog entries", ""))
+        prog.finish("entries")
+    except BaseException:
+        prog.close("stopped")
+        raise
+    prog.close("done")
+    return install.components()
+
+
 # `harness setup run`: refuses when a required component is missing, installs
 # the missing installable ones (unless --required-only), starts Haskap in the
 # background or reuses the running one (--restart restarts it when not busy),
@@ -408,12 +520,19 @@ def _run(args: argparse.Namespace) -> int:
         found = install.components()
     missing = install.missing_required(found)
     if missing:
+        if getattr(args, "size", None):
+            setup_progress.start(args.size, setup_sizes.parts(args.size), sample=0).close("failed")
         _say("Haskap cannot run on this computer yet:")
         _say(install.report(missing))
         return 1
     failed: list[tuple[str, str]] = []
-    if not args.required_only:
-        todo = [c for c in found if c.installable and c.state != "ready"]
+    size = getattr(args, "size", None)
+    if size:
+        found = _install_size(size, found, failed)
+    elif not args.required_only:
+        todo = [c for c in found if c.installable and c.state != "ready"
+                and not _needs_sudo_here(c.id)]
+        _say_sudo_skipped(found)
         if todo:
             _say("Installing what Haskap uses (each download checked against its pinned digest "
                  "or signature):")
@@ -435,7 +554,7 @@ def _run(args: argparse.Namespace) -> int:
     _say("This computer:")
     _say(install.report(found))
     _say("")
-    _say(entries_note(required_only=bool(args.required_only)))
+    _say(entries_note(required_only=bool(args.required_only), size=size))
     if failed:
         _say("")
         _say(desktop_host.replace("Not installed: " + ", ".join(name for name, _ in failed)
