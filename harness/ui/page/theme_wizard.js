@@ -74,14 +74,15 @@
   .tw-describe-pop .sheet{width:min(520px,calc(100vw - 24px))}
   .tw-describe-pop .sheet>.body{display:flex;flex-direction:column;gap:10px;height:min(64vh,560px)}
   .tw-dthread{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;gap:10px;overflow:auto;padding:2px}
-  .tw-dthread>.msg{flex:none}
-  .tw-dthread .msg>.body{padding:0;overflow:visible;display:block;height:auto;gap:0}
   .tw-describe-pop .tw-describe-status{flex:none;min-height:1.2em}
-  .tw-dthread .msg .txt{font-size:14px;white-space:normal}
-  .tw-dthread .msg.agent .body{max-width:92%}
-  .tw-dthread .msg.agent .txt{display:grid;gap:8px}
-  .tw-dthread .tw-dmsg.problem .txt{color:var(--st-failed)}
-  .tw-dthread .msg.agent .tw-preview{height:190px}
+  .tw-dthread.np-msgs{display:flex;flex-direction:column;gap:10px}
+  .tw-dthread>.np-msg{flex:none;font-size:14px}
+  .tw-dthread>.np-msg[data-who=person]{align-self:flex-end}
+  .tw-dthread>.np-msg[data-who=planner]{align-self:flex-start;width:calc(100% - 40px);box-sizing:border-box}
+  .tw-dthread .tw-dbody{display:grid;gap:8px}
+  .tw-dthread .tw-dmsg.problem .tw-dbody{color:var(--st-failed)}
+  .tw-dthread .tw-preview{height:240px}
+  .tw-dthread>.ui-working{flex:none;margin:0 0 0 40px}
   .tw-drow{display:flex;gap:8px;align-items:flex-end}
   .tw-dcomposer{position:static;padding:0;margin:0;background:none;border:0;box-shadow:none;width:100%}
   .tw-dcomposer .inner{max-width:none;padding:0}
@@ -128,13 +129,20 @@
     background:linear-gradient(135deg,var(--pearl-sheen),transparent 60%),var(--chrome);box-shadow:inset 0 1px 0 var(--pearl-glint),inset 0 -1px 0 var(--pearl-rim-shadow),4px 10px 22px var(--pearl-depth);backdrop-filter:blur(14px) saturate(1.4);-webkit-backdrop-filter:blur(14px) saturate(1.4)}
   .tw-brand{display:flex;align-items:center;gap:6px;font-family:var(--tw-display);font-style:var(--tw-display-style,normal);font-weight:var(--tw-display-weight,400);font-size:17px;line-height:1.1;margin-bottom:4px;white-space:nowrap;overflow:hidden}
   .tw-brand img{width:16px;height:16px;flex:none}
-  .tw-new{display:block;border:1px solid var(--line-soft);background:var(--pearl-glass);border-radius:var(--r-btn);padding:4px 8px;font-size:11px;font-weight:500;text-align:center}
-  .tw-conv{display:block;height:6px;border-radius:var(--r-pill);background:var(--ink);opacity:.16;margin:5px 4px 0}
-  .tw-conv.on{opacity:.32}
+  .tw-new{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border:1px solid var(--line-soft);background:var(--pearl-glass);border-radius:var(--r-btn);padding:4px 8px;font-size:11px;font-weight:500;text-align:center}
+  .tw-nav{display:grid;gap:3px;font-size:10.5px;color:var(--dim);margin:2px 2px 4px;min-width:0}.tw-nav span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .tw-proj{font-size:9.5px;color:var(--faint,var(--dim));letter-spacing:.02em;margin:2px 2px 0}
+  .tw-conv{display:flex;align-items:center;gap:5px;font-size:10.5px;padding:3px 4px;border-radius:var(--r-box);white-space:nowrap;overflow:hidden}
+  .tw-conv.on{background:var(--accent-soft)}.tw-conv span{overflow:hidden;text-overflow:ellipsis}
+  .tw-conv i{flex:none;width:7px;height:7px;border-radius:50%}
+  .tw-mk-open{background:var(--accent)}.tw-mk-run{background:var(--st-running)}.tw-mk-done{background:var(--st-completed)}
+  .tw-foot{margin-top:auto;display:flex;gap:7px;justify-content:flex-end;padding:0 2px}
+  .tw-ic{width:9px;height:9px;border-radius:50%;border:1.5px solid var(--dim);opacity:.8}
   .tw-main{display:flex;flex-direction:column;gap:8px;min-width:0}
-  .tw-hello{margin:2px 0 0;font-family:var(--tw-display);font-style:var(--tw-display-style,normal);font-weight:var(--tw-display-weight,400);font-size:22px;line-height:1.1;letter-spacing:-.01em}
   .tw-bubble{align-self:flex-end;max-width:84%;background:var(--bubble-me);border-radius:var(--r-card) var(--r-card) min(4px,var(--r-cap)) var(--r-card);padding:6px 10px}
   .tw-reply{display:flex;gap:6px;align-items:flex-start}
+  .tw-said{display:grid;gap:1px;background:var(--raised);border:1px solid var(--line);border-radius:min(4px,var(--r-cap)) var(--r-card) var(--r-card) var(--r-card);padding:5px 9px;max-width:88%}
+  .tw-who{font-size:9.5px;color:var(--dim)}
   .tw-av{flex:none;width:20px;height:20px;border-radius:min(50%,var(--r-cap));background:var(--raised);box-shadow:inset 0 0 0 1px var(--line);display:grid;place-items:center}.tw-av img{width:13px;height:13px}
   .tw-card{display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:var(--raised);border:1px solid var(--line-soft);border-radius:var(--r-card);padding:8px 10px}
   .tw-card b{font-weight:600}
@@ -142,7 +150,10 @@
   .tw-btn{margin-left:auto;background:var(--accent-fill);color:var(--on-accent);border-radius:var(--r-btn);padding:3px 10px;font-weight:600;font-size:11px}
   .tw-composer{margin-top:auto;display:flex;align-items:center;gap:8px;padding:9px 8px 9px 12px;border-radius:var(--r-composer);color:var(--dim);border:1px solid transparent;
     background:linear-gradient(125deg,var(--pearl-sheen),transparent 58%),var(--pearl-glass);box-shadow:inset 0 1px 0 var(--pearl-glint),inset 0 -1px 0 var(--pearl-rim-shadow),3px 10px 22px var(--pearl-depth);backdrop-filter:blur(14px) saturate(1.4);-webkit-backdrop-filter:blur(14px) saturate(1.4)}
-  .tw-send{margin-left:auto;flex:none;width:22px;height:22px;border-radius:var(--r-btn);background:var(--accent-fill);color:var(--on-accent);display:grid;place-items:center;font-size:12px;line-height:1}
+  .tw-send{margin-left:auto;flex:none;width:22px;height:22px;border-radius:50%;background:var(--accent-fill);display:grid;place-items:center}
+  .tw-send::before{content:"";width:8px;height:9px;background:linear-gradient(90deg,var(--on-accent) 0 2px,transparent 2px 3px,var(--on-accent) 3px 5px,transparent 5px 6px,var(--on-accent) 6px 8px);border-radius:1px}
+  .tw-ph{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;min-width:0;font-size:11px}
+  .tw-model{flex:none;font-size:10px;border:1px solid var(--line);border-radius:var(--r-btn);padding:1px 6px;color:var(--ink)}
   .tw-preview:not([data-material=opal]) :is(.tw-side,.tw-composer){backdrop-filter:none;-webkit-backdrop-filter:none}
   .tw-preview:not([data-material=opal]) .tw-side{background:var(--side);box-shadow:var(--tw-shadow)}
   .tw-preview:not([data-material=opal]) .tw-composer{background:var(--raised);border-color:var(--line);box-shadow:var(--tw-shadow)}
@@ -155,7 +166,7 @@
   .tw-preview[data-borders=strong] :is(.tw-side,.tw-composer,.tw-card){border-color:var(--ink)}
   .tw-preview[data-shadows=hard] .tw-btn{box-shadow:2px 2px 0 var(--ink)}
   @media(max-width:620px){.tw-steps{padding:4px 16px 10px}}
-  @media(max-width:760px){.tw-layout{grid-template-columns:minmax(0,1fr)}.tw-aside{position:static;order:-1}.tw-preview{height:230px}.tw-hello{font-size:18px}.tw-colors,.tw-fields{grid-template-columns:minmax(0,1fr)}.tw-styles{grid-template-columns:repeat(2,minmax(0,1fr))}.tw-cards{grid-template-columns:repeat(2,minmax(0,1fr))}.tw-steps .tw-w{display:none}.tw-steps button{padding:0 4px}}
+  @media(max-width:760px){.tw-layout{grid-template-columns:minmax(0,1fr)}.tw-aside{position:static;order:-1}.tw-preview{height:230px}.tw-colors,.tw-fields{grid-template-columns:minmax(0,1fr)}.tw-styles{grid-template-columns:repeat(2,minmax(0,1fr))}.tw-cards{grid-template-columns:repeat(2,minmax(0,1fr))}.tw-steps .tw-w{display:none}.tw-steps button{padding:0 4px}}
   @media(max-width:420px){.tw-preview{height:200px}.tw-app{grid-template-columns:30% minmax(0,1fr)}.tw-card .tw-chip{display:none}}
   @media(prefers-reduced-motion:reduce){.tw-steps button{transition:none}}
   @media(forced-colors:active){.tw-card-choice:has(input:checked),.tw-style:has(input:checked) .as-theme-preview{outline:2px solid Highlight}}
@@ -197,16 +208,25 @@
     else if(b.effect==='custom'&&window.HaskapBackdrop?.customLayers){fx.style.cssText='opacity:'+Math.min(1,strength*.8)+';--ab-speed:'+(Number(b.speed)>=8&&Number(b.speed)<=60?Number(b.speed):24)+'s';fx.append(window.HaskapBackdrop.customLayers(b.custom));}
     else if(b.effect==='image'&&pictureURL){fx.style.cssText='background:center/cover no-repeat url("'+pictureURL+'");filter:blur('+Math.round((b.blur||0)/2)+'px);transform:scale('+(b.blur?1.06:1)+')';view.dim.style.opacity=String((b.dim??30)/100);}
   }
+  // A small Haskap as it is today: the sidebar (New conversation, the pages, projects with their
+  // conversations and state marks, the bell, Help and Settings), a conversation (your message, Haskap's
+  // in its bubble with its name, a finished run) and the message box with its model and voice.
   function buildPreview(){
     const root=make('div','tw-preview');root.setAttribute('aria-hidden','true');root.dataset.part='theme-preview';
     const fx=make('div','tw-fx'),dim=make('div','tw-fx-dim');fx.dataset.part='theme-preview-background';
     const app=make('div','tw-app'),side=make('div','tw-side'),brand=make('div','tw-brand'),logo=make('img');logo.alt='';logo.src='/assets/haskap.png';brand.append(logo,document.createTextNode('Haskap'));
-    side.append(brand,make('span','tw-new','New chat'));for(let i=0;i<4;i++){const c=make('span','tw-conv'+(i===0?' on':''));c.style.width=[82,64,74,52][i]+'%';side.append(c);}
-    const main=make('div','tw-main'),hello=make('div','tw-hello','Good morning'),bubble=make('div','tw-bubble','Can you tidy up the README?');
-    const reply=make('div','tw-reply'),av=make('span','tw-av'),avl=make('img');avl.alt='';avl.src='/assets/haskap.png';av.append(avl);reply.append(av,make('span',null,'Done. I fixed two broken links and the install steps.'));
+    const nav=make('div','tw-nav');for(const w of ['Catalog','Agents and workflows','Library'])nav.append(make('span',null,w));
+    side.append(brand,make('span','tw-new','+ New conversation'),nav,make('span','tw-proj','Projects'));
+    for(const [w,mark,on] of [['Tidy the README','tw-mk-open',true],['Fix the login bug','tw-mk-run',false],['Add dark mode','tw-mk-done',false]]){
+      const c=make('span','tw-conv'+(on?' on':''));c.append(make('i',mark),make('span',null,w));side.append(c);}
+    const foot=make('span','tw-foot');for(const k of ['bell','help','gear'])foot.append(make('i','tw-ic tw-ic-'+k));side.append(foot);
+    const main=make('div','tw-main'),bubble=make('div','tw-bubble','Can you tidy up the README?');
+    const reply=make('div','tw-reply'),av=make('span','tw-av'),avl=make('img');avl.alt='';avl.src='/assets/haskap.png';av.append(avl);
+    const said=make('div','tw-said');said.append(make('span','tw-who','Haskap'),make('span',null,'Done. I fixed two broken links and the install steps.'));reply.append(av,said);
     const card=make('div','tw-card');card.dataset.part='theme-preview-card';card.append(make('b',null,'Run finished'),make('span','tw-chip','Passed'),make('span','tw-btn','Open'));
-    const composer=make('div','tw-composer');composer.dataset.part='theme-preview-composer';composer.append(make('span',null,'Ask Haskap anything'),make('span','tw-send','↑'));
-    main.append(hello,bubble,reply,card,composer);app.append(side,main);root.append(fx,dim,app);
+    const composer=make('div','tw-composer');composer.dataset.part='theme-preview-composer';
+    composer.append(make('span','tw-ph','A new idea, a small fix, a big what if…'),make('span','tw-model','Model'),make('span','tw-send'));
+    main.append(bubble,reply,card,composer);app.append(side,main);root.append(fx,dim,app);
     return {root,fx,dim};
   }
   // ---------------------------------------------------------------- controls
@@ -488,7 +508,7 @@
     const A=window.HaskapAppearance;if(!A)return null;css();
     const pop=typeof setPop==='function'?setPop('Describe a theme',{part:'theme-describe-pop',cls:'tw-describe-pop'}):sheet('Describe a theme','set-pop tw-describe-pop');
     const sheetNode=pop.wrap.querySelector('.sheet');sheetNode.dataset.part='theme-describe-pop';
-    const thread=make('div','tw-dthread');thread.dataset.part='theme-describe-thread';thread.setAttribute('aria-live','polite');
+    const thread=make('div','tw-dthread np-msgs');thread.dataset.part='theme-describe-thread';thread.setAttribute('aria-live','polite');
     const said=make('p','tw-describe-status');said.id='tw-describe-status';said.setAttribute('role','status');
     // The message box: the page's own composer (page/composer.js), with its voice (the round button
     // talks while the box is empty) and its send arrow; no call, no @ list, no model or approval chip.
@@ -512,13 +532,13 @@
     let asks=[],made=null,making=false,closed=false;
     const close=()=>{if(closed)return;closed=true;if(comp){comp.endVoice?.();comp.destroy?.();}pop.close();};
     cancel.onclick=close;
-    // One message, drawn like the conversation's (index.html bubble): Haskap's with its avatar and
-    // name on the left, the person's on the right. Returns the message's text element.
+    // One message, drawn like a conversation with Haskap (page/new_planner.js np-msg): Haskap's in its
+    // bubble, its logo beside it and its name inside; the person's on the right. Returns the message's
+    // content element.
     const bubble=(who,cls)=>{
-      const m=make('div','msg '+(who==='me'?'me':'agent')+' tw-dmsg '+who+(cls?' '+cls:''));const body=make('div','body'),txt=make('div','txt');
-      if(who!=='me'){if(typeof specAvatar==='function')m.append(specAvatar());else{const av=make('div','av logo'),img=make('img');img.src='/assets/haskap.png';img.alt='Haskap';img.width=img.height=18;av.append(img);m.append(av);}
-        body.append(make('div','who','Haskap'));}
-      body.append(txt);m.append(body);thread.append(m);thread.scrollTop=thread.scrollHeight;return txt;};
+      const m=make('div','np-msg tw-dmsg '+who+(cls?' '+cls:''));
+      if(who==='me')m.dataset.who='person';else{m.dataset.who='planner';m.dataset.logo='';m.dataset.mark='';m.append(make('div','np-who','Haskap'));}
+      const body=make('div','tw-dbody');m.append(body);thread.append(m);thread.scrollTop=thread.scrollHeight;return body;};
     const hello=bubble('haskap');hello.dataset.part='theme-describe-hello';
     hello.textContent='Tell me the look you want: a mood, a place or a few colours, such as a cozy autumn library or neon with sharp corners. I’ll make a theme you can save or adjust, and you can send more to change it. I forget it all once this closes.';
     const modelsLink=()=>{const a=make('a',null,'Open Models');a.href='#settings/models';a.id='tw-open-models';
@@ -528,9 +548,10 @@
     async function send(text){
       const next=String(text??input.value).trim();if(making||closed)return;
       if(!next){said.textContent='Describe the theme you want first.';input.focus();return;}
-      bubble('me').textContent=next;if(comp)comp.clear();else input.value='';said.textContent='Haskap is making it…';making=true;if(comp)comp.setBusy(true);send_.disabled=true;
+      bubble('me').textContent=next;if(comp)comp.clear();else input.value='';said.textContent='';
+      const working=typeof uiWorkingLine==='function'?uiWorkingLine('p','Working…'):make('p','ui-working','Working…');working.dataset.part='theme-describe-working';thread.append(working);thread.scrollTop=thread.scrollHeight;making=true;if(comp)comp.setBusy(true);send_.disabled=true;
       let r;try{r=await post('/api/appearance/describe',{description:words(next)});}catch(e){r={error:'Haskap could not be reached. Try again in a moment.'};}
-      making=false;send_.disabled=false;if(comp)comp.setBusy(false);if(closed)return;
+      making=false;working.remove();send_.disabled=false;if(comp)comp.setBusy(false);if(closed)return;
       if(!r||!r.theme){const b=bubble('haskap','problem');b.append((r&&r.error)||'That did not work.');if(r&&r.models)b.append(' ',modelsLink());said.textContent='';input.focus();return;}
       asks.push(next);
       made={theme:r.theme,fixed:r.fixed||[],described:asks.join('. Then: ')};

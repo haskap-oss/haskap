@@ -284,7 +284,7 @@ def test_the_theme_popup_creates_saves_edits_duplicates_and_deletes(served, tmp_
         # 4. Type: Outfit for text, Newsreader for headings.
         page.js("""for (const [id, v] of [['tw-body-font', 'outfit'], ['tw-display-font', 'newsreader']]) { const s = document.getElementById(id);
             s.value = v; s.dispatchEvent(new Event('change')); } return 1""")
-        fonts = page.js("const p = document.querySelector('.tw-preview'); return [getComputedStyle(p).fontFamily, getComputedStyle(p.querySelector('.tw-hello')).fontFamily]")
+        fonts = page.js("const p = document.querySelector('.tw-preview'); return [getComputedStyle(p).fontFamily, getComputedStyle(p.querySelector('.tw-brand')).fontFamily]")
         _shot(page, "wizard-4-type")
         page.click("#tw-next")
         # 5. Background: Tide.
