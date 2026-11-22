@@ -176,7 +176,11 @@ Guidelines](https://www.debian.org/social_contract)):
   `catalog_upstream/` and `system_upstream/`, with the same record and tree hash
   (`scripts/upstream_import.py --non-free`, which refuses a free licence there, and a non-free
   one anywhere else). A binary-only program (Claude Code) is never carried: it is downloaded
-  from its publisher, pinned by its hash.
+  from its publisher, pinned by its hash. A source whose terms do not allow redistribution
+  (Rowan's skill, under Rowan's own terms) keeps only its record in `nonfree_upstream/<id>/`:
+  Haskap's mirror never copies it (`scripts/build_mirror.py`, PIN_REFUSALS), and each person's
+  own install fetches it from its original repository at the pinned commit, accepted only at
+  the record's tree hash.
 * **Every entry ships its licence text word for word**, in its upstream folder (the tree hash
   covers it; an import without a licence file at its root is refused, unless it is imported in
   part from a repository that licenses each folder on its own and each folder kept carries its
@@ -1001,6 +1005,17 @@ packages cannot be installed from wheels or conflict with the rest (mfapy, PyTDC
 scvi-tools, histolab, pathml, ete3, vaex, deeptools, TileDB-VCF, pufferlib, torchdrug,
 pyhealth, flowkit, ete4's etetoolkit, opentrons, and Tellurium, whose library needs
 libpython on the system's library path).
+
+**Its three skills whose own licences are not free** are entries of their own in the
+non-free area, at the same commit, each asked about before a plan uses it. **What-If Oracle**
+(CC BY-NC-SA 4.0) installs nothing. **DeepSpot-M** (PolyForm Noncommercial 1.0.0) installs
+deepspotm 1.0.0 on PyTorch on the CPU and histolab for slide tiling; its weights are gated by
+their authors, so each run downloads them with your own approved Hugging Face token (connected
+in its Setup) at the revision its skill pins, from Hugging Face's hosts only. **Rowan** (Rowan's
+own terms) installs rowan-python 3.2.0 and drives Rowan's hosted service (api.rowansci.com only)
+with your own Rowan API key, connected in its Setup; its workflows spend your Rowan credits,
+billed to your account, outside your spending limit. Its skill is never carried or mirrored:
+each install fetches it from K-Dense's repository at the pinned commit.
 
 **Blender MCP's Poly Haven library.** Its tools `search_assets` and `import_asset` with
 `source: "polyhaven"` find and import Poly Haven's free CC0 HDRIs, PBR textures and models.

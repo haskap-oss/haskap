@@ -48,6 +48,12 @@ RUN_UNMODIFIED: dict[str, str] = {"strudel": "AGPL-3.0-or-later", "mlt": "LGPL-2
 NON_FREE: dict[str, str] = {"academic-research-skills": "CC-BY-NC-4.0",
                             # What-If Oracle, a scientific skill under its own CC BY-NC-SA 4.0.
                             "what-if-oracle": "CC-BY-NC-SA-4.0",
+                            # DeepSpot-M, a scientific skill under its own PolyForm
+                            # Noncommercial 1.0.0, with deepspotm and PyTorch (2026-11-22).
+                            "deepspot-m": "PolyForm-Noncommercial-1.0.0",
+                            # Rowan, a scientific skill under Rowan's own terms, on the
+                            # person's Rowan account (2026-11-22).
+                            "rowan": "LicenseRef-Rowan-Terms",
                             # CodeQL, under its maker's CodeQL Terms: the non-free home of the
                             # CodeQL that Trail of Bits Skills names (2026-11-20).
                             "codeql": "LicenseRef-GitHub-CodeQL-Terms",

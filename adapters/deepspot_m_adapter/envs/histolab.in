@@ -1,0 +1,11 @@
+# adapters/deepspot_m_adapter/envs/histolab.in
+# Purpose: DeepSpot-M's slide tiling (its SKILL.md's optional histolab 0.7.0 step, in an environment
+#   of its own as it says, install.environments "histolab"): the same pins as Scientific Skills'
+#   histolab environment: histolab 0.7.0 with pooch and matplotlib, as the histolab skill installs them, on Python 3.10 (its pinned scikit-image has no newer build), with OpenSlide from the openslide-bin wheel (preloaded, as openslide-python 1.3.1 loads it by name); built from source in the install's jail (histolab.builds): openslide-python
+#   Compiled: uv pip compile --python-version 3.10 --python-platform x86_64-manylinux_2_28 --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-06 --override histolab-overrides.txt histolab.in -o histolab.lock
+# Used by: maintainers, when a pin moves.
+histolab==0.7.0
+pooch
+matplotlib
+openslide-bin
+openslide-python

@@ -149,7 +149,12 @@ def test_an_account_billed_outside_the_limit_is_said_everywhere(plan):
     # Its page now says ElevenLabs, before it is installed too.
     card = entries_routes.card(registry.get("podcastfy"))
     assert any("ElevenLabs" in n for n in card["notices"])
-    assert not accounts.ACCOUNTS["pexels"].billed and "rowan" not in accounts.ACCOUNTS
+    assert not accounts.ACCOUNTS["pexels"].billed
+    # Rowan's account is its own non-free entry's (adapters/rowan_adapter), never Scientific
+    # Skills', and its workflows spend the person's credits.
+    assert accounts.ACCOUNTS["rowan"].billed
+    assert "rowan" not in registry.get("scientific-skills").manifest.accounts
+    assert registry.get("rowan").manifest.accounts == ("rowan",)
 
 
 # REA starts only on the person's own tick for that run; nothing sets it for them.

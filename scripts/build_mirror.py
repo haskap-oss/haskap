@@ -180,6 +180,13 @@ _LAUNCHPAD_DEB = re.compile(
 
 # Pins of upstream code held for the owner's decision: nothing is copied for them.
 PIN_HOLDS: dict[str, str] = {}
+# Pins of upstream code whose terms do not allow redistribution: nothing is copied, and each
+# person's own install fetches it from the original at the pinned commit.
+PIN_REFUSALS: dict[str, str] = {
+    "rowan": ("Rowan's skill declares a proprietary licence, and Rowan's Terms of Service grant "
+              "no right to copy Rowan's documentation: fetched from K-Dense's repository at "
+              "the pinned commit by each install, never copied"),
+}
 
 
 # One pinned upstream commit of an entry.
@@ -346,6 +353,8 @@ def collect(base: Path | None = None, only: tuple[str, ...] = ()) -> tuple[
                       tag=f"{e.id}/{record['commit'][:12]}")
             if e.id in PIN_HOLDS:
                 pin.status, pin.reason = "held", PIN_HOLDS[e.id]
+            if e.id in PIN_REFUSALS:
+                pin.status, pin.reason = "refused", PIN_REFUSALS[e.id]
             pins.append(pin)
         i = m.install
         named = [(f"release {p}", d) for p, d in i.release.items()]

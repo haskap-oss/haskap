@@ -1,0 +1,188 @@
+# adapters/deepspot_m_adapter/manifest.yaml
+# Purpose: DeepSpot-M ("Predict spatial gene expression from H&E slides"): the deepspot-m skill of
+#   K-Dense's scientific-agent-skills (by the Ratschlab, ETH Zurich), unmodified at the same
+#   commit as Scientific Skills, kept in part (the skill's folder and the repository's licence)
+#   in nonfree_upstream/deepspot-m, run on a host agent (Claude Code, Codex or OpenCode) with
+#   deepspotm 1.0.0 on PyTorch and histolab for slide tiling, installed with it.
+# Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.packs,
+#   harness.entries.run, tests/entries/test_nonfree_science_skills.py.
+#
+# Non-free: the skill declares its own licence, PolyForm Noncommercial 1.0.0 (deepspotm's code
+# too; its weights are CC BY-NC-SA 4.0), apart from the repository's MIT licence (kept with it
+# too), so it is its own entry in the non-free area (harness.entries.areas), labelled so where its
+# licence is shown, and Haskap asks before a plan uses it whether the work is non-commercial.
+# Scientific Skills (main) does not carry it.
+#
+# Installed with it, every wheel by its hash (requirements.in says what and why): deepspotm 1.0.0
+# with PyTorch 2.7.1 and torchvision 0.22.1 on the CPU, Transformers, PEFT, Lightning, the
+# Hugging Face Hub and AnnData, the versions its SKILL.md was checked with; and its optional
+# tiling step's own environment (envs/histolab.in: histolab 0.7.0 on Python 3.10 with OpenSlide,
+# the same pins as Scientific Skills' histolab, openslide-python built from source in the
+# install's jail on the pinned Zig).
+#
+# Its weights (ratschlab/DeepSpotM on Hugging Face: model.safetensors, 5,412,962,276 bytes, with
+# config.json and tokens.csv) are gated by hand: each person asks the Ratschlab for access on the
+# model's page (the form limits it to academic and public non-profit researchers) and downloads
+# them with their own approved Hugging Face account; the skill says never to mirror them past the
+# gate. So Haskap's installer does not fetch them (it holds no account, and their sha256 is shown
+# only to an approved account), and Haskap never mirrors them. The person connects their Hugging
+# Face token in this entry's Setup (accounts: huggingface, the same account Scientific Skills'
+# gated models use); the run's deepspotm downloads them itself at the revision its SKILL.md pins,
+# 48be27af436a50e5c74175680ac2b7b2596a506b (an immutable commit), from Hugging Face's own hosts
+# only (network.hosts), and a plan that uses it waits until the token is connected.
+schema: 1
+id: deepspot-m
+name: DeepSpot-M
+summary: >-
+  Predicts spatial gene expression from H&E histology with the DeepSpot-M model: log1p-CPM for
+  any of about 19,000 protein-coding genes per 224x224 tile, and whole-slide maps after tiling
+  with histolab, exported as AnnData.
+outcome: Predict spatial gene expression from H&E slides
+kind: skill-pack
+shelf: research
+group: experiment
+upstream:
+  repo: https://github.com/K-Dense-AI/scientific-agent-skills
+  commit: 2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5
+  tag: ""
+  licence: PolyForm-Noncommercial-1.0.0
+  licence_files: [LICENSE.md, skills/deepspot-m/SKILL.md]
+  authors: Ratschlab, ETH Zurich (the skill and DeepSpot-M), in K-Dense Inc.'s collection
+source:
+  path: nonfree_upstream/deepspot-m
+install:
+  # Its Python (requirements.in says what and why), every wheel by its hash.
+  method: pip-venv
+  lockfile: requirements.lock
+  python: "3.12"
+  # The skill is instructions, read from the pinned source; nothing of it is built.
+  source_use: path
+  # Its optional slide tiling, in an environment of its own as its SKILL.md says (histolab
+  # needs Python below 3.12), at envs/histolab/ of the installation.
+  environments:
+    histolab: {lockfile: envs/histolab.lock, python: "3.10", builds: envs/histolab.builds,
+               build_requirements: envs/histolab-build.lock,
+               preload: ["{site}/openslide_bin/libopenslide.so.1"]}
+pack:
+  # Claude Code first: it is the Claude plan's own client; Codex is the ChatGPT plan's.
+  hosts: [claude-code, codex, opencode]
+  skills:
+    # It runs the model on the person's slides with weights downloaded on their own Hugging
+    # Face account; each command is checked first.
+    - {name: deepspot-m, path: skills/deepspot-m, risk: R2}
+  python: venv
+  brief: brief.md
+  env:
+    # Its libraries' own switches: no telemetry, a plain plotting backend.
+    HF_HUB_DISABLE_TELEMETRY: "1"
+    MPLBACKEND: Agg
+    DO_NOT_TRACK: "1"
+    # Nothing installed from a package index while it runs: its packages are installed with it.
+    PIP_NO_INDEX: "1"
+# The person's Hugging Face token, connected in this entry's Setup, for the gated weights.
+accounts: [huggingface]
+account_use:
+  huggingface:
+    required: true
+    why: >-
+      DeepSpot-M's weights are gated: they download with your own Hugging Face token, once the
+      Ratschlab has approved your access on the model's page.
+notices:
+  - >-
+    DeepSpot-M's weights are gated by its authors: ask for access at
+    https://huggingface.co/ratschlab/DeepSpotM (the form is for academic and public non-profit
+    researchers), then connect your Hugging Face token in this entry's Setup. Each run downloads
+    the weights (5.4 GB) with your token at the pinned revision.
+  - >-
+    Its predictions are for research only, not for clinical or diagnostic use.
+entry_points:
+  - id: predict
+    summary: Predicts spatial gene expression for the tiles or slides the task gives and writes the expression tables, AnnData files and maps in the working copy.
+    # Its host's entry point, run with the pack's skill offered.
+    uses: change
+    inputs:
+      - {name: task, kind: task}
+      # Files from the person's Library, read-only, outside the working copy
+      # (harness.record.library_inputs; harness.entries.run binds them and names
+      # each in the task).
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: change, kind: files}
+    timeout_s: 7200
+network:
+  models: proxy-only
+  search: none
+  # Hugging Face, for its gated weights: the Hub's API and its file hosts (its LFS and Xet
+  # storage and their content delivery hosts), each on port 443.
+  hosts: [huggingface.co, cas-bridge.xethub.hf.co, cas-server.xethub.hf.co,
+          transfer.xethub.hf.co, us.aws.cdn.hf.co, cdn-lfs.hf.co, cdn-lfs-us-1.hf.co,
+          cdn-lfs-eu-1.hf.co]
+sandbox:
+  workspace: rw
+compute:
+  local: true
+  machine: true
+  # PyTorch on the CPU, which its SKILL.md supports.
+  gpu: none
+  # Its 5.4 GB of weights loaded on the CPU, with a batch of tiles.
+  memory_mb: 16384
+# Delivered by its host's adapter, exactly as the host delivers them (checked by
+# tests/entries/test_skill_packs.py).
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search: recorded
+  risky_commands: hooks
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R2
+  reasons:
+    - "It downloads DeepSpot-M's gated weights (5.4 GB) from Hugging Face with your token, at the pinned revision; Hugging Face sees the download as yours."
+    - Its host runs the model and histolab on your slides in the sandbox, with the packages installed with it (each wheel checked against its hash); each command is checked first.
+    - Its weights and code are non-commercial only, and its access form limits it to academic and public non-profit research; its predictions are for research, not clinical use.
+tests:
+  offline: [tests/entries/test_skill_packs.py, tests/entries/test_nonfree_science_skills.py]
+  live: [claude_sub, chatgpt_sub]
+# Its own steps, from its skill (nonfree_upstream/deepspot-m/skills/deepspot-m/SKILL.md and its
+# references: tiles checked at 224x224 and about 0.5 microns per pixel, histolab's tiling for a
+# whole slide, the model loaded at its pinned revision, predict_genes per batch, and the tiles
+# by genes matrix joined to its coordinates and kept as AnnData), on your coding agent as this
+# pack's host. One model; no rounds.
+graph:
+  rows:
+    - id: tile
+      label: Tile
+      steps:
+        - id: agent
+          kind: agent
+          label: Your coding agent
+          note: Following deepspot-m
+          does: >-
+            Checks the slides' resolution and cuts 224x224 tissue tiles with histolab, keeping
+            each tile's coordinates, or checks the tiles the task gives.
+    - id: predict
+      label: Predict
+      steps:
+        - id: model
+          kind: tool
+          label: DeepSpot-M
+          note: Its weights, at their pin
+          does: >-
+            Loads DeepSpot-M's weights with your Hugging Face token and predicts log1p-CPM
+            expression for the genes asked, batch by batch, on the CPU.
+    - id: assemble
+      label: Assemble
+      steps:
+        - id: check
+          kind: check
+          label: Its own checks
+          note: Shapes, genes, tile order
+          does: >-
+            Checks every gene is in the model's panel, the output's shape and finite values,
+            and that tiles join their coordinates by their IDs, then writes the matrix as
+            AnnData and the maps, labelled as predictions.
+  edges:
+    - {from: agent, to: model}
+    - {from: model, to: check}

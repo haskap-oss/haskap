@@ -87,6 +87,14 @@ NON_FREE_TERMS: dict[str, tuple[str, str]] = {
     "LicenseRef-Android-SDK-License": (("Free from Google, only for making apps for Android, "
                                         "once you accept Google's licence agreement; it may not "
                                         "be copied or changed"), "android-apps"),
+    # Rowan Scientific's own terms (its skill's SKILL.md: "Proprietary (API key required)"; its
+    # Terms of Service, https://labs.rowansci.com/terms-of-service, last updated September 17,
+    # 2025): its hosted service, with its documentation, used with the person's own Rowan account
+    # and credits, for research, development and education; what the account's plan includes is
+    # the person's to say, so Haskap asks.
+    "LicenseRef-Rowan-Terms": (("Used with your own Rowan account under Rowan's Terms of "
+                                "Service: free credits each week, more paid; it may not be "
+                                "copied or changed"), "own-plan"),
 }
 # A non-free licence this table does not know: Haskap cannot say what it allows, so it asks.
 UNKNOWN = ("Not an open-source licence Haskap knows; its licence text says what it allows",
@@ -104,6 +112,7 @@ SHOWN = {
     "LicenseRef-PortSwigger-Burp-Terms": "PortSwigger Burp Terms",
     "LicenseRef-Steam-Subscriber-Agreement": "Steam Subscriber Agreement",
     "LicenseRef-Android-SDK-License": "Android SDK License",
+    "LicenseRef-Rowan-Terms": "Rowan Terms",
 }
 
 # The plans whose sessions run on a program of the catalog: an entry reached on that plan
