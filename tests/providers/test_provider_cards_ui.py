@@ -118,7 +118,8 @@ def test_the_cards_hold_connecting_and_nothing_else(cards, tmp_path, size):
         assert not page.errors, page.errors
     finally:
         page.close()
-    assert routes == ["route-anthropic", "route-openai", "route-glm-coding"], routes
+    # Connected in the Models list's order: plans first, then keys (harness.providers.CARDS).
+    assert routes == ["route-glm-coding", "route-anthropic", "route-openai"], routes
     # The GLM API is its own line, a key paid per use, beside the GLM Coding Plan (connected here).
     assert to_connect == ["claude-code", "chatgpt", "kimi-code", "copilot", "openrouter", "kimi", "glm", "gemini",
                           "qwen", "local"], to_connect
