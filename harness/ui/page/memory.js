@@ -372,12 +372,13 @@ async function drawMemorySettings(page, mine){
     const out = await memorySave({on: next});
     if (!(out && out.ok)) { tell((out && out.error) || 'Not saved.'); return false; }
     M.settings = out.settings; offNote.hidden = !!M.settings.on; dim(); drawEvery(); drawKinds();
-    tell(next ? 'Memory is on for every project, except those you left out.' : 'Memory is off. Nothing is kept or given anywhere.');
+    // Said to screen readers only: the switch says On or Off, and the note below says what Off means.
+    status.textContent = ''; announce(next ? 'Memory is on for every project, except those you left out.' : 'Memory is off.');
     return true;
   }, 'memory-on');
   sw.dataset.part = 'memory-on';
   top.append(setRow('Remember between runs',
-    'Haskap keeps the test commands that passed, how a project builds, checks, your decisions and anything you ask it to remember, for every project. Off: nothing is kept or given anywhere.', sw));
+    'Haskap keeps the test commands that passed, how a project builds, checks, your decisions and anything you ask it to remember, for every project.', sw));
   offNote.hidden = !!M.settings.on;
   top.append(offNote);
   if (M.settings.problem) top.append(setRow(null, null, el('p', 'problem', M.settings.problem)));

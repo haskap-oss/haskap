@@ -625,8 +625,9 @@
     const actions=make('div','as-theme-actions');
     const create=make('button','primary','Create a theme');create.type='button';create.id='as-create-theme';create.setAttribute('aria-haspopup','dialog');create.onclick=()=>wizard()?.open({});
     const copy=make('button',null,'Change this theme');copy.type='button';copy.id='as-customize-theme';copy.setAttribute('aria-haspopup','dialog');copy.onclick=()=>wizard()?.open(BUILTINS[prefs.theme]?{from:prefs.theme}:savedOf(prefs.theme)?{edit:prefs.theme}:{fromCurrent:true});
-    // Describe a theme: Haskap's own model makes one from a few words (page/theme_wizard.js).
-    const describe=make('button',null,'Describe a theme');describe.type='button';describe.id='as-describe-theme';describe.setAttribute('aria-haspopup','dialog');describe.onclick=()=>wizard()?.open({describe:true});
+    // Describe a theme: a small pop-up of its own where Haskap's model makes one from a few words
+    // (page/theme_wizard.js openDescribe); Create a theme stays manual.
+    const describe=make('button',null,'Describe a theme');describe.type='button';describe.id='as-describe-theme';describe.setAttribute('aria-haspopup','dialog');describe.onclick=()=>wizard()?.openDescribe();
     actions.append(create,describe,copy);overview.append(actions);host.append(overview);
     // The background in use, changed in a pop-up of its own (page/theme_wizard.js).
     const bg=make('div','as-row as-background-row'),bgText=make('div','as-grow'),bgName=make('span');bgText.append(make('b',null,'Background'),bgName);

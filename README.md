@@ -200,9 +200,10 @@ background. Every theme has a real light and a real dark mode and follows your c
 system's. Opal (pearl glass by day, smoky glass by night) and Opal · Ocean are the glass themes;
 Graphite, Parchment, Swiss, Terminal, Paper, Poster, Blueprint and Neon are others. The dots under
 a tile are its variants: other accents, or a warmer or cooler base. **Create a theme** opens a
-pop-up that walks through six pages with a live preview; **Describe a theme** lets Haskap's own
-model (the one chosen for Haskap, through Haskap's model proxy and its spending limit) make one
-from a few words, to adjust before saving. Your own themes can be edited, duplicated or deleted.
+pop-up that walks through six pages with a live preview, all by hand; **Describe a theme** opens
+a small pop-up of its own where Haskap's own model (the one chosen for Haskap, through Haskap's
+model proxy and its spending limit) makes one from a few words. Send more to change it, then save
+it or adjust it in Create a theme; nothing is remembered once the pop-up closes. Your own themes can be edited, duplicated or deleted.
 The background is none by default; **Change background** picks an animation (Aurora, Silk, Tide,
 Dot grid, Fireflies, Gradient mesh, Constellation, Rain on glass, Contours, Bokeh) or a picture of
 your own, kept in this browser. Every theme shows the same Haskap logo

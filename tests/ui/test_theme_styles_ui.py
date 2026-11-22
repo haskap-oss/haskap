@@ -677,9 +677,10 @@ def test_opal_works_in_dark_mode(served, tmp_path):
 
 
 # Describe a theme, on the provider stand-in (never a live model): Settings' Describe a theme opens
-# the pop-up at its description box; an answer that is not a theme is refused in plain words; the
-# next one fills the pages (a hard-to-read colour fixed and said), names the model it came from,
-# offers Try again, and saves like any theme. Each request went through Haskap's proxy to the
+# its own small pop-up (Create a theme has no description box); an answer that is not a theme is
+# refused in plain words; the next one is shown with its preview (a hard-to-read colour fixed and
+# said) and the model it came from; more words change it, carrying the earlier ones of that pop-up
+# only; Adjust it opens it in Create a theme, and Save theme keeps and applies it. Each request went through Haskap's proxy to the
 # stand-in. With no model connected the pop-up says so and opens Models.
 def test_describe_a_theme_on_the_stand_in_model(served, tmp_path, monkeypatch):
     from harness.runtime import credentials, provider_keys
@@ -702,22 +703,33 @@ def test_describe_a_theme_on_the_stand_in_model(served, tmp_path, monkeypatch):
     page = _open(served, tmp_path)
     try:
         _look(page)
+        # Create a theme is by hand: no description box, no model.
+        page.click("#as-create-theme")
+        manual = page.js("await until(() => document.querySelector('[data-part=theme-wizard]')); return !document.getElementById('tw-describe')")
+        page.js("document.getElementById('tw-cancel').click(); await until(() => !document.querySelector('[data-part=theme-wizard]')); return 1")
+        # Describe a theme: its own small pop-up, focused on what to write.
         page.click("#as-describe-theme")
-        page.js("await until(() => document.activeElement && document.activeElement.id === 'tw-describe'); return 1")
+        page.js("await until(() => document.querySelector('[data-part=theme-describe-pop]') && document.activeElement && document.activeElement.id === 'tw-describe'); return 1")
         page.type("cozy autumn library")
         _shot(page, "describe-1-typed")
         page.click("#tw-make")
-        refused = page.js("await until(() => /not a theme/.test(document.getElementById('tw-describe-status').textContent), 30000);"
-                          " return document.getElementById('tw-describe-status').textContent")
+        refused = page.js("await until(() => document.querySelector('.tw-dmsg.haskap.problem'), 30000);"
+                          " return document.querySelector('.tw-dmsg.haskap.problem').textContent")
+        buttons_off = page.js("return [document.getElementById('tw-adjust').disabled, document.getElementById('tw-save-made').disabled]")
+        page.type("cozy autumn library")
         page.click("#tw-make")
-        page.js("await until(() => document.querySelector('[data-part=theme-wizard] [aria-current=step]').id === 'tw-step-colors', 30000); return 1")
-        made = page.js("""const p = document.querySelector('.tw-preview');
-            return {bar: document.querySelector('[data-part=theme-made]').textContent, bg: p.style.getPropertyValue('--bg').trim(),
-                    corners: p.dataset.corners, material: p.dataset.material}""")
+        made = page.js("""const b = await until(() => document.querySelector('[data-part=theme-describe-made]'), 30000);
+            const p = b.querySelector('.tw-preview');
+            return {text: b.textContent, bg: p.style.getPropertyValue('--bg').trim(), corners: p.dataset.corners, material: p.dataset.material}""")
         _shot(page, "describe-2-made")
-        page.click("#tw-try-again")
-        again = page.js("""await until(() => document.getElementById('tw-describe')); return {box: document.getElementById('tw-describe').value,
-            button: document.getElementById('tw-make').textContent, said: document.getElementById('tw-describe-status').textContent}""")
+        # More words change it: the earlier words of this pop-up go with them.
+        page.type("a little darker")
+        page.click("#tw-make")
+        page.js("await until(() => document.querySelectorAll('[data-part=theme-describe-made]').length === 2, 30000); return 1")
+        # Adjust it: Create a theme opens on Colors with what it was made from.
+        page.click("#tw-adjust")
+        page.js("await until(() => document.querySelector('[data-part=theme-wizard] [aria-current=step]').id === 'tw-step-colors', 30000); return 1")
+        bar = page.js("return document.querySelector('[data-part=theme-made]').textContent")
         page.click("#tw-step-name")
         name = page.js("return document.getElementById('tw-name').value")
         page.click("#tw-save")
@@ -726,6 +738,16 @@ def test_describe_a_theme_on_the_stand_in_model(served, tmp_path, monkeypatch):
             return {name: t.name, current: HaskapAppearance.current() === t.id, effect: HaskapBackdrop.get().effect, font: t.text.bodyFont,
                     dim: t.colors.light.dim, bg: t.colors.light.background}""")
         _shot(page, "describe-3-saved")
+        # Save theme in the small pop-up keeps it and applies it too.
+        _look(page)
+        page.click("#as-describe-theme")
+        page.js("await until(() => document.activeElement && document.activeElement.id === 'tw-describe'); return 1")
+        page.type("cozy autumn library")
+        page.click("#tw-make")
+        page.js("await until(() => !document.getElementById('tw-save-made').disabled, 30000); return 1")
+        page.click("#tw-save-made")
+        page.js("await until(() => !document.querySelector('[data-part=theme-describe-pop]') && HaskapAppearance.getPreferences().savedThemes.length === 2); return 1")
+        second_current = page.js("const ts = HaskapAppearance.getPreferences().savedThemes; return HaskapAppearance.current() === ts[1].id")
         # No model connected: said, with the way to Models.
         monkeypatch.setattr(theme_maker, "connection", lambda state: ("", "Haskap has no model yet."))
         _look(page)
@@ -733,26 +755,32 @@ def test_describe_a_theme_on_the_stand_in_model(served, tmp_path, monkeypatch):
         page.js("await until(() => document.activeElement && document.activeElement.id === 'tw-describe'); return 1")
         page.type("anything")
         page.click("#tw-make")
-        none = page.js("await until(() => document.getElementById('tw-open-models'), 30000); return document.getElementById('tw-describe-status').textContent")
+        none = page.js("await until(() => document.getElementById('tw-open-models'), 30000); return document.querySelector('.tw-dmsg.haskap.problem').textContent")
         _shot(page, "describe-4-no-model")
         page.click("#tw-open-models")
-        opened = page.js("await until(() => location.hash === '#settings/models' && !document.querySelector('[data-part=theme-wizard]'), 15000); return location.hash")
+        opened = page.js("await until(() => location.hash === '#settings/models' && !document.querySelector('[data-part=theme-describe-pop]'), 15000); return location.hash")
         assert page.errors == [], page.errors
     finally:
         page.close()
         srv.shutdown()
+    assert manual, "Create a theme has no description box"
     assert "The answer was not a theme Haskap can use: the answer was not JSON" in refused, refused
-    assert MODEL in made["bar"] and "cozy autumn library" in made["bar"], made
+    assert buttons_off == [True, True], buttons_off
+    assert MODEL in made["text"] and "Autumn library" in made["text"] and "1 color was made easier to read" in made["text"], made
     assert made["bg"].upper() == GOOD["light"]["background"] and (made["corners"], made["material"]) == ("rounded", "solid"), made
-    assert again["box"] == "cozy autumn library" and again["button"] == "Try again", again
-    assert again["said"].startswith("Made by " + MODEL) and "1 color was made easier to read" in again["said"], again
+    assert MODEL in bar and "cozy autumn library" in bar and "a little darker" in bar, bar
     assert name == "Autumn library"
     assert saved["name"] == "Autumn library" and saved["current"] and saved["effect"] == "bokeh", saved
     assert saved["font"] == "sourceserif" and theme_maker.contrast(saved["dim"], saved["bg"]) >= 4.5, saved
-    # Both requests reached the stand-in through Haskap's proxy, as Haskap's own rules and the words.
-    assert [x["path"] for x in srv.posts] == ["/v1/messages", "/v1/messages"], srv.posts
+    assert second_current
+    # Every request reached the stand-in through Haskap's proxy, as Haskap's own rules and the words
+    # of that pop-up only: a follow-up carries the earlier words, a new pop-up starts afresh.
+    assert all(x["path"] == "/v1/messages" for x in srv.posts), srv.posts
     assert all(x["body"]["system"] == theme_maker.instructions() for x in srv.posts)
-    assert srv.posts[0]["body"]["messages"][0]["content"][0]["text"] == "Make a theme for: cozy autumn library"
+    texts = [x["body"]["messages"][0]["content"][0]["text"] for x in srv.posts]
+    assert texts[:4] == ["Make a theme for: cozy autumn library", "Make a theme for: cozy autumn library",
+                         "Make a theme for: cozy autumn library. Then: a little darker",
+                         "Make a theme for: cozy autumn library"], texts
     assert "Settings, Models" in none and opened == "#settings/models", none
 
 
