@@ -1,10 +1,10 @@
 {
   "repo": "https://github.com/OpenHands/software-agent-sdk",
-  "commit": "d98fd95005fba2faf41983c3cec13282e27e8264",
-  "tag": "",
+  "commit": "722e5d403cf75d4e032b79296cfaf178f8678a93",
+  "tag": "v1.63.1",
   "licence": "MIT",
-  "imported": "2026-11-20",
-  "tree_sha256": "93eb5d27a3a4df57407ce934614200e45d25236cfee053dcf8d297678f5f148c",
+  "imported": "2026-11-22",
+  "tree_sha256": "0b12d3a0e0bc920664dcdea328a048d205f6aec2bf21410a2c7828b075de534a",
   "paths": [
     ".gitignore",
     "LICENSE",
