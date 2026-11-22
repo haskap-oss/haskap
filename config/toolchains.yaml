@@ -1076,7 +1076,11 @@ voice:
   # own (not part of voice input's pins). Each is the project's own published build at the
   # version whose source is pinned in system_upstream/ (excalidraw at v0.17.6, reveal-js at
   # 6.0.2), unmodified; Excalidraw 0.17.6 is the last release with a browser (UMD) build, and
-  # loads React and ReactDOM 18.3.1 (their UMD builds). Each package is pinned by its npm
+  # loads React and ReactDOM 18.3.1 (their UMD builds). The newest, 0.18.1 (checked 2026-11-22),
+  # is published only as unbundled ES modules that import about thirty other npm packages
+  # (React's JSX runtime, Radix UI, jotai, roughjs, pica, lodash.throttle and more, several of
+  # them CommonJS only), so a browser cannot load it from its tarball without a bundler; the
+  # stage stays on 0.17.6 until that is built. Each package is pinned by its npm
   # tarball's size and sha256 (checked 2026-11-20 against a download and npm's sha512
   # integrity); only the files listed are kept from it, and each package's licence with them.
   stage:
