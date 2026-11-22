@@ -63,15 +63,19 @@
   .tw-describe-row{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
   .tw-describe-status{margin:0;font-size:12.5px;color:var(--dim);flex:1 1 200px;min-width:0}
   .tw-describe-pop .sheet{width:min(520px,calc(100vw - 24px))}
-  .tw-describe-pop .body{display:flex;flex-direction:column;gap:10px;height:min(64vh,560px)}
+  .tw-describe-pop .sheet>.body{display:flex;flex-direction:column;gap:10px;height:min(64vh,560px)}
   .tw-dthread{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;gap:10px;overflow:auto;padding:2px}
-  .tw-dthread>.tw-dmsg.me{align-self:flex-end}.tw-dthread>.tw-dmsg.haskap{align-self:flex-start}
-  .tw-dmsg{max-width:88%;padding:8px 12px;border-radius:var(--r-box);font-size:13.5px;line-height:1.45}
-  .tw-dmsg.me{justify-self:end;background:var(--bubble-me,var(--panel))}
-  .tw-dmsg.haskap{justify-self:start;background:var(--raised);border:1px solid var(--line-soft);display:grid;gap:8px;width:88%}
-  .tw-dmsg.haskap .tw-preview{height:190px}
-  .tw-dmsg.haskap.problem{color:var(--st-failed)}
+  .tw-dthread>.msg{flex:none}
+  .tw-dthread .msg>.body{padding:0;overflow:visible;display:block;height:auto;gap:0}
+  .tw-describe-pop .tw-describe-status{flex:none;min-height:1.2em}
+  .tw-dthread .msg .txt{font-size:14px;white-space:normal}
+  .tw-dthread .msg.agent .body{max-width:92%}
+  .tw-dthread .msg.agent .txt{display:grid;gap:8px}
+  .tw-dthread .tw-dmsg.problem .txt{color:var(--st-failed)}
+  .tw-dthread .msg.agent .tw-preview{height:190px}
   .tw-drow{display:flex;gap:8px;align-items:flex-end}
+  .tw-dcomposer{position:static;padding:0;margin:0;background:none;border:0;box-shadow:none;width:100%}
+  .tw-dcomposer .inner{max-width:none;padding:0}
   .tw-drow textarea{flex:1;min-height:40px;font-size:14px;padding:8px 10px;resize:none}
   .tw-made{font-size:12.5px;color:var(--dim);padding:8px 10px;border:1px dashed var(--line);border-radius:var(--r-box)}
   .tw-colors{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 18px}
@@ -430,19 +434,36 @@
     const pop=typeof setPop==='function'?setPop('Describe a theme',{part:'theme-describe-pop',cls:'tw-describe-pop'}):sheet('Describe a theme','set-pop tw-describe-pop');
     const sheetNode=pop.wrap.querySelector('.sheet');sheetNode.dataset.part='theme-describe-pop';
     const thread=make('div','tw-dthread');thread.dataset.part='theme-describe-thread';thread.setAttribute('aria-live','polite');
-    const row=make('div','tw-drow'),input=make('textarea'),send_=make('button','primary','Send');
-    input.id='tw-describe';input.rows=1;input.maxLength=400;input.placeholder='For example: cozy autumn library';input.setAttribute('aria-label','Describe a theme');
-    send_.type='button';send_.id='tw-make';
     const said=make('p','tw-describe-status');said.id='tw-describe-status';said.setAttribute('role','status');
-    row.append(input,send_);pop.body.append(thread,said,row);
+    // The message box: the page's own composer (page/composer.js), with its voice (the round button
+    // talks while the box is empty) and its send arrow; no call, no @ list, no model or approval chip.
+    let comp=null,input,send_;
+    if(window.HaskapComposer){
+      comp=window.HaskapComposer.create({placeholder:'For example: cozy autumn library',label:'Describe a theme',onSend:t=>send(t),
+        model:null,call:null,approval:false,voice:true,mentions:()=>Promise.resolve([])});
+      comp.el.classList.add('tw-dcomposer');comp.el.dataset.part='theme-describe-composer';
+      input=comp.el.querySelector('textarea');send_=comp.el.querySelector('.send');
+      pop.body.append(thread,said,comp.el);
+    }else{
+      const row=make('div','tw-drow');input=make('textarea');send_=make('button','primary','Send');send_.type='button';
+      row.append(input,send_);pop.body.append(thread,said,row);
+      send_.onclick=()=>send();input.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send();}};
+    }
+    input.id='tw-describe';input.maxLength=400;send_.id='tw-make';
     const cancel=make('button',null,'Close');cancel.type='button';cancel.id='tw-describe-close';
     const adjust=make('button',null,'Adjust it');adjust.type='button';adjust.id='tw-adjust';adjust.disabled=true;
     const keep=make('button','primary','Save theme');keep.type='button';keep.id='tw-save-made';keep.disabled=true;
     const gap=make('span','tw-foot-gap');pop.foot.append(cancel,gap,adjust,keep);
     let asks=[],made=null,making=false,closed=false;
-    const close=()=>{if(closed)return;closed=true;pop.close();};
+    const close=()=>{if(closed)return;closed=true;if(comp){comp.endVoice?.();comp.destroy?.();}pop.close();};
     cancel.onclick=close;
-    const bubble=(who,cls)=>{const b=make('div','tw-dmsg '+who+(cls?' '+cls:''));thread.append(b);thread.scrollTop=thread.scrollHeight;return b;};
+    // One message, drawn like the conversation's (index.html bubble): Haskap's with its avatar and
+    // name on the left, the person's on the right. Returns the message's text element.
+    const bubble=(who,cls)=>{
+      const m=make('div','msg '+(who==='me'?'me':'agent')+' tw-dmsg '+who+(cls?' '+cls:''));const body=make('div','body'),txt=make('div','txt');
+      if(who!=='me'){if(typeof specAvatar==='function')m.append(specAvatar());else{const av=make('div','av logo'),img=make('img');img.src='/assets/haskap.png';img.alt='Haskap';img.width=img.height=18;av.append(img);m.append(av);}
+        body.append(make('div','who','Haskap'));}
+      body.append(txt);m.append(body);thread.append(m);thread.scrollTop=thread.scrollHeight;return txt;};
     const hello=bubble('haskap');hello.dataset.part='theme-describe-hello';
     hello.textContent='Tell me the look you want: a mood, a place or a few colours, such as a cozy autumn library or neon with sharp corners. I’ll make a theme you can save or adjust, and you can send more to change it. I forget it all once this closes.';
     const modelsLink=()=>{const a=make('a',null,'Open Models');a.href='#settings/models';a.id='tw-open-models';
@@ -452,9 +473,9 @@
     async function send(text){
       const next=String(text??input.value).trim();if(making||closed)return;
       if(!next){said.textContent='Describe the theme you want first.';input.focus();return;}
-      bubble('me').textContent=next;input.value='';said.textContent='Haskap is making it…';making=true;send_.disabled=true;send_.textContent='Making…';
+      bubble('me').textContent=next;if(comp)comp.clear();else input.value='';said.textContent='Haskap is making it…';making=true;if(comp)comp.setBusy(true);send_.disabled=true;
       let r;try{r=await post('/api/appearance/describe',{description:words(next)});}catch(e){r={error:'Haskap could not be reached. Try again in a moment.'};}
-      making=false;send_.disabled=false;send_.textContent='Send';if(closed)return;
+      making=false;send_.disabled=false;if(comp)comp.setBusy(false);if(closed)return;
       if(!r||!r.theme){const b=bubble('haskap','problem');b.append((r&&r.error)||'That did not work.');if(r&&r.models)b.append(' ',modelsLink());said.textContent='';input.focus();return;}
       asks.push(next);
       made={theme:r.theme,fixed:r.fixed||[],described:asks.join('. Then: ')};
@@ -465,8 +486,6 @@
       b.append(view.root);thread.scrollTop=thread.scrollHeight;
       adjust.disabled=keep.disabled=false;said.textContent='Send more to change it, or save it.';say((r.theme.name||'A theme')+' is ready.');input.focus();
     }
-    send_.onclick=()=>send();
-    input.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send();}};
     adjust.onclick=()=>{if(!made)return;const m=made;close();open({made:m});};
     keep.onclick=()=>{
       if(!made)return;const t=made.theme;

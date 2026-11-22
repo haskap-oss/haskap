@@ -104,7 +104,7 @@ def _opening(page) -> dict:
           && document.querySelector('[data-part=np-opening] [data-part=np-opening-text]'), 15000);
         const o = document.querySelector('[data-part=np-opening]'), m = o.querySelector('.np-msg');
         const shown = s => { const e = document.querySelector(s); return !!e && !!e.offsetParent; };
-        return {heading: shown('[data-part=greeting]'), logo_hero: shown('.welcome-logo'),
+        return {heading: shown('[data-part=greeting]'), logo_hero: shown('.welcome-logo'), steps: shown('[data-part=first-run-steps]'),
           cards: shown('[data-part=prompt-ideas]') || !!o.querySelector('button'),
           who: m.dataset.who, name: m.querySelector('.np-who').innerText, logo: m.hasAttribute('data-logo'),
           text: o.querySelector('[data-part=np-opening-text]').innerText,
@@ -147,7 +147,7 @@ def test_use_it_on_an_installed_pack(world, tmp_path):
         _use_it(page, "premortem")
         page.click("[data-part=catalog-use-agent]")
         o = _opening(page)
-        assert not o["heading"] and not o["logo_hero"] and not o["cards"], o
+        assert not o["heading"] and not o["logo_hero"] and not o["cards"] and not o["steps"], o
         assert o["who"] == "planner" and o["name"] == "Haskap" and o["logo"], o
         assert o["text"].startswith("I'm Haskap. I can make an agent that uses Premortem."), o
         assert len(o["ideas"]) == 3 and all("Premortem" in x for x in o["ideas"]), o["ideas"]
@@ -172,6 +172,8 @@ def test_use_it_on_an_installed_pack(world, tmp_path):
         _use_it(page, "premortem")
         page.click("[data-part=catalog-use-workflow]")
         w = _opening(page)
+        # GitHub connected and a repository chosen: no start steps under the opening.
+        assert not w["steps"], w
         assert not w["heading"] and not w["cards"] and w["text"].startswith(
             "I'm Haskap. A workflow chains catalog entries and skills into steps you can run again. "
             "I'll build it around Premortem"), w
@@ -238,6 +240,8 @@ def test_new_agent_and_new_workflow_open_with_haskaps_message(world, tmp_path):
         page.js("window.__reqs.length = 0; return 1")
         page.click("#agents-new-main")
         w = _opening(page)
+        # GitHub connected and a repository chosen: no start steps under the opening.
+        assert not w["steps"], w
         assert not w["heading"] and not w["cards"] and w["text"].startswith(
             "I'm Haskap. A workflow chains catalog entries and skills into steps you can run again."), w
         assert len(w["ideas"]) == 3 and w["placeholder"].startswith("Describe the workflow you want"), w

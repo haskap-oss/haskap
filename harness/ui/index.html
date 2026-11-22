@@ -221,6 +221,7 @@ textarea:focus,select:focus,input:focus{outline:none;border-color:var(--faint)}
 .dot.run{background:var(--st-running);animation:pulse 1.4s ease-in-out infinite}
 @keyframes pulse{0%,100%{opacity:1}50%{opacity:.3}}
 .conv .t{flex:1;min-width:0}
+.conv .dot.none{visibility:hidden}
 .conv.nested{padding-left:26px}
 .conv .l{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px}
 .conv .l.l-state{display:flex;min-width:0}.conv .l.l-state > span:first-child{overflow:hidden;text-overflow:ellipsis;min-width:0}
@@ -2732,7 +2733,9 @@ function rowFor(it, nested, shortcut){
   // The whole title and state, which the narrow sidebar may cut.
   row.title = [(shortcut && it.parent ? it.parent.label : it.full || it.label) + (it.labelState ? ' · ' + it.labelState : ''), meta].filter(Boolean).join('\n');
   // The dot's shape says the state too (page/status.js); `st` names it where the tone alone would not.
-  row.append(el('span', 'dot ' + (it.dot || '') + (it.st ? ' st-' + it.st : '')), t);
+  // A row with no state at all keeps the mark's place (titles stay in line) but shows no mark,
+  // never the hollow ring, which would say nothing; an open conversation has its own (st-open).
+  row.append(el('span', 'dot ' + (it.dot || (it.st ? '' : 'none')) + (it.st ? ' st-' + it.st : '')), t);
   // Its ⋯ menu, and Shift+F10 on a focused row (page/trash.js).
   // A run of a conversation has the conversation's ⋯ menu (it acts on the conversation); a
   // clarification listed under its conversation keeps its own.
@@ -2773,7 +2776,7 @@ function sessionItem(s){
     dot: s.in_flight ? 'run' : paused ? 'warn' : state ? 'err' : s.status === 'ready' ? 'ok'
       : s.status === 'refused' ? 'err' : s.awaiting_human ? 'warn' : '',
     st: s.in_flight ? 'running' : paused ? 'waiting' : state === 'interrupted' ? 'interrupted' : s.status === 'refused' ? 'blocked'
-      : !state && s.awaiting_human ? 'waiting' : '',
+      : !state && s.awaiting_human ? 'waiting' : word === 'Open' ? 'open' : '',
     meta: [word, whenText(s.created)].filter(Boolean).join(' · '),
     runs: []};
 }
@@ -2815,7 +2818,9 @@ function plannerItem(r){
   const item = {kind: 'planner', id: r.id, label: r.title || 'Conversation with Haskap', ts: iso(r.updated || r.created),
     needs: asking || (!own && runNeeds), running: !!r.speaking || (!own && runLive),
     dot: r.speaking ? 'run' : r.stop ? 'err' : asking ? 'warn' : runDot || (r.state === 'proposed' ? 'ok' : ''),
-    st: r.speaking ? 'running' : asking ? 'waiting' : runSt,
+    // Nothing going on (no run, nothing asked, Haskap not answering, no plan proposed): Open, its own
+    // mark (page/status.js), never a bare ring.
+    st: r.speaking ? 'running' : asking ? 'waiting' : runSt || (!r.stop && !runDot && r.state !== 'proposed' ? 'open' : ''),
     meta: own || !runWord ? [word, whenText(iso(r.created))].filter(Boolean).join(' · ') : runWord,
     runs: []};
   if (runWord && !own) item.runState = at;
@@ -5888,6 +5893,12 @@ function paintSteps(){
        action: 'Choose', primary: now === 2});
   paintStep(all[2], {now: now === 3, title: 'Describe the task below',
     detail: 'Then review the proposed setup and start.'});
+  // New agent and New workflow (Haskap's own first message): the steps only while GitHub or the
+  // repository is still to do for a workflow; never for an agent, which needs neither.
+  if ('opening' in w.dataset) {
+    const box = w.querySelector('[data-part=first-run-steps]');
+    if (box) box.hidden = (typeof npNewIntent !== 'undefined' && npNewIntent !== 'workflow') || (conn && chosen);
+  }
   const ideas = w.querySelector('[data-part=prompt-ideas]');
   if (ideas && ideas.refreshIdeas) ideas.refreshIdeas();
   return true;

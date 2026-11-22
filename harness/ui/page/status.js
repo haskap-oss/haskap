@@ -36,9 +36,13 @@
     not_applicable: ['--st-not-reached', 'Not applicable', 'not_applicable', true],
     // A historical record: neutral, read-only (harness/ui/standing.py); never a pass mark.
     record: ['--st-planned', 'Historical record', 'record'],
+    // An open conversation with nothing going on: ready for your next message (a speech bubble
+    // in the theme's accent), never the hollow ring of "nothing has happened yet".
+    open: ['--accent', 'Open', 'open'],
   };
   // Glyphs of the states the graph does not draw: a record's lines of text.
-  const OWN = {record: 'M-2.6 -1.9 H2.6 M-2.6 0 H2.6 M-2.6 1.9 H0.9'};
+  const OWN = {record: 'M-2.6 -1.9 H2.6 M-2.6 0 H2.6 M-2.6 1.9 H0.9',
+    open: 'M-2.4 -2 H2.4 V1 H-0.4 L-1.9 2.4 V1 H-2.4 Z'};
   // Other names the page's records use for the same states.
   const ALIAS = {working: 'running', run: 'running', active: 'running', admitted: 'running',
     done: 'completed', passed: 'completed', ok: 'completed', finished: 'completed', replayed: 'completed',
