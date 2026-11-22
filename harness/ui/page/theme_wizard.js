@@ -125,7 +125,7 @@
   .tw-drop{display:grid;gap:8px;justify-items:center;text-align:center;padding:22px 16px;border:1.5px dashed var(--line);border-radius:var(--r-box);background:var(--panel);min-width:0}
   .tw-drop[data-over]{border-color:var(--accent);background:var(--accent-soft)}
   .tw-drop-icon{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:var(--raised);border:1px solid var(--line);color:var(--dim)}
-  .tw-drop-icon::before{content:"";width:8px;height:8px;border-left:1.8px solid currentColor;border-top:1.8px solid currentColor;transform:translateY(2px) rotate(45deg)}
+  .tw-drop-icon .ui-chev{width:16px;height:16px;transform:rotate(-90deg)}
   .tw-drop-chosen{display:flex;align-items:center;gap:10px;width:100%;justify-content:space-between;min-width:0}
   .tw-drop-chosen>span{display:grid;text-align:left;min-width:0}.tw-drop-chosen b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .tw-warn{margin:0;display:flex;gap:8px;align-items:flex-start;font-size:12.5px;color:var(--ink)}.tw-warn>b{color:var(--st-warning);flex:none}
@@ -555,7 +555,7 @@
     function dropZone(id,accept,what,hint,chosen,onFile){
       const z=make('div','tw-drop');z.dataset.part='drop-zone';z.id=id;
       const input=make('input');input.type='file';input.accept=accept;input.hidden=true;input.id=id+'-file';
-      const icon=make('span','tw-drop-icon');icon.setAttribute('aria-hidden','true');
+      const icon=make('span','tw-drop-icon');icon.setAttribute('aria-hidden','true');if(typeof uiChevron==='function')icon.append(uiChevron());
       const pick=make('button','primary small','Choose '+what);pick.type='button';pick.onclick=()=>input.click();
       const hintNode=make('span','tw-note','or drop it here · '+hint);
       const row=make('div','tw-drop-chosen');row.hidden=true;
