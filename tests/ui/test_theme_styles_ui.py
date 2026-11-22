@@ -710,6 +710,9 @@ def test_describe_a_theme_on_the_stand_in_model(served, tmp_path, monkeypatch):
         # Describe a theme: its own small pop-up, focused on what to write.
         page.click("#as-describe-theme")
         page.js("await until(() => document.querySelector('[data-part=theme-describe-pop]') && document.activeElement && document.activeElement.id === 'tw-describe'); return 1")
+        # Haskap speaks first, as New agent does, and the message bar is below the conversation.
+        opening = page.js("""const h = document.querySelector('[data-part=theme-describe-hello]'), bar = document.getElementById('tw-describe');
+            return {text: h.textContent, below: bar.getBoundingClientRect().top > h.getBoundingClientRect().bottom}""")
         page.type("cozy autumn library")
         _shot(page, "describe-1-typed")
         page.click("#tw-make")
@@ -720,7 +723,7 @@ def test_describe_a_theme_on_the_stand_in_model(served, tmp_path, monkeypatch):
         page.click("#tw-make")
         made = page.js("""const b = await until(() => document.querySelector('[data-part=theme-describe-made]'), 30000);
             const p = b.querySelector('.tw-preview');
-            return {text: b.textContent, bg: p.style.getPropertyValue('--bg').trim(), corners: p.dataset.corners, material: p.dataset.material}""")
+            return {text: b.firstChild.textContent, bg: p.style.getPropertyValue('--bg').trim(), corners: p.dataset.corners, material: p.dataset.material}""")
         _shot(page, "describe-2-made")
         # More words change it: the earlier words of this pop-up go with them.
         page.type("a little darker")
@@ -766,9 +769,11 @@ def test_describe_a_theme_on_the_stand_in_model(served, tmp_path, monkeypatch):
     assert manual, "Create a theme has no description box"
     assert "The answer was not a theme Haskap can use: the answer was not JSON" in refused, refused
     assert buttons_off == [True, True], buttons_off
-    assert MODEL in made["text"] and "Autumn library" in made["text"] and "1 color was made easier to read" in made["text"], made
+    assert opening["text"].startswith("Tell me the look you want") and opening["below"], opening
+    # It is Haskap that makes it: no model's name anywhere.
+    assert made["text"] == "Here is “Autumn library”. I made 1 colour easier to read." and MODEL not in made["text"], made
     assert made["bg"].upper() == GOOD["light"]["background"] and (made["corners"], made["material"]) == ("rounded", "solid"), made
-    assert MODEL in bar and "cozy autumn library" in bar and "a little darker" in bar, bar
+    assert bar.startswith("Made by Haskap from") and MODEL not in bar and "cozy autumn library" in bar and "a little darker" in bar, bar
     assert name == "Autumn library"
     assert saved["name"] == "Autumn library" and saved["current"] and saved["effect"] == "bokeh", saved
     assert saved["font"] == "sourceserif" and theme_maker.contrast(saved["dim"], saved["bg"]) >= 4.5, saved

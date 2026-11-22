@@ -63,14 +63,14 @@
   .tw-describe-row{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
   .tw-describe-status{margin:0;font-size:12.5px;color:var(--dim);flex:1 1 200px;min-width:0}
   .tw-describe-pop .sheet{width:min(520px,calc(100vw - 24px))}
-  .tw-dthread{display:grid;gap:10px;max-height:min(52vh,460px);overflow:auto;padding:2px}
-  .tw-dthread:empty{display:none}
+  .tw-describe-pop .body{display:flex;flex-direction:column;gap:10px;height:min(64vh,560px)}
+  .tw-dthread{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;gap:10px;overflow:auto;padding:2px}
+  .tw-dthread>.tw-dmsg.me{align-self:flex-end}.tw-dthread>.tw-dmsg.haskap{align-self:flex-start}
   .tw-dmsg{max-width:88%;padding:8px 12px;border-radius:var(--r-box);font-size:13.5px;line-height:1.45}
   .tw-dmsg.me{justify-self:end;background:var(--bubble-me,var(--panel))}
   .tw-dmsg.haskap{justify-self:start;background:var(--raised);border:1px solid var(--line-soft);display:grid;gap:8px;width:88%}
   .tw-dmsg.haskap .tw-preview{height:190px}
   .tw-dmsg.haskap.problem{color:var(--st-failed)}
-  .tw-dintro{margin:0;color:var(--dim);font-size:13px}
   .tw-drow{display:flex;gap:8px;align-items:flex-end}
   .tw-drow textarea{flex:1;min-height:40px;font-size:14px;padding:8px 10px;resize:none}
   .tw-made{font-size:12.5px;color:var(--dim);padding:8px 10px;border:1px dashed var(--line);border-radius:var(--r-box)}
@@ -229,7 +229,7 @@
     let described=opts.made?String(opts.made.described||''):'',made=null;
     let picked=startId||'',scheme=A.mode(),step=only?4:0,sameColors=JSON.stringify(A.paletteOf(draft.colors,'light'))===JSON.stringify(A.paletteOf(draft.colors,'dark')),pictureURL='',pictureKey='',closed=false;
     if(opts.made&&!only){const t=opts.made.theme;draft={name:t.name||'',colors:clone(t.colors),style:{...draft.style,...t.style},text:clone(t.text||{}),material:{},background:clone(t.background||{effect:'off'})};
-      sameColors=false;picked='';made={model:opts.made.model||'Haskap’s model',fixed:opts.made.fixed||[]};step=1;}
+      sameColors=false;picked='';made={fixed:opts.made.fixed||[]};step=1;}
     const visited=new Set([step]);
     const pop=shell(only?'Background':editing?'Edit '+base.name:'Create a theme',only?'tw-single':'');
     const sheetNode=pop.wrap.querySelector('.sheet');
@@ -282,7 +282,7 @@
     // A theme made in Describe a theme (openDescribe) opened here to adjust: where it came from.
     function madeBar(){
       const bar=make('div','tw-made');bar.dataset.part='theme-made';
-      bar.append(make('span',null,'Made from “'+described.slice(0,80)+(described.length>80?'…':'')+'” by '+made.model+'.'));
+      bar.append(make('span',null,'Made by Haskap from “'+described.slice(0,80)+(described.length>80?'…':'')+'”.'));
       return bar;
     }
     // 1. Start from a style: every theme as a tile, one chosen.
@@ -420,8 +420,8 @@
     return {close,step:i=>go(i),draft:()=>clone(draft),usePicture:f=>usePicture(f,controls.querySelector('#tw-picture-status')||make('p')),save,node:sheetNode};
   }
   // ---------------------------------------------------------------- Describe a theme
-  // A small pop-up apart from Create a theme (which stays manual): you write what you want, Haskap's
-  // own model makes one theme (POST /api/appearance/describe, one request each, nothing kept), and
+  // A small pop-up apart from Create a theme (which stays manual), opened with Haskap's own first
+  // message (no model call), the message bar at the bottom: you write what you want, Haskap makes one theme (POST /api/appearance/describe, one request each, nothing kept), and
   // each reply shows it. Send more to change it: the words sent in this pop-up go with each request,
   // and are gone once it closes. Save theme keeps it and applies it; Adjust it opens it in Create a
   // theme. Returns: {close, send(text)}.
@@ -429,13 +429,12 @@
     const A=window.HaskapAppearance;if(!A)return null;css();
     const pop=typeof setPop==='function'?setPop('Describe a theme',{part:'theme-describe-pop',cls:'tw-describe-pop'}):sheet('Describe a theme','set-pop tw-describe-pop');
     const sheetNode=pop.wrap.querySelector('.sheet');sheetNode.dataset.part='theme-describe-pop';
-    const intro=make('p','tw-dintro','Say the look you want. Haskap’s model makes one theme from your words; send more to change it. Nothing is remembered once this closes.');
     const thread=make('div','tw-dthread');thread.dataset.part='theme-describe-thread';thread.setAttribute('aria-live','polite');
     const row=make('div','tw-drow'),input=make('textarea'),send_=make('button','primary','Send');
     input.id='tw-describe';input.rows=1;input.maxLength=400;input.placeholder='For example: cozy autumn library';input.setAttribute('aria-label','Describe a theme');
     send_.type='button';send_.id='tw-make';
     const said=make('p','tw-describe-status');said.id='tw-describe-status';said.setAttribute('role','status');
-    row.append(input,send_);pop.body.append(intro,thread,row,said);
+    row.append(input,send_);pop.body.append(thread,said,row);
     const cancel=make('button',null,'Close');cancel.type='button';cancel.id='tw-describe-close';
     const adjust=make('button',null,'Adjust it');adjust.type='button';adjust.id='tw-adjust';adjust.disabled=true;
     const keep=make('button','primary','Save theme');keep.type='button';keep.id='tw-save-made';keep.disabled=true;
@@ -444,6 +443,8 @@
     const close=()=>{if(closed)return;closed=true;pop.close();};
     cancel.onclick=close;
     const bubble=(who,cls)=>{const b=make('div','tw-dmsg '+who+(cls?' '+cls:''));thread.append(b);thread.scrollTop=thread.scrollHeight;return b;};
+    const hello=bubble('haskap');hello.dataset.part='theme-describe-hello';
+    hello.textContent='Tell me the look you want: a mood, a place or a few colours, such as a cozy autumn library or neon with sharp corners. I’ll make a theme you can save or adjust, and you can send more to change it. I forget it all once this closes.';
     const modelsLink=()=>{const a=make('a',null,'Open Models');a.href='#settings/models';a.id='tw-open-models';
       a.onclick=e=>{e.preventDefault();close();if(typeof goSection==='function')goSection('models');else location.hash='#settings/models';};return a;};
     // What is sent: the words of this pop-up, the latest last, within the 400 characters a request takes.
@@ -456,13 +457,13 @@
       making=false;send_.disabled=false;send_.textContent='Send';if(closed)return;
       if(!r||!r.theme){const b=bubble('haskap','problem');b.append((r&&r.error)||'That did not work.');if(r&&r.models)b.append(' ',modelsLink());said.textContent='';input.focus();return;}
       asks.push(next);
-      made={theme:r.theme,model:r.model||'Haskap’s model',fixed:r.fixed||[],described:asks.join('. Then: ')};
+      made={theme:r.theme,fixed:r.fixed||[],described:asks.join('. Then: ')};
       const b=bubble('haskap');b.dataset.part='theme-describe-made';
-      b.append(make('span',null,'Here is “'+(r.theme.name||'Your theme')+'”, made by '+made.model+'.'+(made.fixed.length?' '+made.fixed.length+' color'+(made.fixed.length>1?'s were':' was')+' made easier to read.':'')));
+      b.append(make('span',null,'Here is “'+(r.theme.name||'Your theme')+'”.'+(made.fixed.length?' I made '+made.fixed.length+' colour'+(made.fixed.length>1?'s':'')+' easier to read.':'')));
       const view=buildPreview();const t=r.theme;
       paintPreview(view,{name:t.name,colors:t.colors,style:{...A.defaults().style,...t.style},text:t.text||{},material:{},background:t.background||{effect:'off'}},A.mode(),'');
       b.append(view.root);thread.scrollTop=thread.scrollHeight;
-      adjust.disabled=keep.disabled=false;said.textContent='Send more to change it, or save it.';say((r.theme.name||'A theme')+' made by '+made.model+'.');input.focus();
+      adjust.disabled=keep.disabled=false;said.textContent='Send more to change it, or save it.';say((r.theme.name||'A theme')+' is ready.');input.focus();
     }
     send_.onclick=()=>send();
     input.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send();}};
