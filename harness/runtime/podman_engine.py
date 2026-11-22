@@ -281,7 +281,8 @@ class PodmanEngine:
                 self.proc.wait(timeout=5)
         with contextlib.suppress(Exception):
             subprocess.run(["systemctl", "--user", "stop", self.unit], capture_output=True,
-                           timeout=20, check=False, env={**os.environ, **memory_limit.bus_env()})
+                           timeout=20, check=False,
+                           env={"PATH": "/usr/bin:/bin", **memory_limit.bus_env()})
         _rmtree(self.work / "runroot")
         _rmtree(self.work / "libpod")
         shutil.rmtree(self._dir, ignore_errors=True)

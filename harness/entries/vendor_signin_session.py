@@ -152,8 +152,12 @@ def start(entry, action: str = "signin", answer: str = "") -> dict:
         now = _SESSIONS.get(eid)
         if now is not None and now.state == "running":
             return {**_view(now), "joined": True}
-    argv, env, scrub = jailed(entry, action, answer)
-    how = entry.manifest.pack.account.signin_how
+    from harness.runtime.run_env import subprocess_env
+
+    argv, fixed, scrub = jailed(entry, action, answer)
+    # Through subprocess_env like every spawn: what reaches the sign-in never holds a credential.
+    env = subprocess_env(fixed, harness_tools=False)
+    how =entry.manifest.pack.account.signin_how
     s = _Session(entry, action, how, scrub)
     if how == "terminal":
         import termios

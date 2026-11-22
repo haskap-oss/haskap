@@ -330,6 +330,11 @@ REVIEWED = {
     # A stdlib-only (-I -S) group keeper: it relays the environment its parent
     # (harness.runtime.run_control, harness.ui.server) already built with subprocess_env.
     ("harness/runtime/macos_keeper.py", "main"),
+    # Haskap's workspace worker (standard library only, copied into a scratch folder and
+    # started -I -S -B): it runs one command with the environment it was started with, which
+    # harness.runtime.confined_driver.run built from subprocess_env(harness_tools=False), with
+    # PATH set to the request's (a fixed system PATH by default).
+    ("harness/haskap_agents/workspace_driver.py", "run"),
     # validate() returns the request's env passed through confine.untrusted_environment.
     ("harness/runtime/macos_exec.py", "handle"),
     # _launch_owner() spawns validate()'s argv/env/cwd unchanged behind the probe
