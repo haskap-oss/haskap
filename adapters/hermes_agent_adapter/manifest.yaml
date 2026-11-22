@@ -144,6 +144,8 @@ entry_points:
     # changes (harness.entries.services).
     service_accounts: [telegram, discord, slack]
     service_name: messaging gateway
+    # What it lets the person do, for the catalog's line of what it needs (its bots).
+    service_does: Messaging from your phone
     outputs:
       - {name: report, kind: report, required: false}
     timeout_s: 604800

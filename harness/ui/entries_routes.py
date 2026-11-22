@@ -15,8 +15,10 @@
 # checked, pinned manifest (harness.entries.registry) and the support rules
 # (harness.entries.support), the same ones a run is refused by, so the page never says an
 # entry works where a run would be refused: each card says where it runs, why Install is off
-# on this computer before it is pressed (install_block), and one "Works best with" line
-# (works_best). Nothing here starts a run or calls a model: Haskap starts every run from its
+# on this computer before it is pressed (install_block), one "Works best with" line
+# (works_best), and what it can't work without (needs: a required sign-in, account, licence,
+# GPU, or a need this computer can't give, harness.ui.catalog_needs), with the catalog's
+# entries that need nothing first. Nothing here starts a run or calls a model: Haskap starts every run from its
 # conversation (harness.ui.plan_runs); a host run's page is harness.ui.host_runs (its paths
 # are handed there first).
 #
@@ -259,10 +261,13 @@ def support_of(m) -> list[dict]:
 #   whether its graph is drawn (has_graph), a skill pack's skills by name (skills), where it
 #   runs (runs_on) and why Install is off here (install_block, install_block_why), its "Works
 #   best with" line (works_best), its accounts (required or optional, billed outside the
-#   limit), and what the person confirms before each run of a dual-use entry (confirm).
+#   limit), what the person confirms before each run of a dual-use entry (confirm), what it
+#   can't work without, each met or not (needs: harness.ui.catalog_needs.needs_of), and what
+#   one of its features needs (feature_needs: catalog_needs.feature_needs_of).
 def card(e) -> dict:
-    from harness.entries import areas, install, install_queue
+    from harness.entries import areas, install, install_queue, needs
     from harness.haskap_agents.catalog_view import pinned_url
+    from harness.ui import catalog_needs
 
     m = e.manifest
     st = install_queue.state_of(e)
@@ -271,6 +276,11 @@ def card(e) -> dict:
     tier = risk_tier(m)
     lic = areas.facts(m)
     billed = billed_words(m)
+    blocked = install_block(m)
+    signin = _signin_of(e)
+    licence = _licence_accept_of(e)
+    accts = [{"id": a["id"], "name": a["name"], "connected": a["connected"],
+              "required": a["required"], "billed": a["billed"]} for a in _accounts_of(m)]
     return {"id": m.id, "name": m.name, "summary": " ".join(m.summary.split()),
             "outcome": m.outcome, "shelf": m.shelf, "group": m.group or "", "kind": m.kind,
             "area": lic["area"],
@@ -287,7 +297,7 @@ def card(e) -> dict:
                                                                   else "")},
             # Where it runs, in words ("Linux (x86-64)", "Linux and Mac"), and why Install is
             # off on this computer before it is pressed ("" when it can be installed here).
-            "runs_on": runs_on(m), **install_block(m),
+            "runs_on": runs_on(m), **blocked,
             # One "Works best with" line: a GPU it uses when there is one, a companion entry
             # (linked), the person's own programs it uses where installed.
             "works_best": works_best(m),
@@ -299,10 +309,10 @@ def card(e) -> dict:
             "images": images_of(m),
             # Its own account with its vendor: signed in or not, and the vendor's own sign-in
             # command for the person's terminal (harness.entries.vendor_signins; None: it has none).
-            "signin": _signin_of(e),
+            "signin": signin,
             # A licence to accept in its Setup before it is installed (harness.entries
             # .licence_accept): {"title", "accepted"}, or None when it asks none.
-            "licence_accept": _licence_accept_of(e),
+            "licence_accept": licence,
             "has_graph": m.graph is not None,
             # What a person should know before using it (its manifest's notices), plain words.
             "notices": [" ".join(n.split()) for n in m.notices],
@@ -311,9 +321,16 @@ def card(e) -> dict:
             # Its own third-party accounts (harness.entries.accounts.uses): each with whether
             # the person connected it (never a value), whether it needs it for its main work,
             # and whether its service bills the person outside the spending limit.
-            "accounts": [{"id": a["id"], "name": a["name"], "connected": a["connected"],
-                          "required": a["required"], "billed": a["billed"]}
-                         for a in _accounts_of(m)],
+            "accounts": accts,
+            # What it can't work without, each met or not ("Needs a Unity account", "✓ Unity
+            # account connected"), and what one feature of it needs (its gateway's bots), which
+            # is not a need of the whole entry (harness.ui.catalog_needs).
+            "needs": catalog_needs.needs_of(
+                m, signin=signin, licence=licence, accounts=accts,
+                cannot_give=([] if blocked["install_block"].startswith("Runs on ")
+                             else cannot_give(m)),
+                gpu_here=needs.gpu_mode(m) == "required" and not _need_blocks("gpu")),
+            "feature_needs": catalog_needs.feature_needs_of(m, accts),
             # What the person confirms before each run of a dual-use entry ("" for none).
             "confirm": " ".join(m.risk.confirm.split())}
 
@@ -363,11 +380,28 @@ def _need_blocks(need: str) -> str:
     return seen[1]
 
 
+# Returns: [(need, why)] for each display, container or browser need of ``m``'s sandbox this
+#   computer cannot give (_BLOCKING_NEEDS, _need_blocks), in its manifest's order.
+def _blocking(m) -> list[tuple[str, str]]:
+    from harness.entries import support
+
+    return [(n, why) for n in support._needs_of(m) if n in _BLOCKING_NEEDS
+            for why in (_need_blocks(n),) if why]
+
+
+# Returns: The words of each need of ``m``'s sandbox this computer cannot give ("a virtual
+#   display"), for its card's "Needs ..." badge; [] when it can give them all.
+def cannot_give(m) -> list[str]:
+    from harness.entries import needs
+
+    return [needs._WHAT.get(n, n) for n, _why in _blocking(m)]
+
+
 # Returns: {"install_block" (why Install is off here, short: "Runs on Linux (x86-64) only",
 #   or "" when it can be installed), "install_block_why" (the same in full)} for ``m``: its
 #   platform, or a display, container or browser need this computer cannot give.
 def install_block(m) -> dict:
-    from harness.entries import install, needs, support
+    from harness.entries import install, needs
 
     here = install.platform_key()
     if here not in m.platforms:
@@ -375,14 +409,10 @@ def install_block(m) -> dict:
         return {"install_block": short,
                 "install_block_why": f"{short}; this computer is "
                                      f"{PLATFORM_WORDS.get(here, here)}."}
-    for need in support._needs_of(m):
-        if need not in _BLOCKING_NEEDS:
-            continue
-        why = _need_blocks(need)
-        if why:
-            what = needs._WHAT.get(need, need)
-            return {"install_block": f"Needs {what}, which this computer can't give",
-                    "install_block_why": f"{m.name} {why}."}
+    for need, why in _blocking(m)[:1]:
+        what = needs._WHAT.get(need, need)
+        return {"install_block": f"Needs {what}, which this computer can't give",
+                "install_block_why": f"{m.name} {why}."}
     return {"install_block": "", "install_block_why": ""}
 
 
@@ -455,21 +485,26 @@ def _accounts_of(m) -> list[dict]:
 #   "title", "entries": [card ids]}] (one group with id "" on a shelf without groups),
 #   "entries": [card ids]}], "entries": [card], "unreadable": [{"id", "why"}]}: the shelves in
 #   their order (harness.entries.shelves), each entry on the shelf and group its manifest names,
-#   each group's entries by their GitHub stars, most first (harness.entries.stars.order; one whose
-#   stars were not read last, in the order adapters/index.yaml lists them).
+#   each group's entries in the catalog's order (harness.ui.catalog_needs.order): those with no
+#   hard requirement first, then those with one (a sign-in, account, licence or GPU it can't
+#   work without, met or not), each part by GitHub stars, most first (one whose stars were not
+#   read last in its part, in the order adapters/index.yaml lists them).
 def catalog() -> dict:
     from harness.entries import shelves as shelf_defs
-    from harness.entries import stars
+    from harness.ui import catalog_needs
 
     good, bad = _entries()
     cards = [card(e) for e in good.values()]
+    needy = {c["id"]: bool(c["needs"]) for c in cards}
     shelves = []
     for s in shelf_defs.SHELVES:
         on = [c for c in cards if c["shelf"] == s.id]
         groups = [{"id": g.id, "title": g.title,
-                   "entries": stars.order(c["id"] for c in on if c["group"] == g.id)}
+                   "entries": catalog_needs.order((c["id"] for c in on if c["group"] == g.id),
+                                                  needy)}
                   for g in s.groups] or [{"id": "", "title": "",
-                                          "entries": stars.order(c["id"] for c in on)}]
+                                          "entries": catalog_needs.order(
+                                              (c["id"] for c in on), needy)}]
         shelves.append({"id": s.id, "title": s.title, "short": s.short, "blurb": s.blurb,
                         "count": len(on),
                         "groups": groups,

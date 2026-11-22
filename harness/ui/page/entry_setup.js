@@ -675,7 +675,11 @@ async function drawEntrySetup(box, e){
   h.id = 'entry-setup-h-' + e.id; sec.setAttribute('aria-labelledby', h.id); sec.append(h);
   const redraw = () => drawEntrySetup(box, e);
   const group = (title, part) => { const g = el('div', 'es-group'); g.dataset.part = part; g.append(el('h5', null, title)); sec.append(g); return g; };
-  if (s.licence) sec.append(entryLicenceGroup(e, s.licence, l => { if (e.licence_accept) e.licence_accept.accepted = l.accepted; redraw(); }));
+  if (s.licence) sec.append(entryLicenceGroup(e, s.licence, l => {
+    if (e.licence_accept) e.licence_accept.accepted = l.accepted;
+    // Its "Needs you to accept ..." badge turns quiet (page/catalog.js).
+    if (typeof catalogNeedMet === 'function') catalogNeedMet(e, 'licence', !!l.accepted);
+    redraw(); }));
   if (!s.installed) { box.replaceChildren(sec); return; }
   const accounts = Object.fromEntries((s.accounts || []).map(a => [a.id, a]));
   const forService = new Set((d.services || []).flatMap(sv => (sv.accounts || []).map(a => a.id)));
