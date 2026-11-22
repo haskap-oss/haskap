@@ -466,7 +466,7 @@ ARCHIVE_SCHEMA = _obj({
 #   readers (their wording, harness.documents.answers), each call one confined process that
 #   reads only those folders and writes nothing (harness.documents.confined); and
 #   inspect_archive, which lists a ZIP archive and reads an entry without extracting anything
-#   (harness.agents.archive_tool's confined worker).
+#   (the confined worker, through harness.runtime.archive_reader).
 def file_tools(folder, workspace=None) -> list[Spec]:
     from pathlib import Path
 
@@ -510,16 +510,15 @@ def file_tools(folder, workspace=None) -> list[Spec]:
             return {"ok": False, "error": str(exc)}
 
     def inspect_archive(a: dict) -> tuple[str, bool]:
-        from harness.agents import archive_tool
-        from harness.runtime import archive_inspect
+        from harness.runtime import archive_inspect, archive_reader
 
         full, why = where(a.get("path"))
         if full is None:
             return why, True
         command = "read" if a.get("command") == "read" else "list"
-        answer = archive_tool.inspect(full, command=command, entry=str(a.get("entry") or ""),
-                                      max_bytes=max(1, min(int(a.get("max_kb") or 16), 256))
-                                      * 1024)
+        answer = archive_reader.inspect(full, command=command, entry=str(a.get("entry") or ""),
+                                        max_bytes=max(1, min(int(a.get("max_kb") or 16), 256))
+                                        * 1024)
         if "refused" in answer:
             return f"{a.get('path')}: {answer['refused']}", True
         result = answer["result"]
