@@ -13,6 +13,11 @@
 #                                            content type by suffix, a policy under which nothing
 #                                            in it runs), or to save (download); at most
 #                                            result_view.MAX_BYTES
+# GET  /api/agents/c/<id>/workspace/diff?action=<a...>
+#                                            the whole diff of one write or edit Haskap made
+#                                            there ({"diff": {path, status, added, removed, hunks,
+#                                            cut}}: harness.haskap_agents.activity.diff_of); the
+#                                            conversation's view carries only its start
 # POST /api/agents/c/<id>/workspace/delete {path}
 #                                            deleted (a file or a folder; never the workspace
 #                                            itself); refused while the conversation is in Trash;
@@ -24,7 +29,7 @@ from __future__ import annotations
 
 import re
 
-_PATH = re.compile(r"^/api/agents/c/(planner-[0-9a-f]{16})/workspace(/file|/delete)?$")
+_PATH = re.compile(r"^/api/agents/c/(planner-[0-9a-f]{16})/workspace(/file|/delete|/diff)?$")
 
 
 def _trashed(handler, cid: str) -> bool:
@@ -96,6 +101,15 @@ def get(handler, path: str, query: dict) -> bool:
         return True
     if not what:
         handler._json(200, view(handler, cid))
+        return True
+    if what == "/diff":
+        from harness.haskap_agents import activity
+
+        got = activity.diff_of(cid, (query.get("action") or [""])[0])
+        if got is None:
+            handler._json(404, {"error": "That change is no longer kept."})
+        else:
+            handler._json(200, {"diff": got})
         return True
     from harness.haskap_agents import workspace
     from harness.ui import result_view

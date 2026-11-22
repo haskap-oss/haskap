@@ -2,9 +2,10 @@
 # Purpose: Checks Haskap's workspace and same-named uploads in a real Chrome, at 1280 and 390,
 #   light and dark (page/workspace_panel.js, page/results.js, index.html addFiles, page/
 #   storage_settings.js): Haskap copies a zip from the Library into its workspace and extracts
-#   it, the chat shows each step as a quiet line, the Workspace button opens a panel listing the
-#   files (name, kind, size, age) where one opens in its viewer and one is deleted (said in the
-#   chat); an upload whose name is in the Library asks Keep both, Replace or Cancel, with "Do
+#   it, the chat shows each step in the turn's Timeline (page/new_planner.js; its own quiet lines
+#   are for a turn with none), the Workspace button opens a panel whose Files tab lists the files
+#   (name, kind, size, age) where one opens in its viewer and one is deleted (said in the chat as a
+#   quiet line); an upload whose name is in the Library asks Keep both, Replace or Cancel, with "Do
 #   this for all N" for several; the same bytes are said to be in the Library already and reused;
 #   with asking turned off in Settings, the new name is said in the corner notification and
 #   nothing goes into the chat.
@@ -82,6 +83,9 @@ def ww(world, monkeypatch, tmp_path):  # noqa: F811
 
 
 NOTES = "return [...document.querySelectorAll('[data-part=ws-note]')].map(n => n.innerText)"
+STEPS = ("const tl = document.querySelector('[data-part=np-timeline]'); tl.querySelector('[data-part=np-tl-head]').click();"
+         " const r = await until(() => tl.isConnected ? tl.querySelector('[data-part=np-rail]') : document.querySelector('[data-part=np-timeline] [data-part=np-rail]'), 5000);"
+         " return [...r.children].map(s => s.querySelector('.np-step-line').innerText.replace(/\\s+/g, ' ').trim())")
 PANEL = """const s = document.querySelector('[data-part=ws-side]');
   return s ? {facts: s.querySelector('[data-part=ws-facts]').innerText,
               files: [...s.querySelectorAll('[data-part=ws-file]')].map(r => r.dataset.path),
@@ -90,9 +94,9 @@ PANEL = """const s = document.querySelector('[data-part=ws-side]');
               sw: document.documentElement.scrollWidth} : null"""
 
 
-# Haskap copies budget.zip from the Library and extracts it; the chat says each step quietly; the
-# Workspace panel lists the files, opens one in its viewer and deletes one, at desktop and phone
-# width, light and dark.
+# Haskap copies budget.zip from the Library and extracts it; the turn's Timeline says each step; the
+# Workspace panel's Files tab lists the files, opens one in its viewer and deletes one, at desktop
+# and phone width, light and dark.
 def test_haskap_extracts_a_zip_and_the_workspace_panel_lists_opens_and_deletes(ww, tmp_path):
     page = Page(tmp_path / "chrome", width=1280, height=860)
     try:
@@ -110,16 +114,23 @@ def test_haskap_extracts_a_zip_and_the_workspace_panel_lists_opens_and_deletes(w
             await until(async () => {{ const v = await api('/api/agents/c/' + r.id); return !v.speaking && (v.messages || []).length > 3; }}, 60000);
             return r.id""", timeout=90)
         page.js(f"location.hash = '#planner/{cid}';"
-                " await until(() => document.querySelectorAll('[data-part=ws-note]').length >= 3, 30000); return 1")
-        notes = page.js(NOTES)
-        assert notes == ["Copied budget.zip from your Library into the workspace",
-                         "Extracted budget.zip · 3 files", "Wrote notes/totals.md"], notes
+                " await until(() => document.querySelector('[data-part=np-timeline][data-state=done]'), 30000); return 1")
+        head = page.js("return document.querySelector('[data-part=np-tl-head]').innerText.replace(/\\s+/g, ' ').trim()")
+        assert head.startswith("Worked for ") and head.endswith(
+            "· Copied in 1 file, extracted 1 archive, wrote 1 file"), head
+        steps = page.js(STEPS)
+        assert steps[0].startswith("Copied budget.zip from your Library into the workspace · "), steps
+        assert steps[1].startswith("Extracted budget.zip 3 files · "), steps
+        assert steps[2].startswith("Wrote notes/totals.md new · "), steps
+        # The quiet lines are the Timeline's now: not said twice.
+        assert page.js(NOTES) == []
         # Quiet lines, not the notice pills of who joined.
         assert page.js("return document.querySelectorAll('[data-part=np-notice]').length") == 0
         button = page.js("return document.querySelector('[data-part=ws-open]').innerText")
         assert button == "Workspace · 5 files", button
         _shot(page, "notes-1280-light.png")
         page.js("document.querySelector('[data-part=ws-open]').click();"
+                " (await until(() => document.querySelector('[data-part=ws-tab][data-tab=files]'), 10000)).click();"
                 " await until(() => document.querySelectorAll('[data-part=ws-file]').length === 5, 20000); return 1")
         p = page.js(PANEL)
         assert p["facts"].startswith("5 files · "), p

@@ -359,6 +359,24 @@ def brief(doc: dict, text: str, gid: str = "", label: str = "", conv=None) -> st
 #   {"guest", "name", "stopped": True, "failed": True}.
 def _speak(conv, row: dict, text: str, opener, *, asked: str = "person", cancelled=None,
            joined: bool = False, label: str = "") -> dict:
+    from harness.haskap_agents import activity
+
+    g = GUESTS[row["id"]]
+    # What its turn does is recorded call by call while it runs (activity), as its own turn.
+    with activity.turn(conv.id, conv.root, g.id, g.name) as t:
+        out = _speak_turn(conv, row, text, opener, asked=asked, cancelled=cancelled,
+                          joined=joined, label=label)
+        if t:
+            t["state"] = ("stopped" if out.get("stopped") else
+                          "failed" if out.get("failed") else "done")
+        return out
+
+
+# One guest's turn (see _speak, which records it as a turn).
+def _speak_turn(conv, row: dict, text: str, opener, *, asked: str = "person", cancelled=None,
+                joined: bool = False, label: str = "") -> dict:
+    from harness.haskap_agents import activity
+
     g = GUESTS[row["id"]]
     with conv.mu:
         floor.touch(conv.doc, g.id)
@@ -398,7 +416,8 @@ def _speak(conv, row: dict, text: str, opener, *, asked: str = "person", cancell
 
         kind = support.connection_of(hosting.split(row["connection"])[0])
         # (On a voice call a guest only speaks: no tools of the call; harness.voice.)
-        server = tools.Server(tools.guest_tools(give, kind, claim=take))
+        server = tools.Server(tools.guest_tools(give, kind, claim=take),
+                              recorder=activity.Recorder(conv.id, conv.root, g.id, g.name))
         session = None
         try:
             session = hosting.open_session(row["connection"], instructions(g), server.path,

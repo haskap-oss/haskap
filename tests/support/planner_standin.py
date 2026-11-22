@@ -9,8 +9,9 @@
 #
 # A turn: while ``holding`` is set it waits (and ends as interrupted when the person's Stop
 # cancels it); it then takes ``delay`` seconds; with ``failing`` set it fails; else it takes the next queued script of steps
-# (``queue``: ("call", tool, arguments) calls a tool, ("text", s) ends the turn with s), or
-# answers ``reply``. Every turn's text is kept in ``texts``; every session's opening keywords in
+# (``queue``: ("call", tool, arguments) calls a tool, ("wait", name) waits until the test sets
+# ``gate(name)`` (or the turn is stopped), ("text", s) ends the turn with s), or answers
+# ``reply``. Every turn's text is kept in ``texts``; every session's opening keywords in
 # ``opened``.
 
 from __future__ import annotations
@@ -35,6 +36,11 @@ class PlannerStandin:
         self.texts: list[str] = []
         self.opened: list[dict] = []
         self.started = threading.Event()        # set when a turn has begun
+        self.gates: dict[str, threading.Event] = {}
+
+    # Returns: The gate ``name`` a ("wait", name) step waits for (set it to let the turn go on).
+    def gate(self, name: str) -> threading.Event:
+        return self.gates.setdefault(name, threading.Event())
 
     # broker.session's signature. Returns: (a session, {}).
     def open(self, **kw):
@@ -72,6 +78,11 @@ class _Session:
         for step in ctl.queue.pop(0) if ctl.queue else [("text", ctl.reply)]:
             if step[0] == "call":
                 self._mcp("tools/call", {"name": step[1], "arguments": step[2]})
+            elif step[0] == "wait":
+                gate, until = ctl.gate(step[1]), time.monotonic() + HOLD_SECONDS
+                while not gate.wait(0.05) and time.monotonic() < until:
+                    if kw["cancelled"]():
+                        return {"status": "interrupted", "failure": None, "requests": 1}
             else:
                 return {"status": "completed", "text": step[1], "requests": 1,
                         "usage": {"inputTokens": 10, "outputTokens": 2}}

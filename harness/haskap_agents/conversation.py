@@ -44,7 +44,7 @@ import threading
 import time
 from pathlib import Path
 
-from harness.haskap_agents import hosting, tools
+from harness.haskap_agents import activity, hosting, tools
 
 SKILLS = Path(__file__).resolve().parent / "skills"
 # The most clarifying questions one conversation may ask (spec-kit's rule).
@@ -149,6 +149,8 @@ def delete(cid: str, root: Path | None = None) -> dict:
         had = workspace.remove(cid, root)
     except (OSError, ValueError):
         had = False
+    with contextlib.suppress(Exception):
+        activity.remove(cid, root)
     try:
         (store(root) / f"{cid}.json").unlink()
         return {"conversation": True, "workspace": had}
@@ -246,6 +248,9 @@ class Conversation:
             out = copy.deepcopy(self.doc)
         out["speaking"] = speaking
         out["live"] = self.session is not None
+        # What Haskap and its guests did, call by call, by turn (the running one too).
+        with contextlib.suppress(Exception):
+            out["activity"] = activity.view(self.id, self.root)
         out["requests"] = {"used": self.requests_used(), "limit": self.request_allowance()}
         if hosting.through_gateway(self.doc.get("connection") or ""):
             from harness.haskap_agents import gateway
@@ -286,9 +291,14 @@ class Conversation:
         with contextlib.suppress(OSError):
             self.save()
 
-    # Appends a message ``who`` said.
+    # Appends a message ``who`` said; one said during an agent's turn carries that turn's id
+    #   ("turn": harness.haskap_agents.activity), so the page shows what the turn did with it.
     def add(self, who: str, text: str, **extra) -> dict:
         msg = {"who": who, "text": str(text or ""), "at": _now(), **extra}
+        if who != "person" and "turn" not in msg:
+            tid = activity.running_turn(self.id)
+            if tid:
+                msg["turn"] = tid
         with self.mu:
             self.doc["messages"].append(msg)
         return msg
@@ -363,7 +373,8 @@ class Conversation:
     def _open(self, opener) -> bool:
         if self.session is not None:
             return False
-        self.server = tools.Server(self.specs())
+        self.server = tools.Server(self.specs(), recorder=activity.Recorder(
+            self.id, self.root, "haskap", AGENT_NAMES.get(self.AGENT, self.AGENT)))
         try:
             self.session = hosting.open_session(self.doc["connection"], skill(self.SKILL),
                                                 self.server.path, opener, place=self.place(),
@@ -548,8 +559,16 @@ class Conversation:
             self.doc["pending"] = None
             self.doc["stop"] = {**stop, "prompt": prompt, "images": list(images or [])}
         self.add("haskap", stop["error"], stop=stop["kind"])
+        self._end_turn("stopped")
         self.save()
         raise TurnStopped(stop["error"])
+
+    # Ends the turn this conversation records now (activity), as ``state``; once.
+    def _end_turn(self, state: str) -> None:
+        t, self._turn = getattr(self, "_turn", None), None
+        if t:
+            with contextlib.suppress(Exception):
+                activity.end_turn(self.id, self.root, t, state)
 
     # Runs one turn of the agent with ``text`` (what the person said, already recorded).
     # Inputs: ``opener`` a session opener (broker.session's signature) or None.
@@ -563,6 +582,11 @@ class Conversation:
             raise Busy("Someone is speaking in this conversation; wait for them to finish.")
         with _STOP_MU:
             stop_ev = _STOPS.setdefault(self.id, threading.Event())
+        # What this turn does is recorded call by call while it runs (activity).
+        self._turn = None
+        with contextlib.suppress(Exception):
+            self._turn = activity.begin_turn(self.id, self.root, "haskap",
+                                             AGENT_NAMES.get(self.AGENT, self.AGENT))
         try:
             held = self._held(stop_ev.is_set())
             if held is not None:
@@ -624,9 +648,11 @@ class Conversation:
                 self.doc["stop"] = None
             self.add(self.AGENT, str(r.get("text") or "").strip())
             self.after_turn()
+            self._end_turn("done")
             self.save()
             return self.view()
         finally:
+            self._end_turn("stopped")
             with _STOP_MU:
                 _STOPS.pop(self.id, None)
             lock.release()

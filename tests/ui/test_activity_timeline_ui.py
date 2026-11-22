@@ -1,0 +1,314 @@
+# tests/ui/test_activity_timeline_ui.py
+# Purpose: Checks what Haskap did, shown in its message as a Timeline, in a real Chrome at 1280
+#   and 390, light and dark (page/new_planner.js npTimeline, page/workspace_panel.js): while the
+#   turn works, "Working 0:07 · 9 actions" with its timer, each step in present-tense words while
+#   it runs and past tense once done, like steps in a row as one ("Read 3 files") with their names
+#   in view, a running command's live tail and an edit's diff shown without a click, and the
+#   Workspace button saying "working"; when the turn ends it folds to one line ("Worked for 9 s ·
+#   ... · 1 refused · 1 failed") with the failure and the refusal open under it and the changed
+#   files as chips that open the Workspace panel's Changes tab; the panel's Activity, Files (by
+#   folder, marked New or Changed), Changes and Terminal (the refusal included) tabs.
+# Used by: pytest (scripts/run_tests.py collects it).
+#
+# Haskap's turns are the stand-in planner's (tests/support/planner_standin.py), calling Haskap's
+# real tools; nothing reaches a provider. HASKAP_TEST_SHOTS names a directory for screenshots (its
+# "timeline" folder).
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+import pytest
+
+from harness.runtime import confine
+from tests.journeys.test_ui_journey import CAN, CHROME, WHY
+from tests.planning.test_team_tree_ui import world  # noqa: F401 - the fixture
+from tests.support import planner_standin, signin
+from tests.support.browser import Page
+from tests.support.shots import shots_folder
+
+pytestmark = [pytest.mark.browser,
+              pytest.mark.skipif(CHROME is None, reason="no headless Chrome here"),
+              pytest.mark.skipif(not CAN, reason=f"no sandbox here: {WHY}"),
+              pytest.mark.skipif(confine.abi() < 6, reason="no Landlock ABI 6")]
+
+SHOTS = shots_folder("timeline")
+SIZES = ((1280, 860), (390, 844))
+
+
+def _shot(page, name: str) -> None:
+    if SHOTS.name:
+        page.js("await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); return 1")
+        page.shot(SHOTS / name)
+
+
+def _media(page, scheme: str) -> None:
+    page.call("Emulation.setEmulatedMedia", features=[{"name": "prefers-color-scheme",
+                                                       "value": scheme}])
+
+
+# The stand-in installation with Haskap's model chosen; the risky-command check refuses any
+# "pip install" (so a refusal is certain here). Returns: the world with "standin".
+@pytest.fixture
+def tw(world, monkeypatch):  # noqa: F811
+    from harness.runtime import agent_profiles as ap
+    from harness.runtime import download_scope
+    from harness.ui import server
+    from tests.support import team_world
+
+    monkeypatch.setattr(server.UIState, "github_status", lambda self: {
+        "connected": True, "login": "octo", "source": "token", "can_disconnect": True})
+    monkeypatch.setattr(server.UIState, "target_chosen", lambda self: True)
+    team_world.routes(monkeypatch, connected=("claude-code",))
+    ap.save("spec", {"route": "claude-code", "model": "anthropic/claude-haiku-5-5"}, [])
+    real = download_scope.check_command
+
+    def check(command, *a, **k):
+        if "pip install" in command:
+            return SimpleNamespace(allowed=False, reason="it installs packages from the internet, "
+                                   "and commands in the workspace have no network")
+        return real(command, *a, **k)
+
+    monkeypatch.setattr(download_scope, "check_command", check)
+    return {**world, "standin": planner_standin.install(monkeypatch)}
+
+
+TURN = [
+    ("call", "workspace_write", {"path": "notes/findings.md", "about": "what I found",
+                                 "text": "# Findings\nTide drops frames on the laptop.\n"}),
+    ("call", "workspace_write", {"path": "frames/laptop.csv", "text": "frame,ms\n1,33.3\n"}),
+    ("call", "workspace_write", {"path": "frames/desktop.csv", "text": "frame,ms\n1,16.7\n"}),
+    ("call", "workspace_read", {"path": "frames/laptop.csv"}),
+    ("call", "workspace_read", {"path": "frames/desktop.csv"}),
+    ("call", "workspace_read", {"path": "notes/findings.md"}),
+    ("call", "workspace_edit", {"path": "notes/findings.md",
+                                "find": "Tide drops frames on the laptop.",
+                                "replace": "Energy Saver caps the laptop at 30 fps."}),
+    ("call", "workspace_run", {"command": "for i in 1 2 3 4 5 6 7 8 9 10 11 12; do "
+                                          "echo frame $i 33.3 ms; sleep 0.5; done"}),
+    ("call", "workspace_run", {"command": "echo 'No module named matplotlib' >&2; exit 1"}),
+    ("call", "workspace_run", {"command": "pip install matplotlib"}),
+    ("wait", "end"),
+    ("text", "Chrome’s Energy Saver caps the laptop at 30 fps; the numbers are in "
+             "notes/findings.md."),
+]
+
+LIVE = """const tl = document.querySelector('[data-part=np-timeline][data-state=working]');
+  if (!tl) return null;
+  const run = tl.querySelector('[data-part=np-step][data-state=running]');
+  return {head: tl.querySelector('[data-part=np-tl-head]').innerText.replace(/\\s+/g, ' ').trim(),
+          timer: (tl.querySelector('[data-part=np-tl-head] [data-part=np-tl-timer]') || {}).innerText,
+          group: [...tl.querySelectorAll('[data-part=np-step-group]')].map(g => g.innerText.replace(/\\s+/g, ' ').trim()),
+          run: run ? run.querySelector('.np-step-line').innerText.replace(/\\s+/g, ' ').trim() : '',
+          tail: run && run.querySelector('[data-part=np-term-body]') ? run.querySelector('[data-part=np-term-body]').innerText : '',
+          exit: run && run.querySelector('[data-part=np-exit]') ? run.querySelector('[data-part=np-exit]').innerText : '',
+          diff: [...tl.querySelectorAll('[data-part=np-tl-diff] .er-diff-lines > div')].map(r => r.dataset.kind + ':' + r.querySelector('.t').innerText),
+          steps: [...tl.querySelectorAll('[data-part=np-rail] > [data-part=np-step]')].map(s => s.dataset.state + ':' + s.querySelector('.np-step-line').innerText.replace(/\\s+/g, ' ').trim()),
+          button: document.querySelector('[data-part=ws-open]').innerText.replace(/\\s+/g, ' ').trim(),
+          working: !!document.querySelector('[data-part=ws-open] [data-part=ws-working]'),
+          oldLine: !!document.querySelector('[data-part=np-working]'),
+          notes: document.querySelectorAll('[data-part=ws-note]').length,
+          chev: [...tl.querySelectorAll('.np-step-line[aria-expanded] > .ui-chev')].length,
+          marks: [...tl.querySelectorAll('[data-part=np-step]:not([data-state=running]) > .np-mk .st-ic')].map(i => i.dataset.st),
+          sw: document.documentElement.scrollWidth, iw: innerWidth}"""
+DONE = """const tl = document.querySelector('[data-part=np-timeline][data-state=done]');
+  if (!tl) return null;
+  const msg = tl.closest('.np-msg');
+  return {head: tl.querySelector('[data-part=np-tl-head]').innerText.replace(/\\s+/g, ' ').trim(),
+          expanded: tl.querySelector('[data-part=np-tl-head]').getAttribute('aria-expanded'),
+          chev: !!tl.querySelector('[data-part=np-tl-head] > .ui-chev'),
+          attn: [...tl.querySelectorAll('[data-part=np-tl-attention] > [data-part=np-step]')].map(s => s.dataset.state + ':' + s.innerText.replace(/\\s+/g, ' ').trim()),
+          chips: [...tl.querySelectorAll('[data-part=np-tl-file]')].map(c => c.dataset.tone + ':' + c.innerText),
+          rail: !!tl.querySelector('[data-part=np-rail]'),
+          who: msg.dataset.who, reply: msg.innerText.includes('Energy Saver caps the laptop at 30 fps; the numbers'),
+          button: document.querySelector('[data-part=ws-open]').innerText.replace(/\\s+/g, ' ').trim(),
+          sw: document.documentElement.scrollWidth, iw: innerWidth}"""
+PANEL = """const s = document.querySelector('[data-part=ws-side]');
+  if (!s) return null;
+  return {tabs: [...s.querySelectorAll('[data-part=ws-tab]')].map(t => t.innerText + (t.getAttribute('aria-selected') === 'true' ? '*' : '')),
+          box: s.getBoundingClientRect().toJSON(), iw: innerWidth, sw: document.documentElement.scrollWidth}"""
+
+
+# Haskap works: the Timeline is live (timer, present-tense words, the reads grouped with their
+# names, the edit's diff, the command's tail), then folds when the turn ends, keeping the failure,
+# the refusal and the changed files in view; the Workspace panel's four tabs; at both widths, light
+# and dark.
+def test_the_timeline_is_live_then_folds_and_the_workspace_panel_has_its_tabs(tw, tmp_path):
+    page = Page(tmp_path / "chrome", width=1280, height=860)
+    try:
+        signin.open_signed_in(page, tw, "/")
+        page.js("await until(() => document.getElementById('attach'), 30000); return 1")
+        tw["standin"].queue.append(TURN)
+        cid = page.js(f"""const r = await post('/api/agents/planner', {{request: 'Why does Tide stutter on my laptop?',
+              connection: '{planner_standin.CONNECTION}', request_id: 'rq-' + Date.now()}});
+            if (!r.id) throw new Error(JSON.stringify(r)); return r.id""", timeout=60)
+        page.js(f"location.hash = '#planner/{cid}'; return 1")
+        # While the command runs: its tail, live.
+        live = page.js("await until(() => { const t = document.querySelector('[data-part=np-timeline][data-state=working] [data-part=np-step][data-state=running] [data-part=np-term-body]');"
+                       " return t && /frame 3 /.test(t.innerText); }, 60000);" + LIVE, timeout=90)
+        assert live["head"].startswith("Working ") and " · 8 actions" in live["head"], live
+        assert live["timer"] and ":" in live["timer"], live
+        assert live["run"].startswith("Running for i in 1 2 3"), live
+        assert "frame 1 33.3 ms" in live["tail"] and live["exit"] == "running", live
+        assert live["group"] == ["Read 3 files laptop.csv, desktop.csv, findings.md"], live
+        # The edit's diff, without a click.
+        assert "del:Tide drops frames on the laptop." in live["diff"], live
+        assert "add:Energy Saver caps the laptop at 30 fps." in live["diff"], live
+        # Past tense once done; the marks are page/status.js's.
+        assert live["steps"][0].startswith("done:Wrote notes/findings.md"), live
+        assert any(s.startswith("done:Edited notes/findings.md +1 −1") for s in live["steps"]), live
+        assert set(live["marks"]) == {"completed"} and live["chev"] >= 2, live
+        assert live["working"] and live["button"].endswith("working"), live
+        assert not live["oldLine"] and live["notes"] == 0, live
+        for scheme in ("light", "dark"):
+            _media(page, scheme)
+            for w, h in SIZES:
+                page.size(w, h)
+                got = page.js(LIVE)
+                assert got and got["sw"] <= got["iw"] + 1, (w, scheme, got)
+                _shot(page, f"live-{w}-{scheme}.png")
+        _media(page, "light")
+        page.size(1280, 860)
+        # The failure and the refusal, still while it works.
+        page.js("await until(() => document.querySelectorAll('[data-part=np-timeline][data-state=working] [data-part=np-step][data-state=refused]').length === 1, 60000); return 1",
+                timeout=90)
+        live = page.js(LIVE)
+        assert any(s.startswith("failed:Failed: echo") for s in live["steps"]), live
+        assert any(s.startswith("refused:Refused: pip install matplotlib") for s in live["steps"]), live
+        assert "blocked" in live["marks"] and "failed" in live["marks"], live
+        tw["standin"].gate("end").set()
+        # The turn ends: one line, the failure and refusal open under it, the changed files as chips.
+        done = page.js("await until(() => document.querySelector('[data-part=np-timeline][data-state=done]'), 30000);" + DONE)
+        assert done["head"].startswith("Worked for "), done
+        assert "Wrote 3 files, read 3 files, edited 1 file, ran 2 commands" in done["head"], done
+        assert done["head"].endswith("· 1 refused · 1 failed"), done
+        assert done["expanded"] == "false" and done["chev"] and not done["rail"], done
+        assert [a.split(":")[0] for a in done["attn"]] == ["failed", "refused"], done
+        assert "It ended with exit code 1." in done["attn"][0], done
+        assert "The command was not run: it installs packages" in done["attn"][1], done
+        assert "No module named matplotlib" in done["attn"][0], done
+        assert done["chips"] == ["new:notes/findings.md · new", "new:frames/laptop.csv · new",
+                                 "new:frames/desktop.csv · new",
+                                 "changed:notes/findings.md · +1 −1"], done
+        assert done["who"] == "planner" and done["reply"], done
+        assert done["button"] == "Workspace · 3 files", done
+        for scheme in ("light", "dark"):
+            _media(page, scheme)
+            for w, h in SIZES:
+                page.size(w, h)
+                got = page.js(DONE)
+                assert got["sw"] <= got["iw"] + 1, (w, scheme, got)
+                _shot(page, f"folded-{w}-{scheme}.png")
+        _media(page, "light")
+        page.size(1280, 860)
+        # Unfolded: every step, in past-tense words.
+        steps = page.js("""document.querySelector('[data-part=np-timeline] [data-part=np-tl-head]').click();
+            const r = await until(() => document.querySelector('[data-part=np-timeline] [data-part=np-rail]:not([data-part=np-tl-attention])'), 5000);
+            return [...r.children].map(s => s.querySelector('.np-step-line').innerText.replace(/\\s+/g, ' ').trim())""")
+        assert steps[0].startswith("Wrote notes/findings.md") and steps[3].startswith("Read 3 files"), steps
+        assert steps[5].startswith("Ran for i in 1 2 3") and "exit 0" in steps[5], steps
+        _shot(page, "unfolded-1280-light.png")
+        # A chip opens the Workspace panel on Changes, that change first.
+        page.js("""document.querySelector('[data-part=np-timeline] [data-part=np-tl-head]').click();
+            await until(() => document.querySelector('[data-part=np-tl-file][data-tone=changed]'), 5000);
+            document.querySelector('[data-part=np-tl-file][data-tone=changed]').click();
+            await until(() => document.querySelector('[data-part=ws-changes]'), 10000); return 1""")
+        p = page.js(PANEL)
+        assert p["tabs"] == ["Activity · 10", "Files · 3", "Changes · 4*", "Terminal · 3"], p
+        picked = page.js("""const c = document.querySelector('[data-part=ws-change][data-picked=true]');
+            return [c.querySelector('.ws-change-when').innerText, c.querySelector('.er-diff-path').innerText,
+                    document.querySelectorAll('[data-part=ws-change]').length]""")
+        assert picked[0].startswith("Edited by Haskap at ") and picked[1] == "notes/findings.md", picked
+        assert picked[2] == 4, picked
+        # Activity: every call, reads included.
+        act = page.js("""document.querySelector('[data-part=ws-tab][data-tab=activity]').click();
+            const s = await until(() => document.querySelector('[data-part=ws-activity]'), 5000);
+            return {turns: [...s.querySelectorAll('[data-part=ws-turn]')].map(t => t.innerText),
+                    steps: [...s.querySelectorAll('[data-part=np-step]')].map(x => x.dataset.kind + ':' + x.dataset.state)}""")
+        assert len(act["turns"]) == 1 and act["turns"][0].startswith("HASKAP · ") or \
+            act["turns"][0].lower().startswith("haskap · "), act
+        assert [s.split(":")[0] for s in act["steps"]] == ["write", "write", "write", "read", "read",
+                                                           "read", "edit", "run", "run", "run"], act
+        # Files: by folder, newest first, marked New.
+        files = page.js("""document.querySelector('[data-part=ws-tab][data-tab=files]').click();
+            await until(() => document.querySelectorAll('[data-part=ws-file]').length === 3, 10000);
+            return {folders: [...document.querySelectorAll('[data-part=ws-folder]')].map(f => f.innerText),
+                    rows: [...document.querySelectorAll('[data-part=ws-file]')].map(r => r.dataset.path + ':' + ((r.querySelector('[data-part=ws-mark]') || {}).innerText || ''))}""")
+        assert sorted(files["folders"]) == ["frames/", "notes/"], files
+        assert sorted(files["rows"]) == ["frames/desktop.csv:New", "frames/laptop.csv:New",
+                                         "notes/findings.md:New"], files
+        # Terminal: every command, the refusal included.
+        term = page.js("""document.querySelector('[data-part=ws-tab][data-tab=terminal]').click();
+            const s = await until(() => document.querySelector('[data-part=ws-terminal]'), 5000);
+            return {refused: [...s.querySelectorAll('[data-part=ws-refused]')].map(r => r.innerText.replace(/\\s+/g, ' ').trim()),
+                    exits: [...s.querySelectorAll('[data-part=np-exit]')].map(e => e.innerText),
+                    tail: s.querySelector('[data-part=np-term-body]') ? s.querySelectorAll('[data-part=np-term-body]')[1].innerText : ''}""")
+        assert len(term["refused"]) == 1 and term["refused"][0].startswith("Refused: pip install matplotlib"), term
+        assert term["exits"] == ["exit 1", "exit 0"], term
+        assert "frame 12 33.3 ms" in term["tail"], term
+        for scheme in ("light", "dark"):
+            _media(page, scheme)
+            for w, h in SIZES:
+                page.size(w, h)
+                for tab in ("activity", "files", "changes", "terminal"):
+                    page.js(f"document.querySelector('[data-part=ws-tab][data-tab={tab}]').click();"
+                            " await new Promise(r => setTimeout(r, 250)); return 1")
+                    got = page.js(PANEL)
+                    assert got["box"]["left"] >= 0 and got["box"]["right"] <= got["iw"] + 1, (w, tab, got)
+                    assert got["sw"] <= got["iw"] + 1, (w, tab, got)
+                    _shot(page, f"panel-{tab}-{w}-{scheme}.png")
+        assert page.errors == [], page.errors
+    finally:
+        page.quit()
+
+
+GUEST = """const m = await until(() => document.querySelector('[data-part=np-sources] [data-part=np-timeline]'), 20000);
+  const tl = m.closest('[data-part=np-sources]');
+  return {who: tl.querySelector('.np-who').innerText, head: m.querySelector('[data-part=np-tl-head]').innerText.replace(/\\s+/g, ' ').trim(),
+          card: !!tl.querySelector('[data-part=sources-card]'), sw: document.documentElement.scrollWidth, iw: innerWidth}"""
+
+
+# A guest's turn (the Researcher) has its own Timeline in its own message, above its Sources card;
+# the Workspace panel's Activity tab lists its calls under its name; light and dark, both widths.
+def test_a_guests_turn_has_its_own_timeline_and_is_in_the_activity_tab(journey, tmp_path,
+                                                                      monkeypatch):
+    from harness.haskap_agents import groupchat, planner, researcher
+    from tests.haskap_agents.test_haskap_agents import CLAUDE, opener
+    from tests.haskap_agents.test_researcher import GROW, WIKI, Engines
+
+    monkeypatch.setattr(researcher, "ENGINES", Engines())
+    answer = {"answer": "Haskap is an edible blue honeysuckle berry [1]. It is hardy to about "
+                        "-46 C [2].",
+              "sources": [{"title": "Haskap - Wikipedia", "url": WIKI},
+                          {"title": "Growing haskap", "url": GROW}]}
+    op, _made = opener([[("call", "workspace_write", {"path": "notes/berries.md",
+                                                      "text": "haskap\n"}),
+                         ("text", "Hello! What would you like to do?")]],
+                       [[("call", "quick_answer", {"question": "How hardy is haskap?"}),
+                         ("call", "give_answer", answer), ("text", "ok")]])
+    v = planner.start("I want to grow haskap berries", CLAUDE, opener=op)
+    groupchat.post(v["id"], "@Researcher how cold-hardy is haskap?", opener=op)
+    page = Page(tmp_path / "chrome", width=1280, height=860)
+    try:
+        signin.open_signed_in(page, journey, f"/#planner/{v['id']}")
+        g = page.js(GUEST)
+        assert g["who"].startswith("Researcher") and g["card"], g
+        assert g["head"].startswith("Worked for "), g
+        assert "asked vane, checked its answer" in g["head"].lower(), g
+        act = page.js("""document.querySelector('[data-part=ws-open]').click();
+            (await until(() => document.querySelector('[data-part=ws-tab][data-tab=activity]'), 10000)).click();
+            const s = await until(() => document.querySelector('[data-part=ws-activity]'), 5000);
+            return {turns: [...s.querySelectorAll('[data-part=ws-turn]')].map(t => t.innerText.toLowerCase()),
+                    kinds: [...s.querySelectorAll('[data-part=np-step]')].map(x => x.dataset.kind)}""")
+        assert [t.split(" · ")[0] for t in act["turns"]] == ["haskap", "researcher"], act
+        assert act["kinds"] == ["write", "quick_answer", "give_answer"], act
+        for scheme in ("light", "dark"):
+            _media(page, scheme)
+            for w, h in SIZES:
+                page.size(w, h)
+                got = page.js(GUEST)
+                assert got["sw"] <= got["iw"] + 1, (w, scheme, got)
+                _shot(page, f"guest-{w}-{scheme}.png")
+        assert page.errors == [], page.errors
+    finally:
+        page.quit()

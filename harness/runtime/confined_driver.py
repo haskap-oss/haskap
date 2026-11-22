@@ -27,6 +27,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import secrets
 import shutil
@@ -172,7 +173,8 @@ def _environment(base: dict[str, str], scratch: Path, token: str) -> dict[str, s
 # Inputs: args follow the driver's path on its command line; cwd is its working folder
 #   (readable, writable only when it is in writable); writable are the only folders it may
 #   change (besides its scratch); readable are further folders it may read; stdin is sent to
-#   it; cancel, when set, stops it at once.
+#   it; cancel, when set, stops it at once; on_start, when given, is called with its scratch
+#   folder once the driver is there (a caller reads its progress there; nothing else changes).
 # Returns: A Result. The CPU, memory and file limits are the driver's to set (request sends
 #   them); the wall time, output and cancellation are enforced here.
 # Errors: Unavailable when the driver cannot run (driver.unavailable says why) or confinement
@@ -181,7 +183,7 @@ def _environment(base: dict[str, str], scratch: Path, token: str) -> dict[str, s
 #   whole process tree before returning.
 def run(args: list[str], *, cwd: Path, writable: list[Path], readable: list[Path] = (),
         limits: Limits = DEFAULT_LIMITS, stdin: str = "",
-        cancel: threading.Event | None = None, driver: Driver) -> Result:
+        cancel: threading.Event | None = None, driver: Driver, on_start=None) -> Result:
     from harness.runtime import confine, confine_check, run_control, untrusted
     from harness.runtime.run_env import subprocess_env
 
@@ -199,6 +201,10 @@ def run(args: list[str], *, cwd: Path, writable: list[Path], readable: list[Path
         for src, name in driver.files:
             shutil.copyfile(src, scratch / name)
         script = scratch / driver.files[0][1]
+        if on_start is not None:
+            # Where the driver works, for a caller that shows its progress (it only reads there).
+            with contextlib.suppress(Exception):
+                on_start(scratch)
         for p in writable:
             Path(p).mkdir(parents=True, exist_ok=True)
         allowed = [*(Path(p) for p in writable), scratch]
@@ -284,14 +290,14 @@ def _why(code: int, stderr: str) -> str:
 # Errors: Unavailable through run.
 def request(req: dict, *, cwd: Path, writable: list[Path], readable: list[Path] = (),
             limits: Limits = DEFAULT_LIMITS, cancel: threading.Event | None = None,
-            driver: Driver) -> dict:
+            driver: Driver, on_start=None) -> dict:
     import json
 
     limits = limits or DEFAULT_LIMITS
     res = run([], cwd=cwd, writable=writable, readable=readable, limits=limits,
               stdin=json.dumps({**req, "limits": [limits.cpu_seconds, limits.memory_mb,
                                                  limits.file_mb]}), cancel=cancel,
-              driver=driver)
+              driver=driver, on_start=on_start)
     info = {"stopped": res.stopped, "seconds": res.seconds, "code": res.code, "said": res.said()}
     line = next((ln for ln in reversed(res.stdout.splitlines()) if ln.startswith(driver.mark)), "")
     if line and not res.stopped:
