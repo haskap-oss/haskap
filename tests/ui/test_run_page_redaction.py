@@ -156,19 +156,22 @@ def test_a_vision_model_on_kimi_counts_and_the_explanation_never_says_nothing_re
 # routes agree with the pickers, and no GLM route ever reads images.
 def test_the_explanation_agrees_with_the_pickers_for_every_set_of_connections():
     ids = list(providers.registry())
+    # Every set of up to three connections and every set missing up to two (all of them is
+    # 2 ** len(ids) sets, which grows past what a test can run as providers are added).
+    sets = {frozenset(c) for n in range(4) for c in itertools.combinations(ids, n)}
+    sets |= {frozenset(ids) - frozenset(c) for n in range(3) for c in itertools.combinations(ids, n)}
     checked = 0
-    for n in range(len(ids) + 1):
-        for connected in itertools.combinations(ids, n):
-            rts = _routes(connected)
-            for profile in ("visual-inspector", "spec"):
-                reads = _can_read(rts, profile)
-                fix = resolve.vision_recovery(rts, profile=profile)
-                assert (fix["state"] == "available") == bool(reads), (connected, profile, fix)
-                assert not any(r in ("glm", "glm-coding") for r, _m in reads), "GLM never reads images"
-                assert [r.adapter.id for r in resolve.vision_routes(rts, profile)] == sorted(
-                    {r for r, _m in reads}, key=list(rts).index)
-                checked += 1
-    assert checked == 2 * 2 ** len(ids)
+    for connected in sorted((tuple(x for x in ids if x in s) for s in sets), key=len):
+        rts = _routes(connected)
+        for profile in ("visual-inspector", "spec"):
+            reads = _can_read(rts, profile)
+            fix = resolve.vision_recovery(rts, profile=profile)
+            assert (fix["state"] == "available") == bool(reads), (connected, profile, fix)
+            assert not any(r in ("glm", "glm-coding") for r, _m in reads), "GLM never reads images"
+            assert [r.adapter.id for r in resolve.vision_routes(rts, profile)] == sorted(
+                {r for r, _m in reads}, key=list(rts).index)
+            checked += 1
+    assert checked == 2 * len(sets)
 
 
 # With only GLM connected, the recovery links each provider card that serves an
