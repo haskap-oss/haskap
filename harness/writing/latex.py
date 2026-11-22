@@ -91,6 +91,30 @@ def templates_words() -> str:
                      for r in runtime.templates())
 
 
+# Files at least this big are linked from the installed cache rather than copied.
+_LINK_FROM = 256 * 1024
+
+
+# Makes one compile's own cache at dst from the installed one at src: the same folders, the
+# large files (the bundle's data, the format) linked read-only, the small ones (Tectonic's lock
+# and hash files, fontconfig's caches) copied, so Tectonic can take its locks and fontconfig
+# can write without touching the pinned toolchain, which stays read-only.
+# Returns: dst.
+def _run_cache(src: Path, dst: Path) -> Path:
+    for path in sorted(src.rglob("*")):
+        rel = path.relative_to(src)
+        if path.is_dir() and not path.is_symlink():
+            (dst / rel).mkdir(parents=True, exist_ok=True)
+        elif path.is_file():
+            (dst / rel).parent.mkdir(parents=True, exist_ok=True)
+            if path.stat().st_size >= _LINK_FROM:
+                (dst / rel).symlink_to(path)
+            else:
+                shutil.copy2(path, dst / rel)
+    dst.mkdir(parents=True, exist_ok=True)
+    return dst
+
+
 # Compiles source/entry offline. A required template is identified by the entry's document
 # class, never substituted for the entry. Provenance records the detected template id.
 def compile_document(source: Path, *, entry: str = "main.tex", template: str = "", recorded=None,
@@ -121,11 +145,11 @@ def compile_document(source: Path, *, entry: str = "main.tex", template: str = "
             raise RenderError("; ".join(problems[:12]))
         out = Path(out_dir) if out_dir is not None else Path(tmp) / "out"
         out.mkdir(parents=True, exist_ok=True)
+        cache = _run_cache(runtime.home_dir() / "cache", Path(tmp) / "cache")
         done = subprocess.run([str(engine), "--only-cached", "--untrusted", "--synctex",
                                "--outdir", str(out), entry], cwd=work, capture_output=True,
                               text=True, timeout=300, check=False,
-                              env=subprocess_env({"HOME": str(work),
-                                                  "XDG_CACHE_HOME": str(runtime.home_dir() / "cache")},
+                              env=subprocess_env({"HOME": str(work), "XDG_CACHE_HOME": str(cache)},
                                                  harness_tools=False))
         pdf = out / (Path(entry).stem + ".pdf")
         if done.returncode != 0 or not pdf.is_file():
@@ -133,7 +157,7 @@ def compile_document(source: Path, *, entry: str = "main.tex", template: str = "
             # panics, the line before it says why.
             detail = [ln for ln in (done.stderr or done.stdout).strip().splitlines()
                       if not (ln.startswith("note: run with") and "RUST_BACKTRACE" in ln)]
-            raise RenderError("offline LaTeX compile failed: " + (detail[-1] if detail else "no output"))
+            raise RenderError("offline LaTeX compile failed: " + (" / ".join(x.strip() for x in detail[-4:]) if detail else "no output"))
         sync = out / (Path(entry).stem + ".synctex.gz")
         if not sync.is_file():
             raise RenderError("offline LaTeX compile produced no SyncTeX record")
