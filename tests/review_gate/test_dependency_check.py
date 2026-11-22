@@ -1,9 +1,10 @@
 # tests/review_gate/test_dependency_check.py
-# Purpose: Checks the dependency check's web search and completion rules: under Auto it
-#   searches when the change adds or upgrades a dependency (within the run's
-#   permissions) and not for a removal or when search is turned off; the run's own
-#   search evidence about the packages reaches its brief as untrusted data; and
-#   "could not assess" is recorded as incomplete, not as a refusal.
+# Purpose: Checks the dependency check's web search and completion rules: it searches on
+#   every call (web search is on for every agent, 33ab43fc) unless the run is turned off for
+#   itself; a run kept under the earlier Auto record still searches only when the change adds
+#   or upgrades a dependency (a kept record is never widened); the run's own search evidence
+#   about the packages reaches its brief as untrusted data; and "could not assess" is
+#   recorded as incomplete, not as a refusal.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # Runs the real sdk_stages.check_dependencies with the model call replaced, and the
@@ -77,33 +78,49 @@ def _entry(definition):
     return definition["parameters"]["search_policy"]["agents"]["dependency-check"]
 
 
-# ------------------------------------------------------------------ (a) Auto at the call
+# Returns: definition with the dependency check's kept entry as a run started before
+#   33ab43fc kept it (its profile on Auto, with reason and search as the Auto decision
+#   gave), which such a run keeps for its lifetime: a kept record is never widened.
+def _kept_auto(definition, reason: str, search: bool):
+    _entry(definition).update(setting=sp.AUTO, reason=reason, search=search)
+    return definition
 
-# Checks that with the kept record "Auto, not needed", the check gets web search and
-# fetch for an added dependency and no web search for a removal.
+
+# ------------------------------------------------------------------ (a) at the call
+
+# Checks that the check searches on every call now (web search is on for every agent, with
+# no search limit: the owner's decision in 33ab43fc), for an added dependency and a removal.
 @pytest.mark.usefixtures("web_search_on")
-def test_auto_searches_for_an_added_dependency_and_not_for_a_removal(world):
+def test_the_check_searches_for_a_dependency_change_and_a_removal(world):
     d = rw._definition(world, planner=rw.NOT_NEEDED, text=TASK)
-    # The kept record says Auto, not needed for this task.
-    assert _entry(d)["reason"] == sp.AUTO_NOT_NEEDED and _entry(d)["search"] is False
+    assert _entry(d)["reason"] == sp.PROFILE_ON and _entry(d)["search"] is True
+    assert _check(world, d, ADDED)["web"] == {"web_search", "fetch_url"}
+    assert _check(world, d, REMOVED)["web"] == {"web_search", "fetch_url"}
+
+
+# Checks that with an earlier run's kept record "Auto, not needed", the check gets web search
+# and fetch for an added dependency and no web search for a removal.
+@pytest.mark.usefixtures("web_search_on")
+def test_a_kept_auto_record_searches_for_an_added_dependency_and_not_for_a_removal(world):
+    d = _kept_auto(rw._definition(world, planner=rw.NOT_NEEDED, text=TASK),
+                   sp.AUTO_NOT_NEEDED, False)
     added = _check(world, d, ADDED)
     assert added["web"] == {"web_search", "fetch_url"}, added
     removed = _check(world, d, REMOVED)
     assert "web_search" not in removed["web"], removed
+    # Nor for an added one, when that run's task said to work offline.
+    offline = _kept_auto(rw._definition(world, text=TASK + " Work offline: do not search."),
+                         sp.AUTO_NOT_NEEDED, False)
+    assert "web_search" not in _check(world, offline, ADDED)["web"]
 
 
-# Checks that the profile set off, the run's Disable mode, or an offline task each
-# keep the check from searching. The removed global switch has no effect.
-@pytest.mark.parametrize("how", ["profile_off", "run_disable", "offline"])
-def test_off_disable_settings_off_and_an_offline_task_keep_it_from_searching(world, how):
-    extra, text = {}, TASK
-    if how == "profile_off":
-        ss.save_profile("dependency-check", "off")
-    elif how == "run_disable":
-        extra = {"search_mode": sp.DISABLE}
-    elif how == "offline":
-        text = TASK + " Work offline: do not search."
-    d = rw._definition(world, text=text, **extra)
+# Checks that the run's Disable mode (a run turned off for itself, `--no-search`) keeps the
+# check from searching. A profile's Off and the task's own words no longer decide (both went
+# with the Auto/On/Off choice in 33ab43fc; a saved profile choice is refused) and the removed
+# global switch has no effect.
+def test_a_run_turned_off_for_itself_keeps_it_from_searching(world):
+    assert not ss.save_profile("dependency-check", "off")["ok"]
+    d = rw._definition(world, text=TASK, search_mode=sp.DISABLE)
     assert "web_search" not in _check(world, d, ADDED)["web"]
 
 
@@ -133,30 +150,28 @@ def _searching_team(world, members=()):
         "use": True, "why": "Current release information.", "members": list(members)}})}
 
 
-# Checks that a kept Auto permission to search (auto_task: a team without Research, a task
-# that searches) lets the check search only when it judges an added or upgraded dependency,
-# as Auto's rule for it says: a removal gets no web tool.
+# Checks that an earlier run's kept Auto permission to search (auto_task: a team without
+# Research, a task that searches) lets the check search only when it judges an added or
+# upgraded dependency, as Auto's rule for it says: a removal gets no web tool.
 @pytest.mark.usefixtures("web_search_on")
 def test_an_auto_task_permission_searches_only_for_a_dependency_change(world):
-    d = _searching_team(world)
-    assert _entry(d)["reason"] == sp.AUTO_TASK and _entry(d)["search"] is True
+    d = _kept_auto(_searching_team(world), sp.AUTO_TASK, True)
     added = _check(world, d, ADDED)
     assert added["web"] == {"web_search", "fetch_url"}, added
     removed = _check(world, d, REMOVED)
     assert removed["web"] == set(), removed
 
 
-# Checks that the planner naming the Dependency check among the agents that search is a
-# deliberate grant: it searches on a call about a removal too.
+# Checks that, in an earlier run kept under Auto, the planner naming the Dependency check
+# among the agents that search is a deliberate grant: it searches on a call about a removal too.
 @pytest.mark.usefixtures("web_search_on")
 def test_the_planner_naming_the_check_lets_it_search_on_every_call(world):
-    d = _searching_team(world, members=["dependency-check"])
-    assert _entry(d)["reason"] == sp.AUTO_TASK
+    d = _kept_auto(_searching_team(world, members=["dependency-check"]), sp.AUTO_TASK, True)
     assert _check(world, d, REMOVED)["web"] == {"web_search", "fetch_url"}
     assert not sp.dependency_held(sp.persisted(d), d["parameters"], "dependency-check",
                                   "dependency_check")
-    assert sp.dependency_held(sp.persisted(_searching_team(world)),
-                              _searching_team(world)["parameters"], "dependency-check",
+    unnamed = _kept_auto(_searching_team(world), sp.AUTO_TASK, True)
+    assert sp.dependency_held(sp.persisted(unnamed), unnamed["parameters"], "dependency-check",
                               "dependency_check")
 
 
