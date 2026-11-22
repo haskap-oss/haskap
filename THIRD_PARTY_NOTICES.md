@@ -110,6 +110,16 @@ https://registry.npmjs.org/three/-/three-0.184.0.tgz (the integrity that
 `config/cad/viewer/package-lock.json` pins), each pinned by sha256 in
 `PINS.json` beside them and checked before it is served.
 
+**webgl-noise** (the noise functions every page background shader is given), from
+https://github.com/stegu/webgl-noise. Copyright (C) 2011 Ashima Arts (simplex noise) and
+2011-2016 Stefan Gustavson (classic noise and others). MIT License; the full text is in
+[`harness/ui/background_frame/webgl-noise-22434e0/LICENSE`](harness/ui/background_frame/webgl-noise-22434e0/LICENSE).
+Its source (`LICENSE` and `src`) is pinned unmodified in `system_upstream/webgl-noise` at commit
+22434e04d7753f7e949e8d724ab3da2864c17a0f; `src/noise3D.glsl` is copied unchanged beside the
+background frame, pinned by sha256 in `PINS.json` and checked before it is served. The six
+ready-made backgrounds (Aurora, Silk, Tide, Fog, Clouds, Northern lights) are Haskap's own
+shaders written on it.
+
 **pdf.js** 6.4.299 (the PDF viewer of PDF results), in
 `harness/ui/pdf_frame/pdfjs-6.4.299/`. Copyright Mozilla Foundation. Apache
 License 2.0; the full text is in

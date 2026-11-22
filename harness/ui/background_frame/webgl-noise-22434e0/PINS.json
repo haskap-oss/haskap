@@ -1,0 +1,12 @@
+{
+ "_comment": "harness/ui/background_frame/webgl-noise-22434e0/PINS.json. Purpose: what these files are and their sha256, checked by harness.ui.background_frame before either is served and by tests/ui/test_background_frame.py. Each file is copied unchanged from stegu/webgl-noise at the commit below, the source pinned unmodified in system_upstream/webgl-noise (its record keeps the tree hash). The page prepends noise3D.glsl (snoise(vec3)) to every background shader.",
+ "package": "webgl-noise",
+ "repo": "https://github.com/stegu/webgl-noise",
+ "commit": "22434e04d7753f7e949e8d724ab3da2864c17a0f",
+ "licence": "MIT",
+ "licence_file": "LICENSE",
+ "files": {
+  "noise3D.glsl": {"from": "src/noise3D.glsl", "sha256": "bf18982b8edd25218b5096cba6f7838a0508416be51acd1fd88d0ba8acb5169e"},
+  "LICENSE": {"from": "LICENSE", "sha256": "bdafce1bb01517c9ae6c4f3620c01340790b5e9d039ae9e356347d1174250916"}
+ }
+}
