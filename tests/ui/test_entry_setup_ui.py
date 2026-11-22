@@ -6,7 +6,7 @@
 #   Connected, the token never comes back to the page), its gateway (no Start: Haskap runs it on
 #   its own; with no bot it says what to connect), its scheduled jobs in words, what it keeps (a
 #   memory file opening rendered as Markdown), its Python extras (what was added, what was
-#   refused in plain words, an extra from its lock to add, never a run page) and where it runs;
+#   refused in plain words, an extra from its lock to add, never a run page), and no "Runs on";
 #   Settings > System has the one Installed entries row linking to it; Settings > Memory shows
 #   what it keeps under its name below Haskap's own; and the Connect in place (entryAccountsInline) for
 #   an account a plan's entry can use but is not connected opens the same Connect pop-up and goes
@@ -82,9 +82,13 @@ def test_an_uninstalled_entry_shows_no_setup_and_settings_no_row(journey, tmp_pa
                     facts: [...s.querySelectorAll('[data-part=catalog-credit] dt')].map(d => d.textContent),
                     text: s.innerText}""")
         assert not got["setup"] and got["facts"] == ["Pinned version", "Licence", "Made by",
-                                                     "Runs on", "Risk", "Accounts"], got
-        # Its accounts are named before it is installed, the optional ones on one quiet line.
-        assert "Optional: Telegram bot" in got["text"] and "Uninstall" not in got["text"], got
+                                                     "Risk", "Optional", "Accounts"], got
+        # Its accounts are named before it is installed: its gateway's bots in the Optional row
+        # (Setup has them once it is installed), the other optional ones on one quiet line.
+        assert ("Messaging from your phone needs a Telegram bot, Discord bot or Slack app. Hermes "
+                "works without it. Its Setup has this once Hermes Agent is installed.") in got["text"], got
+        assert "Optional: Nous Portal, fal.ai" in got["text"] and "Uninstall" not in got["text"], got
+        assert "Runs on" not in got["text"], got
         page.js("location.hash = '#settings/system';"
                 " await until(() => document.querySelector('[data-part=settings-card]'), 15000);"
                 " await new Promise(r => setTimeout(r, 800)); return 1")
@@ -111,7 +115,7 @@ def test_an_installed_entry_shows_its_setup_and_connects_an_account(journey, tmp
                     start: [...s.querySelectorAll('button')].filter(b => /^(Start|Open run)/.test(b.textContent)).length,
                     jobs: s.querySelector('[data-part=entry-setup-schedules]').innerText,
                     kept: s.querySelector('[data-part=memory-entry-summary]').innerText,
-                    runs: s.querySelector('[data-part=entry-setup-platforms]').innerText}""")
+                    runs: !!s.querySelector('[data-part=entry-setup-platforms]') || /Runs on/.test(s.innerText)}""")
         assert ["telegram", "0"] in got["accounts"] and len(got["accounts"]) == 5, got
         assert got["groups"] == ["For its messaging gateway: Telegram, Discord, Slack",
                                  "Optional extras: Nous Portal, fal.ai"], got
@@ -120,7 +124,8 @@ def test_an_installed_entry_shows_its_setup_and_connects_an_account(journey, tmp
         assert "Morning summary" in got["jobs"] and "every day at 08:00" in got["jobs"], got
         assert "Turn off" in got["jobs"], got
         assert got["kept"].startswith("Hermes Agent · 1 memory file, 1 scheduled job"), got
-        assert "Linux (ARM64)" in got["runs"] and "Mac (Apple silicon)" in got["runs"], got
+        # Where it runs is not listed (adapters are to make entries work everywhere).
+        assert got["runs"] is False, got
         # Its Python extras: what was added (with its sha256), what was refused and why, and an
         # extra from its lock to add (a refusal said in place).
         def refuse(e, req):

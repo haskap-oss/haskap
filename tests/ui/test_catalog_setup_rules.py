@@ -166,14 +166,16 @@ def test_a_dual_use_entry_waits_for_the_persons_own_confirmation(plan, monkeypat
     assert "REA_ACCEPT_DISCLAIMER" not in rea.pack.mcp["rea"].env
 
 
-# Install is off, said why, for an entry this computer cannot run; every card says where it runs.
+# Install is off, said why, for an entry this computer cannot run, naming this computer's
+# platform only: no card lists where an entry runs (adapters are to make them run everywhere).
 def test_install_is_off_for_an_entry_this_computer_cannot_run(monkeypatch):
     pod = registry.get("podcastfy")
-    assert entries_routes.card(pod)["runs_on"] == "Linux (x86-64)"
+    assert not hasattr(entries_routes, "runs_on")
     monkeypatch.setattr(install, "platform_key", lambda: "darwin-arm64")
     got = entries_routes.install_block(pod.manifest)
-    assert got["install_block"] == "Runs on Linux (x86-64) only"
-    assert "this computer is Mac (Apple silicon)" in got["install_block_why"]
+    assert got["install_block"] == "Not available on Mac (Apple silicon) yet"
+    assert got["install_block_why"] == "Haskap can't run Podcastfy on Mac (Apple silicon) yet."
+    assert "Linux" not in got["install_block"] + got["install_block_why"]
     monkeypatch.setattr(install, "platform_key", lambda: "linux-x64")
     from harness.entries import needs
 
@@ -192,8 +194,6 @@ def test_install_is_off_for_an_entry_this_computer_cannot_run(monkeypatch):
     entries_routes._NEED_SEEN.clear()
     assert entries_routes.install_block(with_display.manifest)["install_block"] == ""
     entries_routes._NEED_SEEN.clear()
-    assert entries_routes.runs_on(registry.get("gitleaks").manifest) in (
-        "Linux and Mac", "Linux (x86-64) and Mac", "Linux")
 
 
 def test_install_is_refused_by_the_server_too(monkeypatch):
@@ -207,7 +207,8 @@ def test_install_is_refused_by_the_server_too(monkeypatch):
 
     h = H()
     assert entries_routes.post(h, "/api/catalog/podcastfy/install", {})
-    assert h.out[0] == 409 and "Linux (x86-64)" in h.out[1]["error"]
+    assert h.out[0] == 409 and h.out[1]["error"] == ("Haskap can't run Podcastfy on Mac (Apple "
+                                                     "silicon) yet.")
 
 
 # One "Works best with" line: a GPU, a companion entry (linked), the person's own programs.

@@ -58,7 +58,8 @@ def test_an_installed_entry_has_its_setup_and_an_uninstalled_one_none(home, monk
     assert s["memory"] == ["memories/MEMORY.md"] and s["skills"] == ["skills/greet/SKILL.md"]
     assert [j["name"] for j in s["schedules"]] == ["Morning summary", "Later", "Off"]
     assert s["packages"] == [{"name": "ripgrep", "version": "14.1.1", "sha256": "ab" * 32}]
-    assert s["has_data"] and "linux-arm64" in s["platforms"]
+    # Where it runs is not listed in its Setup.
+    assert s["has_data"] and "platforms" not in s
     # Uninstalled: no Setup at all, and what it keeps stays.
     monkeypatch.setattr(setup, "_installed", lambda e: False)
     assert setup.setup_of(e) is None and setup.installed_with_setup() == []
