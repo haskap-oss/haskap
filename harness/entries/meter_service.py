@@ -69,8 +69,10 @@ class MeterService:
     def close(self) -> None:
         self._closed.set()
         if self._srv is not None:
-            with contextlib.suppress(OSError):
-                self._srv.close()
+            # Shut down first: a closed listener does not wake a thread blocked in accept().
+            from harness.runtime import served
+
+            served.close(self._srv)
         with contextlib.suppress(FileNotFoundError):
             self.path.unlink()
 

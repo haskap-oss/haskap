@@ -148,8 +148,10 @@ class Launcher:
     # Stops accepting, stops every agent jail still running and removes the socket.
     def close(self) -> None:
         self._closed.set()
-        with contextlib.suppress(OSError):
-            self._srv.close()
+        # Shut down first: a closed listener does not wake a thread blocked in accept().
+        from harness.runtime import served
+
+        served.close(self._srv)
         self.control("stop")
         with contextlib.suppress(OSError):
             self.path.unlink()

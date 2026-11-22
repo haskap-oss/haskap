@@ -48,6 +48,7 @@ class RiskService:
         self._made_with = tuple(getattr(checker, "known_hosts", ()) or ())
         self._srv: socket.socket | None = None
         self._loop = asyncio.new_event_loop()
+        self._loop_thread: threading.Thread | None = None
         self._closed = threading.Event()
 
     def start(self) -> RiskService:
@@ -59,8 +60,9 @@ class RiskService:
             os.umask(old)
         srv.listen(16)
         self._srv = srv
-        threading.Thread(target=self._loop.run_forever, daemon=True,
-                         name="risk-service-loop").start()
+        self._loop_thread = threading.Thread(target=self._loop.run_forever, daemon=True,
+                                             name="risk-service-loop")
+        self._loop_thread.start()
         threading.Thread(target=self._accept, daemon=True, name="risk-service").start()
         return self
 
@@ -164,9 +166,18 @@ class RiskService:
     def close(self) -> None:
         self._closed.set()
         if self._srv is not None:
-            with contextlib.suppress(OSError):
-                self._srv.close()
-        self._loop.call_soon_threadsafe(self._loop.stop)
+            # Shut down first: a closed listener does not wake a thread blocked in accept().
+            from harness.runtime import served
+
+            served.close(self._srv)
+        # The loop stopped, then closed: a loop left open keeps its selector and its wake-up
+        # socket pair (three descriptors) until it is collected.
+        if not self._loop.is_closed():
+            if self._loop_thread is not None:
+                self._loop.call_soon_threadsafe(self._loop.stop)
+                self._loop_thread.join(timeout=5)
+            if not self._loop.is_running():
+                self._loop.close()
         with contextlib.suppress(FileNotFoundError):
             self.path.unlink()
 

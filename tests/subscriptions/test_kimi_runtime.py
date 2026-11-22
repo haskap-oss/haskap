@@ -77,8 +77,11 @@ class Tools:
             f.flush()
 
     # Closes the listening socket.
+    # Shut down first: a closed listener does not wake the thread blocked in accept().
     def close(self):
-        self.sock.close()
+        from harness.runtime import served
+
+        served.close(self.sock)
 
 
 # Stand-in Kimi reply: calls Haskap's check once when offered, then answers CODE-XYZ.

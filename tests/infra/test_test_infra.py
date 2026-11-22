@@ -463,6 +463,9 @@ def test_a_port_bound_or_released_lately_is_never_handed_out_again(base, monkeyp
     monkeypatch.setenv(testroot.ENV_ROOT, str(root))
     monkeypatch.setattr(testroot, "_recent", {})
     testroot.install_port_quarantine()          # (the run's conftest did already: it is idempotent)
+    # free_port's reservations are kept for the process's life; the 200 made here serve no
+    # server and are released at the end, not held by this worker for the rest of the run.
+    monkeypatch.setattr(testroot, "_reserved", [])
     try:
         ports = []
         for _ in range(300):
@@ -476,6 +479,8 @@ def test_a_port_bound_or_released_lately_is_never_handed_out_again(base, monkeyp
         fresh = [testroot.free_port() for _ in range(200)]
         assert not set(fresh) & set(ports) and len(set(fresh)) == len(fresh)
     finally:
+        for s in testroot._reserved:
+            s.close()
         testroot.remove_root(root, mine=True)
 
 
