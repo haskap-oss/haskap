@@ -361,6 +361,54 @@ def test_not_now_leaves_the_action_undone(tmp_path, monkeypatch):
         m["text"] for m in _messages(tmp_path, cid)]
 
 
+# Each question on a call that waits for the person's yes is a step of the conversation's
+# activity that waits (the call's tiles and the Chat panel's Timeline show it): Haskap's
+# ask_person until Not now, an action said back until No, one left open when the call ends.
+# Nothing is done without the yes, as before.
+def test_a_question_on_a_call_is_a_step_waiting_for_the_persons_yes(tmp_path, monkeypatch):
+    from harness.ui import plan_runs
+    from harness.voice import call_actions
+
+    monkeypatch.setattr(plan_runs, "start", lambda *a: pytest.fail("started"))
+    monkeypatch.setattr(call_actions, "execute", lambda *a: pytest.fail("acted"))
+    cid, op, _made = _conversation(tmp_path, [[
+        ("call", "ask_person", {"action": "start_run"}), ("text", "Asked.")]])
+    c = _start(tmp_path, cid, op)
+    c.route("Start the run.", spoken=True)
+
+    def step(tool):
+        acts = [a for t in planner.get(cid, root=tmp_path)["activity"]["turns"]
+                for a in t["actions"] if a["tool"] == tool]
+        return acts[-1]
+
+    ask = step("ask_person")
+    assert (ask["kind"], ask["state"], ask["target"]) == ("ask_yes", "waiting",
+                                                         "Start the plan's run")
+    req = c.view()["call"]["requests"][0]
+    assert req["what"] == "Start the plan's run"
+    assert c.decide(req["id"], False)[0] == 200
+    ask = step("ask_person")
+    assert (ask["state"], ask["meta"]) == ("done", "you said not now")
+    # An action said back (Haskap's ask_to_do, or said by voice): waiting until No.
+    c._propose({"ok": True, "say": "I'll merge pull request #12. Shall I?",
+                "do": {"route": "merge", "run_id": "run-1"}}, speak=False)
+    v = c.view()["call"]
+    assert v["confirm"]["what"] == "Merge pull request #12"
+    said = step("ask_to_do")
+    assert (said["state"], said["target"], said["who"]) == ("waiting", "Merge pull request #12",
+                                                           "haskap")
+    c._confirmed(v["confirm"]["id"], False)
+    said = step("ask_to_do")
+    assert (said["state"], said["meta"]) == ("done", "you said no")
+    assert c.view()["call"]["confirm"] is None
+    # Left open when the call ends: not answered.
+    c._propose({"ok": True, "say": "I'll pause “Tests” when the step running now ends. Shall I?",
+                "do": {"route": "pause", "run_id": "run-1"}}, speak=False)
+    c.leave()
+    left = step("ask_to_do")
+    assert (left["state"], left["meta"]) == ("stopped", "the call ended")
+
+
 # ---------------------------------------------------------------- the page's requests
 
 def _post(path, body, state=None):

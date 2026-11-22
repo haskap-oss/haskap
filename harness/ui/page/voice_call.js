@@ -28,6 +28,13 @@
 //   on a step, is asked of Haskap on the call.
 //   The top bar says where the run is ("Running · step 2 of 4", the strip's words); an approval
 //   or run change the person said, which Haskap said back and waits on, shows with Yes and No.
+//   What a member does in the workspace shows on its tile, under its name (the call's poll gives
+//   the running turn: harness.haskap_agents.activity running): "Reading page/plan.js", "Running
+//   the tests", in the Timeline's words (page/new_planner.js NP_TL_WORDS) in place of "Thinking…";
+//   a quieter second line while it speaks; "The tests failed" in the failed colour for FAIL_MS;
+//   "Waiting for you · <what>" in the warning colour, with the tile's border, while it waits for
+//   the person's yes (the Yes and No above answer it). The Chat panel shows each turn's Timeline,
+//   compact (npTimeline's o.compact), live at the poll's rate.
 // Used by: inlined into the page by harness.ui.server.page_bytes; page/composer.js starts it from
 //   the composer's voice controls (window.HaskapCall.start(conversation id)). Talks to
 //   /api/voice/call (harness.voice.call_route) and reads the conversation (/api/agents/c/<id>)
@@ -44,6 +51,9 @@
 (function () {
   'use strict';
   const RATE = 16000, SEND_MS = 200, POLL_MS = 300, RUN_MS = 2000;
+  // How long a failed step is said on its member's tile (ms); a step that ended this short a time
+  // ago (s) still shows its words, so the tile does not flick to "Thinking…" between steps.
+  const FAIL_MS = 5000, BETWEEN_S = 2;
   const CSS = `
 .vcall{position:fixed;inset:0;z-index:70;display:flex;flex-direction:column;background:var(--bg);color:var(--ink);
   padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px);font-size:14px}
@@ -73,6 +83,20 @@
 .vc-name .v{color:var(--dim)}
 .vc-state{position:absolute;right:10px;top:10px;font-size:11.5px;color:var(--dim);background:color-mix(in srgb,var(--bg) 82%,transparent);border:1px solid var(--line-soft);padding:2px 8px;border-radius:min(999px,var(--r-cap))}
 .vc-tile.hand{border-color:var(--st-warning)}
+/* What the member does now, under its name (two rows: the name, then the action with the app's
+   working arcs); quieter while it speaks, the failed colour when a step failed, the warning colour
+   (and the tile's border) while it waits for the person's yes. In the strip, cut short. */
+.vc-name.two{display:grid;grid-template-columns:minmax(0,auto);row-gap:2px;padding:4px 10px 5px 9px;white-space:nowrap}
+.vc-who{display:flex;align-items:center;gap:7px;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.vc-act{display:flex;align-items:center;gap:6px;min-width:0;font-size:12px;color:var(--ink);line-height:1.35}
+.vc-act-w{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vc-act > .ui-twin-mini{flex:none;width:12px;height:12px}
+.vc-act > .ui-twin-mini .ui-arc-a{width:12px;height:12px}.vc-act > .ui-twin-mini .ui-arc-b{width:7px;height:7px}
+.vc-act > .st-ic{flex:none;width:12px;height:12px}
+.vc-act[data-tone=quiet]{color:var(--dim)}
+.vc-act[data-tone=bad]{color:var(--st-failed);font-weight:600}
+.vc-act[data-tone=wait]{color:var(--st-warning);font-weight:600}
+.vc-tile.wait{border-color:var(--st-warning)}
 .vc-tile.hand .vc-state{color:var(--ink);border-color:var(--st-warning);display:inline-flex;align-items:center;gap:4px}
 .vc-hand-ico{width:13px;height:13px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .vc-bars{display:inline-flex;gap:2px;align-items:center;height:12px;flex:none}
@@ -86,6 +110,11 @@
 .vc-strip .vc-av{width:44px;font-size:16px}
 .vc-strip .vc-name{font-size:11.5px;left:6px;bottom:6px}
 .vc-strip .vc-state{display:none}
+.vc-strip .vc-tile.has-act{place-items:start center;padding-top:7px}
+.vc-strip .vc-tile.has-act .vc-av{width:34px;font-size:13px}
+.vc-strip .vc-name.two{padding:3px 7px 4px;max-width:calc(100% - 12px)}
+.vc-strip .vc-name.two .v{display:none}
+.vc-strip .vc-act{font-size:11px;gap:5px}
 .vc-share{flex:1;min-height:240px;background:var(--raised);border-radius:var(--r-card,14px);border:1px solid var(--line);display:flex;flex-direction:column;overflow:hidden}
 .vc-share-head{display:flex;align-items:center;gap:8px 10px;padding:8px 14px;border-bottom:1px solid var(--line-soft);font-size:12.5px;color:var(--dim);flex-wrap:wrap}
 .vc-share-head b{color:var(--ink);font-weight:600}
@@ -117,6 +146,27 @@
 .vc-msg.you{align-self:flex-end;max-width:85%;background:var(--bubble-me);border-radius:min(12px,var(--r-cap));padding:8px 11px}
 .vc-msg .card{margin-top:6px;background:var(--panel);border:1px solid var(--line);border-radius:min(10px,var(--r-cap));padding:8px 10px;font-size:12.5px;color:var(--dim)}
 .vc-sys{color:var(--dim);font-size:12px;text-align:center}
+/* Each turn's Timeline in the Chat panel (the chat's own, page/new_planner.js npTimeline, compact),
+   tighter to fit the panel. */
+.vc-msgs .np-tl{margin:4px 0 4px;gap:2px}
+.vc-msgs .np-tl-head{font-size:12.5px;min-height:26px;padding:3px 6px 3px 2px;gap:6px}
+.vc-msgs .np-tl-timer{font-size:12px}
+.vc-msgs .np-rail{margin:0 0 2px 7px;padding-left:12px}
+.vc-msgs .np-step > .np-mk{left:-20px;top:5px}
+.vc-msgs .np-step-line{font-size:12.5px;line-height:1.4;padding:2px 5px;gap:5px}
+.vc-msgs .np-step-line .ui-chev{margin-top:3px}
+.vc-msgs .np-line code{font-size:11.5px;padding:0 4px}
+.vc-msgs .np-line .np-tl-m,.vc-msgs .np-line .np-tl-names{font-size:11.5px}
+.vc-msgs .np-step-body{font-size:12px;gap:6px;padding:2px 0 6px}
+.vc-msgs .np-term{font-size:11px}
+.vc-msgs .np-term-head,.vc-msgs .np-term-body,.vc-msgs .np-term-foot{padding:5px 8px}
+.vc-msgs .np-term-body{max-height:130px}
+.vc-msgs .np-term-foot{font-size:11px}
+.vc-msgs .np-step-body .er-diff-lines{max-height:200px;font-size:11px}
+.vc-msgs .np-tl-changed{margin:0 0 2px 22px}
+.vc-msgs .np-tl-chip-btn{white-space:normal;overflow-wrap:anywhere;text-align:left;max-width:100%;line-height:16px;padding:1px 7px}
+.vc-msgs .np-tl-failed{padding:5px 8px}
+.vc-msg .np-tl + .md{margin-top:2px}
 .vc-compose{border-top:1px solid var(--line);padding:10px 12px;display:flex;gap:8px}
 .vc-compose input{flex:1;min-width:0;min-height:38px;border:1px solid var(--line);border-radius:min(12px,var(--r-cap));background:var(--panel);color:var(--ink);padding:8px 12px;font:inherit}
 .vc-people{flex:1;overflow:auto;padding:8px;display:grid;align-content:start;gap:2px}
@@ -205,6 +255,56 @@
   const raw = path => (typeof apiRaw === 'function' ? apiRaw(path) : fetch(path));
   function addStyle() { if (document.getElementById('vcall-css')) return; const s = mk('style'); s.id = 'vcall-css'; s.textContent = CSS; document.head.append(s); }
   const STATES = {speaking: 'Speaking', thinking: 'Thinking…', waiting: 'Waiting', listening: 'Listening', muted: 'Muted', hand: 'Hand raised'};
+
+  // ---- what a member does, in a few words for its tile (the Timeline's words, present tense)
+  // Commands known by what they are for: [pattern, while it runs, when it failed].
+  const COMMANDS = [
+    [/(^|[\s/])(pytest|py\.test|jest|vitest|mocha|tox|nox|phpunit|rspec)(\s|$)|\b(npm|pnpm|yarn|bun)\s+(run\s+)?test\b|\bgo\s+test\b|\bcargo\s+(test|nextest)\b|\bmake\s+(test|check)\b|-m\s+(pytest|unittest)\b|\bnode\s+--test\b|\bdotnet\s+test\b|\bmvn\s+test\b|\bgradlew?\s+test\b/, 'Running the tests', 'The tests failed'],
+    [/\b(npm|pnpm|yarn|bun)\s+(install|i|add|ci)\b|\bpip3?\s+install\b|-m\s+pip\s+install\b|\buv\s+(sync|add|pip\s+install)\b|\bpoetry\s+install\b/, 'Installing packages', 'Installing packages failed'],
+    [/\b(npm|pnpm|yarn|bun)\s+run\s+build\b|\bcargo\s+build\b|\bgo\s+build\b|\btsc\b|^make(\s|$)/, 'Building', 'The build failed'],
+    [/(^|[\s/])(ruff|eslint|flake8|pylint|mypy|prettier|black)(\s|$)/, 'Checking the code', 'The code check failed']];
+  // Returns: the command's first word, without its folder, settings before it (A=1) or a "cd dir &&".
+  function firstWord(cmd) {
+    let c = String(cmd || '').trim().replace(/^(cd\s+\S+\s*(&&|;)\s*)+/, '');
+    c = c.replace(/^([A-Za-z_][A-Za-z0-9_]*=\S*\s+)+/, '');
+    return (c.split(/\s+/)[0] || '').split('/').pop();
+  }
+  // Returns: [while it runs, when it failed] for command cmd: the tests, an install, a build or a
+  //   code check in plain words; else "Running <its first word>".
+  function commandWords(cmd) {
+    const c = String(cmd || '').trim().replace(/^(cd\s+\S+\s*(&&|;)\s*)+/, '');
+    for (const [re, ing, bad] of COMMANDS) if (re.test(c)) return [ing, bad];
+    const w = firstWord(cmd) || 'a command';
+    return ['Running ' + w, w + ' failed'];
+  }
+  // The kinds whose target is a workspace path: shown as its folder and file.
+  const PATHS = new Set(['read', 'list', 'write', 'edit', 'delete', 'extract', 'archive', 'copy_in']);
+  const shortPath = p => { const s = String(p || ''); if (/\s|:\/\//.test(s) || !s.includes('/')) return s; return s.split('/').filter(Boolean).slice(-2).join('/'); };
+  const tlWords = kind => ((typeof NP_TL_WORDS !== 'undefined' && NP_TL_WORDS[kind]) || null);
+  const plural = (n, one, many) => n + ' ' + (n === 1 ? one : (many || one + 's'));
+  // Returns: what step a of list (its turn's steps) does, as its member's tile says it while it
+  //   runs: "Searching for “veil”", "Reading page/ambient_background.js", "Running the tests";
+  //   like steps in a row as the Timeline groups them ("Reading 3 files", "Editing 2 files").
+  function actionWords(a, list) {
+    if (a.kind === 'run') return commandWords(a.target)[0];
+    const i = list.indexOf(a);
+    let n = 1;
+    const same = b => b && (a.group ? b.group === a.group : b.kind === a.kind);
+    if (a.group || a.kind === 'edit' || a.kind === 'write') for (let j = i - 1; j >= 0 && same(list[j]); j--) n++;
+    if ((a.kind === 'edit' || a.kind === 'write') && (a.files || []).length > n) n = a.files.length;
+    const G = typeof NP_TL_GROUPS !== 'undefined' ? NP_TL_GROUPS : {};
+    if (n > 1 && a.group && G[a.group]) { const [ing, , one, many] = G[a.group]; return ing + (a.group === 'read' ? ' ' : ' · ') + plural(n, one, many); }
+    if (n > 1 && (a.kind === 'edit' || a.kind === 'write')) return (a.kind === 'edit' ? 'Editing ' : 'Writing ') + plural(n, 'file');
+    const w = tlWords(a.kind), target = PATHS.has(a.kind) ? shortPath(a.target) : String(a.target || '');
+    return ((w && w[0]) || ('Using ' + (a.tool || 'a tool'))) + (target ? ' ' + target : '');
+  }
+  // Returns: what a failed (or refused) step a says on its member's tile.
+  function failedWords(a) {
+    if (a.kind === 'run') { const [ing, bad] = commandWords(a.target); return a.state === 'refused' ? 'Refused: ' + ing : bad; }
+    const w = tlWords(a.kind), target = PATHS.has(a.kind) ? shortPath(a.target) : String(a.target || '');
+    const what = ((w && w[2]) || ('use ' + (a.tool || 'a tool'))) + (target ? ' ' + target : '');
+    return a.state === 'refused' ? 'Refused: ' + what : 'Could not ' + what;
+  }
 
   // Returns: samples (Float32, mono) as 16-bit little-endian PCM bytes in base64.
   function pcm64(samples) {
@@ -970,14 +1070,18 @@
     async poll() {
       if (this.closed || this.polling) return;
       this.polling = true;
-      const r = await call('/api/voice/call?c=' + encodeURIComponent(this.cid) + '&after=' + this.seq).catch(() => null);
+      // (With the Chat panel open, the running turn comes whole: its Timeline's diffs and output.)
+      const full = this.panel === 'chat';
+      const r = await call('/api/voice/call?c=' + encodeURIComponent(this.cid) + '&after=' + this.seq + (full ? '&work=full' : '')).catch(() => null);
       this.polling = false;
       if (!r || this.closed) return;
       if (!r.call) { this.say('The call has ended.'); this.close(); return; }
       const parts = v => (v ? [v.members, v.stage, v.requests, v.slide, v.confirm] : null);
       const before = JSON.stringify(parts(this.view));
       this.accept(r);
-      if (JSON.stringify(parts(this.view)) !== before) this.draw();
+      // (What each member does changes with time too: a failure is said for FAIL_MS.)
+      if (JSON.stringify(parts(this.view)) !== before || this.actsKey() !== this.actsDrawn) this.draw();
+      this.liveTurn(r.call.work, full);
       if (this.miniWords) { const t = this.speakerId(), m = (this.view.members || []).find(x => x.id === t);
         this.miniWords.textContent = m && m.kind !== 'person' ? 'On a call · ' + m.name + ' is speaking' : 'On a call'; }
     }
@@ -1025,22 +1129,74 @@
       if (m.kind === 'haskap') a.append(mk('span', 'mark')); else a.textContent = m.initials || (m.name || '?')[0];
       return a;
     }
+    // Returns: what member m does now for its tile ({words, tone: "run", "bad" or "wait"}), or
+    //   null: waiting for the person's yes (the call's question, which is Haskap's; a request m
+    //   asked for; a step of m's turn that waits), a step that failed (for FAIL_MS once seen),
+    //   the step running now, or the one that just ended (between steps).
+    actionOf(m) {
+      const v = this.view || {};
+      if (m.kind === 'person') return null;
+      if (m.kind === 'haskap' && v.confirm) return {words: 'Waiting for you · ' + (v.confirm.what || v.confirm.text || ''), tone: 'wait'};
+      const req = (v.requests || []).find(r => r.by === m.name);
+      if (req) return {words: 'Waiting for you · ' + (req.what || req.text || ''), tone: 'wait'};
+      const w = v.work || {}, t = w.turn, now = Number(w.now) || Date.now() / 1000;
+      const mine = t && t.who === m.id ? t.actions || [] : [];
+      const waits = mine.filter(a => a.state === 'waiting');
+      if (waits.length) return {words: 'Waiting for you · ' + (waits[waits.length - 1].target || ''), tone: 'wait'};
+      // A failure is said once seen, for FAIL_MS from when it ended, then the next step.
+      const fails = this.fails || (this.fails = new Map());
+      for (const a of mine) if ((a.state === 'failed' || a.state === 'refused') && !fails.has(a.id)) {
+        const left = FAIL_MS - (now - Number(a.t1 || now)) * 1000;
+        fails.set(a.id, {who: m.id, words: failedWords(a), until: Date.now() + Math.max(0, left)});
+      }
+      const bad = [...fails.values()].filter(x => x.who === m.id && x.until > Date.now()).pop();
+      if (bad) return {words: bad.words, tone: 'bad'};
+      const runs = mine.filter(a => a.state === 'running');
+      if (runs.length) return {words: actionWords(runs[runs.length - 1], mine), tone: 'run'};
+      const last = mine[mine.length - 1];
+      if (last && last.state === 'done' && now - Number(last.t1 || 0) < BETWEEN_S) return {words: actionWords(last, mine), tone: 'run'};
+      return null;
+    }
     tile(m) {
       const speaking = this.speakerId() === m.id;
       const t = mk('div', 'vc-tile' + (speaking ? ' speaking' : '')); t.dataset.member = m.id; t.dataset.part = 'vc-tile';
       const st = speaking ? 'speaking' : (m.kind === 'person' ? (this.muted ? 'muted' : 'listening') : (m.state === 'speaking' ? 'waiting' : m.state));
-      t.setAttribute('aria-label', m.name + (speaking ? ', speaking' : st === 'hand' ? ', hand raised' : ''));
-      const name = mk('span', 'vc-name'); if (speaking) name.append(bars());
-      name.append(document.createTextNode(m.name)); if (m.voice_name) name.append(mk('span', 'v', '· ' + m.voice_name));
+      // What it does now: its own line under the name, in place of "Thinking…" (quieter under
+      // "Speaking", which stays the tile's state).
+      const act = st === 'hand' ? null : this.actionOf(m);
+      const label = [m.name];
+      if (speaking) label.push('speaking'); else if (st === 'hand') label.push('hand raised');
+      const name = mk('span', 'vc-name'), who = act ? mk('span', 'vc-who') : name;
+      if (speaking) who.append(bars());
+      who.append(document.createTextNode(m.name)); if (m.voice_name) who.append(mk('span', 'v', '· ' + m.voice_name));
+      if (act) {
+        const tone = speaking && act.tone === 'run' ? 'quiet' : act.tone;
+        const line = mk('span', 'vc-act'); line.dataset.part = 'vc-action'; line.dataset.tone = tone; line.title = act.words;
+        const H = window.HaskapStatus;
+        const ic = act.tone === 'bad' ? (H ? H.icon('failed', 'Failed') : null) : act.tone === 'wait' ? (H ? H.icon('waiting', 'Waiting for you') : null)
+          : (typeof uiWorkingArcs === 'function' ? uiWorkingArcs() : null);
+        if (ic) line.append(ic);
+        line.append(mk('span', 'vc-act-w', act.words));
+        name.classList.add('two'); name.append(who, line);
+        t.classList.add('has-act'); t.dataset.act = act.tone;
+        if (act.tone === 'wait') t.classList.add('wait');
+        label.push(act.words.charAt(0).toLowerCase() + act.words.slice(1));
+      }
+      t.setAttribute('aria-label', label.join(', '));
       // A raised hand: the tile's state pill says so, with a small hand (nothing else moves).
       const pill = mk('span', 'vc-state', STATES[st] || 'Waiting');
       if (st === 'hand') { t.classList.add('hand'); t.dataset.state = 'hand'; pill.dataset.part = 'vc-hand'; pill.prepend(handIcon()); }
-      t.append(this.avatar(m), pill, name);
+      t.append(this.avatar(m));
+      if (!act || speaking) t.append(pill);
+      t.append(name);
       return t;
     }
+    // Returns: what each member does now, as one key (drawn again when it changes).
+    actsKey() { return JSON.stringify(((this.view || {}).members || []).map(m => this.actionOf(m))); }
     draw() {
       if (!this.view) return;
       const v = this.view, members = v.members || [];
+      this.actsDrawn = this.actsKey();
       this.drawTime();
       this.countEl.textContent = members.length + ' on the call';
       this.ccPill.hidden = !this.captions;
@@ -1679,24 +1835,81 @@
       } else { this.peopleEl = mk('div', 'vc-people'); this.peopleEl.dataset.part = 'vc-people'; p.append(this.peopleEl); this.drawPeople(); }
       this.draw();
     }
+    // Returns: turn t's Timeline as the Chat panel shows it (the chat's own, compact), or null.
+    timeline(t) {
+      if (typeof npTimeline !== 'function') return null;
+      try { return npTimeline(this.cid, t, {compact: true}); } catch (e) { return null; }
+    }
+    // Returns: a message of its own for turn t, whose message is not in the chat (yet): its name and
+    //   its Timeline (the turn running now, or one that ended without a message); null when it has
+    //   no Timeline.
+    turnBubble(t) {
+      const tl = this.timeline(t); if (!tl) return null;
+      const d = mk('div', 'vc-msg'); d.dataset.who = t.who === 'haskap' ? 'planner' : 'guest'; d.dataset.part = 'vc-turn';
+      d.dataset.turn = t.id; d.dataset.at = String(t.t0 || 0);
+      d.append(mk('div', 'who', t.name || 'Haskap'), tl);
+      return d;
+    }
+    // The running turn as the call's poll gave it (work: {turn, now}; full: with its diffs and
+    //   output): its Timeline in the Chat panel drawn again when it changed; when a turn ended, the
+    //   chat is read again (its Timeline as recorded).
+    liveTurn(w, full) {
+      const t = w && w.turn;
+      if (w && w.now) { try { npTlSkew = w.now - Date.now() / 1000; } catch (e) { /* the chat's clock is not on this page */ } }
+      const before = this.liveId || '';
+      this.liveId = t ? t.id : '';
+      if (this.panel !== 'chat' || !this.msgsEl) return;
+      if (before && before !== this.liveId) { this.liveSig = ''; this.loadChat(); return; }
+      if (!t || !full) return;
+      const sig = JSON.stringify(t);
+      if (sig === this.liveSig) return;
+      this.liveSig = sig;
+      const box = this.msgsEl, atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+      const old = box.querySelector('[data-part=np-timeline][data-turn="' + window.CSS.escape(t.id) + '"]');
+      if (old) { const tl = this.timeline(t); if (tl) old.replaceWith(tl); }
+      else { const b = this.turnBubble(t); if (b) box.append(b); }
+      if (atEnd) box.scrollTop = box.scrollHeight;
+    }
     async loadChat() {
       const v = await call('/api/agents/c/' + encodeURIComponent(this.cid)).catch(() => null);
       if (!v || !this.msgsEl || this.panel !== 'chat') return;
       this.conv = v;
+      if (v.activity && v.activity.now) { try { npTlSkew = v.activity.now - Date.now() / 1000; } catch (e) { /* as above */ } }
+      // What each turn did (v.activity, as the chat reads it), drawn in the first message of Haskap
+      // or a guest that carries the turn's id; a turn with none gets a message of its own.
+      const turns = new Map(((v.activity || {}).turns || []).map(t => [t.id, t]));
+      const placed = new Set();
       const box = this.msgsEl; const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 40; box.textContent = '';
-      for (const m of (v.messages || []).slice(-80)) {
-        if (m.who === 'system' && !m.shared) { box.append(mk('div', 'vc-sys', m.text)); continue; }
+      const shown = (v.messages || []).slice(-80);
+      for (const m of shown) {
+        // Haskap's quiet line about its workspace is said by the turn's Timeline when there is one.
+        if (m.who === 'system' && m.workspace && m.turn && ((turns.get(m.turn) || {}).actions || []).length) continue;
+        if (m.who === 'system' && !m.shared) { const s = mk('div', 'vc-sys', m.text); s.dataset.at = String(m.at || 0); box.append(s); continue; }
         if (m.who === 'card' || m.stop) continue;
-        const d = mk('div', 'vc-msg' + (m.who === 'person' ? ' you' : '')); d.dataset.who = m.who;
+        const d = mk('div', 'vc-msg' + (m.who === 'person' ? ' you' : '')); d.dataset.who = m.who; d.dataset.at = String(m.at || 0);
         if (m.who !== 'person' || m.spoken) {
           const who = mk('div', 'who', m.who === 'person' ? 'You' : m.who === 'system' ? (m.shared && m.shared.by) || '' : m.who === 'guest' ? (m.name || '') : 'Haskap');
           who.append(mk('span', null, m.shared ? 'shared' : m.spoken ? 'spoken' + (m.voice ? ' · ' + m.voice : '') : 'typed'));
           d.append(who);
         }
+        const t = m.turn && turns.get(m.turn);
+        if (t && !placed.has(t.id) && ['planner', 'guest', 'sources', 'haskap'].includes(m.who)) {
+          const tl = this.timeline(t); if (tl) { placed.add(t.id); d.append(tl); }
+        }
         if (m.shared) { const c = mk('div', 'card', 'Shared: ' + (m.shared.title || '')); d.append(c); }
-        else d.append(typeof md === 'function' ? md(m.text || '') : mk('div', null, m.text || ''));
+        else if (m.text) d.append(typeof md === 'function' ? md(m.text || '') : mk('div', null, m.text || ''));
         box.append(d);
       }
+      // A turn not drawn in a message: where it happened among them, the running one at the end.
+      const first = shown.length ? Number(shown[0].at || 0) : 0;
+      for (const t of turns.values()) {
+        if (placed.has(t.id) || !(t.actions || []).length || (t.state !== 'working' && Number(t.t0 || 0) < first)) continue;
+        const b = this.turnBubble(t); if (!b) continue;
+        const after = t.state === 'working' ? null : [...box.children].find(n => Number(n.dataset.at || 0) > Number(t.t0 || 0));
+        if (after) box.insertBefore(b, after); else box.append(b);
+      }
+      const live = [...turns.values()].find(t => t.state === 'working');
+      this.liveSig = live ? JSON.stringify(live) : '';
       if (atEnd) box.scrollTop = box.scrollHeight;
     }
     async drawPeople() {

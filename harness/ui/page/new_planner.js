@@ -462,7 +462,9 @@ function npSources(m, v){
 // files", their names in view); a running command shows its live tail and an edit its diff.
 // When the turn ends it folds to one line ("Worked for 52 s · read 5 files, ran 1 command · 1
 // refused"), its failures and refusals staying open under it and the files it changed as chips
-// that open the Workspace panel's Changes tab (page/workspace_panel.js).
+// that open the Workspace panel's Changes tab (page/workspace_panel.js). A step waiting for the
+// person's yes (a voice call's question) says "Waiting for your yes: ..." and stays in view too.
+// The voice call's Chat panel draws it compact (npTimeline's o.compact: page/voice_call.js).
 
 // Each kind of step's words: [while it runs, once done, after "Could not"].
 const NP_TL_WORDS = {
@@ -488,7 +490,8 @@ const NP_TL_WORDS = {
   standing: ['Updating your standing requests', 'Updated your standing requests', 'update your standing requests'],
   show_deliverable: ['Showing a deliverable', 'Showed a deliverable', 'show a deliverable'],
   propose_change: ['Proposing a change to the run', 'Proposed a change to the run', 'propose a change to the run'],
-  tell_step: ['Passing your note to a step', 'Passed your note to a step', 'pass your note to a step']};
+  tell_step: ['Passing your note to a step', 'Passed your note to a step', 'pass your note to a step'],
+  ask_yes: ['Asking for your yes:', 'Asked for your yes:', 'ask for your yes:']};
 // Like steps in a row shown as one: [while, done, one, many].
 const NP_TL_GROUPS = {read: ['Reading', 'Read', 'file', 'files'], look: ['Looking in the catalog', 'Looked in the catalog', 'lookup', 'lookups'],
   web: ['Searching the web', 'Searched the web', 'step', 'steps']};
@@ -502,7 +505,8 @@ const NP_TL_OWN = {ask_questions: 'asked you questions', propose_task: 'proposed
   invite_guest: 'invited a guest', ask_researcher: 'asked the Researcher', propose_agent: 'proposed an agent',
   remember: 'remembered what you asked', claim_topic: 'claimed its topic', give_verdict: 'gave its verdict',
   give_answer: 'checked its answer', quick_answer: 'asked Vane', deep_research: 'started research', standing: 'updated your standing requests',
-  show_deliverable: 'showed a deliverable', propose_change: 'proposed a change', tell_step: 'passed on your note'};
+  show_deliverable: 'showed a deliverable', propose_change: 'proposed a change', tell_step: 'passed on your note',
+  ask_yes: 'asked for your yes'};
 const NP_TL_LOOK = new Set(['list_entries', 'read_entry', 'search_tools', 'list_agents', 'list_machines', 'check_fit']);
 const NP_TL_TIMES = new Set(['search', 'web_search', 'look', 'library', 'memory']);
 
@@ -530,14 +534,15 @@ function npTlMark(state){
 const npTlChev = () => typeof uiChevron === 'function' ? uiChevron() : el('span', 'np-chev-space');
 
 // One step's line: what it does or did, to what, then a few words of its result (or its timer).
+// A step waiting for the person's yes (a voice call's question) says so: "Waiting for your yes: ...".
 function npTlLine(a){
   const p = el('span', 'np-line'); p.dataset.state = a.state;
   const w = NP_TL_WORDS[a.kind] || ['Using ' + a.tool, 'Used ' + a.tool, 'use ' + a.tool];
-  const verb = a.state === 'running' ? w[0] : a.state === 'refused' ? 'Refused:' : a.state === 'failed' ? (a.kind === 'run' ? 'Failed:' : 'Could not ' + w[2]) : w[1];
+  const verb = a.state === 'waiting' ? 'Waiting for your yes:' : a.state === 'running' ? w[0] : a.state === 'refused' ? 'Refused:' : a.state === 'failed' ? (a.kind === 'run' ? 'Failed:' : 'Could not ' + w[2]) : w[1];
   p.append(document.createTextNode(verb + (a.target ? ' ' : '')));
   if (a.target) p.append(a.code ? el('code', null, a.target) : el('span', 'np-tl-t', a.target));
   if (a.state === 'running') p.append(' ', npTimer(a.t0));
-  else {
+  else if (a.state !== 'waiting') {
     const d = a.diff;
     if (d && a.kind === 'edit' && (d.added || d.removed)) {
       const add = el('span', 'np-tl-chip', '+' + d.added); add.dataset.tone = 'add';
@@ -597,6 +602,7 @@ function npTlDiff(cid, a){
 }
 // What a step shows when open (null when it has nothing more than its line).
 function npTlDetail(cid, a){
+  if (a.state === 'waiting') return null;   // nothing has happened yet: only its line
   const box = el('div', 'np-step-body'); box.dataset.part = 'np-step-body';
   if (a.state === 'refused') { const r = el('div', 'np-tl-refused'); r.dataset.part = 'np-tl-refused';
     r.append(el('p', null, a.why || 'Haskap’s controls said no.')); r.append(el('p', 'dim', a.kind === 'run' ? 'It was not run, and nothing was sent anywhere.' : 'Nothing was changed or sent.')); box.append(r); }
@@ -609,7 +615,8 @@ function npTlDetail(cid, a){
 }
 
 // One step on the rail. opts: {cid, key (where its open state is kept), who (the agent's name, shown
-// in the panel)}. Returns the list item.
+// in the panel), fold (a compact Timeline's folded live turn: a running command stays closed until
+// opened)}. Returns the list item.
 function npTlStep(a, opts){
   const li = el('li', 'np-step'); li.dataset.state = a.state; li.dataset.part = 'np-step'; li.dataset.kind = a.kind;
   const mk = el('span', 'np-mk'); mk.append(npTlMark(a.state)); li.append(mk);
@@ -619,7 +626,7 @@ function npTlStep(a, opts){
   const key = (opts.key || '') + a.id;
   const dt = npTlDetail(opts.cid, a);
   if (dt) {
-    const open = npTlOpen.has(key) ? npTlOpen.get(key) : npTlOpensItself(a);
+    const open = npTlOpen.has(key) ? npTlOpen.get(key) : (opts.fold && a.state === 'running' ? false : npTlOpensItself(a));
     b.setAttribute('aria-expanded', String(open)); b.prepend(npTlChev());
     b.onclick = () => { npTlOpen.set(key, !open); li.replaceWith(npTlStep(a, opts)); };
     li.append(b); if (open) li.append(dt);
@@ -682,16 +689,24 @@ function npTlSummary(actions){
 // these shows no Timeline, which would only repeat the message.
 const NP_TL_SELF = new Set(['give_verdict']);
 // A turn's Timeline (t: a turn of v.activity), for the top of its message; null when it did nothing.
-function npTimeline(cid, t){
+// o.compact (a voice call's Chat panel, page/voice_call.js): the head counts the actions ("Worked for
+// 40 s · 6 actions") instead of saying what they were, and a live turn folds too ("Working 0:16 ·
+// 5 actions", or "Waiting for you" while a step waits for the person's yes) to the step running now,
+// with anything waiting or failed kept in view; its chevron opens the whole rail.
+function npTimeline(cid, t, o){
+  const compact = !!(o && o.compact);
   const acts = t.actions || [];
   const live = t.state === 'working';
   if (!live && acts.every(a => NP_TL_SELF.has(a.kind) && a.state === 'done')) return null;
   const box = el('div', 'np-tl'); box.dataset.part = 'np-timeline'; box.dataset.turn = t.id; box.dataset.state = live ? 'working' : 'done';
-  const key = cid + ':tl:' + t.id;
+  if (compact) box.dataset.compact = '';
+  const key = cid + (compact ? ':tlc:' : ':tl:') + t.id;
   const refused = acts.filter(a => a.state === 'refused'), failed = acts.filter(a => a.state === 'failed');
-  const open = live || (npTlOpen.has(key) ? npTlOpen.get(key) : false);
+  const waiting = acts.filter(a => a.state === 'waiting');
+  const open = (live && !compact) || (npTlOpen.has(key) ? npTlOpen.get(key) : false);
+  const count = npPlural(acts.length, 'action');
   let head;
-  if (live) {
+  if (live && !compact) {
     head = el('div', 'np-tl-head'); head.setAttribute('role', 'status');
     const words = el('span', 'np-tl-words'); words.append(el('span', 'np-tl-t', 'Working'), ' ', npTimer(t.t0));
     if (acts.length) words.append(' · ' + npPlural(acts.length, 'action'));
@@ -699,27 +714,37 @@ function npTimeline(cid, t){
   } else {
     head = el('button', 'np-tl-head'); head.type = 'button'; head.setAttribute('aria-expanded', String(open));
     const stopped = t.state === 'stopped' || t.state === 'failed';
-    const words = el('span', 'np-tl-words', (stopped ? 'Stopped after ' : 'Worked for ') + npDur((t.t1 || t.t0) - t.t0) + ' · ' + npTlSummary(acts));
-    if (refused.length) { const r = el('span', 'np-tl-attn', ' · ' + refused.length + ' refused'); r.dataset.part = 'np-tl-refused-count'; words.append(r); }
-    if (failed.length) { const f = el('span', 'np-tl-attn', ' · ' + failed.length + ' failed'); f.dataset.tone = 'bad'; f.dataset.part = 'np-tl-failed-count'; words.append(f); }
-    head.append(npTlChev(), npTlMark(stopped ? 'stopped' : 'done'), words);
-    head.onclick = () => { npTlOpen.set(key, !open); const nb = npTimeline(cid, t); if (nb) box.replaceWith(nb); };
+    const words = el('span', 'np-tl-words');
+    let mark;
+    if (compact && waiting.length) { words.append(el('span', 'np-tl-t', 'Waiting for you'), ' · ' + count); mark = npTlMark('waiting'); }
+    else if (live) { words.append(el('span', 'np-tl-t', 'Working'), ' ', npTimer(t.t0)); if (acts.length) words.append(' · ' + count); mark = uiWorkingArcs(); }
+    else { words.append((stopped ? 'Stopped after ' : 'Worked for ') + npDur((t.t1 || t.t0) - t.t0) + ' · ' + (compact ? count : npTlSummary(acts))); mark = npTlMark(stopped ? 'stopped' : 'done'); }
+    if (!live) {
+      if (refused.length) { const r = el('span', 'np-tl-attn', ' · ' + refused.length + ' refused'); r.dataset.part = 'np-tl-refused-count'; words.append(r); }
+      if (failed.length) { const f = el('span', 'np-tl-attn', ' · ' + failed.length + ' failed'); f.dataset.tone = 'bad'; f.dataset.part = 'np-tl-failed-count'; words.append(f); }
+    }
+    head.append(npTlChev(), mark, words);
+    head.onclick = () => { npTlOpen.set(key, !open); const nb = npTimeline(cid, t, o); if (nb) box.replaceWith(nb); };
   }
   head.dataset.part = 'np-tl-head';
   box.append(head);
-  const opts = {cid, key: cid + ':'};
+  const opts = {cid, key: cid + (compact ? ':c:' : ':')};
   if (open) box.append(npTlRail(acts, opts));
-  else if (refused.length || failed.length) {
-    // Folded: what went wrong stays in view.
-    const ol = el('ol', 'np-rail np-rail-attn'); ol.dataset.part = 'np-tl-attention';
-    for (const a of acts.filter(x => x.state === 'refused' || x.state === 'failed')) ol.append(npTlStep(a, opts));
-    box.append(ol);
+  else {
+    // Folded: what went wrong, and what waits for the person, stays in view (a compact live turn
+    // keeps the step running now too).
+    const keep = acts.filter(x => ['refused', 'failed', 'waiting'].includes(x.state) || (live && x.state === 'running'));
+    if (keep.length) {
+      const ol = el('ol', 'np-rail np-rail-attn'); ol.dataset.part = 'np-tl-attention';
+      for (const a of keep) ol.append(npTlStep(a, live ? {...opts, fold: true} : opts));
+      box.append(ol);
+    }
   }
   // Folded, what it changed stays in view: each file a chip that opens its change.
   const changed = [], seen = new Set();
   for (const a of acts) for (const f of (a.state === 'done' && ['write', 'edit', 'delete'].includes(a.kind) ? a.files || [] : [])) {
     const k = f.path + ':' + f.change; if (seen.has(k)) continue; seen.add(k); changed.push([a, f]); }
-  if (!open && changed.length) {
+  if (!open && !live && changed.length) {
     const row = el('div', 'np-tl-changed'); row.dataset.part = 'np-tl-changed';
     row.append(el('span', 'np-tl-m', 'Changed in the workspace:'));
     for (const [a, f] of changed) {

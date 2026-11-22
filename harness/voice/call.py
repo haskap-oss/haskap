@@ -291,6 +291,10 @@ class Call:
         # An action said by voice that waits for the person's yes (call_actions.pending), or
         #   None; "new" while Haskap's tool asked for it in the turn running now (said after it).
         self.pending: dict | None = None
+        # Each question waiting for the person's yes (a pending action's id, a request's) ->
+        #   its step in the conversation's activity (harness.haskap_agents.activity
+        #   wait_for_yes), told how it ended when it is answered or dropped.
+        self.asks: dict[str, str] = {}
 
     # ---------------------------------------------------------------- the record
 
@@ -307,8 +311,16 @@ class Call:
         return next((m for m in self.members if m.id == mid), None)
 
     # Returns: What the page draws: the call (title, when it started, members, muted, the shared
-    #   item, the actions waiting for the person, who speaks now) and its events after seq after.
-    def view(self, after: int = 0) -> dict:
+    #   item, the actions waiting for the person, who speaks now, what the member whose turn runs
+    #   is doing: "work", the conversation's running turn, harness.haskap_agents.activity running,
+    #   brief unless work is "full") and its events after seq after.
+    def view(self, after: int = 0, work: str = "") -> dict:
+        from harness.haskap_agents import activity
+        from harness.voice import call_actions as ca
+
+        turn = None
+        with contextlib.suppress(Exception):     # what is done is shown, never needed
+            turn = activity.running(self.cid, brief=work != "full")
         with self.mu:
             talk = self.talk
             return {"call": {
@@ -318,9 +330,10 @@ class Call:
                 "key": self.ink_key(),
                 "inks": {k: {"elements": v.get("elements") or []} for k, v in self.inks.items()},
                 "requests": [r for r in self.requests.values() if r["state"] == "waiting"],
-                "confirm": ({"id": self.pending["id"], "text": self.pending["say"]}
-                            if self.pending else None),
-                "talk": {"member": talk["member"], "utterance": talk["id"]} if talk else None},
+                "confirm": ({"id": self.pending["id"], "text": self.pending["say"],
+                             "what": ca.what(self.pending["say"])} if self.pending else None),
+                "talk": {"member": talk["member"], "utterance": talk["id"]} if talk else None,
+                "work": {"turn": turn, "now": round(time.time(), 3)}},
                 "events": [e for e in self.events if e["seq"] > after], "seq": self.seq}
 
     def _members_changed(self) -> None:
@@ -377,6 +390,9 @@ class Call:
         with self.wake:
             self.jobs.clear()
             self.wake.notify_all()
+        for aid in list(self.asks.values()):
+            self._answered(aid, "stopped", "the call ended")
+        self.asks.clear()
         with contextlib.suppress(Exception):   # leaving never fails
             self.engine.close()
         for sp in self.speakers.values():
@@ -794,8 +810,12 @@ class Call:
 
         with self.mu:
             p = self.pending
-            if p is not None and time.time() - p["at"] > ca.PENDING_SECONDS:
-                self.pending = p = None
+            stale = p is not None and time.time() - p["at"] > ca.PENDING_SECONDS
+            if stale:
+                self.pending = None
+        if stale:
+            self._answered(self.asks.pop(p["id"], ""), "stopped", "not answered in time")
+            p = None
         if p is not None:
             said = ca.answer(text)
             if said:
@@ -812,6 +832,7 @@ class Call:
             with self.mu:
                 if self.pending is p:
                     self.pending = None
+            self._answered(self.asks.pop(p["id"], ""), "stopped", "not answered")
             self.emit("confirm", confirm=None)
             if intent is None:
                 said = p["say"].replace(" Shall I?", "")
@@ -847,8 +868,12 @@ class Call:
             p = ca.pending(planned)
             p["new"] = not speak
             with self.mu:
-                self.pending = p
-            self.emit("confirm", confirm={"id": p["id"], "text": p["say"]})
+                old, self.pending = self.pending, p
+            if old is not None:
+                self._answered(self.asks.pop(old["id"], ""), "stopped", "asked again")
+            self.asks[p["id"]] = self._waits(ca.what(p["say"]))
+            self.emit("confirm", confirm={"id": p["id"], "text": p["say"],
+                                          "what": ca.what(p["say"])})
         if speak:
             self.haskap_say(planned["say"])
         return planned
@@ -871,12 +896,47 @@ class Call:
                 return
             self.pending = None
         self.emit("confirm", confirm=None)
+        aid = self.asks.pop(p["id"], "")
         if not yes:
+            self._answered(aid, "done", "you said no")
             self.haskap_say("Okay, I won't.")
             return
         ok, words = ca.execute(self, p["do"])
+        if ok:
+            self._answered(aid, "done", "you said yes")
+        else:
+            self._answered(aid, "failed", "you said yes", why=words)
         self.emit("acted", ok=ok, text=words, route=str(p["do"].get("route") or ""))
         self.haskap_say(words)
+
+    # Returns: The conversation's activity step that waits for the person's yes to what (a few
+    #   words): the tool call under way in this thread (ask_to_do, ask_person) marked waiting,
+    #   or, for an action the person said (no tool call), a step of Haskap's recorded for it.
+    #   "" when it cannot be recorded (recording never stops the call).
+    def _waits(self, what: str) -> str:
+        from harness.haskap_agents import activity
+
+        try:
+            aid = activity.wait_for_yes(what)
+            if aid:
+                return aid
+            rec = activity.Recorder(self.cid, self.agents.root, "haskap", "Haskap")
+            a = rec.start("ask_to_do", {})
+            aid = activity.wait_for_yes(what)
+            rec.finish(a, "", False)
+            return aid
+        except Exception:  # noqa: BLE001 - recording never stops the call
+            return ""
+
+    # Tells the activity how its waiting step aid ended (activity.answered); never fails.
+    @staticmethod
+    def _answered(aid: str, state: str, meta: str = "", why: str = "") -> None:
+        if not aid:
+            return
+        from harness.haskap_agents import activity
+
+        with contextlib.suppress(Exception):
+            activity.answered(aid, state, meta, why)
 
     # The person pressed Yes or No on the stage for pending action pid. Returns: whether it is
     #   the one waiting (it is answered on the call's own thread, in turn).
@@ -1249,11 +1309,15 @@ class Call:
                  "pause_run": f"{by} asks to pause the run.",
                  "remove_member": f"{by} asks to remove {target.name if target else member} "
                                   "from the call."}[action]
+        what = {"start_run": "Start the plan's run", "pause_run": "Pause the run",
+                "remove_member": f"Remove {target.name if target else member} from the "
+                                 "call"}[action]
         req = {"id": secrets.token_hex(6), "action": action, "by": by, "text": words,
-               "why": str(why or "")[:300], "run_id": run_id, "member": member,
+               "what": what, "why": str(why or "")[:300], "run_id": run_id, "member": member,
                "task_version": int(task_version or 0), "state": "waiting", "at": time.time()}
         with self.mu:
             self.requests[req["id"]] = req
+        self.asks[req["id"]] = self._waits(what)
         conv.add("system", words + " It waits for your answer.", request=req["id"])
         self.emit("request", request=req)
         self.emit("chat")
@@ -1301,6 +1365,13 @@ class Call:
             req["state"] = "done" if ok else "failed"
             line = (f"You removed {m.name} from the call." if ok and m else
                     "That member is not on the call any more.")
+        aid = self.asks.pop(rid, "")
+        if req["state"] == "declined":
+            self._answered(aid, "done", "you said not now")
+        elif req["state"] == "done":
+            self._answered(aid, "done", "you approved it")
+        else:
+            self._answered(aid, "failed", "you approved it", why=line)
         self.agents.edit(self.cid, lambda c: c.add("system", line, request=rid))
         self.emit("request_done", request=req, text=line)
         self.emit("chat")
