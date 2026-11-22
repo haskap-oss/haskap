@@ -1,5 +1,5 @@
 # tests/voice/test_voice_denoise.py
-# Purpose: Checks "Clean up background noise first": its pins (GTCRN and the DPDFNet family: sha256, a licence the policy allows, in THIRD_PARTY_NOTICES, not part of the engine's folder, GTCRN's folder unchanged), the switch (off by default), each model's download through the installer, one at a time, and Cancel, picking only a downloaded one, Delete for one not picked, a setup that never picked one keeping GTCRN, that with the switch on the cleaned clip goes to the speech model (with the kind and memory of the one picked) while with it off the raw clip does; and Try it's two transcripts.
+# Purpose: Checks "Clean up background noise first": its pins (GTCRN and the DPDFNet family: sha256, a licence the policy allows, in THIRD_PARTY_NOTICES, not part of the engine's folder, GTCRN's folder unchanged), the switch (off by default), each model's download through the installer, one at a time, and Cancel, picking only a downloaded one, Delete for one not picked, a setup that never picked one keeping GTCRN, that with the switch on the cleaned clip goes to the speech model (with the kind and memory of the one picked) while with it off the raw clip does; and Test your setup's transcripts (one before a model is downloaded, two after).
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # The model files are stand-ins served from a file:// folder, and the engine is a stand-in (a fake
@@ -342,14 +342,11 @@ def _call(body):
     return route.answer(len(raw), io.BytesIO(raw))
 
 
-# Try it: the same recording turned into text without and with the one picked, side by side,
-# with its name; refused in words before it is downloaded.
+# Test your setup: before a noise-removal model is downloaded, the recording is heard once (no
+# cleaned side); once one is, without and with it, side by side, with its name and whether the
+# switch is on (which of the two gets typed).
 def test_try_it_gives_both_transcripts(world, monkeypatch):
     audio = base64.b64encode(clips.wav(_noisy(5.0))).decode()
-    code, body = _call({"op": "try_denoise", "audio": audio})
-    assert code == 409 and "Download the noise filter first" in body["error"]
-    denoise.start_download()
-    _until(denoise.installed)
     seen = []
 
     def fake(data, *, language="", denoise=None, **kw):
@@ -358,8 +355,15 @@ def test_try_it_gives_both_transcripts(world, monkeypatch):
 
     monkeypatch.setattr(transcribe, "transcribe", fake)
     code, body = _call({"op": "try_denoise", "audio": audio})
+    assert code == 200 and seen == [False] and body["cleaned"] is None
+    assert body["raw"]["text"] == "hello bear fan" and body["name"] == "" and not body["denoise_on"]
+    seen.clear()
+    denoise.start_download()
+    _until(denoise.installed)
+    code, body = _call({"op": "try_denoise", "audio": audio})
     assert code == 200 and seen == [False, True] and body["name"] == "GTCRN"
     assert body["raw"]["text"] == "hello bear fan" and body["cleaned"]["text"] == "hello there"
+    assert body["denoise_on"] is False
     # The route's switch and its download.
     code, body = _call({"op": "denoise", "on": True})
     assert code == 200 and body["denoise"]["on"] is True

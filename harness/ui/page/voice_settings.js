@@ -3,11 +3,13 @@
 //   smallest first, then Parakeet) with its state (✓ Downloaded, Downloading · 45% with Cancel,
 //   Not downloaded with Download), the one in use marked and picked only once downloaded, Delete
 //   for a downloaded one not in use; whether the microphone is ready; "Clean up background noise
-//   first" (a switch that says On or Off, the noise-removal models picked the same way as the
-//   speech models, and Try it: 5 seconds recorded here, heard with and without the one picked,
-//   side by side); the two voice filters ("Leave out sounds that aren't words", "Leave out lines
+//   first" (a switch that says On or Off, and the noise-removal models picked the same way as the
+//   speech models); the two voice filters ("Leave out sounds that aren't words", "Leave out lines
 //   the model makes up in silence": a switch each, with examples of what the model writes and
-//   what gets typed); and the state of Haskap's own voice (Kokoro).
+//   what gets typed); Test your setup at the bottom (Record, then Stop, at most max_seconds: the
+//   clip heard the way the microphone hears it, without and with the noise filter side by side
+//   once one is downloaded, each saying what the model wrote when a filter changed it); and the
+//   state of Haskap's own voice (Kokoro).
 // Used by: inlined into the page by harness.ui.server.page_bytes; index.html drawLookSettings
 //   (drawVoiceSettings, voiceSpeechLine).
 //
@@ -19,7 +21,7 @@
 // {op: "filter", filter: "sounds" | "made_up", on} (harness.voice.speech_filter). While a
 // download runs, or voice is getting ready, the status
 // is read again every second (the page's usual polling). Everything runs on this computer:
-// Try it's recording goes only to Haskap here and is not kept. Served after index.html's own
+// Test your setup's recording goes only to Haskap here and is not kept. Served after index.html's own
 // script, so it uses the page's helpers (el, api, post, sentence, announce) and settings_kit.js.
 const VOICE_SETTINGS_CSS = `
 .vs-block{display:block}
@@ -51,6 +53,7 @@ const VOICE_SETTINGS_CSS = `
 .vs-heard h4{margin:0 0 4px;font-size:12.5px;font-weight:600;color:var(--dim)}
 .vs-heard p{margin:0;font-size:13.5px;overflow-wrap:anywhere}
 .vs-heard p.vs-none{color:var(--dim);font-style:italic}
+.vs-heard p.vs-wrote{margin-top:6px;font-size:12.5px;color:var(--dim)}
 /* The noise-removal models under their switch: one block with the switch's row above it. */
 .set-row.vs-sub{border-top:0;padding-top:0}
 .vs-sub-t{font-size:13px}
@@ -83,7 +86,7 @@ function voiceStateTag(x){
 
 // Draws Settings → Voice and look → Voice into card (see the file's header).
 // Returns: a Promise that resolves when drawn (a load failure is drawn as a problem line).
-// Side effects: Download, Cancel, picking, Delete, the switch and Try it post to the voice route;
+// Side effects: Download, Cancel, picking, Delete, the switches and Test your setup post to the voice route;
 //   the status is read every second while a download runs or voice is getting ready; the
 //   microphone buttons are told (HaskapVoice.status(true)).
 async function drawVoiceSettings(card){
@@ -93,7 +96,7 @@ async function drawVoiceSettings(card){
   let d; try { d = await api('/api/voice/status'); } catch (e) { if (e && e.message === 'locked') throw e; d = {error: String(e)}; }
   if (d.error) { wrap.append(setRow(null, null, el('p', 'problem', 'Could not load the voice settings: ' + d.error))); return; }
   const said = setStatus('voice-settings-said');
-  let polling = 0, trying = false, tried = null;
+  let polling = 0, trying = false, tried = null, rec = null, recSecs = 0;
   const tellMic = () => { if (window.HaskapVoice && HaskapVoice.status) HaskapVoice.status(true); };
   const filterRowsOf = () => (d.denoise && d.denoise.choices) || [];
   const busy = () => (d.choices || []).some(c => c.state === 'downloading')
@@ -209,8 +212,8 @@ async function drawVoiceSettings(card){
     });
   };
 
-  // "Clean up background noise first": the switch (On or Off in words), the list of
-  // noise-removal models to pick from, and Try it.
+  // "Clean up background noise first": the switch (On or Off in words) and the list of
+  // noise-removal models to pick from.
   const denoiseRows = () => {
     const f = d.denoise || {};
     if (!f.pinned) return [];
@@ -236,34 +239,90 @@ async function drawVoiceSettings(card){
     const busyNow = rows.some(c => c.state === 'downloading');
     for (const c of rows) list.append(pickLine(c, {group: 'voice-denoise-model', prefix: 'vd-', part: 'voice-denoise-model', picked: !!c.picked,
       inUse: f.on ? 'in use' : 'picked', busy: busyNow, act: filterModel, deletable: true}));
-    const note = el('p', 'vs-note', 'Each is pinned and checked before it’s used, like the speech models. Try it compares what Haskap heard with and without the one in use.');
-    // Try it: 5 seconds from this browser's microphone, heard without and with the one picked.
-    const tryBtn = el('button', null, trying ? 'Recording…' : 'Try it: record 5 seconds'); tryBtn.type = 'button'; tryBtn.id = 'voice-try';
-    const ready = (d.ready || {}).state === 'ready';
-    tryBtn.disabled = trying || picked.state !== 'downloaded' || !ready;
-    tryBtn.title = picked.state !== 'downloaded' ? 'Download ' + (picked.name || 'the noise filter') + ' first.' : !ready ? 'Voice is not ready yet.' : 'Records 5 seconds here; nothing is kept.';
-    const out = el('div', 'vs-try-out'); out.id = 'voice-try-result'; out.hidden = !tried;
-    const cell = (title, r, id) => {
-      const c = el('div', 'vs-heard'); c.id = id; c.append(el('h4', null, title));
-      const text = r && r.text ? r.text : '';
-      c.append(el('p', text ? null : 'vs-none', text || 'No words were heard.')); return c;
-    };
-    if (tried) out.append(cell('Without cleaning', tried.raw, 'voice-try-raw'), cell('With ' + (tried.name || 'the filter'), tried.cleaned, 'voice-try-cleaned'));
-    tryBtn.onclick = async () => {
-      if (!window.HaskapVoice || !HaskapVoice.recordFor) return;
-      trying = true; tried = null; paint();
-      const rec = await HaskapVoice.recordFor(5, left => { said.textContent = 'Recording… ' + Math.ceil(left) + ' s left. Say something with some noise around you.'; });
-      if (rec.error) { trying = false; said.textContent = rec.error; paint(); return; }
-      said.textContent = 'Turning it into text twice on this computer, without and with ' + (picked.name || 'the filter') + '…';
-      const r = await post('/api/voice/transcribe', {op: 'try_denoise', audio: rec.audio, language: (navigator.language || '').slice(0, 2).toLowerCase()}).catch(e => ({error: String(e)}));
-      trying = false;
-      if (r.error) { said.textContent = 'Not tried: ' + sentence(r.error); paint(); return; }
-      tried = r; said.textContent = 'Here is what Haskap heard, without and with ' + (r.name || 'the filter') + '.'; announce(said.textContent); paint();
-    };
-    const tryBox = el('div', 'vs-try'); tryBox.id = 'voice-try-row'; tryBox.dataset.part = 'voice-try-row';
-    tryBox.append(tryBtn, out);
-    box.append(head, list, note, tryBox);
+    const note = el('p', 'vs-note', 'Each is pinned and checked before it’s used, like the speech models. Test your setup, at the bottom, compares what Haskap hears with and without it.');
+    box.append(head, list, note);
     return [row, box];
+  };
+
+  // "Test your setup": records until Stop (at most max_seconds), then turns the clip into text
+  // the way the microphone does (the speech model in use, the voice filters) without the noise
+  // filter and, once one is downloaded, with it; each card says what the model wrote when a
+  // filter changed it, and which filter.
+  const FILTER_NAMES = {sounds: 'Leave out sounds that aren’t words', made_up: 'Leave out lines the model makes up in silence'};
+  const clock = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
+  const testRow = () => {
+    const f = d.denoise || {}, flt = d.filters || {};
+    const picked = (f.choices || []).find(c => c.picked) || {};
+    const have = picked.state === 'downloaded';
+    const max = Number(d.max_seconds || 120);
+    const inUse = (d.choices || []).find(c => c.in_use) || {};
+    const desc = el('span');
+    desc.append('Record yourself, then press Stop. Haskap turns it into text the way the microphone does, on this computer. Nothing is kept.');
+    const setup = el('span', 'vs-model-line'); setup.id = 'voice-test-setup';
+    setup.textContent = [
+      'Speech model: ' + (inUse.name || (d.ready || {}).model || 'none yet'),
+      'Noise cleaning: ' + (f.on && have ? 'On, ' + picked.name : f.on ? 'On, waiting for ' + (picked.name || 'its model') : 'Off'),
+      'Leave out sounds: ' + (flt.sounds ? 'On' : 'Off'),
+      'Leave out made-up lines: ' + (flt.made_up ? 'On' : 'Off'),
+    ].join(' · ');
+    desc.append(setup);
+    const ready = (d.ready || {}).state === 'ready';
+    const btn = el('button', null, rec ? 'Stop and turn into text' : trying ? 'Turning it into text…' : 'Record'); btn.type = 'button'; btn.id = 'voice-try';
+    btn.disabled = trying || !ready;
+    btn.title = !ready ? 'Voice is not ready yet.' : rec ? 'Stops recording and turns it into text.' : 'Records until you press Stop (at most ' + clock(max) + '); nothing is kept.';
+    const controls = el('span', 'vs-act'); controls.append(btn);
+    if (rec) {
+      const time = el('span', 'vs-meta', 'Recording · ' + clock(recSecs)); time.id = 'voice-try-time'; time.setAttribute('aria-live', 'off');
+      const discard = setLink('Discard'); discard.id = 'voice-try-discard'; discard.onclick = () => { if (rec) rec.cancel(); };
+      controls.prepend(time); controls.append(discard);
+    }
+    const row = setRow('Test your setup', desc, controls); row.id = 'voice-try-row'; row.dataset.part = 'voice-try-row';
+    const out = el('div', 'vs-try-out'); out.id = 'voice-try-result'; out.hidden = !tried;
+    const cell = (title, r, id, typed) => {
+      const c = el('div', 'vs-heard'); c.id = id;
+      const h = el('h4', null, title); if (typed) h.append(' · ', setTag('What gets typed', 'ok')); c.append(h);
+      const text = r && r.text ? r.text : '';
+      c.append(el('p', text ? null : 'vs-none', text || 'No words were heard.'));
+      const wrote = (r && r.wrote) || '';
+      const left = (r && r.left_out) || [];
+      if (left.length) {
+        const w = el('p', 'vs-wrote'); w.dataset.part = 'voice-try-wrote';
+        w.textContent = 'The model wrote “' + wrote + '”. Changed by: ' + left.map(k => FILTER_NAMES[k] || k).join(', ') + '.';
+        c.append(w);
+      } else if (!text) {
+        const w = el('p', 'vs-wrote', r && r.silent ? 'The recording was silent.' : 'The model wrote nothing.'); w.dataset.part = 'voice-try-wrote'; c.append(w);
+      }
+      return c;
+    };
+    if (tried) {
+      if (tried.cleaned) out.append(cell('Without noise cleaning', tried.raw, 'voice-try-raw', !tried.denoise_on),
+        cell('With ' + (tried.name || 'noise cleaning'), tried.cleaned, 'voice-try-cleaned', !!tried.denoise_on));
+      else out.append(cell('What Haskap heard', tried.raw, 'voice-try-raw', true));
+    }
+    btn.onclick = async () => {
+      if (rec) { rec.stop(); return; }
+      if (!window.HaskapVoice || !HaskapVoice.record) return;
+      tried = null; recSecs = 0;
+      const h = await HaskapVoice.record(max, s => {
+        if (!wrap.isConnected && rec) { rec.cancel(); return; }
+        recSecs = s; const t = document.getElementById('voice-try-time'); if (t) t.textContent = 'Recording · ' + clock(s);
+      });
+      if (h.error) { said.textContent = h.error; paint(); return; }
+      rec = h; said.textContent = 'Recording. Press Stop when you are done.'; paint();
+      const got = await h.done; rec = null;
+      if (got.cancelled) { said.textContent = 'Recording discarded.'; paint(); return; }
+      if (got.error) { said.textContent = got.error; paint(); return; }
+      trying = true;
+      said.textContent = have ? 'Turning it into text on this computer, without and with ' + picked.name + '…' : 'Turning it into text on this computer…';
+      paint();
+      const r = await post('/api/voice/transcribe', {op: 'try_denoise', audio: got.audio, language: (navigator.language || '').slice(0, 2).toLowerCase()}).catch(e => ({error: String(e)}));
+      trying = false;
+      if (r.error) { said.textContent = 'Not tested: ' + sentence(r.error); paint(); return; }
+      tried = r; said.textContent = r.cleaned ? 'Here is what Haskap heard, without and with ' + (r.name || 'noise cleaning') + '.' : 'Here is what Haskap heard.';
+      announce(said.textContent); paint();
+    };
+    const box = el('div', 'set-row vs-block vs-sub'); box.append(out);
+    return tried ? [row, box] : [row];
   };
 
   // A table of what the model writes and what gets typed (examples the server put through the
@@ -313,7 +372,7 @@ async function drawVoiceSettings(card){
     const note = el('p', 'vs-note', 'A model must be downloaded before you can pick it. Each is pinned and checked before it’s used. The microphone button says “Getting voice ready…” until the chosen one is ready.');
     box.append(head, list, note, readyLine());
     if (d.notice) { const n = el('p', 'notice', d.notice); n.id = 'voice-settings-notice'; box.append(n); }
-    wrap.append(box, ...denoiseRows(), ...filterRows(), setRow(null, null, said));
+    wrap.append(box, ...denoiseRows(), ...filterRows(), ...testRow(), setRow(null, null, said));
   };
   paint();
   poll();

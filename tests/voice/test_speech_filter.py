@@ -1,5 +1,5 @@
 # tests/voice/test_speech_filter.py
-# Purpose: Checks the two voice filters of Settings: "Leave out sounds that aren't words" (every example in Settings, the tags Whisper and whisper.cpp are known to write and the ones the pinned Whisper base wrote here for quiet noise, and real speech left exactly as it was) and "Leave out lines the model makes up in silence" (a stock line left out only when it is the whole transcript of a quiet clip, loops made one); both on by default, each saved, and applied to every path that turns speech into text (the microphone's route, a call, Try it).
+# Purpose: Checks the two voice filters of Settings: "Leave out sounds that aren't words" (every example in Settings, the tags Whisper and whisper.cpp are known to write and the ones the pinned Whisper base wrote here for quiet noise, and real speech left exactly as it was) and "Leave out lines the model makes up in silence" (a stock line left out only when it is the whole transcript of a quiet clip, loops made one); both on by default, each saved, and applied to every path that turns speech into text (the microphone's route, a call, Test your setup), and which switch changed what the model wrote.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # Nothing is downloaded or loaded: the confined run is a stand-in that answers with the text a
@@ -282,3 +282,23 @@ def test_a_call_gets_the_filtered_text(engine):
     engine["text"] = "[Music] Mute the guest."
     loud = b"".join(int(x).to_bytes(2, "little", signed=True) for x in clips.tone(1.0, amp=8000))
     assert eng.transcribe(loud) == "Mute the guest."
+
+
+# Test your setup shows which switch changed what the model wrote: none for plain speech (its
+# question mark kept), "sounds" for a tag, "made_up" for a stock line on a quiet clip, and none
+# when the switch is off.
+def test_applied_names_the_switches_that_changed_it():
+    on = {"sounds": True, "made_up": True}
+    assert speech_filter.applied("Can you hear me?", quiet=True, switches=on) == (
+        "Can you hear me?", [])
+    assert speech_filter.applied(" Can you hear me? ", quiet=False, switches=on) == (
+        "Can you hear me?", [])
+    assert speech_filter.applied("[Music] Can you hear me?", quiet=False, switches=on) == (
+        "Can you hear me?", ["sounds"])
+    assert speech_filter.applied("Thank you.", quiet=True, switches=on) == ("", ["made_up"])
+    assert speech_filter.applied("[BLANK_AUDIO] Thank you.", quiet=True, switches=on) == (
+        "", ["sounds", "made_up"])
+    assert speech_filter.applied("Thank you.", quiet=True,
+                                 switches={"sounds": True, "made_up": False}) == ("Thank you.", [])
+    assert speech_filter.apply("[Music] Can you hear me?", quiet=False, switches=on) == \
+        "Can you hear me?"

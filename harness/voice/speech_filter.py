@@ -1,6 +1,6 @@
 # harness/voice/speech_filter.py
 # Purpose: What voice input leaves out of the text a speech model wrote: sounds that aren't words (tags such as "[Music]", "*sighs*", "【音楽】", the model's own tokens, music notes, speaker marks) and lines the model makes up in silence (a stock subtitle line that is the whole transcript of a quiet clip, a word repeated in a loop). Each is a switch in Settings, on by default.
-# Used by: harness.voice.transcribe (every clip's text, so the microphone, calls and Try it alike),
+# Used by: harness.voice.transcribe (every clip's text, so the microphone, calls and Test your setup alike),
 #   harness.voice.route (the two switches and what Settings shows), tests/voice/test_speech_filter.py,
 #   tests/voice/test_speech_only.py.
 #
@@ -351,10 +351,22 @@ def overview() -> dict:
 # Returns: text as voice input types it: with the switches (settings() when None) applied; quiet
 #   says whether the clip was quiet (quiet()). With both off, text exactly as the model wrote it.
 def apply(text: str, *, quiet: bool, switches: dict | None = None) -> str:
+    return applied(text, quiet=quiet, switches=switches)[0]
+
+
+# Returns: (text as apply gives it, the switches that changed it, in order: "sounds", "made_up").
+#   Test your setup shows them beside what the model wrote.
+def applied(text: str, *, quiet: bool, switches: dict | None = None) -> tuple[str, list]:
     on = settings() if switches is None else switches
-    text = str(text or "")
+    text, changed = str(text or ""), []
     if on.get("sounds", True):
-        text = sounds_removed(text)
+        after = sounds_removed(text)
+        if after != text.strip():
+            changed.append("sounds")
+        text = after
     if on.get("made_up", True):
-        text = made_up_removed(text, quiet=quiet)
-    return text
+        after = made_up_removed(text, quiet=quiet)
+        if after != text:
+            changed.append("made_up")
+        text = after
+    return text, changed

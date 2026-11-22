@@ -21,7 +21,7 @@
 # each on by default): sounds that aren't words ("[Music]", "*sighs*", "【音楽】") are left out,
 # and so is a stock line the model makes up in silence when it is the whole transcript of a quiet
 # clip (judged from the clip's own frame levels here), and a word looped six times or more
-# becomes one. Every path that turns speech into text comes here (the microphone, calls, Try it),
+# becomes one. Every path that turns speech into text comes here (the microphone, calls, Test your setup),
 # so the filters apply to all of them.
 #
 # Transcription by a provider is not built: none of Haskap's connections offers it yet, so
@@ -280,8 +280,8 @@ def _cleaner(denoise, use_owner: bool):
 # A model chosen in Settings that gives no text (it does not load, or stops at a limit) is
 #   recorded as failed (harness.voice.choices.mark_failed) and the clip is turned into text with
 #   the default instead; the answer's "notice" says so in plain words.
-# Returns: {"text" (through the filters of Settings, harness.voice.speech_filter.apply),
-#   "language", "audio_seconds", "seconds", "model", "own_model", "silent", "cleaned" (whether
+# Returns: {"text" (through the filters of Settings, harness.voice.speech_filter.apply), "wrote"
+#   (what the model wrote, before them), "left_out" (the filters that changed it), "language", "audio_seconds", "seconds", "model", "own_model", "silent", "cleaned" (whether
 #   the noise filter cleaned it), "cleaned_by" (that model's name, or "")}, and "notice" after a
 #   fallback.
 # Errors: VoiceError (its kind says why): not installed, not a clip this reads, too long, the
@@ -307,7 +307,7 @@ def transcribe(data: bytes, *, source: str = "local", language: str = "",
             "own_model": model.owner, "cleaned": clean is not None,
             "cleaned_by": str(getattr(clean, "name", "") or "") if clean is not None else ""}
     if not chunks(clip):
-        return {"text": "", "language": "", "silent": True,
+        return {"text": "", "wrote": "", "left_out": [], "language": "", "silent": True,
                 "seconds": round(time.monotonic() - started, 3), **base}
     got = _run(clip, model, rt, language, cancel, clean)
     if not got.get("ok") and language and not (cancel is not None and cancel.is_set()):
@@ -330,7 +330,9 @@ def transcribe(data: bytes, *, source: str = "local", language: str = "",
                                    + str(got.get("error") or "no answer")[:400])
     from harness.voice import speech_filter
 
-    text = speech_filter.apply(str(got.get("text") or ""), quiet=quiet(clip))
-    return {"text": text, "language": str(got.get("language") or ""),
+    wrote = str(got.get("text") or "")
+    text, left_out = speech_filter.applied(wrote, quiet=quiet(clip))
+    return {"text": text, "wrote": wrote.strip(), "left_out": left_out,
+            "language": str(got.get("language") or ""),
             "silent": False, "seconds": round(time.monotonic() - started, 3), **base,
             **({"notice": notice} if notice else {})}

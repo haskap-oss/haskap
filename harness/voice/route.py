@@ -1,5 +1,5 @@
 # harness/voice/route.py
-# Purpose: Answers the page's voice input requests (POST /api/voice/transcribe): whether voice input is ready, one clip turned into text, the speech models (download, cancel, pick, delete), the noise filter (its switch, its models' download, cancel, pick and delete, Try it) and the two voice filters' switches.
+# Purpose: Answers the page's voice input requests (POST /api/voice/transcribe): whether voice input is ready, one clip turned into text, the speech models (download, cancel, pick, delete), the noise filter (its switch, its models' download, cancel, pick and delete), Test your setup and the two voice filters' switches.
 # Used by: harness.ui.server (Handler._do_post, after the Host check, the same-site rule and the
 #   owner's session, like every other write; GET /api/voice/status reads status());
 #   tests/voice/test_voice_route.py, tests/voice/test_voice_models.py,
@@ -16,7 +16,8 @@
 # {"op": "denoise_download", "model"} (one at a time; the one picked when no model is named),
 # {"op": "denoise_cancel"}, {"op": "denoise_choose", "model"} (only a downloaded one),
 # {"op": "denoise_remove", "model"} (not the one picked), and {"op": "try_denoise", "audio",
-# "language"}: the same clip turned into text without and with the model picked; the voice
+# "language"}: Test your setup, the same clip turned into text without and (once downloaded) with
+# the noise-removal model picked, each with what the model wrote before the voice filters; the voice
 # filters (harness.voice.speech_filter): {"op": "filter", "filter": "sounds" | "made_up", "on"}.
 # One clip is transcribed at a time (another gets 429 at once). The audio is kept only
 # in memory for the request, never written, logged or recorded; the text goes back to the page,
@@ -126,22 +127,23 @@ def _filter_op(body: dict) -> tuple[int, dict]:
     return 200, {**status()[1], "result": {"state": "set"}}
 
 
-# Returns: (status, body) of Try it: the clip in data turned into text without the noise filter
-#   and with the one picked ({"raw": {...}, "cleaned": {...}, "name": its name}, each as
-#   transcribe gives it, through the voice filters as typed text is); 409 when the one picked is
-#   not downloaded; the VoiceError status otherwise.
+# Returns: (status, body) of Test your setup: the clip in data turned into text with the speech
+#   model in use and the voice filters, without the noise filter and, when the one picked is
+#   downloaded, with it too ({"raw": {...}, "cleaned": {...} or None, "name": its name,
+#   "denoise_on": whether the switch is on, so which of the two is what gets typed}, each as
+#   transcribe gives it, with "wrote" and "left_out"); the VoiceError status otherwise.
 def _try(data: bytes, body: dict) -> tuple[int, dict]:
-    if denoise.model_file() is None:
-        return 409, {"error": "Download the noise filter first, then try it.", "kind": "voice"}
     language = str(body.get("language") or "")
+    have = denoise.model_file() is not None
     try:
         raw = transcribe.transcribe(data, language=language, denoise=False)
-        cleaned = transcribe.transcribe(data, language=language, denoise=True)
+        cleaned = transcribe.transcribe(data, language=language, denoise=True) if have else None
     except transcribe.VoiceError as exc:
         return STATUS.get(exc.kind, 500), {"error": str(exc), "kind": "voice",
                                            "reason": exc.kind}
     picked = denoise.chosen()
-    return 200, {"raw": raw, "cleaned": cleaned, "name": picked.name if picked else ""}
+    return 200, {"raw": raw, "cleaned": cleaned, "name": picked.name if picked and have else "",
+                 "denoise_on": denoise.enabled() and have}
 
 
 # Answers one request of length bytes read from stream.

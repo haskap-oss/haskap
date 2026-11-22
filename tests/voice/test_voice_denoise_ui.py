@@ -1,5 +1,5 @@
 # tests/voice/test_voice_denoise_ui.py
-# Purpose: Checks "Clean up background noise first" and the two voice filters in Settings, Voice and look in headless Chrome: the switches say their state in words (Off, On); the noise filter is off by default and turning it on downloads the model picked (GTCRN when none was); the list of noise-removal models shows each one's state (✓ Downloaded, Downloading · 30% with Cancel, Not downloaded with Download), one download at a time, a model picked only once downloaded, Delete for one not picked; Try it records 5 seconds in the browser and shows what Haskap heard without and with the one picked side by side; the filters' rows keep their examples folded under Examples (closed until opened) and save their switches; at a desk's and a phone's width, light and dark.
+# Purpose: Checks "Clean up background noise first" and the two voice filters in Settings, Voice and look in headless Chrome: the switches say their state in words (Off, On); the noise filter is off by default and turning it on downloads the model picked (GTCRN when none was); the list of noise-removal models shows each one's state (✓ Downloaded, Downloading · 30% with Cancel, Not downloaded with Download), one download at a time, a model picked only once downloaded, Delete for one not picked; Test your setup, the last row, records until Stop (or Discard) and shows what Haskap heard without and with the one picked side by side, which one gets typed, and what the model wrote when a filter changed it; the filters' rows keep their examples folded under Examples (closed until opened) and save their switches; at a desk's and a phone's width, light and dark.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # The real server with the owner signed in. Chrome's fake microphone plays a stand-in recording
@@ -64,9 +64,14 @@ def test_the_noise_filter_its_models_and_try_it(auth, voice_world, tmp_path):  #
         state = page.js("""const s = document.getElementById('voice-denoise');
           return {checked: s.getAttribute('aria-checked'), role: s.getAttribute('role'),
                   head: document.getElementById('voice-denoise-models-h').textContent,
-                  tryDisabled: document.getElementById('voice-try').disabled}""")
-        assert state == {"checked": "false", "role": "switch", "head": "Noise-removal model",
-                         "tryDisabled": True}, state
+                  tryText: document.getElementById('voice-try').textContent,
+                  tryTitle: document.querySelector('#voice-try-row .set-t').textContent,
+                  setup: document.getElementById('voice-test-setup').textContent,
+                  last: [...document.querySelectorAll('#voice-settings > .set-row[id]')].pop().id}""")
+        assert {k: state[k] for k in ("checked", "role", "head", "tryText", "tryTitle", "last")} == {
+            "checked": "false", "role": "switch", "head": "Noise-removal model", "tryText": "Record",
+            "tryTitle": "Test your setup", "last": "voice-try-row"}, state
+        assert "Noise cleaning: Off" in state["setup"] and "Leave out sounds: On" in state["setup"]
         assert page.js(WORD % "voice-denoise") == "Off"
         got = page.js(DRAWN)
         assert list(got) == ["gtcrn", "dpdfnet", "dpdfnet2", "dpdfnet4", "dpdfnet8"], got
@@ -108,22 +113,36 @@ def test_the_noise_filter_its_models_and_try_it(auth, voice_world, tmp_path):  #
         assert choices.saved()["denoise_model"] == "dpdfnet" and denoise.in_use().kind == "dpdfnet"
         got = page.js(DRAWN)
         assert got["dpdfnet"]["inUse"] and got["dpdfnet"]["links"] == [] and got["gtcrn"]["links"] == ["Delete"]
-        # Try it: 5 seconds from the fake microphone, heard twice, side by side.
+        # Test your setup: Discard throws a recording away without hearing it.
         page.js("await until(() => !document.getElementById('voice-try').disabled, 10000); return 1")
         page.click("#voice-try")
-        page.js("await until(() => /Recording…/.test(document.getElementById('voice-settings-said').textContent), 5000); return 1")
+        page.js("await until(() => document.getElementById('voice-try-discard'), 5000); return 1")
+        page.click("#voice-try-discard")
+        _until_said(page, "Recording discarded.")
+        assert voice_world["heard"] == []
+        # Record until Stop (no fixed length), heard twice, side by side; the cleaned side is what
+        # gets typed (the switch is on), and says what the model wrote and which filter changed it.
+        page.click("#voice-try")
+        page.js("await until(() => document.getElementById('voice-try').textContent === 'Stop and turn into text', 5000); return 1")
+        page.js("await new Promise(r => setTimeout(r, 2500)); return 1", timeout=10)
+        assert page.js("return /Recording · 0:0[1-9]/.test(document.getElementById('voice-try-time').textContent)")
+        page.click("#voice-try")
         page.js("await until(() => document.getElementById('voice-try-cleaned'), 30000); return 1", timeout=60)
         got = page.js("""return {raw: document.querySelector('#voice-try-raw p').textContent,
           cleaned: document.querySelector('#voice-try-cleaned p').textContent,
           rawTitle: document.querySelector('#voice-try-raw h4').textContent,
-          cleanedTitle: document.querySelector('#voice-try-cleaned h4').textContent}""")
+          cleanedTitle: document.querySelector('#voice-try-cleaned h4').textContent,
+          wrote: [...document.querySelectorAll('[data-part=voice-try-wrote]')].map(p => p.textContent)}""")
         assert got == {"raw": "hello fan whirr bear", "cleaned": "hello from a quiet room",
-                       "rawTitle": "Without cleaning", "cleanedTitle": "With DPDFNet"}, got
+                       "rawTitle": "Without noise cleaning",
+                       "cleanedTitle": "With DPDFNet · What gets typed",
+                       "wrote": [("The model wrote “[Music] hello from a quiet room”. Changed by: "
+                                  "Leave out sounds that aren’t words.")]}, got
         heard = voice_world["heard"]
         assert [h["cleaned"] for h in heard] == [False, True]
-        # About 5 seconds of 16 kHz 16-bit mono each time (the same recording both times).
-        assert heard[0]["bytes"] == heard[1]["bytes"] and 4.5 * 32000 < heard[0]["bytes"] < 6 * 32000
-        shots(page, "noise-filter-tried", anchor="voice-denoise-row")
+        # The length the person recorded (about 2.5 s of 16 kHz 16-bit mono), the same both times.
+        assert heard[0]["bytes"] == heard[1]["bytes"] and 1.5 * 32000 < heard[0]["bytes"] < 6 * 32000
+        shots(page, "noise-filter-tried", anchor="voice-try-row")
         # Delete GTCRN (not picked).
         page.click("#vd-delete-gtcrn")
         page.js("await until(() => document.querySelector('[data-model=gtcrn][data-part=voice-denoise-model]').dataset.state === 'not_downloaded', 10000); return 1")

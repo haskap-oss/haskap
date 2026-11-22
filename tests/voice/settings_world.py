@@ -112,7 +112,8 @@ def voice_world(tmp_path, monkeypatch):
     monkeypatch.setattr(denoise, "install", filter_install)
     monkeypatch.setattr(denoise, "check_file", lambda path=None, x=None: "" if (
         path or denoise.model_file(x)) else "it is not downloaded")
-    # Transcription is a stand-in: "noise" when the filter is off, the words when it is on.
+    # Transcription is a stand-in: "noise" when the filter is off, the words when it is on (the
+    # model having written a [Music] tag the voice filter left out).
     heard = []
 
     def fake_transcribe(data, *, source="local", language="", cancel=None, rt=None,
@@ -120,7 +121,8 @@ def voice_world(tmp_path, monkeypatch):
         clean = transcribe._cleaner(denoise, use_owner)
         heard.append({"bytes": len(data), "cleaned": clean is not None})
         return {"text": "hello from a quiet room" if clean else "hello fan whirr bear",
-                "language": "en", "silent": False, "seconds": 0.1, "audio_seconds": 5.0,
+                "wrote": "[Music] hello from a quiet room" if clean else "hello fan whirr bear",
+                "left_out": ["sounds"] if clean else [], "language": "en", "silent": False, "seconds": 0.1, "audio_seconds": 5.0,
                 "model": m.name, "own_model": False, "cleaned": clean is not None}
 
     monkeypatch.setattr(transcribe, "transcribe", fake_transcribe)

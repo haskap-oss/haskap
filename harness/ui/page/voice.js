@@ -15,7 +15,7 @@
 // is downloaded and checked (the status's "ready", harness.voice.choices.readiness), Talk says
 // "Getting voice ready…" and starts once it is ready; with none downloaded it points to Settings,
 // Voice and look. HaskapVoice.watchReady tells other parts (the composer's mic and call buttons)
-// the same; HaskapVoice.recordFor records a few seconds for Settings' Try it.
+// the same; HaskapVoice.record records until Stop for Settings' Test your setup.
 (function () {
   'use strict';
   const ROUTE = '/api/voice/transcribe';
@@ -323,11 +323,13 @@
             destroy() { cancel(); unwatch(); document.removeEventListener('keydown', onKey, true); root.remove(); }};
   }
 
-  // Records seconds of the microphone in this browser (Settings' Try it), calling tick(seconds
-  // left) as it goes.
-  // Returns: {audio: a 16 kHz mono 16-bit WAV, base64} or {error} in words. The microphone is
-  //   released afterwards; nothing is stored.
-  async function recordFor(seconds, tick) {
+  // Records the microphone in this browser until stop() (Settings' Test your setup) or max
+  // seconds, calling tick(seconds recorded) as it goes.
+  // Returns: a Promise of {stop() (ends it; done then gives the clip), cancel() (ends it; done
+  //   gives {cancelled: true}), done: a Promise of {audio: a 16 kHz mono 16-bit WAV, base64},
+  //   {cancelled} or {error} in words}, or of {error} when the microphone cannot be opened. The
+  //   microphone is released afterwards; nothing is stored.
+  async function record(max, tick) {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return {error: 'This browser cannot record here.'};
     const r = new Recorder();
     try { await r.start(); } catch (e) {
@@ -335,20 +337,33 @@
       return {error: e && e.name === 'NotAllowedError' ? 'The microphone was not allowed. Allow it in the browser to try it.' :
               e && e.name === 'NotFoundError' ? 'No microphone was found.' : 'The microphone could not be opened.'};
     }
-    await new Promise(resolve => {
-      const step = () => {
-        const left = Math.max(0, seconds - r.seconds());
-        if (tick) tick(left);
-        if (left <= 0) { resolve(); return; }
-        setTimeout(step, 100);
-      };
-      step();
-    });
-    const samples = r.stop();
-    if (samples.length < RATE * 0.25) return {error: 'Too short to hear anything.'};
-    return {audio: base64(wav(samples))};
+    let end = null, timer = 0;
+    const done = new Promise(resolve => { end = resolve; });
+    const finish = how => {
+      if (!end) return; const resolve = end; end = null; clearTimeout(timer);
+      if (how === 'cancel') { r.cancel(); resolve({cancelled: true}); return; }
+      const samples = r.stop();
+      resolve(samples.length < RATE * 0.25 ? {error: 'Too short to hear anything.'} : {audio: base64(wav(samples))});
+    };
+    const step = () => {
+      if (!end) return;
+      const s = r.seconds();
+      if (tick) tick(s);
+      if (s >= max) { finish('stop'); return; }
+      timer = setTimeout(step, 200);
+    };
+    step();
+    return {stop: () => finish('stop'), cancel: () => finish('cancel'), done};
+  }
+
+  // Records seconds of the microphone (record() stopped after that long), calling tick(seconds
+  // left) as it goes.
+  // Returns: {audio} or {error}, as record's done.
+  async function recordFor(seconds, tick) {
+    const h = await record(seconds, s => { if (tick) tick(Math.max(0, seconds - s)); });
+    return h.error ? h : h.done;
   }
 
   window.HaskapVoice = {attach, insertAtCursor, status: voiceStatus, readiness, watchReady,
-    recordFor, settingsAddress: SETTINGS, _wav: wav, _resample: resample};
+    record, recordFor, settingsAddress: SETTINGS, _wav: wav, _resample: resample};
 })();
