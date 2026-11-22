@@ -18,7 +18,8 @@
 //   * its scheduled jobs in words (its name, when it runs, its next time "tomorrow 09:00", who
 //     added it and during which run), each with Turn off or Turn on, their own spending limit
 //     with what they spent, and what was skipped and why;
-//   * what it keeps (entryKeptBlock, also Settings > Memory's): one compact row ("Hermes Agent ·
+//   * what it keeps (entryKeptBlock; Settings > Memory has its own card, page/memory.js
+//     memoryEntriesCard, reading the same /api/entry-memory): one compact row ("Hermes Agent ·
 //     44 skills, 2 memory files · 3.7 MB · changed 2 h ago") with Show and Forget; Show lists
 //     each thing by kind (Skills, Memory, Sessions, Scheduled jobs, Other) by its readable name,
 //     each with Open (rendered by the page's Markdown viewer) and Forget, a search box for a
@@ -33,7 +34,7 @@
 //   /api/entries/<id>/licence/accept with the shown text's sha256), and once accepted, who
 //   accepted it and when; a licence that changed since is asked again.
 //   Also: Settings' one generic row of the installed entries with something to set up (none: no
-//   row), Settings > Memory's catalog entries (drawEntryMemory), the Connect in place a plan or
+//   row), the Connect in place a plan or
 //   run card shows for an account its entry can use that is not connected
 //   (entryAccountsInline: an account a step needs, an entry's required one or one its task asks
 //   for, with "needs your <account> for <what>"), one quiet line of the optional ones
@@ -44,8 +45,8 @@
 //   vendor's own sign-in in a sandbox of its own, a window on your screen or a guided terminal
 //   here, never a command or path to copy), and a corner notification when it ends.
 // Used by: page/catalog.js (catalogWorkflow: drawEntrySetup), index.html drawSystemSection
-//   (drawInstalledEntriesRow) and loadSidebar (entryServiceNotices), page/memory.js
-//   (drawEntryMemory), page/plan.js (entryAccountsInline, entryOptionalAccounts,
+//   (drawInstalledEntriesRow) and loadSidebar (entryServiceNotices), page/memory.js (esSize,
+//   esAgo), page/plan.js (entryAccountsInline, entryOptionalAccounts,
 //   entrySigninBox), page/catalog.js (catalogAccount: entrySigninBox); reads
 //   /api/entry-signin/<id> and POSTs /api/entry-signin/<id>[/signout|/answer|/cancel]; reads GET /api/entries/<id>/setup,
 //   /api/entries/<id>/kept-item, /api/entries/<id>/extras/<job>,
@@ -742,27 +743,6 @@ async function drawInstalledEntriesRow(page){
     box.append(p);
   }
   card.append(setRow('Set up what an entry uses', 'Accounts, services, scheduled jobs and what it keeps, on each entry’s page.', box));
-  page.append(card);
-}
-
-// Settings > Memory: what each installed entry keeps from run to run, one compact row each
-// (entryKeptBlock), below Haskap's own; nothing when no installed entry keeps anything.
-async function drawEntryMemory(page){
-  let d; try { d = await api('/api/entry-memory'); } catch (_) { return; }
-  const list = d.entries || []; if (!list.length) return;
-  const card = setCard('Catalog entries', 'What installed entries keep from run to run. Each entry reads only its own.', 'memory-entries');
-  card.dataset.part = 'memory-entries';
-  for (const k of list) {
-    const r = setRow(null, null);
-    // Forgetting everything it keeps draws its row again from what is left.
-    const draw = kk => r.replaceChildren(entryKeptBlock(kk, {changed: async () => {
-      const got = await api('/api/entry-memory?entry=' + encodeURIComponent(kk.id)).catch(() => null);
-      const next = got && (got.entries || [])[0];
-      if (next && (next.groups || []).length) { if (!r.querySelector('[aria-expanded=true]')) draw(next); }
-      else r.replaceChildren(el('p', 'es-sub', kk.name + ' keeps nothing now.'));
-    }}));
-    draw(k); card.append(r);
-  }
   page.append(card);
 }
 

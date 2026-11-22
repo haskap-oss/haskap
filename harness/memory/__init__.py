@@ -6,12 +6,16 @@
 #   other source). Every fact names its source, the code version it was true for and the files
 #   it refers to, and is marked out of date once one of those files changes (``refresh``).
 #   Given to: Haskap, the only reader, which puts the facts each step needs into that
-#   step's task (``for_planner``, ``step_text``); guests in its chat, facts only unless Settings
-#   says otherwise (``for_guests``); and an entry started from its catalog page, as a short
+#   step's task (``for_planner``, ``step_text``); agents you invite into its conversation (by @
+#   or on a call), only the kinds Settings, Memory both keeps and shares (``for_guests``: the
+#   facts Haskap verified by default); and an entry started from its catalog page, as a short
 #   notes file it reads (``notes_for``: harness.entries.step gives it to a host agent as its
 #   own notes file, outside the working copy, or to any other entry in its task).
+#   Nothing is kept or given while Settings, Memory's "Remember between runs" is off, or for a
+#   project left out (harness.memory.settings.is_on).
 # Used by: harness.haskap_agents (planner, groupchat, designer), harness.ui.plan_runs,
-#   harness.ui.host_runs, harness.ui.memory_routes, tests/memory.
+#   harness.ui.host_runs, harness.ui.memory_routes, harness.memory.settings (known_projects, for
+#   its migration), tests/memory.
 #
 # The store is SQLite in Haskap's data folder (memory/memory.sqlite3) behind the MemoryStore
 # interface, so an open-source memory engine can replace it (ROADMAP: the evaluation of
@@ -38,8 +42,9 @@ GUEST_FACTS, GUEST_CHARS = 12, 3000
 REMEMBER_WORDS = ("remember", "keep in mind", "don't forget", "do not forget", "note that",
                   "from now on", "for next time", "for future", "always ", "never ")
 MAX_FILE_BYTES = 64 * 1024 * 1024
-# Memory kept for every project ("Everywhere" in Settings): only what the person asks Haskap to
-# remember, given with each project's own facts while memory is on for both.
+# Memory kept for every project ("Notes for every project" in Settings): only what the person
+# asks Haskap to remember, given with the facts of every project that is not left out while
+# memory is on.
 EVERYWHERE = "*"
 
 _STORES: dict[str, SqliteStore] = {}
@@ -183,18 +188,21 @@ def refresh(project: str, *, db: SqliteStore | None = None) -> list[Fact]:
     return out
 
 
-# Returns: The facts of ``project`` that may be given now: memory on for it, of the kinds kept,
-#   not out of date (``kinds`` narrows them further), newest first.
+# Returns: The facts of ``project`` that may be given now: memory on and the project not left
+#   out, of the kinds kept, not out of date (``kinds`` narrows them further: an empty one gives
+#   nothing), newest first, then the notes for every project.
 def current(project: str, kinds: tuple[str, ...] | None = None, *,
             db: SqliteStore | None = None) -> list[Fact]:
     project = project_key(project)
     now = settings.current()
     if not settings.is_on(project, now):
         return []
-    on = set(settings.kinds_on(now)) & set(kinds or KINDS)
+    on = set(settings.kinds_on(now)) & set(KINDS if kinds is None else kinds)
+    if not on:
+        return []
     out = [f for f in refresh(project, db=db) if f.stale is None and f.kind in on]
-    # What the person asked to be remembered everywhere, while that is on too.
-    if project != EVERYWHERE and settings.is_on(EVERYWHERE, now):
+    # What the person asked to be remembered for every project (given to each one not left out).
+    if project != EVERYWHERE:
         out += [f for f in (db or store()).facts(EVERYWHERE) if f.stale is None and f.kind in on]
     return out
 
@@ -272,17 +280,23 @@ def step_text(facts: list[Fact]) -> str:
             + "\n".join(f"- {f.text} ({source_words(f)})" for f in facts))
 
 
-# Returns: What a guest in a planning chat is told of ``project``'s memory: the facts Haskap
-#   verified (and, when Settings says so, the person's decisions and notes too), ranked for
-#   ``query``; "" for none.
+# Returns: What an agent the person invited into a conversation (by @ or on a call) is told of
+#   ``project``'s memory: only the kinds Settings, Memory both keeps and gives agents you invite
+#   (settings.shares_on: the facts Haskap verified by default), ranked for ``query``; "" for
+#   none (memory off, the project left out, nothing shared).
 def for_guests(project: str, query: str, *, db: SqliteStore | None = None) -> str:
-    loose = settings.current()["guests"] == "facts_and_decisions"
-    facts = _ranked(current(project, None if loose else FACT_KINDS, db=db), query,
-                    GUEST_FACTS, GUEST_CHARS)
+    kinds = settings.shares_on()
+    if not kinds:
+        return ""
+    facts = _ranked(current(project, kinds, db=db), query, GUEST_FACTS, GUEST_CHARS)
     if not facts:
         return ""
-    head_ = ("Facts Haskap verified about this project from its own run records"
-             + (", and the person's decisions and notes" if loose else "") + ":")
+    groups = {KINDS[k][1] for k in kinds}
+    what = [w for g, w in (("fact", "facts Haskap verified from its own run records"),
+                           ("decision", "the person's decisions"),
+                           ("note", "what the person asked Haskap to remember")) if g in groups]
+    head_ = ("What Haskap remembers about this project: "
+             + (", ".join(what[:-1]) + " and " + what[-1] if len(what) > 1 else what[0]) + ":")
     return head_ + "\n" + "\n".join(f"- {f.text} ({source_words(f)})" for f in facts)
 
 
@@ -420,7 +434,8 @@ def delete(fid: int, *, db: SqliteStore | None = None) -> bool:
 
 
 # Returns: The memory view of ``project``: every fact (refreshed), each with its source in
-#   words, its code version and whether it is out of date, with whether memory is on.
+#   words, its code version and whether it is out of date, with whether memory is given to it
+#   ("on"), whether Remember between runs is on ("memory_on") and whether it is left out.
 def view(project: str, *, db: SqliteStore | None = None) -> dict:
     project = project_key(project)
     now = settings.current()
@@ -432,10 +447,69 @@ def view(project: str, *, db: SqliteStore | None = None) -> dict:
                  code_version_short=f.code_version[:10])
         rows.append(v)
     return {"project": project, "name": project_name(project),
-            "on": settings.is_on(project, now), "facts": rows,
+            "on": settings.is_on(project, now), "memory_on": now["on"],
+            "left_out": project in now["left_out"], "facts": rows,
             "files": files(rows),
             "head": head(project) if project and project != EVERYWHERE and os.path.isdir(project)
             else ""}
+
+
+# Returns: The time ``value`` names (a Unix time or an ISO 8601 text) as a Unix time, or 0.
+def _when(value) -> float:
+    from datetime import datetime
+
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return float(value)
+    try:
+        return datetime.fromisoformat(str(value)).timestamp()
+    except (TypeError, ValueError):
+        return 0.0
+
+
+# Returns: The projects Haskap knows, by key: {"project", "name", "used" (when it was last
+#   used, a Unix time, 0 when not known)}: the ones memory holds facts for (EVERYWHERE among
+#   them), and the folders conversations with Haskap and earlier conversations (kept under
+#   ``tickets_root``: Haskap's tickets folder by default) were started on; a folder that is gone
+#   is left out of the latter. Reads no settings (harness.memory.settings.migrate uses it).
+def known_projects(tickets_root: Path | None = None) -> dict[str, dict]:
+    import contextlib
+    import json
+
+    out: dict[str, dict] = {}
+
+    def add(key: str, name: str = "", at=0.0, *, must_exist: bool = False) -> None:
+        if not key or (must_exist and key != EVERYWHERE and not Path(key).is_dir()):
+            return
+        row = out.setdefault(key, {"project": key, "name": project_name(key), "used": 0.0})
+        if name and key != EVERYWHERE:
+            row["name"] = str(name)[:120]
+        row["used"] = max(row["used"], _when(at))
+
+    for row in store().overview():
+        add(row["project"], at=row["updated"])
+    with contextlib.suppress(Exception):   # the list still has the other projects
+        from harness.haskap_agents import conversation
+
+        folder = conversation.store()
+        for f in folder.glob("planner-*.json") if folder.is_dir() else ():
+            try:
+                doc = json.loads(f.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            p = doc.get("project") if isinstance(doc, dict) else None
+            if isinstance(p, dict) and p.get("path"):
+                add(project_key(p["path"]), str(p.get("name") or ""),
+                    doc.get("updated") or doc.get("created"), must_exist=True)
+    with contextlib.suppress(Exception):   # the list still has the other projects
+        from harness import paths
+        from harness.ui import conversation_list
+
+        root = Path(tickets_root) if tickets_root is not None else paths.resolve("tickets")
+        for h in conversation_list.session_heads(root).values():
+            path = str(h.get("repo_path") or "")
+            if path:
+                add(project_key(path), at=h.get("updated") or h.get("created"), must_exist=True)
+    return out
 
 
 # Returns: How Settings names ``project``: "Everywhere", or its folder's name.
@@ -500,6 +574,7 @@ def forget(project: str | None = None, *, db: SqliteStore | None = None) -> int:
 
 __all__ = ("EVERYWHERE", "FACT_KINDS", "FILES", "KINDS", "add_note", "asks_to_remember",
            "by_refs", "confirm", "current", "delete", "edit", "file_sha", "files", "for_guests",
-           "for_planner", "forget", "head", "notes_for", "project_key", "project_name",
+           "for_planner", "forget", "head", "known_projects", "notes_for", "project_key",
+           "project_name",
            "refresh", "remember", "settings", "source_words", "step_text", "store", "sync",
            "view")

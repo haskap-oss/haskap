@@ -1,26 +1,26 @@
 # harness/ui/memory_routes.py
-# Purpose: The API of project memory (harness.memory) for Settings, Memory: the settings (on or
-#   off per project and for new projects, what guests are given, which kinds of fact are kept),
-#   every project Haskap knows (not only the window's: the projects memory holds facts for, the
-#   ones a memory setting names, the window's own and the folders conversations were started
-#   on), searched, sorted and given a page at a time, with "Everywhere" (what is remembered for
-#   every project); one project's memory as its facts and as the files Settings shows (facts.md,
-#   decisions.md, notes.md, built from the facts, read again from finished runs first); and the
-#   person's own changes: add a note (to a project or everywhere), edit, delete, say an
-#   out-of-date fact still holds, forget a project or everything; and a conversation with
-#   Haskap's "don't use memory" switch.
+# Purpose: The API of project memory (harness.memory) for Settings, Memory: the settings
+#   (Remember between runs, the projects left out, which kinds Haskap keeps and which of those
+#   agents you invite get); every project Haskap knows (not only the window's: the projects
+#   memory holds facts for, the ones left out, the window's own and the folders conversations
+#   were started on), searched, sorted and given a page at a time, with the notes for every
+#   project ("Everywhere"); one project's memory as its facts and as the files Settings shows
+#   (facts.md, decisions.md, notes.md, built from the facts, read again from finished runs
+#   first); and the person's own changes: add a note (to a project or for every project), edit,
+#   delete, say an out-of-date fact still holds, forget a project or everything; and a
+#   conversation with Haskap's "don't use memory" switch.
 # Used by: harness.ui.agents_routes (hands these paths here, after the owner's session and the
 #   same-site rule were checked); harness/ui/page/memory.js and page/new_planner.js;
-#   tests/memory, tests/ui/test_memory_ui.py.
+#   tests/memory, tests/ui/test_memory_ui.py, tests/ui/test_memory_page_ui.py.
 #
 # A project is named by its folder. Only a project Haskap knows (above) can be viewed or
 # changed, so this API never reads an arbitrary folder.
 #
 # GET  /api/memory[?project=<path>|*]        settings and that project's facts and files
 # GET  /api/memory/projects?q=&sort=&offset=&limit=   the projects, a page at a time
-# POST /api/memory/settings {default_on, guests, kinds, project, on}       saves what is given
-#      (default_on is the setting for new projects: every project listed now keeps its own)
-# POST /api/memory/facts {project, text, files}            adds a note of yours ("*": everywhere)
+# POST /api/memory/settings {on, project + left_out, kinds, share, share_choice}   saves them
+#      (share_choice "facts" or "all": a ready-made choice of what agents you invite get)
+# POST /api/memory/facts {project, text, files}       adds a note of yours ("*": every project)
 # POST /api/memory/facts/<id> {text}                                     edits a fact
 # POST /api/memory/facts/<id>/delete                                     deletes it
 # POST /api/memory/facts/<id>/confirm                                    "Still true"
@@ -29,11 +29,8 @@
 
 from __future__ import annotations
 
-import contextlib
-import json
 import re
 import time
-from datetime import datetime
 from pathlib import Path
 
 _FACT = re.compile(r"^/api/memory/facts/([0-9]{1,12})(?:/(delete|confirm))?$")
@@ -41,65 +38,28 @@ _CONV = re.compile(r"^/api/agents/c/(planner-[0-9a-f]{16})/memory$")
 # A page of projects: 25 unless asked otherwise, never more than 200.
 PAGE, MAX_PAGE = 25, 200
 SORTS = ("recent", "name", "largest")
-
-
-# Returns: The time ``value`` names (a Unix time or an ISO 8601 text) as a Unix time, or 0.
-def _when(value) -> float:
-    if isinstance(value, (int, float)) and not isinstance(value, bool):
-        return float(value)
-    try:
-        return datetime.fromisoformat(str(value)).timestamp()
-    except (TypeError, ValueError):
-        return 0.0
+# How many names of the projects the notes for every project go to Settings shows.
+GIVEN_NAMES = 6
 
 
 # Returns: Every project Haskap knows, by key: {"project", "name", "used" (when it was last
-#   used, a Unix time, 0 when not known)}. The projects memory has facts for (Everywhere among
-#   them), the ones a memory setting names, the window's own, and the folders conversations
-#   with Haskap and earlier conversations were started on (a folder that is gone is left out).
+#   used, a Unix time, 0 when not known)}: harness.memory.known_projects (the projects memory
+#   has facts for, Everywhere among them, and the folders conversations were started on), the
+#   ones left out, and the window's own.
 def known(state) -> dict[str, dict]:
     from harness import memory
     from harness.memory import settings as ms
     from harness.ui import host_runs
 
-    out: dict[str, dict] = {}
-
-    def add(key: str, name: str = "", at=0.0, *, must_exist: bool = False) -> None:
-        if not key or (must_exist and key != memory.EVERYWHERE and not Path(key).is_dir()):
-            return
-        row = out.setdefault(key, {"project": key, "name": memory.project_name(key), "used": 0.0})
-        if name and key != memory.EVERYWHERE:
-            row["name"] = str(name)[:120]
-        row["used"] = max(row["used"], _when(at))
-
-    for row in memory.store().overview():
-        add(row["project"], at=row["updated"])
-    for key in ms.current()["projects"]:
-        add(key)
+    root = getattr(state, "tickets_root", None)
+    out = memory.known_projects(Path(root) if root else None)
+    for key in ms.current()["left_out"]:
+        out.setdefault(key, {"project": key, "name": memory.project_name(key), "used": 0.0})
     mine = host_runs._project(state)
     if mine:
-        add(memory.project_key(mine["path"]), mine["name"])
-    with contextlib.suppress(Exception):   # the list still has the other projects
-        from harness.haskap_agents import conversation
-
-        folder = conversation.store()
-        for f in folder.glob("planner-*.json") if folder.is_dir() else ():
-            try:
-                doc = json.loads(f.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                continue
-            p = doc.get("project") if isinstance(doc, dict) else None
-            if isinstance(p, dict) and p.get("path"):
-                add(memory.project_key(p["path"]), str(p.get("name") or ""),
-                    doc.get("updated") or doc.get("created"), must_exist=True)
-    with contextlib.suppress(Exception):   # the list still has the other projects
-        from harness.ui import conversation_list
-
-        for h in conversation_list.session_heads(Path(state.tickets_root)).values():
-            path = str(h.get("repo_path") or "")
-            if path:
-                add(memory.project_key(path), at=h.get("updated") or h.get("created"),
-                    must_exist=True)
+        key = memory.project_key(mine["path"])
+        row = out.setdefault(key, {"project": key, "name": "", "used": 0.0})
+        row["name"] = str(mine["name"] or memory.project_name(key))[:120]
     return out
 
 
@@ -119,16 +79,17 @@ def _project(state, asked: str = "") -> str:
     return mine_key
 
 
-# Returns: The settings Settings, Memory shows.
+# Returns: The settings Settings, Memory shows: {"on", "kinds": [{"id", "name", "group",
+#   "keep", "share"}], "share_choice" ("facts", "all" or "custom": computed from the ticks),
+#   "problem"}.
 def _settings() -> dict:
     from harness.memory import settings as ms
     from harness.memory.store import KINDS
 
     now = ms.current()
-    return {"default_on": now["default_on"], "guests": now["guests"],
-            "guest_options": [{"id": k, "name": v} for k, v in ms.GUESTS.items()],
-            "kinds": [{"id": k, "name": v[0], "group": v[1], "on": now["kinds"][k]}
-                      for k, v in KINDS.items()],
+    return {"on": now["on"], "share_choice": ms.share_choice(now),
+            "kinds": [{"id": k, "name": v[0], "group": v[1], "keep": now["kinds"][k],
+                       "share": now["share"][k]} for k, v in KINDS.items()],
             "problem": now["problem"]}
 
 
@@ -143,7 +104,7 @@ def _shown(path: str) -> str:
 
 # Returns: Settings, Memory's view for ``project``: {"settings", "project" (harness.memory.view:
 #   its facts and files), "projects": [{"project", "name", "count", "on"}]} (the projects memory
-#   holds facts for, as before).
+#   holds facts for, as before). Finished runs are read into the project's memory first.
 def page(state, project: str) -> dict:
     from harness import memory
     from harness.memory import settings as ms
@@ -152,23 +113,27 @@ def page(state, project: str) -> dict:
     if project and project != memory.EVERYWHERE:
         memory.sync(project, host_runs.root_of(state))
     now = ms.current()
+    v = memory.view(project)
+    if v.get("project") and v["project"] != memory.EVERYWHERE:
+        v["path"] = _shown(v["project"])
+        v["used"] = (known(state).get(v["project"]) or {}).get("used") or None
     return {"settings": _settings(),
-            "project": memory.view(project),
+            "project": v,
             "projects": [{"project": p["project"], "name": memory.project_name(p["project"]),
                           "count": p["count"], "on": ms.is_on(p["project"], now)}
                          for p in memory.store().projects()]}
 
 
 # Returns: One project's row: {"project", "name", "path" (as shown; "" for Everywhere), "count",
-#   "files": [{"name", "count"}], "used", "on", "own" (it has a setting of its own; else it
-#   follows the setting for new projects), "everywhere"}.
+#   "groups" ({"fact", "decision", "note"}: how many of each), "files": [{"name", "count"}],
+#   "used", "on" (memory is given to it now), "left_out", "everywhere"}.
 def _row(info: dict, kinds: dict, now: dict) -> dict:
     from harness import memory
     from harness.memory import settings as ms
     from harness.memory.store import KINDS
 
     key = info["project"]
-    groups: dict[str, int] = {}
+    groups = {"fact": 0, "decision": 0, "note": 0}
     for kind, n in kinds.items():
         g = KINDS.get(kind, ("", "fact", ()))[1]
         groups[g] = groups.get(g, 0) + int(n)
@@ -176,14 +141,16 @@ def _row(info: dict, kinds: dict, now: dict) -> dict:
              if groups.get(group)]
     return {"project": key, "name": info["name"], "everywhere": key == memory.EVERYWHERE,
             "path": "" if key == memory.EVERYWHERE else _shown(key),
-            "count": sum(groups.values()), "files": files, "used": info["used"] or None,
-            "on": ms.is_on(key, now), "own": key in now["projects"]}
+            "count": sum(groups.values()), "groups": groups, "files": files,
+            "used": info["used"] or None, "on": ms.is_on(key, now),
+            "left_out": key in now["left_out"]}
 
 
 # Returns: A page of the projects: {"total" (matching), "offset", "limit", "sort", "query",
-#   "everywhere" (its row, always given), "projects": [rows]}. ``q`` matches a project's name,
-#   its folder or any of its facts' text; ``sort`` is "recent" (last used first), "name" or
-#   "largest" (most facts first).
+#   "everywhere" (its row, always given), "given" ({"total", "names"}: the projects the notes
+#   for every project go to, every one not left out, the most recently used names first),
+#   "memory_on", "projects": [rows]}. ``q`` matches a project's name, its folder or any of its
+#   facts' text; ``sort`` is "recent" (last used first), "name" or "largest" (most facts first).
 def projects_page(state, q: str = "", sort: str = "recent", offset: int = 0,
                   limit: int = PAGE) -> dict:
     from harness import memory
@@ -199,6 +166,8 @@ def projects_page(state, q: str = "", sort: str = "recent", offset: int = 0,
     rows = [_row(info, kinds.get(key, {}), now) for key, info in every.items()]
     everywhere = next(r for r in rows if r["everywhere"])
     rows = [r for r in rows if not r["everywhere"]]
+    rows.sort(key=lambda r: (-(r["used"] or 0), r["name"].lower()))
+    given = [r["name"] for r in rows if not r["left_out"]]
     query = " ".join(str(q or "").split())[:200]
     if query:
         low, hits = query.lower(), memory.store().matching(query)
@@ -208,10 +177,10 @@ def projects_page(state, q: str = "", sort: str = "recent", offset: int = 0,
         rows.sort(key=lambda r: (r["name"].lower(), r["path"]))
     elif sort == "largest":
         rows.sort(key=lambda r: (-r["count"], r["name"].lower()))
-    else:
-        rows.sort(key=lambda r: (-(r["used"] or 0), r["name"].lower()))
     return {"total": len(rows), "offset": offset, "limit": limit, "sort": sort, "query": query,
-            "everywhere": everywhere, "projects": rows[offset:offset + limit]}
+            "everywhere": everywhere, "memory_on": now["on"],
+            "given": {"total": len(given), "names": given[:GIVEN_NAMES]},
+            "projects": rows[offset:offset + limit]}
 
 
 # Answers the GETs this module owns. Returns: True when it answered.
@@ -237,10 +206,31 @@ def get(handler, path: str, query: dict) -> bool:
     return True
 
 
+# Saves POST /api/memory/settings ``body``. Returns: (status, answer).
+def _save_settings(state, body: dict) -> tuple[int, dict]:
+    from harness.memory import settings as ms
+
+    project = ""
+    if body.get("project"):
+        project = _project(state, str(body["project"]))
+        if not project:
+            return 400, {"ok": False, "error": "Choose a project first."}
+    share = body.get("share")
+    choice = body.get("share_choice")
+    if choice is not None:
+        if choice not in ms.SHARE_CHOICES:
+            return 400, {"ok": False, "error": "Choose one of the ready-made choices."}
+        share = ms.share_of(choice, ms.current()["kinds"])
+    out = ms.save(on=body.get("on"), project=project, left_out=body.get("left_out"),
+                  kinds=body.get("kinds"), share=share)
+    if out["ok"]:
+        out = {"ok": True, "settings": _settings()}
+    return (200 if out["ok"] else 400), out
+
+
 # Answers the POSTs this module owns (body already parsed). Returns: True when it answered.
 def post(handler, path: str, body: dict) -> bool:
     from harness import memory
-    from harness.memory import settings as ms
 
     body = body if isinstance(body, dict) else {}
     m = _CONV.match(path)
@@ -258,19 +248,7 @@ def post(handler, path: str, body: dict) -> bool:
         handler._json(200, {"ok": True, "memory": v.get("memory") is not False})
         return True
     if path == "/api/memory/settings":
-        project = ""
-        if body.get("project"):
-            project = _project(handler.state, str(body["project"]))
-            if not project:
-                handler._json(400, {"error": "Choose a project first."})
-                return True
-        # The setting for new projects never changes a project already listed: each keeps
-        # the one it has (Everywhere too).
-        keep = ([*known(handler.state), memory.EVERYWHERE]
-                if isinstance(body.get("default_on"), bool) else ())
-        out = ms.save(default_on=body.get("default_on"), project=project, on=body.get("on"),
-                      guests=body.get("guests"), kinds=body.get("kinds"), keep=keep)
-        handler._json(200 if out["ok"] else 400, out)
+        handler._json(*_save_settings(handler.state, body))
         return True
     if path == "/api/memory/facts":
         project = _project(handler.state, str(body.get("project") or ""))
