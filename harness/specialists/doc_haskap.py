@@ -81,6 +81,8 @@ EFFECTS: dict[str, object] = {
                                    "budget, why it needs you")),
     "host approve-action": (CONSEQUENTIAL, ("answers a running run's browser held before a "
                                             "login, a payment or a purchase")),
+    "host answer": (CONSEQUENTIAL, ("answers a question a running run's entry asked you; the "
+                                    "run goes on with it")),
     "host steer": (CONSEQUENTIAL, "writes a note into a running host run's next model request"),
     "host hold": (CONSEQUENTIAL, "holds one step of a running host run, or lets it go on"),
     "host publish": (EXTERNAL, "publishes an approved change to GitHub, one step at a time"),
