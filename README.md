@@ -202,16 +202,22 @@ Graphite, Parchment, Swiss, Terminal, Paper, Poster, Blueprint and Neon are othe
 a tile are its variants: other accents, or a warmer or cooler base. **Create a theme** opens a
 pop-up that walks through six pages with a live preview, all by hand; **Describe a theme** opens
 a small pop-up of its own where Haskap's own model (the one chosen for Haskap, through Haskap's
-model proxy and its spending limit) makes one from a few words. Send more to change it, then save
-it or adjust it in Create a theme; nothing is remembered once the pop-up closes. Your own themes can be edited, duplicated or deleted.
-The background is none by default; **Change background** picks an animation (Aurora, Silk, Tide,
-Bokeh), one you make yourself, or a picture of your own, kept in this browser. **Make your own**
-builds an animation from one to three layers (soft blobs, floating dots, waves or a turning
-gradient), each with up to three colours, how many, size, speed, direction, softness and opacity,
-with a live preview, and saves it under a name you give it. Describe a theme may bring one with
-the theme. Either way it is kept as checked numbers, kinds and colours that Haskap's own renderer
-draws, never as code, and like the other animations it is still when your system asks for reduced
-motion and stops while the tab is hidden. Every theme shows the same Haskap logo
+model proxy and its spending limit) makes one from a few words, with a background of its own: a
+shader written for the description in the theme's colours, checked on your graphics card first
+(a compile error goes back to the model to be fixed, up to three tries) and test-rendered. Send
+more to change it, then save it or adjust it in Create a theme; nothing is remembered once the
+pop-up closes. Your own themes can be edited, duplicated or deleted.
+The background is none by default. **Change background** offers six ready-made animations
+(Aurora, Silk, Tide, Fog, Clouds and Northern lights), all drawn by WebGL shaders in your theme's
+colours; **Describe one**, where Haskap writes a background for you; and your own files: a picture,
+a video or GIF, or code (an .html or .js file, or a .glsl shader). A shader's settings are colour
+pickers and sliders, and **Every setting** opens its code with a live preview. Code runs only in a
+sealed frame with no network and no access to Haskap's page or your session; a shader runs only on
+the graphics card. Everything you make or upload is listed in **Yours**, kept in this browser, to
+use, rename, duplicate, export, import or delete. Nothing is refused for size: a large file or a
+heavy background gets a warning. Text stays readable on its own: a veil set from the background's
+brightness, stronger behind the conversation, or one you set yourself. A background never reacts
+to the mouse, is still when your system asks for reduced motion and stops while the tab is hidden. Every theme shows the same Haskap logo
 and uses the fonts bundled with Haskap. Your choices stay local.
 
 The new-conversation screen uses the existing 350 greetings, selected for your

@@ -1,20 +1,28 @@
 // harness/ui/page/theme_wizard.js
 // Purpose: The theme pop-up. "Create a theme" (and Edit on one of the person's own themes) opens
 //   it, all by hand, with no model. "Describe a theme" is a small pop-up of its own
-//   (openDescribe): Haskap's own model makes a theme from what you write (harness.ui.theme_maker),
-//   you send more to change it, and Save theme keeps it or Adjust it opens it here. Six
-//   pages, Back and Next inside the pop-up, a step list showing where you are, and a live
-//   preview of a small Haskap (sidebar, a chat message, a card, the composer) drawn in the
-//   theme being made. Pages: start from a style; colors for light and dark, with readability
-//   warnings; shape (corners, material, borders, shadows, density); type; background (none, an
-//   animation, one made by hand with Make your own, or a picture); name and save. Make your own
-//   builds an animation from one to three layers of fixed kinds, colors and bounded numbers
-//   (page/ambient_background.js validateCustom): data only, never code. Saving adds the theme to the tiles in Settings and
-//   applies it. "Change background" in Settings opens the background page on its own.
-//   Nothing changes on the page until Save: the preview alone shows the draft.
+//   (openDescribe): Haskap's own model makes a theme and a background of its own from what you
+//   write (harness.ui.theme_maker), the background is checked on this computer's graphics card
+//   (compiled, fixed by the model when it does not compile, up to 3 tries, and test-rendered), you
+//   send more to change it, and Save theme keeps both or Adjust it opens them here. Six pages, Back
+//   and Next inside the pop-up, a step list showing where you are, and a live preview of a small
+//   Haskap (sidebar, a chat message, a card, the composer) drawn in the theme being made, its
+//   background drawing behind it. Pages: start from a style; colors for light and dark, with
+//   readability warnings; shape (corners, material, borders, shadows, density); type; background;
+//   name and save. "Change background" in Settings opens the background page on its own.
+//   The background page: None or one of the six ready-made animations, "Describe one" (Haskap
+//   writes a background alone), the person's own files (a picture, a video or GIF, code), Yours
+//   (everything made or uploaded: use, rename, duplicate, export, import, delete), and
+//   Readability. A shader's tagged settings are sliders and colour pickers; "Every setting" opens
+//   its code in an editor with a live preview, a compile error said in plain words; "Duplicate
+//   and edit" copies a ready-made background or one of Yours. Nothing is refused for size: a
+//   large file or a heavy background is warned about.
+//   Nothing changes on the page until Save (or Use this background): the preview alone shows
+//   the draft. Code never runs in this page: shaders only through WebGL, code files only in the
+//   sealed frame (page/ambient_background.js).
 // Used by: page/appearance_studio.js (Settings, Voice and look), through window.HaskapThemeWizard.
 // Uses: window.HaskapAppearance (page/appearance_studio.js), window.HaskapBackdrop
-//   (page/ambient_background.js) and the Settings pop-up, setPop (page/settings_kit.js).
+//   (page/ambient_background.js), setPop and setSwitch (page/settings_kit.js), post.
 (() => {
   'use strict';
   const STEPS=[['style','Style','Start from a style'],['colors','Colors','Colors'],['shape','Shape','Shape'],['type','Type','Type'],['background','Background','Background'],['name','Name','Name and save']];
@@ -28,15 +36,20 @@
     density:{compact:'More fits on screen.',comfortable:'The usual spacing.',spacious:'More room between things.'},
     composer:{page:'The composer sits on the page color.',raised:'The composer is a step lighter than the page.'}
   };
-  const EFFECT_ABOUT={off:['None','A plain background. The default.'],aurora:['Aurora','Soft colored light drifting slowly.'],silk:['Silk','Flowing ribbons of color.'],tide:['Tide','Gentle waves rolling along the bottom.'],bokeh:['Bokeh','Large soft discs of out-of-focus light.'],custom:['Make your own','Layers of shapes, colors and motion that you choose.'],image:['Your picture','A picture of your own, dimmed and blurred to taste.']};
-  // Make your own: the words for each kind of layer, and what a new animation and a new layer start as.
-  const KIND_NAMES=[['blobs','Soft blobs'],['particles','Floating dots'],['waves','Waves'],['gradient','Turning gradient']];
-  const ANIMATED=['aurora','silk','tide','bokeh','custom'];
-  const newCustom=c=>({name:'My animation',layers:[{kind:'blobs',colors:[c[0],c[1],c[2]],count:4,size:6,speed:4,direction:20,softness:8,opacity:70}]});
-  const newLayer=c=>({kind:'particles',colors:[c[2]],count:12,size:2,speed:5,direction:270,softness:5,opacity:80});
-  // The name a background is shown by: an animation of one's own by its own name.
-  const effectName=b=>b?.effect==='custom'?((b.custom?.name||'').trim()||'My animation'):(EFFECT_ABOUT[b?.effect]?.[0]||'None');
-  const DRAFT_IMAGE='img-draft',CURRENT_IMAGE='img-current';
+  // The background page's choices: None, the six ready-made animations (page/ambient_background.js
+  // READY), and the person's own files.
+  const FILE_CHOICES=[['image','Your picture','A picture of your own, dimmed and blurred to taste.'],['video','Your video or GIF','MP4, WebM, GIF or animated WebP, played as it is.'],
+    ['code','Your code','Your own animation: an .html or .js file (canvas, three.js, p5.js) or a shader.']];
+  const KIND_EFFECT={shader:'shader',code:'code',video:'video',image:'image'};
+  const KIND_WORDS={shader:'Shader',code:'Code',video:'Video',image:'Picture'};
+  const ORIGIN_WORDS={you:'Made by you',haskap:'Made by Haskap from your words',upload:'Uploaded'};
+  // The parts of a background a theme keeps (Readability and drawing settings are the person's own).
+  const THEME_BG=['effect','paused','image','item','name','values','dim','blur'];
+  const pickBg=b=>Object.fromEntries(THEME_BG.filter(k=>b&&b[k]!==undefined).map(k=>[k,b[k]]));
+  const readyOf=id=>(window.HaskapBackdrop?.ready?.()||[]).find(r=>r.id===id);
+  // The name a background is shown by: one of the person's own by its own name.
+  const effectName=b=>{const e=b?.effect||'off';if(e==='off')return 'None';const r=readyOf(e);if(r)return r.name;return (b.name||'').trim()||({shader:'Your shader',code:'Your code',video:'Your video',image:'Your picture'}[e]||'None');};
+  const sizeText=n=>n>=1e6?(n/1e6).toFixed(n<1e7?1:0)+' MB':Math.max(1,Math.round(n/1e3))+' KB';
   const clone=v=>JSON.parse(JSON.stringify(v));
   const make=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n;};
   let seq=0;
@@ -109,13 +122,47 @@
   .tw-field{display:grid;gap:6px;font-size:13px;min-width:0}.tw-field>span{font-weight:500;display:flex;gap:8px}.tw-field output{margin-left:auto;color:var(--dim);font-weight:400;font-variant-numeric:tabular-nums}
   .tw-field select,.tw-field input[type=text]{width:100%;height:38px;font-size:14px}.tw-field input[type=range]{width:100%;accent-color:var(--accent-fill)}
   .tw-check{display:flex;gap:8px;align-items:center;font-size:13px}.tw-check input{width:auto;margin:0}
-  .tw-layer{border:1px solid var(--line-soft);border-radius:var(--r-box);padding:10px 12px 12px;margin:0;display:grid;gap:10px;min-width:0}
-  .tw-layer legend{font-size:13px;font-weight:600;padding:0 4px}
-  .tw-layer-colors{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-  .tw-layer-colors input[type=color]{width:42px;height:34px;padding:3px;border:1px solid var(--line);border-radius:var(--r-input);background:var(--raised);cursor:pointer}
-  .tw-layer-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-  .tw-upload{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-  .tw-upload-status{font-size:12.5px;color:var(--dim);margin:0}.tw-upload-status.bad{color:var(--st-failed)}
+  .tw-drop{display:grid;gap:8px;justify-items:center;text-align:center;padding:22px 16px;border:1.5px dashed var(--line);border-radius:var(--r-box);background:var(--panel);min-width:0}
+  .tw-drop[data-over]{border-color:var(--accent);background:var(--accent-soft)}
+  .tw-drop-icon{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:var(--raised);border:1px solid var(--line);color:var(--dim)}
+  .tw-drop-icon::before{content:"";width:8px;height:8px;border-left:1.8px solid currentColor;border-top:1.8px solid currentColor;transform:translateY(2px) rotate(45deg)}
+  .tw-drop-chosen{display:flex;align-items:center;gap:10px;width:100%;justify-content:space-between;min-width:0}
+  .tw-drop-chosen>span{display:grid;text-align:left;min-width:0}.tw-drop-chosen b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .tw-warn{margin:0;display:flex;gap:8px;align-items:flex-start;font-size:12.5px;color:var(--ink)}.tw-warn>b{color:var(--st-warning);flex:none}
+  .tw-warn:empty{display:none}
+  .tw-settings{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 16px}
+  .tw-settings input[type=color]{width:100%;height:32px;padding:2px;border:1px solid var(--line);border-radius:var(--r-input);background:var(--raised);cursor:pointer}
+  .tw-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  .tw-more{display:grid;gap:8px;min-width:0}
+  .tw-more>summary{cursor:pointer;font-size:13px;font-weight:500;width:max-content}
+  .tw-code{width:100%;min-height:200px;font:12px/1.5 var(--mono,ui-monospace,monospace);white-space:pre;tab-size:2;resize:vertical}
+  .tw-code-said{font-size:12.5px;margin:0;white-space:pre-wrap;color:var(--dim)}.tw-code-said.bad{color:var(--st-failed)}.tw-code-said.ok{color:var(--st-completed)}
+  .tw-yours{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+  .tw-yours>li{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 10px;border:1px solid var(--line-soft);border-radius:var(--r-box);background:var(--raised);min-width:0}
+  .tw-yours>li:has(input:checked){border-color:var(--accent);background:var(--accent-soft)}
+  .tw-yours label{flex:1 1 180px;min-width:0;display:flex;gap:10px;align-items:center;cursor:pointer}
+  .tw-yours input[type=radio]{width:auto;margin:0;flex:none}
+  .tw-yname{min-width:0;display:grid}.tw-yname b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;font-size:13px}
+  .tw-yacts{display:flex;gap:2px;flex-wrap:wrap}
+  .tw-read{display:grid;gap:10px}
+  .tw-swrow{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:13px}
+  .tw-confirm .sheet{width:min(440px,100%)}
+  /* Describe a theme: Haskap's steps, folded when done, the theme's colours and the background's settings. */
+  .tw-dsteps{list-style:none;margin:2px 0 0;padding:0;display:grid;gap:5px;font-size:13px}
+  .tw-dsteps li{display:flex;gap:8px;align-items:flex-start}
+  .tw-dsteps li>i{flex:none;width:14px;height:14px;margin-top:2px;border-radius:50%}
+  .tw-dsteps li[data-s=run]>i{border:2px solid var(--line);border-top-color:var(--accent);animation:tw-spin 1s linear infinite}
+  .tw-dsteps li[data-s=ok]>i{background:var(--st-completed);-webkit-mask:radial-gradient(circle,#000 60%,transparent 62%);mask:radial-gradient(circle,#000 60%,transparent 62%)}
+  .tw-dsteps li[data-s=fix]>i{background:var(--st-warning)}.tw-dsteps li[data-s=bad]>i{background:var(--st-failed)}
+  .tw-dsteps li small{display:block;color:var(--dim);font-size:12px}
+  @keyframes tw-spin{to{transform:rotate(360deg)}}
+  .tw-dfold{justify-self:start;display:flex;gap:8px;align-items:center;font-size:13px;font-weight:400;color:var(--dim);cursor:pointer;background:none;border:0;padding:0;min-height:0;box-shadow:none;text-align:left}
+  .tw-dswatches{display:flex;gap:6px;align-items:center;font-size:12px;color:var(--dim)}
+  .tw-dswatches span{width:18px;height:18px;border-radius:5px;border:1px solid var(--line)}
+  .tw-dbg{display:grid;gap:8px;border-top:1px solid var(--line-soft);padding-top:8px}
+  .tw-dbg-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap}
+  .tw-dbg-head b{font-size:13px}.tw-dbg-head small{color:var(--dim);font-size:12px}
+  .tw-dbox{position:relative;height:150px;border:1px solid var(--line);border-radius:var(--r-card);overflow:hidden;background:var(--bg)}
   .tw-summary{display:grid;gap:4px;margin:0;font-size:13px;border:1px solid var(--line-soft);border-radius:var(--r-box);padding:10px 12px;background:var(--panel)}
   .tw-summary>div{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}.tw-summary dt{color:var(--dim)}.tw-summary dd{margin:0;text-align:right}
   .tw-foot-gap{flex:1}
@@ -123,7 +170,7 @@
   /* The preview: a small Haskap drawn with the draft's variables, set on .tw-preview alone. */
   .tw-preview{position:relative;height:330px;overflow:hidden;border:1px solid var(--line);border-radius:var(--r-card);background:var(--bg);color:var(--ink);font-family:var(--tw-body);font-style:var(--tw-body-style,normal);font-size:calc(var(--tw-size,14px) * .82);line-height:1.45;isolation:isolate}
   .tw-fx{position:absolute;inset:0;z-index:0;pointer-events:none}
-  .tw-fx-dim{position:absolute;inset:0;background:var(--bg);opacity:0}
+  .tw-fx-dim{position:absolute;inset:0;pointer-events:none;z-index:0}
   .tw-app{position:relative;z-index:1;display:grid;grid-template-columns:32% minmax(0,1fr);gap:var(--tw-gap,10px);padding:10px;height:100%}
   .tw-side{display:flex;flex-direction:column;gap:6px;padding:10px 8px;border-radius:var(--r-side);border:1px solid transparent;min-width:0;
     background:linear-gradient(135deg,var(--pearl-sheen),transparent 60%),var(--chrome);box-shadow:inset 0 1px 0 var(--pearl-glint),inset 0 -1px 0 var(--pearl-rim-shadow),4px 10px 22px var(--pearl-depth);backdrop-filter:blur(14px) saturate(1.4);-webkit-backdrop-filter:blur(14px) saturate(1.4)}
@@ -166,9 +213,9 @@
   .tw-preview[data-borders=strong] :is(.tw-side,.tw-composer,.tw-card){border-color:var(--ink)}
   .tw-preview[data-shadows=hard] .tw-btn{box-shadow:2px 2px 0 var(--ink)}
   @media(max-width:620px){.tw-steps{padding:4px 16px 10px}}
-  @media(max-width:760px){.tw-layout{grid-template-columns:minmax(0,1fr)}.tw-aside{position:static;order:-1}.tw-preview{height:230px}.tw-colors,.tw-fields{grid-template-columns:minmax(0,1fr)}.tw-styles{grid-template-columns:repeat(2,minmax(0,1fr))}.tw-cards{grid-template-columns:repeat(2,minmax(0,1fr))}.tw-steps .tw-w{display:none}.tw-steps button{padding:0 4px}}
+  @media(max-width:760px){.tw-layout{grid-template-columns:minmax(0,1fr)}.tw-aside{position:static;order:-1}.tw-preview{height:230px}.tw-colors,.tw-fields{grid-template-columns:minmax(0,1fr)}.tw-styles{grid-template-columns:repeat(2,minmax(0,1fr))}.tw-cards{grid-template-columns:repeat(2,minmax(0,1fr))}.tw-settings{grid-template-columns:minmax(0,1fr)}.tw-steps .tw-w{display:none}.tw-steps button{padding:0 4px}}
   @media(max-width:420px){.tw-preview{height:200px}.tw-app{grid-template-columns:30% minmax(0,1fr)}.tw-card .tw-chip{display:none}}
-  @media(prefers-reduced-motion:reduce){.tw-steps button{transition:none}}
+  @media(prefers-reduced-motion:reduce){.tw-steps button{transition:none}.tw-dsteps li[data-s=run]>i{animation:none}}
   @media(forced-colors:active){.tw-card-choice:has(input:checked),.tw-style:has(input:checked) .as-theme-preview{outline:2px solid Highlight}}
   `;
   function css(){if(document.getElementById('theme-wizard-css'))return;const s=make('style');s.id='theme-wizard-css';s.textContent=CSS;document.head.append(s);}
@@ -180,7 +227,7 @@
   function say(text){const node=document.querySelector('#announce');if(node)node.textContent=text;}
   // ---------------------------------------------------------------- preview
   // Draws the draft into the preview: every variable it uses is set on the preview itself.
-  function paintPreview(view,draft,scheme,pictureURL){
+  function paintPreview(view,draft,scheme){
     const A=window.HaskapAppearance;
     const full={light:A.paletteOf(draft.colors,'light'),dark:A.paletteOf(draft.colors,'dark')};
     const look={colors:full,style:draft.style,text:draft.text,material:draft.material};
@@ -195,18 +242,17 @@
     decl+='--tw-body:'+body.family+';--tw-body-style:'+body.style+';--tw-display:'+display.family+';--tw-display-style:'+display.style+';--tw-display-weight:'+(draft.text.displayWeight||400)+';--tw-size:'+(draft.text.fontSize||14)+'px;--tw-shadow:'+shadow+';--tw-gap:'+gap+';';
     view.root.style.cssText=decl;
     for(const key of ['material','corners','borders','shadows'])view.root.setAttribute('data-'+key,draft.style[key]);
-    // The background, as a still frame.
-    const b=draft.background||{effect:'off'},c=b.colors||['#6F8F82','#72709C','#8296B5'],fx=view.fx;
-    fx.style.cssText='';fx.replaceChildren();view.dim.style.opacity='0';fx.dataset.effect=b.effect;
-    const strength=Math.min(1,(b.intensity??.25)*({aurora:1,silk:1,tide:1.3,bokeh:1.4,custom:2}[b.effect]||1)*1.6);
-    if(b.effect==='aurora')fx.style.cssText='background:radial-gradient(ellipse at 25% 30%,'+c[0]+',transparent 55%),radial-gradient(ellipse at 75% 65%,'+c[1]+',transparent 55%),radial-gradient(ellipse at 60% 15%,'+c[2]+',transparent 50%);opacity:'+strength;
-    else if(b.effect==='silk')fx.style.cssText='background:conic-gradient(from 210deg at 45% 55%,'+c[0]+','+c[1]+','+c[2]+','+c[0]+');-webkit-mask:radial-gradient(ellipse at 50% 50%,#000 10%,transparent 72%);mask:radial-gradient(ellipse at 50% 50%,#000 10%,transparent 72%);opacity:'+strength*.7;
-    else if(b.effect==='tide')fx.style.cssText='background:radial-gradient(140% 38% at 30% 104%,'+c[0]+' 0 60%,transparent 61%),radial-gradient(130% 30% at 75% 104%,'+c[1]+' 0 60%,transparent 61%),radial-gradient(120% 22% at 50% 104%,'+c[2]+' 0 60%,transparent 61%);opacity:'+strength*.8;
-    else if(b.effect==='bokeh')fx.style.cssText='background:'+[[14,24,40,0],[40,70,28,1],[60,30,52,2],[82,66,34,0],[28,46,22,2]].map(([x,y,r,i])=>'radial-gradient(circle at '+x+'% '+y+'%,'+c[i]+' 0 '+r+'px,transparent '+(r+10)+'px)').join(',')+';opacity:'+strength*.6;
-    // An animation of one's own: the page's own renderer draws it (a still frame, unless the
-    // preview is marked data-ab-live), from the checked spec alone.
-    else if(b.effect==='custom'&&window.HaskapBackdrop?.customLayers){fx.style.cssText='opacity:'+Math.min(1,strength*.8)+';--ab-speed:'+(Number(b.speed)>=8&&Number(b.speed)<=60?Number(b.speed):24)+'s';fx.append(window.HaskapBackdrop.customLayers(b.custom));}
-    else if(b.effect==='image'&&pictureURL){fx.style.cssText='background:center/cover no-repeat url("'+pictureURL+'");filter:blur('+Math.round((b.blur||0)/2)+'px);transform:scale('+(b.blur?1.06:1)+')';view.dim.style.opacity=String((b.dim??30)/100);}
+  }
+  // Returns: the theme colours a background draws with in draft's palette for scheme.
+  function paletteFor(draft,scheme){const p=window.HaskapAppearance.paletteOf(draft.colors,scheme);return {bg:p.background,ink:p.ink,accent:p.accent,panel:p.panel};}
+  // Draws background b behind the preview view (page/ambient_background.js preview). opts: theme()
+  // (the colours), still, onReady(result, preview).
+  // Returns: {stop(), setValues(v), setSource(src), sample(), view} or null with no background.
+  function previewBackground(view,b,opts={}){
+    const B=window.HaskapBackdrop;view.dim.style.background='none';
+    if(!B?.preview||!b||b.effect==='off')return null;
+    const fx=B.preview(view.fx,b,{theme:opts.theme,still:opts.still,scale:1,onReady:r=>{opts.onReady?.(r,fx);}});
+    return fx;
   }
   // A small Haskap as it is today: the sidebar (New conversation, the pages, projects with their
   // conversations and state marks, the bell, Help and Settings), a conversation (your message, Haskap's
@@ -250,20 +296,25 @@
   // ---------------------------------------------------------------- the pop-up
   // Opens the pop-up. opts.edit: one of the person's themes to change (saved under the same id);
   // opts.from: a theme to start from (a built-in one is copied, never changed); opts.fromCurrent:
-  // start from the look in use; opts.only: 'background' for the background page alone.
-  // Returns: {close, step(i), draft()} for tests and callers, or null without the appearance module.
+  // start from the look in use; opts.only: 'background' for the background page alone; opts.made:
+  // a theme made in Describe a theme, to adjust (opened on Colors, its background chosen).
+  // Returns: {close, step(i), draft(), node, ...} for tests and callers, or null without the
+  //   appearance module.
   function open(opts={}){
     const A=window.HaskapAppearance,B=window.HaskapBackdrop;if(!A)return null;css();
     const only=opts.only==='background';
     const editing=!only&&opts.edit&&A.resolve(opts.edit)&&!A.resolve(opts.edit).builtin?opts.edit:'';
     const startId=editing||(opts.from&&A.resolve(opts.from)?opts.from:'')||(!opts.fromCurrent&&A.resolve(A.current())?A.current():'');
     const base=only||opts.fromCurrent||!startId?A.currentLook():A.resolve(startId);
-    let draft={name:editing?base.name:'',colors:clone(base.colors),style:clone(base.style),text:clone(base.text),material:clone(base.material||{}),background:clone(base.background||{effect:'off'})};
-    if(only&&B?.get){const now=B.get();draft.background={effect:now.effect,colors:now.colors,intensity:now.intensity,speed:now.speed,paused:now.paused,image:now.image,dim:now.dim,blur:now.blur,...(now.custom?{custom:clone(now.custom)}:{})};}
+    let draft={name:editing?base.name:'',colors:clone(base.colors),style:clone(base.style),text:clone(base.text),material:clone(base.material||{}),background:pickBg(clone(base.background||{effect:'off'}))};
+    // Readability and drawing settings are the person's own, kept with the page's background.
+    const now=B?.get?B.get():{};
+    let reading={auto:now.auto!==false,focus:now.focus!==false,veil:now.veil??30,scale:now.scale??.5,fps:now.fps??30};
+    if(only&&B?.get)draft.background=pickBg(now);
     // Describe a theme: what was asked, and what Haskap made of it (made: {model, fixed}).
     let described=opts.made?String(opts.made.described||''):'',made=null;
-    let picked=startId||'',scheme=A.mode(),step=only?4:0,sameColors=JSON.stringify(A.paletteOf(draft.colors,'light'))===JSON.stringify(A.paletteOf(draft.colors,'dark')),pictureURL='',pictureKey='',closed=false;
-    if(opts.made&&!only){const t=opts.made.theme;draft={name:t.name||'',colors:clone(t.colors),style:{...draft.style,...t.style},text:clone(t.text||{}),material:{},background:clone(t.background||{effect:'off'})};
+    let picked=startId||'',scheme=A.mode(),step=only?4:0,sameColors=JSON.stringify(A.paletteOf(draft.colors,'light'))===JSON.stringify(A.paletteOf(draft.colors,'dark')),closed=false;
+    if(opts.made&&!only){const t=opts.made.theme;draft={name:t.name||'',colors:clone(t.colors),style:{...draft.style,...t.style},text:clone(t.text||{}),material:{},background:pickBg(clone(t.background||{effect:'off'}))};
       sameColors=false;picked='';made={fixed:opts.made.fixed||[]};step=1;}
     const visited=new Set([step]);
     const pop=shell(only?'Background':editing?'Edit '+base.name:'Create a theme',only?'tw-single':'');
@@ -287,27 +338,50 @@
     const saveNew=make('button',null,'Save as a new theme');saveNew.type='button';saveNew.id='tw-save-new';saveNew.onclick=()=>save(true);
     const saveButton=make('button','primary',only?'Use this background':editing?'Save changes':'Save theme');saveButton.type='button';saveButton.id='tw-save';saveButton.onclick=()=>only?useBackground():save(false);
     pop.foot.append(cancel,gapNode,back,next,saveNew,saveButton);
-    // Removes the draft picture, if any, and closes.
-    // Closing, saved or not: the preview's picture link is let go, and a picture chosen but not
-    // saved is removed from this browser.
-    function finish(){if(closed)return;closed=true;observer?.disconnect();if(pictureURL)try{URL.revokeObjectURL(pictureURL);}catch(_){}
-      if(!saved&&draft.background.image===DRAFT_IMAGE)B?.images?.remove(DRAFT_IMAGE);}
+    // Closing, saved or not: the preview's background is stopped.
+    function finish(){if(closed)return;closed=true;observer?.disconnect();fx?.stop();fx=null;}
     function close(){finish();pop.close();}
-    let saved=false;
     const observer=typeof MutationObserver==='function'?new MutationObserver(()=>{if(!pop.wrap.isConnected)finish();}):null;
     observer?.observe(document.body,{childList:true});
     function paintSeg(){for(const k in segButtons)segButtons[k].setAttribute('aria-pressed',String(scheme===k));}
-    // The picture for the preview: the draft's own key, loaded once.
-    async function loadPicture(){const key=draft.background.effect==='image'?draft.background.image:'';if(!key||key===pictureKey)return;pictureKey=key;
-      const blob=await B?.images?.get(key).catch(()=>null);if(closed||pictureKey!==key)return;if(pictureURL)URL.revokeObjectURL(pictureURL);pictureURL=blob?URL.createObjectURL(blob):'';render(true);}
+    // The preview's background: drawn again when what it shows changes, its settings changed in
+    // place. It moves on the background page (unless kept still or reduced motion is asked for);
+    // on the other pages it is a still frame.
+    let fx=null,fxKey='',heavyMs=0,fxError='';
+    const palette=()=>paletteFor(draft,scheme);
+    function syncBackground(){
+      const b=draft.background,liveHere=STEPS[step][0]==='background';
+      const key=[b.effect,b.item,b.image,b.blur,b.dim,b.paused,liveHere,b.effect==='code'?codeVersion:''].join('|');
+      if(key!==fxKey){fx?.stop();fxKey=key;heavyMs=0;fxError='';
+        fx=previewBackground(view,b,{theme:palette,still:!liveHere||b.paused,onReady:(r,own)=>{if(closed||own!==fx)return;fxError=r.ok?'':r.error;
+          if(r.ok&&own.view){const c=own.view;const cv=view.fx.querySelector('canvas');const area=Math.max(1,(cv?.width||1)*(cv?.height||1));
+            const page=(window.innerWidth||1280)*(window.innerHeight||800)*Math.pow(Math.min(window.devicePixelRatio||1,2)*reading.scale,2);
+            heavyMs=Math.round(c.measure(6)*page/area*10)/10;if(!liveHere||b.paused)c.still();}
+          paintHeavy();paintVeilPreview();}});}
+      else{fx?.setValues(b.values||{});if(fx?.view&&!fx.view.running())fx.view.draw();}
+      paintVeilPreview();
+    }
+    let veilTimer=0;
+    // The preview's veil, as the page's will be: from the background's own brightness when
+    // automatic (a sealed frame's code gets a strong one), else the person's.
+    function paintVeilPreview(){clearTimeout(veilTimer);veilTimer=setTimeout(()=>{if(closed)return;
+      const b=draft.background;if(!B?.veilFor||b.effect==='off'){view.dim.style.background='none';return;}
+      const pal=palette();let k=reading.veil/100;
+      if(reading.auto){const s=b.effect==='code'?null:fx?.sample?.();k=b.effect==='code'?.6:s?B.veilFor(s,pal.bg,pal.ink):0;}
+      const r=view.root.getBoundingClientRect(),m=view.root.querySelector('.tw-main')?.getBoundingClientRect();
+      const col=reading.focus&&m?[m.left-r.left,m.right-r.left]:null;
+      const [cr,cg,cb]=[1,3,5].map(i=>parseInt(pal.bg.slice(i,i+2),16)),c=a=>'rgba('+cr+','+cg+','+cb+','+Math.max(0,Math.min(.95,a)).toFixed(3)+')';
+      view.dim.dataset.veil=String(k);
+      view.dim.style.background=!k?'none':col?'linear-gradient(90deg,'+c(k*.3)+' 0,'+c(k*.3)+' '+Math.max(0,col[0]-30)+'px,'+c(Math.min(.95,k+.15))+' '+col[0]+'px,'+c(Math.min(.95,k+.15))+' '+col[1]+'px,'+c(k*.3)+' '+(col[1]+30)+'px)':c(k);},60);}
+    // The warning that a background is heavy on this computer (never a refusal).
+    function paintHeavy(){const slot=controls.querySelector('#tw-heavy');if(!slot)return;slot.replaceChildren();
+      if(fxError){slot.append(make('b',null,'!'),make('span',null,'It does not draw here: '+fxError));return;}
+      if(heavyMs>14)slot.append(make('b',null,'!'),make('span',null,'This background is heavy on this computer; on battery it may drain faster. A lower drawing resolution or frame rate (in Every setting) makes it lighter.'));}
+    let codeVersion=0;
     function render(previewOnly){
-      paintPreview(view,draft,scheme,pictureURL);
-      // Making one's own, the preview moves as the background will (still when reduced motion is
-      // asked for or Keep it still is on); everywhere else an animation is a still frame.
-      const moving=STEPS[step][0]==='background'&&draft.background.effect==='custom'&&!draft.background.paused;
-      if(moving)view.fx.setAttribute('data-ab-live','');else view.fx.removeAttribute('data-ab-live');
-      previewNote.textContent=(moving?'The preview moves as your animation will. ':ANIMATED.includes(draft.background.effect)?'Animations show as a still frame here. ':'')+(only?'':'Nothing changes until you save.');
-      if(draft.background.effect==='image')loadPicture();
+      paintPreview(view,draft,scheme);syncBackground();
+      const moving=STEPS[step][0]==='background'&&draft.background.effect!=='off'&&draft.background.effect!=='image'&&!draft.background.paused;
+      previewNote.textContent=(moving?'The preview moves as your background will. ':draft.background.effect!=='off'&&draft.background.effect!=='image'?'Animations show as a still frame here. ':'')+(only?'':'Nothing changes until you save.');
       if(previewOnly)return;
       controls.replaceChildren();
       const [id,,title]=STEPS[step];
@@ -316,6 +390,7 @@
       ({style:stepStyle,colors:stepColors,shape:stepShape,type:stepType,background:stepBackground,name:stepName})[id]();
       stepButtons.forEach((b,i)=>{if(i===step)b.setAttribute('aria-current','step');else b.removeAttribute('aria-current');b.classList.toggle('tw-done',visited.has(i)&&i!==step);});
       back.hidden=only||step===0;next.hidden=only||step===STEPS.length-1;saveButton.hidden=!only&&step!==STEPS.length-1;saveNew.hidden=only||!editing||step!==STEPS.length-1;
+      paintHeavy();syncBackground();
     }
     function go(i){if(i<0||i>=STEPS.length||closed)return;step=i;visited.add(i);render();live.textContent='Step '+(i+1)+' of '+STEPS.length+': '+STEPS[i][2];controls.querySelector('h4')?.focus();}
     // A theme made in Describe a theme (openDescribe) opened here to adjust: where it came from.
@@ -384,80 +459,216 @@
         slider('Welcome heading size',40,80,1,draft.text.displaySize,' px',n=>{draft.text.displaySize=n;render(true);},'tw-display-size'));
       controls.append(g);
     }
-    // 5. Background: none, an animation or a picture.
+    // 5. Background: None, a ready-made animation, one of the person's own files, or one of Yours;
+    // its settings; and Readability.
+    // What is chosen on the page: an effect ('off', a ready-made id), a kind of file waiting for
+    // one ('image', 'video', 'code'), or 'yours:<id>'.
+    let bgPick=pickOf(draft.background),mine=[],mineLoaded=false;
+    function pickOf(b){if(!b||b.effect==='off')return 'off';if(readyOf(b.effect))return b.effect;if(b.item)return 'yours:'+b.item;return b.effect;}
+    async function loadMine(){mine=await B?.yours?.list?.().catch(()=>[])||[];mineLoaded=true;}
+    loadMine().then(()=>{if(!closed&&STEPS[step][0]==='background')render();});
+    const recOf=id=>mine.find(r=>r.id===id);
+    // Chooses record rec of Yours as the draft's background.
+    function useRecord(rec,keepValues){
+      const b=draft.background;draft.background={effect:KIND_EFFECT[rec.kind],paused:!!b.paused,item:rec.id,image:rec.media||'',name:rec.name,values:keepValues?clone(b.values||{}):clone(rec.values||{}),dim:b.dim??30,blur:b.blur??0};
+      bgPick='yours:'+rec.id;
+    }
     function stepBackground(){
-      const b=draft.background;b.colors=b.colors||['#6F8F82','#72709C','#8296B5'];
-      controls.append(make('p','tw-lead','None is the default. Animations move slowly, stop while the tab is hidden, and stay still when your system asks for reduced motion.'));
-      const options=Object.fromEntries(Object.entries(EFFECT_ABOUT).map(([k,[name]])=>[k,name])),about=Object.fromEntries(Object.entries(EFFECT_ABOUT).map(([k,[,text]])=>[k,text]));
-      controls.append(radioCards('tw-effect','Background',options,b.effect==='image'&&!b.image?'image':b.effect,v=>{b.effect=v;if(v==='custom'&&!b.custom)b.custom=B?.validateCustom?.(newCustom(b.colors))||newCustom(b.colors);render();},about));
-      if(b.effect==='custom')customName(b);
-      if(ANIMATED.includes(b.effect)){
-        const g=make('div','tw-fields');
-        g.append(slider('Strength',0,60,1,Math.round((b.intensity??.25)*100),'%',n=>{b.intensity=n/100;render(true);},'tw-intensity'),slider('One cycle takes',8,60,1,b.speed??24,' seconds',n=>{b.speed=n;render(true);},'tw-speed'));
-        for(let i=0;i<3&&b.effect!=='custom';i++){const wrap=make('label','tw-color'),pair=make('div','tw-pair'),color=make('input');color.type='color';color.value=b.colors[i];color.setAttribute('aria-label','Animation color '+(i+1));color.id='tw-effect-color-'+i;color.oninput=()=>{b.colors=[...b.colors];b.colors[i]=color.value.toUpperCase();render(true);};pair.append(color);wrap.append(make('span',null,'Color '+(i+1)),pair);g.append(wrap);}
-        const pause=make('label','tw-check'),box=make('input');box.type='checkbox';box.id='tw-paused';box.checked=!!b.paused;box.onchange=()=>{b.paused=box.checked;render(true);};pause.append(box,document.createTextNode('Keep it still (no motion)'));
-        controls.append(g,pause);
+      const b=draft.background;
+      controls.append(make('p','tw-lead','None is the default. Animations stop while the tab is hidden and stay still when your system asks for reduced motion. They never react to the mouse. Big or heavy ones get a warning; nothing is refused.'));
+      // The ready-made animations, and Describe one.
+      const card=(value,name,line,group)=>{const l=make('label','tw-card-choice'),i=make('input','tw-sr');i.type='radio';i.name='tw-effect';i.value=value;i.id='tw-effect-'+value;i.checked=bgPick===value;
+        i.onchange=()=>{if(!i.checked)return;choosePick(value);};l.append(i,make('b',null,name));if(line)l.append(make('span',null,line));group.append(l);return l;};
+      const fs1=make('fieldset','tw-group');fs1.append(make('legend',null,'Animations'));const g1=make('div','tw-cards');g1.setAttribute('role','radiogroup');
+      card('off','None','A plain background. The default.',g1);for(const r of B?.ready?.()||[])card(r.id,r.name,r.about,g1);
+      const describe=make('button',null,'Describe one');describe.type='button';describe.id='tw-describe-background';
+      describe.onclick=()=>openDescribe({only:'background',onUse:rec=>{if(closed)return;mine=[rec,...mine.filter(x=>x.id!==rec.id)];useRecord(rec);render();say(rec.name+' is chosen.');}});
+      fs1.append(g1,make('div','tw-actions'));fs1.lastChild.append(describe);
+      fs1.append(make('p','tw-note','Describe one: say the look you want and Haskap makes a new animation for you. It is kept in Yours.'));
+      // From your files.
+      const fs2=make('fieldset','tw-group');fs2.append(make('legend',null,'From your files'));const g2=make('div','tw-cards');
+      const own=bgPick.startsWith('yours:')?recOf(bgPick.slice(6)):null,fileNow=own?own.kind==='shader'?'':own.kind:bgPick;
+      for(const [k,name,line] of FILE_CHOICES){const c=card(k,name,line,g2);c.querySelector('input').checked=fileNow===k&&!(own&&own.kind==='shader');}
+      fs2.append(g2);
+      controls.append(fs1,fs2);
+      const opts=make('div','tw-group');opts.dataset.part='background-options';
+      const ready=readyOf(b.effect),rec=b.item?recOf(b.item):null;
+      if(ready||b.effect==='shader')shaderOptions(opts,b,ready,rec);
+      if(bgPick==='image'||b.effect==='image')fileOptions(opts,b,'image',rec);
+      if(bgPick==='video'||b.effect==='video')fileOptions(opts,b,'video',rec);
+      if(bgPick==='code'||b.effect==='code')codeOptions(opts,b,rec);
+      if(b.effect!=='off'){const pause=make('label','tw-check'),box=make('input');box.type='checkbox';box.id='tw-paused';box.checked=!!b.paused;box.onchange=()=>{b.paused=box.checked;render(true);};
+        pause.append(box,document.createTextNode('Keep it still (no motion)'));if(b.effect!=='image')opts.append(pause);}
+      if(opts.children.length)controls.append(opts);
+      controls.append(yoursList(),readability());
+    }
+    function choosePick(value){
+      const b=draft.background;bgPick=value;
+      if(value==='off'||readyOf(value)){draft.background={effect:value,paused:!!b.paused,values:readyOf(b.effect)&&b.effect===value?b.values:{},dim:b.dim??30,blur:b.blur??0};}
+      else{const own=b.item&&recOf(b.item);if(!(own&&KIND_EFFECT[own.kind]===value&&own.kind!=='shader'))draft.background={effect:'off',paused:!!b.paused,values:{},dim:b.dim??30,blur:b.blur??0};
+        if(value==='image'&&b.effect==='image'&&b.image&&!b.item)draft.background={...b};}
+      render();
+    }
+    // A shader's settings (from its tagged lines), Duplicate and edit, and Every setting (its code
+    // with a live preview, and how it is drawn).
+    function shaderOptions(box,b,ready,rec){
+      const src=ready?ready.source:rec?.source||'';
+      const ps=B.params(src),pal=palette();
+      const head=make('div','tw-dbg-head');head.append(make('b',null,'Background: '+effectName(b)),make('small',null,ps.length?'Move these to change it':'This one has no settings of its own'));box.append(head);
+      if(ps.length){const g=make('div','tw-settings');g.dataset.part='background-settings';b.values=b.values||{};g.append(...settingFields(ps,b.values,pal,()=>{fx?.setValues(b.values);paintVeilPreview();},'tw-set-'));box.append(g);}
+      const warn=make('p','tw-warn');warn.id='tw-heavy';warn.setAttribute('role','status');box.append(warn);
+      const acts=make('div','tw-actions'),dup=make('button',null,'Duplicate and edit');dup.type='button';dup.id='tw-duplicate-edit';
+      dup.onclick=()=>duplicateAndEdit(ready?{name:ready.name+' copy',kind:'shader',origin:'you',source:ready.source,values:b.values}:rec);acts.append(dup);box.append(acts);
+      box.append(everySetting(src,!!ready,rec));
+    }
+    // Every setting: the shader's code in an editor, the preview recompiled as it is written (a
+    // compile error said in plain words), and how backgrounds are drawn on this computer.
+    function everySetting(src,isReady,rec){
+      const d=make('details','tw-more');d.id='tw-every-setting';d.open=!!openEditor;openEditor=false;d.append(make('summary',null,'Every setting'));
+      const area=make('textarea','tw-code');area.id='tw-shader-code';area.spellcheck=false;area.value=src;area.setAttribute('aria-label','Shader code');area.rows=12;
+      const said=make('p','tw-code-said');said.id='tw-shader-said';said.setAttribute('role','status');said.textContent=isReady?'A ready-made background: saving your changes keeps them as a copy in Yours.':'Changes show in the preview as you type.';
+      const keep=make('button','primary small','Save changes');keep.type='button';keep.id='tw-shader-save';let ok=true,timer=0;
+      area.oninput=()=>{clearTimeout(timer);timer=setTimeout(async()=>{if(closed||!fx)return;const r=await fx.setSource(area.value);ok=r.ok;keep.disabled=!ok;
+        said.className='tw-code-said '+(r.ok?'ok':'bad');said.textContent=r.ok?'It compiles and runs.':'It did not compile. '+r.error;},350);};
+      keep.onclick=async()=>{if(!ok)return;const text=area.value;
+        if(isReady||!rec){const added=await B.yours.add({name:effectName(draft.background)+' copy',kind:'shader',origin:'you',source:text,values:draft.background.values});
+          if(!added){said.className='tw-code-said bad';said.textContent='This browser is not keeping files for Haskap (its storage is blocked or full), so the copy could not be kept.';return;}
+          mine=[added,...mine];useRecord(added,true);openEditor=true;render();say('Kept as '+added.name+' in Yours.');}
+        else{const up=await B.yours.update(rec.id,{source:text});if(up){mine=mine.map(x=>x.id===up.id?up:x);said.className='tw-code-said ok';said.textContent='Saved.';say('Saved.');}}};
+      const acts=make('div','tw-actions');acts.append(keep);
+      const g=make('div','tw-fields');
+      g.append(slider('Drawing resolution',25,100,5,Math.round(reading.scale*100),'%',n=>{reading.scale=n/100;},'tw-scale'),
+        choose('Frame rate cap',[['15','15 a second'],['30','30 a second'],['60','60 a second']],String(reading.fps),v=>{reading.fps=Number(v);},'tw-fps'));
+      d.append(area,said,acts,g,make('p','tw-note','Lower resolution and frame rate are lighter on the graphics card and battery. A shader gets u_res, u_time and the theme colours u_bg, u_ink, u_accent and u_panel, and snoise(vec3) for noise. Lines such as // @range u_speed "Speed" 0.1 2.0 1.0 or // @color u_glow "Glow" #FFAA00 become the settings above.'));
+      return d;
+    }
+    let openEditor=false;
+    async function duplicateAndEdit(spec){
+      if(!spec)return;let added;
+      if(spec.id)added=await B.yours.duplicate(spec.id);else added=await B.yours.add(spec);
+      if(!added){say('This browser is not keeping files for Haskap, so the copy could not be kept.');return;}
+      mine=[added,...mine];useRecord(added,true);openEditor=true;render();say(added.name+' is in Yours, open to edit.');
+      (controls.querySelector('#tw-shader-code')||controls.querySelector('#tw-code-text'))?.focus();
+    }
+    // A drop zone of the page's own look: drop a file or choose one; then the file's name and size,
+    // with Replace.
+    function dropZone(id,accept,what,hint,chosen,onFile){
+      const z=make('div','tw-drop');z.dataset.part='drop-zone';z.id=id;
+      const input=make('input');input.type='file';input.accept=accept;input.hidden=true;input.id=id+'-file';
+      const icon=make('span','tw-drop-icon');icon.setAttribute('aria-hidden','true');
+      const pick=make('button','primary small','Choose '+what);pick.type='button';pick.onclick=()=>input.click();
+      const hintNode=make('span','tw-note','or drop it here · '+hint);
+      const row=make('div','tw-drop-chosen');row.hidden=true;
+      const show=(name,size)=>{const n=make('span');n.append(make('b',null,name),make('span','tw-note',size?sizeText(size):''));const again=make('button',null,'Replace');again.type='button';again.id=id+'-replace';again.onclick=()=>input.click();
+        row.replaceChildren(n,again);row.hidden=false;icon.hidden=pick.hidden=hintNode.hidden=true;};
+      if(chosen)show(chosen.name,chosen.size);
+      const take=f=>{if(!f)return;show(f.name,f.size);onFile(f);};
+      input.onchange=()=>{take(input.files[0]);input.value='';};
+      z.ondragover=e=>{e.preventDefault();z.dataset.over='';};z.ondragleave=()=>{delete z.dataset.over;};
+      z.ondrop=e=>{e.preventDefault();delete z.dataset.over;take(e.dataTransfer?.files?.[0]);};
+      z.append(input,icon,pick,hintNode,row);return z;
+    }
+    const warnNode=text=>{const p=make('p','tw-warn');p.append(make('b',null,'!'),make('span',null,text));return p;};
+    // A size warning (never a refusal) for a file of kind.
+    function sizeWarning(slot,size,kind,gif){const lim=B.limits.warn[kind==='picture'?'image':kind==='code'?'code':'video'];slot.replaceChildren();
+      if(size>lim)slot.append(warnNode('This '+sizeText(size)+' '+kind+' may slow Haskap on this computer'+(gif?'; a video of the same clip is usually much smaller':'')+'. You can still use it.'));}
+    // Your picture or Your video or GIF: the drop zone, then Blur (and Dim for a picture).
+    function fileOptions(box,b,kind,rec){
+      const picture=kind==='image',status=make('p','tw-upload-status tw-note');status.id='tw-file-status';status.setAttribute('role','status');const warn=make('div');warn.id='tw-size-warning';
+      const chosen=rec&&rec.kind===kind?{name:rec.file||rec.name,size:rec.size}:picture&&b.effect==='image'&&b.image&&!b.item?{name:'Your picture',size:0}:null;
+      box.append(dropZone(picture?'tw-picture':'tw-video',picture?'image/jpeg,image/png,image/webp,image/avif':'video/mp4,video/webm,image/gif,image/webp',picture?'a picture':'a video or GIF',
+        picture?'JPEG, PNG, WebP or AVIF; it stays on this browser':'MP4, WebM, GIF or animated WebP, any size; it stays on this browser',chosen,async f=>{
+          status.textContent='Preparing it…';let blob=f;
+          if(picture){try{blob=await B.prepareImage(f);}catch(e){status.textContent=e?.reason==='type'?'That file is not a JPEG, PNG, WebP or AVIF picture.':'That picture could not be read.';return;}}
+          const added=await B.yours.add({name:f.name.replace(/\.[^.]+$/,'')||f.name,file:f.name,kind,origin:'upload',blob});
+          if(!added){status.textContent='This browser is not keeping files for Haskap (its storage is blocked or full), so the file cannot be used.';return;}
+          sizeWarning(warn,f.size,picture?'picture':/gif|webp/.test(f.type)?'GIF':'video',/gif/.test(f.type));
+          mine=[added,...mine];useRecord(added,true);status.textContent=(picture?'Picture':'Video')+' ready ('+sizeText(added.size)+').';say(status.textContent);render();
+          const s=controls.querySelector('#tw-file-status');if(s)s.textContent=status.textContent;const w=controls.querySelector('#tw-size-warning');if(w)w.replaceChildren(...warn.childNodes);}),warn,status);
+      if(b.effect===kind){const g=make('div','tw-fields');
+        if(picture)g.append(slider('Dim',0,80,1,b.dim??30,'%',n=>{b.dim=n;fxKey='';render(true);},'tw-dim'));
+        g.append(slider('Blur',0,24,1,b.blur??0,' px',n=>{b.blur=n;fxKey='';render(true);},picture?'tw-picture-blur':'tw-video-blur'));box.append(g);}
+    }
+    // Your code: a file (an .html or .js animation, or a .glsl or .frag shader) or code written
+    // here; it runs in the sealed frame.
+    function codeOptions(box,b,rec){
+      const status=make('p','tw-upload-status tw-note');status.id='tw-code-status';status.setAttribute('role','status');const warn=make('div');warn.id='tw-size-warning';
+      const area=make('textarea','tw-code');area.id='tw-code-text';area.spellcheck=false;area.rows=10;area.setAttribute('aria-label','Your code');
+      area.value=rec&&rec.kind==='code'?rec.source:'<canvas id="c"></canvas>\n<style>html,body{margin:0;overflow:hidden}</style>\n<script>\nconst c = document.getElementById("c"), x = c.getContext("2d");\nfunction frame(t) {\n  c.width = innerWidth; c.height = innerHeight;\n  for (let i = 0; i < 40; i++) {\n    const a = i / 40 * 6.283 + t / 3000, r = 40 + 20 * Math.sin(t / 900 + i);\n    x.fillStyle = "hsla(" + (220 + i * 3) + ",70%,65%,.6)";\n    x.beginPath(); x.arc(c.width / 2 + Math.cos(a) * r * 2, c.height / 2 + Math.sin(a) * r, 4, 0, 7); x.fill();\n  }\n  requestAnimationFrame(frame);\n}\nrequestAnimationFrame(frame);\n<\/script>';
+      const chosen=rec&&rec.kind==='code'?{name:rec.file||rec.name,size:rec.size}:null;
+      box.append(dropZone('tw-code-file','.html,.htm,.js,.mjs,.glsl,.frag,text/html,text/javascript','a file','an .html or .js animation, or a .glsl shader',chosen,async f=>{
+        const text=await f.text().catch(()=>null);if(text===null){status.textContent='That file could not be read.';return;}
+        const kind=B.fileKind(f);if(!kind||(kind!=='code'&&kind!=='shader')){status.textContent='That is not an .html, .js, .glsl or .frag file.';return;}
+        const added=await B.yours.add({name:f.name.replace(/\.[^.]+$/,'')||f.name,file:f.name,kind,origin:'upload',source:text,lang:/\.m?js$/i.test(f.name)?'js':'html'});
+        if(!added){status.textContent='This browser is not keeping files for Haskap, so the file cannot be used.';return;}
+        sizeWarning(warn,f.size,'code');mine=[added,...mine];useRecord(added);render();say((kind==='shader'?'Shader':'Code')+' ready.');}),warn,status);
+      const run=make('button',null,rec&&rec.kind==='code'?'Save and run in the sealed frame':'Run in the sealed frame');run.type='button';run.id='tw-code-run';
+      run.onclick=async()=>{const text=area.value,lang=/^\s*</.test(text)?'html':'js';
+        if(rec&&rec.kind==='code'){const up=await B.yours.update(rec.id,{source:text,lang});if(up){mine=mine.map(x=>x.id===up.id?up:x);codeVersion++;render();say('Saved and running.');}return;}
+        const added=await B.yours.add({name:'My code',kind:'code',origin:'you',source:text,lang});
+        if(!added){status.textContent='This browser is not keeping files for Haskap, so the code cannot be kept.';return;}
+        mine=[added,...mine];useRecord(added);render();say('Running in the sealed frame.');};
+      const field=make('label','tw-field');field.append(make('span',null,rec&&rec.kind==='code'?'Its code':'Or write it here'),area);
+      box.append(field,make('div','tw-actions'),make('p','tw-note','It runs with no network and no access to Haskap’s page or your session, and never sees the mouse.'));box.lastChild.previousSibling.append(run);
+    }
+    // Yours: everything made or uploaded, kept on this browser: use, rename, duplicate, export or
+    // delete each; import one exported before.
+    function yoursList(){
+      const fs=make('fieldset','tw-group');fs.dataset.part='background-yours';fs.append(make('legend',null,'Yours'));
+      if(!mineLoaded)fs.append(make('p','tw-note','Looking on this browser…'));
+      else if(!mine.length)fs.append(make('p','tw-note','Backgrounds you make or upload are kept here, on this browser.'));
+      const list=make('ul','tw-yours');
+      for(const r of mine){
+        const li=make('li');li.dataset.item=r.id;const label=make('label'),radio=make('input');radio.type='radio';radio.name='tw-yours';radio.id='tw-use-'+r.id;radio.checked=bgPick==='yours:'+r.id;
+        radio.setAttribute('aria-label','Use '+r.name);radio.onchange=()=>{if(radio.checked){useRecord(r);render();say(r.name+' is chosen.');}};
+        const txt=make('span','tw-yname');txt.append(make('b',null,r.name),make('span','tw-note',KIND_WORDS[r.kind]+' · '+ORIGIN_WORDS[r.origin]+' · '+sizeText(r.size)));label.append(radio,txt);
+        const acts=make('span','tw-yacts');
+        for(const [word,fn] of [['Rename',()=>askRename(r)],['Duplicate',()=>duplicate(r)],['Export',()=>exportRecord(r)],['Delete',()=>askDelete(r)]]){const b=make('button','link small',word);b.type='button';b.dataset.act=word.toLowerCase();b.setAttribute('aria-label',word+' '+r.name);b.onclick=fn;acts.append(b);}
+        li.append(label,acts);list.append(li);
       }
-      if(b.effect==='custom')layerControls(b);
-      if(b.effect==='image'){
-        const up=make('div','tw-upload'),file=make('input'),choose=make('button',null,b.image?'Choose another picture':'Choose a picture'),state=make('p','tw-upload-status');
-        file.type='file';file.accept='image/jpeg,image/png,image/webp';file.className='tw-sr';file.id='tw-picture';file.tabIndex=-1;file.setAttribute('aria-hidden','true');
-        choose.type='button';choose.id='tw-choose-picture';choose.onclick=()=>file.click();state.setAttribute('role','status');state.id='tw-picture-status';
-        state.textContent=b.image?'Picture ready.':'JPEG, PNG or WebP. Large pictures are made smaller (up to 2560 pixels and 3 MB). It stays on this browser.';
-        file.onchange=async()=>{const f=file.files&&file.files[0];if(!f)return;state.classList.remove('bad');state.textContent='Preparing the picture…';
-          await usePicture(f,state);file.value='';};
-        up.append(choose,file);
-        if(b.image){const remove=make('button','link small','Remove picture');remove.type='button';remove.id='tw-remove-picture';remove.onclick=()=>{if(b.image===DRAFT_IMAGE)B?.images?.remove(DRAFT_IMAGE);b.image='';b.effect='off';pictureKey='';render();say('Picture removed.');};up.append(remove);}
-        controls.append(up,state);
-        if(b.image){const g=make('div','tw-fields');g.append(slider('Dim',0,80,1,b.dim??30,'%',n=>{b.dim=n;render(true);},'tw-dim'),slider('Blur',0,24,1,b.blur??0,' px',n=>{b.blur=n;render(true);},'tw-picture-blur'));controls.append(g);}
-      }
+      fs.append(list);
+      const imp=make('input');imp.type='file';imp.accept='.json,application/json';imp.hidden=true;imp.id='tw-import-file';
+      const ib=make('button',null,'Import');ib.type='button';ib.id='tw-import';ib.onclick=()=>imp.click();
+      const said=make('p','tw-note');said.id='tw-yours-said';said.setAttribute('role','status');
+      imp.onchange=async()=>{const f=imp.files[0];imp.value='';if(!f)return;try{const rec=await B.yours.importFile(f);mine=[rec,...mine];render();say(rec.name+' imported.');const s=controls.querySelector('#tw-yours-said');if(s)s.textContent=rec.name+' imported.';}
+        catch(e){said.textContent=e?.reason==='storage'?'This browser is not keeping files for Haskap, so it cannot be imported.':'That is not a background exported from Haskap.';}};
+      const acts=make('div','tw-actions');acts.append(ib,imp);fs.append(acts,said);
+      return fs;
     }
-    // Make your own: the animation's name (shown in Settings), kept as plain text.
-    function customName(b){
-      const wrap=make('label','tw-field'),input=make('input');wrap.append(make('span',null,'Animation name'));
-      input.type='text';input.maxLength=40;input.id='tw-custom-name';input.value=b.custom.name||'';input.placeholder='For example, Embers';
-      input.oninput=()=>{b.custom.name=input.value;};wrap.append(input);controls.append(wrap);
+    async function duplicate(r){const added=await B.yours.duplicate(r.id);if(added){mine=[added,...mine];render();say(added.name+' added.');}}
+    async function exportRecord(r){const blob=await B.yours.exportBlob(r.id);if(!blob)return;const url=URL.createObjectURL(blob),a=make('a');a.href=url;a.download=(r.name.replace(/[^\w .-]+/g,'').trim()||'background')+'.haskap-background.json';
+      document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),4000);say(r.name+' exported.');}
+    // A small pop-up of the page's own kind, above this one. Returns: {body, foot, close}.
+    function confirmPop(title){const s=sheet(title,'set-pop tw-confirm');s.wrap.style.zIndex='1300';s.wrap.querySelector('.sheet').dataset.part='background-confirm';return s;}
+    // Delete asks first, saying the size it frees.
+    function askDelete(r){
+      const s=confirmPop('Delete “'+r.name+'”?');
+      s.body.append(make('p',null,'It is deleted from this browser ('+sizeText(r.size)+' freed). You can’t get it back, but you can upload or make it again.'));
+      if(bgPick==='yours:'+r.id)s.body.append(make('p','tw-note','It is the background chosen here: None takes its place.'));
+      const no=make('button',null,'Keep it'),yes=make('button','danger','Delete');no.type=yes.type='button';yes.id='tw-confirm-delete';no.id='tw-keep-it';
+      no.onclick=()=>s.close();yes.onclick=async()=>{const freed=await B.yours.remove(r.id);s.close();mine=mine.filter(x=>x.id!==r.id);
+        if(bgPick==='yours:'+r.id){draft.background={effect:'off',paused:false,values:{},dim:draft.background.dim??30,blur:draft.background.blur??0};bgPick='off';}
+        render();say(r.name+' deleted ('+sizeText(freed||r.size)+' freed).');};
+      s.foot.append(no,yes);setTimeout(()=>no.focus(),0);
     }
-    // Make your own: one to three layers, each a kind, its colors and its numbers, all within the
-    // bounds the background module keeps (the sliders cannot leave them; saving checks again).
-    function layerControls(b){
-      const lim=B?.customLimits?.()||{kinds:{blobs:5,particles:20,waves:3,gradient:1},layers:3,colors:3};
-      // Draws the controls again (a kind or a number of colors changed), keeping focus where it was.
-      const again=id=>{render();controls.querySelector('#'+id)?.focus();};
-      b.custom.layers.forEach((L,i)=>{
-        const id='tw-layer-'+i,fs=make('fieldset','tw-layer');fs.dataset.part='custom-layer';fs.append(make('legend',null,'Layer '+(i+1)));
-        const g=make('div','tw-fields');
-        g.append(choose('Kind',KIND_NAMES,L.kind,v=>{L.kind=v;L.count=Math.min(L.count,lim.kinds[v]);again(id+'-kind');},id+'-kind'),
-          choose('Colors',[['1','One'],['2','Two'],['3','Three']].slice(0,lim.colors),String(L.colors.length),v=>{const n=Number(v);L.colors=Array.from({length:n},(_,j)=>L.colors[j]||b.colors[j]||'#8296B5');again(id+'-colors');},id+'-colors'));
-        const colors=make('div','tw-layer-colors');
-        L.colors.forEach((c,j)=>{const input=make('input');input.type='color';input.value=c;input.id=id+'-color-'+j;input.setAttribute('aria-label','Layer '+(i+1)+' color '+(j+1));
-          input.oninput=()=>{L.colors[j]=input.value.toUpperCase();render(true);};colors.append(input);});
-        const numbers=make('div','tw-fields');
-        if(lim.kinds[L.kind]>1)numbers.append(slider('How many',1,lim.kinds[L.kind],1,L.count,'',n=>{L.count=n;render(true);},id+'-count'));
-        numbers.append(slider('Size',1,10,1,L.size,' of 10',n=>{L.size=n;render(true);},id+'-size'),
-          slider('Speed',1,10,1,L.speed,' of 10',n=>{L.speed=n;render(true);},id+'-speed'),
-          slider('Direction',0,359,1,L.direction,'°',n=>{L.direction=n;render(true);},id+'-direction'),
-          slider('Softness',0,10,1,L.softness,' of 10',n=>{L.softness=n;render(true);},id+'-softness'),
-          slider('Opacity',5,100,1,L.opacity,'%',n=>{L.opacity=n;render(true);},id+'-opacity'));
-        fs.append(g,colors,numbers);
-        if(b.custom.layers.length>1){const remove=make('button','link small','Remove layer '+(i+1));remove.type='button';remove.id=id+'-remove';
-          remove.onclick=()=>{b.custom.layers.splice(i,1);render();say('Layer '+(i+1)+' removed.');controls.querySelector('#tw-add-layer,#tw-layer-0-kind')?.focus();};fs.append(remove);}
-        controls.append(fs);
-      });
-      const actions=make('div','tw-layer-actions');
-      if(b.custom.layers.length<lim.layers){const add=make('button',null,'Add a layer');add.type='button';add.id='tw-add-layer';
-        add.onclick=()=>{b.custom.layers.push(newLayer(b.colors));const n=b.custom.layers.length;render();say('Layer '+n+' added.');controls.querySelector('#tw-layer-'+(n-1)+'-kind')?.focus();};actions.append(add);}
-      actions.append(make('p','tw-note','Up to '+lim.layers+' layers, the first at the back. Direction: 0° moves right, 90° down, 180° left, 270° up; waves flow left or right, and a gradient starts at that angle.'));
-      controls.append(actions);
+    function askRename(r){
+      const s=confirmPop('Rename “'+r.name+'”');const i=make('input');i.type='text';i.value=r.name;i.maxLength=60;i.id='tw-rename';i.setAttribute('aria-label','Name');s.body.append(i);
+      const no=make('button',null,'Cancel'),yes=make('button','primary','Rename');no.type=yes.type='button';yes.id='tw-confirm-rename';
+      no.onclick=()=>s.close();yes.onclick=async()=>{const name=i.value.trim();if(!name){i.focus();return;}const up=await B.yours.rename(r.id,name);s.close();
+        if(up){mine=mine.map(x=>x.id===up.id?up:x);if(draft.background.item===up.id)draft.background.name=up.name;render();say('Renamed to '+up.name+'.');}};
+      i.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();yes.click();}};s.foot.append(no,yes);setTimeout(()=>{i.select();i.focus();},0);
     }
-    // Prepares a chosen file and keeps it as the draft's picture. Returns: true when kept.
-    async function usePicture(f,state){
-      const words={type:'That file is not a JPEG, PNG or WebP picture.',unreadable:'That picture could not be read.',large:'That picture is too large to keep, even made smaller.'};
-      let blob;try{blob=await B.prepareImage(f);}catch(e){state.classList.add('bad');state.textContent=words[e?.reason]||words.unreadable;return false;}
-      const kept=await B.images.put(DRAFT_IMAGE,blob).catch(()=>false);
-      if(!kept){state.classList.add('bad');state.textContent='This browser is not keeping files for Haskap (its storage is blocked or full), so the picture cannot be used.';return false;}
-      draft.background.image=DRAFT_IMAGE;draft.background.effect='image';pictureKey='';render();
-      const s=controls.querySelector('#tw-picture-status');if(s){s.textContent='Picture ready ('+Math.round(blob.size/1024)+' KB).';}say('Picture ready.');controls.querySelector('#tw-choose-picture')?.focus();return true;
+    // Readability: kept automatically (on by default), stronger behind the conversation, or a
+    // veil of the person's own.
+    function readability(){
+      const fs=make('fieldset','tw-group');fs.dataset.part='background-readability';fs.append(make('legend',null,'Readability'));const box=make('div','tw-read');
+      const sw=(on,label,id,change)=>{const row=make('div','tw-swrow');row.append(make('span',null,label));
+        row.append(typeof setSwitch==='function'?setSwitch(on,label,next=>{change(next);return true;},id):(()=>{const b=make('button','switch set-sw',on?'On':'Off');b.type='button';b.id=id;b.setAttribute('role','switch');b.setAttribute('aria-checked',String(on));b.setAttribute('aria-label',label);b.onclick=()=>{const n=b.getAttribute('aria-checked')!=='true';b.setAttribute('aria-checked',String(n));b.textContent=n?'On':'Off';change(n);};return b;})());return row;};
+      box.append(sw(reading.auto,'Keep text readable automatically','tw-read-auto',n=>{reading.auto=n;render();controls.querySelector('#tw-read-auto')?.focus();}),
+        sw(reading.focus,'Stronger behind the conversation','tw-read-focus',n=>{reading.focus=n;paintVeilPreview();}));
+      if(!reading.auto)box.append(slider('Veil',0,95,1,reading.veil,'%',n=>{reading.veil=n;paintVeilPreview();},'tw-veil'));
+      box.append(make('p','tw-note',reading.auto?'Haskap sets the veil so text reads at 4.5 to 1 or better over whatever is moving.':'You set the veil.'));
+      fs.append(box);return fs;
     }
     // 6. Name and save.
     function stepName(){
@@ -473,48 +684,71 @@
       controls.append(dl);
       setTimeout(()=>{if(!closed&&step===STEPS.length-1)input.focus();},0);
     }
-    // Saves the draft as a theme (a new one, or the one being edited) and applies it.
+    // Saves the draft as a theme (a new one, or the one being edited) and applies it, with its
+    // background and the person's Readability and drawing settings.
     async function save(asNew){
       const input=controls.querySelector('#tw-name'),err=controls.querySelector('#tw-name-error');const name=(draft.name||'').trim();
       if(!name){if(step!==STEPS.length-1)go(STEPS.length-1);const i=controls.querySelector('#tw-name'),e=controls.querySelector('#tw-name-error');if(e)e.textContent='Give the theme a name.';i?.setAttribute('aria-invalid','true');i?.focus();return '';}
       if(!editing||asNew){if(A.getPreferences().savedThemes.length>=24){if(err)err.textContent='You have 24 themes already: delete one in Settings first.';return '';}}
-      const id=editing&&!asNew?editing:A.newThemeId();const background=clone(draft.background);
-      if(background.effect==='image'&&background.image){const key='img-'+id.slice(3);
-        if(background.image!==key){const ok=await B?.images?.copy(background.image,key).catch(()=>false);if(!ok){if(err)err.textContent='The picture could not be kept on this browser. Choose None or an animation, or try again.';return '';}background.image=key;}}
-      else if(background.effect==='image')background.effect='off';
+      const id=editing&&!asNew?editing:A.newThemeId();const background=pickBg(clone(draft.background));
+      if((background.effect==='image'||background.effect==='video')&&!background.image)background.effect='off';
       const kept=A.saveTheme({id,name,colors:draft.colors,style:draft.style,text:draft.text,material:draft.material,background});
       if(!kept){if(err)err.textContent='That theme could not be saved.';input?.focus();return '';}
-      saved=true;if(draft.background.image===DRAFT_IMAGE)B?.images?.remove(DRAFT_IMAGE);
-      close();say(name+' theme saved and applied.');return id;
+      B?.apply?.(reading);close();say(name+' theme saved and applied.');return id;
     }
-    // The background page alone: applies the chosen background to the look in use.
+    // The background page alone: applies the chosen background (and Readability) to the look in use.
     async function useBackground(){
-      const background=clone(draft.background);
-      if(background.effect==='image'){if(!background.image){background.effect='off';}
-        else if(background.image===DRAFT_IMAGE){const ok=await B?.images?.copy(DRAFT_IMAGE,CURRENT_IMAGE).catch(()=>false);if(!ok){const s=controls.querySelector('#tw-picture-status');if(s){s.classList.add('bad');s.textContent='The picture could not be kept on this browser.';}return;}background.image=CURRENT_IMAGE;saved=true;B?.images?.remove(DRAFT_IMAGE);}}
-      saved=true;B?.apply?.({effect:'off',...background});close();say((background.effect==='off'?'No':effectName(background))+' background in use.');
+      const background=pickBg(clone(draft.background));
+      if((background.effect==='image'||background.effect==='video')&&!background.image)background.effect='off';
+      if((background.effect==='shader'||background.effect==='code')&&!background.item)background.effect='off';
+      if(background.item&&background.values)B?.yours?.update(background.item,{values:background.values});
+      B?.apply?.({effect:'off',image:'',item:'',name:'',values:{},...background,...reading});close();say((background.effect==='off'?'No':effectName(background))+' background in use.');
     }
     render();if(!only)live.textContent='Step 1 of '+STEPS.length+': '+STEPS[0][2];
     setTimeout(()=>{if(!closed)(controls.querySelector('input:checked')||controls.querySelector('h4'))?.focus();},0);
-    return {close,step:i=>go(i),draft:()=>clone(draft),usePicture:f=>usePicture(f,controls.querySelector('#tw-picture-status')||make('p')),save,node:sheetNode};
+    return {close,step:i=>go(i),draft:()=>clone(draft),reading:()=>clone(reading),save,node:sheetNode,preview:()=>fx,heavy:()=>heavyMs};
+  }
+  // ---------------------------------------------------------------- settings of a shader
+  const fmt=n=>Math.abs(n)>=10?String(Math.round(n)):String(Math.round(n*100)/100);
+  // Returns: a field for each of a shader's settings ps (page/ambient_background.js params): a
+  //   colour picker or a slider, writing values[name] and calling changed() as it moves. prefix
+  //   names their ids ('' for none).
+  function settingFields(ps,values,pal,changed,prefix){
+    const B=window.HaskapBackdrop;
+    return ps.map(p=>{const wrap=make('label','tw-field'),head=make('span',null,p.label),input=make('input');if(prefix)input.id=prefix+p.name;input.setAttribute('aria-label',p.label);input.dataset.setting=p.name;
+      if(p.kind==='color'){input.type='color';input.value=B.colorOf(p,values,pal).toLowerCase();input.oninput=()=>{values[p.name]=input.value.toUpperCase();changed();};wrap.append(head,input);}
+      else{const v=typeof values[p.name]==='number'?values[p.name]:p.def,out=make('output',null,fmt(v));head.append(out);input.type='range';input.min=p.min;input.max=p.max;input.step=String(Math.pow(10,Math.floor(Math.log10((p.max-p.min)/100))));input.value=v;
+        input.oninput=()=>{values[p.name]=Number(input.value);out.textContent=fmt(Number(input.value));changed();};wrap.append(head,input);}
+      return wrap;});
   }
   // ---------------------------------------------------------------- Describe a theme
   // A small pop-up apart from Create a theme (which stays manual), opened with Haskap's own first
-  // message (no model call), the message bar at the bottom: you write what you want, Haskap makes one theme (POST /api/appearance/describe, one request each, nothing kept), and
-  // each reply shows it. Send more to change it: the words sent in this pop-up go with each request,
-  // and are gone once it closes. Save theme keeps it and applies it; Adjust it opens it in Create a
-  // theme. Returns: {close, send(text)}.
-  function openDescribe(){
-    const A=window.HaskapAppearance;if(!A)return null;css();
-    const pop=typeof setPop==='function'?setPop('Describe a theme',{part:'theme-describe-pop',cls:'tw-describe-pop'}):sheet('Describe a theme','set-pop tw-describe-pop');
-    const sheetNode=pop.wrap.querySelector('.sheet');sheetNode.dataset.part='theme-describe-pop';
+  // message (no model call), the message bar at the bottom. You write what you want; Haskap's model
+  // makes the theme and a background shader of its own (POST /api/appearance/describe, nothing
+  // kept). The shader is compiled here on the graphics card; a compile error goes back to the model
+  // (POST /api/appearance/describe/fix) to be fixed, up to 3 tries, so a broken one is never shown;
+  // then a few frames are test-rendered (it moves, is not blank or one flat colour, and its frame
+  // time is measured). The reply shows Haskap's steps as they happen, folded to one line under its
+  // name when done, then the theme's colours, the preview with the background drawing behind it,
+  // and the background's settings. Send more to change it: the words sent here go with each
+  // request, and the background's current code, so it is revised rather than made again. Save
+  // theme keeps both (the background also in Yours) and applies them; Adjust it opens them in
+  // Create a theme. opts.only 'background': Describe one, a background alone; Use it keeps it in
+  // Yours and gives it to opts.onUse(record) (or applies it).
+  // Returns: {close, send(text)}.
+  function openDescribe(opts={}){
+    const A=window.HaskapAppearance,B=window.HaskapBackdrop;if(!A)return null;css();
+    const only=opts.only==='background',title=only?'Describe a background':'Describe a theme';
+    const pop=typeof setPop==='function'?setPop(title,{part:'theme-describe-pop',cls:'tw-describe-pop'}):sheet(title,'set-pop tw-describe-pop');
+    const sheetNode=pop.wrap.querySelector('.sheet');sheetNode.dataset.part='theme-describe-pop';if(only)sheetNode.dataset.only='background';
+    if(only)pop.wrap.style.zIndex='1250';
     const thread=make('div','tw-dthread np-msgs');thread.dataset.part='theme-describe-thread';thread.setAttribute('aria-live','polite');
     const said=make('p','tw-describe-status');said.id='tw-describe-status';said.setAttribute('role','status');
     // The message box: the page's own composer (page/composer.js), with its voice (the round button
     // talks while the box is empty) and its send arrow; no call, no @ list, no model or approval chip.
     let comp=null,input,send_;
     if(window.HaskapComposer){
-      comp=window.HaskapComposer.create({placeholder:'For example: cozy autumn library',label:'Describe a theme',onSend:t=>send(t),
+      comp=window.HaskapComposer.create({placeholder:only?'For example: ink slowly spreading in water':'For example: cozy autumn library',label:title,onSend:t=>send(t),
         model:null,call:null,approval:false,voice:true,mentions:()=>Promise.resolve([])});
       comp.el.classList.add('tw-dcomposer');comp.el.dataset.part='theme-describe-composer';
       input=comp.el.querySelector('textarea');send_=comp.el.querySelector('.send');
@@ -527,10 +761,11 @@
     input.id='tw-describe';input.maxLength=400;send_.id='tw-make';
     const cancel=make('button',null,'Close');cancel.type='button';cancel.id='tw-describe-close';
     const adjust=make('button',null,'Adjust it');adjust.type='button';adjust.id='tw-adjust';adjust.disabled=true;
-    const keep=make('button','primary','Save theme');keep.type='button';keep.id='tw-save-made';keep.disabled=true;
-    const gap=make('span','tw-foot-gap');pop.foot.append(cancel,gap,adjust,keep);
-    let asks=[],made=null,making=false,closed=false;
-    const close=()=>{if(closed)return;closed=true;if(comp){comp.endVoice?.();comp.destroy?.();}pop.close();};
+    const keep=make('button','primary',only?'Use it':'Save theme');keep.type='button';keep.id=only?'tw-use-made':'tw-save-made';keep.disabled=true;
+    const gap=make('span','tw-foot-gap');pop.foot.append(cancel,gap);if(!only)pop.foot.append(adjust);pop.foot.append(keep);
+    // made: {theme, fixed, described, bg: {name, source} or null, values}.
+    let asks=[],made=null,making=false,closed=false,live=null;
+    const close=()=>{if(closed)return;closed=true;live?.stop();live=null;if(comp){comp.endVoice?.();comp.destroy?.();}pop.close();};
     cancel.onclick=close;
     // One message, drawn like a conversation with Haskap (page/new_planner.js np-msg): Haskap's in its
     // bubble, its logo beside it and its name inside; the person's on the right. Returns the message's
@@ -540,37 +775,103 @@
       if(who==='me')m.dataset.who='person';else{m.dataset.who='planner';m.dataset.logo='';m.dataset.mark='';m.append(make('div','np-who','Haskap'));}
       const body=make('div','tw-dbody');m.append(body);thread.append(m);thread.scrollTop=thread.scrollHeight;return body;};
     const hello=bubble('haskap');hello.dataset.part='theme-describe-hello';
-    hello.textContent='Tell me the look you want: a mood, a place or a few colours, such as a cozy autumn library or neon with sharp corners. I’ll make a theme you can save or adjust, and you can send more to change it. I forget it all once this closes.';
+    hello.textContent=only?'Tell me the background you want: a mood, a scene or a few colours, such as ink spreading in water or slow embers. I’ll write it, check it on your graphics card, and you can change it with the sliders or send more. It is kept in Yours when you use it.'
+      :'Tell me the look you want: a mood, a place or a few colours, such as a cozy autumn library or neon with sharp corners. I’ll make a theme and a background of its own you can save or adjust, and you can send more to change it. I forget it all once this closes.';
     const modelsLink=()=>{const a=make('a',null,'Open Models');a.href='#settings/models';a.id='tw-open-models';
       a.onclick=e=>{e.preventDefault();close();if(typeof goSection==='function')goSection('models');else location.hash='#settings/models';};return a;};
     // What is sent: the words of this pop-up, the latest last, within the 400 characters a request takes.
     const words=next=>{let all=[...asks,next];let text=all.join('. Then: ');while(text.length>400&&all.length>1){all=all.slice(1);text=all.join('. Then: ');}return text.slice(-400);};
+    const scroll=()=>{thread.scrollTop=thread.scrollHeight;};
+    // Haskap's steps as they happen: step(text) adds one running; done(li, state, text, small).
+    function stepper(body){const ul=make('ul','tw-dsteps');ul.dataset.part='describe-steps';body.append(ul);
+      return {ul,step(text){const li=make('li');li.dataset.s='run';const sp=make('span',null,text);li.append(make('i'),sp);ul.append(li);scroll();return li;},
+        done(li,s,text,small){li.dataset.s=s;const sp=li.querySelector('span');sp.textContent=text;if(small)sp.append(make('small',null,small));scroll();}};}
+    // Compiles and test-renders bg's shader, sending an error back to be fixed (up to 3 tries).
+    // Returns: {name, source, fixes, ms} or null when it could not be made to work.
+    async function check(bg,steps,description){
+      let source=bg.source,name=bg.name,fixes=0;
+      for(;;){
+        const li=steps.step(fixes?'Checking it again…':'Checking it on your graphics card…');
+        const t=await B.testRender(source);if(closed)return null;
+        const problem=!t.compiled?t.error:!t.ok?'It compiles, but '+t.error.charAt(0).toLowerCase()+t.error.slice(1):'';
+        if(!problem){steps.done(li,'ok','It compiles');const li2=steps.step('Test-rendering a few frames…');
+          steps.done(li2,'ok','Test-rendered 3 frames','Moving, not blank, about '+Math.max(1,Math.min(60,Math.round(1000/Math.max(t.ms,1))))+' frames a second here');
+          return {name,source,fixes,ms:t.ms};}
+        if(fixes>=3){steps.done(li,'bad',only?'It still did not work after 3 tries':'Its background still did not work after 3 tries, so the theme has none',problem.split('\n')[0]);return null;}
+        steps.done(li,'run',(t.compiled?'The test frames showed a problem':'Your graphics card found an error')+'; fixing it…',problem.split('\n')[0]+' (try '+(fixes+1)+' of 3)');
+        let r;try{r=await post('/api/appearance/describe/fix',{description,shader:source,error:problem,only:only?'background':''});}catch(_){r=null;}
+        if(closed)return null;
+        if(!r||!r.background||typeof r.background.source!=='string'){steps.done(li,'bad','I could not fix it',(r&&r.error)||'The request failed.');return null;}
+        fixes++;steps.done(li,'fix',(t.compiled?'The test frames showed a problem':'Your graphics card found an error')+' and I fixed it',problem.split('\n')[0]+' (try '+fixes+' of 3)');
+        source=r.background.source;name=r.background.name||name;
+      }
+    }
     async function send(text){
       const next=String(text??input.value).trim();if(making||closed)return;
-      if(!next){said.textContent='Describe the theme you want first.';input.focus();return;}
+      if(!next){said.textContent=only?'Describe the background you want first.':'Describe the theme you want first.';input.focus();return;}
       bubble('me').textContent=next;if(comp)comp.clear();else input.value='';said.textContent='';
-      const working=typeof uiWorkingLine==='function'?uiWorkingLine('p','Working…'):make('p','ui-working','Working…');working.dataset.part='theme-describe-working';thread.append(working);thread.scrollTop=thread.scrollHeight;making=true;if(comp)comp.setBusy(true);send_.disabled=true;
-      let r;try{r=await post('/api/appearance/describe',{description:words(next)});}catch(e){r={error:'Haskap could not be reached. Try again in a moment.'};}
-      making=false;working.remove();send_.disabled=false;if(comp)comp.setBusy(false);if(closed)return;
-      if(!r||!r.theme){const b=bubble('haskap','problem');b.append((r&&r.error)||'That did not work.');if(r&&r.models)b.append(' ',modelsLink());said.textContent='';input.focus();return;}
+      making=true;if(comp)comp.setBusy(true);send_.disabled=true;
+      const revising=!!made?.bg,t0=performance.now(),b=bubble('haskap');b.dataset.part='theme-describe-made';const steps=stepper(b);
+      const first=steps.step(revising?'Revising the background…':only?'Writing the background…':'Choosing colours, type and shape, and writing a background…');
+      let r;try{r=await post('/api/appearance/describe',{description:words(next),shader:made?.bg?.source||'',only:only?'background':''});}catch(e){r={error:'Haskap could not be reached. Try again in a moment.'};}
+      const finish=()=>{making=false;send_.disabled=false;if(comp)comp.setBusy(false);};
+      if(closed){finish();return;}
+      const theme=only?null:r&&r.theme,bgIn=only?r&&r.background:theme&&theme.background&&theme.background.effect==='shader'?{name:theme.background.name,source:theme.background.source}:null;
+      if(!r||(only?!bgIn:!theme)){finish();steps.ul.remove();b.parentNode.classList.add('problem');b.append((r&&r.error)||'That did not work.');if(r&&r.models)b.append(' ',modelsLink());input.focus();return;}
+      if(only)steps.done(first,'ok',revising?'Revised the background':'Wrote the background','“'+bgIn.name+'”');
+      else{steps.done(first,'ok','Chose colours, type and shape','“'+theme.name+'”');
+        if(bgIn){const li=steps.step('Writing the background…');steps.done(li,'ok',revising?'Revised the background':'Wrote a background of its own','“'+bgIn.name+'”');}}
+      const checked=bgIn?await check(bgIn,steps,words(next)):null;
+      finish();if(closed)return;
       asks.push(next);
-      made={theme:r.theme,fixed:r.fixed||[],described:asks.join('. Then: ')};
-      const b=bubble('haskap');b.dataset.part='theme-describe-made';
-      const own=r.theme.background?.effect==='custom'&&r.theme.background.custom?' It has a background animation of its own, “'+effectName(r.theme.background)+'”.':'';
-      b.append(make('span',null,'Here is “'+(r.theme.name||'Your theme')+'”.'+(made.fixed.length?' I made '+made.fixed.length+' colour'+(made.fixed.length>1?'s':'')+' easier to read.':'')+own));
-      const view=buildPreview();const t=r.theme;
-      paintPreview(view,{name:t.name,colors:t.colors,style:{...A.defaults().style,...t.style},text:t.text||{},material:{},background:t.background||{effect:'off'}},A.mode(),'');
-      b.append(view.root);thread.scrollTop=thread.scrollHeight;
-      adjust.disabled=keep.disabled=false;said.textContent='Send more to change it, or save it.';say((r.theme.name||'A theme')+' is ready.');input.focus();
+      const values=revising&&checked?clone(made.values||{}):{};
+      made={theme:theme||made?.theme||null,fixed:(r.fixed||[]),described:asks.join('. Then: '),bg:checked?{name:checked.name,source:checked.source}:null,values,ready:!only&&theme?.background?.effect&&theme.background.effect!=='shader'?theme.background.effect:''};
+      // The steps fold to one line, directly under Haskap's name.
+      const secs=Math.max(1,Math.round((performance.now()-t0)/1000)),fixes=checked?checked.fixes:0;
+      const what=revising?'revised the background':only?'made the background':checked?'made the theme and its background':'made the theme';
+      const fold=make('button','tw-dfold');if(typeof uiChevron==='function')fold.append(uiChevron());fold.append(document.createTextNode('Worked for '+secs+' s · '+what+(fixes?' · fixed '+fixes+' error'+(fixes>1?'s':''):'')));fold.type='button';fold.dataset.part='describe-fold';
+      fold.setAttribute('aria-expanded','false');steps.ul.hidden=true;fold.onclick=()=>{const o=fold.getAttribute('aria-expanded')!=='true';fold.setAttribute('aria-expanded',String(o));steps.ul.hidden=!o;};
+      b.prepend(fold);
+      // The reply: what was made, the theme's colours, the preview with its background, the settings.
+      const t=made.theme,bgName=made.bg?made.bg.name:'';
+      const words_=only?(made.bg?(revising?'Done: “'+bgName+'” is revised. The preview shows it now.':'Here is “'+bgName+'”. Move the sliders to change it, or send more.'):'I could not make that background work. Try describing it another way.')
+        :(revising?'Done: the background is revised. The preview shows it now.':'Here is “'+(t.name||'Your theme')+'”'+(made.bg?', with a background of its own, “'+bgName+'”.':made.ready?', with the '+effectName({effect:made.ready})+' background.':bgIn?'. I could not get its background to work, so it has none.':'.')
+          +(made.fixed.length?' I made '+made.fixed.length+' colour'+(made.fixed.length>1?'s':'')+' easier to read.':''));
+      b.append(make('div',null,words_));
+      const look=t?{name:t.name,colors:t.colors,style:{...A.defaults().style,...t.style},text:t.text||{},material:{}}:A.currentLook();
+      if(t){const p=A.paletteOf(t.colors,A.mode()),sw=make('div','tw-dswatches');sw.append(...[p.background,p.panel,p.accent,p.ink,p.dim].map(c=>{const s=make('span');s.style.background=c;return s;}),document.createTextNode('Theme colours'));b.append(sw);}
+      const view=buildPreview();paintPreview(view,look,A.mode());b.append(view.root);
+      live?.stop();live=null;for(const old of thread.querySelectorAll('.tw-dbg input[id]'))old.removeAttribute('id');
+      const background=made.bg?{effect:'shader',source:made.bg.source,values:made.values}:made.ready?{effect:made.ready}:null;
+      if(background)live=previewBackground(view,background,{theme:()=>paletteFor(look,A.mode())});
+      if(made.bg){const box=make('div','tw-dbg');box.dataset.part='describe-background';const head=make('div','tw-dbg-head');head.append(make('b',null,'Background: '+bgName),make('small',null,'Move these to change it'));box.append(head);
+        const ps=B.params(made.bg.source);if(ps.length){const g=make('div','tw-settings');g.append(...settingFields(ps,made.values,paletteFor(look,A.mode()),()=>live?.setValues(made.values),'tw-dset-'));box.append(g);}
+        b.append(box);}
+      scroll();
+      adjust.disabled=!made.theme;keep.disabled=only?!made.bg:!made.theme;
+      said.textContent=only?(made.bg?'Send more to change it, or use it.':''):'Send more to change it, or save it.';
+      say(only?(made.bg?bgName+' is ready.':'It did not work.'):(t.name||'A theme')+' is ready.');input.focus();
     }
-    adjust.onclick=()=>{if(!made)return;const m=made;close();open({made:m});};
-    keep.onclick=()=>{
-      if(!made)return;const t=made.theme;
+    // Keeps the background made in Yours. Returns: the theme background naming it, {effect:'off'}
+    // when there is none, or null when this browser keeps nothing.
+    async function keepBackground(){
+      if(!made.bg)return made.ready?{effect:made.ready}:{effect:'off'};
+      const rec=await B.yours.add({name:made.bg.name,kind:'shader',origin:'haskap',source:made.bg.source,values:made.values});
+      return rec?{rec,background:{effect:'shader',item:rec.id,name:rec.name,values:clone(made.values)}}:null;
+    }
+    adjust.onclick=async()=>{if(!made?.theme)return;const kept=await keepBackground();if(!kept){said.textContent='This browser is not keeping files for Haskap, so the background cannot be kept.';return;}
+      const background=kept.background||kept;const m={...made,theme:{...made.theme,background}};close();open({made:m});};
+    keep.onclick=async()=>{
+      if(!made)return;
+      if(only){const kept=await keepBackground();if(!kept?.rec){said.textContent='This browser is not keeping files for Haskap, so the background cannot be kept.';return;}
+        close();if(opts.onUse)opts.onUse(kept.rec);else{B.apply({...kept.background,image:''});say(kept.rec.name+' background in use.');}return;}
+      const t=made.theme;
       if(A.getPreferences().savedThemes.length>=24){said.textContent='You have 24 themes already: delete one in Settings first.';return;}
-      const id=A.newThemeId(),background=clone(t.background||{effect:'off'});if(background.effect==='image')background.effect='off';
-      const kept=A.saveTheme({id,name:t.name||'My theme',colors:t.colors,style:{...A.defaults().style,...t.style},text:t.text||{},material:{},background});
-      if(!kept){said.textContent='That theme could not be saved.';return;}
-      close();say((t.name||'The theme')+' saved and applied.');
+      const kept=await keepBackground();if(!kept){said.textContent='This browser is not keeping files for Haskap, so the background cannot be kept.';return;}
+      const id=A.newThemeId(),background=kept.background||kept;
+      const ok=A.saveTheme({id,name:t.name||'My theme',colors:t.colors,style:{...A.defaults().style,...t.style},text:t.text||{},material:{},background});
+      if(!ok){said.textContent='That theme could not be saved.';return;}
+      close();say((t.name||'The theme')+' saved and applied'+(made.bg?', with its background “'+made.bg.name+'”, which is also in Yours.':'.'));
     };
     setTimeout(()=>input.focus(),0);
     return {close,send};

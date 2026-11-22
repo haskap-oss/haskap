@@ -1,14 +1,19 @@
 # tests/ui/test_theme_styles_ui.py
-# Purpose: Checks themes as whole styles in a real Chrome: every built-in theme applies its
-#   corners, material and fonts (a Sharp theme leaves no rounded corner on Home or Settings:
-#   cards, buttons, the composer, pop-ups, chips, fields, the sidebar and the run graph's
-#   nodes); the theme pop-up creates, saves, edits, duplicates and deletes a theme; the
-#   background is none by default, an animation can be picked (Aurora, Silk, Tide or Bokeh; one
-#   no longer offered loads as None), one can be made by hand (Make your own, with a live
-#   preview) or brought by Describe a theme, a picture goes through IndexedDB and back, and
-#   blocked storage leaves the page working; reduced motion gives a still frame (an animation
-#   of one's own too) and a hidden tab stops the animation; no page scrolls sideways at 1280 or 390
-#   pixels, light or dark.
+# Purpose: Checks themes as whole styles in a real Chrome (WebGL on SwiftShader): every built-in
+#   theme applies its corners, material and fonts (a Sharp theme leaves no rounded corner on Home or
+#   Settings: cards, buttons, the composer, pop-ups, chips, fields, the sidebar and the run graph's
+#   nodes); the theme pop-up creates, saves, edits, duplicates and deletes a theme. The background:
+#   None by default; the six ready-made ones (Aurora, Silk, Tide, Fog, Clouds, Northern lights) are
+#   WebGL shaders that compile, move and draw, in light and dark; a shader's tagged lines are its
+#   sliders and colour pickers, live; Every setting edits its code with a live preview and plain
+#   compile errors; Duplicate and edit; the three uploads (a picture, a video or GIF warned about
+#   when large, code in the sealed frame that cannot reach Haskap's page or the network); Yours
+#   with Rename, Duplicate, Export, Import and Delete (which asks first); Readability; a background
+#   is idle (no pointer makes it draw); reduced motion gives a still frame and a hidden tab stops
+#   it; an old saved Bokeh or layered animation loads as None; blocked storage leaves the page
+#   working. Describe a theme, on the provider stand-in, makes the theme and its background (a
+#   compile error fixed on the second try, the folded line under Haskap's name, Save and Adjust);
+#   Describe one makes a background alone. No page scrolls sideways at 1280 or 390 pixels.
 # Used by: pytest (scripts/run_tests.py collects it). HASKAP_TEST_SHOTS names a directory for
 #   screenshots (each theme, each step of the pop-up).
 
@@ -28,6 +33,8 @@ pytestmark = [pytest.mark.browser,
               pytest.mark.skipif(CHROME is None, reason="no headless Chrome here")]
 
 SHOTS = shots_folder("theme-styles")
+# WebGL in headless Chrome, on its software renderer, for the background shaders.
+GL = ("--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader")
 ROOT = Path(__file__).resolve().parents[2]
 BUILTIN = ["pearl", "ocean", "graphite", "parchment", "swiss", "terminal", "paper", "poster", "blueprint", "neon"]
 # What each built-in theme is made of: material, corners, text font family (its first name).
@@ -61,7 +68,7 @@ def served(tmp_path):
 # A Chrome page signed in to `served` at `path`, in `scheme` (light or dark) and at width x height,
 # with reduced motion when asked. `before` is a script run in every new document first.
 def _open(served, tmp_path, path="/", scheme="light", width=1280, height=900, reduced=False, before=""):
-    page = Page(tmp_path / f"chrome-{time.monotonic_ns()}", width=width, height=height)
+    page = Page(tmp_path / f"chrome-{time.monotonic_ns()}", width=width, height=height, extra_args=GL)
     features = [{"name": "prefers-color-scheme", "value": scheme}]
     if reduced:
         features.append({"name": "prefers-reduced-motion", "value": "reduce"})
@@ -289,7 +296,7 @@ def test_the_theme_popup_creates_saves_edits_duplicates_and_deletes(served, tmp_
         page.click("#tw-next")
         # 5. Background: Tide.
         page.click("label:has(#tw-effect-tide)")
-        fx = page.js("return document.querySelector('[data-part=theme-preview-background]').dataset.effect")
+        fx = page.js("await until(() => document.querySelector('[data-part=theme-preview-background] canvas')); return document.getElementById('tw-effect-tide').checked ? 'tide' : ''")
         _shot(page, "wizard-5-background")
         page.click("#tw-back")
         back = page.js(WIZARD)
@@ -368,7 +375,7 @@ def test_the_theme_popup_creates_saves_edits_duplicates_and_deletes(served, tmp_
     assert saved["name"] == "Evening" and saved["current"] == saved["id"] and saved["tile"] == "Evening", saved
     assert (saved["corners"], saved["material"], saved["shadows"]) == ("pill", "solid", "hard"), saved
     assert saved["body"].replace('"', '').startswith('Outfit') and saved["accent"].upper() == "#8A5A00", saved
-    assert saved["effect"] == "tide" and saved["renderer"] == "tide" and saved["pressed"] == "true", saved
+    assert saved["effect"] == "tide" and saved["renderer"] == "shader" and saved["pressed"] == "true", saved
     assert reloaded == [saved["id"], "pill", "tide"], reloaded
     assert edit_title == "Edit Evening" and name_kept == "Evening" and save_label == "Save changes"
     assert edited == [1, "sharp", saved["id"], "sharp"], edited
@@ -378,195 +385,407 @@ def test_the_theme_popup_creates_saves_edits_duplicates_and_deletes(served, tmp_
     assert escaped == [False, "pearl", "rounded"], escaped
 
 
-# Picks `file` (made in the page by `make`, a script that returns a File) in the pop-up's picture field.
-PICK = """const f = await (%s)(); const input = document.getElementById('tw-picture');
-  const dt = new DataTransfer(); dt.items.add(f); input.files = dt.files; input.dispatchEvent(new Event('change'));
-  await until(() => /ready|cannot|could not|not a JPEG|too large/i.test(document.getElementById('tw-picture-status').textContent), 30000);
-  return document.getElementById('tw-picture-status').textContent;"""
+# Picks `file` (made in the page by `make`, a script that returns a File) in the file field `id`.
+PICK = """const f = await (%s)(); const input = document.getElementById(%s);
+  const dt = new DataTransfer(); dt.items.add(f); input.files = dt.files; input.dispatchEvent(new Event('change')); return f.size"""
 # A picture larger than Haskap keeps (3200 x 1800), so it is made smaller.
 BIG_PNG = """async () => { const c = document.createElement('canvas'); c.width = 3200; c.height = 1800; const x = c.getContext('2d');
   const g = x.createLinearGradient(0, 0, 3200, 1800); g.addColorStop(0, '#204060'); g.addColorStop(1, '#E0A040'); x.fillStyle = g; x.fillRect(0, 0, 3200, 1800);
   const b = await new Promise(r => c.toBlob(r, 'image/png')); return new File([b], 'big.png', {type: 'image/png'}); }"""
 NOT_A_PICTURE = "async () => new File(['hello'], 'notes.txt', {type: 'text/plain'})"
-
-
-# An animation of one's own (page/ambient_background.js validateCustom): three layers.
-EMBERS = {"name": "Embers", "layers": [
-    {"kind": "gradient", "colors": ["#331100", "#AA4400"], "size": 8, "speed": 2, "direction": 45, "softness": 9, "opacity": 50},
-    {"kind": "blobs", "colors": ["#FF8800", "#FFCC00"], "count": 4, "size": 6, "speed": 3, "direction": 300, "softness": 8, "opacity": 70},
-    {"kind": "particles", "colors": ["#FFE0A0"], "count": 12, "size": 2, "speed": 6, "direction": 270, "softness": 5, "opacity": 90}]}
-# Sets the range or select `id` in the theme pop-up to `value`, as a person does.
+# A short real video, recorded in the page from a canvas.
+CLIP = """async () => { const c = document.createElement('canvas'); c.width = 160; c.height = 90; const x = c.getContext('2d');
+  const r = new MediaRecorder(c.captureStream(30), {mimeType: 'video/webm'}), parts = []; r.ondataavailable = e => parts.push(e.data); r.start();
+  for (let i = 0; i < 20; i++) { x.fillStyle = 'hsl(' + i * 18 + ',70%,50%)'; x.fillRect(0, 0, 160, 90); await new Promise(q => setTimeout(q, 30)); }
+  r.stop(); await new Promise(q => { r.onstop = q; }); return new File(parts, 'clip.webm', {type: 'video/webm'}); }"""
+# A GIF larger than the size warned about (41 MB): warned about, never refused.
+BIG_GIF = "async () => new File([new Uint8Array(41e6)], 'big.gif', {type: 'image/gif'})"
+# Code of one's own that reports, by message to its parent, what it can reach: it runs, it cannot
+# read Haskap's page, and it has no network.
+PROBE = """async () => new File([`<canvas id=c></canvas><script>
+  const out = {ran: true}; try { out.page = !!parent.document.title; } catch (e) { out.page = false; }
+  try { out.cookie = document.cookie; } catch (e) { out.cookie = 'blocked'; }
+  fetch('/healthz').then(() => parent.postMessage({probe: {...out, net: true}}, '*'), () => parent.postMessage({probe: {...out, net: false}}, '*'));
+  const x = document.getElementById('c').getContext('2d'); (function f(t){ x.fillRect(t % 100, 0, 4, 4); requestAnimationFrame(f); })(0);
+<\\/script>`], 'probe.html', {type: 'text/html'})"""
+GLSL_FILE = """async () => new File([`// Rings by me.
+// @color u_ring "Ring" accent
+// @range u_speed "Speed" 0.1 2.0 1.0
+void main(){ vec2 uv = gl_FragCoord.xy / u_res; float d = length(uv - 0.5);
+  gl_FragColor = vec4(u_ring * (0.5 + 0.5 * sin(d * 40.0 - u_time * u_speed)), 1.0); }`], 'rings.glsl', {type: ''})"""
+# Sets the range or select `id` in a pop-up to `value`, as a person does.
 SET = """const e = document.getElementById(%s); e.value = %s; e.dispatchEvent(new Event(e.tagName === 'SELECT' ? 'change' : 'input'));
-  await new Promise(r => setTimeout(r, 60)); return 1"""
-# The theme pop-up's preview: its background's layers, their kinds and pieces, and whether it moves.
-PREVIEW = """const fx = document.querySelector('[data-part=theme-wizard] [data-part=theme-preview-background]');
-  const boxes = [...fx.querySelectorAll('.ab-c-layer')];
-  return {live: fx.hasAttribute('data-ab-live'), kinds: boxes.map(b => b.dataset.kind), pieces: boxes.map(b => b.children.length),
-          moving: fx.getAnimations({subtree: true}).length > 0, note: document.querySelector('[data-part=theme-wizard] .tw-aside .tw-note').textContent}"""
+  await new Promise(r => setTimeout(r, 80)); return 1"""
+# Counts every WebGL draw in the page (before any script), to see whether a background moves.
+COUNT_DRAWS = """(() => { const d = WebGLRenderingContext.prototype.drawArrays;
+  WebGLRenderingContext.prototype.drawArrays = function (...a) { window.__draws = (window.__draws || 0) + 1; return d.apply(this, a); }; })();"""
+# The page's Yours, as the background module keeps it.
+YOURS = "return (await HaskapBackdrop.yours.list()).map(r => ({name: r.name, kind: r.kind, origin: r.origin, size: r.size, id: r.id}))"
 
 
-# Make your own, by hand: Change background has a Make your own choice whose layers are made with
-# controls and shown in a live preview (it moves, unless kept still); Use this background applies
-# it under the name given, it moves on the page and is still there after a reload. A theme of
-# one's own keeps one too, and applying the theme brings it back.
-def test_make_your_own_animation_by_hand_with_a_live_preview(served, tmp_path):
-    page = _open(served, tmp_path)
+def _background_popup(page):
+    _look(page)
+    page.click("#as-change-background")
+    page.js("await until(() => document.querySelector('[data-part=theme-wizard] #tw-effect-off')); return 1")
+
+
+def _wait_closed(page):
+    page.js("await until(() => !document.querySelector('[data-part=theme-wizard]'), 15000); return 1")
+
+
+# The six ready-made backgrounds, all WebGL shaders: the pop-up lists None and them (Bokeh and
+# Make your own are gone), then the person's own files; each compiles, moves and is neither blank
+# nor one flat colour, and draws on the page, in light and dark. Use this background applies one.
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_the_six_ready_made_backgrounds_are_shaders(served, tmp_path, scheme):
+    page = _open(served, tmp_path, scheme=scheme)
+    drawn = {}
     try:
-        _look(page)
-        page.click("#as-change-background")
-        page.js("await until(() => document.getElementById('tw-effect-custom')); return 1")
-        page.click("label:has(#tw-effect-custom)")
-        page.js("await until(() => document.getElementById('tw-layer-0-kind')); return 1")
-        first = page.js(PREVIEW)
-        controls = page.js("""return [...document.querySelectorAll('[data-part=theme-wizard] [data-part=custom-layer] input, [data-part=theme-wizard] [data-part=custom-layer] select')].map(e => e.id)""")
-        page.js("const n = document.getElementById('tw-custom-name'); n.value = 'Embers'; n.dispatchEvent(new Event('input')); return 1")
-        page.js(SET % (json.dumps("tw-layer-0-kind"), json.dumps("gradient")))
-        gradient = page.js("return [!!document.getElementById('tw-layer-0-count'), document.activeElement.id]")
-        page.click("#tw-add-layer")
-        page.js("await until(() => document.getElementById('tw-layer-1-kind')); return 1")
-        page.js(SET % (json.dumps("tw-layer-1-count"), "15"))
-        page.js(SET % (json.dumps("tw-layer-1-colors"), json.dumps("3")))
-        page.js(SET % (json.dumps("tw-layer-1-direction"), "90"))
-        two = page.js(PREVIEW)
-        colours = page.js("return document.querySelectorAll('[data-part=theme-wizard] [id^=tw-layer-1-color-]').length")
-        _shot(page, "background-make-your-own")
-        page.click("#tw-paused")
-        kept_still = page.js(PREVIEW)
-        page.click("#tw-paused")
+        rendered = page.js("const out = {}; for (const r of HaskapBackdrop.ready()) out[r.id] = await HaskapBackdrop.testRender(r.source); return out", timeout=120)
+        for effect in ("aurora", "silk", "tide", "fog", "clouds", "northern"):
+            drawn[effect] = page.js(f"""HaskapBackdrop.apply({{effect: {json.dumps(effect)}}});
+                await until(() => HaskapBackdrop.state().frameMs > 0, 15000); const l = document.querySelector('.haskap-backdrop'), s = HaskapBackdrop.state();
+                return [l.dataset.renderer, l.hidden, l.dataset.animate, s.error, getComputedStyle(l.querySelector('canvas')).display]""", timeout=60)
+            _shot(page, f"background-{effect}-{scheme}")
+        page.js("HaskapBackdrop.apply({effect: 'off'}); return 1")
+        _background_popup(page)
+        cards = page.js("""return [...document.querySelectorAll('[data-part=theme-wizard] input[name=tw-effect]')]
+            .map(i => [i.value, i.closest('label').querySelector('b').textContent])""")
+        legends = page.js("return [...document.querySelectorAll('[data-part=theme-wizard] .tw-group > legend')].map(l => l.textContent)")
+        page.click("label:has(#tw-effect-clouds)")
+        preview = page.js("await until(() => document.querySelector('[data-part=theme-preview-background] canvas')); return document.getElementById('tw-effect-clouds').checked")
+        _shot(page, f"background-popup-{scheme}")
         page.click("#tw-save")
-        page.js("await until(() => !document.querySelector('[data-part=theme-wizard]')); await new Promise(r => setTimeout(r, 150)); return 1")
-        used = page.js("""const b = HaskapBackdrop.get(), l = document.querySelector('.haskap-backdrop');
-            return {effect: b.effect, name: b.custom.name, kinds: b.custom.layers.map(x => x.kind), count: b.custom.layers[1].count,
-                    colors: b.custom.layers[1].colors.length, direction: b.custom.layers[1].direction, renderer: l.dataset.renderer, hidden: l.hidden,
-                    boxes: l.querySelectorAll('.haskap-backdrop-custom .ab-c-layer').length, moving: l.getAnimations({subtree: true}).length > 0,
-                    row: document.querySelector('.as-background-row span').textContent}""")
-        _shot(page, "background-make-your-own-home")
-        page.js("location.reload(); return 1")
-        _ready(page)
-        again = page.js("""await until(() => document.querySelector('.haskap-backdrop').dataset.renderer === 'custom', 15000);
-            return [HaskapBackdrop.get().custom.name, document.querySelectorAll('.haskap-backdrop-custom .ab-c-layer').length]""")
-        # A theme of one's own with an animation of its own.
-        _look(page)
-        page.click("#as-create-theme")
-        page.js("await until(() => document.getElementById('tw-step-background')); document.getElementById('tw-step-background').click();"
-                " await until(() => document.getElementById('tw-effect-custom')); return 1")
-        page.click("label:has(#tw-effect-custom)")
-        page.js("await until(() => document.getElementById('tw-custom-name')); const n = document.getElementById('tw-custom-name');"
-                " n.value = 'Glow'; n.dispatchEvent(new Event('input')); return 1")
-        page.click("#tw-step-name")
-        summary = page.js("return document.querySelector('[data-part=theme-summary]').textContent")
-        page.js("document.getElementById('tw-name').focus(); return 1")
-        page.type("Glowing")
-        page.click("#tw-save")
-        page.js("await until(() => !document.querySelector('[data-part=theme-wizard]') && HaskapAppearance.getPreferences().savedThemes.length === 1); return 1")
-        themed = page.js("""const t = HaskapAppearance.getPreferences().savedThemes[0];
-            return [t.background.effect, t.background.custom.name, t.background.custom.layers.length, HaskapBackdrop.get().custom.name]""")
-        page.js("HaskapAppearance.choose('pearl'); return 1")
-        off = page.js("return HaskapBackdrop.get().effect")
-        page.js("HaskapAppearance.choose(HaskapAppearance.getPreferences().savedThemes[0].id); return 1")
-        back = page.js("await new Promise(r => setTimeout(r, 100)); return [HaskapBackdrop.get().effect, HaskapBackdrop.get().custom.name,"
-                       " document.querySelector('.haskap-backdrop').dataset.renderer]")
+        _wait_closed(page)
+        used = page.js("await new Promise(r => setTimeout(r, 300)); return [HaskapBackdrop.get().effect, document.querySelector('.haskap-backdrop').dataset.renderer, document.querySelector('.as-background-row span').textContent]")
         assert page.errors == [], page.errors
     finally:
         page.close()
-    assert first["live"] and first["kinds"] == ["blobs"] and first["pieces"] == [4] and first["moving"], first
-    assert "The preview moves as your animation will" in first["note"], first
-    assert {"tw-layer-0-kind", "tw-layer-0-colors", "tw-layer-0-count", "tw-layer-0-size", "tw-layer-0-speed", "tw-layer-0-direction",
-            "tw-layer-0-softness", "tw-layer-0-opacity", "tw-layer-0-color-0"} <= set(controls), controls
-    assert gradient == [False, "tw-layer-0-kind"], gradient
-    assert two["kinds"] == ["gradient", "particles"] and two["pieces"] == [1, 15] and two["live"] and two["moving"], two
-    assert colours == 3
-    assert not kept_still["live"] and not kept_still["moving"] and "still frame" in kept_still["note"], kept_still
-    assert used == {"effect": "custom", "name": "Embers", "kinds": ["gradient", "particles"], "count": 15, "colors": 3, "direction": 90,
-                    "renderer": "custom", "hidden": False, "boxes": 2, "moving": True, "row": "Embers"}, used
-    assert again == ["Embers", 2], again
-    assert "Glow" in summary, summary
-    assert themed == ["custom", "Glow", 1, "Glow"], themed
-    assert off == "off" and back == ["custom", "Glow", "custom"], (off, back)
+    for effect, got in rendered.items():
+        assert got["ok"] and got["compiled"] and got["moving"] and not got["blank"] and not got["flat"], (effect, got)
+    for effect, got in drawn.items():
+        assert got == ["shader", False, "true", "", "block"], (effect, got)
+    assert cards == [["off", "None"], ["aurora", "Aurora"], ["silk", "Silk"], ["tide", "Tide"], ["fog", "Fog"], ["clouds", "Clouds"],
+                     ["northern", "Northern lights"], ["image", "Your picture"], ["video", "Your video or GIF"], ["code", "Your code"]], cards
+    assert legends[:2] == ["Animations", "From your files"] and "Yours" in legends and "Readability" in legends, legends
+    assert preview and used == ["clouds", "shader", "Clouds"], used
 
 
-# Background: Change background picks an animation, then a picture. The picture is made smaller,
-# kept in IndexedDB and shown again after a reload, dimmed and blurred as asked; a file that is
-# not a picture is refused in plain words. Every animation draws when chosen.
-def test_backgrounds_an_animation_and_a_picture_through_indexeddb(served, tmp_path):
+# A shader's tagged lines are its settings: colour pickers and sliders that change the preview
+# live and are kept when the background is used. Every setting opens its code in an editor with a
+# live preview: a compile error is said in plain words (Save is held), and saving changes to a
+# ready-made one keeps them as a copy in Yours.
+def test_sliders_come_from_the_shaders_tags(served, tmp_path):
     page = _open(served, tmp_path)
     try:
         _look(page)
-        page.click("#as-change-background")
-        page.js("await until(() => document.querySelector('[data-part=theme-wizard] #tw-effect-off')); return 1")
-        single = page.js("return [document.querySelector('[data-part=theme-wizard] h3').textContent, !!document.querySelector('.tw-steps'),"
-                         " document.getElementById('tw-effect-off').checked]")
+        page.js("window.__bg = HaskapThemeWizard.openBackground(); await until(() => document.getElementById('tw-effect-tide')); return 1")
+        page.click("label:has(#tw-effect-tide)")
+        fields = page.js("""await until(() => document.querySelector('[data-part=background-settings]'));
+            return [...document.querySelectorAll('[data-part=background-settings] input')].map(i => [i.dataset.setting, i.type, i.closest('label').firstChild.firstChild.textContent])""")
+        tags = page.js("return HaskapBackdrop.params(HaskapBackdrop.readySource('tide')).map(p => [p.name, p.kind === 'color' ? 'color' : 'range', p.label])")
+        page.js(SET % (json.dumps("tw-set-u_height"), "1.4"))
+        page.js(SET % (json.dumps("tw-set-u_color1"), json.dumps("#ff0000")))
+        live = page.js("await until(() => window.__bg.preview() && window.__bg.preview().view); return window.__bg.preview().view.values()")
+        # Every setting: the code, compiled as it is written.
+        page.js("document.querySelector('#tw-every-setting > summary').click(); return 1")
+        code = page.js("return document.getElementById('tw-shader-code').value === HaskapBackdrop.readySource('tide')")
+        page.js("""const a = document.getElementById('tw-shader-code'); a.value = a.value.replace('vec4 c = vec4(0.0);', 'vec4 c = vec4(0.0) + leaf;'); a.dispatchEvent(new Event('input')); return 1""")
+        broken = page.js("""await until(() => /did not compile/.test(document.getElementById('tw-shader-said').textContent), 15000);
+            return [document.getElementById('tw-shader-said').textContent, document.getElementById('tw-shader-save').disabled]""")
+        _shot(page, "background-every-setting-error")
+        page.js("""const a = document.getElementById('tw-shader-code'); a.value = a.value.replace(' + leaf', '').replace('0.34, 0.045', '0.40, 0.045'); a.dispatchEvent(new Event('input')); return 1""")
+        fixed = page.js("""await until(() => /compiles/.test(document.getElementById('tw-shader-said').textContent), 15000);
+            return [document.getElementById('tw-shader-said').textContent, document.getElementById('tw-shader-save').disabled]""")
+        page.click("#tw-shader-save")
+        copy = page.js("""await until(() => document.querySelector('[data-part=background-yours] li')); const d = window.__bg.draft().background;
+            return {effect: d.effect, name: d.name, values: d.values, checked: document.querySelector('[data-part=background-yours] input:checked').getAttribute('aria-label')}""")
+        page.click("#tw-save")
+        _wait_closed(page)
+        used = page.js("await new Promise(r => setTimeout(r, 300)); const b = HaskapBackdrop.get(), y = await HaskapBackdrop.yours.get(b.item); return {effect: b.effect, values: b.values, source: y.source.includes('0.40, 0.045'), origin: y.origin, renderer: document.querySelector('.haskap-backdrop').dataset.renderer}")
+        assert page.errors == [], page.errors
+    finally:
+        page.close()
+    assert fields == tags and len(fields) == 6, (fields, tags)
+    assert live == {"u_height": 1.4, "u_color1": "#FF0000"}, live
+    assert code
+    assert broken[0].startswith("It did not compile. Line ") and "“leaf” is used but never declared." in broken[0] and broken[1], broken
+    assert fixed == ["It compiles and runs.", False], fixed
+    assert copy["effect"] == "shader" and copy["name"] == "Tide copy" and copy["values"] == live and copy["checked"] == "Use Tide copy", copy
+    assert used == {"effect": "shader", "values": live, "source": True, "origin": "you", "renderer": "shader"}, used
+
+
+# Duplicate and edit: on a ready-made background it makes an editable copy in Yours, chosen, its
+# code open; on one of Yours it copies that one. Duplicate in Yours copies it as it is.
+def test_duplicate_and_edit(served, tmp_path):
+    page = _open(served, tmp_path)
+    try:
+        _background_popup(page)
         page.click("label:has(#tw-effect-aurora)")
-        page.click("#tw-save")
-        page.js("await until(() => !document.querySelector('[data-part=theme-wizard]')); return 1")
-        aurora = page.js("""const l = document.querySelector('.haskap-backdrop');
-            return [HaskapBackdrop.get().effect, l.dataset.renderer, l.hidden, document.querySelector('.as-background-row span').textContent]""")
-        drawn = {}
-        for effect in ("aurora", "silk", "tide", "bokeh"):
-            drawn[effect] = page.js(f"""HaskapBackdrop.apply({{effect: {json.dumps(effect)}}}); await new Promise(r => setTimeout(r, 120));
-                const l = document.querySelector('.haskap-backdrop');
-                return [l.dataset.renderer, l.hidden, l.getAnimations({{subtree: true}}).length > 0 || {json.dumps(effect)} === 'silk']""")
-            _shot(page, f"background-{effect}")
-        # A picture: refused when it is not one; made smaller and kept when it is.
-        page.click("#as-change-background")
-        page.js("await until(() => document.getElementById('tw-effect-image')); return 1")
-        page.click("label:has(#tw-effect-image)")
-        refused = page.js(PICK % NOT_A_PICTURE)
-        accepted = page.js(PICK % BIG_PNG)
-        page.js("""for (const [id, v] of [['tw-dim', 40], ['tw-picture-blur', 6]]) { const s = document.getElementById(id); s.value = v; s.dispatchEvent(new Event('input')); } return 1""")
-        _shot(page, "background-picture-popup")
-        page.click("#tw-save")
-        page.js("await until(() => !document.querySelector('[data-part=theme-wizard]')); return 1")
-        page.js("location.reload(); return 1")
-        _ready(page)
-        page.js("await until(() => document.querySelector('.haskap-backdrop').dataset.renderer === 'image', 15000); return 1")
-        picture = page.js("""const b = HaskapBackdrop.get(), blob = await HaskapBackdrop.images.get(b.image), bmp = await createImageBitmap(blob);
-            const c = document.querySelector('.haskap-backdrop-picture canvas'), px = c.getContext('2d').getImageData(c.width >> 1, c.height >> 1, 1, 1).data;
-            const l = document.querySelector('.haskap-backdrop');
-            return {effect: b.effect, key: b.image, dim: b.dim, blur: b.blur, size: blob.size, w: bmp.width, h: bmp.height, alpha: px[3],
-                    hidden: l.hidden, dimmed: getComputedStyle(document.querySelector('.haskap-backdrop-dim')).opacity,
-                    draft: !!(await HaskapBackdrop.images.get('img-draft'))}""")
-        _shot(page, "background-picture-home")
-        # A theme of one's own with a picture keeps a copy of its own; deleting the theme removes it.
-        _look(page)
-        page.click("#as-create-theme")
-        page.js("await until(() => document.getElementById('tw-step-background')); document.getElementById('tw-step-background').click();"
-                " await until(() => document.getElementById('tw-effect-image')); return 1")
-        page.click("label:has(#tw-effect-image)")
-        page.js(PICK % BIG_PNG)
-        page.click("#tw-step-name")
-        page.js("document.getElementById('tw-name').focus(); return 1")
-        page.type("Photo")
-        page.click("#tw-save")
-        page.js("await until(() => !document.querySelector('[data-part=theme-wizard]') && HaskapAppearance.getPreferences().savedThemes.length === 1); return 1")
-        themed = page.js("""const t = HaskapAppearance.getPreferences().savedThemes[0], b = HaskapBackdrop.get();
-            return {id: t.id, key: t.background.image, effect: t.background.effect, now: b.image, kept: !!(await HaskapBackdrop.images.get(t.background.image)),
-                    draft: !!(await HaskapBackdrop.images.get('img-draft'))}""")
-        page.js("await until(() => document.getElementById('as-delete-' + " + json.dumps("") + " + HaskapAppearance.getPreferences().savedThemes[0].id)); return 1")
-        page.click(f"#as-delete-{themed['id']}")
-        page.click(f"#as-delete-yes-{themed['id']}")
-        page.js("await until(() => HaskapAppearance.getPreferences().savedThemes.length === 0); await new Promise(r => setTimeout(r, 200)); return 1")
-        gone = page.js(f"return [!!(await HaskapBackdrop.images.get({json.dumps(themed['key'])})), HaskapBackdrop.get().effect]")
+        page.click("#tw-duplicate-edit")
+        first = page.js("""await until(() => document.getElementById('tw-every-setting')?.open); const y = await HaskapBackdrop.yours.list();
+            return {names: y.map(r => r.name), kinds: y.map(r => r.kind), editor: document.getElementById('tw-shader-code').value === y[0].source && y[0].source === HaskapBackdrop.readySource('aurora'),
+                    checked: document.querySelector('[data-part=background-yours] input:checked').getAttribute('aria-label')}""")
+        page.click("#tw-duplicate-edit")
+        second = page.js("""await until(async () => (await HaskapBackdrop.yours.list()).length === 2); await new Promise(r => setTimeout(r, 200));
+            return {names: (await HaskapBackdrop.yours.list()).map(r => r.name), checked: document.querySelector('[data-part=background-yours] input:checked').getAttribute('aria-label')}""")
+        page.js("document.querySelector('[data-part=background-yours] li:last-child button[data-act=duplicate]').click(); return 1")
+        third = page.js("await until(async () => (await HaskapBackdrop.yours.list()).length === 3); return (await HaskapBackdrop.yours.list()).map(r => r.name)")
+        _shot(page, "background-duplicate-and-edit")
         assert page.errors == [], page.errors
     finally:
         page.close()
-    assert single == ["Background", False, True], single
-    assert aurora == ["aurora", "aurora", False, "Aurora"], aurora
-    for effect, (renderer, hidden, moving) in drawn.items():
-        assert renderer in (effect, "aurora" if effect == "silk" else effect) and not hidden and moving, (effect, drawn[effect])
-    assert "not a JPEG, PNG or WebP" in refused, refused
-    assert accepted.startswith("Picture ready"), accepted
-    assert picture["effect"] == "image" and picture["key"] == "img-current" and not picture["hidden"], picture
-    assert max(picture["w"], picture["h"]) <= 2560 and picture["size"] <= 3 * 1024 * 1024, picture
-    assert (picture["dim"], picture["blur"], picture["dimmed"]) == (40, 6, "0.4"), picture
-    assert picture["alpha"] == 255 and not picture["draft"], picture
-    assert themed["key"] == "img-" + themed["id"][3:] and themed["effect"] == "image" and themed["now"] == themed["key"], themed
-    assert themed["kept"] and not themed["draft"], themed
-    assert gone == [False, "off"], gone
+    assert first == {"names": ["Aurora copy"], "kinds": ["shader"], "editor": True, "checked": "Use Aurora copy"}, first
+    assert second == {"names": ["Aurora copy copy", "Aurora copy"], "checked": "Use Aurora copy copy"}, second
+    assert sorted(third) == ["Aurora copy", "Aurora copy copy", "Aurora copy copy"], third
+
+
+# From your files, each with a real upload area: a picture (made smaller, blurred), a video or GIF
+# (any size: a large one is warned about and still kept), and code (a file or written here) that
+# runs in the sealed frame, unable to reach Haskap's page or the network; a .glsl file is a shader.
+def test_the_three_uploads(served, tmp_path):
+    page = _open(served, tmp_path)
+    try:
+        page.js("window.__probe = null; addEventListener('message', e => { if (e.data && e.data.probe) window.__probe = e.data.probe; }); return 1")
+        _background_popup(page)
+        # Your picture.
+        page.click("label:has(#tw-effect-image)")
+        zone = page.js("""const z = document.getElementById('tw-picture'); return [z.querySelector('button.primary').textContent, z.querySelector('.tw-note').textContent, z.querySelector('.tw-drop-chosen').hidden]""")
+        _shot(page, "upload-picture-empty")
+        page.js(PICK % (BIG_PNG, json.dumps("tw-picture-file")))
+        picture = page.js("""await until(() => /ready|cannot/.test(document.getElementById('tw-file-status')?.textContent || ''), 30000); const z = document.getElementById('tw-picture');
+            return {status: document.getElementById('tw-file-status').textContent, chosen: [...z.querySelectorAll('.tw-drop-chosen b, .tw-drop-chosen .tw-note, .tw-drop-chosen button')].map(n => n.textContent),
+                    blur: !!document.getElementById('tw-picture-blur'), dim: !!document.getElementById('tw-dim')}""")
+        page.js(SET % (json.dumps("tw-picture-blur"), "6"))
+        _shot(page, "upload-picture-chosen")
+        # Your video or GIF: a real clip, and a large GIF warned about.
+        page.click("label:has(#tw-effect-video)")
+        page.js(PICK % (BIG_GIF, json.dumps("tw-video-file")))
+        warned = page.js("await until(() => document.querySelector('#tw-size-warning .tw-warn'), 30000); return document.querySelector('#tw-size-warning .tw-warn').textContent")
+        page.js(PICK % (CLIP, json.dumps("tw-video-file")))
+        video = page.js(r"""await until(() => /Video ready \(/.test(document.getElementById('tw-file-status')?.textContent || '') && document.querySelector('#tw-video .tw-drop-chosen b')?.textContent === 'clip.webm', 30000);
+            const v = await until(() => document.querySelector('[data-part=theme-preview-background] video'), 15000);
+            return {status: document.getElementById('tw-file-status').textContent, muted: v.muted, loop: v.loop, blur: !!document.getElementById('tw-video-blur')}""")
+        _shot(page, "upload-video")
+        # Your code: a file that probes what it can reach, in the sealed frame.
+        page.click("label:has(#tw-effect-code)")
+        page.js(PICK % (PROBE, json.dumps("tw-code-file-file")))
+        frame = page.js("""const f = await until(() => document.querySelector('[data-part=theme-preview-background] iframe'), 15000);
+            return {sandbox: f.getAttribute('sandbox'), src: new URL(f.src).pathname, pointer: getComputedStyle(f).pointerEvents}""")
+        probe = page.js("await until(() => window.__probe, 15000); return window.__probe")
+        _shot(page, "upload-code")
+        page.click("#tw-save")
+        _wait_closed(page)
+        on_page = page.js("""const f = await until(() => document.querySelector('.haskap-backdrop-code iframe'), 15000);
+            return {renderer: document.querySelector('.haskap-backdrop').dataset.renderer, sandbox: f.getAttribute('sandbox'), pointer: getComputedStyle(f).pointerEvents, veil: HaskapBackdrop.state().veil}""")
+        # A .glsl file is a shader; code written here runs in the sealed frame too.
+        page.click("#as-change-background")
+        page.js("await until(() => document.getElementById('tw-effect-code')); return 1")
+        page.click("label:has(#tw-effect-code)")
+        page.js(PICK % (GLSL_FILE, json.dumps("tw-code-file-file")))
+        page.js("await until(async () => (await HaskapBackdrop.yours.list()).some(r => r.name === 'rings')); await new Promise(r => setTimeout(r, 300)); return 1")
+        glsl = page.js("return {settings: [...document.querySelectorAll('[data-part=background-settings] input')].map(i => i.dataset.setting), canvas: !!document.querySelector('[data-part=theme-preview-background] canvas')}")
+        page.click("label:has(#tw-effect-code)")
+        page.click("#tw-code-run")
+        written = page.js("await until(async () => (await HaskapBackdrop.yours.list()).some(r => r.name === 'My code')); return (await HaskapBackdrop.yours.list()).find(r => r.name === 'My code').kind")
+        mine = page.js(YOURS)
+        assert page.errors == [], page.errors
+    finally:
+        page.close()
+    assert zone == ["Choose a picture", "or drop it here · JPEG, PNG, WebP or AVIF; it stays on this browser", True], zone
+    assert picture["status"].startswith("Picture ready") and picture["chosen"][0] == "big.png" and picture["chosen"][-1] == "Replace", picture
+    assert picture["chosen"][1].endswith("MB") or picture["chosen"][1].endswith("KB"), picture
+    assert picture["blur"] and picture["dim"], picture
+    assert warned == "!This 41 MB GIF may slow Haskap on this computer; a video of the same clip is usually much smaller. You can still use it.", warned
+    assert video["status"].startswith("Video ready") and video["muted"] and video["loop"] and video["blur"], video
+    assert frame == {"sandbox": "allow-scripts", "src": "/background-frame/index.html", "pointer": "none"}, frame
+    assert probe["ran"] and probe["page"] is False and probe["net"] is False and probe["cookie"] in ("", "blocked"), probe
+    assert on_page["renderer"] == "code" and on_page["sandbox"] == "allow-scripts" and on_page["pointer"] == "none" and on_page["veil"] == 0.6, on_page
+    assert glsl == {"settings": ["u_ring", "u_speed"], "canvas": True}, glsl
+    assert written == "code"
+    assert sorted((r["name"], r["kind"], r["origin"]) for r in mine) == [
+        ("My code", "code", "you"), ("big", "image", "upload"), ("big", "video", "upload"), ("clip", "video", "upload"),
+        ("probe", "code", "upload"), ("rings", "shader", "upload")], mine
+    assert any(r["kind"] == "video" and r["size"] == 41_000_000 for r in mine), mine
+
+
+# Yours: what the person made, Haskap made or the person uploaded, kept on this browser: Use,
+# Rename, Duplicate, Export and Import as a small file, and Delete, which asks first in the page's
+# own pop-up with the size freed (Keep it keeps it); the one in use deleted, None takes its place.
+def test_yours_rename_delete_export_and_import(served, tmp_path):
+    page = _open(served, tmp_path)
+    try:
+        page.js("""const B = HaskapBackdrop; await B.yours.add({name: 'Slow tide lines', kind: 'shader', origin: 'you', source: B.readySource('tide')});
+            await new Promise(r => setTimeout(r, 5)); await B.yours.add({name: 'Ember storm', kind: 'shader', origin: 'haskap', source: B.readySource('fog')}); return 1""")
+        _background_popup(page)
+        rows = page.js("""await until(() => document.querySelectorAll('[data-part=background-yours] li').length === 2);
+            return [...document.querySelectorAll('[data-part=background-yours] li')].map(li => [li.querySelector('b').textContent, li.querySelector('.tw-note').textContent, [...li.querySelectorAll('button')].map(b => b.textContent)])""")
+        _shot(page, "yours-list")
+        page.js("document.querySelector('[data-part=background-yours] li input[aria-label=\"Use Ember storm\"]').click(); return 1")
+        page.js("document.querySelector('button[aria-label=\"Rename Ember storm\"]').click(); return 1")
+        page.js("await until(() => document.getElementById('tw-rename')); const i = document.getElementById('tw-rename'); i.value = 'Embers'; return 1")
+        page.click("#tw-confirm-rename")
+        renamed = page.js("await until(() => document.querySelector('button[aria-label=\"Rename Embers\"]')); return (await HaskapBackdrop.yours.list()).map(r => r.name)")
+        # Delete asks first, in the page's own pop-up, with the size freed; Keep it keeps it.
+        page.js("document.querySelector('button[aria-label=\"Delete Embers\"]').click(); return 1")
+        asked = page.js("""const p = await until(() => document.querySelector('[data-part=background-confirm]'));
+            return {title: p.querySelector('h3').textContent, text: p.querySelector('.body').textContent, buttons: [...p.querySelectorAll('.foot2 button')].map(b => b.textContent)}""")
+        _shot(page, "yours-delete-asks")
+        page.click("#tw-keep-it")
+        kept = page.js("await until(() => !document.querySelector('[data-part=background-confirm]')); return (await HaskapBackdrop.yours.list()).length")
+        # Export: a small file holding it; Import brings it back.
+        page.js("""window.__exported = null; const click = HTMLAnchorElement.prototype.click, made = URL.createObjectURL;
+            URL.createObjectURL = b => { window.__blob = b; return made.call(URL, b); };
+            HTMLAnchorElement.prototype.click = function () { if (this.download) { window.__exported = {name: this.download, href: this.href}; return; } return click.call(this); };
+            document.querySelector('button[aria-label=\"Export Slow tide lines\"]').click(); return 1""")
+        exported = page.js("""const e = await until(() => window.__exported); const text = await window.__blob.text(); window.__file = text;
+            const doc = JSON.parse(text); return {name: e.name, size: text.length, haskap: doc.haskap, kind: doc.kind, title: doc.name, source: doc.source === HaskapBackdrop.readySource('tide')}""")
+        page.js("""const f = new File([window.__file], 'Slow tide lines.haskap-background.json', {type: 'application/json'}); const input = document.getElementById('tw-import-file');
+            const dt = new DataTransfer(); dt.items.add(f); input.files = dt.files; input.dispatchEvent(new Event('change')); return 1""")
+        imported = page.js("await until(async () => (await HaskapBackdrop.yours.list()).length === 3); return (await HaskapBackdrop.yours.list()).map(r => r.name)")
+        page.js("""const f = new File(['{"not": "a background"}'], 'x.json', {type: 'application/json'}); const input = document.getElementById('tw-import-file');
+            const dt = new DataTransfer(); dt.items.add(f); input.files = dt.files; input.dispatchEvent(new Event('change')); return 1""")
+        bad_import = page.js("await until(() => /not a background/.test(document.getElementById('tw-yours-said').textContent)); return document.getElementById('tw-yours-said').textContent")
+        page.click("#tw-save")
+        _wait_closed(page)
+        in_use = page.js("await new Promise(r => setTimeout(r, 300)); return [HaskapBackdrop.get().effect, HaskapBackdrop.get().name, document.querySelector('.as-background-row span').textContent]")
+        # Deleting the one in use: None takes its place.
+        page.click("#as-change-background")
+        page.js("await until(() => document.querySelector('button[aria-label=\"Delete Embers\"]')); document.querySelector('button[aria-label=\"Delete Embers\"]').click(); return 1")
+        in_use_note = page.js("const p = await until(() => document.querySelector('[data-part=background-confirm]')); return p.querySelector('.body').textContent")
+        page.click("#tw-confirm-delete")
+        after = page.js("""await until(() => !document.querySelector('button[aria-label=\"Delete Embers\"]')); return [(await HaskapBackdrop.yours.list()).map(r => r.name).sort(),
+            document.getElementById('tw-effect-off').checked]""")
+        page.click("#tw-save")
+        _wait_closed(page)
+        page.js("location.reload(); return 1")
+        _ready(page)
+        reloaded = page.js("return [HaskapBackdrop.get().effect, (await HaskapBackdrop.yours.list()).length]")
+        assert page.errors == [], page.errors
+    finally:
+        page.close()
+    assert rows == [["Ember storm", "Shader · Made by Haskap from your words · 1 KB", ["Rename", "Duplicate", "Export", "Delete"]],
+                    ["Slow tide lines", "Shader · Made by you · 1 KB", ["Rename", "Duplicate", "Export", "Delete"]]], rows
+    assert renamed == ["Embers", "Slow tide lines"], renamed
+    assert asked["title"] == "Delete “Embers”?" and "(1 KB freed)" in asked["text"] and "None takes its place" in asked["text"], asked
+    assert asked["buttons"] == ["Keep it", "Delete"] and kept == 2, asked
+    assert exported["name"] == "Slow tide lines.haskap-background.json" and exported["haskap"] == "background" and exported["kind"] == "shader", exported
+    assert exported["title"] == "Slow tide lines" and exported["source"] and exported["size"] < 8000, exported
+    assert sorted(imported) == ["Embers", "Slow tide lines", "Slow tide lines"], imported
+    assert bad_import == "That is not a background exported from Haskap.", bad_import
+    assert in_use == ["shader", "Embers", "Embers"], in_use
+    assert "None takes its place" in in_use_note and after == [["Slow tide lines", "Slow tide lines"], True], after
+    assert reloaded == ["off", 2], reloaded
+
+
+# Readability: kept automatically (on by default), the veil set from the background's own
+# brightness so text reads at 4.5 to 1, a soft column behind the conversation with the edges left
+# vivid; with automatic off, the person sets it with a slider. Both are the page's switches.
+def test_readability(served, tmp_path):
+    page = _open(served, tmp_path)
+    try:
+        page.js("HaskapBackdrop.apply({effect: 'northern'}); await until(() => HaskapBackdrop.state().frameMs > 0, 15000); await new Promise(r => setTimeout(r, 400)); return 1", timeout=60)
+        dark = page.js("""const v = document.querySelector('.haskap-backdrop-veil'); return {veil: HaskapBackdrop.state().veil, bg: v.style.background}""")
+        _shot(page, "readability-auto-column")
+        page.js("HaskapBackdrop.apply({effect: 'aurora'}); await new Promise(r => setTimeout(r, 1200)); return 1")
+        light = page.js("return HaskapBackdrop.state().veil")
+        _background_popup(page)
+        switches = page.js("""return [...document.querySelectorAll('[data-part=background-readability] [role=switch]')].map(s => [s.getAttribute('aria-label'), s.getAttribute('aria-checked'), s.classList.contains('set-sw'), s.closest('.tw-swrow').firstChild.textContent])""")
+        no_slider = page.js("return !document.getElementById('tw-veil')")
+        page.click("#tw-read-auto")
+        page.js("await until(() => document.getElementById('tw-veil')); return 1")
+        page.js(SET % (json.dumps("tw-veil"), "20"))
+        page.click("#tw-read-focus")
+        _shot(page, "readability-own-veil")
+        page.click("#tw-save")
+        _wait_closed(page)
+        own = page.js("""await new Promise(r => setTimeout(r, 300)); const b = HaskapBackdrop.get(), v = document.querySelector('.haskap-backdrop-veil');
+            return {auto: b.auto, focus: b.focus, veil: b.veil, state: HaskapBackdrop.state().veil, bg: v.style.background}""")
+        assert page.errors == [], page.errors
+    finally:
+        page.close()
+    assert dark["veil"] >= 0.5 and "linear-gradient" in dark["bg"], dark
+    assert light < dark["veil"], (light, dark)
+    assert switches == [["Keep text readable automatically", "true", True, "Keep text readable automatically"],
+                        ["Stronger behind the conversation", "true", True, "Stronger behind the conversation"]], switches
+    assert no_slider
+    assert own["auto"] is False and own["focus"] is False and own["veil"] == 20 and own["state"] == 0.2, own
+    assert own["bg"].startswith("rgba(") and own["bg"].endswith(", 0.2)") and "gradient" not in own["bg"], own
+
+
+# A background is idle: it never follows the mouse, a click, a touch or the wheel. Held still
+# (paused), no pointer makes it draw again; its layer takes no pointer events.
+def test_a_background_is_idle(served, tmp_path):
+    page = _open(served, tmp_path, before=COUNT_DRAWS)
+    try:
+        page.js("HaskapBackdrop.apply({effect: 'fog', paused: true}); await until(() => HaskapBackdrop.state().frameMs > 0, 15000); await new Promise(r => setTimeout(r, 300)); return 1", timeout=60)
+        before = page.js("return window.__draws")
+        for x, y in ((300, 300), (700, 500), (900, 200), (640, 600)):
+            page.call("Input.dispatchMouseEvent", type="mouseMoved", x=x, y=y)
+        page.call("Input.dispatchMouseEvent", type="mousePressed", x=900, y=600, button="left", clickCount=1)
+        page.call("Input.dispatchMouseEvent", type="mouseReleased", x=900, y=600, button="left", clickCount=1)
+        page.call("Input.dispatchMouseEvent", type="mouseWheel", x=640, y=400, deltaX=0, deltaY=120)
+        page.call("Input.dispatchTouchEvent", type="touchStart", touchPoints=[{"x": 500, "y": 500}])
+        page.call("Input.dispatchTouchEvent", type="touchEnd", touchPoints=[])
+        after = page.js("await new Promise(r => setTimeout(r, 400)); return window.__draws")
+        layer = page.js("""const l = document.querySelector('.haskap-backdrop');
+            return [getComputedStyle(l).pointerEvents, l.hasAttribute('inert'), l.getAttribute('aria-hidden'), !!document.elementFromPoint(1000, 700)?.closest('.haskap-backdrop')]""")
+        sources = page.js("return HaskapBackdrop.ready().some(r => /mouse|touch/i.test(r.source)) || /u_mouse|iMouse/.test(HaskapBackdrop.prepare('void main(){}', ''))")
+        assert page.errors == [], page.errors
+    finally:
+        page.close()
+    assert after == before, (before, after)
+    assert layer == ["none", True, "true", False], layer
+    assert not sources
+
+
+# Reduced motion: every ready-made background and a video show one still frame (nothing more
+# drawn), the pop-up's preview too. A hidden tab stops it, and it moves again when the tab is back.
+def test_reduced_motion_gives_a_still_frame_and_a_hidden_tab_stops_it(served, tmp_path):
+    still = {}
+    page = _open(served, tmp_path, reduced=True, before=COUNT_DRAWS)
+    try:
+        for effect in ("aurora", "silk", "tide", "fog", "clouds", "northern"):
+            still[effect] = page.js(f"""HaskapBackdrop.apply({{effect: {json.dumps(effect)}}}); await until(() => HaskapBackdrop.state().frameMs > 0, 15000);
+                await new Promise(r => setTimeout(r, 200)); const a = window.__draws; await new Promise(r => setTimeout(r, 500));
+                const l = document.querySelector('.haskap-backdrop'); return [l.hidden, l.dataset.renderer, l.dataset.animate, window.__draws - a]""", timeout=60)
+        _look(page)
+        page.js("window.__bg = HaskapThemeWizard.openBackground(); await until(() => document.getElementById('tw-effect-fog')); return 1")
+        page.click("label:has(#tw-effect-fog)")
+        preview = page.js("await until(() => window.__bg.preview()?.view); await new Promise(r => setTimeout(r, 500)); return [window.__bg.preview().view.running(), document.querySelector('.tw-aside .tw-note').textContent]")
+        page.js("window.__bg.close(); return 1")
+        video = page.js(f"""const f = await ({CLIP})(); const rec = await HaskapBackdrop.yours.add({{name: 'clip', kind: 'video', origin: 'upload', blob: f}});
+            HaskapBackdrop.apply({{effect: 'video', image: rec.media, item: rec.id}}); const v = await until(() => document.querySelector('.haskap-backdrop-media video'), 15000);
+            await new Promise(r => setTimeout(r, 500)); return [document.querySelector('.haskap-backdrop').dataset.animate, v.paused]""")
+        assert page.errors == [], page.errors
+    finally:
+        page.close()
+    page = _open(served, tmp_path, before=COUNT_DRAWS)
+    try:
+        moving = page.js("""HaskapBackdrop.apply({effect: 'tide'}); await until(() => HaskapBackdrop.state().frameMs > 0, 15000); const a = window.__draws;
+            await new Promise(r => setTimeout(r, 500)); const l = document.querySelector('.haskap-backdrop'); return [l.hidden, l.dataset.animate, window.__draws > a]""", timeout=60)
+        hidden = page.js("""Object.defineProperty(document, 'hidden', {configurable: true, get: () => true}); document.dispatchEvent(new Event('visibilitychange'));
+            await new Promise(r => setTimeout(r, 100)); const a = window.__draws; await new Promise(r => setTimeout(r, 500)); const l = document.querySelector('.haskap-backdrop');
+            return [l.hidden, l.dataset.animate, window.__draws - a]""")
+        back = page.js("""Object.defineProperty(document, 'hidden', {configurable: true, get: () => false}); document.dispatchEvent(new Event('visibilitychange'));
+            const a = window.__draws; await new Promise(r => setTimeout(r, 500)); const l = document.querySelector('.haskap-backdrop'); return [l.hidden, l.dataset.animate, window.__draws > a]""")
+        paused = page.js("""HaskapBackdrop.apply({paused: true}); await new Promise(r => setTimeout(r, 100)); const a = window.__draws; await new Promise(r => setTimeout(r, 500));
+            return [document.querySelector('.haskap-backdrop').dataset.animate, window.__draws - a]""")
+        assert page.errors == [], page.errors
+    finally:
+        page.close()
+    for effect, got in still.items():
+        assert got == [False, "shader", "false", 0], (effect, got)
+    assert preview[0] is False, preview
+    assert video == ["false", True], video
+    assert moving == [False, "true", True], moving
+    assert hidden == [True, "false", 0], hidden
+    assert back == [False, "true", True], back
+    assert paused == ["false", 0], paused
 
 
 # Storage that refuses Haskap (the appearance keys and IndexedDB both throw): the page still opens,
-# a theme still applies for the visit, and a picture is refused in plain words.
+# a theme still applies for the visit, and an upload is refused in plain words.
 BLOCKED = """(() => { const get = Storage.prototype.getItem, set = Storage.prototype.setItem;
   const mine = k => /^haskap[._](appearance|backdrop)/.test(String(k));
   Storage.prototype.getItem = function (k) { if (mine(k)) throw new DOMException('blocked', 'SecurityError'); return get.call(this, k); };
@@ -585,7 +804,9 @@ def test_blocked_storage_leaves_the_page_working(served, tmp_path):
         page.click("#as-change-background")
         page.js("await until(() => document.getElementById('tw-effect-image')); return 1")
         page.click("label:has(#tw-effect-image)")
-        refused = page.js(PICK % BIG_PNG)
+        page.js(PICK % (BIG_PNG, json.dumps("tw-picture-file")))
+        refused = page.js("await until(() => /not keeping/.test(document.getElementById('tw-file-status')?.textContent || ''), 30000); return document.getElementById('tw-file-status').textContent")
+        empty = page.js("return document.querySelector('[data-part=background-yours] .tw-note').textContent")
         page.press("Escape")
         assert page.errors == [], page.errors
     finally:
@@ -593,97 +814,49 @@ def test_blocked_storage_leaves_the_page_working(served, tmp_path):
     assert home == ["pearl", "off", True], home
     assert applied[:2] == ["swiss", "sharp"] and "not keeping" in applied[2], applied
     assert "storage is blocked" in refused, refused
+    assert empty.startswith("Backgrounds you make or upload are kept here"), empty
 
 
-# The background list is None, Aurora, Silk, Tide, Bokeh, Make your own and Your picture. A background saved
-# before the others were removed (Fireflies in use, Rain on glass in a theme of one's own) loads
-# as None: no error, the rest of the saved choice kept.
+# A background saved before Bokeh and the layered "Make your own" were removed (Bokeh in use, an
+# animation of layers or Rain on glass in themes of one's own) loads as None: no error, the rest of
+# the saved choice kept; a theme with Tide keeps it.
 OLD_SAVED = """(() => { if (localStorage.getItem('haskap_backdrop_v1')) return;
-  localStorage.setItem('haskap_backdrop_v1', JSON.stringify({version: 1, effect: 'fireflies', intensity: 0.4, speed: 30, colors: ['#112233', '#445566', '#778899']}));
-  localStorage.setItem('haskap.appearance.v1', JSON.stringify({version: 2, theme: 'st-old12345', savedThemes: [{id: 'st-old12345', name: 'Old rain',
-    colors: {light: {}, dark: {}}, style: {}, text: {}, material: {}, background: {effect: 'rain', intensity: 0.3}}]}));
+  localStorage.setItem('haskap_backdrop_v1', JSON.stringify({version: 1, effect: 'bokeh', intensity: 0.4, speed: 30, paused: true, colors: ['#112233', '#445566', '#778899']}));
+  const theme = (id, name, background) => ({id, name, colors: {light: {}, dark: {}}, style: {}, text: {}, material: {}, background});
+  localStorage.setItem('haskap.appearance.v1', JSON.stringify({version: 2, theme: 'st-own12345', savedThemes: [
+    theme('st-own12345', 'Embers', {effect: 'custom', intensity: 0.3, custom: {name: 'Embers', layers: [{kind: 'blobs', colors: ['#FF8800'], count: 4}]}}),
+    theme('st-old12345', 'Old rain', {effect: 'rain', intensity: 0.3}), theme('st-bok12345', 'Discs', {effect: 'bokeh'}),
+    theme('st-tid12345', 'Waves', {effect: 'tide', colors: ['#224466', '#335577', '#446688']})]}));
 })();"""
 
 
-def test_the_pruned_list_and_an_old_saved_effect_loads_as_none(served, tmp_path):
+def test_old_saved_bokeh_and_custom_load_as_none(served, tmp_path):
     page = _open(served, tmp_path, before=OLD_SAVED)
     try:
-        loaded = page.js("""const b = HaskapBackdrop.get(), t = HaskapAppearance.getPreferences().savedThemes[0];
-            return {effect: b.effect, speed: b.speed, intensity: b.intensity, theme: t.name, themeEffect: t.background.effect,
-                    hidden: document.querySelector('.haskap-backdrop').hidden, effects: HaskapBackdrop.effects()}""")
+        loaded = page.js("""const b = HaskapBackdrop.get(), ts = HaskapAppearance.getPreferences().savedThemes;
+            return {effect: b.effect, paused: b.paused, custom: 'custom' in b, themes: ts.map(t => [t.name, t.background.effect]), tide: ts[3].background.values,
+                    hidden: document.querySelector('.haskap-backdrop').hidden, renderer: document.querySelector('.haskap-backdrop').dataset.renderer}""")
         _look(page)
         row = page.js("return document.querySelector('.as-background-row span').textContent")
         page.click("#as-change-background")
         page.js("await until(() => document.getElementById('tw-effect-off')); return 1")
-        names = page.js("return [...document.querySelectorAll('[data-part=theme-wizard] input[name=tw-effect]')]"
-                        ".map(i => [i.value, i.closest('label').querySelector('b').textContent])")
+        chosen = page.js("return [document.getElementById('tw-effect-off').checked, !document.getElementById('tw-effect-bokeh'), !document.getElementById('tw-effect-custom')]")
         page.js("document.getElementById('tw-cancel').click(); await until(() => !document.querySelector('[data-part=theme-wizard]')); return 1")
-        page.js("HaskapBackdrop.apply({effect: 'aurora'}); HaskapAppearance.choose('st-old12345'); return 1")
-        applied = page.js("await new Promise(r => setTimeout(r, 150)); return [HaskapAppearance.current(), HaskapBackdrop.get().effect]")
+        applied = page.js("""HaskapAppearance.choose('st-tid12345'); await new Promise(r => setTimeout(r, 300)); const t = HaskapBackdrop.get().effect;
+            HaskapAppearance.choose('st-own12345'); await new Promise(r => setTimeout(r, 150)); return [t, HaskapAppearance.current(), HaskapBackdrop.get().effect]""")
         assert page.errors == [], page.errors
     finally:
         page.close()
-    assert loaded == {"effect": "off", "speed": 30, "intensity": 0.4, "theme": "Old rain", "themeEffect": "off", "hidden": True,
-                      "effects": ["off", "aurora", "silk", "tide", "bokeh", "custom", "image"]}, loaded
+    assert loaded == {"effect": "off", "paused": True, "custom": False, "themes": [["Embers", "off"], ["Old rain", "off"], ["Discs", "off"], ["Waves", "tide"]],
+                      "tide": {"u_color1": "#224466", "u_color2": "#335577", "u_color3": "#446688"}, "hidden": True, "renderer": "off"}, loaded
     assert row == "None", row
-    assert names == [["off", "None"], ["aurora", "Aurora"], ["silk", "Silk"], ["tide", "Tide"], ["bokeh", "Bokeh"],
-                     ["custom", "Make your own"], ["image", "Your picture"]], names
-    assert applied == ["st-old12345", "off"], applied
+    assert chosen == [True, True, True], chosen
+    assert applied == ["tide", "st-own12345", "off"], applied
 
 
-# Reduced motion: an animation shows as a still frame (on screen, nothing moving). A hidden tab
-# stops it, and it moves again when the tab comes back.
-def test_reduced_motion_gives_a_still_frame_and_a_hidden_tab_stops_it(served, tmp_path):
-    still, moving = {}, {}
-    page = _open(served, tmp_path, reduced=True)
-    try:
-        for effect in ("aurora", "tide", "bokeh", "custom"):
-            still[effect] = page.js(f"""HaskapBackdrop.apply({{effect: {json.dumps(effect)}, custom: {json.dumps(EMBERS)}}}); await new Promise(r => setTimeout(r, 100));
-                const l = document.querySelector('.haskap-backdrop');
-                return [l.hidden, l.dataset.renderer, l.dataset.animate, l.getAnimations({{subtree: true}}).length]""")
-        drawn = page.js("return document.querySelectorAll('.haskap-backdrop-custom .ab-c-layer').length")
-        # Make your own in the pop-up: its preview, marked to move, stays still too.
-        _look(page)
-        page.click("#as-change-background")
-        page.js("await until(() => document.getElementById('tw-effect-custom')); return 1")
-        page.click("label:has(#tw-effect-custom)")
-        preview = page.js("""const fx = await until(() => document.querySelector('[data-part=theme-preview-background] .ab-custom'));
-            const box = document.querySelector('[data-part=theme-preview-background]');
-            return [box.hasAttribute('data-ab-live'), box.getAnimations({subtree: true}).length]""")
-        page.js("document.getElementById('tw-cancel').click(); return 1")
-        assert page.errors == [], page.errors
-    finally:
-        page.close()
-    page = _open(served, tmp_path)
-    try:
-        moving["tide"] = page.js("""HaskapBackdrop.apply({effect: 'tide'}); await new Promise(r => setTimeout(r, 100));
-            const l = document.querySelector('.haskap-backdrop'); return [l.hidden, l.dataset.animate, l.getAnimations({subtree: true}).length > 0]""")
-        moving["hidden"] = page.js("""Object.defineProperty(document, 'hidden', {configurable: true, get: () => true});
-            document.dispatchEvent(new Event('visibilitychange')); const l = document.querySelector('.haskap-backdrop');
-            return [l.hidden, l.dataset.animate]""")
-        moving["back"] = page.js("""Object.defineProperty(document, 'hidden', {configurable: true, get: () => false});
-            document.dispatchEvent(new Event('visibilitychange')); const l = document.querySelector('.haskap-backdrop');
-            return [l.hidden, l.dataset.animate]""")
-        for effect in ("bokeh", "custom"):
-            moving[effect] = page.js(f"""HaskapBackdrop.apply({{effect: {json.dumps(effect)}, custom: {json.dumps(EMBERS)}}}); await new Promise(r => setTimeout(r, 100));
-                const l = document.querySelector('.haskap-backdrop'), on = [l.hidden, l.dataset.animate, l.getAnimations({{subtree: true}}).length > 0];
-                Object.defineProperty(document, 'hidden', {{configurable: true, get: () => true}}); document.dispatchEvent(new Event('visibilitychange'));
-                const off = [l.hidden, l.dataset.animate];
-                Object.defineProperty(document, 'hidden', {{configurable: true, get: () => false}}); document.dispatchEvent(new Event('visibilitychange'));
-                return [on, off]""")
-        assert page.errors == [], page.errors
-    finally:
-        page.close()
-    for effect, got in still.items():
-        assert got == [False, effect, "false", 0], (effect, got)
-    assert drawn == 3 and preview == [True, 0], (drawn, preview)
-    for effect in ("bokeh", "custom"):
-        assert moving.pop(effect) == [[False, "true", True], [True, "false"]], effect
-    assert moving == {"tide": [False, "true", True], "hidden": [True, "false"], "back": [False, "true"]}, moving
-
-
-# Nothing scrolls sideways: Home, Settings and every page of the theme pop-up (Make your own with
-# three layers too) at 1280 and 390 pixels, light and dark. At 390 the preview sits above the controls.
+# Nothing scrolls sideways: Home, Settings and every page of the theme pop-up (the background page
+# with Every setting open, and Your code with its editor) at 1280 and 390 pixels, light and dark. At
+# 390 the preview sits above the controls.
 OVERFLOW = """const d = document.documentElement, s = document.querySelector('[data-part=theme-wizard]');
   // Inside a box that scrolls or clips sideways of its own (the Settings section list at phone width).
   const clipped = e => { for (let a = e.parentElement; a && a !== document.body; a = a.parentElement) if (/auto|scroll|hidden|clip/.test(getComputedStyle(a).overflowX)) return true; return false; };
@@ -712,14 +885,16 @@ def test_no_sideways_scroll_at_1280_and_390(served, tmp_path, width, scheme):
             if width < 500 or scheme == "dark":
                 _shot(page, f"wizard-{i + 1}-{step}-{width}-{scheme}")
             if step == "background":
-                # Make your own, with every layer it can hold.
-                page.click("label:has(#tw-effect-custom)")
-                page.js("await until(() => document.getElementById('tw-add-layer')); document.getElementById('tw-add-layer').click();"
-                        " await until(() => document.getElementById('tw-add-layer')); document.getElementById('tw-add-layer').click();"
-                        " await new Promise(r => setTimeout(r, 120)); return 1")
-                seen["make-your-own"] = page.js(OVERFLOW)
+                # A shader with Every setting open, then Your code with its editor.
+                page.click("label:has(#tw-effect-fog)")
+                page.js("await until(() => document.getElementById('tw-every-setting')); document.querySelector('#tw-every-setting > summary').click();"
+                        " await new Promise(r => setTimeout(r, 150)); return 1")
+                seen["every-setting"] = page.js(OVERFLOW)
+                page.click("label:has(#tw-effect-code)")
+                page.js("await until(() => document.getElementById('tw-code-text')); await new Promise(r => setTimeout(r, 150)); return 1")
+                seen["your-code"] = page.js(OVERFLOW)
                 if width < 500 or scheme == "dark":
-                    _shot(page, f"wizard-make-your-own-{width}-{scheme}")
+                    _shot(page, f"wizard-your-code-{width}-{scheme}")
         order = page.js("""const p = document.querySelector('.tw-preview').getBoundingClientRect(), c = document.querySelector('.tw-controls').getBoundingClientRect();
             return [p.top < c.top, p.left < c.left]""")
         assert page.errors == [], page.errors
@@ -729,25 +904,6 @@ def test_no_sideways_scroll_at_1280_and_390(served, tmp_path, width, scheme):
         assert got["page"] <= 0 and got["sheet"] <= 0 and got["body"] <= 0 and not got["wide"], (where, got)
     assert order == ([True, False] if width < 500 else [False, False]) or (width >= 500 and order[1] is False), order
 
-
-
-# Bokeh, drawn in light and dark (screenshots), visible in both.
-@pytest.mark.parametrize("scheme", ["light", "dark"])
-def test_bokeh_draws_in_light_and_dark(served, tmp_path, scheme):
-    page = _open(served, tmp_path, scheme=scheme)
-    seen = {}
-    try:
-        for effect in ("bokeh",):
-            seen[effect] = page.js(f"""HaskapBackdrop.apply({{effect: {json.dumps(effect)}, intensity: .35}}); await new Promise(r => setTimeout(r, 600));
-                const l = document.querySelector('.haskap-backdrop'), part = l.querySelector('[data-only~={effect}]');
-                const r = part.getBoundingClientRect();
-                return [l.dataset.renderer, l.hidden, getComputedStyle(part).display, r.width > 0 && r.height > 0, part.querySelectorAll('*').length]""")
-            _shot(page, f"animation-{effect}-{scheme}")
-        assert page.errors == [], page.errors
-    finally:
-        page.close()
-    for effect, (renderer, hidden, display, sized, parts) in seen.items():
-        assert renderer == effect and not hidden and display == "block" and sized and parts >= 4, (effect, seen[effect])
 
 
 # Every variant of every theme (the dots under its tile), applied by its dot, reads in light and
@@ -829,18 +985,14 @@ def test_opal_works_in_dark_mode(served, tmp_path):
         assert "inset" in g["sideShadow"] and "inset" in g["boxShadow"], (theme, g)
 
 
-# Describe a theme, on the provider stand-in (never a live model): Settings' Describe a theme opens
-# its own small pop-up (Create a theme has no description box); an answer that is not a theme is
-# refused in plain words; the next one is shown with its preview (a hard-to-read colour fixed and
-# said) and the model it came from; more words change it, carrying the earlier ones of that pop-up
-# only; Adjust it opens it in Create a theme, and Save theme keeps and applies it. Each request went through Haskap's proxy to the
-# stand-in. With no model connected the pop-up says so and opens Models.
-def test_describe_a_theme_on_the_stand_in_model(served, tmp_path, monkeypatch):
+# The provider stand-in for Describe a theme (never a live model), the proxy's upstreams pointed at
+# it and Haskap's connection given. Returns: the stand-in (its script set by the test).
+def _stand_in(monkeypatch):
     from harness.runtime import credentials, provider_keys
     from harness.runtime import proxy as proxy_mod
     from harness.ui import theme_maker
     from tests.support import provider_standin
-    from tests.ui.test_theme_maker import GOOD, MODEL
+    from tests.ui.test_theme_maker import MODEL
 
     srv = provider_standin.start()
     for k, v in srv.upstream().items():
@@ -849,61 +1001,91 @@ def test_describe_a_theme_on_the_stand_in_model(served, tmp_path, monkeypatch):
     monkeypatch.setattr(credentials, "_SECRETS", dict(credentials._SECRETS))
     credentials.apply_saved_provider_keys()
     monkeypatch.setattr(theme_maker, "connection", lambda state: (MODEL, ""))
+    return srv
+
+
+# Describe a theme, on the provider stand-in: Settings' Describe a theme opens its own small
+# pop-up (Create a theme has no description box); an answer that is not a theme is refused in plain
+# words. The next one brings the theme and a background shader that does not compile: the page
+# sends the error back, the model fixes it on the second try, a few frames are test-rendered, and
+# Haskap's steps fold to one line directly under its name, aligned left ("Worked for N s · made the
+# theme and its background · fixed 1 error"); then the theme's colours, the preview with the shader
+# drawing behind it, and its sliders. A follow-up revises the same shader (its code is sent). Save
+# theme keeps the theme with its background, also listed in Yours, and applies both; Adjust it opens
+# Create a theme with that background chosen on its Background page, sliders included. With no
+# model connected the pop-up says so and opens Models.
+def test_describe_a_theme_on_the_stand_in_model(served, tmp_path, monkeypatch):
+    from harness.ui import theme_maker
+    from tests.ui.test_theme_maker import GOOD, MODEL, SHADER
+
+    srv = _stand_in(monkeypatch)
+    broken = SHADER.replace("vec3 col = mix", "vec3 colour = mix", 1)
     low = json.loads(json.dumps(GOOD))
     low["light"]["dim"] = "#C9BFB2"            # pale secondary text on a pale page: fixed
-    answers = ["Sorry, I can't do JSON today.", json.dumps(low)]
+    low["background"] = {"name": "Falling leaves", "shader": broken}
+    revised = {**GOOD, "background": {"name": "Falling leaves", "shader": SHADER.replace("0.05 * (1.0", "0.025 * (1.0")}}
+    answers = ["Sorry, I can't do JSON today.", json.dumps(low), json.dumps({"name": "Falling leaves", "shader": SHADER}),
+               json.dumps(revised), json.dumps(GOOD)]
     srv.script = lambda provider, body, n: {"text": answers[min(n, len(answers) - 1)]}
     page = _open(served, tmp_path)
     try:
         _look(page)
-        # Create a theme is by hand: no description box, no model.
         page.click("#as-create-theme")
         manual = page.js("await until(() => document.querySelector('[data-part=theme-wizard]')); return !document.getElementById('tw-describe')")
         page.js("document.getElementById('tw-cancel').click(); await until(() => !document.querySelector('[data-part=theme-wizard]')); return 1")
-        # Describe a theme: its own small pop-up, focused on what to write.
         page.click("#as-describe-theme")
         page.js("await until(() => document.querySelector('[data-part=theme-describe-pop]') && document.activeElement && document.activeElement.id === 'tw-describe'); return 1")
-        # Haskap speaks first, as New agent does, and the message bar is below the conversation.
         opening = page.js("""const h = document.querySelector('[data-part=theme-describe-hello]'), bar = document.getElementById('tw-describe');
             return {text: h.textContent, below: bar.getBoundingClientRect().top > h.getBoundingClientRect().bottom}""")
         page.type("cozy autumn library")
-        _shot(page, "describe-1-typed")
         page.click("#tw-make")
-        refused = page.js("await until(() => document.querySelector('.tw-dmsg.haskap.problem'), 30000);"
-                          " return document.querySelector('.tw-dmsg.haskap.problem').textContent")
+        refused = page.js("await until(() => document.querySelector('.tw-dmsg.haskap.problem'), 30000); return document.querySelector('.tw-dmsg.haskap.problem').textContent")
         buttons_off = page.js("return [document.getElementById('tw-adjust').disabled, document.getElementById('tw-save-made').disabled]")
         page.type("cozy autumn library")
         page.click("#tw-make")
-        made = page.js("""const b = await until(() => document.querySelector('[data-part=theme-describe-made]'), 30000);
+        made = page.js("""const b = await until(() => document.querySelector('[data-part=theme-describe-made] [data-part=describe-fold]')?.closest('.tw-dbody'), 60000);
+            const fold = b.querySelector('[data-part=describe-fold]'), who = b.parentElement.querySelector('.np-who'), f = fold.getBoundingClientRect(), w = who.getBoundingClientRect();
             const p = b.querySelector('.tw-preview');
-            return {text: b.firstChild.textContent, bg: p.style.getPropertyValue('--bg').trim(), corners: p.dataset.corners, material: p.dataset.material}""")
-        _shot(page, "describe-2-made")
-        # More words change it: the earlier words of this pop-up go with them.
-        page.type("a little darker")
+            return {fold: fold.textContent, first: b.firstElementChild === fold, under: b.previousElementSibling === who, left: Math.round(f.left - w.left), gap: Math.round(f.top - w.bottom),
+                    expanded: fold.getAttribute('aria-expanded'), stepsHidden: b.querySelector('[data-part=describe-steps]').hidden,
+                    text: fold.nextElementSibling.nextElementSibling.textContent, swatches: b.querySelectorAll('.tw-dswatches span').length,
+                    bg: p.style.getPropertyValue('--bg').trim(), canvas: !!p.querySelector('[data-part=theme-preview-background] canvas'),
+                    sliders: [...b.querySelectorAll('.tw-dbg input')].map(i => i.id)}""", timeout=90)
+        _shot(page, "describe-made-folded")
+        page.click("[data-part=theme-describe-made] [data-part=describe-fold]")
+        steps = page.js("""const b = document.querySelector('[data-part=theme-describe-made] [data-part=describe-steps]');
+            return [!b.hidden, document.querySelector('[data-part=describe-fold]').getAttribute('aria-expanded'), [...b.querySelectorAll('li')].map(li => [li.dataset.s, li.querySelector('span').firstChild.textContent, li.querySelector('small')?.textContent || ''])]""")
+        _shot(page, "describe-made-steps")
+        page.js(SET % (json.dumps("tw-dset-u_speed"), "0.5"))
+        # A follow-up revises the same background.
+        page.type("slower")
         page.click("#tw-make")
-        page.js("await until(() => document.querySelectorAll('[data-part=theme-describe-made]').length === 2, 30000); return 1")
-        # Adjust it: Create a theme opens on Colors with what it was made from.
-        page.click("#tw-adjust")
-        page.js("await until(() => document.querySelector('[data-part=theme-wizard] [aria-current=step]').id === 'tw-step-colors', 30000); return 1")
-        bar = page.js("return document.querySelector('[data-part=theme-made]').textContent")
-        page.click("#tw-step-name")
-        name = page.js("return document.getElementById('tw-name').value")
-        page.click("#tw-save")
-        page.js("await until(() => !document.querySelector('[data-part=theme-wizard]') && HaskapAppearance.getPreferences().savedThemes.length === 1); return 1")
-        saved = page.js("""const t = HaskapAppearance.getPreferences().savedThemes[0];
-            return {name: t.name, current: HaskapAppearance.current() === t.id, effect: HaskapBackdrop.get().effect, font: t.text.bodyFont,
-                    dim: t.colors.light.dim, bg: t.colors.light.background}""")
-        _shot(page, "describe-3-saved")
-        # Save theme in the small pop-up keeps it and applies it too.
+        page.js("await until(() => document.querySelectorAll('[data-part=describe-fold]').length === 2, 60000); return 1", timeout=90)
+        second = page.js("const f = document.querySelectorAll('[data-part=describe-fold]')[1]; return [f.textContent.replace(/Worked for \\d+ s/, 'Worked for N s'), f.nextElementSibling.nextElementSibling.textContent]")
+        page.click("#tw-save-made")
+        page.js("await until(() => !document.querySelector('[data-part=theme-describe-pop]') && HaskapAppearance.getPreferences().savedThemes.length === 1, 15000); return 1")
+        saved = page.js("""await new Promise(r => setTimeout(r, 500)); const t = HaskapAppearance.getPreferences().savedThemes[0], b = HaskapBackdrop.get(), y = await HaskapBackdrop.yours.get(t.background.item);
+            return {name: t.name, current: HaskapAppearance.current() === t.id, theme: t.background.effect, effect: b.effect, item: b.item === t.background.item, values: t.background.values,
+                    yours: y && [y.name, y.origin, y.kind, y.source.includes('0.025 * (1.0')], renderer: document.querySelector('.haskap-backdrop').dataset.renderer,
+                    dim: t.colors.light.dim, bg: t.colors.light.background, font: t.text.bodyFont}""")
+        _shot(page, "describe-saved")
+        # Adjust it: Create a theme with that background chosen on its Background page.
         _look(page)
         page.click("#as-describe-theme")
         page.js("await until(() => document.activeElement && document.activeElement.id === 'tw-describe'); return 1")
         page.type("cozy autumn library")
         page.click("#tw-make")
-        page.js("await until(() => !document.getElementById('tw-save-made').disabled, 30000); return 1")
-        page.click("#tw-save-made")
-        page.js("await until(() => !document.querySelector('[data-part=theme-describe-pop]') && HaskapAppearance.getPreferences().savedThemes.length === 2); return 1")
-        second_current = page.js("const ts = HaskapAppearance.getPreferences().savedThemes; return HaskapAppearance.current() === ts[1].id")
+        page.js("await until(() => !document.getElementById('tw-adjust').disabled, 60000); return 1", timeout=90)
+        page.click("#tw-adjust")
+        page.js("await until(() => document.querySelector('[data-part=theme-wizard] [aria-current=step]')?.id === 'tw-step-colors', 30000); return 1")
+        bar = page.js("return document.querySelector('[data-part=theme-made]').textContent")
+        page.click("#tw-step-background")
+        adjusted = page.js("""await until(() => document.querySelector('[data-part=background-yours] input:checked'), 15000);
+            return {checked: document.querySelector('[data-part=background-yours] input:checked').getAttribute('aria-label'),
+                    sliders: [...document.querySelectorAll('[data-part=background-settings] input')].map(i => i.dataset.setting),
+                    canvas: !!document.querySelector('[data-part=theme-wizard] [data-part=theme-preview-background] canvas')}""")
+        _shot(page, "describe-adjusted-background")
+        page.js("document.getElementById('tw-cancel').click(); return 1")
         # No model connected: said, with the way to Models.
         monkeypatch.setattr(theme_maker, "connection", lambda state: ("", "Haskap has no model yet."))
         _look(page)
@@ -912,7 +1094,6 @@ def test_describe_a_theme_on_the_stand_in_model(served, tmp_path, monkeypatch):
         page.type("anything")
         page.click("#tw-make")
         none = page.js("await until(() => document.getElementById('tw-open-models'), 30000); return document.querySelector('.tw-dmsg.haskap.problem').textContent")
-        _shot(page, "describe-4-no-model")
         page.click("#tw-open-models")
         opened = page.js("await until(() => location.hash === '#settings/models' && !document.querySelector('[data-part=theme-describe-pop]'), 15000); return location.hash")
         assert page.errors == [], page.errors
@@ -920,86 +1101,77 @@ def test_describe_a_theme_on_the_stand_in_model(served, tmp_path, monkeypatch):
         page.close()
         srv.shutdown()
     assert manual, "Create a theme has no description box"
+    assert opening["text"].startswith("Tell me the look you want") and opening["below"], opening
     assert "The answer was not a theme Haskap can use: the answer was not JSON" in refused, refused
     assert buttons_off == [True, True], buttons_off
-    assert opening["text"].startswith("Tell me the look you want") and opening["below"], opening
-    # It is Haskap that makes it: no model's name anywhere.
-    assert made["text"] == "Here is “Autumn library”. I made 1 colour easier to read." and MODEL not in made["text"], made
-    assert made["bg"].upper() == GOOD["light"]["background"] and (made["corners"], made["material"]) == ("rounded", "solid"), made
-    assert bar.startswith("Made by Haskap from") and MODEL not in bar and "cozy autumn library" in bar and "a little darker" in bar, bar
-    assert name == "Autumn library"
-    assert saved["name"] == "Autumn library" and saved["current"] and saved["effect"] == "bokeh", saved
+    assert made["fold"].startswith("Worked for ") and made["fold"].endswith(" s · made the theme and its background · fixed 1 error"), made
+    assert made["first"] and made["under"] and abs(made["left"]) <= 2 and 0 <= made["gap"] <= 12, made
+    assert made["expanded"] == "false" and made["stepsHidden"], made
+    assert made["text"] == "Here is “Autumn library”, with a background of its own, “Falling leaves”. I made 1 colour easier to read." and MODEL not in made["text"], made
+    assert made["swatches"] == 5 and made["bg"].upper() == GOOD["light"]["background"] and made["canvas"], made
+    assert made["sliders"] == ["tw-dset-u_leaf", "tw-dset-u_glow", "tw-dset-u_speed", "tw-dset-u_count"], made
+    assert steps[0] and steps[1] == "true", steps
+    states = [s[0] for s in steps[2]]
+    assert states == ["ok", "ok", "fix", "ok", "ok"], steps
+    assert steps[2][2][1] == "Your graphics card found an error and I fixed it" and "“col” is used but never declared." in steps[2][2][2] and steps[2][2][2].endswith("(try 1 of 3)"), steps
+    assert steps[2][3][1] == "It compiles" and steps[2][4][1] == "Test-rendered 3 frames" and "frames a second here" in steps[2][4][2], steps
+    assert second == ["Worked for N s · revised the background", "Done: the background is revised. The preview shows it now."], second
+    assert saved["name"] == "Autumn library" and saved["current"] and saved["theme"] == saved["effect"] == "shader" and saved["item"], saved
+    assert saved["values"] == {"u_speed": 0.5} and saved["yours"] == ["Falling leaves", "haskap", "shader", True] and saved["renderer"] == "shader", saved
     assert saved["font"] == "sourceserif" and theme_maker.contrast(saved["dim"], saved["bg"]) >= 4.5, saved
-    assert second_current
-    # Every request reached the stand-in through Haskap's proxy, as Haskap's own rules and the words
-    # of that pop-up only: a follow-up carries the earlier words, a new pop-up starts afresh.
-    assert all(x["path"] == "/v1/messages" for x in srv.posts), srv.posts
-    assert all(x["body"]["system"] == theme_maker.instructions() for x in srv.posts)
-    texts = [x["body"]["messages"][0]["content"][0]["text"] for x in srv.posts]
-    assert texts[:4] == ["Make a theme for: cozy autumn library", "Make a theme for: cozy autumn library",
-                         "Make a theme for: cozy autumn library. Then: a little darker",
-                         "Make a theme for: cozy autumn library"], texts
+    assert bar.startswith("Made by Haskap from") and "cozy autumn library" in bar, bar
+    assert adjusted == {"checked": "Use Falling leaves", "sliders": ["u_leaf", "u_glow", "u_speed", "u_count"], "canvas": True}, adjusted
     assert "Settings, Models" in none and opened == "#settings/models", none
+    # Every request reached the stand-in through Haskap's proxy: the theme requests with Haskap's
+    # theme rules (a follow-up carrying the earlier words and the background's current code), the
+    # fix with the background rules, the shader and the graphics card's error.
+    posts = srv.posts
+    assert all(x["path"] == "/v1/messages" for x in posts), posts
+    systems = [x["body"]["system"] for x in posts]
+    texts = [x["body"]["messages"][0]["content"][0]["text"] for x in posts]
+    assert systems[:2] == [theme_maker.instructions()] * 2 and systems[2] == theme_maker.background_instructions() and systems[3] == theme_maker.instructions(), systems
+    assert texts[:2] == ["Make a theme for: cozy autumn library"] * 2, texts
+    assert "“col” is used but never declared." in texts[2] and broken in texts[2], texts[2]
+    assert texts[3].startswith("Make a theme for: cozy autumn library. Then: slower") and SHADER in texts[3], texts[3]
+    assert texts[4] == "Make a theme for: cozy autumn library", texts[4]
 
 
-# Describe a theme may bring an animation of the theme's own, on the provider stand-in: a spec
-# naming a kind Haskap does not draw is refused in plain words; the next one, its numbers out of
-# bounds, is brought within them, shown in the reply's preview as a still frame and said, and
-# Save theme keeps it with the theme and draws it on the page.
-def test_describe_a_theme_can_bring_its_own_animation(served, tmp_path, monkeypatch):
-    from harness.runtime import credentials, provider_keys
-    from harness.runtime import proxy as proxy_mod
+# Describe one, in the Background pop-up: a background alone, written, checked and test-rendered;
+# Use it keeps it in Yours (made by Haskap) and chooses it, sliders included.
+def test_describe_one_makes_a_background_alone(served, tmp_path, monkeypatch):
     from harness.ui import theme_maker
-    from tests.support import provider_standin
-    from tests.ui.test_theme_maker import GOOD, MODEL
+    from tests.ui.test_theme_maker import SHADER
 
-    srv = provider_standin.start()
-    for k, v in srv.upstream().items():
-        monkeypatch.setitem(proxy_mod.UPSTREAM, k, v)
-    provider_keys.save("anthropic", provider_standin.GOOD["anthropic"])
-    monkeypatch.setattr(credentials, "_SECRETS", dict(credentials._SECRETS))
-    credentials.apply_saved_provider_keys()
-    monkeypatch.setattr(theme_maker, "connection", lambda state: (MODEL, ""))
-    bad = {**GOOD, "background": {"name": "Embers", "layers": [{"kind": "script", "colors": ["#FF8800"]}]}}
-    good = {**GOOD, "background": {"name": "Embers", "layers": [
-        {"kind": "gradient", "colors": ["#331100", "#AA4400"], "size": 8, "speed": 2, "direction": 45, "softness": 9, "opacity": 50},
-        {"kind": "particles", "colors": ["#FFE0A0"], "count": 99, "size": 2, "speed": 30, "direction": -90, "opacity": 0}]}}
-    answers = [json.dumps(bad), json.dumps(good)]
-    srv.script = lambda provider, body, n: {"text": answers[min(n, len(answers) - 1)]}
+    srv = _stand_in(monkeypatch)
+    srv.script = lambda provider, body, n: {"text": json.dumps({"name": "Ink in water", "shader": SHADER})}
     page = _open(served, tmp_path)
     try:
-        _look(page)
-        page.click("#as-describe-theme")
-        page.js("await until(() => document.activeElement && document.activeElement.id === 'tw-describe'); return 1")
-        page.type("embers in a dark room")
+        _background_popup(page)
+        page.click("#tw-describe-background")
+        page.js("await until(() => document.querySelector('[data-part=theme-describe-pop][data-only=background]') && document.activeElement?.id === 'tw-describe'); return 1")
+        title = page.js("return document.querySelector('[data-part=theme-describe-pop] h3').textContent")
+        page.type("ink slowly spreading in water")
         page.click("#tw-make")
-        refused = page.js("await until(() => document.querySelector('.tw-dmsg.haskap.problem'), 30000);"
-                          " return document.querySelector('.tw-dmsg.haskap.problem').textContent")
-        page.type("embers in a dark room")
-        page.click("#tw-make")
-        made = page.js("""const b = await until(() => document.querySelector('[data-part=theme-describe-made]'), 30000);
-            const fx = b.querySelector('[data-part=theme-preview-background]'), boxes = [...fx.querySelectorAll('.ab-c-layer')];
-            return {text: b.firstChild.textContent, kinds: boxes.map(x => x.dataset.kind), pieces: boxes.map(x => x.children.length),
-                    live: fx.hasAttribute('data-ab-live'), moving: fx.getAnimations({subtree: true}).length}""")
-        _shot(page, "describe-own-animation")
-        page.click("#tw-save-made")
-        page.js("await until(() => !document.querySelector('[data-part=theme-describe-pop]') && HaskapAppearance.getPreferences().savedThemes.length === 1); return 1")
-        saved = page.js("""await new Promise(r => setTimeout(r, 150)); const t = HaskapAppearance.getPreferences().savedThemes[0], b = HaskapBackdrop.get();
-            return {theme: t.background.effect, layers: t.background.custom.layers, effect: b.effect, name: b.custom.name,
-                    renderer: document.querySelector('.haskap-backdrop').dataset.renderer,
-                    boxes: document.querySelectorAll('.haskap-backdrop-custom .ab-c-layer').length}""")
+        made = page.js("""const f = await until(() => document.querySelector('[data-part=describe-fold]'), 60000);
+            return [f.textContent.replace(/Worked for \\d+ s/, 'Worked for N s'), f.nextElementSibling.nextElementSibling.textContent, document.getElementById('tw-use-made').disabled]""", timeout=90)
+        page.click("#tw-use-made")
+        chosen = page.js("""await until(() => !document.querySelector('[data-part=theme-describe-pop]') && document.querySelector('[data-part=background-yours] input:checked'), 15000);
+            return [document.querySelector('[data-part=background-yours] input:checked').getAttribute('aria-label'), document.querySelector('[data-part=background-yours] li .tw-note').textContent,
+                    [...document.querySelectorAll('[data-part=background-settings] input')].map(i => i.dataset.setting)]""")
+        page.click("#tw-save")
+        _wait_closed(page)
+        used = page.js("await new Promise(r => setTimeout(r, 300)); return [HaskapBackdrop.get().effect, HaskapBackdrop.get().name, document.querySelector('.haskap-backdrop').dataset.renderer]")
         assert page.errors == [], page.errors
     finally:
         page.close()
         srv.shutdown()
-    assert "The answer was not a theme Haskap can use: its background layer 1 kind 'script' is not one of" in refused, refused
-    assert made["text"] == "Here is “Autumn library”. It has a background animation of its own, “Embers”." and MODEL not in made["text"], made
-    assert made["kinds"] == ["gradient", "particles"] and made["pieces"] == [1, 20] and not made["live"] and made["moving"] == 0, made
-    particles = saved["layers"][1]
-    assert (particles["count"], particles["speed"], particles["direction"], particles["opacity"], particles["softness"]) == (20, 10, 270, 5, 6), particles
-    assert saved["theme"] == "custom" and saved["effect"] == "custom" and saved["name"] == "Embers", saved
-    assert saved["renderer"] == "custom" and saved["boxes"] == 2, saved
-    assert all(x["body"]["system"] == theme_maker.instructions() for x in srv.posts)
+    assert title == "Describe a background"
+    assert made == ["Worked for N s · made the background", "Here is “Ink in water”. Move the sliders to change it, or send more.", False], made
+    assert chosen[0] == "Use Ink in water" and chosen[1].startswith("Shader · Made by Haskap from your words"), chosen
+    assert chosen[2] == ["u_leaf", "u_glow", "u_speed", "u_count"], chosen
+    assert used == ["shader", "Ink in water", "shader"], used
+    assert srv.posts[0]["body"]["system"] == theme_maker.background_instructions()
+    assert srv.posts[0]["body"]["messages"][0]["content"][0]["text"] == "Make a background for: ink slowly spreading in water"
 
 
 # The Catalog's All · Agents · Skill packs: in every theme, light and dark, the chosen one stands
