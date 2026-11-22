@@ -20,9 +20,8 @@ from harness import providers
 from harness.catalog import capabilities
 from harness.providers import accounts, availability, client_models, models_dev
 from harness.runtime import provider_keys, proxy
-from harness.subscription import kimi_signin, plan_role
 from harness.subscription import kimi_server as ks
-from harness.subscription import token_enforcement
+from harness.subscription import kimi_signin, plan_role, token_enforcement
 
 K31 = "kimi-code/k3.1-pro"
 # The snapshot the tests read: one model only a client lists, and one models.yaml has (whose
@@ -165,7 +164,7 @@ def test_claude_codes_reports(monkeypatch):
         {"value": "opus[1m]", "resolvedModel": "claude-opus-5-5", "displayName": "Opus"},
         {"value": "zephyr[1m]", "resolvedModel": "claude-zephyr-9[1m]", "displayName": "Zephyr"}],
         "subscription": "max"})
-    monkeypatch.setattr(claude_code, "auth_status", lambda: {})
+    monkeypatch.setattr(claude_code, "auth_status", dict)
     rts = {"claude-code": _route("claude-code")}
     client_models.listing("claude-code", refresh=True, rts=rts)
     assert client_models.reported("claude-code", "anthropic/claude-zephyr-9[1m]")["context"] == 1_000_000

@@ -7,7 +7,10 @@ import unittest
 from pathlib import Path
 
 from harness.ui import platform_text
-from tests.ui.test_platform_text import _backend_messages, _help_paragraphs_with_setup_sh
+from tests.ui.test_platform_text import (
+    _backend_messages,
+    _help_paragraphs_with_setup_sh,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 

@@ -364,7 +364,7 @@ def recommendation_from(setup, config: PipelineConfig, *, preferred: str = "") -
                if (sp := getattr(setup, "search", None)) is not None else {}),
             # A ceiling on the run's model requests the person asked for (Adjust plan:
             # "keep it under 40 requests"). Only ever lowers the run's default request
-            # limit (harness.ui.plan_view.requests_for); never raises it.
+            # limit; never raises it.
             **({"request_limit": min(asked, MAX_ASKED_REQUESTS)}
                if (asked := _whole(getattr(setup, "request_limit", 0))) > 0 else {}),
             # What the work asks of models (a hint for Haskap's own suggestions;
@@ -2255,21 +2255,6 @@ def stopped(chain: list[dict], tried: list[dict]) -> PlannerStop:
 # The plan runtimes the broker serves, as the connections that reach them.
 _PLAN_ROUTES = {"openai": "chatgpt", "claude-code": "claude-code", "glm-coding": "glm-coding",
                 "kimi-code-signin": "kimi-code"}
-
-
-# Returns the stop view of a turn a plan paused with its connection interrupted (a pause no
-# other entry can take over), as stop_view has it.
-def paused_view(exc) -> dict:
-    from harness import providers
-
-    route = _PLAN_ROUTES.get(exc.provider, exc.provider)
-    a = providers.adapter(route)
-    return {"agent": "spec", "stop": "plan_interrupted", "plan": True,
-            "reset_at": exc.failure.reset_at,
-            "entries": [{"route": route, "route_name": a.name if a else route,
-                         "route_kind": providers.SUBSCRIPTION, "model": exc.model,
-                         "outcome": "failed", "kind": "interrupted", "auth": False,
-                         "reason": exc.failure.label, "reset_at": exc.failure.reset_at}]}
 
 
 # Returns a ledger for one spec run bounded by what the session has left: the configured

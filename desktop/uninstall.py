@@ -15,8 +15,8 @@ import json
 import os
 import plistlib
 import re
-import shutil
 import shlex
+import shutil
 import socket
 import stat
 import subprocess

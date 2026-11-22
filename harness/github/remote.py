@@ -66,19 +66,6 @@ def repo_of(checkout: Path, *, base: str = GITHUB_WEB) -> str | None:
     return parse(url)
 
 
-# Returns: The "owner/name" of the GitHub repository a checkout comes from: its origin as
-#   repo_of() reads it, or a clone Haskap manages (harness.github.clones: <root>/<owner>/<name>
-#   whose origin is <git base>/<owner>/<name>.git); None otherwise.
-def github_name_of(checkout: Path) -> str | None:
-    name = repo_of(checkout)
-    if name:
-        return name
-    path = Path(checkout).resolve()
-    full = f"{path.parent.name}/{path.name}"
-    url = origin_url(checkout) or ""
-    return full if is_full_name(full) and url.endswith(f"/{full}.git") else None
-
-
 # Returns: The URL git clones from and pushes to: <base>/<owner/name>.git.
 #   base is overridable so tests can stand a local bare repository in.
 # Errors: Raises ValueError for an invalid name, or a base that is neither

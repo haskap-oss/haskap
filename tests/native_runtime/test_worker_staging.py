@@ -11,6 +11,7 @@ InstalledBoundary and skip until the helper is installed.
 from __future__ import annotations
 
 import base64
+import importlib.util
 import json
 import os
 import re
@@ -22,8 +23,6 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
-
-import importlib.util
 
 from harness.runtime import macos_exec, macos_seatbelt, macos_staging, macos_worker
 
@@ -468,7 +467,7 @@ class SameUserStagedEndToEnd(unittest.TestCase):
         self.config = {"protocol": 1, "owner_uid": os.getuid(), "python": sys.executable,
                        "slots": [{"index": 1, "uid": self.slot.uid, "gid": self.slot.gid,
                                   "root": str(self.slot.root(self.layout))}]}
-        state = launcher.SlotState(self.config, self.config["slots"][0], processes=lambda: [],
+        state = launcher.SlotState(self.config, self.config["slots"][0], processes=list,
                                    kill_all=lambda: None)
         server = launcher.Server(self.config, self.config["slots"][0], state)
         server.active = 1

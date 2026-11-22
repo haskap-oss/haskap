@@ -30,8 +30,6 @@ ul.search-opts{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:4px}
 .search-opt label{display:flex;flex-wrap:wrap;gap:0 8px}
 .search-opt .search-sub{color:var(--dim);font-size:13px}
 .search-opt[data-selectable=false] .search-name{color:var(--dim)}
-.agent-search{margin:4px 0 0;font-size:13px;color:var(--dim)}
-.agent-search.search-warn{color:var(--ink);border-left:3px solid var(--st-warning);padding-left:8px}
 .pcard .psearch{font-size:13.5px}
 .tl.search-row .tl-what q{font-style:normal}
 `;

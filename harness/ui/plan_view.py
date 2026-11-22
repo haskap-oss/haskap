@@ -13,7 +13,6 @@
 
 from __future__ import annotations
 
-import contextlib
 import math
 import re
 from typing import Any
@@ -207,49 +206,6 @@ def _steps(params: dict, ids: list[str], defined: list[str]) -> dict:
     return {"steps": kept, "checks": checks}
 
 
-# Returns: The question a step or tool of the run asked the person, from the legacy loop
-#   state or the generic interruption journal: {"step", "label", "question", "options"};
-#   None when there is none. Read only.
-def step_question(run_dir) -> dict | None:
-    from harness.loop import state
-
-    try:
-        doc = state.latest(run_dir)
-    except Exception:  # noqa: BLE001 - a non-loop run has only the generic journal
-        doc = None
-    ask = ((doc or {}).get("facts") or {}).get("needs_input")
-    if isinstance(ask, dict) and str(ask.get("question") or "").strip():
-        sid = str(ask.get("step") or "")
-        done = ((doc.get("artifacts") or {}).get("steps") or {}).get(sid) or {}
-        return {"step": sid, "label": str(done.get("label") or sid), "question": str(ask["question"]),
-                "options": [str(x) for x in ask.get("options") or []][:6], "legacy": True,
-                **({k: ask[k] for k in ("request_id", "request_sha256") if ask.get(k)})}
-    from harness.record import interruptions
-
-    generic = next((r for r in interruptions.pending(run_dir) if r.get("kind") == "ask"), None)
-    if generic is None:
-        return None
-    return {"step": str(generic.get("agent") or "agent"),
-            "label": str(generic.get("agent") or "Agent"),
-            "question": str(generic.get("question") or ""),
-            "options": [str(x) for x in generic.get("options") or []][:6],
-            "request_id": generic["request_id"], "request_sha256": generic["request_sha256"]}
-
-
-# Returns: The run's request-limit info (request_budget.for_new_run's dict) held to a ceiling
-#   the person asked for (asked > 0): the limit becomes min(limit, asked), never more, with
-#   "asked" set and the basis said; info unchanged without one.
-def requests_for(info: dict | None, asked: int) -> dict | None:
-    if not isinstance(info, dict) or not isinstance(info.get("limit"), int) or asked <= 0:
-        return info
-    if asked >= info["limit"]:
-        return {**info, "asked": asked}
-    return {**info, "limit": asked, "asked": asked, "approve_above": max(asked, int(
-        info.get("approve_above") or asked)),
-        "basis": f"at most {asked}, as you asked (the plan's own estimate would allow "
-                 f"{info['limit']})"}
-
-
 # Returns: What shows each acceptance criterion of a CAD plan (a definition whose agent steps
 #   write CAD source), in one sentence for the plan card: the criteria Haskap's CAD check
 #   measures (their words take a form harness.cad.criteria reads), those the CAD Reviewer
@@ -289,43 +245,6 @@ def cad_evidence(definition: dict | None, ticket) -> str:
                 + (" instead." if looked else " on Approve instead.")] if unread else []),
              *([f"Tests or reviews show {', '.join(rest)}."] if rest else [])]
     return " ".join(parts)
-
-
-# Returns: The ceiling on the run's model requests the person set (the conversation's
-#   recommendation's request_limit when the person's own words or adjusted plan set it,
-#   spec_session.person_set_requests), else 0: a number only Haskap gave never
-#   becomes the limit, so Haskap's estimate stands.
-def asked_requests(conv) -> int:
-    from harness.decide import spec_session
-
-    n = (getattr(conv, "recommendation", None) or {}).get("request_limit") if conv is not None \
-        else 0
-    return n if spec_session.person_set_requests(conv, n) else 0
-
-
-# Returns: The request-limit info of a team that cannot start yet, from its parameters as
-#   posted (request_budget.for_new_run: the expected use of its workflow, else the fallback),
-#   held to a ceiling the person asked Haskap for (requests_for, from conversation, or
-#   the conversation session_id under tickets_root); None when it cannot be worked out.
-def posted_requests(posted: dict | None, config, conversation=None, tickets_root=None,
-                    session_id: str = "") -> dict | None:
-    from harness.subscription import request_budget
-    from harness.workflow import v4
-
-    if not isinstance(posted, dict) or config is None:
-        return None
-    try:
-        info = request_budget.for_new_run({"version": v4.VERSION, "parameters": posted}, config)
-    except Exception:  # noqa: BLE001 - said by the check's problems; Start computes it again
-        return None
-    conv = conversation
-    if conv is None and session_id and tickets_root is not None:
-        from harness.decide import spec_session
-
-        with contextlib.suppress(spec_session.SessionError, OSError):
-            conv = spec_session.load(tickets_root, session_id)
-    asked = asked_requests(conv)
-    return requests_for(info, asked) if asked > 0 else info
 
 
 # Returns: The paid API routes a definition can use, as sorted (route, model) pairs: each
@@ -505,18 +424,3 @@ def started_record(run_id: str, checked: dict, limit: int | None, name: str = ""
             "billing": plan.get("billing") or "subscriptions",
             "run_usd": params.get("run_usd") if params.get("allowance_approved") else None,
             "search": str(plan.get("search") or "")[:200]}
-
-
-# Returns: The approval_carried record start_run keeps on the conversation when it accepts an
-#   approval given on the version before the latest change.
-def carried_record(from_sha: str, to_sha: str, definition: dict | None,
-                   request_limit: int | None) -> dict:
-    from datetime import UTC, datetime
-
-    params = (definition or {}).get("parameters") or {}
-    rec = {"from_sha256": from_sha, "to_sha256": to_sha,
-           "run_usd": params.get("run_usd") if params.get("allowance_approved") else None,
-           "request_limit": request_limit, "at": datetime.now(UTC).isoformat()}
-    with contextlib.suppress(Exception):
-        rec["paid_routes"] = [{"route": r, "model": m} for r, m in paid_routes(definition)]
-    return rec

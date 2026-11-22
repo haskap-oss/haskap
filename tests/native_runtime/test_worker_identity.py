@@ -369,7 +369,7 @@ class SameUserProtocolEndToEnd(unittest.TestCase):
                        "slots": [{"index": 1, "uid": self.slot.uid, "gid": self.slot.gid,
                                   "root": str(self.slot.root(self.layout))}]}
         self.kill_all = []
-        state = launcher.SlotState(self.config, self.config["slots"][0], processes=lambda: [],
+        state = launcher.SlotState(self.config, self.config["slots"][0], processes=list,
                                    kill_all=lambda: self.kill_all.append(1))
         server = launcher.Server(self.config, self.config["slots"][0], state)
         server.active = 1

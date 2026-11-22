@@ -17,7 +17,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from harness.runtime import macos_net, macos_seatbelt  # noqa: E402
+from harness.runtime import macos_net, macos_seatbelt
 
 PROBE = r"""
 import json, socket, sys

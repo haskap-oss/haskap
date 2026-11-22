@@ -10,8 +10,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from adapters._shared import outputs as collect_outputs, scanner
-from harness.entries.contract import LaunchPlan, Outcome
+from adapters._shared import scanner
+from harness.entries.contract import LaunchPlan
 
 HERE = Path(__file__).resolve().parent
 REPORT = "zap-report.json"
@@ -32,7 +32,7 @@ class _Runner:
             "LANG": "C.UTF-8", "NO_COLOR": "1",
             "PYTHONDONTWRITEBYTECODE": "1",
             "PYTHONPATH": str(HERE / "shim"),
-            "DOCKER_HOST": f"unix:///run/haskap-docker.sock",
+            "DOCKER_HOST": "unix:///run/haskap-docker.sock",
         }
         return LaunchPlan(argv=argv, env=env, chdir=ctx.scratch,
                           ro=(ctx.install_dir, HERE / "shim"),

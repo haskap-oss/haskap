@@ -11,7 +11,6 @@ from pathlib import Path
 
 import docker
 
-
 SARIF_VERSION = "2.1.0"
 ZAP_IMAGE = "ghcr.io/zaproxy/zaproxy"
 REPORT_PATH_IN_CONTAINER = "/zap/wrk/report.json"

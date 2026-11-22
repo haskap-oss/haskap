@@ -29,7 +29,6 @@ from harness.runtime import container, container_engine, memory_limit
 from tests.entries.test_needs_jailed import _bash_layer
 from tests.entries.test_sandbox_needs import _digest, _FakeRegistry
 
-
 # ------------------------------------------------------------------ the manifest
 
 def _manim_doc() -> dict:

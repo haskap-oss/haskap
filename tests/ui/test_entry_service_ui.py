@@ -27,6 +27,7 @@ from harness.entries import accounts, services
 from harness.runtime import confine
 from harness.ui import host_runs
 from tests.journeys.test_ui_journey import CAN, CHROME, WHY
+from tests.support.shots import shots_folder
 from tests.ui.test_entry_run_ui import _page
 from tests.ui.test_entry_setup_ui import POP, _installed
 
@@ -35,8 +36,14 @@ pytestmark = [pytest.mark.browser,
               pytest.mark.skipif(not CAN, reason=f"no sandbox here: {WHY}"),
               pytest.mark.skipif(confine.abi() < 6, reason="no Landlock ABI 6")]
 
-SHOTS = Path(os.environ.get("HASKAP_SHOTS", "/tmp/claude-1000/-home-raymondl-Documents-haskap/"
-                            "aafc8f2e-6288-4a0f-80f9-74ce7ff147ab/scratchpad/shots/memory-gateway"))
+# Screenshots go to $HASKAP_TEST_SHOTS/memory-gateway when that is set (tests/support/shots.py).
+SHOTS = shots_folder("memory-gateway")
+
+
+# Takes a screenshot named name into SHOTS, when screenshots are wanted.
+def _shot(page, name: str) -> None:
+    if SHOTS.parts:
+        page.shot(SHOTS / name)
 CONN = {"ref": "openai/gpt-4.1-mini", "route": "openai", "route_name": "OpenAI",
         "model": "gpt-4.1-mini", "connection": "api_key", "connection_name": "API key",
         "works": True, "why": ""}
@@ -95,7 +102,6 @@ def gateway(journey, tmp_path, monkeypatch):
     monkeypatch.setattr(schedules, "_model_for", lambda st, i: CONN["ref"])
     host_runs._REQUESTS.clear()
     services._SEEN.clear()
-    SHOTS.mkdir(parents=True, exist_ok=True)
     yield state, procs
     for p in procs:
         if p.poll() is None:
@@ -130,7 +136,7 @@ def _shoot(page, name):
             page.js("const s = document.querySelector('[data-part=entry-setup]'); if (s) s.scrollIntoView();"
                     " await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); return 1")
             assert not page.js("return document.documentElement.scrollWidth > innerWidth + 1"), (name, theme, w)
-            page.shot(SHOTS / f"gateway-{name}-{theme}-{w}.png")
+            _shot(page, f"gateway-{name}-{theme}-{w}.png")
     page.js("document.documentElement.removeAttribute('data-theme'); return 1")
     page.size(1280, 900)
 
@@ -158,10 +164,10 @@ def test_the_gateway_runs_on_its_own_and_says_where_it_is(journey, gateway):
         page.js("""document.querySelector('[data-part=entry-service-connect]').click();
             await until(() => document.querySelector('[data-part=entry-account-pop]'), 5000);
             const f = [...document.querySelectorAll('[data-part=entry-account-pop] [data-part=entry-account-field]')];
-            f[0].value = '%s';
+            f[0].value = '{}';
             document.querySelector('[data-part=entry-account-save]').click();
             await until(() => /say who may message/.test(document.querySelector('[data-part=entry-account-pop]').innerText), 10000);
-            document.querySelector('[data-part=entry-account-pop] [data-part=pop-close]').click(); return 1""" % TOKEN)
+            document.querySelector('[data-part=entry-account-pop] [data-part=pop-close]').click(); return 1""".format(TOKEN))
         services.tick(state)
         assert not procs
         _redraw(page)
@@ -242,7 +248,7 @@ def test_its_limit_pauses_it_and_a_question_reaches_you(journey, gateway):
             await until(() => location.hash.startsWith('#entryrun/') && !document.querySelector('[data-part=entry-workflow-sheet]')
               && document.querySelector('[data-part=np-survey]')?.innerText.includes('May I post this summary to #team?'), 20000); return 1""")
         assert q.is_file() and ask_person.take(folder, "q-0001") is None
-        page.shot(SHOTS / "gateway-question-panel-1280.png")
+        _shot(page, "gateway-question-panel-1280.png")
         # Its spending limit: the run pauses at it, Setup and the corner say so.
         (folder / "host" / "status.json").write_text(json.dumps({
             "status": "paused", "reason": "budget", "detail": "the run's allowance is spent"}))

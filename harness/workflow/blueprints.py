@@ -320,14 +320,6 @@ def _representative(wf: str, bid: str) -> bool:
     return False
 
 
-# Returns: True when bid is a part a plan shows as no workflow of its own: an option's part
-#   that adds steps (not a lead or choice, which stands for its workflow), or Haskap's
-#   independent reviews.
-def hidden_part(bid: Any) -> bool:
-    wf = PARTS.get(bid) if isinstance(bid, str) else None
-    return wf is not None and not _representative(wf, bid)
-
-
 # Returns: The ids a person or Haskap chooses from: every blueprint but the
 #   parts, in listing order.
 def selectable() -> list[str]:

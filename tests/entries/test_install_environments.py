@@ -22,7 +22,7 @@ import tarfile
 import pytest
 import yaml
 
-from harness.entries import install, manifest, registry, py_source_build
+from harness.entries import install, manifest, py_source_build, registry
 from harness.runtime import toolchains
 from harness.runtime.toolchain_install import InstallError
 from tests.entries.test_install import _can_install, entry_with_index  # noqa: F401

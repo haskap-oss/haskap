@@ -7,12 +7,7 @@
 
 from __future__ import annotations
 
-import json
-from pathlib import Path
-
-import pytest
-
-from harness.entries import install, registry, support
+from harness.entries import registry, support
 from harness.entries.contract import RunContext
 from harness.entries.manifest import CONNECTIONS
 

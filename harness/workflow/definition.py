@@ -193,15 +193,6 @@ def workflow_kind(definition: dict[str, Any] | None) -> str:
     return str(w.get("kind") or "") if isinstance(w, dict) else ""
 
 
-# Returns: The compiled team a saved definition records as "<id>@<version>" (its
-#   workflow), or "" when not a current definition.
-def workflow_ref(definition: dict[str, Any] | None) -> str:
-    if not isinstance(definition, dict) or definition.get("version") != CURRENT:
-        return ""
-    w = definition.get("workflow")
-    return f"{w['id']}@{w.get('version')}" if isinstance(w, dict) and w.get("id") else ""
-
-
 CANDIDATE_CHECKS = ("browser_acceptance", "visual_inspector")
 
 
@@ -351,7 +342,6 @@ def default_definition(config: PipelineConfig, config_path: Path | str,
 
         params["allowance_approved"] = True
     return v4.canonical(agents.derive(params), config, config_path)
-
 
 
 # ------------------------------------------------------------------ validation

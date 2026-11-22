@@ -19,7 +19,7 @@ import hashlib
 import json
 import re
 from collections import Counter
-from collections.abc import Iterable, Sequence
+from collections.abc import Sequence
 from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
@@ -39,7 +39,7 @@ CONNECTION = {
 # run that used it says so in ``billing_routes`` (``SIGNED_IN``).
 KIMI_SIGNIN = "Kimi Code (Kimi sign-in)"
 # The routes of the run being described that it reached through a sign-in, set
-# while one run's report or page is built (``signed_in_routes``).
+# while one run's report or page is built.
 SIGNED_IN: ContextVar[frozenset[str]] = ContextVar("haskap_signed_in_routes", default=frozenset())
 # The plan runtime a plan call names, as the connection that served it.
 PLAN_RUNTIME_ROUTE = {"claude-code": "claude-code", "openai": "chatgpt", "chatgpt": "chatgpt",
@@ -108,33 +108,6 @@ def connection_of(route: str) -> str:
     return CONNECTION.get(route, route)
 
 
-# Returns the connection a plan call's runtime name stands for, by name.
-def plan_connection(runtime: str) -> str:
-    if runtime == "kimi-code-signin":
-        return KIMI_SIGNIN
-    return connection_of(PLAN_RUNTIME_ROUTE.get(runtime, runtime))
-
-
-# Returns the routes a run reached through a sign-in rather than a key, from its own
-# records only: billing_routes with kimi_via "signin", or a plan_call whose provider is
-# "kimi-code-signin" (both give "kimi-code").
-def signed_in_routes(records: Iterable[dict]) -> frozenset[str]:
-    out: set[str] = set()
-    for e in records:
-        ev = e.get("event")
-        if (ev == "billing_routes" and e.get("kimi_via") == "signin") or (
-                ev == "plan_call" and e.get("provider") == "kimi-code-signin"):
-            out.add("kimi-code")
-    return frozenset(out)
-
-
-# Returns an API connection by name from the provider, or else the model id's prefix;
-# an unknown one is "<name> API", none at all "".
-def api_connection(provider: str, model: str = "") -> str:
-    name = provider or model.split("/", 1)[0]
-    return connection_of(name) if name in CONNECTION else (f"{name} API" if name else "")
-
-
 # Returns the model family of a model id (harness.review.families.model_family), or ""
 # when it cannot be read.
 def family_of(model: str) -> str:
@@ -143,16 +116,6 @@ def family_of(model: str) -> str:
 
         return model_family(model or "")
     except Exception:  # noqa: BLE001 - a label
-        return ""
-
-
-# Returns an epoch time as ISO 8601 UTC to the second, or "" when it is not one.
-def iso_of(epoch: Any) -> str:
-    try:
-        from datetime import UTC, datetime
-
-        return datetime.fromtimestamp(float(epoch), UTC).isoformat(timespec="seconds")
-    except (TypeError, ValueError, OverflowError, OSError):
         return ""
 
 
@@ -178,19 +141,6 @@ def sha256_of(path: Path, cap: int = 1 << 30) -> str:
 # Returns a snake_case word with underscores as spaces.
 def _spaced(value: Any) -> str:
     return re.sub(r"_", " ", _s(value))
-
-
-# Returns a regex match's text with underscores as spaces.
-def _unscore(match: re.Match) -> str:
-    return _spaced(match.group(0))
-
-
-# Returns an id nobody named, as words ("builder-a" as "Builder A").
-def _pretty(ident: str) -> str:
-    words = [w for w in re.split(r"[-_.\s]+", _s(ident)) if w]
-    if not words:
-        return _s(ident)
-    return " ".join([words[0][:1].upper() + words[0][1:]] + [w.upper() if len(w) == 1 else w for w in words[1:]])
 
 
 # What the page and the report say is removed, once, so the claim is one

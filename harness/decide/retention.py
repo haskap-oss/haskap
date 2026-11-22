@@ -372,24 +372,6 @@ def prune_siblings(*, origin: Path, copy_root: Path, runs_root: Path, keep: Path
     return delete(p)[0]
 
 
-# Returns: The proposal as text for a person to read before agreeing to it.
-def format_plan(p: Plan, *, archive_root: Path) -> str:
-    lines = [f"archive: {archive_root}", f"scanned: {p.scanned} run(s)"]
-    if not p.candidates:
-        lines.append("nothing selected for deletion")
-    else:
-        lines.append(f"would delete {len(p.candidates)} run(s), "
-                     f"{p.bytes / 1e6:.1f}MB:")
-        for c in sorted(p.candidates, key=lambda c: -c.bytes):
-            lines.append(f"  {c.run_id:<24} {c.bytes / 1e6:>6.2f}MB  "
-                         f"{c.status:<22} {c.reason}")
-    if p.protected:
-        lines.append(f"protected ({len(p.protected)}):")
-        for run_id, why in p.protected:
-            lines.append(f"  {run_id:<24} {why}")
-    return "\n".join(lines)
-
-
 # Removes exactly the directories the plan names (shutil.rmtree each), so what is removed is
 #   what was shown; it never recomputes the selection.
 # Returns: (deleted ids, [(id, error)] for each OSError; the rest are still attempted).

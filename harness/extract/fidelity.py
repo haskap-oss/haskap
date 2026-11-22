@@ -457,11 +457,6 @@ def load_wire_suite(path: Path) -> WireSuite:
                              expect=dict(c.get("expect") or {})) for c in data["cases"]))
 
 
-# Returns: Whether ``path``'s suite is a wire suite.
-def is_wire_suite(path: Path) -> bool:
-    return (yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}).get("method") == "wire"
-
-
 def _first_body_difference(a, b, where: str = "") -> str:
     if type(a) is not type(b):
         return f"{where or '.'}: {json.dumps(a)[:160]} != {json.dumps(b)[:160]}"

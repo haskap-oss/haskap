@@ -18,12 +18,11 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import tarfile
 import tempfile
-
+from pathlib import Path
 
 SDK = Path("system_upstream/openhands-sdk")
 SDK_PACKAGES = ("openhands-sdk", "openhands-tools", "openhands-workspace",

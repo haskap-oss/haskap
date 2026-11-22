@@ -18,9 +18,8 @@ from pathlib import Path
 from unittest import mock
 
 from harness.machines import capabilities
-from harness.runtime import host_view, macos_seatbelt
+from harness.runtime import host_view, macos_seatbelt, toolchains
 from harness.runtime import toolchain_install as ti
-from harness.runtime import toolchains
 
 TEAM = "EQHXZ8M8AV"
 GOOD = {

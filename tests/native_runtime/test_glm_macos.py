@@ -26,10 +26,10 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from harness.runtime import macos_net, macos_seatbelt  # noqa: E402
-from harness.subscription import claude_code as cc  # noqa: E402
-from harness.subscription import claude_runtime as cr  # noqa: E402
-from harness.subscription import glm_macos, native_claude  # noqa: E402
+from harness.runtime import macos_net, macos_seatbelt
+from harness.subscription import claude_code as cc
+from harness.subscription import claude_runtime as cr
+from harness.subscription import glm_macos, native_claude
 
 FAKE_KEY = "test-not-a-real-key"
 ENDPOINT = "https://api.z.ai/api/anthropic"

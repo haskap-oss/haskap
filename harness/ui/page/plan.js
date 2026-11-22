@@ -49,7 +49,6 @@ const PLAN_CSS = `
 .plan-card .plan-res .request-limit{margin:0}
 .plan-card .plan-shown:empty{display:none}
 .plan-card .plan-shown p{margin:0;font-size:14px}
-.start-reasons{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:4px}
 .plan-card .plan-shown .sec{margin:0;padding:0;border:0}
 .plan-card .plan-acts{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px}
 .plan-card .plan-acts .plan-details-link{margin-left:auto;font-size:13.5px}

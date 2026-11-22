@@ -195,11 +195,6 @@ def _dies_with_this_thread(argv: list[str]) -> list[str]:
     return [sys.executable, "-I", "-S", "-c", _DIE_WITH_PARENT, str(os.getpid()), *argv]
 
 
-# Raised in run_spec_turn when this window stopped before the turn's child started.
-class _WindowStopping(Exception):
-    pass
-
-
 # A child run this process started: its run id, process and stderr file.
 @dataclass
 class StartedRun:

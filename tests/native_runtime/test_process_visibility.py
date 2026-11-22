@@ -21,7 +21,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from harness.runtime import macos_sandbox, macos_seatbelt, macos_worker  # noqa: E402
+from harness.runtime import macos_sandbox, macos_seatbelt, macos_worker
 
 MAC = sys.platform == "darwin" and os.path.isfile(macos_seatbelt.SANDBOX_EXEC)
 HELPER_ABSENT = (not MAC) or macos_worker.installation_problems() == [macos_worker.REASON_NOT_INSTALLED]

@@ -105,7 +105,7 @@ def skill_name(text: str, slug: str) -> str:
     fm, body = front_matter(text)
     title = str(fm.get("title") or "").strip()
     if not title:
-        m = re.search(r"^#\s+(.+)$", body, re.M)
+        m = re.search(r"^#\s+(.+)$", body, re.MULTILINE)
         if m:
             title = re.split(r"\s+[—–-]\s+|:\s|\s+\(", m.group(1).strip(), maxsplit=1)[0]
             title = re.sub(r"\s+Skill$", "", title).strip(" #*`")
@@ -237,8 +237,8 @@ def jobs(home: Path) -> list[dict]:
 def others(home: Path) -> list[dict]:
     out = []
     for folder, name, what in (("packages", "Packages it installed",
-                                "What it installed on first use, each checked against its "
-                                "sha256"),
+                                ("What it installed on first use, each checked against its "
+                                "sha256")),
                                ("python-extras", "Python extras",
                                 "Python packages added from its own lock")):
         p = home / folder
@@ -252,11 +252,6 @@ def others(home: Path) -> list[dict]:
 # Returns: Everything it keeps, by kind (see the header).
 def items(home: Path) -> list[dict]:
     return [*skills(home), *memories(home), *sessions(home), *jobs(home), *others(home)]
-
-
-# Returns: The size its sessions take (its session store and transcripts).
-def sessions_size(home: Path) -> int:
-    return _size(_db(home)) + _size(home / "sessions")
 
 
 def _inside(home: Path, rel: str) -> Path:
@@ -283,8 +278,8 @@ def _session_text(home: Path, sid: str) -> str:
         msgs = con.execute("SELECT role, content, tool_name FROM messages WHERE session_id = ? "
                            "ORDER BY id LIMIT 2000", (sid,)).fetchall()
     when = time.strftime("%Y-%m-%d %H:%M", time.localtime(float(s[2] or 0)))
-    lines = [f"# {s[0] or 'Session'}", "", f"From {_words(str(s[1] or '')) or 'Haskap'}, "
-             f"started {when}.", ""]
+    lines = [f"# {s[0] or 'Session'}", "", (f"From {_words(str(s[1] or '')) or 'Haskap'}, "
+             f"started {when}."), ""]
     who = {"user": "You", "assistant": "Hermes", "system": "Instructions"}
     for role, content, tool in msgs:
         if role == "tool":

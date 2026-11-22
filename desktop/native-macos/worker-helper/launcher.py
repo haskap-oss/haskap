@@ -536,7 +536,7 @@ class Server:
         while True:
             try:
                 conn, _ = listener.accept()
-            except socket.timeout:
+            except TimeoutError:
                 with self.lock:
                     idle = self.active == 0 and time.monotonic() - self.last > IDLE_SECONDS
                 if idle and self.state.holder is None:

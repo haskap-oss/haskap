@@ -303,19 +303,6 @@ def _capped(items: list[Item], cap: int) -> list[Item]:
 
 # ------------------------------------------------------------------ sessions
 
-# Returns: The files a session's items are read from: its file and every ticket file its
-#   header names (current and earlier versions), from the header line.
-def session_files(tickets_root: Path, sid: str, head: dict | None) -> list[Path]:
-    from harness.decide import spec_session
-
-    out = [spec_session.path_for(tickets_root, sid)]
-    head = head or {}
-    for p in [head.get("ticket_path"), *[v.get("path") for v in head.get("ticket_versions") or []
-                                         if isinstance(v, dict)]]:
-        if p:
-            out.append(Path(resolved(str(p))))
-    return out
-
 
 # Returns: The resolved ticket paths a session's header names (current first).
 def session_tickets(head: dict | None) -> list[str]:

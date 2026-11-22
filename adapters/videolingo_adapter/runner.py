@@ -28,7 +28,7 @@ from pathlib import Path
 
 import yaml
 
-from adapters._shared import grant_env, model_env, pinned_files
+from adapters._shared import grant_env, pinned_files
 from adapters.kokoro_onnx_adapter import runner as kokoro
 from harness.entries.contract import LaunchPlan, Outcome
 

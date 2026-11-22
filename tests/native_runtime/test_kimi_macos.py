@@ -32,9 +32,9 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 _FRESH = "harness.subscription.kimi_server" not in sys.modules
 
-from harness.runtime import macos_net, macos_seatbelt  # noqa: E402
-from harness.subscription import kimi_macos  # noqa: E402
-from harness.subscription import kimi_server as ks  # noqa: E402
+from harness.runtime import macos_net, macos_seatbelt
+from harness.subscription import kimi_macos
+from harness.subscription import kimi_server as ks
 
 MAC = sys.platform == "darwin" and os.path.isfile(macos_seatbelt.SANDBOX_EXEC)
 
@@ -205,7 +205,7 @@ class Kernel(unittest.TestCase):
                                 text=True, env={"PATH": "/usr/bin:/bin"})
 
     def test_the_supervisor_hands_over_a_loopback_listener_and_nothing_binds(self):
-        code = (f"import socket,os\ns=socket.socket(fileno=int({{fd}}));s.listen(4)\n"
+        code = ("import socket,os\ns=socket.socket(fileno=int({fd}));s.listen(4)\n"
                 "c,_=s.accept();c.sendall(b'ok');c.close()\n"
                 "t=socket.socket()\ntry:t.bind(('0.0.0.0',0));print('bound')\n"
                 "except PermissionError:print('refused')")

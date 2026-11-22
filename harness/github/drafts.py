@@ -1673,37 +1673,6 @@ def collect(run_id: str, drafting_run_id: str, runs_root: Path) -> dict:
     return answer
 
 
-# Returns a definition holding only the drafting agent and the request's entries, for the
-# plan broker's supervisor (harness.subscription.broker.supervise).
-def definition_for(request: Mapping) -> dict:
-    from harness.workflow.definition import CURRENT
-
-    chain = [{"route": e["route"], "model": e["model"]} for e in request.get("entries") or []]
-    return {"version": CURRENT,
-            "parameters": {"agents": {AGENT: {"profile": PROFILE, "parent": None, "chain": chain}}}}
-
-
-# Hands a staged request to its drafting child: read where the UI staged it (outside every
-# agent's reach) and written into the child's own run directory, which the sandbox mounts.
-# Returns: ("", the request), or (why not, {}) for a run id that is not one, no staged
-#   request, or a request for another run.
-# Side effects: writes own_dir/request.json.
-def hand_in(run_id: str, drafting_run_id: str, own_dir: Path) -> tuple[str, dict]:
-    from harness.github.record import RUN_ID
-
-    if not RUN_ID.fullmatch(run_id or "") or not RUN_ID.fullmatch(drafting_run_id or ""):
-        return "not a run id", {}
-    try:
-        request = json.loads(staged_request(run_id, drafting_run_id).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return "no drafting request was staged for this call", {}
-    if not isinstance(request, dict) or request.get("run_id") != run_id:
-        return "the staged request is for another run", {}
-    own_dir.mkdir(parents=True, exist_ok=True)
-    (own_dir / REQUEST).write_text(json.dumps(request, sort_keys=True), encoding="utf-8")
-    return "", request
-
-
 # Writes a drafting child's answer into its own run directory, atomically.
 def write_answer(own_dir: Path, answer: Mapping) -> None:
     own_dir.mkdir(parents=True, exist_ok=True)

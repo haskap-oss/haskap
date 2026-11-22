@@ -124,7 +124,7 @@ def environment(gate: HostGate) -> dict[str, str]:
     return env
 
 
-_ALLOW = re.compile(r'^\(allow network[^\n]*$', re.M)
+_ALLOW = re.compile(r'^\(allow network[^\n]*$', re.MULTILINE)
 
 
 # Returns: the reasons profile_text (a finished Seatbelt profile) grants network

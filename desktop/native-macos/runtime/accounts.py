@@ -13,11 +13,10 @@ from __future__ import annotations
 
 import json
 import os
-from pathlib import Path
 import subprocess
 import tempfile
 from collections.abc import Mapping
-
+from pathlib import Path
 
 PROVIDERS = {
     "claude-code": {"name": "Claude subscription", "command": "claude", "args": ("auth", "status", "--json")},

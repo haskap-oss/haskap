@@ -11,7 +11,6 @@ import argparse
 import html
 import json
 import os
-import platform
 import shlex
 import shutil
 import socket

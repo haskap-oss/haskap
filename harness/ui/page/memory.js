@@ -14,21 +14,15 @@
 //   catalog entry keeps (Open lists its files, each rendered; Forget asks first); and Forget
 //   everything. Edit and Add a note always open a pop-up (textPop); forgetting a project, an
 //   entry's memory or everything opens a pop-up listing what goes and what stays (forgetPop).
-//   Also the switch on Haskap conversation ("Use project memory here") and the start forms'
-//   "Don't use memory for this run" box (memoryRunBox).
-// Used by: index.html renderSettings (drawMemorySettings), page/plan.js (memoryRunBox),
-//   page/new_planner.js (memoryConversationSwitch), page/entry_setup.js (the .mem-doc look);
+// Used by: index.html renderSettings (drawMemorySettings), page/entry_setup.js (the .mem-doc look);
 //   reads GET /api/memory, /api/memory/projects and /api/entry-memory, /api/entries/<id>/kept-item,
 //   and saves with POST /api/memory/... (harness.ui.memory_routes, harness.memory) and
 //   /api/entries/<id>/home/delete (harness.ui.entry_setup_routes).
 
 const MEMORY_CSS = `
-.mem-run{display:flex;gap:8px;align-items:flex-start;margin:6px 0}
-.mem-run small{display:block;color:var(--dim)}
 .mem-doc{font-size:14px;line-height:1.6}
 .mem-doc h3{font-size:20px;margin:0 0 8px}.mem-doc h4{font-size:15px;margin:16px 0 6px}
 .mem-doc code{font-family:var(--mono);font-size:12.5px;background:var(--panel);padding:1px 5px;border-radius:min(5px,var(--r-cap))}
-.mm-page{display:grid;gap:0}
 .mm-off-note{margin:0 20px 16px;padding:10px 14px;border-radius:var(--r-box);background:var(--panel);font-size:13.5px;color:var(--ink)}
 .mm-dim .mm-item-t,.mm-dim .mm-pn,.mm-dim .mm-rem,.mm-dim>.set-row .set-t{color:var(--dim)}
 .mm-list{list-style:none;margin:0;padding:0}
@@ -722,39 +716,4 @@ async function memoryEntriesCard(page, tell){
     draw(k); card.append(r);
   }
   page.append(card);
-}
-
-// A start form's box: "Don't use memory for this run". info is the form's "memory" ({available,
-// facts}); returns {box, off()} or null when memory has nothing to give here (Remember between
-// runs off, the project left out, nothing remembered).
-function memoryRunBox(info, part){
-  if (!info || !info.available || !info.facts) return null;
-  const lab = el('label', 'mem-run'); lab.dataset.part = part || 'memory-run';
-  const c = el('input'); c.type = 'checkbox'; c.dataset.part = (part || 'memory-run') + '-off';
-  const w = el('span');
-  w.append(el('b', null, 'Don’t use memory for this run'),
-    el('small', null, 'Haskap remembers ' + info.facts + (info.facts === 1 ? ' fact' : ' facts') + ' it can give this run. Tick this to give none, and keep nothing from it.'));
-  lab.append(c, w);
-  return {box: lab, off: () => c.checked};
-}
-
-// A conversation with Haskap's switch: use project memory here (on by default while Remember
-// between runs is on and the project isn't left out). state is the view's memory_state.
-function memoryConversationSwitch(cid, state){
-  if (!state || !state.available) return null;
-  const lab = el('label', 'mem-run'); lab.dataset.part = 'planner-memory';
-  const c = el('input'); c.type = 'checkbox'; c.checked = !!state.on; c.dataset.part = 'planner-memory-on';
-  const w = el('span');
-  const words = () => state.on ? (state.given ? 'Haskap was given ' + state.given + (state.given === 1 ? ' fact' : ' facts') + ' from memory.' : 'Nothing remembered fits yet.') : 'Off here: nothing is given or kept.';
-  const note = el('small', null, words());
-  w.append(el('b', null, 'Use project memory here' + (state.project ? ' (' + state.project + ')' : '')), note);
-  c.onchange = async () => {
-    c.disabled = true;
-    const out = await post('/api/agents/c/' + encodeURIComponent(cid) + '/memory', {use: c.checked}).catch(e => reachError(e));
-    c.disabled = false;
-    if (out && out.ok) { state.on = out.memory; note.textContent = words() + ' From the next message.'; }
-    else { c.checked = !c.checked; note.textContent = (out && out.error) || 'Not saved.'; }
-  };
-  lab.append(c, w);
-  return lab;
 }

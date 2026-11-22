@@ -250,7 +250,6 @@ def test_on_a_saved_machine_the_jail_there_reaches_the_relay_here(tmp_path, site
                                                                    monkeypatch):
     # The browser and its relay stay on this computer; the entry's jail on the machine reaches
     # them through the tunnel home, with the same checks, count and record.
-    from harness.entries import remote
 
     monkeypatch.setattr("harness.machines.placement.any_ready", lambda: "")
     outcome, said, rows, events = _run(tmp_path, [["goto", site + "/"],

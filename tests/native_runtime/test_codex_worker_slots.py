@@ -253,7 +253,7 @@ class SameUserCodexThroughLease(unittest.TestCase):
         config = {"protocol": 1, "owner_uid": os.getuid(), "python": sys.executable,
                   "slots": [{"index": 1, "uid": slot.uid, "gid": slot.gid,
                              "root": str(slot.root(layout))}]}
-        state = launcher.SlotState(config, config["slots"][0], processes=lambda: [],
+        state = launcher.SlotState(config, config["slots"][0], processes=list,
                                    kill_all=lambda: None)
         server = launcher.Server(config, config["slots"][0], state)
         server.active = 1

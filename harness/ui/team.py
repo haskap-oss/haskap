@@ -17,7 +17,6 @@ from typing import Any
 
 from harness import catalog as cat_mod
 from harness.catalog.enforcement import TOOL_LABELS
-from harness.config import PipelineConfig
 
 CLASSES = cat_mod.CLASSES
 
@@ -79,33 +78,6 @@ def profiles(parameters: dict[str, Any]) -> list[dict]:
             entry["instances"] = {"count": n, "min": p.instances["min"], "max": p.instances["max"]}
         out.append(entry)
     return out
-
-
-# Describes the workflow team t a stack compiles to (harness.workflow.stack) for the setup page.
-# Inputs: bounds gives "max_rounds" and "builders" (the most builders the configured
-#   plan allows).
-# Returns: the entry dict; for a build workflow its builder range is capped at
-#   bounds["builders"], and when the team's minimum is above that the entry has
-#   "available": False with the reason in "unavailable".
-# Errors: through the catalogue when a member profile is unknown.
-def workflow_entry(t, config: PipelineConfig, bounds: dict[str, Any]) -> dict:
-    cat = cat_mod.catalog()
-    entry = {"id": t.id, "version": t.version, "name": t.name, "summary": t.summary,
-             "useful_when": t.useful_when, "workflow": t.workflow, "meta": t.meta,
-             "members": [{"profile": m.profile, "part": m.part,
-                          "name": cat.profile(m.profile).name} for m in t.members],
-             "sharing": [list(x) for x in t.sharing], "max_rounds": bounds["max_rounds"],
-             "available": True, "order": t.order}
-    if t.workflow == "build":
-        lo = t.builders.get("min", 1)
-        hi = min(t.builders.get("max", 1), bounds["builders"])
-        entry["builders"] = {"default": max(lo, min(t.builders.get("default", 1), hi)),
-                             "min": lo, "max": hi}
-        if lo > hi:
-            entry["available"] = False
-            entry["unavailable"] = (f"Needs {lo} builders; this setup allows "
-                                    f"{bounds['builders']}.")
-    return entry
 
 
 # What a profile's authority means for the page: can it block, or only advise.

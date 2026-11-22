@@ -21,8 +21,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 _FRESH = "harness.subscription.kimi_server" not in sys.modules
 
-from harness.runtime import macos_sockets  # noqa: E402
-from harness.subscription import kimi_server as ks  # noqa: E402
+from harness.runtime import macos_sockets
+from harness.subscription import kimi_server as ks
 
 
 def tearDownModule():

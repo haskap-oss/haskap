@@ -20,12 +20,20 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from harness import providers  # noqa: E402
-from harness.providers import accounts, connections  # noqa: E402
-from harness.runtime import macos_sandbox  # noqa: E402
-from harness.subscription import (claude_code, claude_signin, glm_coding, glm_macos,  # noqa: E402
-                                  native_claude, native_codex, policy, store)
-from harness.ui import platform_text  # noqa: E402
+from harness import providers
+from harness.providers import accounts, connections
+from harness.runtime import macos_sandbox
+from harness.subscription import (
+    claude_code,
+    claude_signin,
+    glm_coding,
+    glm_macos,
+    native_claude,
+    native_codex,
+    policy,
+    store,
+)
+from harness.ui import platform_text
 
 LAUNCHER_REASON = ("Native agent runs are off on this Mac: the same-user isolation checks did "
                    "not all pass. Agent commands remain blocked; chat remains available.")

@@ -45,7 +45,7 @@ def _entry_points(m) -> list[dict]:
 #   binary pinned by its hash (no commit: its version need not be a tag of the repository).
 def pinned_url(up) -> str:
     repo = str(up.repo or "").rstrip("/")
-    repo = repo[:-4] if repo.endswith(".git") else repo
+    repo = repo.removesuffix(".git")
     if not up.commit:
         return repo
     host = repo.split("/")[2] if repo.count("/") >= 4 else ""

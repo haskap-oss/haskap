@@ -21,7 +21,12 @@ from harness.runtime import agent_profiles as ap
 from harness.ui import agents_page, agents_routes
 from harness.workflow import custom_workflows as cw
 from tests.haskap_agents.test_haskap_agents import CLAUDE, TASK, opener
-from tests.planning.test_custom_workflows import CFG, _agent, _independent, team  # noqa: F401
+from tests.planning.test_custom_workflows import (  # noqa: F401
+    CFG,
+    _agent,
+    _independent,
+    team,
+)
 from tests.support import team_world as tw
 
 

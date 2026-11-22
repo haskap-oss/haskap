@@ -81,8 +81,8 @@ class EmptyStep(unittest.TestCase):
     def test_a_step_that_reads_as_empty_is_refused(self):
         from harness.specialists import cad_kernel_worker as w
 
-        empty = types.SimpleNamespace(name="part1", faces=lambda: [], edges=lambda: [])
-        solid = types.SimpleNamespace(name="body", faces=lambda: [object()], edges=lambda: [])
+        empty = types.SimpleNamespace(name="part1", faces=list, edges=list)
+        solid = types.SimpleNamespace(name="body", faces=lambda: [object()], edges=list)
         for parts, ok in (([empty], False), ([solid], True), ([empty, solid], True)):
             kernel = types.SimpleNamespace(import_step=lambda path, parts=parts: parts)
             with mock.patch.dict(sys.modules, {"kernel": kernel}):

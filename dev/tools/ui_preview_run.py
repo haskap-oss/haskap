@@ -9,7 +9,7 @@ They use no application imports, filesystem records, credentials or providers.
 from __future__ import annotations
 
 from copy import deepcopy
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 RUN_ID = "preview"
 REVIEW_ROUTE = "#run/preview/review"
@@ -93,7 +93,7 @@ def review_fixture(path: str) -> tuple[int, dict] | None:
 def working_live() -> dict:
     """A frozen, synthetic running record for the real active-agent view."""
     live = review_live()
-    started = (datetime.now(timezone.utc) - timedelta(seconds=42)).isoformat()
+    started = (datetime.now(UTC) - timedelta(seconds=42)).isoformat()
     live.update({"label": "Search improvements · fictional working example", "state": "running",
                  "running": True, "liveness": "alive", "started": started, "elapsed_s": 42,
                  "phase": {"phase": "working", "label": "Building", "next": "Builder A is implementing the search improvements. Fictional preview only."},
