@@ -59,12 +59,15 @@ def test_anything_not_on_the_list_or_unreadable_is_not_free(expr):
 
 def test_every_licence_the_catalog_uses_is_known():
     # Each licence a manifest names today is on the list, but Claude Code's, Academic
-    # Research Skills' (CC BY-NC 4.0), What-If Oracle's (CC BY-NC-SA 4.0), CodeQL's (GitHub's
-    # CodeQL Terms) and Unity's (Unity's terms, on the person's own plan), whose limit Haskap
-    # knows (NON_FREE_TERMS).
+    # Research Skills' (CC BY-NC 4.0), What-If Oracle's (CC BY-NC-SA 4.0), DeepSpot-M's
+    # (PolyForm Noncommercial), CodeQL's (GitHub's CodeQL Terms), Unity's (Unity's terms, on
+    # the person's own plan) and Rowan's (Rowan's terms, on the person's own account), whose
+    # limit Haskap knows (NON_FREE_TERMS).
     used = {m.upstream.licence for m in ALL.values()}
     assert {x for x in used if not areas.is_free(x)} == {"proprietary", "CC-BY-NC-4.0",
                                                          "CC-BY-NC-SA-4.0",
+                                                         "PolyForm-Noncommercial-1.0.0",
+                                                         "LicenseRef-Rowan-Terms",
                                                          "LicenseRef-GitHub-CodeQL-Terms",
                                                          "LicenseRef-Unity-Terms",
                                                          "LicenseRef-PortSwigger-Burp-Terms",
@@ -85,6 +88,12 @@ def test_what_a_licence_allows_and_how_it_is_written():
     # CodeQL's terms: open-source code, research and demonstrations only, asked about.
     assert areas.shown("LicenseRef-GitHub-CodeQL-Terms") == "GitHub CodeQL Terms"
     assert areas.terms("LicenseRef-GitHub-CodeQL-Terms")[1] == "open-source-only"
+    # Rowan's terms: its hosted service on the person's own account, whose plan Haskap asks
+    # about; not free, and not the "proprietary" of a program used on a subscription.
+    assert not areas.is_free("LicenseRef-Rowan-Terms")
+    assert areas.shown("LicenseRef-Rowan-Terms") == "Rowan Terms"
+    assert areas.terms("LicenseRef-Rowan-Terms")[1] == "own-plan"
+    assert areas.terms("PolyForm-Noncommercial-1.0.0")[1] == "non-commercial"
 
 
 # ------------------------------------------------------------------ entries
@@ -117,6 +126,12 @@ NOT_MAIN = {
     "steamcmd": ("non-free", ()),
     # CC BY-NC-SA 4.0 (the skill's own licence); it runs on Claude Code, Codex or OpenCode.
     "what-if-oracle": ("non-free", ()),
+    # PolyForm Noncommercial 1.0.0 (the skill's own licence); it runs on Claude Code, Codex or
+    # OpenCode.
+    "deepspot-m": ("non-free", ()),
+    # Rowan's terms (its skill's "Proprietary"), on the person's own Rowan account; it runs on
+    # Claude Code, Codex or OpenCode.
+    "rowan": ("non-free", ()),
 }
 
 

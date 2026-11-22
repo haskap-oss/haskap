@@ -1,0 +1,12 @@
+{
+  "repo": "https://github.com/K-Dense-AI/scientific-agent-skills",
+  "commit": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
+  "tag": "",
+  "licence": "PolyForm-Noncommercial-1.0.0",
+  "imported": "2026-11-22",
+  "tree_sha256": "5b502a0d2116a902b11ef9f3ae04908dc943f089e8b12e910047872de0280566",
+  "paths": [
+    "LICENSE.md",
+    "skills/deepspot-m"
+  ]
+}

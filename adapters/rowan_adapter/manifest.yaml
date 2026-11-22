@@ -1,0 +1,169 @@
+# adapters/rowan_adapter/manifest.yaml
+# Purpose: Rowan ("Run computational chemistry on Rowan"): the rowan skill of K-Dense's
+#   scientific-agent-skills (by Rowan Science), unmodified at the same commit as Scientific
+#   Skills, pinned in part (the skill's folder and the repository's licence) by its record in
+#   nonfree_upstream/rowan, run on a host agent (Claude Code, Codex or OpenCode) with Rowan's own
+#   Python client, rowan-python 3.2.0, installed with it, on the person's own Rowan account.
+# Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.packs,
+#   harness.entries.run, scripts/build_mirror.py (PIN_REFUSALS), tests/entries/
+#   test_nonfree_science_skills.py.
+#
+# Non-free: the skill declares its own licence, "Proprietary (API key required)", apart from the
+# repository's MIT licence (kept with it too), and drives Rowan Scientific's hosted service, used
+# under Rowan's Terms of Service (https://labs.rowansci.com/terms-of-service, last updated
+# September 17, 2025) with the person's own account and credits. So its licence is
+# LicenseRef-Rowan-Terms, it is its own entry in the non-free area (harness.entries.areas),
+# labelled so where its licence is shown, and Haskap asks before a plan uses it whether the
+# person's Rowan plan covers the work. Scientific Skills (main) does not carry it.
+#
+# Not redistributed: neither the skill's licence nor Rowan's terms grant a right to copy it
+# (the terms count Rowan's documentation as part of its service, reserve every right not granted
+# and forbid redistributing the service), so Haskap never carries or mirrors it
+# (scripts/build_mirror.py refuses it). Like every pinned source, the repository keeps only its
+# record; each person's own install fetches the skill from K-Dense's repository at the pinned
+# commit and accepts it only at the record's tree hash (harness.entries.upstream.restore).
+# rowan-python itself is MIT, installed from PyPI by hash.
+#
+# Its key: the person's Rowan API key (from https://labs.rowansci.com/account/settings),
+# connected in this entry's Setup (accounts: rowan) and handed to the run as ROWAN_API_KEY, the
+# variable rowan-python reads; a plan that uses it waits until it is connected. Its only host is
+# Rowan's API, api.rowansci.com (rowan-python's API_URL). Every workflow it submits runs on
+# Rowan's computers and spends the account's credits, billed to the person's account outside
+# Haskap's spending limit.
+schema: 1
+id: rowan
+name: Rowan
+summary: >-
+  Runs molecular modelling on Rowan's hosted service with your Rowan account: pKa and macropKa,
+  conformer and tautomer searches, docking and analogue docking, protein-ligand cofolding, MSA,
+  molecular dynamics, permeability and descriptors, in batches and multi-step pipelines.
+outcome: Run computational chemistry on Rowan
+kind: skill-pack
+shelf: research
+group: experiment
+upstream:
+  repo: https://github.com/K-Dense-AI/scientific-agent-skills
+  commit: 2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5
+  tag: ""
+  licence: LicenseRef-Rowan-Terms
+  licence_files: [LICENSE.md, skills/rowan/SKILL.md]
+  authors: Rowan Scientific Corporation (the skill and Rowan), in K-Dense Inc.'s collection
+source:
+  path: nonfree_upstream/rowan
+install:
+  # Rowan's client (requirements.in says what and why), every wheel by its hash.
+  method: pip-venv
+  lockfile: requirements.lock
+  python: "3.12"
+  # The skill is instructions, read from the pinned source; nothing of it is built.
+  source_use: path
+pack:
+  # Claude Code first: it is the Claude plan's own client; Codex is the ChatGPT plan's.
+  hosts: [claude-code, codex, opencode]
+  skills:
+    # It submits workflows that spend the person's Rowan credits; each command is checked
+    # first.
+    - {name: rowan, path: skills/rowan, risk: R3}
+  python: venv
+  brief: brief.md
+  env:
+    DO_NOT_TRACK: "1"
+    # Nothing installed from a package index while it runs: its packages are installed with it.
+    PIP_NO_INDEX: "1"
+# The person's Rowan API key, connected in this entry's Setup.
+accounts: [rowan]
+account_use:
+  rowan:
+    required: true
+    why: Every Rowan workflow runs on Rowan's service with your own API key and credits.
+notices:
+  - >-
+    Rowan's workflows run on Rowan's computers with your own Rowan account: connect your API key
+    in this entry's Setup. Each workflow spends your Rowan credits (free ones each week, more
+    paid), billed to your account, outside your spending limit.
+  - >-
+    The molecules and proteins it sends are kept on your Rowan account under Rowan's terms.
+entry_points:
+  - id: chemistry
+    summary: Submits the Rowan workflows the task asks for and writes their results, tables and structures in the working copy.
+    # Its host's entry point, run with the pack's skill offered.
+    uses: change
+    inputs:
+      - {name: task, kind: task}
+      # Files from the person's Library, read-only, outside the working copy
+      # (harness.record.library_inputs; harness.entries.run binds them and names
+      # each in the task).
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: change, kind: files}
+    timeout_s: 7200
+network:
+  models: proxy-only
+  search: none
+  # Rowan's API (rowan-python's API_URL), on port 443.
+  hosts: [api.rowansci.com]
+sandbox:
+  workspace: rw
+compute:
+  local: true
+  machine: true
+  gpu: none
+  memory_mb: 2048
+# Delivered by its host's adapter, exactly as the host delivers them (checked by
+# tests/entries/test_skill_packs.py).
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search: recorded
+  risky_commands: hooks
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R3
+  reasons:
+    - "Each workflow it submits runs on Rowan's hosted service and spends your Rowan credits, billed to your account, outside your spending limit. Each command is checked first."
+    - "It sends the molecules, sequences and protein structures of the task to Rowan (api.rowansci.com), where they are kept on your account under Rowan's terms."
+    - Its host runs rowan-python and RDKit, installed with it (each wheel checked against its hash), in the sandbox.
+tests:
+  offline: [tests/entries/test_skill_packs.py, tests/entries/test_nonfree_science_skills.py]
+  live: [claude_sub, chatgpt_sub]
+# Its own steps, from its skill (the SKILL.md's pattern, kept by the record of nonfree_upstream/
+# rowan: check the account's credits and workflows, prepare molecules (SMILES or 3D), submit a
+# workflow, wait for it and read its typed results, chaining workflows for a pipeline), on your
+# coding agent as this pack's host. One model; no rounds.
+graph:
+  rows:
+    - id: prepare
+      label: Prepare
+      steps:
+        - id: agent
+          kind: agent
+          label: Your coding agent
+          note: Following rowan
+          does: >-
+            Picks the Rowan workflows that fit the task, checks your account's credits and
+            workflows, and prepares the molecules and proteins (SMILES or 3D structures).
+    - id: submit
+      label: Submit
+      steps:
+        - id: rowan
+          kind: tool
+          label: Rowan
+          note: On your Rowan account
+          does: >-
+            Submits each workflow to Rowan's service with your API key and waits for its
+            results, chaining workflows where the task needs a pipeline.
+    - id: collect
+      label: Collect
+      steps:
+        - id: results
+          kind: check
+          label: Its results
+          note: Typed results, checked
+          does: >-
+            Reads each workflow's typed results, checks for failed or stopped runs, and writes
+            the tables and structures, with the credits spent.
+  edges:
+    - {from: agent, to: rowan}
+    - {from: rowan, to: results}

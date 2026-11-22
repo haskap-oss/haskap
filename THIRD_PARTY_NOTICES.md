@@ -8,9 +8,11 @@ components below are under their own licences.
 Haskap, and everything in this repository outside `nonfree_upstream/`, is open source.
 Catalog entries in `nonfree_upstream/`, and binary-only programs such as Claude Code, are
 not part of Haskap. Those in `nonfree_upstream/` are carried under their own licences,
-which allow redistribution; Claude Code, and the publishers' own programs that some of
-them install (the Android SDK, Burp Suite, CodeQL, SteamCMD and the Unity editor), are
-downloaded from their publishers at install and never carried.
+which allow redistribution, but for Rowan's skill, whose terms do not: Haskap keeps only its
+record, and each install fetches it from its original repository at the pinned commit.
+Claude Code, and the publishers' own programs that some of them install (the Android SDK,
+Burp Suite, CodeQL, SteamCMD and the Unity editor), are downloaded from their publishers at
+install and never carried.
 Nothing in Haskap requires any of them. Every entry ships its licence text word for word, in
 its upstream folder. Which licences are free is decided by one list,
 `harness/entries/areas.py` ([Free and non-free entries](docs/entries.md#free-and-non-free-entries)).
@@ -752,8 +754,9 @@ Each pack is kept unmodified in catalog_upstream/<id>, in full or in part as its
   often that of the tool they describe (MIT, Apache-2.0, BSD, GPL, CC-BY-4.0 and others), and
   primekg, glycoengineering and phylogenetics say "Unknown". The three skills whose licences
   are not free are left out of the import, so they are never downloaded with this entry:
-  what-if-oracle (CC BY-NC-SA 4.0, offered only as the What-If Oracle entry, below), rowan
-  ("Proprietary (API key required)") and deepspot-m (PolyForm-Noncommercial-1.0.0). Its scientific Python environment's 451 wheels are pinned by
+  what-if-oracle (CC BY-NC-SA 4.0), deepspot-m (PolyForm-Noncommercial-1.0.0) and rowan
+  ("Proprietary (API key required)"), each offered only as its own entry, below (What-If
+  Oracle, DeepSpot-M and Rowan). Its scientific Python environment's 451 wheels are pinned by
   hash in `adapters/scientific_skills_adapter/requirements.lock`, each under its own
   open-source licence (BSD, MIT, Apache-2.0, LGPL, GPL, MPL, CeCILL, ZPL and the PSF's; PyMuPDF
   2.0 and pymupdf4llm AGPL-3.0, with PyMuPDF's small built-in layout model; RDKit
@@ -885,6 +888,42 @@ Each pack is kept unmodified in catalog_upstream/<id>, in full or in part as its
   free for non-commercial use only, changed copies keep the same licence, and Haskap asks
   before a plan uses it whether the work is non-commercial. Its SKILL.md names no copyright
   line. It installs nothing.
+* **DeepSpot-M** (deepspot-m; the deepspot-m skill of
+  https://github.com/K-Dense-AI/scientific-agent-skills, commit
+  2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5, by the Ratschlab, ETH Zurich, in K-Dense Inc.'s
+  collection): PolyForm Noncommercial 1.0.0, as its SKILL.md declares; the repository's own
+  licence is MIT, Copyright (c) 2025 K-Dense Inc. **Non-free, not part of Haskap**: carried
+  unmodified in `nonfree_upstream/deepspot-m/` (the skill's folder and the repository's
+  LICENSE.md, word for word), as its licence allows; free for non-commercial use only, and
+  Haskap asks before a plan uses it whether the work is non-commercial. It installs, from PyPI
+  by hash and not redistributed (`adapters/deepspot_m_adapter/requirements.lock`): deepspotm
+  1.0.0 (PolyForm Noncommercial 1.0.0, the Ratschlab), PyTorch 2.7.1 and torchvision 0.22.1 as
+  their CPU-only builds (BSD-3-Clause), Transformers, PEFT and Accelerate (Apache-2.0), Lightning
+  (Apache-2.0), timm (Apache-2.0), the Hugging Face Hub (Apache-2.0), AnnData (BSD-3-Clause) and
+  their dependencies, each under its own open-source licence; and its tiling environment
+  (`adapters/deepspot_m_adapter/envs/histolab.lock`, the same pins as Scientific Skills':
+  histolab 0.7.0, Apache-2.0; OpenSlide from the openslide-bin wheel, LGPL-2.1; openslide-python
+  1.3.1, LGPL-2.1, built from its source archive at install) on python-build-standalone's
+  CPython 3.10.22. Its model's weights (https://huggingface.co/ratschlab/DeepSpotM, CC BY-NC-SA
+  4.0, gated by its authors) are never installed, carried or mirrored by Haskap: each run
+  downloads them with the person's own approved Hugging Face token, at revision
+  48be27af436a50e5c74175680ac2b7b2596a506b.
+* **Rowan** (rowan; the rowan skill of https://github.com/K-Dense-AI/scientific-agent-skills,
+  commit 2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5, by Rowan Scientific Corporation, in K-Dense
+  Inc.'s collection): "Proprietary (API key required)", as its SKILL.md declares, used under
+  Rowan's Terms of Service (https://labs.rowansci.com/terms-of-service, last updated September
+  17, 2025) with the person's own Rowan account (LicenseRef-Rowan-Terms); the repository's own
+  licence is MIT, Copyright (c) 2025 K-Dense Inc. **Non-free, not part of Haskap**, and **not
+  carried**: neither its licence nor Rowan's terms grant a right to copy it, so Haskap keeps
+  only its record (`nonfree_upstream/rowan/.haskap-upstream.json`, naming the skill's folder and
+  the repository's LICENSE.md), Haskap's mirror never copies it, and each person's own install
+  fetches it from K-Dense's repository at that commit, accepted only at the record's tree hash.
+  Haskap asks before a plan uses it whether the person's Rowan plan covers the work. It
+  installs, from PyPI by hash and not redistributed (`adapters/rowan_adapter/requirements.lock`):
+  rowan-python 3.2.0 (MIT, Copyright (c) Rowan Scientific Corporation), stjames 0.0.279 (MIT),
+  RDKit (BSD-3-Clause), pandas (BSD-3-Clause), FastAPI (MIT) and their dependencies, each under
+  its own open-source licence. Its workflows run on Rowan's service, api.rowansci.com, with the
+  person's API key and credits.
 
 ## Catalog entries: documents and diagrams
 

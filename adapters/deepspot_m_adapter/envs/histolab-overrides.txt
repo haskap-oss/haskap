@@ -1,0 +1,4 @@
+# adapters/deepspot_m_adapter/envs/histolab-overrides.txt
+# Purpose: The packages of histolab.in published only as source, kept out of the wheel lock and built from their archives instead (histolab.builds).
+# Used by: maintainers, when a pin moves.
+openslide-python ; sys_platform == "never"

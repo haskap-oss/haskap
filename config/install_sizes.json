@@ -96,7 +96,7 @@
    "default": true,
    "bytes": 40718411663,
    "needs_bytes": 43462749071,
-   "unknown_entries": 5,
+   "unknown_entries": 7,
    "parts": [
     {
      "id": "haskap",
@@ -120,7 +120,7 @@
     },
     {
      "id": "entries",
-     "name": "Catalog entries (49)",
+     "name": "Catalog entries (51)",
      "bytes": 36379940751
     }
    ],
@@ -321,6 +321,16 @@
      "area": "non-free"
     },
     {
+     "id": "deepspot-m",
+     "name": "DeepSpot-M",
+     "area": "non-free"
+    },
+    {
+     "id": "rowan",
+     "name": "Rowan",
+     "area": "non-free"
+    },
+    {
      "id": "pm-skills",
      "name": "PM Skills",
      "area": "main"
@@ -387,7 +397,7 @@
    "default": false,
    "bytes": 89417459599,
    "needs_bytes": 95642288015,
-   "unknown_entries": 9,
+   "unknown_entries": 11,
    "parts": [
     {
      "id": "haskap",
@@ -421,7 +431,7 @@
     },
     {
      "id": "entries",
-     "name": "Catalog entries (89)",
+     "name": "Catalog entries (91)",
      "bytes": 83567642511
     }
    ],
@@ -751,6 +761,16 @@
     {
      "id": "what-if-oracle",
      "name": "What-If Oracle",
+     "area": "non-free"
+    },
+    {
+     "id": "deepspot-m",
+     "name": "DeepSpot-M",
+     "area": "non-free"
+    },
+    {
+     "id": "rowan",
+     "name": "Rowan",
      "area": "non-free"
     },
     {

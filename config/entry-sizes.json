@@ -150,6 +150,12 @@
    "pin": "d5a51743b6d5-402499255c15",
    "source": 33329152
   },
+  "deepspot-m": {
+   "basis": "unknown",
+   "bytes": null,
+   "measured": "2026-11-22",
+   "why": "It is not installed on the computer its size was measured on, and its lockfile pins each package's hash, not its size."
+  },
   "devops-skills": {
    "basis": "measured",
    "bytes": 655360,
@@ -603,6 +609,12 @@
    "measured": "2026-11-20",
    "pin": "d74549e495c5-228dd5d1936f",
    "source": 58359808
+  },
+  "rowan": {
+   "basis": "unknown",
+   "bytes": null,
+   "measured": "2026-11-22",
+   "why": "It is not installed on the computer its size was measured on, and its lockfile pins each package's hash, not its size."
   },
   "scientific-skills": {
    "basis": "measured",

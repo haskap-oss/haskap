@@ -1,0 +1,6 @@
+# adapters/deepspot_m_adapter/envs/histolab-build.in
+# Purpose: The build requirements of histolab.builds, installed only into the copy of the environment its builds run in.
+#   Compiled: uv pip compile ... histolab-build.in -o histolab-build.lock
+# Used by: maintainers, when a pin moves.
+setuptools
+wheel

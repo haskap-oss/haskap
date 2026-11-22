@@ -1,0 +1,22 @@
+# adapters/deepspot_m_adapter/requirements.in
+# Purpose: DeepSpot-M's Python environment: deepspotm 1.0.0 with AnnData (its H5AD export), on
+#   PyTorch 2.7.1 and torchvision 0.22.1 on the CPU, Transformers 5.18.0, PEFT 0.21.1, Lightning 2.6.6 and
+#   Hugging Face Hub 1.33.0 (the versions its SKILL.md was checked with), with matplotlib for its
+#   whole-slide maps. Its "wsi" extra's other package, pyvips, is not here: it is published only as
+#   source, and neither the skill nor deepspotm imports it (the skill tiles slides with histolab,
+#   envs/histolab.in). Compiled into requirements.lock:
+#     uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 \
+#       --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-06 \
+#       requirements.in -o requirements.lock
+#   Each other package the newest release two weeks before it was pinned, within its bounds;
+#   wheels only. Its weights are not here: they are gated (see the manifest).
+# Used by: maintainers, when a pin moves.
+torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.7.1%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl
+torchvision @ https://download-r2.pytorch.org/whl/cpu/torchvision-0.22.1%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl
+deepspotm==1.0.0
+transformers==5.18.0
+peft==0.21.1
+lightning==2.6.6
+huggingface-hub==1.33.0
+anndata
+matplotlib

@@ -1,0 +1,12 @@
+{
+  "repo": "https://github.com/K-Dense-AI/scientific-agent-skills",
+  "commit": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
+  "tag": "",
+  "licence": "LicenseRef-Rowan-Terms",
+  "imported": "2026-11-22",
+  "tree_sha256": "76aa37eafd5d8cb7f9177931daee9cf0eadfd557e0b8e55670257fbd6df81c00",
+  "paths": [
+    "LICENSE.md",
+    "skills/rowan"
+  ]
+}

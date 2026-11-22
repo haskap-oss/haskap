@@ -1,0 +1,16 @@
+# adapters/rowan_adapter/requirements.in
+# Purpose: Rowan's Python environment: rowan-python 3.2.0 (Rowan's own client, MIT) with stjames
+#   0.0.279 (the versions its SKILL.md was checked with) and RDKit, which it uses for molecules,
+#   with pandas and FastAPI for its references' result tables and webhook handler. Compiled into
+#   requirements.lock:
+#     uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 \
+#       --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-06 \
+#       requirements.in -o requirements.lock
+#   Each other package the newest release two weeks before it was pinned, within its bounds;
+#   wheels only.
+# Used by: maintainers, when a pin moves.
+rowan-python==3.2.0
+stjames==0.0.279
+rdkit
+pandas
+fastapi

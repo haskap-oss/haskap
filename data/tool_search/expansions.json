@@ -307,6 +307,15 @@
     "People ask for this when the request is purely technical SEO, not content strategy or backlinks."
    ]
   },
+  "deepspot-m/deepspot-m": {
+   "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
+   "lines": [
+    "People ask for this when they have H&E histology slides and want to know which genes are likely expressed where, without running a spatial transcriptomics assay.",
+    "People ask for this when they want a virtual spatial transcriptomics map of a tumour section for marker genes such as EPCAM or CD3D.",
+    "People ask for this when they need predicted gene expression for every tile of a whole slide or a cohort of slides, saved as AnnData.",
+    "People ask for this when they want to add a gene expression channel to a pathology pipeline that only has the stained images."
+   ]
+  },
   "devops-skills/accessibility-compliance": {
    "pinned": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
    "lines": [
@@ -3764,6 +3773,15 @@
     "People ask for this when asking \"what could go wrong\", \"what am I missing\" or \"what could kill this\".",
     "People ask for this when wanting a revised plan with blind spots exposed, and a future-proofed strategy.",
     "People ask for this when saying \"stress test this plan\" or \"find the blind spots\"."
+   ]
+  },
+  "rowan/rowan": {
+   "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
+   "lines": [
+    "People ask for this when they need pKa or macropKa predictions for a series of drug candidates without running their own chemistry software.",
+    "People ask for this when they want conformers, tautomers or docking poses for molecules computed in the cloud from SMILES.",
+    "People ask for this when they want a protein and ligand cofolded or a docking campaign run for an analogue series on their Rowan account.",
+    "People ask for this when they need a batch chemistry pipeline, such as tautomer search then docking then molecular dynamics, run on Rowan's hosted computers."
    ]
   },
   "scientific-skills/13c-metabolic-flux": {

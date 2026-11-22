@@ -287,6 +287,12 @@ ACCOUNTS: dict[str, Account] = {a.id: a for a in (
            ("A science pack runs ESM protein models on EvolutionaryScale's Forge with your "
             "account."),
            (Field("ESM_API_KEY", "Forge API token"),), "https://forge.evolutionaryscale.ai"),
+          # Rowan's own entry (adapters/rowan_adapter): its skill's rowan-python reads it.
+          ("rowan", "Rowan",
+           ("Rowan runs molecular modelling workflows on Rowan's hosted service with your "
+            "account, spending its credits."),
+           (Field("ROWAN_API_KEY", "Rowan API key"),),
+           "https://labs.rowansci.com/account/settings"),
       )),
 )}
 
@@ -295,7 +301,7 @@ ACCOUNTS: dict[str, Account] = {a.id: a for a in (
 _BILLED = frozenset({
     "elevenlabs", "modelslab", "fal", "bfl", "ideogram", "stability", "replicate",
     "siliconflow", "minimax", "tencent", "volcengine", "modelscope", "nous-portal", "modal",
-    "dnanexus", "tamarind", "adaptyv", "parallel", "exa", "esm-forge"})
+    "dnanexus", "tamarind", "adaptyv", "parallel", "exa", "esm-forge", "rowan"})
 ACCOUNTS = {i: replace(a, billed=True) if i in _BILLED else a for i, a in ACCOUNTS.items()}
 
 

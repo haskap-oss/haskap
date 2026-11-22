@@ -57,12 +57,15 @@
 # * bgpt-paper-search: a remote MCP server of its own, which a pack does not give its host.
 # * omero-integration: omero-py needs zeroc-ice 3.6, which has no wheel for Python 3.12.
 # * diffdock: its code is not published as a package and its weights are not installed.
-# Not even imported (left out of catalog_upstream/scientific-skills, so never downloaded with
-# this entry), because their licences are not free:
-# * rowan: its SKILL.md declares a proprietary licence.
-# * what-if-oracle: its licence is CC BY-NC-SA 4.0 (non-commercial): offered as its own entry
-#   in the non-free area (adapters/what_if_oracle_adapter), not here.
-# * deepspot-m: its licence is PolyForm Noncommercial.
+# Not imported here (left out of catalog_upstream/scientific-skills, so never downloaded with
+# this entry), because their licences are not free: each is offered as its own entry in the
+# non-free area, at the same commit, not here:
+# * rowan: its SKILL.md declares a proprietary licence (Rowan's terms, on the person's own Rowan
+#   account): adapters/rowan_adapter.
+# * what-if-oracle: its licence is CC BY-NC-SA 4.0 (non-commercial):
+#   adapters/what_if_oracle_adapter.
+# * deepspot-m: its licence is PolyForm Noncommercial (its weights CC BY-NC-SA 4.0, gated):
+#   adapters/deepspot_m_adapter.
 schema: 1
 id: scientific-skills
 name: Scientific Skills
