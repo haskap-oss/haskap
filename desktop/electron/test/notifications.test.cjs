@@ -17,7 +17,7 @@ async function fixture({supported=true}={}){
   const electron={app,BrowserWindow:Window,Notification:Note,Tray:TrayStub,Menu:{buildFromTemplate:x=>x,setApplicationMenu(){}},dialog:{showMessageBox:async()=>({response:0})},ipcMain:{handle:(name,fn)=>handlers.set(name,fn)},protocol:{registerSchemesAsPrivileged(){},handle(){}},shell:{openExternal:async()=>{}}};
   const runtime={backendFor:()=>'docker',stopLocal:async()=>{},prepareRoot:()=>'/packaged/source',launch:async()=>'http://127.0.0.1:8765/'};
   const main=path.join(__dirname,'../main.cjs');
-  const context={require:name=>name==='electron'?electron:name==='./runtime.cjs'?runtime:name==='./policy.cjs'?policy:name==='./removal.cjs'?{}:name==='./legacy.cjs'?{offerRemoval:async()=>'skipped'}:name==='./signin.cjs'?{...require('../signin.cjs'),openTerminal:async()=>({})}:require(name),__dirname:path.dirname(main),process:{platform:'linux',env:{HASKAP_SKIP_LEGACY_CHECK:'1'},resourcesPath:'',execPath:process.execPath,pid:1},setTimeout,URL,Response,console};
+  const context={require:name=>name==='electron'?electron:name==='./runtime.cjs'?runtime:name==='./policy.cjs'?policy:name==='./removal.cjs'?{}:name==='./legacy.cjs'?{offerRemoval:async()=>'skipped'}:name==='./setup_flow.cjs'?require('../setup_flow.cjs'):name==='./signin.cjs'?{...require('../signin.cjs'),openTerminal:async()=>({})}:require(name),__dirname:path.dirname(main),process:{platform:'linux',env:{HASKAP_SKIP_LEGACY_CHECK:'1'},resourcesPath:'',execPath:process.execPath,pid:1},setTimeout,URL,Response,console};
   vm.runInNewContext(fs.readFileSync(main,'utf8'),context,{filename:'main.cjs'});await tick();
   await handlers.get('haskap:start')({sender:windows[0].webContents,senderFrame:windows[0].webContents.mainFrame});
   const ws=windows[1];
