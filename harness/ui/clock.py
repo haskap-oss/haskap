@@ -55,13 +55,3 @@ def text(epoch, today_fmt: str = "%H:%M", other_fmt: str = "%d %b %H:%M") -> str
         return ""
     now = datetime.now(t.tzinfo)
     return t.strftime(today_fmt if t.date() == now.date() else other_fmt)
-
-
-# Returns: The time of an ISO text as HH:MM where the viewer is; "" when it does not parse.
-#   A time without a zone is read as the computer's own.
-def iso_clock(iso: str) -> str:
-    try:
-        t = datetime.fromisoformat(str(iso))
-    except (TypeError, ValueError):
-        return ""
-    return text(t.timestamp(), "%H:%M", "%H:%M")

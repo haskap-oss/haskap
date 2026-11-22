@@ -190,7 +190,7 @@ class Session:
     # "request_limit", "at"}. Optional in the file.
     approval_carried: dict = field(default_factory=dict)
     # The person's own workflow chosen for this task before it was planned ("Use in a new
-    # task"; choose_workflow): its id ("cw-..."). Haskap plans with it and the
+    # task"): its id ("cw-..."). Haskap plans with it and the
     # recommendation keeps it unless the person asks for another (harness.agents.spec
     # preferred_of). Optional in the file.
     preferred_workflow: str = ""
@@ -645,37 +645,6 @@ def append(session: Session, who: str, text: str, *, request_id: str = "",
                               attachments=tuple(attachments), context=context or None))
 
 
-# Returns: The session a request opened (by request_id), or None; unreadable sessions are skipped.
-def find_by_request(tickets_root: Path, request_id: str) -> Session | None:
-    if not request_id:
-        return None
-    for p in sorted(sessions_root(tickets_root).glob("*.jsonl")):
-        try:
-            s = load(tickets_root, p.stem)
-        except SessionError:
-            continue
-        if s.request_id == request_id:
-            return s
-    return None
-
-
-# Returns: The message a request already saved in this session, or None. A message an edit
-#   replaced, or one an edit superseded, still counts as saved: a resent request is never a
-#   second message.
-def turn_for_request(session: Session, request_id: str) -> Turn | None:
-    if not request_id:
-        return None
-    found = next((t for t in session.turns if t.id == request_id), None)
-    if found is not None:
-        return found
-    for e in session.edits:
-        for t in [e.get("previous") or {}, *(e.get("superseded") or [])]:
-            if isinstance(t, dict) and t.get("id") == request_id and t.get("who") == "human":
-                return Turn(who="human", text=str(t.get("text") or ""), ts=str(t.get("ts") or ""),
-                            id=request_id)
-    return None
-
-
 # Returns: The stable id of the human message at turns[index]: the id it had before its first
 #   edit, else the request that sent it, else its place ("m<index>"). Every revision of a
 #   message keeps it.
@@ -707,13 +676,6 @@ def latest_human(session: Session) -> tuple[int, Turn | None]:
         if session.turns[i].who == "human":
             return i, session.turns[i]
     return -1, None
-
-
-# Returns: The edit a request already made in this session, or None.
-def edit_for_request(session: Session, request_id: str) -> dict | None:
-    if not request_id:
-        return None
-    return next((e for e in session.edits if e.get("request_id") == request_id), None)
 
 
 # Replaces the person's latest message with its next revision, on the session in memory (the
@@ -810,8 +772,6 @@ def end_operation(session: Session, state: str, *, error: str = "",
 # The harness's note, in the transcript, that the person asked to change the
 # task: the earlier version's text follows it, for Haskap to revise.
 CHANGE_REQUESTED = "CHANGE REQUESTED."
-# The system turn that tells Haskap which of the person's own workflows to plan with.
-WORKFLOW_CHOSEN = "WORKFLOW CHOSEN."
 # The harness's note, in the transcript, that the person asked for changes to a run's
 # candidate (Request changes): Haskap's facts about the candidate follow it.
 CHANGES_REQUESTED = "CHANGES REQUESTED TO A CANDIDATE."
@@ -894,16 +854,6 @@ def reopen_for_change(session: Session, *, sha256: str, ticket_text: str,
     return record
 
 
-# Records the person's own workflow wid (named name) as the one this task is planned with
-#   ("Use in a new task"), and tells Haskap so in a system turn. The caller saves.
-def choose_workflow(session: Session, wid: str, name: str) -> None:
-    session.preferred_workflow = wid
-    append(session, "system",
-           f"{WORKFLOW_CHOSEN} The person chose their own workflow {wid} \"{name}\" for this "
-           "task. Plan the task for it: put its id alone in setup.stack, unless they later ask "
-           "for another workflow.")
-
-
 # Words for the run-level web search choice of a plan (search_policy RUN_MODES).
 _SEARCH_WORDS = {"enable": "on for this run", "disable": "off for this run",
                  "profile": "as each agent's profile says"}
@@ -925,4 +875,3 @@ def current_plan_block(plan: dict) -> str:
     if plan.get("request_limit"):
         parts.append(f"request limit: {int(plan['request_limit'])} (set by the person)")
     return "CURRENT PLAN (as the person has it now): " + ("; ".join(parts) or "as proposed") + "."
-

@@ -1172,41 +1172,6 @@ def options_of(b, config=None) -> dict:
     return out
 
 
-# Returns: What the editor offers for every blueprint: its name, kind, roles with their
-#   choices, options, and what it uses and makes.
-def stage_options(config=None) -> dict:
-    from harness.catalog import agent_settings
-    from harness.workflow import blueprints as bp_mod
-
-    out = {}
-    for bid, b in _bps().items():
-        kind = "loop" if b.loop is not None else "build" if "build" in b.workflows and \
-            "investigate" not in b.workflows else "investigate" if "build" not in b.workflows \
-            else "build"
-        roles = [{"profile": r.profile, "name": role_name(b, r), "lead": r.lead,
-                  "fixed": bool(r.lead),
-                  "why": ("Runs with helpers: its agent leads them." if r.lead else ""),
-                  "parameters": dict(r.parameters),
-                  "agent_settings": agent_settings.workflow_view(r.lead or r.profile, r.parameters),
-                  "choices": choices(b, r)} for r in _roles(b)]
-        out[bid] = {"name": b.name, "short": b.short or b.name, "kind": kind,
-                    "workflows": list(b.workflows), "roles": roles, **options_of(b, config),
-                    "uses": [{"artifact": p.artifact, "name": bp_mod.ARTIFACTS[p.artifact][0]}
-                             for p in b.inputs],
-                    "makes": [{"artifact": p.artifact, "name": bp_mod.ARTIFACTS[p.artifact][0]}
-                              for p in b.outputs],
-                    # A part of a workflow (bp_mod.PARTS): the workflow it belongs to ("" for
-                    # Haskap's independent reviews); a workflow: its options.
-                    **({"part": bp_mod.PARTS[bid]} if bid in bp_mod.PARTS else {}),
-                    "options": [{"id": o["id"], "label": o["label"],
-                                 "part": bp_mod.selected_part(o, ()), "lead": bool(o.get("lead")),
-                                 **({"choices": [{k: c[k] for k in ("id", "label", "part")}
-                                                 for c in o["choices"]]}
-                                     if o.get("choices") else {})}
-                                for o in bp_mod.OPTIONS.get(bid, ())]}
-    return out
-
-
 # ------------------------------------------------------------------ agent steps
 
 STEP_ID_RE = re.compile(r"s[1-9][0-9]?")

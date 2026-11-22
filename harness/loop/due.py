@@ -62,13 +62,3 @@ def not_yet_due(completeness: Mapping, *, focus: Sequence[str], final: bool,
                               "not yet due: it names no criterion, so it is required at "
                               "the final verification")})
     return later
-
-
-# Tells whether a criterion is judged at this verification.
-# Returns: True when final is true, or the id is in focus or is a constraint id.
-def criterion_due(criterion_id: str, *, focus: Sequence[str], final: bool,
-                  constraints: Iterable[Mapping] = ()) -> bool:
-    if final:
-        return True
-    return criterion_id in set(focus) or criterion_id in {
-        str(c.get("id")) for c in constraints or () if isinstance(c, Mapping)}

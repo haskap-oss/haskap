@@ -3,8 +3,7 @@
 # Used by: harness.github.drafts (LOST_AFTER_SECONDS), harness.record.heartbeat,
 #   harness.ui.{reader,server,story,troubleshooting}.
 # One vocabulary for everything the UI shows as happening. The run statuses
-# (harness.pipeline.TicketStatus) stay the precise record; each maps to one state here
-# (STATE_OF_STATUS also maps the spec-session and loop outcomes).
+# (harness.pipeline.TicketStatus) stay the precise record; each maps to one state here.
 # States: starting (accepted, nothing recorded yet); running (its process is recording);
 # completed (finished with a result: an answer, a candidate awaiting approval, a draft
 # PR); blocked (a check or the reviewers refused the result); stopped (told to stop by a
@@ -41,41 +40,6 @@ HEARTBEAT_SECONDS = 10
 QUIET_AFTER_SECONDS = 45
 LOST_AFTER_SECONDS = 180
 
-# Every run outcome, as the state it leaves the run in.
-STATE_OF_STATUS: dict[str, str] = {
-    "awaiting_approval": COMPLETED,
-    "awaiting_review": COMPLETED,
-    "ready_for_pr": COMPLETED,
-    "no_change_needed": COMPLETED,
-    "report_ready": COMPLETED,
-    "spec_ticket_written": COMPLETED,
-    "spec_paused": COMPLETED,
-    "escalated_gate": BLOCKED,
-    "escalated_round_cap": BLOCKED,
-    "escalated_undecided": BLOCKED,
-    "escalated_no_valid_branch": BLOCKED,
-    "escalated_context_overflow": BLOCKED,
-    "budget_exceeded": BLOCKED,
-    "ticket_invalid": BLOCKED,
-    "spec_refused": BLOCKED,
-    "spec_no_ticket": BLOCKED,
-    "no_work_started": BLOCKED,
-    "interrupted": STOPPED,
-    "escalated_deadline": STOPPED,
-    "escalated_request_bound": STOPPED,
-    "paused_scope": STOPPED,
-    "paused_budget": STOPPED,
-    "paused_limit": STOPPED,
-    "spec_interrupted": STOPPED,
-    # A loop's own endings: paused by the owner at a safe point (resumable),
-    # converged below its target, or stopped by something outside the work.
-    "paused_by_owner": STOPPED,
-    "target_unmet": BLOCKED,
-    "blocked_external": BLOCKED,
-    "run_failed": FAILED,
-    "agent_failed": FAILED,
-    "unreadable": FAILED,
-}
 
 # What a person reads, and the tone the page gives it.
 LABEL = {
@@ -87,18 +51,6 @@ LABEL = {
     FAILED: ("Failed", "err"),
     INTERRUPTED: ("Ended unexpectedly", "warn"),
 }
-
-
-# Returns: The state for a run's outcome status. A running run is "running", or
-#   "interrupted" when its liveness is "lost"; a stopped run with an unknown status
-#   (no outcome recorded) is "interrupted".
-def state_of_status(status: str, *, running: bool, liveness: str = LIVE) -> str:
-    if running:
-        return INTERRUPTED if liveness == LOST else RUNNING
-    if status in STATE_OF_STATUS:
-        return STATE_OF_STATUS[status]
-    # No outcome and not running: the process ended without saying how.
-    return INTERRUPTED
 
 
 # Classifies how an unfinished operation sounds: "live", "quiet" or "lost".

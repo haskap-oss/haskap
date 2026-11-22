@@ -217,13 +217,6 @@ def of_run(run_dir: Path | str) -> dict | None:
     return None
 
 
-# Returns: The revision number of run_dir's candidate: 1 for a run that revises nothing, else
-#   the number its revision_started records.
-def number_of(run_dir: Path | str) -> int:
-    got = of_run(run_dir)
-    return int((got or {}).get("revision") or 1)
-
-
 # Returns: The revision number a person is shown for a stored revision number n: the records
 #   number the original candidate 1, so the first revision asked for (stored 2) is "Revision
 #   1". 0 for the original, a missing number or one that is not a number.
@@ -698,51 +691,9 @@ def suggestions(f: dict | None) -> list[str]:
     return out[:4]
 
 
-# Returns: The follow-up question after an answer that still names nothing to change.
-def follow_up_question(f: dict | None) -> str:
-    return ("I still need one concrete thing to change. Name a file, a function, a behaviour, "
-            "a test, a part of the user interface, or the pull request text, and say what "
-            "should be different.")
-
-
-# Returns: What the person is told when their answers still did not say what to change: the
-#   change request closes without changes and the candidate is offered again.
-def unclear_words() -> str:
-    return ("I still cannot tell what to change, so I closed this change request without "
-            "changes. The candidate you reviewed is offered again: you can approve it, or "
-            "request changes again and name what should change (a file, a function, a "
-            "behaviour, a test, the user interface, or the pull request text).")
-
-
-# Returns: The feedback Haskap plans from after a clarification: the person's
-#   first feedback, then each question asked and the answer given, quoted as said.
-def with_answers(feedback: str, exchanges: list[dict]) -> str:
-    lines = [str(feedback or "").strip(), "",
-             "Asked in the clarification conversation, and answered:"]
-    for x in exchanges:
-        lines += [f"Q: {str(x.get('question') or '').strip()}",
-                  f"A: {str(x.get('answer') or '').strip()}"]
-    return "\n".join(lines)
-
-
 # Verbs a task headline often starts with, left out of a clarification's title.
 _LEAD_VERBS = _wordset("implement add create build write make fix update refactor improve "
                        "support change")
-
-
-# Returns: A clarification conversation's title from the task's headline: "Changes to <the
-#   headline>" (its leading verb left out, at most 50 characters of it), or "" when there is
-#   no headline.
-def clarification_title(headline: str) -> str:
-    words = " ".join(str(headline or "").split()).rstrip(".!?:;")
-    first, _, rest = words.partition(" ")
-    if first.lower() in _LEAD_VERBS and rest:
-        words = rest
-    elif words[:1].isupper() and words[1:2].islower():
-        words = words[0].lower() + words[1:]
-    if len(words) > 50:
-        words = words[:50].rsplit(" ", 1)[0]
-    return f"Changes to {words}" if words else ""
 
 
 # ------------------------------------------------------------------ the plan's checks

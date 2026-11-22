@@ -1,7 +1,7 @@
 # harness/agents/reply_stream.py
 # Purpose: Writes Haskap's reply to the turn's stream file as the model produces it.
-# Used by: harness.cli (for_turn, finish); the ReplyStream it yields is passed through
-#   harness.agents.spec to harness.agents.roles, which registers it as a token callback.
+# Used by: a ReplyStream is passed through harness.agents.spec to harness.agents.roles,
+#   which registers it as a token callback.
 #
 # The file format is harness.decide.turn_stream. The spec role's model client
 # streams (LLM(stream=True)) when its route streams through the egress proxy, and
@@ -19,10 +19,7 @@
 
 from __future__ import annotations
 
-import asyncio
 import contextlib
-from collections.abc import Iterator
-from pathlib import Path
 from typing import Any
 
 from harness.decide import turn_stream
@@ -187,40 +184,6 @@ def _get(obj: Any, name: str) -> Any:
     if isinstance(obj, dict):
         return obj.get(name)
     return getattr(obj, name, None)
-
-
-# Opens the reply stream of the agent turn a person's message started (the session's
-# running operation, whose id is the turn's).
-# Returns: a context manager yielding the ReplyStream, or None for a session with no such
-#   turn (harness spec in a terminal) or when the file cannot be opened; the turn runs the
-#   same without a draft.
-# Errors: re-raises whatever the body raises, after writing end "stopped" for a
-#   cancellation or "failed" for any other exception.
-# Side effects: closes the stream on exit. A normal exit writes no end line: the caller
-#   calls finish(stream, session) once the session is saved.
-@contextlib.contextmanager
-def for_turn(session, tickets_root: Path) -> Iterator[ReplyStream | None]:
-    op = session.operation or {}
-    stream = None
-    if op.get("state") == "running" and op.get("id"):
-        try:
-            stream = ReplyStream(turn_stream.Writer(tickets_root, session.session_id,
-                                                    str(op["id"])))
-        except (OSError, ValueError):
-            stream = None
-    try:
-        yield stream
-    except asyncio.CancelledError:
-        if stream is not None:
-            stream.end("stopped")
-        raise
-    except BaseException:
-        if stream is not None:
-            stream.end("failed")
-        raise
-    finally:
-        if stream is not None:
-            stream.close()
 
 
 # Ends a turn whose last session save is done: "answered" when the person has the agent's

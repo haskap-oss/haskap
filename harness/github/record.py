@@ -648,26 +648,6 @@ def state_words(pub: dict) -> str:
     return words[:1].upper() + words[1:]
 
 
-# Returns: What a finished publication says on the run page, by its git_state:
-#   a merge GitHub reported, a pull request (draft or not) open, a branch with
-#   no pull request, or a commit prepared on this computer only.
-def done_words(pub: dict) -> str:
-    gs = pub.get("git_state") or ""
-    branch = pub.get("branch") or "its branch"
-    return {"merged": "The pull request is merged on GitHub.",
-            "closed_without_merge": "The pull request was closed on GitHub without merging.",
-            "published_to_branch": f"The approved commit is on {branch} on GitHub. No pull "
-                                   "request is open.",
-            "commit_prepared_locally": "The approved commit is prepared on this computer. "
-                                       "Nothing is pushed.",
-            "pr_ready_for_review": "The pull request is open on GitHub, ready for review.",
-            "checks_pending": "The pull request is open on GitHub; its checks are running.",
-            "changes_requested": "The pull request is open on GitHub; a reviewer requested "
-                                 "changes.",
-            "ready_to_merge": "The pull request is open on GitHub and can be merged."}.get(
-        gs, "The draft PR is open on GitHub.")
-
-
 # What each operation is, inside a sentence about one of its steps.
 _DOING = {"prepare_commit": "preparing the commit", "push_branch": "pushing the commit",
           "push_revision": "pushing the revision to the published branch",

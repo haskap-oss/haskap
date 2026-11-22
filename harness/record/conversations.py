@@ -319,24 +319,6 @@ def set_title(tickets_root: Path | str, cid: str, title: str, *, kind: str = "se
     return _change(tickets_root, change)
 
 
-# Clears cid's stored automatic title when it was made from was (the earlier opening request:
-#   as relate stores it, or its title_of or request_title), so the title is made from the
-#   conversation again. A title a person gave is kept. Compared and changed in one locked change,
-#   so a rename made meanwhile is never undone.
-# Returns: Whether the title was cleared.
-def clear_automatic_title(tickets_root: Path | str, cid: str, was: str) -> bool:
-    _cid(cid)
-    made = {" ".join(str(was or "").split())[:NAME_MAX], title_of(was), request_title(was)} - {""}
-
-    def change(doc):
-        rec = doc["conversations"].get(cid)
-        if not rec or rec.get("title_source") == "user" or rec.get("title") not in made:
-            return False
-        rec["title"] = ""
-        return True
-    return _change(tickets_root, change)
-
-
 # Puts cid in project_id ("" for Ungrouped) as a person's decision: automatic grouping never
 #   changes it again. When the project has no key and no other project a person made holds
 #   cid's repository or folder, the project takes that key (from an automatic project, or out

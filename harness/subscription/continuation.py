@@ -222,15 +222,6 @@ def _waits(run_dir: Path, account_state: str = "connected") -> tuple[float | Non
     return float(reset) + MARGIN_SECONDS, "", c
 
 
-# When a run paused at a plan limit resumes by itself (_waits), as epoch seconds: a wait, not a
-# decision of the person's; None when it waits for the person or cannot say.
-def waits_until(run_dir: Path) -> float | None:
-    try:
-        return _waits(run_dir)[0]
-    except Exception:  # noqa: BLE001 - unknown is said as waiting for you
-        return None
-
-
 # The reset a paused agent's chain waits for where the refusal named none: the
 # earliest reset kept in the limit records of the connections its chain stopped on at
 # a limit or rate limit (passed or not, so a reset that has come is due).
@@ -284,26 +275,6 @@ PROBLEM_WORDS = {
     "restricted": "its provider's rules do not allow this use", "limit": "usage limit",
     "balance": "balance used up", "rate": "rate limited",
     "outage": "the provider's service failed", "unsupported": "model not available here"}
-# The connections a pause for a connection that needs the person was about, when each of them
-# was turned off in Model providers: the chain's recorded entries (ChainExhausted entries) that
-# a connection problem left are all "not_permitted". Their names as Model providers shows them
-# (harness.ui.troubleshooting.connection_of); [] for any other cause.
-def turned_off_of(entries: list | None) -> list[str]:
-    from harness.agents import chain as chain_mod
-    from harness.ui import troubleshooting as ts
-
-    left = [e for e in entries or [] if isinstance(e, dict)
-            and e.get("problem") in chain_mod.CONNECTION_PROBLEMS]
-    if not left or any(e.get("problem") != "not_permitted" for e in left):
-        return []
-    return list(dict.fromkeys(ts.connection_of(str(e.get("route") or "")) for e in left))
-
-
-# Returns: "Anthropic API is turned off in Model providers" for names (turned_off_of), "A and B
-#   are ..." for two or more.
-def turned_off_words(names: list[str]) -> str:
-    said = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
-    return f"{said} {'is' if len(names) == 1 else 'are'} turned off in Model providers"
 
 
 # What a person does on the connection's own card for each way it can be unusable.

@@ -254,11 +254,6 @@ def items(home: Path) -> list[dict]:
     return [*skills(home), *memories(home), *sessions(home), *jobs(home), *others(home)]
 
 
-# Returns: The size its sessions take (its session store and transcripts).
-def sessions_size(home: Path) -> int:
-    return _size(_db(home)) + _size(home / "sessions")
-
-
 def _inside(home: Path, rel: str) -> Path:
     p = Path(rel)
     if p.is_absolute() or ".." in p.parts or not p.parts:

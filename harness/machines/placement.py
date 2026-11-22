@@ -161,9 +161,6 @@ class Instance:
     def snapshot_call(self, snap: str) -> list[str]:
         return ["snapshot", "create", self.ref, snap, *self.t.p()]
 
-    def restore_call(self, snap: str) -> list[str]:
-        return ["snapshot", "restore", self.ref, snap, *self.t.p()]
-
     def delete_call(self) -> list[str]:
         return ["delete", self.ref, "--force", *self.t.p()]
 
@@ -522,16 +519,6 @@ def _wait_ready(inst: Instance, call, wait: float = 60.0) -> None:
         if time.monotonic() > end:
             raise remote.RemoteRefused("the step's instance did not start in time")
         time.sleep(0.5)
-
-
-# Resumes a kept placement from its last snapshot (the instance as it was when paused).
-# Errors: remote.RemoteRefused when it has none.
-def restore_last(p: Placement, call=_call) -> str:
-    if not p.snapshots:
-        raise remote.RemoteRefused("this step kept no snapshot to resume from")
-    snap = p.snapshots[-1]
-    call(p.instance.restore_call(snap))
-    return snap
 
 
 # Returns: Why machine ``name`` cannot take a step now ("" when it can): this PC without an

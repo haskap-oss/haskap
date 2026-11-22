@@ -19,7 +19,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Sequence
 
 IN_SCOPE, SUPPORTING_DOCS, UNSANCTIONED = ("in_task_scope", "supporting_docs_authorized",
                                            "out_of_scope_unsanctioned")
@@ -90,14 +90,3 @@ def classify(files: Sequence[str], *, declared: Sequence[str] = (),
         if block:
             out["blocking"].append({"path": path, "reason": block})
     return out
-
-
-# Returns: The Markdown files Haskap took from the Documentation role for one candidate,
-#   from its documentation_update records (outcome updated or taken_up; the last one).
-def documentation_files(audit: Sequence[Mapping], *, candidate_id: str, round_no=None) -> list[str]:
-    found = [e for e in audit if e.get("event") == "documentation_update"
-             and str(e.get("candidate_id") or "") == candidate_id
-             and (round_no is None or e.get("round") == round_no)]
-    if not found or found[-1].get("outcome") not in ("updated", "taken_up"):
-        return []
-    return [str(f) for f in found[-1].get("files") or []]

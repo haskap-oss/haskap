@@ -749,18 +749,6 @@ def recorded(run_dir: Path) -> list[dict]:
 _NOT_RUN_HEAD = re.compile(r"^the check could not run(?: in the sandbox)?:\s*", re.IGNORECASE)
 
 
-# Returns: Why the tests of recorded targeted check rec could not run ("" when they ran or
-#   it needed none): its "not_run", or for a record made before that field, its "ran" when
-#   that is not the "ran <files> ..." of a run; without the leading "the check could not
-#   run ...:", which the page says.
-def not_run_reason(rec: Mapping) -> str:
-    why = str(rec.get("not_run") or "")
-    if not why and "not_run" not in rec:
-        ran = str(rec.get("ran") or "")
-        why = "" if not ran or ran.startswith("ran ") else ran
-    return _NOT_RUN_HEAD.sub("", why.strip())
-
-
 # Returns: The latest recorded targeted check per criterion id of this candidate (its
 #   branch, round and candidate id, and commit when given).
 def latest_for(run_dir: Path, *, branch: str, round_no, candidate_id: str,
