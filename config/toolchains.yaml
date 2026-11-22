@@ -120,6 +120,14 @@ codex:
     binary: package/vendor/x86_64-apple-darwin/bin/codex
     checked: "2026-11-20"        # sha512 against the registry's dist.integrity, sha1 against dist.shasum
 kimi_code:
+  # Held at 2.1.1 on 2026-11-22. 2.7.2 (npm "latest") and 2.6.3 often send model requests
+  # without Haskap's MCP tools. The session's journal lists them (mcp.tools_discovered,
+  # tool_select.initialized), but llm.tools_snapshot is [] and the request carries no tools.
+  # The delegation helper test failed 6 of 8 runs on 2.7.2, 8 of 8 on 2.6.3 and 0 of 8 on 2.1.1.
+  # A role would often work without its tools, so Haskap stays on 2.1.1. The 2.7.2
+  # adaptation (lockfile, server contract, request count from step.begin, sign-in refusal
+  # wording, stand-ins) is kept on the local branch deps/kimi-2.7.2-held for a later release
+  # that offers the tools.
   version: "2.1.1"              # released 2026-09-24
   package: "@moonshot-ai/kimi-code"
   url: https://registry.npmjs.org/@moonshot-ai/kimi-code/-/kimi-code-2.1.1.tgz
@@ -132,6 +140,11 @@ kimi_code:
 claude_code:
   # The npm "latest" channel on 2026-11-18, released 2026-11-18 ("stable" was
   # 2.1.311; Claude Fable 5.2 needs 2.1.321 or later: code.claude.com/docs/en/model-config).
+  # Kept on 2026-11-22, when npm had stable 2.1.323 and latest 2.1.330. The highest catalogue
+  # minimum is still Fable 5.2's 2.1.321, so no model needs a newer one. Re-checked that day:
+  # the signed manifest (good signature, key 31DD...CACE) lists all four binary_sha256 below;
+  # -p still uses the sign-in (--bare is not yet the default); the legal-and-compliance
+  # conditions are unchanged apart from naming the Ultra plan.
   version: "2.1.328"
   channel: latest
   package: "@anthropic-ai/claude-code-linux-x64"
