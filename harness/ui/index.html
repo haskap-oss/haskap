@@ -3777,9 +3777,10 @@ async function drawSystemSection(page, mine, tab){
 }
 // Settings, Voice and look: every theme as a tile with Create a theme, the background and the
 // sidebar's width (page/appearance_studio.js; Create a theme and Change background open the
-// theme pop-up, page/theme_wizard.js); then the speech models, the microphone's state and the
-// noise filter (page/voice_settings.js) and Haskap's voice on calls (page/voice_call.js's
-// ready-made row, with Kokoro's download state under it: voiceSpeechLine).
+// theme pop-up, page/theme_wizard.js); then the Voice card: under its heading and its one line on
+// privacy, Haskap's voice on calls first (page/voice_call.js's ready-made row, with Kokoro's download state under it:
+// voiceSpeechLine), then the speech models, the microphone's state, the noise filter and the
+// two voice filters (page/voice_settings.js).
 // The old address #settings/look/customize opens the theme pop-up.
 async function drawLookSettings(page, mine, tab){
   const look = setCard('Theme', null, 'settings-group-appearance');
@@ -3790,15 +3791,22 @@ async function drawLookSettings(page, mine, tab){
   if (tab === 'customize' && window.HaskapThemeWizard) window.HaskapThemeWizard.open({});
   const voice = setCard('Voice', null, 'settings-group-voice');
   page.append(voice);
-  if (typeof drawVoiceSettings === 'function') await drawVoiceSettings(voice);
-  // Haskap's voice on calls, under the speech model (page/voice_call.js's ready-made row).
+  // Haskap's voice on calls, first under the card's heading (page/voice_call.js's ready-made row).
+  let r = null;
   if (window.HaskapCall && window.HaskapCall.haskapVoiceRow) {
-    const r = el('div', 'set-row'); r.id = 'haskap-voice-row'; r.dataset.part = 'settings-row';
+    r = el('div', 'set-row'); r.id = 'haskap-voice-row'; r.dataset.part = 'settings-row';
     const g = el('div', 'set-grow'); g.append(window.HaskapCall.haskapVoiceRow(),
       ...(typeof voiceSpeechLine === 'function' ? [voiceSpeechLine()] : []),
       el('p', 'set-d', 'Everyone else on a call gets a different voice of their own.'));
     r.append(g); voice.append(r);
   }
+  if (typeof drawVoiceSettings !== 'function') return;
+  // drawVoiceSettings adds the privacy line at once (before it loads): it stays the card's
+  // subtitle, above Haskap's voice.
+  const drawn = drawVoiceSettings(voice);
+  const priv = voice.querySelector('#voice-privacy');
+  if (r && priv) r.before(priv);
+  await drawn;
 }
 // Scrolls a Settings page to its card id (the address's tab), when there is one.
 function focusFold(page, id){
@@ -4942,7 +4950,7 @@ const CONNECT_INFO = {
   kimi: {what: 'A pay-per-use key from the Kimi Platform, an account apart from Kimi Code. Every request is billed there, within your spending cap.',
     steps: ['Open the Kimi Platform where your account is, then API keys, then Create.', 'Choose that region and paste the key below.']},
   local: {what: 'A model on this computer. Haskap can install one and run it for you, or use an OpenAI-compatible server you run yourself (llama.cpp’s server, Ollama or vLLM). Nothing is billed.',
-    steps: ['Haskap runs it for you: say yes, pick a runtime to install, then download a model and pick it. Haskap starts it when it is needed.',
+    steps: ['Haskap runs it for you: pick a runtime to install, then download a model and pick it. Haskap starts it when it is needed.',
       'Or your own server: start it (Ollama listens on :11434, llama.cpp on :8080, vLLM on :8000), then give its address, ending in /v1, and the models it serves.']},
 };
 // The plan's words on a connected row ("Max plan", "plan not reported"), or ''.
@@ -5429,7 +5437,7 @@ const HELP = [
     '**Haskap cannot read or change** your balance or quotas. Settings: `modelstudio.console.alibabacloud.com` (Singapore) or `bailian.console.aliyun.com` (China).'],
    links: [['Model providers', 'settings', 'models']]},
   {id: 'provider-local', sub: true, q: 'Local model', a: [
-    '**Haskap runs it for you.** Off until you say “Yes, I want to use local models”. Then pick one runtime for Haskap to install (llama.cpp, Ollama, or vLLM with an NVIDIA graphics card), download models for it and pick one. Each runtime and model is pinned and checked by its sha256 as it arrives, and tried once before it counts as installed. Settings says whether each suits and fits this computer before you download it. There is no Start button: Haskap starts the model when a request needs it, on this computer only, in a sandbox that reaches no network and reads only its own files, held to the model’s memory, and stops it after it sat idle.',
+    '**Haskap runs it for you.** Nothing is installed until you choose: open Connect on the Local model card, pick one runtime for Haskap to install (llama.cpp, Ollama, or vLLM with an NVIDIA graphics card), download models for it and pick one. Each runtime and model is pinned and checked by its sha256 as it arrives, and tried once before it counts as installed. Settings says whether each suits and fits this computer before you download it. There is no Start button: Haskap starts the model when a request needs it, on this computer only, in a sandbox that reaches no network and reads only its own files, held to the model’s memory, and stops it after it sat idle.',
     '**Your own server.** A model server you run yourself, on this computer or your network (llama.cpp’s server, Ollama or vLLM): anything that serves the OpenAI Chat Completions API and its model list. Give its address (ending in `/v1`; llama.cpp’s server listens on port 8080 of this computer, Ollama’s on 11434) and the names of the models it serves, and a key only if you started the server with one. Connect reads its model list; no model is called to check it.',
     'Either way, every request goes through Haskap’s proxy like any connection’s: on the run’s grant, within its limits, recorded with the run. It costs nothing. A model’s family is its maker’s (gpt-oss is OpenAI’s, Qwen is Alibaba’s, Granite is IBM’s…), so review by another family still holds.'],
    links: [['Model providers', 'settings', 'models']]},

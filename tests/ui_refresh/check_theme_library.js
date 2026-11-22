@@ -24,7 +24,7 @@ class Element {
   setAttribute(k, v) { this.attributes[k] = String(v); } getAttribute(k) { return this.attributes[k] ?? null; } removeAttribute(k) { delete this.attributes[k]; }
   get id() { return this.attributes.id; } set id(v) { this.attributes.id = String(v); }
 }
-const opened = [];
+const opened = [], pops = [];
 function boot(saved) {
   const values = new Map(saved ? [[saved[0], saved[1]]] : []), head = new Element('head'), html = new Element('html'), welcome = new Element(), run = new Element();
   for (const id of ['intro', 'setup', 'suggestions']) { const e = new Element(); e.dataset.appearanceRegion = id; welcome.append(e); }
@@ -44,7 +44,9 @@ function boot(saved) {
   const context = vm.createContext({document, localStorage: storage,
     window: {ResizeObserver, HaskapFontCatalog: [], matchMedia: () => ({matches: false}),
       HaskapThemeWizard: {open: o => opened.push(o), openBackground: () => opened.push('background')}}, console,
-    setTimeout: fn => 0, clearTimeout: () => {}});
+    setTimeout: fn => 0, clearTimeout: () => {},
+    // settings_kit.js's pop-up, stood in: its body and foot are kept to be looked into.
+    setPop: title => { const s = {title, body: new Element(), foot: new Element(), closed: false}; s.close = () => { s.closed = true; }; pops.push(s); return s; }});
   vm.runInContext(source, context);
   return {api: context.window.HaskapAppearance, values, head, html, body};
 }
@@ -111,10 +113,15 @@ const container = new Element();
   assert.equal(api.current(), id);
   const builtinCopy = await api.duplicateTheme('terminal');
   assert.equal(api.resolve(builtinCopy).name, 'Terminal copy'); assert.equal(api.resolve(builtinCopy).style.material, 'outlined'); checks++;
-  // Delete asks first, then removes; the theme in use goes back to Opal.
+  // Delete asks first in a pop-up (saying it is the theme in use), then removes; the theme in
+  // use goes back to Opal.
   withId('as-delete-' + id).onclick();
   assert.equal(api.getPreferences().savedThemes.length, 3);
-  withId('as-delete-yes-' + id).onclick();
+  const pop = pops[pops.length - 1];
+  assert.equal(pop.title, 'Delete the theme “Harbour night”?');
+  assert.ok(descendants(pop.body, x => /Opal · Pearl takes its place/.test(x.textContent)).length);
+  descendants(pop.foot, x => x.attributes.id === 'as-delete-yes-' + id)[0].onclick();
+  assert.ok(pop.closed);
   assert.equal(api.getPreferences().savedThemes.length, 2);
   assert.equal(api.current(), 'pearl'); assert.equal(fixture.html.getAttribute('data-corners'), 'rounded');
   assert.equal(tiles().length, 12); checks++;

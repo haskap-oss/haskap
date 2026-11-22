@@ -1,15 +1,15 @@
 // harness/ui/page/local_models.js
-// Purpose: Settings → Models → Local model, "Haskap runs it for you": before the person opts in,
-//   what local models are and what they cost (disk, memory, slower than the cloud) with "Yes, I
-//   want to use local models"; once in, which way the connection works ("Haskap runs it for you"
-//   or "Your own server", a choice that says which is in force), then step 2, the runtimes
+// Purpose: Settings → Models → Local model, in Connect's pop-up straight away (no separate
+//   opt-in): which way the connection works ("Haskap runs it for you" or "Your own server", a
+//   choice that says which is in force), then step 2, the runtimes
 //   (llama.cpp, Ollama, vLLM), each with one line on what it is best at and whether it suits this
 //   computer, Install / Installing · N% with Cancel / ✓ Installed / Remove (saying what goes with
 //   it), and Use this runtime only once installed; then step 3, the runtime's pinned models, each
 //   with its size, the memory it needs, whether it fits this computer, its licence and what it is
 //   good at, Download / Downloading · N% with Cancel / ✓ Downloaded / Delete (not the one picked),
 //   picked only once downloaded; and the model server's state in words (Not running, Starting,
-//   Ready, Stopped after being idle). No Start button: Haskap starts it when a request needs it.
+//   Ready, Stopped after being idle), with one line on what local models cost. No Start button:
+//   Haskap starts it when a request needs it, and nothing is installed until the person picks it.
 // Used by: inlined into the page by harness.ui.server.page_bytes; index.html localActions
 //   (localModelsPanel).
 //
@@ -20,7 +20,6 @@
 const LOCAL_MODELS_CSS = `
 .lm-panel{display:grid;gap:10px;margin:0 0 10px}
 .lm-panel h4{margin:6px 0 0;font-size:13px;font-weight:600}
-.lm-about p{margin:0 0 6px}
 .lm-list{list-style:none;margin:0;padding:0;border:1px solid var(--line-soft);border-radius:min(12px,var(--r-cap));overflow:hidden}
 .lm-item{display:flex;align-items:center;gap:8px 12px;padding:10px 12px;border-top:1px solid var(--line-soft);flex-wrap:wrap;min-width:0}
 .lm-item:first-child{border-top:0}
@@ -96,17 +95,6 @@ async function localModelsPanel(box, msg, onWay){
     d = r; if (r.said) { msg.textContent = r.said; announce(r.said); }
     paint(); poll();
     return r;
-  };
-
-  // Before opting in: what local models are, what they cost, and the yes.
-  const optIn = () => {
-    const about = el('div', 'lm-about'); about.id = 'local-models-about';
-    about.append(el('p', null, d.about), el('p', 'set-d', d.costs),
-      el('p', 'set-d', 'This computer: ' + d.machine.memory + ' of memory' + (d.machine.nvidia ? ', ' + d.machine.gpu : ', no NVIDIA graphics card') + '.'));
-    const yes = el('button', 'primary', 'Yes, I want to use local models'); yes.type = 'button'; yes.id = 'local-models-yes';
-    yes.onclick = () => act({op: 'opt_in'}, 'Turning local models on…');
-    const row = el('div', 'row'); row.append(yes);
-    return [about, row, el('p', 'lm-note', 'Nothing is installed until you choose. You can also connect a model server you run yourself, below.')];
   };
 
   // The way the connection works, which says the one in force.
@@ -217,11 +205,12 @@ async function localModelsPanel(box, msg, onWay){
   const paint = () => {
     const parts = [];
     if (!d.pinned) { box.replaceChildren(el('p', 'lm-note', 'This Haskap pins no local model runtime.')); onWay('own'); return; }
-    if (!d.opted_in) { box.replaceChildren(...optIn()); onWay('own'); return; }
     parts.push(...wayChoice());
     if (d.way === 'haskap') {
       parts.push(el('h4', null, '2. The runtime Haskap installs'));
       const rl = el('ul', 'lm-list'); rl.id = 'local-runtimes'; (d.runtimes || []).forEach(r => rl.append(runtimeLine(r))); parts.push(rl);
+      const cost = el('p', 'lm-note', d.costs + ' This computer has ' + d.machine.memory + ' of memory' + (d.machine.nvidia ? ' and ' + d.machine.gpu : ' and no NVIDIA graphics card') + '.');
+      cost.id = 'local-models-costs'; parts.push(cost);
       const rt = (d.runtimes || []).find(r => r.chosen);
       parts.push(el('h4', null, '3. Models' + (rt ? ' for ' + rt.label : '')));
       if (rt) {
@@ -229,11 +218,6 @@ async function localModelsPanel(box, msg, onWay){
         parts.push(el('p', 'lm-note', d.server_words), serverLine());
       } else parts.push(el('p', 'lm-note', 'Install a runtime first; its models are listed here then.'));
     }
-    const off = setLink('Turn them off'); off.id = 'local-models-off';
-    off.title = 'Stops the model server. What was downloaded stays until you remove it.';
-    off.onclick = () => act({op: 'opt_out'}, 'Turning local models off…');
-    const offRow = el('p', 'lm-note'); offRow.id = 'local-models-on'; offRow.append('Local models: On. ', off);
-    parts.push(offRow);
     box.replaceChildren(...parts);
     onWay(d.way);
   };

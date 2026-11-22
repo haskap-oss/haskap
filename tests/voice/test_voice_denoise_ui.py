@@ -1,5 +1,5 @@
 # tests/voice/test_voice_denoise_ui.py
-# Purpose: Checks "Clean up background noise first" and the two voice filters in Settings, Voice and look in headless Chrome: the switches say their state in words (Off, On); the noise filter is off by default and turning it on downloads the model picked (GTCRN when none was); the list of noise-removal models shows each one's state (✓ Downloaded, Downloading · 30% with Cancel, Not downloaded with Download), one download at a time, a model picked only once downloaded, Delete for one not picked; Try it records 5 seconds in the browser and shows what Haskap heard without and with the one picked side by side; the filters' rows show their examples and save their switches; at a desk's and a phone's width, light and dark.
+# Purpose: Checks "Clean up background noise first" and the two voice filters in Settings, Voice and look in headless Chrome: the switches say their state in words (Off, On); the noise filter is off by default and turning it on downloads the model picked (GTCRN when none was); the list of noise-removal models shows each one's state (✓ Downloaded, Downloading · 30% with Cancel, Not downloaded with Download), one download at a time, a model picked only once downloaded, Delete for one not picked; Try it records 5 seconds in the browser and shows what Haskap heard without and with the one picked side by side; the filters' rows keep their examples folded under Examples (closed until opened) and save their switches; at a desk's and a phone's width, light and dark.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # The real server with the owner signed in. Chrome's fake microphone plays a stand-in recording
@@ -148,10 +148,15 @@ def test_the_voice_filters(auth, voice_world, tmp_path):  # noqa: F811
         got = page.js("""const row = id => { const r = document.getElementById(id + '-row');
             return {title: r.querySelector('.set-t').textContent, line: r.querySelector('.set-d').textContent,
               on: document.getElementById(id).getAttribute('aria-checked'),
+              fold: (r.querySelector('details > summary') || {}).textContent || '',
+              closed: !r.querySelector('details').open,
               heads: [...r.querySelectorAll('th')].map(t => t.textContent),
               rows: [...r.querySelectorAll('tbody tr')].map(t => [...t.children].map(c => c.textContent))}; };
           return {sounds: row('voice-filter-sounds'), made_up: row('voice-filter-made_up')}""")
         s, m = got["sounds"], got["made_up"]
+        assert (s["fold"], s["closed"], m["fold"], m["closed"]) == ("Examples", True, "Examples", True)
+        # Opened, the tables show (the screenshot below has them open).
+        page.js("document.querySelectorAll('[data-part=voice-filter-examples]').forEach(d => d.open = true); return 1")
         assert s["title"] == "Leave out sounds that aren’t words" and s["on"] == "true"
         assert "Turn it off to see exactly what the model wrote." in s["line"]
         assert s["heads"] == ["What the model writes", "What gets typed"]

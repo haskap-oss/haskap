@@ -202,7 +202,7 @@ def clear() -> None:
 
     if settings.way() == "haskap":
         server.stop()
-        settings.save(way="own")
+        settings.save(way=None)
 
 
 # Returns: The JSON a sandboxed process is handed (ENV), "" when not set up.

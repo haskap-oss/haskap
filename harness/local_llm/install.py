@@ -3,7 +3,7 @@
 # Used by: harness.local_llm.route (Settings: Install, Download, Cancel, Remove, Delete),
 #   tests/local_llm/.
 #
-# Nothing is downloaded until the person opted in and pressed Install or Download. In a temporary
+# Nothing is downloaded until the person pressed Install or Download. In a temporary
 # folder beside the destination:
 #   * llama.cpp and Ollama: the release archive is downloaded and must have the pinned size and
 #     sha256 (harness.voice.install.fetch hashes as it arrives), then unpacked (tar's "data"
@@ -376,12 +376,10 @@ def plain(exc: BaseException) -> str:
 
 
 # Starts installing runtime rid, or model mid of runtime rid, in the background (one install at
-# a time); the person must have opted in.
-# Returns: Its state. Errors: ValueError for one not pinned, not opted in, installed already, or
-#   another install under way.
+# a time).
+# Returns: Its state. Errors: ValueError for one not pinned, installed already, or another
+#   install under way.
 def start(rid: str, mid: str = "") -> dict:
-    if not settings.opted_in():
-        raise ValueError("Say yes to local models first.")
     r = catalogue.runtime(rid)
     if r is None:
         raise ValueError(f"{rid!r} is not one of the runtimes Haskap offers.")

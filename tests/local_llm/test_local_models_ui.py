@@ -1,5 +1,5 @@
 # tests/local_llm/test_local_models_ui.py
-# Purpose: Settings, Models, Local model in headless Chrome: before opting in the card says what local models are and cost, and the own server's form is there; "Yes, I want to use local models" shows the way (which says the one in force) and the runtimes, each saying whether it suits this computer (vLLM not, without an NVIDIA card); Install shows Installing · N% with Cancel, one at a time, and Cancel keeps nothing; once installed the runtime is in use and its models are listed with their size, memory and fit, the one too big not downloadable; a download shows its percent and ends ✓ Downloaded and picked; the server says Not running (no Start button anywhere); Remove says what goes with it; "Your own server" shows today's form.
+# Purpose: Settings, Models, Local model in headless Chrome: Connect shows the way straight away, with no opt-in (it says the one in force: Haskap runs it for you when no server of your own is saved), and the runtimes with a line on what local models cost, each saying whether it suits this computer (vLLM not, without an NVIDIA card); Install shows Installing · N% with Cancel, one at a time, and Cancel keeps nothing; once installed the runtime is in use and its models are listed with their size, memory and fit, the one too big not downloadable; a download shows its percent and ends ✓ Downloaded and picked; the server says Not running (no Start button anywhere); Remove says what goes with it; "Your own server" shows today's form.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # The real server with the owner signed in; the runtimes' and models' downloads are stand-ins
@@ -44,7 +44,7 @@ def _open(page, world_auth, session):
     signin.open_signed_in(page, world_auth.base, "/#settings/models", session=session)
     page.js("await until(() => document.getElementById('connect-local'), 30000);"
             " document.getElementById('connect-local').click();"
-            " await until(() => document.getElementById('local-models-yes') || document.getElementById('local-way'), 30000); return 1",
+            " await until(() => document.getElementById('local-way'), 30000); return 1",
             timeout=60)
 
 
@@ -64,18 +64,17 @@ def _rows(page, which: str) -> dict:
       return out;""")
 
 
-def test_opt_in_install_download_pick_and_remove(auth, held, tmp_path):
+def test_connect_install_download_pick_and_remove(auth, held, tmp_path):
     auth.enroll()
     session = auth.sign_in()
     page = browser.Page(tmp_path / "profile", width=1440, height=1300)
     try:
         _open(page, auth, session)
-        about = page.js("return document.getElementById('local-models-about').innerText")
-        assert "nothing is billed" in about and "disk space" in about and "slower" in about
-        # Today's form is there before opting in.
-        assert page.js("return !!document.querySelector('.modal #local-address')")
-        page.click("#local-models-yes")
+        # No opt-in: the runtimes are there at once, with what local models cost.
+        assert not page.js("return !!document.getElementById('local-models-yes')")
         _wait(page, "document.getElementById('local-runtimes')")
+        costs = page.js("return document.getElementById('local-models-costs').innerText")
+        assert "disk space" in costs and "slower" in costs and "of memory" in costs
         assert "In force: Haskap runs it for you." in page.js("return document.getElementById('local-way-now').innerText")
         assert page.js("return document.getElementById('local-way-haskap').getAttribute('aria-pressed')") == "true"
         assert page.js("return document.querySelector('.modal #localform-local').hidden")

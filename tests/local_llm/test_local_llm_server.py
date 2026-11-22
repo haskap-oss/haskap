@@ -27,7 +27,7 @@ def running(world, monkeypatch, tmp_path):  # noqa: F811
     r = catalogue.runtime("llama_cpp")
     install.install_runtime(r)
     install.install_model(r, r.model("small"))
-    settings.save(opted_in=True, way="haskap", runtime="llama_cpp", model="small")
+    settings.save(way="haskap", runtime="llama_cpp", model="small")
     seen = tmp_path / "seen.jsonl"
     starts = []
 
@@ -116,7 +116,7 @@ def test_a_request_through_the_proxy_goes_to_it_free_and_recorded(running, monke
 def test_a_request_is_refused_unsent_when_no_model_is_picked(world, monkeypatch):  # noqa: F811
     from harness.runtime import dispatch_gate
 
-    settings.save(opted_in=True, way="haskap")
+    settings.save(way="haskap")
     monkeypatch.setattr(dispatch_gate, "decide", lambda *a, **k: SimpleNamespace(
         ok=True, billing="api", state="on", reason="", code=""))
     with proxy.Proxy({}, generations={}) as p:
@@ -310,7 +310,7 @@ def test_the_real_confinement_lets_it_serve_and_reach_nothing_else(world, monkey
         r = catalogue.runtime("llama_cpp")
         install.install_runtime(r)
         install.install_model(r, r.model("small"))
-        settings.save(opted_in=True, way="haskap", runtime="llama_cpp", model="small")
+        settings.save(way="haskap", runtime="llama_cpp", model="small")
         monkeypatch.setattr(server, "command", lambda rt, m, port, scratch, rt_home=None, m_home=None: (
             [sys.executable, "-I", "-c", PROBE_SERVER, str(port), str(other.getsockname()[1]),
              str(secret)], "/health", "/v1"))

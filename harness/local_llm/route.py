@@ -1,10 +1,10 @@
 # harness/local_llm/route.py
-# Purpose: Answers Settings' requests about local models Haskap runs (GET /api/local-models/status, POST /api/local-models): what the card shows (opted in or not and what local models cost, the runtimes with whether each suits this computer, the chosen runtime's models with whether each fits, the downloads, the server's state in words) and the person's actions (opt in or out, which way, Install, Download, Cancel, Use this runtime, pick a model, Remove, Delete).
+# Purpose: Answers Settings' requests about local models Haskap runs (GET /api/local-models/status, POST /api/local-models): what the card shows (the way in force, the runtimes with whether each suits this computer, the chosen runtime's models with whether each fits, the downloads, the server's state in words) and the person's actions (which way, Install, Download, Cancel, Use this runtime, pick a model, Remove, Delete).
 # Used by: harness.ui.server (after the Host check, the same-site rule and the owner's session,
 #   like every other write), tests/local_llm/.
 #
-# POST bodies: {"op": "opt_in"} ("Yes, I want to use local models"), {"op": "opt_out"} (local
-# models off: the server stops; nothing is deleted), {"op": "way", "way": "haskap" | "own"},
+# POST bodies: {"op": "way", "way": "haskap" | "own"} ("own" stops the server; nothing is
+# deleted),
 # {"op": "install", "runtime"}, {"op": "download", "runtime", "model"}, {"op": "cancel"},
 # {"op": "dismiss"}, {"op": "use_runtime", "runtime"} (only an installed one), {"op": "pick",
 # "model"} (only a downloaded model of the runtime in use), {"op": "remove_runtime", "runtime"}
@@ -15,12 +15,9 @@ from __future__ import annotations
 
 from harness.local_llm import catalogue, hardware, install, server, settings
 
-# What the card says before the person opts in: what local models are, and what they cost.
-ABOUT = ("A local model runs on this computer instead of a provider's servers: nothing you send "
-         "it leaves this computer, and nothing is billed.")
-COSTS = ("It costs disk space (from about 1 GB to over 20 GB for each model), memory while it "
-         "runs (from about 2 GB to over 20 GB), and it is slower than a cloud model, "
-         "especially without a strong graphics card.")
+# What local models cost, said once under the runtimes.
+COSTS = ("A local model costs disk space (from about 1 GB to over 20 GB each), memory while it "
+         "runs, and it is slower than a cloud model, especially without a strong graphics card.")
 SERVER_WORDS = ("Haskap starts the model when a request needs it, on this computer only, and "
                 "stops it after {idle} minutes without use.")
 
@@ -79,8 +76,7 @@ def status() -> tuple[int, dict]:
     running = server.state()
     picked = str(doc.get("model") or "") if rt is not None else ""
     return 200, {
-        "pinned": bool(runtimes), "opted_in": settings.opted_in(), "way": settings.way(),
-        "about": ABOUT, "costs": COSTS,
+        "pinned": bool(runtimes), "way": settings.way(), "costs": COSTS,
         "server_words": SERVER_WORDS.format(idle=int(catalogue.idle_minutes())),
         "machine": {"memory_mb": machine.memory_mb, "memory": hardware.gb(machine.memory_mb),
                     "nvidia": machine.nvidia, "gpu": machine.gpu_name,
@@ -111,21 +107,10 @@ def answer(body: dict) -> tuple[int, dict]:
 
 # Does op. Returns: What to say. Errors: ValueError (409) or KeyError (400).
 def _act(op: str, rid: str, mid: str, body: dict) -> str:
-    if op == "opt_in":
-        settings.save(opted_in=True, way=settings.load().get("way") or "haskap")
-        return "Local models are on. Pick a runtime for Haskap to install."
-    if op == "opt_out":
-        server.stop()
-        settings.save(opted_in=False)
-        return "Local models are off. What was downloaded stays until you remove it."
-    if not settings.opted_in() and op not in ("way",):
-        raise ValueError("Say yes to local models first.")
     if op == "way":
         way = str(body.get("way") or "")
         if way not in settings.WAYS:
             raise ValueError("Choose Haskap runs it for you, or Your own server.")
-        if way == "haskap" and not settings.opted_in():
-            raise ValueError("Say yes to local models first.")
         settings.save(way=way)
         if way == "own":
             server.stop()

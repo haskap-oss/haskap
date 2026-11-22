@@ -158,7 +158,7 @@ def free_port() -> int:
         return int(s.getsockname()[1])
 
 
-# Returns: The picked (runtime, model) when the person opted in, chose "Haskap runs it for you",
+# Returns: The picked (runtime, model) when the person chose "Haskap runs it for you",
 #   and the runtime and model are pinned and installed; else (None, None).
 def picked() -> tuple:
     doc = settings.load()

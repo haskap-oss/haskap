@@ -192,8 +192,6 @@
   .as-theme-mine .as-theme-tile,.as-theme-built .as-theme-tile{width:100%}
   .as-theme-manage{display:flex;flex-wrap:wrap;gap:4px 10px}
   .as-theme-manage button{min-height:24px;font-size:12px}
-  .as-theme-confirm{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12px}
-  .as-theme-confirm button{min-height:28px;font-size:12px;padding:0 10px}
   .as-theme-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:18px}
   .as-row{display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px;border-top:1px solid var(--line-soft);padding-top:16px}
   .as-row .as-grow{flex:1 1 220px;min-width:0}.as-row .as-grow b{font-weight:500;display:block}.as-row .as-grow span{font-size:12.5px;color:var(--dim)}
@@ -603,11 +601,16 @@
       const edit=make('button','link small','Edit');edit.type='button';edit.id='as-edit-'+t.id;edit.setAttribute('aria-label','Edit '+t.name+' theme');edit.onclick=()=>wizard()?.open({edit:t.id});
       const dup=make('button','link small','Duplicate');dup.type='button';dup.id='as-duplicate-'+t.id;dup.setAttribute('aria-label','Duplicate '+t.name+' theme');dup.onclick=async()=>{const copy=await duplicateTheme(t.id);if(status)status.textContent=copy?t.name+' copied.':'You have 24 themes already: delete one to copy another.';};
       const del=make('button','link small','Delete');del.type='button';del.id='as-delete-'+t.id;del.setAttribute('aria-label','Delete '+t.name+' theme');
+      del.setAttribute('aria-haspopup','dialog');
+      // Delete asks in a pop-up (settings_kit.js setPop), like every other confirmation.
       del.onclick=()=>{
-        const ask=make('div','as-theme-confirm');ask.setAttribute('role','group');ask.setAttribute('aria-label','Delete '+t.name+'?');
-        const yes=make('button','primary small','Delete');yes.type='button';yes.id='as-delete-yes-'+t.id;yes.setAttribute('aria-label','Delete '+t.name+' for good');const no=make('button','small','Keep');no.type='button';
-        yes.onclick=()=>deleteTheme(t.id);no.onclick=()=>{ask.replaceWith(manage);del.focus();};
-        ask.append(make('span',null,'Delete it?'),yes,no);manage.replaceWith(ask);no.focus();
+        const s=setPop('Delete the theme “'+t.name+'”?',{part:'theme-delete-pop'});
+        s.body.append(make('p',null,'It is deleted from this browser. You can’t get it back, but you can make it again.'));
+        if(prefs.theme===t.id)s.body.append(make('p','set-d','It is the theme in use: Opal · Pearl takes its place.'));
+        const no=make('button',null,'Keep it'),yes=make('button','danger','Delete');no.type=yes.type='button';
+        yes.id='as-delete-yes-'+t.id;yes.setAttribute('aria-label','Delete '+t.name+' for good');
+        no.onclick=()=>{s.close();del.focus();};yes.onclick=()=>{s.close();deleteTheme(t.id);};
+        s.foot.append(no,yes);setTimeout(()=>no.focus(),0);
       };
       manage.append(edit,dup,del);mine.append(button,manage);previews.append(mine);
     }

@@ -56,7 +56,10 @@ const VOICE_SETTINGS_CSS = `
 .vs-sub-t{font-size:13px}
 .vs-try{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:10px 0 0}
 /* A filter's examples: what the model writes, and what gets typed. */
-.vs-examples{flex-basis:100%;width:100%;table-layout:fixed;border-collapse:collapse;font-size:13px;margin:2px 0 0}
+.vs-examples-fold{flex-basis:100%;min-width:0;font-size:13px}
+.vs-examples-fold>summary{cursor:pointer;color:var(--dim);font-size:12.5px;width:max-content;padding:2px 0}
+.vs-examples-fold>summary:hover{color:var(--ink)}
+.vs-examples{width:100%;table-layout:fixed;border-collapse:collapse;font-size:13px;margin:6px 0 0}
 .vs-examples th{text-align:left;font-weight:600;color:var(--dim);font-size:12px;padding:6px 8px;border-bottom:1px solid var(--line-soft)}
 .vs-examples th:first-child{width:52%}
 .vs-examples td{padding:7px 8px;border-bottom:1px solid var(--line-soft);vertical-align:top;overflow-wrap:anywhere}
@@ -264,16 +267,18 @@ async function drawVoiceSettings(card){
   };
 
   // A table of what the model writes and what gets typed (examples the server put through the
-  // real filter, so it always says what it does).
+  // real filter, so it always says what it does), folded under "Examples" (closed at first).
   const examples = (rows, writes, id) => {
-    const t = el('table', 'vs-examples'); t.id = id;
+    const fold = el('details', 'vs-examples-fold'); fold.id = id + '-fold'; fold.dataset.part = 'voice-filter-examples';
+    fold.append(el('summary', null, 'Examples'));
+    const t = el('table', 'vs-examples'); t.id = id; fold.append(t);
     const hd = el('tr'); hd.append(el('th', null, writes), el('th', null, 'What gets typed'));
     const thead = el('thead'); thead.append(hd);
     const tb = el('tbody');
     for (const x of rows || []) {
       const tr = el('tr'); tr.append(el('td', 'vs-wrote', x.raw), el('td', x.typed ? null : 'vs-none', x.typed || 'nothing')); tb.append(tr);
     }
-    t.append(thead, tb); return t;
+    t.append(thead, tb); return fold;
   };
 
   // The two voice filters' rows: each a switch (On or Off in words), a line and its examples.

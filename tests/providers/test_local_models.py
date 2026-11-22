@@ -137,7 +137,9 @@ def test_the_connection_is_set_up_by_its_address_and_models(server):
     from harness.providers import accounts
 
     r = accounts.routes()["local"]
-    assert not r.connected and "address and models" in r.reason
+    # Nothing saved: the card starts on Haskap's way, so it says to download a model.
+    assert not r.connected and "Download a local model" in r.reason
+    # A saved server of one's own is the way then.
     local_models.save(server, ["qwen3-coder:30b"])
     r = accounts.routes()["local"]
     assert r.connected and r.usable and r.offered == frozenset({"qwen3-coder:30b"})

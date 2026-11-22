@@ -114,7 +114,6 @@ def _wait(cond, seconds=10.0):
 
 
 def test_downloads_run_one_at_a_time_and_cancel_keeps_nothing(world, monkeypatch):  # noqa: F811
-    settings.save(opted_in=True)
     r = _runtime()
     install.install_runtime(r)
     gate = threading.Event()
@@ -144,10 +143,7 @@ def test_downloads_run_one_at_a_time_and_cancel_keeps_nothing(world, monkeypatch
     assert settings.load()["model"] == "small"
 
 
-def test_nothing_starts_before_opting_in_and_vllm_needs_an_nvidia_card(world):  # noqa: F811
-    with pytest.raises(ValueError, match="Say yes"):
-        install.start("llama_cpp")
-    settings.save(opted_in=True)
+def test_vllm_needs_an_nvidia_card_and_a_model_its_runtime(world):  # noqa: F811
     with pytest.raises(ValueError, match="no NVIDIA graphics card"):
         install.start("vllm")
     with pytest.raises(ValueError, match="Install llama.cpp first"):
@@ -155,7 +151,6 @@ def test_nothing_starts_before_opting_in_and_vllm_needs_an_nvidia_card(world):  
 
 
 def test_removing_a_runtime_takes_its_models_and_the_picked_one_stays(world):  # noqa: F811
-    settings.save(opted_in=True)
     r = _runtime()
     install.install_runtime(r)
     install.install_model(r, r.model("small"))

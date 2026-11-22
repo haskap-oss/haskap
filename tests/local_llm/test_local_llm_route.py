@@ -1,5 +1,5 @@
 # tests/local_llm/test_local_llm_route.py
-# Purpose: Settings' requests about local models Haskap runs (harness.local_llm.route): before opting in the card says what local models are and cost, and nothing can be installed; opting in, the way ("Haskap runs it for you" or "Your own server") and its words; a runtime is used and a model picked only once installed; the model list follows the runtime in use with each model's fit in words; turning local models off stops the server and deletes nothing; "Your own server" keeps working as before.
+# Purpose: Settings' requests about local models Haskap runs (harness.local_llm.route): with no opt-in, the card starts on "Haskap runs it for you" (or "Your own server" when one is saved) and says what local models cost, and nothing is installed until asked; the way ("Haskap runs it for you" or "Your own server") and its words; a runtime is used and a model picked only once installed; the model list follows the runtime in use with each model's fit in words; choosing "Your own server" stops the server and deletes nothing, and it keeps working as before.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -9,19 +9,27 @@ from harness.providers import local_models
 from tests.local_llm.world import world  # noqa: F401
 
 
-def test_before_opting_in_it_says_what_it_costs_and_installs_nothing(world):  # noqa: F811
+def test_it_starts_on_haskaps_way_says_what_it_costs_and_installs_nothing(world):  # noqa: F811
     code, st = route.status()
-    assert code == 200 and not st["opted_in"] and st["way"] == "own"
+    assert code == 200 and "opted_in" not in st and st["way"] == "haskap"
     assert "disk space" in st["costs"] and "memory" in st["costs"] and "slower" in st["costs"]
     assert [r["state"] for r in st["runtimes"]] == ["not_installed"] * 3
-    code, out = route.answer({"op": "install", "runtime": "llama_cpp"})
-    assert code == 409 and "Say yes" in out["error"]
-    assert route.answer({"op": "way", "way": "haskap"})[0] == 409
+    # The old opt-in requests are no more.
+    assert route.answer({"op": "opt_in"})[0] == 400
+    assert route.answer({"op": "opt_out"})[0] == 400
 
 
-def test_opting_in_then_install_use_and_pick(world):  # noqa: F811
-    code, out = route.answer({"op": "opt_in"})
-    assert code == 200 and out["opted_in"] and out["way"] == "haskap"
+def test_a_saved_server_of_your_own_keeps_its_way(world):  # noqa: F811
+    local_models.save("http://127.0.0.1:8080/v1", ["qwen3-coder:30b"])
+    assert route.status()[1]["way"] == "own"
+    # An older settings file's opt-in is ignored.
+    settings.save(opted_in=True)
+    assert "opted_in" not in settings.load() and settings.way() == "own"
+
+
+def test_install_use_and_pick(world):  # noqa: F811
+    code, out = route.status()
+    assert code == 200 and out["way"] == "haskap"
     vllm = next(r for r in out["runtimes"] if r["id"] == "vllm")
     assert not vllm["suits"] and "no NVIDIA graphics card" in vllm["suits_words"]
     # Not installed: it cannot be used, and its models are not listed.
@@ -48,7 +56,7 @@ def test_opting_in_then_install_use_and_pick(world):  # noqa: F811
 def test_your_own_server_keeps_working_as_before(world, tmp_path):  # noqa: F811
     local_models.save("http://127.0.0.1:8080/v1", ["qwen3-coder:30b"])
     assert local_models.load().address == "http://127.0.0.1:8080/v1"
-    route.answer({"op": "opt_in"})
+    route.answer({"op": "way", "way": "haskap"})
     # Haskap's way, nothing picked: the connection is not set up (no address is guessed).
     assert local_models.load() is None
     code, out = route.answer({"op": "way", "way": "own"})
@@ -56,17 +64,15 @@ def test_your_own_server_keeps_working_as_before(world, tmp_path):  # noqa: F811
     assert local_models.load().models == ("qwen3-coder:30b",)
 
 
-def test_turning_local_models_off_stops_and_deletes_nothing(world):  # noqa: F811
-    route.answer({"op": "opt_in"})
+def test_your_own_server_stops_haskaps_and_deletes_nothing(world):  # noqa: F811
     r = catalogue.runtime("llama_cpp")
     install.install_runtime(r)
-    code, out = route.answer({"op": "opt_out"})
-    assert code == 200 and not out["opted_in"] and catalogue.runtime_installed(r)
+    code, out = route.answer({"op": "way", "way": "own"})
+    assert code == 200 and out["way"] == "own" and catalogue.runtime_installed(r)
     assert settings.way() == "own"
 
 
 def test_removing_says_what_went_with_it(world):  # noqa: F811
-    route.answer({"op": "opt_in"})
     r = catalogue.runtime("llama_cpp")
     install.install_runtime(r)
     install.install_model(r, r.model("small"))
@@ -78,5 +84,4 @@ def test_removing_says_what_went_with_it(world):  # noqa: F811
 
 
 def test_an_unknown_request_is_refused(world):  # noqa: F811
-    route.answer({"op": "opt_in"})
     assert route.answer({"op": "start"})[0] == 400

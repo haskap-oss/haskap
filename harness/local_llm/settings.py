@@ -1,11 +1,11 @@
 # harness/local_llm/settings.py
-# Purpose: The person's choices about local models: whether they opted in ("Yes, I want to use local models"), which way the Local model connection works ("haskap": Haskap runs it for you; "own": your own server), the runtime Haskap installs, and the model picked.
+# Purpose: The person's choices about local models: which way the Local model connection works ("haskap": Haskap runs it for you; "own": your own server), the runtime Haskap installs, and the model picked. There is no separate opt-in: opening Connect on the Local model card shows the choices, and nothing is installed until the person picks it.
 # Used by: harness.local_llm.route, .install, .server, harness.providers.local_models,
 #   tests/local_llm/.
 #
 # Kept in <config_dir>/local_llm.json (0600, written atomically under a lock): {"version": 1,
-# "opted_in": bool, "way": "haskap" | "own", "runtime": id, "model": id}. Nothing is opted in, no
-# runtime chosen and no model picked until the person does so in Settings; a missing or
+# "way": "haskap" | "own", "runtime": id, "model": id} (an older file's "opted_in" is ignored).
+# No runtime is chosen and no model picked until the person does so in Settings; a missing or
 # unreadable file is that. A sandboxed process never reads it (the settings folder is hidden
 # from every sandbox): what it needs reaches it through harness.providers.local_models.handoff.
 
@@ -33,7 +33,7 @@ def load() -> dict:
         return {}
     if not isinstance(raw, dict):
         return {}
-    out = {"opted_in": raw.get("opted_in") is True}
+    out = {}
     if raw.get("way") in WAYS:
         out["way"] = raw["way"]
     for key in ("runtime", "model"):
@@ -56,15 +56,12 @@ def save(**changes) -> dict:
     return load()
 
 
-# Returns: Whether the person opted in to local models.
-def opted_in() -> bool:
-    return load().get("opted_in") is True
-
-
-# Returns: Which way the Local model connection works: "haskap" when the person opted in and
-#   chose it (the default once opted in), else "own".
+# Returns: Which way the Local model connection works: the one the person chose; when they have
+#   not chosen, "own" if a server of their own is saved (so it keeps working), else "haskap".
 def way() -> str:
     doc = load()
-    if not doc.get("opted_in"):
-        return "own"
-    return doc.get("way") or "haskap"
+    if doc.get("way"):
+        return doc["way"]
+    from harness.providers import local_models
+
+    return "own" if local_models._path().is_file() else "haskap"
