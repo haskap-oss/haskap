@@ -102,7 +102,9 @@ function wsDraw(cid, v, box){
   b.setAttribute('aria-pressed', String(!!(wsOpenPanel && wsOpenPanel.cid === cid)));
   b.onclick = () => (wsOpenPanel && wsOpenPanel.cid === cid) ? wsClose() : wsOpen(cid);
   bar.append(b);
-  box.prepend(bar);
+  // At the top of the conversation, under the "In this chat" strip when there is one (it stays first).
+  const here = box.querySelector(':scope > [data-part=np-here]');
+  if (here) here.after(bar); else box.prepend(bar);
   if (wsOpenPanel && wsOpenPanel.cid === cid) { wsOpenPanel.bar = b; wsOpenPanel.v = v; wsShow(); }
 }
 

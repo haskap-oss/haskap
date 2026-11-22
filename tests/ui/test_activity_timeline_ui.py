@@ -260,3 +260,55 @@ def test_the_timeline_is_live_then_folds_and_the_workspace_panel_has_its_tabs(tw
         assert page.errors == [], page.errors
     finally:
         page.quit()
+
+
+GUEST = """const m = await until(() => document.querySelector('[data-part=np-sources] [data-part=np-timeline]'), 20000);
+  const tl = m.closest('[data-part=np-sources]');
+  return {who: tl.querySelector('.np-who').innerText, head: m.querySelector('[data-part=np-tl-head]').innerText.replace(/\\s+/g, ' ').trim(),
+          card: !!tl.querySelector('[data-part=sources-card]'), sw: document.documentElement.scrollWidth, iw: innerWidth}"""
+
+
+# A guest's turn (the Researcher) has its own Timeline in its own message, above its Sources card;
+# the Workspace panel's Activity tab lists its calls under its name; light and dark, both widths.
+def test_a_guests_turn_has_its_own_timeline_and_is_in_the_activity_tab(journey, tmp_path,
+                                                                      monkeypatch):
+    from harness.haskap_agents import groupchat, planner, researcher
+    from tests.haskap_agents.test_haskap_agents import CLAUDE, opener
+    from tests.haskap_agents.test_researcher import GROW, WIKI, Engines
+
+    monkeypatch.setattr(researcher, "ENGINES", Engines())
+    answer = {"answer": "Haskap is an edible blue honeysuckle berry [1]. It is hardy to about "
+                        "-46 C [2].",
+              "sources": [{"title": "Haskap - Wikipedia", "url": WIKI},
+                          {"title": "Growing haskap", "url": GROW}]}
+    op, _made = opener([[("call", "workspace_write", {"path": "notes/berries.md",
+                                                      "text": "haskap\n"}),
+                         ("text", "Hello! What would you like to do?")]],
+                       [[("call", "quick_answer", {"question": "How hardy is haskap?"}),
+                         ("call", "give_answer", answer), ("text", "ok")]])
+    v = planner.start("I want to grow haskap berries", CLAUDE, opener=op)
+    groupchat.post(v["id"], "@Researcher how cold-hardy is haskap?", opener=op)
+    page = Page(tmp_path / "chrome", width=1280, height=860)
+    try:
+        signin.open_signed_in(page, journey, f"/#planner/{v['id']}")
+        g = page.js(GUEST)
+        assert g["who"].startswith("Researcher") and g["card"], g
+        assert g["head"].startswith("Worked for "), g
+        assert "asked vane, checked its answer" in g["head"].lower(), g
+        act = page.js("""document.querySelector('[data-part=ws-open]').click();
+            (await until(() => document.querySelector('[data-part=ws-tab][data-tab=activity]'), 10000)).click();
+            const s = await until(() => document.querySelector('[data-part=ws-activity]'), 5000);
+            return {turns: [...s.querySelectorAll('[data-part=ws-turn]')].map(t => t.innerText.toLowerCase()),
+                    kinds: [...s.querySelectorAll('[data-part=np-step]')].map(x => x.dataset.kind)}""")
+        assert [t.split(" · ")[0] for t in act["turns"]] == ["haskap", "researcher"], act
+        assert act["kinds"] == ["write", "quick_answer", "give_answer"], act
+        for scheme in ("light", "dark"):
+            _media(page, scheme)
+            for w, h in SIZES:
+                page.size(w, h)
+                got = page.js(GUEST)
+                assert got["sw"] <= got["iw"] + 1, (w, scheme, got)
+                _shot(page, f"guest-{w}-{scheme}.png")
+        assert page.errors == [], page.errors
+    finally:
+        page.quit()
