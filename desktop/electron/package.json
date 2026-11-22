@@ -46,6 +46,7 @@
       "legacy.cjs",
       "local_backend.cjs",
       "runtime_manifest.cjs",
+      "setup_flow.cjs",
       "backends/*.cjs",
       "startup/**/*",
       "package.json",
@@ -80,6 +81,28 @@
         }
       },
       "maintainer": "Haskap contributors"
+    },
+    "deb": {
+      "depends": [
+        "libgtk-3-0t64 | libgtk-3-0",
+        "libnotify4",
+        "libnss3",
+        "libxss1",
+        "libxtst6",
+        "xdg-utils",
+        "libatspi2.0-0t64 | libatspi2.0-0",
+        "libuuid1",
+        "libsecret-1-0",
+        "git",
+        "curl",
+        "ca-certificates",
+        "iproute2",
+        "bubblewrap",
+        "gpgv"
+      ],
+      "suggests": [
+        "incus"
+      ]
     },
     "mac": {
       "target": [
