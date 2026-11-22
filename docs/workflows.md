@@ -298,7 +298,7 @@ marks and lists the recorded elements they resolve to.
 **Link another place** gathers anchors on several artifacts into one note. The
 note keeps every part, mark, crop, resolved element and exact version. Agent
 finding history is read-only and separate from the person's notes. **Clear this
-artifact** and **Clear all in run** both offer Undo in the corner toast. While
+artifact** and **Clear all in run** both offer Undo in a Saved line above the message box. While
 agents work, **Send to the agent now** turns draft notes into steering. At Person
 review, **Send back** carries the notes into the checked revision, while
 **Approve** accepts a report or opens the existing approval stage for a change.
@@ -322,7 +322,7 @@ implementation.
 ### Agent interruptions
 
 An agent's effective Interrupts setting decides which person tools it receives.
-`notify_person` records a notice and opens a toast; an important notice also
+`notify_person` records a notice and says it in the notifications; an important notice also
 stays in **Needs your attention** until acknowledged. `ask_person` and
 `request_approval` write a durable request and pause the run without a process
 waiting. Approval requests cover budget, time, compute, network access and
@@ -833,6 +833,47 @@ conversations in the project ([Project context](#project-context)).
   not listed: its state says **Waiting until** and the time. A run that no
   resume can start is not listed. The box shows the first five shortcuts;
   **Show all** shows the others. When you decide, the shortcut goes.
+* **Notifications.** One layer says what happened, whichever page is open.
+  The **bell** in the sidebar's foot (before Help) opens the list: **Needs
+  you** first, then **Earlier**, each row with its mark, title, words, where
+  and when, its button and **Dismiss**; **Mark all read**, **Clear earlier**
+  and a link to **Settings > Notifications**. Its count is amber while
+  something needs you. Haskap records each event where it happens (a turn
+  answered or stopped, a question, a run waiting for your decision or at its
+  spending limit, a run finished or failed, a pull request ready, failing a
+  check, asked for changes, in conflict or merged, a service or scheduled job
+  that answers, stops or fails, a sign-in), in a small private file in its
+  settings folder (`notifications.json`, the last 50). So what happened while
+  Haskap was closed is listed when you come back, and every tab and device
+  agrees on what is read or dismissed. There are three kinds:
+  * **Needs you** (an amber "!"): an approval, a question for you, something
+    that failed. Its card has its button (**Review**, **Answer**, **Open the
+    run**) and stays until you act on it or close it; closing the card keeps
+    the item in the list. An approval or a question is done when it is
+    answered; a failure is done once you open it.
+  * **Done**: an answer, a finished run, a merge, a sign-in. Its card goes
+    after 20 seconds; a pointer on it holds it.
+  * **Saved**: a confirmation, or **Moved to Trash** with **Undo**. A short
+    line of its own above the message box, never a card and never in the list.
+  At most three cards show (one at phone width), what needs you first; the
+  rest are behind **N more in Notifications**. Nothing pops up about the
+  conversation (or its run) you are looking at: its items go in the list
+  already read. While the tab is hidden or the window is not focused, the
+  tab's title starts with the number of things that need you, such as
+  **(2)**. **Settings > Notifications** turns on the browser's notifications
+  (the browser asks for permission then; in the desktop app they are the
+  system's, sent by the app itself and following Do Not Disturb), chooses
+  which events send one (approvals, questions and failures by default, not
+  what finished), adds a sound for what needs you (off by default; never in
+  quiet hours or a voice call), sets quiet hours, and clears the list (it
+  asks first; what needs you stays). Several events from one conversation at
+  once are one notification ("3 updates in ..."), one per event across tabs;
+  clicking one opens the item. In the desktop app, **Keep running in the tray
+  when the window is closed** (off by default) hides the window to a tray icon
+  with Open and Quit instead of quitting; plain GNOME shows no tray icon
+  without the AppIndicator extension. No outside push service is used, and an
+  agent you have not used in 20 minutes is asked about in a quiet line in its
+  conversation, with Remove and Keep, not in a notification.
 * **Related work.** A revision run says which run it revises (**Revision 1
   of Run 1**, with a link). A clarification conversation shows **Related to**
   with a link to the work it came from. That work links back to them.
@@ -926,7 +967,7 @@ in `<tickets>/project_knowledge.json`.
   terminal (it has no conversation) has **Delete run**: it goes to Trash
   and back by the same rules, and its run folder is always kept.
 * **Delete.** The conversation moves to **Trash** at once and leaves the
-  list; a toast offers **Undo**. Haskap asks first, unless you choose
+  list; a Saved line above the message box offers **Undo**. Haskap asks first, unless you choose
   **Don't ask me again when deleting conversations**. That choice is kept on
   the server; **Settings > System > Appearance > Ask before deleting conversations**
   turns asking on again.

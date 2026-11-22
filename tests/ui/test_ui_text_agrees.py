@@ -11,7 +11,7 @@
 # A publication record that cannot be read is reported with the folder it is really in,
 # whatever the data layout.
 # Stop wording never says "you" stopped a run, and a run that ended with no outcome is
-# never toasted as running.
+# never said as running.
 
 from __future__ import annotations
 

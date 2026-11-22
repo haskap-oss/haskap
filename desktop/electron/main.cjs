@@ -1,5 +1,5 @@
 'use strict';
-const {app,BrowserWindow,Menu,dialog,ipcMain,protocol,shell,clipboard}=require('electron');
+const {app,BrowserWindow,Menu,dialog,ipcMain,protocol,shell,clipboard,Notification,Tray}=require('electron');
 const path=require('node:path'),fs=require('node:fs');
 // Keep existing profiles, sessions and backend data when the OS display name changes.
 const profile=app.getPath('userData');
@@ -7,6 +7,9 @@ if(path.basename(profile)==='Haskap OSS')app.setPath('userData',path.join(path.d
 const policy=require('./policy.cjs'),runtime=require('./runtime.cjs'),signin=require('./signin.cjs'),removal=require('./removal.cjs'),legacy=require('./legacy.cjs');
 protocol.registerSchemesAsPrivileged([{scheme:'haskap',privileges:{standard:true,secure:true,supportFetchAPI:true}}]);
 let startup=null,workspace=null,busy=false,allowedOrigin=null,logTail='',currentStatus='Ready to start Haskap.';
+// Notifications (haskap://app/notify and /tray, policy.appAction): the tray choice the page last gave (Settings > Notifications, off by default),
+// the tray icon while the window is hidden to it, whether the app is quitting, and the notifications still shown.
+let keepInTray=false,tray=null,quitting=false;const shownNotes=new Set();
 const docs={python:'https://www.python.org/downloads/',support:'https://github.com/haskap-oss/Haskap'};
 const source=app.isPackaged?path.join(process.resourcesPath,'Haskap'):path.join(__dirname,'staged','Haskap');
 let nativeRoot=null,backendStarted=false;
@@ -25,7 +28,7 @@ function guardWindow(window,session,origin=null){
   window.webContents.on('will-navigate',(event,url)=>{if(!allowed(event.url||url)){event.preventDefault();void openExternal(event.url||url);}});
   window.webContents.on('will-frame-navigate',(event,details)=>{const url=typeof details==='string'?details:(details?.url||event.url);if(!allowed(url))event.preventDefault();});
   window.webContents.on('will-redirect',(event,url)=>{if(!allowed(event.url||url))event.preventDefault();});
-  window.webContents.setWindowOpenHandler(({url})=>{const action=policy.appAction(url);if(action){void runAppAction(action);return{action:'deny'};}if(origin&&policy.backendNavigation(url,origin)){void window.loadURL(url);}else void openExternal(url);return{action:'deny'};});
+  window.webContents.setWindowOpenHandler(details=>{const {url}=details;const action=policy.appAction(url);if(action){void runAppAction(action,{window,referrer:details.referrer&&details.referrer.url});return{action:'deny'};}if(origin&&policy.backendNavigation(url,origin)){void window.loadURL(url);}else void openExternal(url);return{action:'deny'};});
   window.webContents.on('will-attach-webview',event=>event.preventDefault());
   session.setPermissionRequestHandler((contents,permission,callback,details)=>callback(Boolean(origin&&permission==='clipboard-sanitized-write'&&policy.backendNavigation(details.requestingUrl||contents.getURL(),origin))));
   session.setPermissionCheckHandler((contents,permission,requestingOrigin)=>Boolean(origin&&permission==='clipboard-sanitized-write'&&policy.backendNavigation(requestingOrigin+'/',origin)));
@@ -33,6 +36,23 @@ function guardWindow(window,session,origin=null){
   if(session._haskapDownloadHandler)session.removeListener('will-download',session._haskapDownloadHandler);
   session._haskapDownloadHandler=(event,item)=>{if(!origin||!policy.backendResource(item.getURL(),origin)){event.preventDefault();return;}item.setSaveDialogOptions({title:'Save Haskap download',defaultPath:path.basename(item.getFilename())});};session.on('will-download',session._haskapDownloadHandler);
 }
+// Whether a notification action came from the workspace window, its page on the backend's exact origin (and, when the
+// request names one, from a page on that origin): never the startup views, never another origin.
+function fromWorkspace(from){const w=from&&from.window;if(!workspace||workspace.isDestroyed()||w!==workspace||!allowedOrigin)return false;
+  if(!policy.backendNavigation(workspace.webContents.getURL(),allowedOrigin))return false;return !from.referrer||policy.backendNavigation(from.referrer,allowedOrigin);}
+function showWorkspace(){if(!workspace||workspace.isDestroyed())return;if(workspace.isMinimized&&workspace.isMinimized())workspace.restore();workspace.show();workspace.focus();}
+// A notification from the page, shown by Electron's own Notification: the system's notification centre (GNOME, KDE,
+// Windows, macOS), which keeps Do Not Disturb. Silent: the page plays its own sound when the person chose one.
+// Clicking it shows and focuses the window and opens the item; what needs the person also flashes the taskbar entry.
+// No dock or launcher badge. Returns whether it was shown.
+function notify(raw){const n=policy.notificationPayload(raw);if(!n||!Notification||typeof Notification.isSupported!=='function'||!Notification.isSupported())return false;
+  const note=new Notification({title:n.title,body:n.body,silent:true,icon:path.join(__dirname,'build','icon.png')});shownNotes.add(note);if(shownNotes.size>20)shownNotes.delete(shownNotes.values().next().value);
+  // The click opens the item through one fixed call (policy.notificationClickScript: the id is a checked token, never other text).
+  note.on('click',()=>{shownNotes.delete(note);showWorkspace();const script=policy.notificationClickScript(n.id);if(script&&workspace&&!workspace.isDestroyed()&&policy.backendNavigation(workspace.webContents.getURL(),allowedOrigin))workspace.webContents.executeJavaScript(script,true).catch(()=>{});});note.on('close',()=>shownNotes.delete(note));note.show();
+  if(n.needs&&workspace&&!workspace.isDestroyed()&&!workspace.isFocused())workspace.flashFrame(true);return true;}
+// The tray choice: off removes the tray icon (closing the window quits again).
+function setTray(on){keepInTray=on===true;if(!keepInTray&&tray){tray.destroy();tray=null;}return keepInTray;}
+function ensureTray(){if(tray||!Tray)return;tray=new Tray(path.join(__dirname,'build','icon.png'));tray.setToolTip('Haskap OSS');tray.setContextMenu(Menu.buildFromTemplate([{label:'Open Haskap',click:()=>showWorkspace()},{type:'separator'},{label:'Quit Haskap',click:()=>{quitting=true;app.quit();}}]));tray.on('click',()=>showWorkspace());}
 function workspaceAvailable(){return Boolean(workspace&&!workspace.isDestroyed()&&!busy&&policy.backendNavigation(workspace.webContents.getURL(),allowedOrigin));}
 async function runWorkspaceCommand(command){
   const script=policy.workspaceCommandScript(command);if(!script||!workspaceAvailable())return false;
@@ -49,8 +69,10 @@ async function openWorkspaceInBrowser(){
   await shell.openExternal(allowedOrigin);
 }
 // A fixed application action requested by the page through a policy-validated
-// haskap://app address (never renderer data beyond the fixed action name).
-async function runAppAction(action){
+// haskap://app address (never renderer data beyond the fixed action name, and for a
+// notification its validated words). from: the window that asked and its referrer.
+async function runAppAction(action,from){
+  if(action.name==='notify'||action.name==='tray'){if(!fromWorkspace(from))return false;return action.name==='notify'?notify(action.notification):setTray(action.on);}
   try{
     if(action.name==='open-browser')return await openWorkspaceInBrowser();
     if(action.name==='remove')return void await beginRemoval(action.mode);
@@ -96,6 +118,8 @@ function createStartup(){if(startup&&!startup.isDestroyed()){startup.show();retu
 function createWorkspace(url){const parsed=policy.backendURL(url);if(!parsed)throw Error('The managed backend returned an invalid workspace address.');allowedOrigin=parsed.origin;updateApplicationMenu();
   if(workspace&&!workspace.isDestroyed()){void workspace.loadURL(url);workspace.show();return;}
   workspace=new BrowserWindow({title:'Haskap OSS',width:1320,height:900,minWidth:720,minHeight:540,show:false,backgroundColor:'#f3f4f3',icon:path.join(__dirname,'build','icon.png'),webPreferences:{...policy.WORKSPACE_PREFERENCES,partition:'persist:haskap-workspace'}});
+  // Kept in the tray when the person chose it: closing hides the window to its tray icon (Open, Quit) instead of quitting.
+  workspace.on('close',event=>{if(keepInTray&&!quitting&&Tray){event.preventDefault();ensureTray();workspace.hide();}});workspace.on('focus',()=>{if(workspace&&!workspace.isDestroyed())workspace.flashFrame(false);});
   guardWindow(workspace,workspace.webContents.session,allowedOrigin);workspace.once('ready-to-show',()=>{workspace.show();if(startup&&!startup.isDestroyed())startup.close();});workspace.on('closed',()=>{workspace=null;updateApplicationMenu();});workspace.webContents.on('did-finish-load',updateApplicationMenu);workspace.webContents.on('did-fail-load',(_event,code,_description,_url,isMainFrame)=>{if(isMainFrame&&code!==-3){createStartup();status('The local workspace stopped responding. Use Start Haskap to reconnect; your saved data is preserved.');}});void workspace.loadURL(url);
 }
 async function startBackend(action='run'){
@@ -118,10 +142,11 @@ if(!app.requestSingleInstanceLock())app.quit();else{
   app.on('second-instance',()=>{const window=workspace||startup;if(window){window.show();window.focus();}});
   app.whenReady().then(()=>{
     protocol.handle('haskap',request=>{const type=policy.startupContentType(request.url);if(!type)return new Response('Not found',{status:404});const filename=new URL(request.url).pathname.slice(1);const body=fs.readFileSync(path.join(__dirname,'startup',filename));return new Response(body,{headers:{'Content-Type':type}});});
-    ipcMain.handle('haskap:start',event=>{verifySender(event);return startBackend();});ipcMain.handle('haskap:documentation',(event,name)=>{verifySender(event);if(!Object.hasOwn(docs,name))throw Error('Unknown documentation link.');return openExternal(docs[name]);});
+    ipcMain.handle('haskap:start',event=>{verifySender(event);return startBackend();});
+    ipcMain.handle('haskap:documentation',(event,name)=>{verifySender(event);if(!Object.hasOwn(docs,name))throw Error('Unknown documentation link.');return openExternal(docs[name]);});
   ipcMain.handle('haskap:remove',(event,mode,phrase)=>{verifySender(event);if(event.senderFrame.url!==policy.REMOVE)throw Error('Removal requires the confirmation page.');if(mode!=='app'&&mode!=='all')throw Error('Unknown removal mode.');if(mode==='all'&&phrase!==removal.CONFIRM_ALL)throw Error('Type REMOVE HASKAP DATA to confirm.');return performRemoval(mode);});
    ipcMain.handle('haskap:remove-cancel',event=>{verifySender(event);if(busy)throw Error('Removal is already in progress.');void startup.loadURL(policy.STARTUP);});
     updateApplicationMenu();createStartup();
     if(process.env.HASKAP_SKIP_LEGACY_CHECK!=='1')void legacy.offerRemoval({dialog,shell,owner:startup,profile:app.getPath('userData'),packaged:app.isPackaged}).catch(()=>{});
-  });let localQuitPending=false;app.on('before-quit',event=>{if(backend==='native-macos'&&!localQuitPending){event.preventDefault();localQuitPending=true;runtime.stopLocal().finally(()=>app.quit());}});app.on('activate',()=>{if(!workspace&&!startup)createStartup();else(workspace||startup).show();});app.on('window-all-closed',()=>{if(process.platform!=='darwin')app.quit();});
+  });let localQuitPending=false;app.on('before-quit',()=>{quitting=true;});app.on('before-quit',event=>{if(backend==='native-macos'&&!localQuitPending){event.preventDefault();localQuitPending=true;runtime.stopLocal().finally(()=>app.quit());}});app.on('activate',()=>{if(!workspace&&!startup)createStartup();else(workspace||startup).show();});app.on('window-all-closed',()=>{if(process.platform!=='darwin')app.quit();});
 }

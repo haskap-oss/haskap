@@ -4,8 +4,8 @@
 #   planning requests; never a failed turn's Try again), that its rows are shortcuts that open and
 #   act on the same records as the list's (where every item is listed too, a run nested under its
 #   conversation), that every change from a box row is kept on the one record, and that the conversation menus name the project of the
-#   conversation they act on ("Remove from <project>", "Move to another project"). The toasts of
-#   finished items: an answer seen in its open conversation is not toasted later, and a toast covers
+#   conversation they act on ("Remove from <project>", "Move to another project"). The cards of
+#   finished items: an answer seen in its open conversation shows no card later, and a card covers
 #   neither the composer nor the end of a run.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
@@ -270,15 +270,19 @@ def test_menu_labels_follow_the_project_of_the_conversation(ui, tmp_path, size):
         page.close()
 
 
-# The toasts as drawn: each one's text.
+# The cards as drawn: each one's text.
 TOASTS = "return [...document.querySelectorAll('#toasts .toast')].map(t => t.innerText)"
 
 
-# Haskap answer drawn in its open conversation has been seen: when the person has moved to
-# another page before the sidebar's next read, no "Haskap answered" toast says it again over that
-# page. An answer that came while another page was open is toasted. (The turns' processes are stood
-# in: the server's turn_running_here.)
-def test_an_answer_seen_in_its_conversation_is_not_toasted_later(ui, tmp_path, monkeypatch):
+# Haskap's answer drawn in its open conversation has been seen: when the person has moved to
+# another page before it is said, no "Haskap answered" card says it again over that page. An
+# answer that came while another page was open is a card. Both are recorded by Haskap
+# (harness.ui.notifications_routes), whether or not a page reads them at once. (The turns'
+# processes are stood in: the server's turn_running_here.)
+def test_an_answer_seen_in_its_conversation_shows_no_card_later(ui, tmp_path, monkeypatch):
+    from harness.runtime import notifications as store
+    from harness.ui import notifications_routes
+
     root = ui["state"].tickets_root
     seen = _conversation(ui, "Seen in its conversation", answered=True)
     away = _conversation(ui, "Answered while away", answered=True)
@@ -299,21 +303,25 @@ def test_an_answer_seen_in_its_conversation_is_not_toasted_later(ui, tmp_path, m
 
     page = _open(ui, tmp_path, "desktop")
     try:
-        # Both working as the sidebar last read them; then its reads wait, as between two polls.
-        page.js(f"open('session', {seen!r}); await until(() => known && [{seen!r}, {away!r}]"
-                ".every(id => (known.get('session:' + id) || {}).running), 20000);"
-                " window.sideRead = loadSidebar; loadSidebar = async () => {}; return 1")
+        page.call("Emulation.setFocusEmulationEnabled", enabled=True)
+        # Both working, as Haskap's watcher last read them.
+        notifications_routes.scan(ui["state"], force=True)
+        assert {k: v["running"] for k, v in store._doc()["seen"]["sessions"].items() if k in busy} == {seen: True, away: True}
+        page.js(f"open('session', {seen!r}); await until(() => view.id === {seen!r}); return 1")
         answer(seen)
         page.js(f"await until(() => view.id === {seen!r} && (sessionData.get({seen!r}) || {{}}).in_flight === false"
                 " && document.getElementById('thread').innerText.includes('Which test should cover it?'), 20000);"
                 " location.hash = '#workflows'; await until(() => view.kind !== 'session'); return 1")
         answer(away)
-        got = page.js("loadSidebar = window.sideRead; await loadSidebar(true);"
-                      " await until(() => document.querySelector('#toasts .toast'), 10000); " + TOASTS)
+        notifications_routes.scan(ui["state"], force=True)
+        got = page.js("await notifPoll(); await until(() => document.querySelector('#toasts .toast'), 10000);"
+                      " await new Promise(r => setTimeout(r, 500)); " + TOASTS)
+        said = {i["words"]: i for i in store.view()["items"]}
         assert not page.errors, page.errors
     finally:
         page.close()
     assert len(got) == 1 and "Haskap answered" in got[0] and "Answered while away" in got[0], got
+    assert said["Seen in its conversation"]["read"] and not said["Answered while away"]["read"], said
 
 
 # A pointer resting on a toast holds it past its time, and says so (its bar stops and "Paused"

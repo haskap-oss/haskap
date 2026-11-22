@@ -216,7 +216,7 @@ def test_projects_search_rename_move_and_related_links_in_the_sidebar(journey, t
 
         # At phone size: the sidebar, with its Projects and search, fits and can be used (once the
         # short confirmation of the deletion has gone).
-        page.js("await until(() => !document.querySelector('#toasts [data-part=project-toast]'), 15000); return 1")
+        page.js("await until(() => !document.querySelector('[data-part=project-toast]'), 15000); return 1")
         page.size(*phone_layout.PHONE)
         phone_layout.settle(page)
         page.click("#menu")

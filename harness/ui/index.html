@@ -1536,6 +1536,11 @@ a.aprow:hover,a.aprow:focus-visible{background:color-mix(in srgb,var(--ink) 6%,v
       <button type="button" class="ghost repo-switch" id="target" aria-haspopup="dialog">
         <span class="rs-name" id="target-name">…</span>
         <span class="rs-who" id="gh">…</span></button>
+      <button type="button" class="settings-link notif-bell" id="notif-bell" data-part="notif-bell" title="Notifications"
+        aria-label="Notifications" aria-haspopup="dialog" aria-expanded="false" aria-controls="notif-panel"><svg viewBox="0 0 24 24" width="18" height="18"
+        aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path
+        d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg><span>Notifications</span><b
+        class="notif-count" aria-hidden="true" hidden></b></button>
       <a href="#help" class="settings-link" id="nav-help" title="Help"><svg viewBox="0 0 24 24" width="18" height="18"
         aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle
         cx="12" cy="12" r="9.5"/><path d="M9.3 9a2.8 2.8 0 0 1 5.4 1c0 1.9-2.7 2.6-2.7 4"/><path d="M12 17.5h.01"/></svg><span>Help</span></a>
@@ -2623,7 +2628,6 @@ let meta = {repo_path:''};
 // nothing) are not drawn from the defaults above.
 let metaLoaded = false;
 let lastLiveKey = '';
-let known = null;                         // run_id -> status, for completion toasts
 
 // The model Haskap's conversation runs on, where it is billed and its
 // allowance, shown before the first turn: that showing is what authorises it.
@@ -2827,10 +2831,9 @@ let sidebarAsked = 0, sidebarShown = 0;
 const NEEDS_CAP = 5;
 let needsAll = false;
 // Reads GET /api/runs, /api/sessions and /api/conversations (titles and Projects, page/projects.js)
-// and redraws the sidebar (paintSidebar), toasting the items that finished since the last read
-// (runs Haskap started in the background among them: their own Background group, and Needs your
-// attention when they wait on you) and entries' services' notices (entryServiceNotices);
-// quiet (the poll) draws nothing when nothing changed since the last drawing.
+// and redraws the sidebar (paintSidebar; runs Haskap started in the background have their own
+// Background group, and are in Needs your attention when they wait on you); quiet (the poll)
+// draws nothing when nothing changed since the last drawing.
 async function loadSidebar(quiet){
   // /api/conversations is asked here, not through page/projects.js: the first call is made while the
   // page's scripts are still loading, and projSet is called only once the answers are in.
@@ -2850,11 +2853,8 @@ async function loadSidebar(quiet){
     entryRunRows = Object.fromEntries(hostRuns.runs.map(x => [x.run_id, {state: x.state, outcome: x.outcome, goal: x.goal || '',
       step: x.step || null, asking: x.asking || 0, pr: x.pr || null, purpose: x.purpose || '', entry: x.entry || '',
       entry_name: x.entry_name || '', entry_point: x.entry_point || '', reason: x.reason || '', started: x.started || ''}]));
-    // Entries' services and scheduled jobs: their corner notifications (page/entry_setup.js).
-    if (typeof entryServiceNotices === 'function') entryServiceNotices();
-    // A pull request that became ready or failed while you are elsewhere: a corner toast
-    // (page/run_cards.js), named with the conversation its run is in.
-    if (typeof crPrToasts === 'function') crPrToasts(hostRuns.runs, rid => plannerRows.find(c => (c.runs || []).some(r => r.run_id === rid)) || null);
+    // (Entries' services, scheduled jobs and pull requests say what happened in the notifications,
+    // recorded by Haskap whether or not a page is open: page/notifications.js.)
   }
   const k = JSON.stringify([sessions, convs, plannerRows, entryRunRows, view.kind, view.id, new Date().toDateString()]);
   if (quiet && k === sidebarKey) return;
@@ -2893,7 +2893,7 @@ function backgroundItems(){
 }
 // Draws the sidebar from sidebarData: jobs in flight, then the conversations with their runs, by
 // project or by day (page/projects.js projDrawList). A conversation in the Trash is not listed.
-// notice toasts the items that finished since the last read.
+// (What finished is said by the notifications, page/notifications.js; notice is not used.)
 function paintSidebar(notice){
   const {sessions} = sidebarData;
   const convs = new Map((sessions || []).map(s => [s.session_id, sessionItem(s)]));
@@ -2911,9 +2911,8 @@ function paintSidebar(notice){
   all = all.filter(it => !it.nestedIn);
   all.sort((a, b) => (b.ts || '').localeCompare(a.ts || ''));
   // Runs Haskap started in the background (an entry's service, its scheduled jobs, a setup
-  // step): their own group, and with the rest in Needs your attention, running and the toasts.
+  // step): their own group, and with the rest in Needs your attention and running.
   const bg = backgroundItems();
-  if (notice) noticeCompletions([...all.flatMap(c => [c, ...(c.runs || [])]), ...bg]);
 
   const flat = [...all.flatMap(it => [it, ...(it.runs || [])]), ...bg];
   const needs = flat.filter(it => it.needs), live = flat.filter(it => it.running && !it.needs);
@@ -3014,41 +3013,12 @@ function dayLabel(day){
 
 
 // ------------------------------------------------------------------ toasts
-// A conversation's turn takes a while: the page says when one lands rather than expecting you
-// to keep checking.
-// Toasts each item that was running at the last read and has finished,
-// unless it is the one open. The first read says nothing.
-function noticeCompletions(items){
-  const now = new Map(items.map(i => [i.kind + ':' + i.id, i]));
-  if (known === null) { known = now; return; }   // first load says nothing
-  for (const [k, it] of now) {
-    const before = known.get(k);
-    if (before && before.running && !it.running && !(view.id === it.id)) toast(it);
-  }
-  known = now;
-}
-// Item kind:id was drawn finished on its own page, open at that time (drawSession): the next read
-// does not toast it, also when another page is open by then.
-function finishSeen(kind, id){
-  const k = kind + ':' + id, it = known && known.get(k);
-  if (it && it.running) known.set(k, {...it, running: false});
-}
-// A dismissable toast saying that it finished (removed after 20 s unless held); clicking it opens the item.
-function toast(it){
-  const t = el('div', 'toast'); t.setAttribute('role', 'status'); if (it.part) t.dataset.part = it.part;
-  const body = el('div', 'tb');
-  // A conversation whose run moved on says where the run is now ("Finished").
-  const word = it.runState ? String(it.meta || '').split(' · ')[0] : 'Haskap answered';
-  // A run of a conversation is named with its conversation.
-  const said = it.parent ? it.parent.label + ' · ' + it.label : it.label;
-  const name = el('div', 'ts2', said); name.title = said || '';
-  body.append(el('div', 'tt', word), name);
-  const x = el('button', 'icon ghost x', '×'); x.setAttribute('aria-label', 'Dismiss');
-  x.onclick = e => { e.stopPropagation(); t.remove(); };
-  t.append(el('span', 'dot ' + (it.dot || '')), body, x);
-  t.onclick = () => { t.remove(); open(it.kind, it.id); };
-  $('#toasts').append(toastLife(t, 20000));
-}
+// The corner cards are the notifications' (page/notifications.js notifCard): what needs you stays,
+// what is done goes after 20 s. Each is recorded by Haskap where it happens, so a turn that lands
+// while you are elsewhere is said even when no page was open.
+// Item kind:id was drawn finished on its own page, open at that time (drawSession): an answer said
+// a moment later shows no card (page/notifications.js notifSeen).
+function finishSeen(kind, id){ if (typeof notifSeen === 'function') notifSeen(id); }
 // Removes toast t after ms, counted only while nothing holds it: a pointer on it or keyboard focus
 //   in it pauses the count (its bar stops and it says "Paused"), and leaving resumes what was left.
 //   Every toast's timing goes through here. Returns t.
@@ -3402,9 +3372,10 @@ async function openGithub(opts){
 // Three places, one per state of the work: a conversation (session), the
 // task and team before anything runs (setup), and a run with its review.
 // Pages that are not a record, by name alone: Settings, Workflows, Agent
-// profiles, Library, the Catalog and Help. Settings has six sections: Models, Machines
-// (page/machines.js), Memory (page/memory.js), Voice and look, Access & devices, and System
-// (conversations, storage and this installation).
+// profiles, Library, the Catalog and Help. Settings has seven sections: Models, Machines
+// (page/machines.js), Memory (page/memory.js), Voice and look, Notifications
+// (page/notifications.js), Access & devices, and System (conversations, storage and this
+// installation).
 // The Catalog (#catalog; an entry's workflow in a pop-up over it at #catalog/<entry id>, its
 // graph at #catalog/<entry id>/graph: page/catalog.js)
 // lists the open-source projects Haskap runs, by what people want to do.
@@ -3414,7 +3385,7 @@ async function openGithub(opts){
 // (#workflows, one workflow at #workflows/<id>) is opened from the sidebar
 // too; a task's setup opens it for that task (#workflows?task=<id>), and only
 // then can it change it.
-const SETTINGS_SECTIONS = ['models', 'machines', 'memory', 'look', 'access', 'system'];
+const SETTINGS_SECTIONS = ['models', 'machines', 'memory', 'look', 'notifications', 'access', 'system'];
 // Retired hashes open their new section and, where useful, its card (a tab after the old hash
 // is kept: #settings/appearance/trash opens #settings/system/trash, Trash staying in System).
 const LEGACY_SETTINGS_REDIRECTS = {
@@ -3509,12 +3480,15 @@ function renderNotFound(hash){
 }
 // The browser tab's title follows the page heading (#title): the conversation's title, the run's
 // label with its conversation's title, or the page's name, then " · Haskap"; the start page is "Haskap".
+// While the person is away (the tab hidden or the window not focused) and something needs them,
+// it starts with "(N) " (page/notifications.js notifTitleCount).
 function syncDocTitle(){
   const h = $('#title'); if (!h) return;
   const run = h.querySelector('[data-part=crumb-run]'), conv = h.querySelector('[data-part=crumb-conversation]');
   const said = run ? [run.textContent, conv ? conv.textContent : ''].filter(Boolean).join(' · ') : h.textContent;
   const t = String(said || '').replace(/\s+/g, ' ').trim();
-  const want = !t || t === 'Haskap' ? 'Haskap' : t + ' · Haskap';
+  const n = typeof notifTitleCount === 'function' ? notifTitleCount() : 0;
+  const want = (n ? '(' + n + ') ' : '') + (!t || t === 'Haskap' ? 'Haskap' : t + ' · Haskap');
   if (document.title !== want) document.title = want;
 }
 new MutationObserver(syncDocTitle).observe($('#title'), {childList: true, subtree: true, characterData: true});
@@ -3727,13 +3701,14 @@ function uiLoadError(message, retry){
 }
 
 // ---------------------------------------------------------------- settings
-// Six sections, each a few cards of rows (page/settings_kit.js); only long content folds
+// Seven sections, each a few cards of rows (page/settings_kit.js); only long content folds
 // under a chevron, and connecting, adding a machine and reading memory open pop-ups.
 const SETTINGS = {
   models: {title: 'Models', lead: 'The plans and keys Haskap can use. Haskap reads which plan you are on and which models it includes.'},
   machines: {title: 'Machines', lead: 'Where steps run. Haskap places each step on a machine big enough for it, or tells you why none is.'},
   memory: {title: 'Memory', lead: 'What Haskap remembers between runs, project by project. Only Haskap reads it, and it stays on this computer.'},
   look: {title: 'Voice and look', lead: 'How Haskap looks and sounds.'},
+  notifications: {title: 'Notifications', lead: 'What Haskap tells you about, and how. Inside Haskap you always see what needs you; these choose what reaches you when Haskap isn’t showing.'},
   access: {title: 'Access & devices', lead: 'Who is signed in, and opening Haskap from another device.'},
   system: {title: 'System', lead: 'Conversations, storage, and checking or removing Haskap.'},
 };
@@ -3861,6 +3836,7 @@ async function renderSettings(section, tab){
   const draw = {models: drawModelsSettings, access: drawAccess, look: drawLookSettings,
     machines: typeof drawMachinesSettings === 'function' ? drawMachinesSettings : () => {},
     memory: typeof drawMemorySettings === 'function' ? drawMemorySettings : () => {},
+    notifications: typeof drawNotificationSettings === 'function' ? drawNotificationSettings : () => {},
     system: drawSystemSection}[section];
   const loading = uiLoading(body, settingsLoader(section)), loaded = el('div', 'ui-loaded');
   try { await draw(loaded, mine, tab); }
@@ -4157,7 +4133,7 @@ function manageLink(r, text){
 // the key or sign-in and every saved profile that names it; work moves to the next backup in each
 // agent's own list. Toggling (POST /api/providers/<id>/switch) sends nothing to any provider.
 // Disconnecting is separate. The switch's box keeps one shape on and off: no note appears beside
-// it; the change is said in the page's lower-right toast and to screen readers. Returns the
+// it; the change is said in the Saved line above the message box and to screen readers. Returns the
 // switch's box.
 function useSwitch(r){
   const on = r.switch !== false;
@@ -5193,7 +5169,7 @@ const HELP = [
     '**Agents in the chat.** Type @ and an agent’s name (or /invite Critic) to bring it in, or Haskap invites one: the Critic, the Reviewer, the Researcher, the Explainer and others. It stays until you let it go, and the strip at the top shows who is here, each with its model, and who is on what. Each agent runs on a model from its own list (see Spread models).',
     '**How the group takes turns.** One speaks at a time, in this order: you, then the agents you named, then an agent joining in because something landed in its area (a step finishing, a change to its topic, a message about its topic), at most once for each. At most two agents answer each message of yours, unless you ask for more (“everyone”). When you send a message, an agent still answering stops to let you speak, and the agents answer your new message instead.',
     '**No doubling up.** Before it works, each agent takes a topic, such as “failure modes”. Every agent sees who is on what, so another picks something else or adds to that point. Agents only suggest: a change to the run comes from Haskap as a card, and you apply it.',
-    '**Letting an agent go.** Choose × on its chip, or say “@critic you can go” or “everyone can go”. A quiet line says it left. Typing @critic again brings it back with what it knew. An agent you haven’t used in 20 minutes is never mentioned in the chat: a notice in the corner asks whether to remove it, since keeping it up to date uses your plan’s usage. Nothing is removed unless you choose Remove.',
+    '**Letting an agent go.** Choose × on its chip, or say “@critic you can go” or “everyone can go”. A quiet line says it left. Typing @critic again brings it back with what it knew. An agent you haven’t used in 20 minutes gets a quiet line in the conversation, with Remove and Keep, since keeping it up to date uses your plan’s usage. The line is not a message, and nothing is told to the agents. Nothing is removed unless you choose Remove.',
     '**On a call** the same order holds: an agent raises its hand (its tile says so) and speaks when Haskap gives it the floor, and your voice cuts anyone off.'],
    links: [['Spread models', 'help', 'spread']]},
   {id: 'plan', sub: true, q: 'The proposed plan', a: [
@@ -5241,11 +5217,17 @@ const HELP = [
     'The optional storage limit is in **Settings → System**, in GB, and counts Library items only. Haskap checks before outputs, downloads, uploads and hand-offs. An approval-capable step pauses so you can raise the limit or free space and retry; other steps end with **Storage limit reached** and can resume later. One large command write can briefly overshoot the boundary checks.'],
    links: [['Library', 'library', ''], ['System', 'settings', 'system']]},
   {id: 'settings', q: 'Settings', a: [
-    'Settings has six sections.',
-    '- **Models** lists what is connected (each opens to its models, its plan, what it bills and its actions) and what can be connected (Connect opens a short guide with the sign-in or the key field), then the **Spending cap for pay-per-use keys** (a cap a day; plans are never capped by Haskap).\n- **Machines** lists this PC and the other computers steps can run on (Details shows each one\u2019s facts), adds new ones, and holds the Safety checks (on by default, for risky actions only) and the limits for measurements.\n- **Memory** is what Haskap remembers about each project and everywhere, as files you can read, and what guests get from it.\n- **Voice and look** holds the themes (Customize opens the appearance studio) and the speech model for voice input.\n- **Access & devices** is who is signed in, and opening Haskap from another device.\n- **System** holds Conversations (asking before deleting, moving inactive ones to Trash, grouping into projects, Trash), Library storage and its optional limit, installation checks and removal.',
+    'Settings has seven sections.',
+    '- **Models** lists what is connected (each opens to its models, its plan, what it bills and its actions) and what can be connected (Connect opens a short guide with the sign-in or the key field), then the **Spending cap for pay-per-use keys** (a cap a day; plans are never capped by Haskap).\n- **Machines** lists this PC and the other computers steps can run on (Details shows each one\u2019s facts), adds new ones, and holds the Safety checks (on by default, for risky actions only) and the limits for measurements.\n- **Memory** is what Haskap remembers about each project and everywhere, as files you can read, and what guests get from it.\n- **Voice and look** holds the themes (Customize opens the appearance studio) and the speech model for voice input.\n- **Notifications** chooses what reaches you when Haskap isn\u2019t showing: browser (or system) notifications, a sound, quiet hours, and the list.\n- **Access & devices** is who is signed in, and opening Haskap from another device.\n- **System** holds Conversations (asking before deleting, moving inactive ones to Trash, grouping into projects, Trash), Library storage and its optional limit, installation checks and removal.',
     'Your approval mode is not in Settings: choose it from the chip by the send button (see Your approval mode). Long parts open from a chevron. Addresses from earlier versions open the new section: Approval and Execution open Models, Running opens Machines, Appearance opens Voice and look.'],
    links: [['Models', 'settings', 'models'], ['Machines', 'settings', 'machines'],
      ['System', 'settings', 'system']]},
+  {id: 'notifications', sub: true, q: 'Notifications', a: [
+    'Haskap says what happened in one place: the **bell** in the sidebar\u2019s foot. Its count is amber while something needs you. Haskap records each event where it happens, so what happened while Haskap was closed is listed when you come back, and every tab and device shows the same list, with the same items read or dismissed. The list keeps the last 50.',
+    '- **Needs you** (the amber \u201c!\u201d): an approval is waiting, Haskap or a run has a question for you, or something failed (a pull request\u2019s check, a run, a service or a scheduled job). Its card stays until you act on it or close it with \u00d7; the item stays in the list until it is done or dismissed.\n- **Done**: Haskap answered, a run finished, a pull request was merged, a sign-in finished. Its card goes after 20 seconds; a pointer on it holds it.\n- **Saved**: a confirmation, or Moved to Trash with **Undo**, is a short line above the message box. It is never a card and never in the list.',
+    'At most three cards show at once (one on a phone); what needs you comes first, and the rest are in the list (\u201cN more in Notifications\u201d). Nothing pops up about the conversation you are looking at: its items go in the list already read.',
+    'While Haskap\u2019s tab is hidden or its window is not in front, the tab\u2019s title starts with the number of things that need you, such as \u201c(2)\u201d. In **Settings > Notifications** you can also turn on the browser\u2019s notifications (the system\u2019s, in the desktop app), choose which events send one, add a sound for what needs you, and set quiet hours. In the desktop app, **Keep running in the tray when the window is closed** (off unless you turn it on) hides Haskap to the tray instead of quitting. Haskap uses no outside service for any of this.'],
+   links: [['Notifications', 'settings', 'notifications']]},
   {id: 'terms', sub: true, q: 'Tools, agents, roles, steps, workflows and artifacts', a: [
     '**Tool**: one operation an agent can use, for example **Edit files**, **Run commands** or **Web search**.',
     '**Agent**: a purpose, instructions, tools, models and limits. Built-in agents come with Haskap. **My agents** are the agents you make.',
@@ -6282,7 +6264,7 @@ function drawSession(s, fresh){
   sessionData.set(s.session_id, s);
   // A turn running here: its streamed reply is read every 300 ms from now (kickStream).
   if (s.in_flight && typeof kickStream === 'function') kickStream();
-  // An answer drawn here has been seen: no toast says it later (noticeCompletions).
+  // An answer drawn here has been seen: no card says it later (page/notifications.js notifSeen).
   if (!s.in_flight) finishSeen('session', s.session_id);
   if (rowStale) paintSidebar(false);
   const atEnd = chat.scrollHeight - chat.scrollTop - chat.clientHeight < 80;
@@ -7254,8 +7236,8 @@ function refusedHere(f, kinds){
 // A name already in the Library (harness.ui.uploads): the same bytes are the same file (said
 // under the box, and the one already there is used); another file of that name is asked about
 // (sameNameAsk: Keep both, Replace or Cancel, "Do this for all N" with several), or, with the
-// question turned off in Settings, kept under the next free number and said in the corner
-// notification (renamedToast), never in the chat.
+// question turned off in Settings, kept under the next free number and said in a Saved line
+// (renamedToast), never in the chat.
 async function addFiles(list){
   const where = whereNow(), kinds = await kindsOfFiles();
   let taken = new Set();
@@ -7328,17 +7310,11 @@ function sameNameAsk(r, more){
     setTimeout(() => keep.focus(), 0);
   });
 }
-// The corner notification (never a chat message, never told to Haskap) that an upload was kept
-// under another name, when asking about it is turned off (Settings, Storage).
+// The Saved line (page/notifications.js notifySaved: never a chat message, never told to Haskap)
+// that an upload was kept under another name, when asking about it is turned off (Settings, Storage).
 function renamedToast(from, to){
   const words = from + ' was renamed to ' + to + ' because that name was already in your Library.';
-  const t = el('div', 'toast'); t.setAttribute('role', 'status'); t.dataset.part = 'renamed-toast';
-  const body = el('div', 'tb'); body.append(el('div', 'tt', 'Renamed'), el('div', 'ts2 renamed-words', words));
-  const x = el('button', 'icon ghost x', '×'); x.type = 'button'; x.setAttribute('aria-label', 'Dismiss');
-  x.onclick = e => { e.stopPropagation(); t.remove(); };
-  t.append(el('span', 'dot'), body, x);
-  $('#toasts').append(toastLife(t, 15000));
-  announce(words);
+  notifySaved(words, {part: 'renamed-toast', ms: 8000});
 }
 // Attach opens its menu (page/composer.js): Upload files (the file picker), or From Library (the
 // Library picker: page/library_picker.js), whose items ride with the draft as chips.
@@ -7616,6 +7592,8 @@ async function startApp(){
     if (!st || !st.signed_in || SETUP) { showLocked(st); return; }
   }
   Promise.all([loadMeta(), loadGithub()]).then(render); loadSidebar().catch(() => {}); loadPlanner();
+  // The notifications (page/notifications.js): the bell's list, the cards and, away, the alerts.
+  if (typeof notifStart === 'function') notifStart();
   if (keptSignin(WELCOME_KEY)) { keepSignin(WELCOME_KEY, null); showReady(); }
   pacePolls();
 }

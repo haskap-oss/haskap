@@ -254,8 +254,8 @@ def test_a_same_named_upload_asks_keep_both_replace_or_cancel_and_reuses_the_sam
 
 
 # With "Ask when a file with the same name is uploaded" off (Settings, Storage), the upload keeps
-# both under the next number and the corner notification says the new name; the chat says nothing.
-def test_with_asking_off_the_corner_toast_says_the_new_name_and_the_chat_nothing(ww, tmp_path):
+# both under the next number and a Saved line (never a card) says the new name; the chat says nothing.
+def test_with_asking_off_a_saved_line_says_the_new_name_and_the_chat_nothing(ww, tmp_path):
     page = Page(tmp_path / "chrome", width=1280, height=860)
     try:
         signin.open_signed_in(page, ww, "/")
@@ -282,9 +282,9 @@ def test_with_asking_off_the_corner_toast_says_the_new_name_and_the_chat_nothing
         toast = page.js("const t = await until(() => document.querySelector('[data-part=renamed-toast]'), 15000);"
                         " return [t.innerText.replace(/\\s+/g, ' ').trim(), !!document.querySelector('[data-part=same-name-dialog]'),"
                         " t.closest('#toasts') !== null]")
-        assert toast[0].startswith("Renamed budget.md was renamed to budget (1).md because that name "
+        assert toast[0].startswith("budget.md was renamed to budget (1).md because that name "
                                    "was already in your Library."), toast
-        assert toast[1] is False and toast[2] is True, toast
+        assert toast[1] is False and toast[2] is False, toast
         # Nothing of it in the chat (no message, no notice).
         assert page.js("return [...document.querySelectorAll('.np-msg, [data-part=np-notice], .msg')]"
                        ".filter(m => /renamed/.test(m.innerText)).length") == 0
