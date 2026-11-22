@@ -50,10 +50,10 @@ def home(tmp_path, monkeypatch):
     monkeypatch.setattr(paths, "data_dir", lambda: tmp_path / "data")
     monkeypatch.setattr(setup, "_installed", lambda e: e.id == "hermes-agent")
     h = homes.home("hermes-agent")
-    for slug, text in (("apple/apple-notes", "---\nname: apple-notes\ndescription: Manage Apple "
-                        "Notes via memo CLI.\n---\n# Apple Notes\n\nUse memo.\n"),
-                       ("creative/humanizer", "---\nname: humanizer\n---\n# Humanizer: Remove AI "
-                        "Writing Patterns\n"),
+    for slug, text in (("apple/apple-notes", ("---\nname: apple-notes\ndescription: Manage Apple "
+                        "Notes via memo CLI.\n---\n# Apple Notes\n\nUse memo.\n")),
+                       ("creative/humanizer", ("---\nname: humanizer\n---\n# Humanizer: Remove AI "
+                        "Writing Patterns\n")),
                        ("devops/sdlc-review", "---\nname: sdlc-review\n---\nNo heading.\n")):
         (h / "skills" / slug).mkdir(parents=True)
         (h / "skills" / slug / "SKILL.md").write_text(text)
@@ -128,7 +128,7 @@ def test_forget_one_at_a_time_and_a_session_stays_forgotten(home, tmp_path):
     assert not (home / "packages").exists()
     with pytest.raises(ValueError):
         setup.delete_home(e, running=True)
-    assert [a["words"] for a in setup.activity(e.id)][0].startswith("You forgot Packages")
+    assert next(a["words"] for a in setup.activity(e.id)).startswith("You forgot Packages")
 
 
 class _Handler:

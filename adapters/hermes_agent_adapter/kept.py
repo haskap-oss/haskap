@@ -237,8 +237,8 @@ def jobs(home: Path) -> list[dict]:
 def others(home: Path) -> list[dict]:
     out = []
     for folder, name, what in (("packages", "Packages it installed",
-                                "What it installed on first use, each checked against its "
-                                "sha256"),
+                                ("What it installed on first use, each checked against its "
+                                "sha256")),
                                ("python-extras", "Python extras",
                                 "Python packages added from its own lock")):
         p = home / folder
@@ -278,8 +278,8 @@ def _session_text(home: Path, sid: str) -> str:
         msgs = con.execute("SELECT role, content, tool_name FROM messages WHERE session_id = ? "
                            "ORDER BY id LIMIT 2000", (sid,)).fetchall()
     when = time.strftime("%Y-%m-%d %H:%M", time.localtime(float(s[2] or 0)))
-    lines = [f"# {s[0] or 'Session'}", "", f"From {_words(str(s[1] or '')) or 'Haskap'}, "
-             f"started {when}.", ""]
+    lines = [f"# {s[0] or 'Session'}", "", (f"From {_words(str(s[1] or '')) or 'Haskap'}, "
+             f"started {when}."), ""]
     who = {"user": "You", "assistant": "Hermes", "system": "Instructions"}
     for role, content, tool in msgs:
         if role == "tool":
