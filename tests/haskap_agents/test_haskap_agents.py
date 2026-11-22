@@ -421,10 +421,14 @@ def test_stop_interrupts_the_turn_and_keeps_its_message(tmp_path):
 
     t = threading.Thread(target=first)
     t.start()
+    # Once the turn has reached the session (its text taken), not merely once the session
+    # opened: a Stop between the two is the "stopped while the session opened" case, which
+    # sends nothing and keeps the session, so the retry would reuse this one.
     for _ in range(300):
-        if made:
+        if made and made[0].texts:
             break
         threading.Event().wait(0.01)
+    assert made and made[0].texts, "the first turn never reached its session"
     assert conversation.request_stop(conv.id) is True
     t.join(10)
     assert isinstance(errors[0], conversation.TurnStopped)
