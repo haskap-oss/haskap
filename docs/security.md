@@ -492,6 +492,14 @@ a fixed set, decided by what the process is (`harness/runtime/untrusted.py`,
   broker), sandboxed and joined to the sealed namespace.
 * **open**: the run sandbox's network, with the limits below. Only the
   terminal of an agent whose effective **Downloads** setting is **Open** gets it.
+* **loopback**: only the loopback ports its own process tree listens on (it may
+  listen on loopback, and its helper processes may talk to each other there);
+  no internet address, no LAN address, no other service of this computer. Only
+  the model server of a local model Haskap runs gets it
+  (`harness/local_llm/server.py`), which also writes only its scratch folder,
+  reads nothing of Haskap's but its runtime's and model's folders, and runs in a
+  systemd scope held to the model's memory. Haskap's model proxy is its only
+  client: every request still goes through the proxy's limits and records.
 
 | What runs | Permission |
 |---|---|

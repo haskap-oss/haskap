@@ -377,6 +377,43 @@ sources are pinned, unmodified, in `system_upstream/`:
   `package.json` in `system_upstream/reveal-js` at commit
   75dff6f515d2d08df0c32cf2b7328b89425c6f25 (the 6.0.2 tag).
 
+## Local models (installed on request)
+
+Nothing here is installed until the person says "Yes, I want to use local models" in
+Settings, Models, Local model, and then installs one runtime and downloads models for it. Each
+is downloaded from its publisher, pinned by its sha256 in `config/toolchains.yaml`
+(local_models); Haskap does not distribute any of them. A model's licence is checked against
+Haskap's licence policy (`config/cad/licences.yaml`) before it is downloaded.
+
+Runtimes (one, the person's choice):
+
+* llama.cpp v1.0.0 (build b12359), its official CPU release build for Linux x86-64 and ARM64
+  (MIT, Copyright (c) 2023-2026 The ggml authors, https://github.com/ggml-org/llama.cpp); its
+  `LICENSE` is in the installed folder.
+* Ollama 0.40.17, its official Linux release (MIT, Copyright (c) Ollama,
+  https://github.com/ollama/ollama). Its archive carries the licences of what it bundles
+  (llama.cpp, ggml, GGML vendors, MLX, XGrammar, fmt, picojson, cpp-httplib, DLPack, Go) in
+  `lib/ollama/`, and GCC's libgomp (GPL-3.0 with the GCC Runtime Library Exception) as a shared
+  library.
+* vLLM 0.33.0 (Apache-2.0, https://github.com/vllm-project/vllm), in a Python environment of its
+  own from the hash-locked `config/local_models/vllm-x86_64.txt` (or `-aarch64.txt`), offered
+  only with an NVIDIA graphics card. That environment carries NVIDIA's CUDA libraries (the
+  `nvidia-*` and `cuda-*` packages), under NVIDIA's own licence, which is not free software:
+  vLLM is "contrib" (free, needing non-free parts). Each installed package's licence is listed
+  in the environment's `dist-info` folders.
+
+Models (each only when the person presses its Download):
+
+* Qwen3.5 0.8B, 4B and 9B, Qwen3-Coder 30B-A3B and Qwen3.6 35B-A3B (Apache-2.0, Alibaba's Qwen
+  team): GGUF files from huggingface.co/ggml-org (Qwen3.5-0.8B-GGUF, Qwen3.5-4B-GGUF,
+  Qwen3-Coder-30B-A3B-Instruct-GGUF, Qwen3.6-35B-A3B-GGUF), Ollama's library (qwen3.5,
+  qwen3-coder, qwen3.6), and the original weights from huggingface.co/Qwen (Qwen3.5-0.8B, -4B,
+  -9B).
+* Granite 4.2 8B (Apache-2.0, IBM): huggingface.co/ibm-granite/granite-4.2-8b-GGUF and Ollama's
+  library (granite4.2).
+* gpt-oss 20B (Apache-2.0, OpenAI, with OpenAI's usage policy beside it): huggingface.co/ggml-org/
+  gpt-oss-20b-GGUF, Ollama's library (gpt-oss) and huggingface.co/openai/gpt-oss-20b.
+
 ## Tool search (installed by setup)
 
 Tool search, Haskap's search over the skills of its catalog's entries, installs (`./setup.sh`,

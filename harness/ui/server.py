@@ -3862,6 +3862,13 @@ class Handler(BaseHTTPRequestHandler):
 
             return self._json(*voice_route.status())
 
+        if path == "/api/local-models/status":
+            # Settings, Models, Local model: local models Haskap runs (harness.local_llm.route):
+            # opted in or not, the runtimes, the models, the downloads and the server's state.
+            from harness.local_llm import route as local_llm_route
+
+            return self._json(*local_llm_route.status())
+
         if path.startswith("/api/voice/call") or path == "/api/voice/voices":
             # The voice call of a conversation (harness.voice.call_route): the call and its
             # events, a clip to play, the picture on its stage; the voices.
@@ -4513,6 +4520,13 @@ class Handler(BaseHTTPRequestHandler):
             if refusal:
                 return self._json(403, {"error": refusal})
             return self._json(200, self.state.local_setup(body))
+        if path == "/api/local-models":
+            # Settings, Models, Local model, "Haskap runs it for you" (harness.local_llm.route):
+            # opt in or out, which way, Install, Download, Cancel, pick, Remove, Delete. No Start:
+            # Haskap starts the model's server when a request needs it.
+            from harness.local_llm import route as local_llm_route
+
+            return self._json(*local_llm_route.answer(body))
         if path.startswith("/api/providers/"):
             parts = path[len("/api/providers/"):].split("/")
             if len(parts) != 2 or parts[1] not in ("key", "delete", "disconnect", "models",

@@ -15,9 +15,12 @@
 # (checked where the path lands, so a planted symlink does not help); no_new_privs;
 # with ABI 6 (MIN_ABI, required), no signal to and no abstract Unix socket of a
 # process outside the domain; Landlock also refuses ptrace of such a process.
-# Every start must name a network (--no-network, --registries PROXY, --open, or
-# HASKAP_CONFINE_NET with --from-env), and the command always runs under the
+# Every start must name a network (--no-network, --registries PROXY, --open, --loopback,
+# or HASKAP_CONFINE_NET with --from-env), and the command always runs under the
 # confine_net seccomp supervisor, which checks every connect, bind and listen.
+# --loopback (a model server Haskap runs, harness.local_llm.server) reaches no address but
+# the loopback ports this process tree itself listens on: it may listen on loopback and talk
+# to its own helper processes there, and nothing else.
 # --no-network adds this module's own seccomp filter (internet sockets and io_uring
 # refused) and Landlock's TCP bind/connect refusal. Fails closed: exit 126 without
 # running the command when Landlock is below MIN_ABI, a step is refused, the
@@ -360,8 +363,9 @@ def _no_index_credentials(name: str, value: str) -> bool:
 # none at all (no internet socket, loopback included); the package registries
 # through the allow-listing proxy (``harness.runtime.terminal_net``); or an
 # agent's open terminal's. In the last two, on loopback only what it listens
-# on itself and the configured indexes (``confine_net``).
-NONE, REGISTRIES, OPEN, APP = "none", "registries", "open", "app"
+# on itself and the configured indexes (``confine_net``). LOOPBACK is a local service's
+# (a model server Haskap runs): on loopback only what its own tree listens on, nowhere else.
+NONE, REGISTRIES, OPEN, APP, LOOPBACK = "none", "registries", "open", "app", "loopback"
 
 
 # Builds the argv that runs argv through this module (sys.executable -I -S confine.py).
@@ -385,6 +389,8 @@ def command(argv: list[str], writable: list[Path | str], *, net: str = NONE,
             hidden: Sequence[Path | str] = (), readable: Sequence[Path | str] = (),
             chrome: bool | str = False) -> list[str]:
     if sys.platform == 'darwin':
+        if net == LOOPBACK:
+            raise ValueError("a loopback-only process is not confined on macOS yet")
         from harness.runtime import macos_exec, macos_seatbelt
         remote = macos_exec.command(argv, writable, readable=readable, hidden=hidden,
             net=net, proxy=proxy, indexes=indexes, app=app, parent=parent,
@@ -411,6 +417,8 @@ def command(argv: list[str], writable: list[Path | str], *, net: str = NONE,
         out += ["--registries", proxy]
     elif net == OPEN:
         out.append("--open")
+    elif net == LOOPBACK:
+        out.append("--loopback")
     elif net == APP and app:
         for x in app:
             out += ["--app", str(x)]
@@ -516,10 +524,11 @@ def _net_module():
 # The program: parses the flags, confines this process, checks the confinement, then
 # runs the command under the confine_net supervisor.
 # Inputs: argv is [flags..., "--", COMMAND, ARGS...]. Flags: --write DIR (repeatable),
-#   --no-network, --registries URL, --open, --index ADDR:PORT (repeatable), --parent PID,
+#   --no-network, --registries URL, --open, --loopback, --index ADDR:PORT (repeatable),
+#   --parent PID,
 #   --hide DIR and --read DIR (repeatable), --from-env (adds HASKAP_CONFINE_WRITE,
 #   HASKAP_CONFINE_HIDE and HASKAP_CONFINE_READ, split on os.pathsep, and the network from
-#   HASKAP_CONFINE_NET: "none", "registries=URL", "open" or "open=INDEX,...").
+#   HASKAP_CONFINE_NET: "none", "registries=URL", "open", "open=INDEX,..." or "loopback").
 # Returns: 126 without running the command for an unknown flag or network, a missing
 #   command, a --parent that is no longer this process's parent, Landlock below MIN_ABI,
 #   a refused restrict step, a failed self_check, or no network named; through
@@ -539,6 +548,7 @@ def main(argv: list[str]) -> int:
     registries = ""
     open_net = False
     local_open = False
+    loopback = False
     indexes: list[str] = []
     app_targets: list[str] = []
     parent = 0
@@ -559,6 +569,8 @@ def main(argv: list[str]) -> int:
             registries = args.pop(0)
         elif flag == "--open":
             open_net = True
+        elif flag == "--loopback":
+            loopback = True
         elif flag == "--index" and args:
             indexes.append(args.pop(0))
         elif flag == "--app" and args:
@@ -582,6 +594,8 @@ def main(argv: list[str]) -> int:
             elif net == "open" or net.startswith("open="):
                 open_net = True
                 indexes += [x for x in net.partition("=")[2].split(",") if x]
+            elif net == "loopback":
+                loopback = True
             elif net.startswith("app="):
                 app_targets += [x for x in net.partition("=")[2].replace(" ", ",").split(",") if x]
             elif net:
@@ -596,10 +610,14 @@ def main(argv: list[str]) -> int:
     if parent and os.getppid() != parent:
         print("confine: the process that started it is gone: nothing was run", file=sys.stderr)
         return 126
-    named = not network or bool(registries) or open_net or bool(app_targets)
+    named = not network or bool(registries) or open_net or bool(app_targets) or loopback
     command_argv = args[1:]
     resolved = [str(Path(p).resolve()) for p in writable]
     if sys.platform == 'darwin':
+        if loopback and network and not (registries or open_net or app_targets):
+            print("confine: refusing to run: loopback-only is not confined on macOS yet",
+                  file=sys.stderr)
+            return 126
         return _macos_main(command_argv, resolved, hidden, readable, network=network,
                            registries=registries, open_net=open_net, indexes=indexes,
                            app_targets=app_targets, parent=parent, named=named)
@@ -639,10 +657,13 @@ def main(argv: list[str]) -> int:
         env.update({**dict.fromkeys(PROXY_ENV, registries), "NO_PROXY": NO_PROXY,
                     "no_proxy": NO_PROXY})
     app = app_targets if network and app_targets and not registries and not open_net else None
+    # Loopback-only when it was the only network named (any other named one wins).
+    only_loopback = network and loopback and not registries and not open_net and not app
     code = net_mod.run(command_argv, env, proxy=registries if network and registries
                        else None, writable=resolved, scoped=abi() >= 6,
                        open_=network and open_net and not registries, local_open=local_open,
-                       indexes=indexes if network else [], app=app, parent=parent)
+                       indexes=indexes if network else [], app=app, parent=parent,
+                       loopback=only_loopback)
     if code < 0:
         # Ended by a signal: so does this process, as the command would have
         # with no supervisor between (a check's runner names it).

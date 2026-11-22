@@ -1,10 +1,11 @@
 # harness/providers/local_models.py
-# Purpose: The Local model connection: an OpenAI-compatible model server the person runs on
-#   this computer or their network (llama.cpp's server, Ollama, vLLM), set up in Settings
-#   with its address and the names of the models it serves, and a key only when the server
-#   was started with one (kept in the key store like every key, LOCAL_MODEL_API_KEY). Saves
-#   and reads that setup, checks the server by reading its model list, and says each local
-#   model's family.
+# Purpose: The Local model connection, two ways: "Haskap runs it for you" (a pinned runtime and
+#   model Haskap installed and starts itself when a request needs it: harness.local_llm), or
+#   "Your own server": an OpenAI-compatible model server the person runs on this computer or
+#   their network (llama.cpp's server, Ollama, vLLM), set up in Settings with its address and
+#   the names of the models it serves, and a key only when the server was started with one
+#   (kept in the key store like every key, LOCAL_MODEL_API_KEY). Saves and reads that setup,
+#   checks the server by reading its model list, and says each local model's family.
 # Used by: harness.providers (the "local" adapter), harness.providers.accounts (whether the
 #   connection is set up), harness.runtime.proxy (where its requests go), harness.review
 #   .families (a local model's family), harness.ui.server (Settings, Models),
@@ -16,10 +17,17 @@
 # is the person's own server: Haskap sends it nothing else, follows no redirect from it, and
 # sends a key only when one is saved.
 #
-# A local model's family is the family of the weights it runs (who trained them), read from
-# its name: a local gpt-oss is OpenAI's, a local GLM is Z.ai's, a Qwen is Alibaba's. The
-# family rule exists so a reviewer is never from the builder's family; serving a model on
-# your own computer does not make it another family, so "local" is never one. A name Haskap
+# The way is the person's choice (harness.local_llm.settings: "own" unless they opted in to
+# local models and chose Haskap's). Haskap's way: the connection is set up once a downloaded
+# model is picked; it serves that one model, under its served name; its address is the server
+# Haskap starts on demand (prepare() starts it before the proxy sends a request; base_url() is
+# then its address), and nothing is saved here.
+#
+# A local model's family is the family of the weights it runs (who trained them): for a model
+# Haskap pins, the family its pin names; otherwise read from its name: a local gpt-oss is
+# OpenAI's, a local GLM is Z.ai's, a Qwen is Alibaba's. The family rule exists so a reviewer
+# is never from the builder's family; serving a model on your own computer does not make it
+# another family, so "local" is never one. A name Haskap
 # cannot read has the unknown family, and separation is never assumed for it (fail closed:
 # its results are marked not reviewed unless a model of a known other family reviews them).
 
@@ -66,14 +74,19 @@ class LocalModelError(ValueError):
 
 
 # The connection's setup: the server's address (its OpenAI-compatible root, ending /v1 for
-# llama.cpp, Ollama and vLLM), the model names it serves, and whether a key is saved for it.
+# llama.cpp, Ollama and vLLM), the model names it serves, and, for a model Haskap runs, that
+# model's id ("managed"; the address is then "": the server is started on demand).
 @dataclass(frozen=True)
 class Setup:
     address: str
     models: tuple[str, ...]
+    managed: str = ""
 
     def view(self) -> dict:
-        return {"address": self.address, "models": list(self.models)}
+        out = {"address": self.address, "models": list(self.models)}
+        if self.managed:
+            out["managed"] = self.managed
+        return out
 
 
 # Returns: ``address`` as Haskap keeps it: an http or https URL with a host, no user name or
@@ -123,13 +136,42 @@ def _sandboxed() -> bool:
     return bool(os.environ.get(MARKER))
 
 
-# Returns: The saved setup, or None when the connection is not set up (or what is saved
-#   cannot be read). In a sandbox, what it was handed (ENV).
+# Returns: The setup of a model Haskap runs: its picked model when the person chose Haskap's
+#   way and a downloaded model is picked, else None.
+def managed() -> Setup | None:
+    from harness.local_llm import server, settings
+
+    if settings.way() != "haskap":
+        return None
+    _r, m = server.picked()
+    return Setup("", (m.served,), managed=m.id) if m is not None else None
+
+
+# Returns: Whether the connection works Haskap's way (a model Haskap runs), whether or not one is
+#   picked yet.
+def haskap_way() -> bool:
+    if _sandboxed():
+        try:
+            return bool(json.loads(os.environ.get(ENV) or "{}").get("managed"))
+        except (ValueError, AttributeError):
+            return False
+    from harness.local_llm import settings
+
+    return settings.way() == "haskap"
+
+
+# Returns: The setup, or None when the connection is not set up (or what is saved cannot be
+#   read): Haskap's way, the picked model (managed()); else the saved server. In a sandbox,
+#   what it was handed (ENV).
 def load() -> Setup | None:
     try:
         if _sandboxed():
             doc = json.loads(os.environ.get(ENV) or "{}")
+            if doc.get("managed"):
+                return Setup("", clean_models(doc.get("models")), managed=str(doc["managed"]))
         else:
+            if haskap_way():
+                return managed()
             doc = json.loads(_path().read_text(encoding="utf-8"))
         return Setup(clean_address(doc.get("address")), clean_models(doc.get("models")))
     except (OSError, ValueError, AttributeError, TypeError):
@@ -147,14 +189,20 @@ def save(address: str, models) -> Setup:
     return setup
 
 
-# Removes the setup (the connection is then not set up). Its key, if any, is deleted by
-#   the key store's own Disconnect.
+# Removes the setup (the connection is then not set up): the saved server, and Haskap's way
+#   (its server stops; what was downloaded stays until the person removes it in Settings). Its
+#   key, if any, is deleted by the key store's own Disconnect.
 def clear() -> None:
     from harness.paths import guard_write
 
     p = _path()
     guard_write(p)
     p.unlink(missing_ok=True)
+    from harness.local_llm import server, settings
+
+    if settings.way() == "haskap":
+        server.stop()
+        settings.save(way="own")
 
 
 # Returns: The JSON a sandboxed process is handed (ENV), "" when not set up.
@@ -163,10 +211,38 @@ def handoff() -> str:
     return json.dumps(s.view(), sort_keys=True) if s is not None else ""
 
 
-# Returns: The server's address requests go to ("" when not set up).
+# Returns: The server's address requests go to ("" when not set up): for a model Haskap runs,
+#   its server's address while it runs (prepare() starts it), marked used.
 def base_url() -> str:
     s = load()
+    if s is not None and s.managed:
+        from harness.local_llm import server
+
+        base = server.running_base()
+        if base:
+            server.touch()
+        return base
     return s.address if s is not None else ""
+
+
+# Makes the connection ready for a request: for a model Haskap runs, starts its server when it
+# does not run (waiting until it is ready); for the person's own server, nothing.
+# Returns: "" when a request can be sent, else why not, in plain words.
+def prepare() -> str:
+    s = load()
+    if s is None:
+        return "the local model is not set up (Settings, Models, Local model)"
+    if not s.managed:
+        return ""
+    if _sandboxed():
+        return "a sandboxed process does not start the local model"
+    from harness.local_llm import server
+
+    try:
+        server.ensure()
+    except server.ServerError as exc:
+        return str(exc)
+    return ""
 
 
 # Returns: The model names Settings saved (() when not set up).
@@ -181,13 +257,20 @@ def refs() -> list[str]:
 
 
 # Returns: The family of local model ``name`` (the weights' trainer: "openai", "alibaba",
-#   "meta", ...), or the unknown family when its name says none.
+#   "meta", ...): a pinned model's family (harness.local_llm.catalogue), else read from its
+#   name, else the unknown family when its name says none.
 def family(name: str) -> str:
+    from harness.local_llm import catalogue
     from harness.review.families import UNKNOWN_FAMILY
 
-    text = str(name or "").strip().lower()
-    if text.startswith(ADAPTER + "/"):
-        text = text[len(ADAPTER) + 1:]
+    raw = str(name or "").strip()
+    if raw.startswith(ADAPTER + "/"):
+        raw = raw[len(ADAPTER) + 1:]
+    pinned = catalogue.by_served(raw)
+    if pinned is not None:
+        # A model Haskap pins: the family its pin names (who trained its weights).
+        return pinned.family
+    text = raw.lower()
     for part in [p for p in re.split(r"[/]", text) if p]:
         words = re.split(r"[^a-z0-9]+", part)
         joined = "-".join(w for w in words if w)

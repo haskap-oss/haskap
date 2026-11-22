@@ -79,7 +79,9 @@ KEY_ENV = {a.id: a.env for a in providers.registry().values() if a.env}
 # on the plan run its runtime as before (harness.subscription.broker).
 PLAN_RELAY = {"chatgpt": {"/responses": wire.OPENAI_RESPONSES}}
 # The Local model connection (harness.providers.local_models): its address is the person's
-# server, read from Settings at each request; its key is optional; it is priced at $0.
+# server, read from Settings at each request, or the server of the model Haskap runs, started
+# on demand before the request is sent (harness.local_llm.server); its key is optional (never
+# sent to a model Haskap runs); it is priced at $0.
 LOCAL = "local"
 
 
@@ -1740,13 +1742,16 @@ class _Handler(BaseHTTPRequestHandler):
             return self._rehost(a, grant, call)
         key = self.state.upstream_key(provider)
         if provider == LOCAL:
-            # A local model's server: its address from Settings, a key only when one is saved.
+            # A local model's server: its address from Settings, a key only when one is saved;
+            # a model Haskap runs is started here first when it does not run (its server comes
+            # up on demand, never from a button: harness.local_llm.server), and gets no key.
             from harness.providers import local_models
 
-            if not local_models.base_url():
-                return self._reject(502, "the local model server is not set up (Settings, "
-                                         "Models); not sent", call)
-            key = key or ""
+            why = local_models.prepare()
+            if why or not local_models.base_url():
+                return self._reject(502, (why or "the local model server is not set up "
+                                          "(Settings, Models)") + "; not sent", call)
+            key = "" if local_models.haskap_way() else (key or "")
         elif not key:
             return self._reject(502, f"no upstream key for {provider}", call)
 
@@ -3390,7 +3395,8 @@ class _Handler(BaseHTTPRequestHandler):
         # Text-to-Speech on a Google API key.)
         base = base_url or UPSTREAM.get(slot) or official or plan_base(provider)
         if not base and provider == LOCAL:
-            # The person's own server, at the address saved in Settings (read now).
+            # The person's own server, at the address saved in Settings (read now), or the
+            # server Haskap started for the model it runs (prepared before this request).
             from harness.providers import local_models
 
             base = local_models.base_url()

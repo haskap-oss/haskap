@@ -1271,3 +1271,376 @@ copilot:
     unavailable: "GitHub Copilot is not built for macOS in Haskap yet"
   darwin-x64:
     unavailable: "GitHub Copilot is not built for macOS in Haskap yet"
+# Local models (harness/local_llm): a model that runs on this computer, run by Haskap. Off and
+# nothing installed until the person says "Yes, I want to use local models" in Settings, Models,
+# Local model; then they pick ONE runtime below, which Haskap installs, then download models
+# for it (each pinned here) and pick one. Haskap starts the runtime's server itself when a
+# request needs it, confined (harness.runtime.confine "loopback": it listens on one loopback
+# port and reaches nothing else; it reads only its own program and the model's files; held to
+# the model's memory_mb by a systemd scope), and stops it after idle_minutes without use.
+# Every request still goes through Haskap's model proxy like any connection's: limits,
+# records, $0. Each runtime is pinned like the other toolchains (its download by size and
+# sha256, checked against the publisher's digest and a real download; the program inside by
+# its own sha256) and installed into its own folder under the toolchains; each model by its
+# source at a fixed revision (or, for Ollama, its registry manifest, kept in
+# config/local_models/ollama/ and checked by sha256, whose layers are fetched by digest),
+# each file's size and sha256. A model's licence must be one the licence policy
+# (licence_policy) allows freely, checked before anything is downloaded. memory_mb is what
+# its server may use (the scope's MemoryMax) at the context Haskap runs it with (context;
+# native_context is what the model supports); gpu_mb what it needs of an NVIDIA card's memory
+# (vLLM only). family is who trained the weights (harness.review.families), never "local".
+# Settings says whether each fits this computer before it is downloaded
+# (harness.local_llm.hardware). Nothing updates itself: a new pin is a change here.
+# llama.cpp and Ollama run on the processor here: the sandbox gives them no graphics device.
+# vLLM needs an NVIDIA card, whose device files are given to it alone. Chosen on 2026-11-21:
+# current, licence-clean models from their makers or ggml-org (the llama.cpp authors), six
+# sizes from "any laptop" to "a 32 GB computer or a 24 GB card", good at code and tool use,
+# from three families (Alibaba, IBM, OpenAI) so a reviewer of another family can be local too.
+local_models:
+  licence_policy: config/cad/licences.yaml
+  idle_minutes: 15
+  runtimes:
+    # llama.cpp's own server, the official CPU release build (v1.0.0 is build b12359;
+    # GitHub's release lists its digest). Its GPU builds (Vulkan, CUDA, ROCm) are not pinned:
+    # the sandbox gives these runtimes no graphics device yet.
+    llama_cpp:
+      label: llama.cpp
+      summary: Light and quick to set up (a 23 MB download). Runs GGUF models on the processor.
+      best_at: The smallest download and the quickest start, on any computer
+      version: "1.0.0 (b12359)"
+      released: "2026-11-13"
+      licence: MIT
+      source: https://github.com/ggml-org/llama.cpp
+      url: https://github.com/ggml-org/llama.cpp/releases/download/b12359/llama-b12359-bin-ubuntu-x64.tar.gz
+      size: 23311084
+      sha256: 0bc1f091e8916102b6d8f2cf944233a620e90a0f856c72d0ce41150c65c2e72e
+      unpack: tar.gz
+      binary: llama-b12359/llama-server
+      binary_sha256: cf07a7d6b6d2c61064105cc0a81360cb5830aacd3d1a949b80eaea3a96fa409f
+      checked: "2026-11-21"        # against the release's asset digest and a download; binary hashed from it
+      aarch64:
+        url: https://github.com/ggml-org/llama.cpp/releases/download/b12359/llama-b12359-bin-ubuntu-arm64.tar.gz
+        size: 18949862
+        sha256: dc7aa17a67884619b7223870aca9fd6addbc01717713b04a714add1c31137359
+        binary_sha256: 63b934aaf5b325d60dbe0cd456d3e2c5dc149373bdec636776fef2b7afd58bc8
+        checked: "2026-11-21"      # as above
+      darwin-arm64:
+        unavailable: "local models are not built for macOS in Haskap yet"
+      darwin-x64:
+        unavailable: "local models are not built for macOS in Haskap yet"
+      models:
+        qwen3.5-0.8b:
+          label: Qwen3.5 0.8B
+          family: alibaba
+          summary: Tiny and quick; runs on any laptop.
+          good_at: Short answers, summaries and simple edits
+          licence: Apache-2.0
+          source: https://huggingface.co/ggml-org/Qwen3.5-0.8B-GGUF
+          revision: 004fd086eccea9f7cf867aa07ba328773beef81d
+          memory_mb: 2048
+          context: 32768
+          native_context: 262144
+          files:
+            - {path: Qwen3.5-0.8B-Q8_0.gguf, size: 833592096, sha256: 37ae482d336108d23516fa35e8e0c4126688d81018b87178a18d752a1357814f}
+        qwen3.5-4b:
+          label: Qwen3.5 4B
+          family: alibaba
+          summary: A capable small model for a laptop with 8 GB of memory.
+          good_at: Everyday coding help and tool use
+          licence: Apache-2.0
+          source: https://huggingface.co/ggml-org/Qwen3.5-4B-GGUF
+          revision: 8d43d974efc48399cb58957ad49c8b26bf5a109c
+          memory_mb: 5120
+          context: 32768
+          native_context: 262144
+          files:
+            - {path: Qwen3.5-4B-Q4_K_M.gguf, size: 3032091584, sha256: 217002fa8008ef4fc6d548353a3aebef055a96e6ff8e0e2c0953ef8254a89c14}
+        granite-4.2-8b:
+          label: Granite 4.2 8B
+          family: ibm
+          summary: IBM's tidy all-rounder, from another family than Qwen.
+          good_at: Following instructions, tool calls and business writing
+          licence: Apache-2.0
+          source: https://huggingface.co/ibm-granite/granite-4.2-8b-GGUF
+          revision: 93f3f6a8938ee922b784cf4e5b4203cd3428df8f
+          memory_mb: 9216
+          context: 16384
+          native_context: 131072
+          files:
+            - {path: granite-4.2-8b-Q4_K_M.gguf, size: 5347917952, sha256: 16a9369d0805f80b7377d25d87f937a90c05dc04ad79173a52001e42c9aab311}
+        gpt-oss-20b:
+          label: gpt-oss 20B
+          family: openai
+          summary: OpenAI's open model; needs a computer with 16 GB of memory or more.
+          good_at: Strong reasoning and tool use for its size
+          licence: Apache-2.0
+          source: https://huggingface.co/ggml-org/gpt-oss-20b-GGUF
+          revision: 41e8a94d15d62070b36cf4553a0250717ecf46b8
+          memory_mb: 15360
+          context: 32768
+          native_context: 131072
+          files:
+            - {path: gpt-oss-20b-MXFP4.gguf, size: 12109566624, sha256: 27cd6c432c7672cb812a92f611cf3ba7bbc35928262bb1e1253ff4ee6ae35901}
+        qwen3-coder-30b-a3b:
+          label: Qwen3-Coder 30B-A3B
+          family: alibaba
+          summary: Made for programming; needs a computer with 32 GB of memory.
+          good_at: Writing and fixing code and using tools; quick for its size
+          licence: Apache-2.0
+          source: https://huggingface.co/ggml-org/Qwen3-Coder-30B-A3B-Instruct-GGUF
+          revision: ef85c7f175f00be8af4e1de0c14e59ce7e5d0db3
+          memory_mb: 23552
+          context: 32768
+          native_context: 262144
+          files:
+            - {path: Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf, size: 17988419552, sha256: f6050b4da22869aa3fb9d94bb3314e9fc5a027d4741c1f97761c387d6b2b2335}
+        qwen3.6-35b-a3b:
+          label: Qwen3.6 35B-A3B
+          family: alibaba
+          summary: The strongest here; needs a computer with 32 GB of memory.
+          good_at: Coding, reasoning and tool use; quick for its size
+          licence: Apache-2.0
+          source: https://huggingface.co/ggml-org/Qwen3.6-35B-A3B-GGUF
+          revision: 52f9f9b8052fb9c8b69bba4a95eda0f319ac3d2a
+          memory_mb: 23552
+          context: 32768
+          native_context: 262144
+          files:
+            - {path: Qwen3.6-35B-A3B-Q4_K_M.gguf, size: 20542732576, sha256: f4ffe03c9139e6a905a5d346f77d9fabdd179367c3280dfd005d1e75ca5ed8c8}
+    # Ollama's official Linux release (its sha256sum.txt and GitHub's digest agree). The
+    # archive carries its CUDA, ROCm and Vulkan libraries too (hence its size); here it runs
+    # on the processor. Models come from Ollama's registry: the manifest kept here (by
+    # sha256), then each layer it names, fetched by its digest and checked against it.
+    ollama:
+      label: Ollama
+      summary: The popular all-in-one model runner (a 1.5 GB download). Runs on the processor here.
+      best_at: A familiar runner, with models from Ollama's own library
+      version: "0.40.17"
+      released: "2026-11-10"
+      licence: MIT
+      source: https://github.com/ollama/ollama
+      url: https://github.com/ollama/ollama/releases/download/v0.40.17/ollama-linux-amd64.tar.zst
+      size: 1545470208
+      sha256: 1df9d6228bac5a22e420b242708c0d10e5b886db97bab99d446a41760f4e79af
+      unpack: tar.zst
+      binary: bin/ollama
+      binary_sha256: 0e81126131b585db859503e45467e2735b64a68713f43d4315a48f590fd19920
+      checked: "2026-11-21"        # against the release's sha256sum.txt and a download; binary hashed from it
+      aarch64:
+        url: https://github.com/ollama/ollama/releases/download/v0.40.17/ollama-linux-arm64.tar.zst
+        size: 1601174092
+        sha256: 0ec632480057cef6300459d1fa7dbbb3fc188b9a7d56cd0b0a72d05927d90ecc
+        binary_sha256: ""          # not hashed here: the archive was, against sha256sum.txt and a download
+        checked: "2026-11-21"      # against the release's sha256sum.txt and a download
+      darwin-arm64:
+        unavailable: "local models are not built for macOS in Haskap yet"
+      darwin-x64:
+        unavailable: "local models are not built for macOS in Haskap yet"
+      registry: https://registry.ollama.ai
+      models:
+        qwen3.5-0.8b:
+          label: Qwen3.5 0.8B
+          name: "qwen3.5:0.8b"
+          family: alibaba
+          summary: Tiny and quick; runs on any laptop.
+          good_at: Short answers, summaries and simple edits
+          licence: Apache-2.0
+          manifest: {path: config/local_models/ollama/qwen3.5-0.8b.json, size: 1563, sha256: de63045f29755d4721c09d54c9b45c2dadb644f4fd7d604d4cac90d96049971c}
+          size: 1322069277
+          memory_mb: 3072
+          context: 32768
+          native_context: 262144
+        qwen3.5-4b:
+          label: Qwen3.5 4B
+          name: "qwen3.5:4b"
+          family: alibaba
+          summary: A capable small model for a laptop with 8 GB of memory.
+          good_at: Everyday coding help and tool use
+          licence: Apache-2.0
+          manifest: {path: config/local_models/ollama/qwen3.5-4b.json, size: 1088, sha256: d8b0f5e9760cd1682034f292d7ef72ec46f432149be0df7574bf2d6e92e38c04}
+          size: 3324173934
+          memory_mb: 5632
+          context: 32768
+          native_context: 262144
+        granite-4.2-8b:
+          label: Granite 4.2 8B
+          name: "granite4.2:8b"
+          family: ibm
+          summary: IBM's tidy all-rounder, from another family than Qwen.
+          good_at: Following instructions, tool calls and business writing
+          licence: Apache-2.0
+          manifest: {path: config/local_models/ollama/granite4.2-8b.json, size: 825, sha256: f586c02fdecdf151b656207c339aa003997345774a41768bac1fd6d2fb85913b}
+          size: 5347929757
+          memory_mb: 9216
+          context: 16384
+          native_context: 131072
+        gpt-oss-20b:
+          label: gpt-oss 20B
+          name: "gpt-oss:20b"
+          family: openai
+          summary: OpenAI's open model; needs a computer with 16 GB of memory or more.
+          good_at: Strong reasoning and tool use for its size
+          licence: Apache-2.0
+          manifest: {path: config/local_models/ollama/gpt-oss-20b.json, size: 1051, sha256: f38aa0c53da5f8c49d08c43a99df24ff53167fe68e24664a7777288e7656fdfe}
+          size: 13793441566
+          memory_mb: 16384
+          context: 32768
+          native_context: 131072
+        qwen3-coder-30b-a3b:
+          label: Qwen3-Coder 30B-A3B
+          name: "qwen3-coder:30b"
+          family: alibaba
+          summary: Made for programming; needs a computer with 32 GB of memory.
+          good_at: Writing and fixing code and using tools; quick for its size
+          licence: Apache-2.0
+          manifest: {path: config/local_models/ollama/qwen3-coder-30b.json, size: 711, sha256: 06c1097efce0431c2045fe7b2e5108366e43bee1b4603a7aded8f21689e90bca}
+          size: 18556700761
+          memory_mb: 24576
+          context: 32768
+          native_context: 262144
+        qwen3.6-35b-a3b:
+          label: Qwen3.6 35B-A3B
+          name: "qwen3.6:35b"
+          family: alibaba
+          summary: The strongest here; needs a computer with 32 GB of memory.
+          good_at: Coding, reasoning and tool use; quick for its size
+          licence: Apache-2.0
+          manifest: {path: config/local_models/ollama/qwen3.6-35b.json, size: 1058, sha256: a7eb95c53bcf96b4bdd008d0fab4a5dac88047d9c1a7a9ab88ed453423fbd87c}
+          size: 22621314381
+          memory_mb: 25600
+          context: 32768
+          native_context: 262144
+    # vLLM (Apache-2.0) from PyPI, in a Python environment of its own made by uv from the
+    # hash-locked requirements file (every package by sha256, wheels only, none published in
+    # the two weeks before it was made). It needs an NVIDIA card, and its environment carries
+    # NVIDIA's CUDA libraries, whose licence is NVIDIA's own (not free): Debian's "contrib"
+    # (free, needing non-free parts). The licence scan lets through exactly the distributions
+    # whose names start with an entry of nonfree, nothing else outside the policy.
+    # download_size: what uv downloads (the locked wheels for this machine, summed from PyPI).
+    vllm:
+      label: vLLM
+      summary: The fastest for serving on an NVIDIA graphics card; a large download (about 4.2 GB).
+      best_at: Speed on an NVIDIA graphics card with its own memory
+      version: "0.33.0"
+      released: "2026-11-02"
+      licence: Apache-2.0
+      area: contrib
+      area_words: needs NVIDIA's CUDA libraries, which are not free software
+      source: https://github.com/vllm-project/vllm
+      needs: nvidia
+      requirements: config/local_models/vllm-x86_64.txt
+      download_size: 4229751805
+      wheel: {path: vllm-0.33.0-cp38-abi3-manylinux_2_28_x86_64.whl, size: 336361138, sha256: 4b6bdec4ab269990bf70d45a3c1e94c3760a27064513760193b26d6f0da883aa}
+      nonfree: [nvidia_, cuda_, nccl4py, nccl_extensions, pynvvideocodec, flashinfer_, tokenspeed_, quack_kernels, humming_kernels]
+      checked: "2026-11-21"        # the vllm wheel against PyPI's sha256 and a download; the rest by the lock's sha256 (PyPI's)
+      aarch64:
+        requirements: config/local_models/vllm-aarch64.txt
+        download_size: 4313200246
+        wheel: {path: vllm-0.33.0-cp38-abi3-manylinux_2_28_aarch64.whl, size: 333472621, sha256: e9e404f52c8494b69bd83fe99fe7ecfa9f6b89fbd156d2a9639c24ea41d6d606}
+        checked: "2026-11-21"      # the vllm wheel against PyPI's sha256
+      darwin-arm64:
+        unavailable: "vLLM needs an NVIDIA graphics card, which a Mac does not have"
+      darwin-x64:
+        unavailable: "vLLM needs an NVIDIA graphics card, which a Mac does not have"
+      models:
+        qwen3.5-0.8b:
+          label: Qwen3.5 0.8B
+          family: alibaba
+          summary: Tiny and quick; any NVIDIA card with 4 GB.
+          good_at: Short answers, summaries and simple edits
+          licence: Apache-2.0
+          source: https://huggingface.co/Qwen/Qwen3.5-0.8B
+          revision: 2fc06364715b967f1860aea9cf38778875588b17
+          memory_mb: 8192
+          gpu_mb: 4096
+          context: 32768
+          native_context: 262144
+          files:
+            - {path: LICENSE, size: 11544, sha256: bbedc3fda3305820b977265f01b8619d87570a6739de3a5582c3464840f1e57a}
+            - {path: chat_template.jinja, size: 7755, sha256: 273d8e0e683b885071fb17e08d71e5f2a5ddfb5309756181681de4f5a1822d80}
+            - {path: config.json, size: 2907, sha256: b90b86f35c8e6925ef74ee04d0e758f0a845c83a42089ad82bbaa948de9b4204}
+            - {path: merges.txt, size: 3353259, sha256: a9d356d7bdf1ef4949e3e748e95b8e10ad9d4e2e838eddc38a0a7b6b94d1db8d}
+            - {path: model.safetensors-00001-of-00001.safetensors, size: 1746942600, sha256: 04b1c301231dd422b8860db31311ab2721511346a32cb1e079c4c4e5f1fe4696}
+            - {path: model.safetensors.index.json, size: 50900, sha256: d8a08838a613b025eb7952ed9db11696213e57e76a375661ef5c12f9dd5dcf4e}
+            - {path: preprocessor_config.json, size: 390, sha256: 27225450ac9c6529872ee1924fcb0962ff5634834f817040f444118116f4e516}
+            - {path: tokenizer.json, size: 12807982, sha256: 5f9e4d4901a92b997e463c1f46055088b6cca5ca61a6522d1b9f64c4bb81cb42}
+            - {path: tokenizer_config.json, size: 16709, sha256: 49e2b6e395f959f077f1e992b338919c0d4a9732fc6e613995e06557f843500c}
+            - {path: video_preprocessor_config.json, size: 385, sha256: 7768af27c1fafa9cc9011c1dc20067e03f8915e03b63504550e11d5066986d13}
+            - {path: vocab.json, size: 6722759, sha256: ce99b4cb2983d118806ce0a8b777a35b093e2000a503ebde25853284c9dfa003}
+        qwen3.5-4b:
+          label: Qwen3.5 4B
+          family: alibaba
+          summary: A capable small model; an NVIDIA card with 12 GB.
+          good_at: Everyday coding help and tool use
+          licence: Apache-2.0
+          source: https://huggingface.co/Qwen/Qwen3.5-4B
+          revision: 851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a
+          memory_mb: 16384
+          gpu_mb: 12288
+          context: 32768
+          native_context: 262144
+          files:
+            - {path: LICENSE, size: 11544, sha256: bbedc3fda3305820b977265f01b8619d87570a6739de3a5582c3464840f1e57a}
+            - {path: chat_template.jinja, size: 7756, sha256: a4aee8afcf2e0711942cf848899be66016f8d14a889ff9ede07bca099c28f715}
+            - {path: config.json, size: 3161, sha256: ddc63e1c717afa86c865bb5e01313d89d72bb53b97ad4a8a03ba8510c0621670}
+            - {path: merges.txt, size: 3353259, sha256: a9d356d7bdf1ef4949e3e748e95b8e10ad9d4e2e838eddc38a0a7b6b94d1db8d}
+            - {path: model.safetensors-00001-of-00002.safetensors, size: 5329398688, sha256: 26a93f066e1916adb13453dae5a0c707c0fbc71299ed98779571a907b8e74c61}
+            - {path: model.safetensors-00002-of-00002.safetensors, size: 3990429408, sha256: cb544bd9bfae93dc59b0f22b292f5933573854a7f9b97835c67060d7d910e188}
+            - {path: model.safetensors.index.json, size: 76196, sha256: cf3f798ee02ba45f9622aa8892a47369ab667d0afbf154ee7c2212de42e6302d}
+            - {path: preprocessor_config.json, size: 390, sha256: 27225450ac9c6529872ee1924fcb0962ff5634834f817040f444118116f4e516}
+            - {path: tokenizer.json, size: 12807982, sha256: 5f9e4d4901a92b997e463c1f46055088b6cca5ca61a6522d1b9f64c4bb81cb42}
+            - {path: tokenizer_config.json, size: 16710, sha256: 316230d6a809701f4db5ea8f8fc862bc3a6f3229c937c174e674ff3ca0a64ac8}
+            - {path: video_preprocessor_config.json, size: 385, sha256: 7768af27c1fafa9cc9011c1dc20067e03f8915e03b63504550e11d5066986d13}
+            - {path: vocab.json, size: 6722759, sha256: ce99b4cb2983d118806ce0a8b777a35b093e2000a503ebde25853284c9dfa003}
+        qwen3.5-9b:
+          label: Qwen3.5 9B
+          family: alibaba
+          summary: Stronger, at full precision; an NVIDIA card with 24 GB.
+          good_at: Coding and tool use at full quality
+          licence: Apache-2.0
+          source: https://huggingface.co/Qwen/Qwen3.5-9B
+          revision: c202236235762e1c871ad0ccb60c8ee5ba337b9a
+          memory_mb: 24576
+          gpu_mb: 22528
+          context: 32768
+          native_context: 262144
+          files:
+            - {path: LICENSE, size: 11544, sha256: bbedc3fda3305820b977265f01b8619d87570a6739de3a5582c3464840f1e57a}
+            - {path: chat_template.jinja, size: 7756, sha256: a4aee8afcf2e0711942cf848899be66016f8d14a889ff9ede07bca099c28f715}
+            - {path: config.json, size: 3126, sha256: d0883072e01861ed0b2d47be3c16c36a8e81c224c7ffaa310c6558fb3f932b05}
+            - {path: merges.txt, size: 3353259, sha256: a9d356d7bdf1ef4949e3e748e95b8e10ad9d4e2e838eddc38a0a7b6b94d1db8d}
+            - {path: model.safetensors-00001-of-00004.safetensors, size: 5276436216, sha256: db6f444b43d318c92f360a13a25561a6a65b10c0631b8ed305a426dbaa6c380e}
+            - {path: model.safetensors-00002-of-00004.safetensors, size: 5335161512, sha256: 31c7d7e2dd5d207840b31cc59083c8f4c4718959149e0358c0364052bb9a0330}
+            - {path: model.safetensors-00003-of-00004.safetensors, size: 5368717440, sha256: 7ec36ba3a4176a44c3c0876ad80c56a2f70c84bf008d82e9501df642f17dadec}
+            - {path: model.safetensors-00004-of-00004.safetensors, size: 3325995712, sha256: b62b0c4cd7e44edee103ee8f4fe225f246d5e768e07bfd5f25b63a8aa1fdd0c6}
+            - {path: model.safetensors.index.json, size: 79657, sha256: 26d3539b516be613f39563617cb9d33b3f83d401298125be392c80cefb8f7fe5}
+            - {path: preprocessor_config.json, size: 390, sha256: 27225450ac9c6529872ee1924fcb0962ff5634834f817040f444118116f4e516}
+            - {path: tokenizer.json, size: 12807982, sha256: 5f9e4d4901a92b997e463c1f46055088b6cca5ca61a6522d1b9f64c4bb81cb42}
+            - {path: tokenizer_config.json, size: 16710, sha256: 316230d6a809701f4db5ea8f8fc862bc3a6f3229c937c174e674ff3ca0a64ac8}
+            - {path: video_preprocessor_config.json, size: 385, sha256: 7768af27c1fafa9cc9011c1dc20067e03f8915e03b63504550e11d5066986d13}
+            - {path: vocab.json, size: 6722759, sha256: ce99b4cb2983d118806ce0a8b777a35b093e2000a503ebde25853284c9dfa003}
+        gpt-oss-20b:
+          label: gpt-oss 20B
+          family: openai
+          summary: OpenAI's open model; an NVIDIA card with 16 GB.
+          good_at: Strong reasoning and tool use for its size
+          licence: Apache-2.0
+          source: https://huggingface.co/openai/gpt-oss-20b
+          revision: 6cee5e81ee83917806bbde320786a8fb61efebee
+          memory_mb: 20480
+          gpu_mb: 16384
+          context: 32768
+          native_context: 131072
+          files:
+            - {path: LICENSE, size: 11357, sha256: 58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd}
+            - {path: USAGE_POLICY, size: 200, sha256: d6387ef7985019c45db8d9801e6ac5fd9f98f02b9f1c56f8c5af80c3e8f385d0}
+            - {path: chat_template.jinja, size: 16738, sha256: a4c9919cbbd4acdd51ccffe22da049264b1b73e59055fa58811a99efbd7c8146}
+            - {path: config.json, size: 1806, sha256: 3a2a26ded679375b7928ddeca59764df7cea83220c1961035f6d6e232659e9ce}
+            - {path: generation_config.json, size: 177, sha256: f9970ada892d2d1f72e3ed0a6535ccebadd11897318794ca671d8c7014c957da}
+            - {path: model-00000-of-00002.safetensors, size: 4792272488, sha256: 16d0f997dcfc4462089d536bffe51b4bcea2f872f5c430be09ef8ed392312427}
+            - {path: model-00001-of-00002.safetensors, size: 4798702184, sha256: 4fbe328ab445455d6f58dc73852b85873bd626986310abd91cd4d2ce3245eaea}
+            - {path: model-00002-of-00002.safetensors, size: 4170342232, sha256: a18106b209e9ab35c3406db4f6f12a927364a058b21e9d1373d682e20674b303}
+            - {path: model.safetensors.index.json, size: 36355, sha256: 0e085b977c4c9942f85938828e8c989ed7d5cdabf852e4da6a67c116cd502cd1}
+            - {path: special_tokens_map.json, size: 98, sha256: dd5e191d20c12d2fee1da5bae14ca1db0f5f4215300af691f23cdee97120a293}
+            - {path: tokenizer.json, size: 27868174, sha256: 0614fe83cadab421296e664e1f48f4261fa8fef6e03e63bb75c20f38e37d07d3}
+            - {path: tokenizer_config.json, size: 4200, sha256: 9279e942392b742d633c7adbb89ebe002c98399db8926a7af5125c726f404070}
