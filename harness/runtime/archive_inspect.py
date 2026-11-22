@@ -1,6 +1,7 @@
 # harness/runtime/archive_inspect.py
 # Purpose: Lists a ZIP archive's entries and reads a bounded excerpt of one, without extracting anything.
-# Used by: harness.agents.archive_tool (imported, and run by file path as a confined worker process).
+# Used by: harness.agents.archive_tool and harness.haskap_agents.tools (imported), and
+#   harness.runtime.archive_reader (run by file path as a confined worker process).
 # Looks inside a ZIP archive without extracting it: lists its entries and reads a
 # bounded excerpt of one entry. harness.agents.archive_tool uses it to show agents what
 # an input archive holds. Standard library only.

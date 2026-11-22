@@ -23,10 +23,11 @@ def test_the_settings_card_opens_exactly_the_hosts_allowed_action():
     assert "hostname!=='app'" in policy
     assert "pathname==='/open-browser'&&!url.search" in policy
     # The host menu opens the trusted workspace origin, and the card names the
-    # browser's separate sign-in so the link is never confusing.
+    # browser's separate sign-in so the link is never confusing (its row's words since the
+    # Settings rebuild, cf143f62).
     assert "'Open workspace in browser'" in main
     assert "'Copy workspace address'" in main
-    assert "The browser keeps its own sign-in" in page
+    assert "The browser signs in on its own." in page
 
 
 def test_the_page_never_opens_wider_addresses():
@@ -39,7 +40,10 @@ def test_the_page_never_opens_wider_addresses():
     # The open-browser address is literal; the removal address is one fixed template
     # over the two looped modes ('app', 'all').
     assert opened == ["haskap://app/open-browser", "haskap://app/remove?mode="]
-    assert "[['app','Remove app · keep data'], ['all','Remove app and local data']]" in page
+    # The two modes, each on its own button of the Remove Haskap row (Keep data, Remove data
+    # too) since the Settings rebuild (cf143f62).
+    assert "[['app', keep], ['all', all]]" in page
+    assert "'Remove Haskap, keep its data'" in page and "'Remove Haskap and its local data'" in page
     for mode in ("app", "all"):
         assert f"params[0][1]==='{mode}'" in policy, mode
     # Direct removal buttons appear for every desktop host (macOS, Linux and the

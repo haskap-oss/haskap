@@ -84,8 +84,7 @@ GIVE_SCHEMA = _obj({"paths": {"type": "array", "minItems": 1, "maxItems": 10, "i
 # Returns: Whether conversation ``cid`` is in Trash (nothing writes to it there).
 def in_trash(cid: str) -> bool:
     try:
-        from harness.decide import conversations
-        from harness.record import library_inputs
+        from harness.record import conversations, library_inputs
 
         return bool(conversations.get(library_inputs.places()[1], cid).get("trashed_at"))
     except Exception:  # noqa: BLE001 - not known: taken as not in Trash

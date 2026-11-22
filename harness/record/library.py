@@ -155,7 +155,8 @@ def replaced() -> set[str]:
 # Records that Library entry ``row`` was replaced by the upload ``by`` (an attachment record)
 #   of the same name: it is no longer listed. Nothing is deleted: a run or a conversation that
 #   used its file keeps its own copy, so history never changes.
-def replace(row: dict, by: dict) -> dict:
+# Used by: harness.ui.uploads (an upload of the same name).
+def mark_replaced(row: dict, by: dict) -> dict:
     line = {"event": "library_replaced", "sha256": str(row.get("sha256") or row.get("id")),
             "name": str(row.get("name") or ""), "by": str(by.get("id") or ""),
             "by_sha256": str(by.get("sha256") or ""),

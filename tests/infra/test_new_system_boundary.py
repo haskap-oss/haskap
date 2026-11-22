@@ -12,8 +12,8 @@
 # the old system allowed are the ones in KNOWN, each with why; the list is exact, so an entry no
 # longer needed fails too and the list only shrinks. The new system's own packages (STRICT) are
 # also held to importing nothing of harness.decide and harness.research, whose parts they use
-# moved to harness.checks, harness.documents.attachments and harness.providers.search. What the
-# old system keeps of a moved module is a thin re-export in its old place, until it is deleted;
+# moved to harness.checks, harness.documents.attachments, harness.record.conversations and
+# harness.providers.search. What the old system keeps of a moved module is a thin re-export in its old place, until it is deleted;
 # no checked file reads a moved module by that earlier name (MOVED), whatever its package.
 # Folded in from tests/host/test_publish_imports.py: the host's publishing path is on no list,
 # and importing it loads none of the old system.
@@ -40,7 +40,7 @@ SHARED = ("harness/providers", "harness/documents", "harness/runtime", "harness/
 # The earlier names of the modules the new system uses that moved out of the old packages (each
 # a re-export kept for the old system): read nowhere in the checked files, by any package.
 MOVED = ("harness.loop.journal", "harness.agents.output_allowance", "harness.cad.licences",
-         "harness.decide.attachments", "harness.decide.checks.deps",
+         "harness.decide.attachments", "harness.decide.conversations", "harness.decide.checks.deps",
          "harness.decide.checks.secrets", "harness.decide.checks.dependency_status",
          *(f"harness.decide.{m}" for m in ("gate", "efficacy", "exit_codes", "runner_end",
                                            "protected", "requirement_changes",
@@ -276,7 +276,8 @@ def test_the_new_system_imports_nothing_to_be_deleted_but_what_is_listed():
 
 
 # Every use of a moved module in the new system is by its new name (harness.checks,
-# harness.host.journal, harness.documents.attachments, harness.providers.search, harness.runtime):
+# harness.host.journal, harness.documents.attachments, harness.record.conversations,
+# harness.providers.search, harness.runtime):
 # a module that moved is never read under its earlier name, which goes with the old system.
 def test_nothing_in_the_new_system_reads_a_moved_module_by_its_earlier_name():
     got = sorted((rel, m) for rel in files() for m in imports_of(rel) if _under(m, MOVED))

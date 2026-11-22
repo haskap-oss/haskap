@@ -235,12 +235,12 @@ def _egress(spec: dict) -> None:
     import importlib.util
 
     tcp, dns = int(spec["tcp"]), int(spec["dns"])
-    env = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin"}
     for argv, text in ((["/usr/sbin/ip", "route", "add", "default", "dev", "lo", "src",
                          "127.0.0.1"], None),
                        (["/usr/sbin/nft", "-f", "-"], _EGRESS_RULES.format(tcp=tcp, dns=dns))):
-        got = subprocess.run(argv, input=text, text=True, capture_output=True, env=env,
-                             check=False)
+        # A literal system PATH, nothing of this process's environment.
+        got = subprocess.run(argv, input=text, text=True, capture_output=True,
+                             env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin"}, check=False)
         if got.returncode != 0:
             _fail(f"its way out could not be made: {(got.stderr or got.stdout).strip()[:300]}")
     found = importlib.util.spec_from_file_location("haskap_stack_forward", spec["forwarder"])

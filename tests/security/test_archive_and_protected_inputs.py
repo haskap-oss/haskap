@@ -25,7 +25,7 @@ from pathlib import Path
 import pytest
 
 from harness.agents import archive_tool
-from harness.runtime import archive_inspect, confine
+from harness.runtime import archive_inspect, archive_reader, confine
 
 ROOT = Path(__file__).resolve().parents[2]
 CONFIG = ROOT / "config" / "pipeline.yaml"
@@ -201,7 +201,7 @@ def test_each_reading_runs_confined_with_only_an_empty_scratch_writable(repo, mo
         seen["argv"], seen["env"] = argv, kw.get("env") or {}
         return real(argv, **kw)
 
-    monkeypatch.setattr(archive_tool.subprocess, "run", spy)
+    monkeypatch.setattr(archive_reader.subprocess, "run", spy)
     monkeypatch.setenv("SECRET_TOKEN", "do-not-pass")
     if confine.abi() >= 1:
         assert "result" in _ask(repo / "parts.zip", "list")

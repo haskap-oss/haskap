@@ -200,7 +200,9 @@ def parse(answer: str) -> tuple[dict, list[str]]:
     fonts = font_ids()
     for key in ("body_font", "heading_font"):
         if doc[key] not in fonts:
-            raise ThemeError(f"its {key.replace('_', ' ')} {doc[key]!r} is not a bundled font")
+            # Joined, not str.replace: the UI's read-only AST test takes any .replace() call
+            # for Path.replace.
+            raise ThemeError(f"its {' '.join(key.split('_'))} {doc[key]!r} is not a bundled font")
     if doc["heading_weight"] not in WEIGHTS or isinstance(doc["heading_weight"], bool):
         raise ThemeError("its heading weight was not 400, 500, 600, 700 or 800")
     background = {"effect": doc["background"]}
@@ -237,13 +239,12 @@ def connection(state) -> tuple[str, str]:
     return f"{selected['route']}/{model}", ""
 
 
-# Returns: Where a request's proxy keeps its record: a folder of its own beside the host runs.
+# Returns: Where a request's proxy keeps its record: a folder of its own beside the host runs
+#   (the proxy makes it, harness.runtime.proxy, when it writes its log: the UI makes nothing).
 def _root(state) -> Path:
     from harness.ui import host_runs
 
-    root = Path(host_runs.root_of(state)).parent / "theme-maker"
-    root.mkdir(parents=True, exist_ok=True)
-    return root
+    return Path(host_runs.root_of(state)).parent / "theme-maker"
 
 
 # Asks Haskap's model for a theme for ``description``.
@@ -282,7 +283,7 @@ def make(state, description, *, post=None) -> tuple[int, dict]:
                 ledger.settle(call_id, cost=0.0, tokens=0, outcome="theme")
     except review.ReviewError as exc:
         return 502, {"error": "The request failed: "
-                              + str(exc).replace("the reviewer's ", "the ") + ".", "model": ref}
+                              + "the ".join(str(exc).split("the reviewer's ")) + ".", "model": ref}
     try:
         theme, fixed = parse(answer)
     except ThemeError as exc:

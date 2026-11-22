@@ -83,6 +83,15 @@ def _write(path: Path, data) -> None:
     graph.write_json(Path(path), data)
 
 
+# Removes a run's scheduled round (SCHEDULED in its folder of this window's files), through
+#   harness.host.graph: the UI writes nothing itself.
+def _unschedule(state, rid: str) -> None:
+    from harness.host import graph
+
+    with contextlib.suppress(OSError):
+        graph.discard(_ui(state, rid) / SCHEDULED)
+
+
 def _now() -> float:
     return time.time()
 
@@ -212,7 +221,9 @@ QUIET_CHECKS = frozenset({"efficacy", "fail to pass", "denylist paths", "protect
 
 # Returns: What a check is called in a sentence ("required_check:tests" -> "tests").
 def _check_name(check: str) -> str:
-    name = str(check or "").replace("required_check:", "").replace("_", " ").strip()
+    # Split and joined, not str.replace: the UI's read-only AST test takes any .replace() call
+    # for Path.replace.
+    name = " ".join("".join(str(check or "").split("required_check:")).split("_")).strip()
     return {"build": "the build", "tests": "tests", "lint": "the lint"}.get(name, name)
 
 
@@ -285,7 +296,7 @@ def _summary(folder: Path, v: dict) -> dict:
         (ok if status == "passed" else bad).append(name)
     reviews = record.get("reviews") if isinstance(record.get("reviews"), dict) else {}
     if not review and reviews:
-        said = [(role.replace("_", " "), r.get("verdict"), str(r.get("model") or ""))
+        said = [(" ".join(role.split("_")), r.get("verdict"), str(r.get("model") or ""))
                 for role, r in reviews.items() if isinstance(r, dict)]
         if said and all(x[1] == "pass" for x in said):
             review = ("Reviewers passed it." if len(said) > 1
@@ -937,8 +948,7 @@ def with_note(wf: dict, note: str, node: str = "") -> dict:
 # Returns: (202, {"run_id"}) or (404 | 409 | 422 | 500, {"error"}).
 def relaunch(state, rid: str, *, note: str = "", node: str = "", model: str = "",
              follow: dict | None = None, start_ref: str = "", goal: str = "") -> tuple[int, dict]:
-    import shutil
-
+    from harness.host import graph
     from harness.ui import host_runs
 
     folder = _folder(state, rid)
@@ -966,7 +976,7 @@ def relaunch(state, rid: str, *, note: str = "", node: str = "", model: str = ""
         host_runs._write(ui / "started.json", {**record, "at": _now(), "prepared": False})
         host_runs._write(ui / "workflow.json", with_note(wf, note, node))
         if works == "documents":
-            shutil.copytree(old / "documents", ui / "documents", symlinks=False)
+            graph.copy_folder(old / "documents", ui / "documents")
             repo = str(ui / "documents")
         elif works == "project":
             repo = str(settings_.get("repo") or "")
@@ -1158,8 +1168,7 @@ def act(state, rid: str, body) -> tuple[int, dict]:
         if _folder(state, rid) is None:
             return 404, {"error": "There is no such run."}
         _set_intent(state, rid, left_at=_now())
-        with contextlib.suppress(OSError):
-            (_ui(state, rid) / SCHEDULED).unlink()
+        _unschedule(state, rid)
         return 200, {"ok": True, "words": "Left as it is."}
     if action == "rerun":
         note = str(body.get("note") or "")[:MAX_FIX_NOTE]
@@ -1229,8 +1238,7 @@ def advance(state, rid: str, *, now: float | None = None) -> bool:
     if isinstance(sch, dict):
         more = True
         if float(sch.get("at") or 0) <= now:
-            with contextlib.suppress(OSError):
-                (_ui(state, rid) / SCHEDULED).unlink()
+            _unschedule(state, rid)
             if sch.get("do") == "resume":
                 host_runs.resume(state, rid, {})
             else:

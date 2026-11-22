@@ -160,6 +160,7 @@ def build_into(venv: Path, archives: list[Archive], sources: Path, *, uv: Path,
                interpreter: Path | None, tmp: Path, say=None,
                readable: tuple[Path, ...] = ()) -> list[Path]:
     from harness.runtime import sandbox
+    from harness.runtime.run_env import subprocess_env
 
     # The build tools only when something is built (a wheel is installed as it is).
     homes = tool_homes() if any(not a.is_wheel for a in archives) else {}
@@ -183,11 +184,15 @@ def build_into(venv: Path, archives: list[Archive], sources: Path, *, uv: Path,
                      CMAKE_TOOLCHAIN.parent, interpreter, *readable)
         binds.writable.append(build)
         private = Path(tempfile.mkdtemp(prefix="jail-tmp-", dir=build))
-        env = {"PATH": os.pathsep.join([*folders, str(venv / "bin"), "/usr/bin", "/bin"]),
-               "HOME": str(Path.home()), "LANG": "C.UTF-8",
-               "UV_CACHE_DIR": str(build / "uv-cache"), "UV_NO_CONFIG": "1",
-               "UV_PYTHON_DOWNLOADS": "never", "UV_OFFLINE": "1", "SOURCE_DATE_EPOCH": "315532800",
-               **tool_env, **a.env}
+        # Through subprocess_env: the entry's own build variables (a.env) are catalog data,
+        # and a credential named among them is stripped like any other.
+        env = subprocess_env(
+            {"PATH": os.pathsep.join([*folders, str(venv / "bin"), "/usr/bin", "/bin"]),
+             "HOME": str(Path.home()), "LANG": "C.UTF-8",
+             "UV_CACHE_DIR": str(build / "uv-cache"), "UV_NO_CONFIG": "1",
+             "UV_PYTHON_DOWNLOADS": "never", "UV_OFFLINE": "1", "SOURCE_DATE_EPOCH": "315532800",
+             **tool_env, **a.env},
+            harness_tools=False)
         cmd = [str(uv), "build", "--wheel", "--no-build-isolation", "--offline", "--quiet",
                "--python", str(py), "--out-dir", str(out), str(sources / a.filename)]
         argv = sandbox.bwrap_argv(cmd, binds, private_tmp=private, cwd=build, network=False)

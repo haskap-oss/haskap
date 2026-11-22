@@ -387,7 +387,7 @@ def earlier_conversation(state, sid: str, before: str = "") -> dict | None:
             pass
     title = ""
     try:
-        from harness.decide import conversations
+        from harness.record import conversations
 
         title = str((conversations.get(state.tickets_root, sid) or {}).get("title") or "")
     except Exception:  # noqa: BLE001 - the title is only words
@@ -759,7 +759,7 @@ def post(handler, path: str, body: dict) -> bool:
         # for the quiet line of a leave.
         try:
             if action == "dismiss":
-                groupchat.remove(cid, text("guest"), why="removed")
+                groupchat.dismiss_now(cid, text("guest"), why="removed")
             else:
                 groupchat.idle_answer(cid, text("guest"), text("op"))
         except Exception as exc:  # noqa: BLE001 - mapped by _error, re-raised when not ours

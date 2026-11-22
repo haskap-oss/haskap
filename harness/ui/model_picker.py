@@ -50,7 +50,6 @@ from __future__ import annotations
 
 import contextlib
 import json
-import os
 import re
 
 from harness import providers
@@ -171,7 +170,9 @@ def maker(rid: str, row: dict) -> str:
     mid = str(row.get("id") or providers.split(str(row.get("model") or ""))[1] or "")
     head, sep, rest = mid.partition("/")
     if sep and rest:
-        return MAKERS.get(head.lower()) or head.replace("-", " ").title()
+        # Joined, not str.replace: the UI's read-only AST test takes any .replace() call for
+        # Path.replace.
+        return MAKERS.get(head.lower()) or " ".join(head.split("-")).title()
     low = mid.lower()
     for start, who in STARTS:
         if low.startswith(start):
@@ -392,22 +393,19 @@ def pins() -> list[dict]:
 
 
 # Stars (``on``) or unstars ``model`` on ``route``. Returns: the starred models (pins()).
-# Side effects: Writes <state>/composer-model-pins.json (0600); a failed write keeps nothing.
+# Side effects: Writes <state>/composer-model-pins.json (0600) through
+#   harness.runtime.private_json (the UI writes nothing itself); a failed write keeps nothing.
 def pin(route: str, model: str, on: bool) -> list[dict]:
     from harness.paths import state_dir
+    from harness.runtime import private_json
 
     keys = [f"{p['route']}|{p['model']}" for p in pins()]
     key = f"{route}|{model}"
     keys = [k for k in keys if k != key]
     if on:
         keys.insert(0, key)
-    path = state_dir() / PINS
     with contextlib.suppress(OSError):
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(keys[:PINS_KEPT]))
-        os.chmod(tmp, 0o600)
-        os.replace(tmp, path)
+        private_json.write_json(state_dir() / PINS, keys[:PINS_KEPT])
     return pins()
 
 

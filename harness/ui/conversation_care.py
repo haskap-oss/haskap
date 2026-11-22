@@ -473,21 +473,12 @@ def purge(state, sid: str, *, confirm=False, by: str = ct.BY_YOU, now=None,
 
 # Deletes conversation with Haskap sid's record file and its workspace (Haskap's own folder
 #   of files, harness.haskap_agents.workspace, with what is kept of it) (permanent deletion,
-#   from Trash).
+#   from Trash), through harness.haskap_agents.conversation.delete: the UI writes nothing itself.
 # Returns: {"conversation": whether its file was removed, "workspace": whether it had one}.
 def _remove_planner(sid: str) -> dict:
-    from harness.haskap_agents import conversation, workspace
+    from harness.haskap_agents import conversation
 
-    try:
-        had = workspace.remove(sid)
-    except (OSError, ValueError):
-        had = False
-    path = conversation.store() / f"{sid}.json"
-    try:
-        path.unlink()
-        return {"conversation": True, "workspace": had}
-    except FileNotFoundError:
-        return {"conversation": False, "workspace": had}
+    return conversation.delete(sid)
 
 
 # Returns: The bytes of conversation with Haskap sid's workspace (0 for none, or another kind

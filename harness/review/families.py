@@ -8,7 +8,8 @@
 # weights, whatever route serves them (a plan route and an API route of one
 # company are one family). A provider route Haskap declares (harness.providers)
 # names its models' family; a bare model id is read by its name. The known
-# families are Anthropic, OpenAI, Moonshot (Kimi) and Z.ai (GLM). Any other
+# families are Anthropic, OpenAI, Moonshot (Kimi), Z.ai (GLM), Qwen (Alibaba) and
+# Google (Gemini, Gemma). Any other
 # model has an unknown family, and separation is never assumed for it: the
 # checks here refuse it (fail closed).
 
@@ -36,7 +37,7 @@ def _normalise(token: str) -> str:
 
 
 # Returns: The canonical training family of a model string ("anthropic",
-#   "openai", "moonshot", "zai") or UNKNOWN_FAMILY. A declared provider route
+#   "openai", "moonshot", "zai", "qwen", "google") or UNKNOWN_FAMILY. A declared provider route
 #   prefix decides first (claude-code/claude-sonnet-5 is the route's family),
 #   then an organisation prefix (anthropic/claude-opus-5), then the leading
 #   tokens of the model name (gpt-5.6-terra), then any known token in it;

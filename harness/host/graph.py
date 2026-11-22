@@ -217,6 +217,24 @@ def claim(path: Path) -> bool:
     return True
 
 
+# Removes the file at path (a link is removed itself, never its target); a missing file is not
+#   an error.
+# Used by: harness.ui.run_finish (a scheduled round taken or left), so the UI writes nothing itself.
+# Errors: OSError other than a missing file (for example when path is a folder).
+def discard(path: Path) -> None:
+    Path(path).unlink(missing_ok=True)
+
+
+# Copies folder src to dest (which must not exist yet); a link inside is copied as what it
+#   points to.
+# Used by: harness.ui.run_finish (a round started again on a run's documents).
+# Errors: OSError when src cannot be read or dest written.
+def copy_folder(src: Path, dest: Path) -> None:
+    import shutil
+
+    shutil.copytree(src, dest, symlinks=False)
+
+
 # Returns: The JSON at path, or None when it is missing or unreadable.
 def read_json(path: Path) -> Any:
     try:

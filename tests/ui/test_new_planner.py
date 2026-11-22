@@ -40,6 +40,19 @@ def _until(u, path, fn, timeout=30.0):
         time.sleep(0.05)
 
 
+# Skips the test where an entry it plans with (or a guest's skill pack) keeps only its pin
+#   record in catalog_upstream/, as a clean checkout or a worktree does: such an entry is not
+#   installed, so Haskap may not plan with it, and a guest cannot read its skill.
+def _needs_sources(*entry_ids: str) -> None:
+    from harness.entries import upstream
+    from harness.haskap_agents import planner
+
+    for eid in entry_ids:
+        e = planner._entry(eid)
+        if e is not None and e.source_dir is not None and upstream.missing_source(e.source_dir):
+            pytest.skip(f"catalog_upstream/{eid} is not restored here (scripts/upstream_restore.py)")
+
+
 # Puts the fake sessions in place of the session broker for every agent and guest.
 @pytest.fixture
 def scripted(monkeypatch):
@@ -59,6 +72,7 @@ def scripted(monkeypatch):
 # haskap-host/1), the Critic invited and mentioned with its verdict card, and no Designer: its
 # address and its conversations are gone.
 def test_plan_answer_invite_mention_and_its_workflow(ui, scripted):
+    _needs_sources("superpowers", "premortem")
     scripted([[("call", "ask_questions", SURVEY), ("text", "A few questions.")],
               [("call", "propose_task", TASK), ("text", "Proposed.")]],
              [[("call", "give_verdict", VERDICT), ("text", "My view.")]])
@@ -96,8 +110,12 @@ def test_plan_answer_invite_mention_and_its_workflow(ui, scripted):
     [card] = v["cards"]
     assert (card["verdict"], card["summary"]) == ("concerns", VERDICT["summary"])
     assert [g["id"] for g in v["guests"]] == ["critic"] and v["error"] == ""
+    # Its Spread pill is on (the default since df902b87) and Claude, the one family connected,
+    # is Haskap's too: the quiet line says it takes the family fewest others use.
     assert [m["text"] for m in v["messages"] if m["who"] == "system"] == [
-        "Critic joined the conversation"]
+        "Critic joined the conversation",
+        ("Critic is on Claude Haiku 5.5: every model family on its list is in use, so it takes "
+         "the one fewest others use")]
     assert [a["id"] for a in v["here"]["agents"]] == ["critic"] and v["floor"]["busy"] is False
     # × on its chip: it leaves, said as a quiet line.
     assert call(ui, "POST", f"/api/agents/c/{cid}/dismiss", {"guest": "critic"})[0] == 200

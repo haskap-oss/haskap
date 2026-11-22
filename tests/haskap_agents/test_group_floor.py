@@ -276,7 +276,7 @@ def test_leaving_by_the_chip_by_you_can_go_and_by_everyone_can_go(tmp_path):
     for g in ("critic", "reviewer", "red-team"):
         groupchat.invite(cid, g, available=BOTH, root=tmp_path)
     turns = len(made[0].texts)
-    v = groupchat.remove(cid, "critic", root=tmp_path)          # × on its chip
+    v = groupchat.dismiss_now(cid, "critic", root=tmp_path)     # × on its chip
     assert v["messages"][-1]["text"] == "Critic left · you removed it"
     assert v["messages"][-1]["who"] == "system" and v["messages"][-1]["left"] == "removed"
     v = groupchat.post(cid, "@reviewer you can go", root=tmp_path, opener=op)
@@ -304,7 +304,7 @@ def test_at_critic_brings_it_back_with_what_it_knew(tmp_path):
         [[verdict(), ("text", "Still the two callers.")]])
     _haskap(made, "Noted.", "Noted again.")
     groupchat.post(cid, "@critic what could break?", root=tmp_path, opener=op)
-    groupchat.remove(cid, "critic", root=tmp_path)
+    groupchat.dismiss_now(cid, "critic", root=tmp_path)
     assert floor.on_what(_conv(tmp_path, cid)) == ""
     v = groupchat.post(cid, "@critic anything else?", root=tmp_path, opener=op)
     assert ("system", "Critic is back with what it knew") in _said(tmp_path, cid)
