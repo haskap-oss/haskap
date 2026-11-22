@@ -427,8 +427,12 @@ MUST_BE_PROTECTED = {
                       "editable by the agent it refuses",
     "harness/checks": "the gate and the candidate checks moved here from harness/decide, "
                       "and the result checks: no more editable by the agent than before",
-    "vendor": "the SDK is vendored with zero modifications, and that claim is "
-              "only true if nothing can modify it",
+    # vendor/ is gone: the OpenHands SDK moved to system_upstream/openhands-sdk, unmodified at
+    # its pin (0fa19cbe); vendor/** stays on the denylist for a target's own vendored code.
+    "system_upstream": "the SDK and the other system sources are kept with zero modifications "
+                       "at their pins, and that claim is only true if nothing can modify them",
+    "catalog_upstream": "the catalog's entries run their pinned upstream source unmodified",
+    "nonfree_upstream": "the non-free entries run their pinned upstream source unmodified",
 }
 
 

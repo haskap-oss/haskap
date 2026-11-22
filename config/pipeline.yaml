@@ -103,6 +103,12 @@ gate:
     - "**/authn/**"
     - "**/authz/**"
     - "vendor/**"
+    # The pinned upstream sources Haskap keeps unmodified (each folder's record names its
+    # commit and tree hash; scripts/upstream_import.py is the only writer): the system sources,
+    # the OpenHands SDK among them since it left vendor/ (0fa19cbe), and the catalog's.
+    - "system_upstream/**"
+    - "catalog_upstream/**"
+    - "nonfree_upstream/**"
     # Lockfiles. A builder's tooling regenerates these as a side effect --
     # `uv sync` on a worktree is enough -- and commit_all then commits them.
     # One run put a 7330-line uv.lock into a candidate diff, which two
