@@ -81,6 +81,8 @@ const visibility=boot();visibility.api.decorate();assert.equal(visibility.body.q
 // While arranging it is greyed out, not gone; there is no "Hidden sections" button.
 assert(hideRegion.classList.contains('as-layout-ghost'));assert(!hideRegion.classList.contains('as-layout-hidden'));assert(!visibility.body.querySelector('.as-hidden-button'));assert.equal(visibility.body.querySelectorAll('.as-visibility-menu').length,0);checks++;
 // The sidebar and the message box can never be hidden: dropped from what is saved.
+// The grip's Hide/Show menu keeps its own place and look: a fixed pop-up beside the grip.
+assert(/\.as-visibility-menu\{position:fixed;/.test(source));assert(/\.as-visibility-menu button\{/.test(source));
 const noShells=visibility.api.defaults();noShells.hidden=['sidebar','composer','suggestions'];assert.equal(visibility.api.validate(noShells).hidden.join(','),'suggestions');checks++;
 const hiddenSaved=visibility.values.get(visibility.api.storageKey),hiddenReload=boot([visibility.api.storageKey,hiddenSaved]);hiddenReload.api.decorate();const hiddenRegion=hiddenReload.welcome.children.find(n=>n.dataset.appearanceRegion==='suggestions');
 // Outside arranging it is truly hidden, with nothing to bring it back but arranging again.
