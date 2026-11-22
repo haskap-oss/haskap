@@ -284,7 +284,7 @@ def test_a_shell_whose_confinement_is_refused_leaves_no_terminal(tmp_path):
 # error.
 def test_the_terminal_name_resolves_to_the_confined_terminal_wherever_tools_are_made():
     code = ("import harness.agents.confined_tools; from openhands.sdk.tool import registry; "
-            "print(registry._MODULE_QUALNAMES['terminal'])")
+            "print(registry.get_tool_module_qualnames()['terminal'])")
     p = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120,
                        check=False, cwd=ROOT, env={**os.environ, "OPENHANDS_SUPPRESS_BANNER": "1"})
     assert p.stdout.strip().splitlines()[-1] == "harness.agents.confined_terminal", p.stderr[-2000:]

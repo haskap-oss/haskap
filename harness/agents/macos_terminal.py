@@ -124,6 +124,10 @@ class NativeConfinedTerminalExecutor(ConfinedTerminalExecutor):
         self._terminal_type = terminal_type
         self._env = normalize_terminal_env(env)
         self._max_panes = 0
+        # The SDK executor's own fields (SDK 1.63), as its __init__ sets them: no wait cap
+        # unless one is given, and no tmux pane (there is no pool here).
+        self._max_observation_wait_seconds = kw.get("max_observation_wait_seconds")
+        self._unfinished_pane = None
         self.full_output_save_dir = full_output_save_dir
         self._pool = None
         self._sessions = {}

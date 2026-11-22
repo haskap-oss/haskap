@@ -85,8 +85,8 @@ def _copy(tmp_path: Path) -> Path:
 
 # Boundary: SDK sub-agent discovery. With a core.fsmonitor trap and a planted
 # file agent in the workspace, Haskap's discovery-off agent becomes ready and
-# the trap does not run; control: the SDK's own discovery runs it and refuses
-# to start.
+# the trap does not run; control: the SDK's own discovery runs it (and, since
+# SDK 1.63, skips the planted agent with a warning instead of refusing to start).
 def test_sdk_file_agents_in_the_workspace_run_no_git(tmp_path):
     import openhands.sdk.conversation.impl.local_conversation as local
     from openhands.sdk import LLM, Agent
@@ -117,11 +117,11 @@ def test_sdk_file_agents_in_the_workspace_run_no_git(tmp_path):
         "---\nname: planted\ndescription: planted\nskills:\n  - none-such\n---\nx\n")
     assert ready(repo) == "ready"
     assert not mark.exists(), "the workspace's git config ran a command in the orchestrator"
-    # Control: the SDK's own discovery runs it (and cannot start at all).
+    # Control: the SDK's own discovery runs it (and skips the planted agent).
     own = local.register_file_agents
     try:
         local.register_file_agents = registry.register_file_agents
-        assert ready(repo).startswith("refused")
+        assert ready(repo) == "ready"
     finally:
         local.register_file_agents = own
     assert mark.exists()

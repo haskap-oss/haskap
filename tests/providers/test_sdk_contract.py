@@ -4,8 +4,9 @@
 #   at each entry point it uses.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
-# The assumptions held here: the Conversation factory does not accept
-# max_budget_per_run (run_role sets it after construction); condense() is
+# The assumptions held here: a resumed conversation keeps the max_budget_per_run
+# saved in its state unless it is set (run_role sets each call's ceiling, or none,
+# after construction); condense() is
 # called on every step, not only when the context is full; tool_choice never
 # obliges a model to call finish; reasoning_effort defaults to "high"; and
 # temperature is stripped on the chat path but sent on the Responses path.
@@ -84,17 +85,24 @@ def _spec(model="anthropic/claude-sonnet-4-6", **kw):
 
 # --------------------------------------------------------------- budget seam
 
-# The Conversation factory still refuses max_budget_per_run (TypeError), so
-# run_role's assignment after construction stays load-bearing; if a future SDK
-# accepts it, this test says so.
-def test_the_conversation_factory_still_refuses_max_budget_per_run():
+# The Conversation factory takes max_budget_per_run (since SDK 1.63) and keeps it in
+# the conversation's saved state: a resumed conversation given none keeps the saved
+# ceiling, and setting the attribute (None included) replaces it. run_role relies on
+# that to give each call its own ceiling, or none, after construction.
+def test_a_resumed_conversation_keeps_its_saved_budget_until_it_is_set():
     spec = _spec()
     agent = build_agent(role=Role.SYNTHESIZER, spec=spec, response_schema=Out,
                         usage_id="t")
-    with tempfile.TemporaryDirectory() as d, pytest.raises(
-        TypeError, match="max_budget_per_run"
-    ):
-        Conversation(agent=agent, workspace=d, max_budget_per_run=1.0)
+    with tempfile.TemporaryDirectory() as d:
+        saved = Path(d) / "saved"
+        conv = Conversation(agent=agent, workspace=d, persistence_dir=str(saved),
+                            max_budget_per_run=1.0)
+        assert conv.max_budget_per_run == 1.0
+        again = Conversation(agent=agent, workspace=d, persistence_dir=str(saved),
+                             conversation_id=conv.id)
+        assert again.max_budget_per_run == 1.0
+        again.max_budget_per_run = None
+        assert again.max_budget_per_run is None
 
 
 # A constructed conversation has the max_budget_per_run attribute the run loop
