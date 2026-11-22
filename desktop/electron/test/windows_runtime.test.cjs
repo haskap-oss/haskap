@@ -30,7 +30,11 @@ test('removal runs a private copy of the bundled interpreter, never one inside t
   try{
     fs.mkdirSync(path.join(resources,'runtime','python','Lib'),{recursive:true});
     fs.writeFileSync(path.join(resources,'runtime','python','python.exe'),'MZ');fs.writeFileSync(path.join(resources,'runtime','python','Lib','os.py'),'');
-    const python=removal.pythonCommand(resources,'win32',fs,helper);
+    // The code joins Windows paths (path.win32); on another system the test's folders are
+    // POSIX ones, so its file calls see them with forward slashes again.
+    const posix=p=>path.sep==='\\'?p:p.replace(/\\/g,'/');
+    const winFs={...fs,existsSync:p=>fs.existsSync(posix(p)),cpSync:(a,b,o)=>fs.cpSync(posix(a),posix(b),o)};
+    const python=removal.pythonCommand(resources,'win32',winFs,helper);
     assert.equal(python.command,path.win32.join(helper,'python','python.exe'));assert.deepEqual(python.prefix,['-B']);
     assert(fs.existsSync(path.join(helper,'python','Lib','os.py')));
     assert.deepEqual(removal.pythonCommand(null,'win32'),{command:'py.exe',prefix:['-3']});

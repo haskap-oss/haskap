@@ -106,7 +106,10 @@ test('installing: the rows, the bar and the percent are what the progress file s
   ui.status({busy:true,message:'Installing Haskap…',setup:{mode:'resume',size:'medium',installing:true},progress});
   const rows=byClass(ui.el.flow,'parts')[0].children;
   assert.equal(rows.length,parts.length);
-  assert.deepEqual(rows.map(r=>text(byClass(r,'part-state')[0])),['done','500 MB of 1.3 GB','waiting','waiting','waiting']);
+  // The clients' total is the size data's (config/install_sizes.json), between 1 and 10 GB, so
+  // the page writes it with one decimal: it moves with the pinned clients' sizes.
+  assert.ok(parts[1].bytes>=1e9&&parts[1].bytes<10e9,String(parts[1].bytes));
+  assert.deepEqual(rows.map(r=>text(byClass(r,'part-state')[0])),['done','500 MB of '+(parts[1].bytes/1e9).toFixed(1)+' GB','waiting','waiting','waiting']);
   assert.match(text(rows[0]),/^✓Haskap and its Python environment/);
   assert.equal(all(rows[1],x=>x.tagName==='PROGRESS').length,1,'the active part has its own bar');
   const bar=byClass(ui.el.flow,'overall')[0];assert.equal(bar.value,progress.percent);
