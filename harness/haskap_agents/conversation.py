@@ -138,6 +138,24 @@ def drop_stop(cid: str) -> None:
             _STOPS.pop(cid, None)
 
 
+# Deletes conversation ``cid``'s record file and its workspace (Haskap's own folder of files,
+#   harness.haskap_agents.workspace, with what is kept of it): a permanent deletion, from Trash.
+# Used by: harness.ui.conversation_care (Delete forever), so the UI itself writes nothing.
+# Returns: {"conversation": whether its file was removed, "workspace": whether it had one}.
+def delete(cid: str, root: Path | None = None) -> dict:
+    from harness.haskap_agents import workspace
+
+    try:
+        had = workspace.remove(cid, root)
+    except (OSError, ValueError):
+        had = False
+    try:
+        (store(root) / f"{cid}.json").unlink()
+        return {"conversation": True, "workspace": had}
+    except FileNotFoundError:
+        return {"conversation": False, "workspace": had}
+
+
 # One conversation: its record (``doc``) and, while open, its session and tool server.
 class Conversation:
     KIND = ""          # "planner"

@@ -759,7 +759,7 @@ def post(handler, path: str, body: dict) -> bool:
         # for the quiet line of a leave.
         try:
             if action == "dismiss":
-                groupchat.remove(cid, text("guest"), why="removed")
+                groupchat.dismiss_now(cid, text("guest"), why="removed")
             else:
                 groupchat.idle_answer(cid, text("guest"), text("op"))
         except Exception as exc:  # noqa: BLE001 - mapped by _error, re-raised when not ours

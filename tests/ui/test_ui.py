@@ -154,6 +154,8 @@ def test_every_write_server_py_causes_goes_through_a_named_module():
         "token_settings.save": "saves the task token usage limit",
         "key_spend_cap.save": "saves the spending cap for pay-per-use keys",
         "search_settings_view.save": "saves the web search settings",
+        "uploads.save_settings": "saves the Ask about a file of the same name switch "
+                                 "(harness.record.same_name)",
         # This PC's per-run compute limits, saved only when the owner changes them.
         # Library deletion and its limit, each only on an explicit owner action.
         "library_view.delete": "permanently deletes selected Library bytes and records their tombstones",
@@ -182,6 +184,7 @@ def test_every_write_server_py_causes_goes_through_a_named_module():
         "chain.approved_allowance": "reads the approved allowance",
         "chain.append": "a local list named chain",
         "lineage.register": "process memory only",
+        "library_inputs.register": "process memory only (where the Library is read from)",
         "reclaim.register_config": "process memory only",
         "run_control.end_tree": "signals a run's processes",
     }

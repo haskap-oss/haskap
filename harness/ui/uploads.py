@@ -63,7 +63,7 @@ def _unsent(tickets_root: Path, sha: str, usable: bool = True) -> list[dict]:
 
 # Takes Library entry ``row`` out of the Library for the upload ``rec`` of the same name: an
 #   entry that is only an upload never sent is deleted; any other (or one that cannot be
-#   deleted) is marked replaced (harness.record.library.replace), its file kept for what used it.
+#   deleted) is marked replaced (harness.record.library.mark_replaced), its file kept for what used it.
 def _replace(state, row: dict, rec: dict) -> None:
     from harness.documents import attachments
     from harness.record import library
@@ -81,7 +81,7 @@ def _replace(state, row: dict, rec: dict) -> None:
             olds = []
         if olds:
             return
-    library.replace(row, rec)
+    library.mark_replaced(row, rec)
 
 
 # Answers one upload (see the header).

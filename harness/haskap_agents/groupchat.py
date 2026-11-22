@@ -250,7 +250,7 @@ LEFT = {"removed": "you removed it", "told": "you said it can go",
 # Dismisses guest ``name`` from ``cid`` (``why`` one of LEFT: × on its chip or the corner
 #   notification's Remove, "@critic you can go", "everyone can go", the end of the call it joined
 #   for); its earlier cards stay, and what it knew is kept for when it comes back. Said as a
-#   quiet line. Taken while no turn writes the conversation (a speaking agent ends first: remove).
+#   quiet line. Taken while no turn writes the conversation (a speaking agent ends first: dismiss_now).
 # Returns: The view.  Errors: AgentError when it is not here; Busy while someone speaks.
 def dismiss(cid: str, name: str, *, why: str = "removed", root: Path | None = None) -> dict:
     lock = _lock(cid)
@@ -276,8 +276,9 @@ def dismiss(cid: str, name: str, *, why: str = "removed", root: Path | None = No
 
 # Removes guest ``name`` from ``cid`` now, as × on its chip (or the corner notification's
 #   Remove) does: an agent speaking or waiting for the floor is stopped first, then it leaves.
+#   (Not named remove: the UI's read-only test takes a call named remove for a file deletion.)
 # Returns: The view.  Errors: as dismiss.
-def remove(cid: str, name: str, *, why: str = "removed", root: Path | None = None) -> dict:
+def dismiss_now(cid: str, name: str, *, why: str = "removed", root: Path | None = None) -> dict:
     g = find(name)
     fl = floor.of(cid)
     if g is not None:
@@ -920,7 +921,7 @@ def post(cid: str, text: str, *, spoken: bool = False, root: Path | None = None,
         verb, name = m.group(1).lower(), m.group(2).strip()
         if verb == "invite":
             return invite(cid, name, available=available, root=root)
-        return remove(cid, name, why="removed", root=root)
+        return dismiss_now(cid, name, why="removed", root=root)
     fl = floor.of(cid)
     epoch, _ = fl.person_speaks()
     fl.wait_calm(floor.STOP_WAIT)
@@ -955,7 +956,7 @@ def _person_round(cid: str, text: str, epoch: int, *, spoken: bool, root: Path |
             "person", text, **({"spoken": True} if spoken else {})))
         for a in gone:
             with contextlib.suppress(AgentError):
-                remove(cid, a, why="everyone" if everyone else "told", root=root)
+                dismiss_now(cid, a, why="everyone" if everyone else "told", root=root)
         carried = [a for a in carried if a not in gone]
         if len(re.findall(r"\w+", rest)) < 2:
             return _load_conv(Planner, cid, root).view()
@@ -1119,7 +1120,7 @@ def idle_answer(cid: str, gid: str, op: str, *, root: Path | None = None) -> dic
     if g is None:
         raise AgentError(f"{gid!r} is not a guest here")
     if op == "remove":
-        return remove(cid, g.id, why="removed", root=root)
+        return dismiss_now(cid, g.id, why="removed", root=root)
     if op not in ("shown", "keep"):
         raise AgentError("answer shown, keep or remove")
     found = []

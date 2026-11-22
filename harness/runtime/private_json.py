@@ -88,7 +88,8 @@ def locked(name: str):
             fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
 
 
-# Writes doc as sorted JSON (indent 1, trailing newline) to path, atomically and 0600.
+# Writes doc (an object, or a list such as the composer's starred models) as sorted JSON
+#   (indent 1, trailing newline) to path, atomically and 0600.
 # Returns: Nothing.
 # Errors: OSError through mkdir, mkstemp, fsync or os.replace; TypeError or ValueError
 #   through json.dump when doc is not serialisable. On any error (BaseException) the
@@ -100,7 +101,7 @@ def locked(name: str):
 # crash. os.replace replaces a symlink at path; it does not write through it. Takes no
 # lock: use locked() for that. Under a test, a path outside the test's own root is
 # refused (harness.paths.RealDataRefused) before anything is written.
-def write_json(path: Path, doc: dict) -> None:
+def write_json(path: Path, doc: dict | list) -> None:
     _paths.guard_write(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix=".tmp-", dir=path.parent)

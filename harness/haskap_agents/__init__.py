@@ -21,7 +21,7 @@
 #   recall.py        the rolling summary (LangMem) and the searchable archive (search_memory)
 #   planner.py       Haskap's API: start (create, first_turn), say, answer, get, listing,
 #                    close, record_run; plan_to_workflow and checked (no model)
-#   groupchat.py     guests: roster, invite, dismiss, remove, mention, post (the chat box),
+#   groupchat.py     guests: roster, invite, dismiss, dismiss_now, mention, post (the chat box),
 #                    on_event and watch_run (joining in), here and idle_answer (the strip)
 #   floor.py         the group chat's floor: who speaks in what order, the two-reply cap, the
 #                    person going first, claimed topics (on the ledger), leaving, idle agents
