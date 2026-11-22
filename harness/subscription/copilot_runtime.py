@@ -164,15 +164,19 @@ class ToolGate:
         with self._cv:
             self.grant = 0
             self._cv.notify_all()
+        # Shut down, then closed (harness.runtime.served.close): a closed socket does not wake
+        # the bridge thread blocked reading it, which would stay for the process's life.
+        from harness.runtime import served
+
         for c in self._take_conns():
-            with contextlib.suppress(OSError):
-                c.close()
+            served.close(c)
 
     def close(self) -> None:
+        from harness.runtime import served
+
         self._closed = True
         self.end()
-        with contextlib.suppress(OSError):
-            self._sock.close()
+        served.close(self._sock)
         shutil.rmtree(self.dir, ignore_errors=True)
 
     def _take_conns(self) -> list[socket.socket]:
@@ -249,9 +253,12 @@ class ToolGate:
                     line, buf = buf.split(b"\n", 1)
                     if self._passes(line):
                         up.sendall(line + b"\n")
+        # Shut down, then closed: the thread copying back (blocked reading up) would not wake
+        # on a close alone, and it and Haskap's side of the connection would stay.
+        from harness.runtime import served
+
         for s in (up, c):
-            with contextlib.suppress(OSError):
-                s.close()
+            served.close(s)
 
     # Whether one line from the CLI goes on: everything but a held ``tools/call``.
     def _passes(self, line: bytes) -> bool:

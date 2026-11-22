@@ -134,8 +134,10 @@ class Engine:
     # Stops every container still running and removes the socket.
     def close(self) -> None:
         self._closed.set()
-        with contextlib.suppress(OSError):
-            self._srv.close()
+        # Shut down first: a closed listener does not wake a thread blocked in accept().
+        from harness.runtime import served
+
+        served.close(self._srv)
         with self._lock:
             cons = list(self._containers.values())
             self._containers.clear()

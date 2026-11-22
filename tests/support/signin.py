@@ -269,9 +269,12 @@ class Tunnel:
                 except OSError:
                     pass
 
-    # Stops accepting (connections already carried run on).
+    # Stops accepting (connections already carried run on). Shut down first: a closed listener
+    # does not wake the thread blocked in accept() (harness.runtime.served.close).
     def close(self) -> None:
-        self.sock.close()
+        from harness.runtime import served
+
+        served.close(self.sock)
 
 
 # What the HTTPS gateway does for a browser on another device, for a browser test on this one: each

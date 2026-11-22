@@ -134,8 +134,15 @@ class Metered:
                 # still waiting on a provider, is among them.
                 if self.proxy is not None:
                     self.proxy_calls = list(self.proxy.state.calls)
-                self.end()
-                beat.stop()
+                try:
+                    self.end()
+                    beat.stop()
+                finally:
+                    # The logs' held descriptors, closed now rather than whenever the
+                    # garbage collector reaches this object (a process that runs many runs,
+                    # a test worker, would hold them meanwhile). A later record reopens.
+                    self.audit.close()
+                    self.tracer.log.close()
 
 
 # Returns: The stage a failure came from (its stage or haskap_stage attribute,

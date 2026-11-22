@@ -20,17 +20,23 @@ import threading
 import time
 
 from openhands.tools.terminal.definition import TerminalObservation
-from openhands.tools.terminal.env import build_terminal_env, normalize_terminal_env
+from openhands.tools.terminal.env import build_terminal_env
 from openhands.tools.terminal.terminal.subprocess_terminal import SubprocessTerminal
 from openhands.tools.terminal.terminal.terminal_session import TerminalSession
 
-from harness.agents.confined_terminal import ConfinedTerminalExecutor
+from harness.agents.confined_terminal import (
+    ConfinedTerminalExecutor,
+    _PolledWaits,
+    _sdk_executor_fields,
+)
 from harness.agents.confined_tools import CONFINED_SHELL
 from harness.runtime.confine_check import ConfinementRefused, require_confined
 from harness.runtime.run_env import subprocess_env
 
 
-class NativeStreamTerminal(SubprocessTerminal):
+# The SDK's terminal over a socket pair, waiting on it with poll (_PolledWaits: select refuses a
+# descriptor numbered 1024 or higher).
+class NativeStreamTerminal(_PolledWaits, SubprocessTerminal):
     def initialize(self):
         if self._initialized:
             return
@@ -117,22 +123,12 @@ class NativeConfinedTerminalExecutor(ConfinedTerminalExecutor):
                 "terminal", ["native terminal network mode was not named"]
             )
         require_confined("terminal")
-        self.shell_path = shell_path
-        self._working_dir = working_dir
-        self._username = username
-        self._no_change_timeout_seconds = no_change_timeout_seconds
-        self._terminal_type = terminal_type
-        self._env = normalize_terminal_env(env)
-        self._max_panes = 0
-        # The SDK executor's own fields (SDK 1.63), as its __init__ sets them: no wait cap
-        # unless one is given, and no tmux pane (there is no pool here).
-        self._max_observation_wait_seconds = kw.get("max_observation_wait_seconds")
-        self._unfinished_pane = None
-        self.full_output_save_dir = full_output_save_dir
-        self._pool = None
-        self._sessions = {}
-        self._sessions_lock = threading.Lock()
-        self._pool_recovery_lock = threading.Lock()
+        # The SDK executor's own fields, as its __init__ sets them: no wait cap unless one is
+        # given, and no tmux pane (there is no pool here).
+        _sdk_executor_fields(self, working_dir, username=username,
+                             no_change_timeout_seconds=no_change_timeout_seconds, env=env,
+                             full_output_save_dir=full_output_save_dir,
+                             max_observation_wait_seconds=kw.get("max_observation_wait_seconds"))
         self._checked = None
         self._session = self._make_native_session()
         self._session.initialize()

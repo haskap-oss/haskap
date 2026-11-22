@@ -185,8 +185,10 @@ class _Relay:
 
     def close(self) -> None:
         if self._srv is not None:
-            with contextlib.suppress(OSError):
-                self._srv.close()
+            # Shut down first: a closed listener does not wake a thread blocked in accept().
+            from harness.runtime import served
+
+            served.close(self._srv)
         with contextlib.suppress(OSError):
             os.unlink(self.there)
 

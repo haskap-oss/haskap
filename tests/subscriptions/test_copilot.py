@@ -86,8 +86,11 @@ class Tools:
             f.write((json.dumps({"jsonrpc": "2.0", "id": m["id"], "result": r}) + "\n").encode())
             f.flush()
 
+    # Shut down first: a closed listener does not wake the thread blocked in accept().
     def close(self):
-        self.sock.close()
+        from harness.runtime import served
+
+        served.close(self.sock)
 
 
 @pytest.fixture

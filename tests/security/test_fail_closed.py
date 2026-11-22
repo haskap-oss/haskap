@@ -199,8 +199,7 @@ def test_each_start_site_refuses_without_landlock(monkeypatch, tmp_path):
     got = archive_tool.inspect(tmp_path / "x.zip", command="list")
     assert "archive reader unconfined" in got.get("refused", ""), got
     started = []
-    monkeypatch.setattr(ct.factory, "create_terminal_session",
-                        lambda **kw: started.append(kw))
+    monkeypatch.setattr(ct, "create_session", lambda **kw: started.append(kw))
     with pytest.raises(ConfinementRefused, match="terminal unconfined"):
         ct.ConfinedTerminalExecutor(str(tmp_path), shell_path=str(CONFINED_SHELL),
                                     env=_terminal_env(tmp_path, "none"))
@@ -237,8 +236,7 @@ def test_a_check_without_network_refuses_where_there_is_no_socket_filter(monkeyp
 def test_a_terminal_not_started_through_the_confined_shell_is_refused(monkeypatch, tmp_path,
                                                                        change):
     started = []
-    monkeypatch.setattr(ct.factory, "create_terminal_session",
-                        lambda **kw: started.append(kw))
+    monkeypatch.setattr(ct, "create_session", lambda **kw: started.append(kw))
     env = _terminal_env(tmp_path, change.get("net", "none"))
     if "confine_py" in change:
         env["HASKAP_CONFINE_PY"] = change["confine_py"]
@@ -303,8 +301,9 @@ def _tmux_installed(monkeypatch, tmp_path) -> None:
     (fake / "tmux").chmod(0o755)
     monkeypatch.setenv("PATH", f"{fake}{os.pathsep}{os.environ['PATH']}")
     from openhands.tools.terminal import impl
+    from openhands.tools.terminal.terminal import factory
 
-    real = ct.factory.create_terminal_session
+    real = factory.create_terminal_session
 
     # Stand-in session factory: no type or tmux becomes a plain bash subprocess.
     def create(*, terminal_type=None, shell_path=None, **kw):
@@ -312,7 +311,7 @@ def _tmux_installed(monkeypatch, tmp_path) -> None:
             return real(terminal_type="subprocess", shell_path="/bin/bash", **kw)
         return real(terminal_type=terminal_type, shell_path=shell_path, **kw)
 
-    monkeypatch.setattr(ct.factory, "create_terminal_session", create)
+    monkeypatch.setattr(factory, "create_terminal_session", create)
     monkeypatch.setattr(impl, "create_terminal_session", create)
 
 
@@ -334,22 +333,19 @@ def test_a_reset_where_tmux_is_installed_is_the_confined_shell_again(model, worl
     assert (world["wt"] / "after.txt").read_text().split() == ["NoNewPrivs:", "1"]
 
 
-# Boundary: sessions that ignore their shell. An SDK session started on plain
-# bash is checked once up, refused as unconfined, and the agent's command
-# never reaches it.
+# Boundary: sessions that ignore their shell. A session started on plain bash
+# (its maker, ct.create_session, ignoring the shell it is given) is checked once
+# up, refused as unconfined, and the agent's command never reaches it.
 @needs_landlock
 def test_a_session_the_sdk_starts_unconfined_is_refused_before_any_command(model, world, config,  # noqa: F811
                                                                            tmp_path, monkeypatch):
-    from openhands.tools.terminal import impl
+    real = ct.create_session
 
-    real = ct.factory.create_terminal_session
-
-    # Stand-in session factory that ignores the shell path it is given.
+    # Stand-in for the session maker that ignores the shell it is given.
     def ignores_the_shell(*, shell_path=None, **kw):
         return real(shell_path="/bin/bash", **kw)
 
-    monkeypatch.setattr(ct.factory, "create_terminal_session", ignores_the_shell)
-    monkeypatch.setattr(impl, "create_terminal_session", ignores_the_shell)
+    monkeypatch.setattr(ct, "create_session", ignores_the_shell)
     model["script"] = [_terminal("grep NoNewPrivs /proc/self/status > leaked.txt"),
                        ("finish", "done")]
     try:

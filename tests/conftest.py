@@ -407,6 +407,22 @@ def _ui_leak_guard_module():
                     "(stopped now): " + "; ".join(left), pytrace=False)
 
 
+# Autouse, module scope: closes the conversations with Haskap's own agent that the module left
+#   open in this process (harness.haskap_agents.conversation._LIVE: each holds its session and
+#   its tool server's socket and accept thread), so a worker that runs many modules does not
+#   keep every one of them to its end.
+@pytest.fixture(autouse=True, scope="module")
+def _live_conversations_closed():
+    yield
+    import contextlib
+    import sys
+
+    conversation = sys.modules.get("harness.haskap_agents.conversation")
+    for conv in list(getattr(conversation, "_LIVE", {}).values()):
+        with contextlib.suppress(Exception):
+            conv.close()
+
+
 # Autouse, per test: sets a git author and committer identity, so commits do not depend on
 #   the developer's git config.
 @pytest.fixture(autouse=True)

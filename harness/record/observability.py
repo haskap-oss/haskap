@@ -276,6 +276,14 @@ class TraceLog:
             self._prev = digest
         return digest
 
+    # Closes the held descriptor, if any (as AuditLog.close does). A later append opens it again;
+    # read reads the file by its path until then.
+    def close(self) -> None:
+        with self._lock:
+            fd, self._fd = getattr(self, "_fd", None), None
+        if fd is not None:
+            os.close(fd)
+
     # Closes the held descriptor when the log is no longer referenced (as AuditLog does).
     def __del__(self) -> None:
         fd = getattr(self, "_fd", None)
