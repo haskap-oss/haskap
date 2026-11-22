@@ -122,14 +122,6 @@ as an earlier version. An `implement` plan with two builders shows
 change. Earlier compiler records open read-only with these current names;
 they are not resumed.
 
-**Your categories.** On **My workflows**, **Create category** makes a personal
-category. Its menu renames or deletes it; deleting it moves its workflows to
-**Uncategorized**, which is shown last and only when it has items. A workflow's
-**⋯** menu moves it, and the arrow buttons reorder it within its category.
-Categories and collapsed state are saved on this computer. New, imported and
-duplicated workflows start in Uncategorized. This arrangement changes no
-workflow version or stack and is not included in Export.
-
 **Independent reviews.** Haskap adds the independent reviews
 (`independent-review`) to every plan that makes a change. A security reviewer
 and an architecture reviewer examine each candidate, and the coordinator selects one

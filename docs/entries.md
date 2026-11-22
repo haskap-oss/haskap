@@ -1427,9 +1427,9 @@ CLAUDE.md and AGENTS.md are never changed.
 * which kinds of fact are kept;
 * the project's facts.
 
-"Don't use memory for this run" is on each start form, and a planner conversation has "Use
-project memory here". A run started without memory is given nothing, and nothing is kept from
-it.
+Among its questions before a plan, Haskap can ask whether to use what it remembers about the
+project; the answer shows on the plan as **Project memory**. A run started without memory is
+given nothing, and nothing is kept from it.
 
 Memory is kept on this computer, in SQLite in Haskap's data folder (`memory/memory.sqlite3`).
 No model is asked to write or read it, and no memory engine is used. `scripts/live_memory.py <route/model>` checks it live with the Task
