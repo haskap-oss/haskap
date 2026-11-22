@@ -48,19 +48,63 @@ canvas.fire('webglcontextrestored');assert.equal(gpuLayer.dataset.renderer,'silk
 api.apply({effect:'aurora',paused:false});vm.runInContext(source,context);
 assert.equal(document.body.children.length,1);assert.equal(document.body.children[0].dataset.renderer,'aurora');assert.equal(document.body.children[0].hidden,false);checks++;
 const startup=window.HaskapBackdrop.mount();assert.equal(document.body.children.length,1);startup.destroy();checks++;
-// The newer animations and the picture: each is a choice; a picture needs a picture to show.
-for(const effect of ['tide','grid','fireflies','mesh','constellation','rain','contours','bokeh'])assert.equal(api.validate({version:1,effect}).effect,effect);
+// The animations and the picture: each is a choice; a picture needs a picture to show. The
+// animations no longer offered load as None, never an error.
+assert.deepEqual([...api.effects()],['off','aurora','silk','tide','bokeh','custom','image']);
+for(const effect of ['tide','bokeh'])assert.equal(api.validate({version:1,effect}).effect,effect);
+for(const effect of ['grid','fireflies','mesh','constellation','rain','contours']){const old=api.validate({version:1,effect,intensity:.4,speed:30});assert.equal(old.effect,'off');assert.equal(old.speed,30);}
 assert.equal(api.validate({version:1,effect:'image'}).effect,'off');assert.equal(api.validate({version:1,effect:'image',image:'img-current'}).effect,'image');
 assert.equal(api.validate({version:1,effect:'image',image:'../x'}).effect,'off');const clamp=api.validate({version:1,dim:500,blur:-4});assert.equal(clamp.dim,80);assert.equal(clamp.blur,0);assert.equal(api.get().effect==='off'||true,true);checks++;
 const pic={...api.get(),effect:'image',image:'img-current'};
 assert.equal(api.rendererState(pic).enabled,false);assert.equal(api.rendererState(pic,{image:true}).renderer,'image');assert.equal(api.rendererState(pic,{image:true}).animate,false);
 assert.equal(api.rendererState(pic,{image:true,reducedTransparency:true}).visible,true);assert.equal(api.rendererState(pic,{image:true,forcedColors:true}).enabled,false);checks++;
-for(const effect of ['tide','grid','fireflies','mesh','constellation','rain','contours','bokeh']){const st=api.rendererState({...api.get(),effect,paused:false,intensity:.3});assert.equal(st.renderer,effect);assert.equal(st.animate,true);assert.equal(api.rendererState({...api.get(),effect,intensity:.3},{reducedMotion:true}).animate,false);}checks++;
+for(const effect of ['tide','bokeh']){const st=api.rendererState({...api.get(),effect,paused:false,intensity:.3});assert.equal(st.renderer,effect);assert.equal(st.animate,true);assert.equal(api.rendererState({...api.get(),effect,intensity:.3},{reducedMotion:true}).animate,false);}checks++;
 // The scene holds every animation's layer, shown only for its own renderer.
 const scene=window.HaskapBackdrop.mount(),sceneLayer=document.body.children[0];const parts=sceneLayer.children.map(n=>n.attributes['data-only']).filter(Boolean);
-assert.deepEqual(parts,['aurora','tide','grid','fireflies','mesh','constellation','rain','contours','bokeh','image','image']);const only=k=>sceneLayer.children.find(n=>n.attributes['data-only']===k);assert.equal(only('mesh').children.length,4);assert.equal(only('rain').children.length,25);assert.equal(only('bokeh').children.length,8);assert.equal(sceneLayer.children.find(n=>n.attributes['data-only']==='fireflies').children.length,16);
+assert.deepEqual(parts,['aurora','tide','bokeh','custom','image','image']);const only=k=>sceneLayer.children.find(n=>n.attributes['data-only']===k);assert.equal(only('bokeh').children.length,8);
 window.HaskapBackdrop.apply({effect:'tide',paused:false});assert.equal(sceneLayer.dataset.renderer,'tide');assert.equal(sceneLayer.hidden,false);
 window.HaskapBackdrop.apply({effect:'image',image:'img-current'});assert.equal(sceneLayer.hidden,true);assert.equal(sceneLayer.dataset.renderer,'off');scene.destroy();checks++;
+const same=(x,y)=>assert.deepEqual(JSON.parse(JSON.stringify(x)),y);
+// An animation of one's own: data only. Every number is brought within its bounds (a direction
+// turns round), a layer of an unknown kind or with no usable colour is dropped, at most three
+// layers and three colours are kept, and the name is plain text. No CSS, code or link survives.
+const limits=api.customLimits();same(Object.keys(limits.kinds),['blobs','particles','waves','gradient']);
+const wild=api.validateCustom({name:'  Embers\n<b>glow</b>\u0000 '+'x'.repeat(60),layers:[
+  {kind:'blobs',colors:['#ff0000','red','#00ff00;}body{','#0000FF','#123456','#654321'],count:99,size:-4,speed:1e9,direction:-90,softness:3.6,opacity:0},
+  {kind:'script',colors:['#FFFFFF']},{kind:'particles',colors:['url(https://x)']},
+  {kind:'waves',colors:['#AABBCC'],count:'3',size:NaN,speed:Infinity,direction:725},
+  {kind:'gradient',colors:['#010203'],count:7},{kind:'particles',colors:['#111111'],count:50}]});
+assert.equal(wild.layers.length,3);same(wild.layers.map(l=>l.kind),['blobs','waves','gradient']);
+same(wild.layers[0],{kind:'blobs',colors:['#FF0000','#0000FF','#123456'],count:5,size:1,speed:10,direction:270,softness:4,opacity:5});
+same(wild.layers[1],{kind:'waves',colors:['#AABBCC'],count:3,size:5,speed:5,direction:5,softness:6,opacity:60});
+assert.equal(wild.layers[2].count,1);assert.equal(wild.name.length<=40,true);assert(wild.name.startsWith('Embers <b>glow</b> x'));assert(!/[\u0000-\u001f]/.test(wild.name));
+assert.equal(api.validateCustom({layers:[{kind:'nope',colors:['#FFFFFF']}]}),null);assert.equal(api.validateCustom({layers:'blobs'}),null);assert.equal(api.validateCustom(null),null);
+assert.equal(api.validateCustom({name:'   ',layers:[{kind:'gradient',colors:['#ABCDEF']}]}).name,'My animation');checks++;
+// Saved as a background: the effect names it, its spec comes along; without one it is None.
+const embers={name:'Embers',layers:[{kind:'gradient',colors:['#331100','#AA4400'],size:8,speed:2,direction:45,softness:9,opacity:50},{kind:'blobs',colors:['#FF8800','#FFCC00'],count:4,size:6,speed:3,direction:300,softness:8,opacity:70},{kind:'particles',colors:['#FFE0A0'],count:12,size:2,speed:6,direction:270,softness:5,opacity:90}]};
+assert.equal(api.validate({version:1,effect:'custom'}).effect,'off');assert.equal(api.validate({version:1,effect:'custom',custom:{layers:[]}}).effect,'off');
+const mine=api.validate({version:1,effect:'custom',custom:embers,intensity:.3});assert.equal(mine.effect,'custom');assert.equal(mine.custom.name,'Embers');assert.equal(mine.custom.layers.length,3);
+assert.equal(api.rendererState(mine).renderer,'custom');assert.equal(api.rendererState(mine).animate,true);
+for(const env of [{reducedMotion:true},{hidden:true},{inView:false},{reducedTransparency:true},{forcedColors:true}])assert.equal(api.rendererState(mine,env).animate,false);
+assert.equal(api.rendererState({...mine,paused:true}).animate,false);assert.equal(api.rendererState(mine,{webgl:false}).renderer,'custom');checks++;
+// Drawn by the fixed renderer: one box per layer, the pieces each kind draws, and nothing in their
+// styles but numbers, units, keywords and the spec's own colours.
+const own=window.HaskapBackdrop.mount(),ownLayer=document.body.children[0],ownPart=ownLayer.children.find(n=>n.attributes['data-only']==='custom');
+window.HaskapBackdrop.apply({effect:'custom',custom:embers,paused:false,intensity:.3});
+assert.equal(ownLayer.dataset.renderer,'custom');assert.equal(ownLayer.dataset.animate,'true');assert.equal(ownLayer.hidden,false);assert.equal(ownPart.children.length,1);
+const boxes=ownPart.children[0].children;same(boxes.map(b=>b.dataset.kind),['gradient','blobs','particles']);same(boxes.map(b=>b.children.length),[1,4,12]);
+same(boxes.map(b=>b.style.opacity),['0.5','0.7','0.9']);assert.equal(boxes[1].children[0].className,'ab-c-drift');assert.equal(boxes[2].children[0].className,'ab-c-float');assert.equal(boxes[0].children[0].className,'ab-c-spin');
+const values=boxes.flatMap(b=>[b.style,...b.children.map(c=>c.style)]).flatMap(st=>Object.values(st).filter(v=>typeof v==='string'));assert(values.length>100);
+for(const v of values)assert(!/url\(|expression|javascript|[;{}<>"'\\]/.test(v),v);const styles=values.join(' ');
+for(const hex of (styles.match(/#[0-9A-Fa-f]{3,8}\b/g)||[]))assert(['#331100','#AA4400','#FF8800','#FFCC00','#FFE0A0','#000'].includes(hex),hex);
+assert(/max\(3s, calc\(var\(--ab-speed, 24s\) \* [0-9.]+\)\)/.test(boxes[1].children[0].style['--d']));checks++;
+const firstDraw=ownPart.children[0];window.HaskapBackdrop.apply({intensity:.4});assert.equal(ownPart.children[0],firstDraw);
+const waves={name:'Sea',layers:[{kind:'waves',colors:['#224466','#335577'],count:3,size:6,speed:4,direction:180,softness:4,opacity:80}]};window.HaskapBackdrop.apply({custom:waves});
+const waveBox=ownPart.children[0].children[0];assert.equal(waveBox.children.length,3);assert.equal(waveBox.children[0].style['--dir'],'normal');assert.equal(waveBox.children[0].style.width,'200%');
+window.HaskapBackdrop.apply({effect:'aurora'});assert.equal(ownPart.children.length,0);assert.equal(window.HaskapBackdrop.get().custom.name,'Sea');own.destroy();checks++;
+// The still frame drawn for a preview is the same scene.
+const still=window.HaskapBackdrop.customLayers(embers);assert.equal(still.children.length,3);assert.equal(window.HaskapBackdrop.customLayers({layers:[{kind:'x'}]}).children.length,0);
+assert(/\[data-ab-live\] \*\{animation:none!important\}/.test(source));assert(/:is\(\.haskap-backdrop,\[data-ab-live\]\) \.ab-c-drift/.test(source));checks++;
 // With no IndexedDB (or a blocked one) the picture store answers "nothing kept" and never throws.
 (async()=>{assert.equal(await window.HaskapBackdrop.images.get('img-current'),null);assert.equal(await window.HaskapBackdrop.images.put('img-current',{}),false);assert.equal(await window.HaskapBackdrop.images.put('../evil',null),false);
   let reason='';try{await window.HaskapBackdrop.prepareImage({type:'text/plain',size:4});}catch(e){reason=e.reason;}assert.equal(reason,'type');checks++;

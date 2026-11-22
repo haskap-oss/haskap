@@ -7,7 +7,9 @@
 //   preview of a small Haskap (sidebar, a chat message, a card, the composer) drawn in the
 //   theme being made. Pages: start from a style; colors for light and dark, with readability
 //   warnings; shape (corners, material, borders, shadows, density); type; background (none, an
-//   animation or a picture); name and save. Saving adds the theme to the tiles in Settings and
+//   animation, one made by hand with Make your own, or a picture); name and save. Make your own
+//   builds an animation from one to three layers of fixed kinds, colors and bounded numbers
+//   (page/ambient_background.js validateCustom): data only, never code. Saving adds the theme to the tiles in Settings and
 //   applies it. "Change background" in Settings opens the background page on its own.
 //   Nothing changes on the page until Save: the preview alone shows the draft.
 // Used by: page/appearance_studio.js (Settings, Voice and look), through window.HaskapThemeWizard.
@@ -26,7 +28,14 @@
     density:{compact:'More fits on screen.',comfortable:'The usual spacing.',spacious:'More room between things.'},
     composer:{page:'The composer sits on the page color.',raised:'The composer is a step lighter than the page.'}
   };
-  const EFFECT_ABOUT={off:['None','A plain background. The default.'],aurora:['Aurora','Soft colored light drifting slowly.'],silk:['Silk','Flowing ribbons of color.'],tide:['Tide','Gentle waves rolling along the bottom.'],grid:['Dot grid','A fine grid of dots gliding past.'],fireflies:['Fireflies','Small glowing points that drift and fade.'],mesh:['Gradient mesh','Broad fields of color turning slowly.'],constellation:['Constellation','Stars joined by fine lines, drifting and twinkling.'],rain:['Rain on glass','Drops running down a window, beads catching the light.'],contours:['Contours','Topographic lines around two summits, breathing slowly.'],bokeh:['Bokeh','Large soft discs of out-of-focus light.'],image:['Your picture','A picture of your own, dimmed and blurred to taste.']};
+  const EFFECT_ABOUT={off:['None','A plain background. The default.'],aurora:['Aurora','Soft colored light drifting slowly.'],silk:['Silk','Flowing ribbons of color.'],tide:['Tide','Gentle waves rolling along the bottom.'],bokeh:['Bokeh','Large soft discs of out-of-focus light.'],custom:['Make your own','Layers of shapes, colors and motion that you choose.'],image:['Your picture','A picture of your own, dimmed and blurred to taste.']};
+  // Make your own: the words for each kind of layer, and what a new animation and a new layer start as.
+  const KIND_NAMES=[['blobs','Soft blobs'],['particles','Floating dots'],['waves','Waves'],['gradient','Turning gradient']];
+  const ANIMATED=['aurora','silk','tide','bokeh','custom'];
+  const newCustom=c=>({name:'My animation',layers:[{kind:'blobs',colors:[c[0],c[1],c[2]],count:4,size:6,speed:4,direction:20,softness:8,opacity:70}]});
+  const newLayer=c=>({kind:'particles',colors:[c[2]],count:12,size:2,speed:5,direction:270,softness:5,opacity:80});
+  // The name a background is shown by: an animation of one's own by its own name.
+  const effectName=b=>b?.effect==='custom'?((b.custom?.name||'').trim()||'My animation'):(EFFECT_ABOUT[b?.effect]?.[0]||'None');
   const DRAFT_IMAGE='img-draft',CURRENT_IMAGE='img-current';
   const clone=v=>JSON.parse(JSON.stringify(v));
   const make=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n;};
@@ -99,6 +108,11 @@
   .tw-field{display:grid;gap:6px;font-size:13px;min-width:0}.tw-field>span{font-weight:500;display:flex;gap:8px}.tw-field output{margin-left:auto;color:var(--dim);font-weight:400;font-variant-numeric:tabular-nums}
   .tw-field select,.tw-field input[type=text]{width:100%;height:38px;font-size:14px}.tw-field input[type=range]{width:100%;accent-color:var(--accent-fill)}
   .tw-check{display:flex;gap:8px;align-items:center;font-size:13px}.tw-check input{width:auto;margin:0}
+  .tw-layer{border:1px solid var(--line-soft);border-radius:var(--r-box);padding:10px 12px 12px;margin:0;display:grid;gap:10px;min-width:0}
+  .tw-layer legend{font-size:13px;font-weight:600;padding:0 4px}
+  .tw-layer-colors{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  .tw-layer-colors input[type=color]{width:42px;height:34px;padding:3px;border:1px solid var(--line);border-radius:var(--r-input);background:var(--raised);cursor:pointer}
+  .tw-layer-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
   .tw-upload{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
   .tw-upload-status{font-size:12.5px;color:var(--dim);margin:0}.tw-upload-status.bad{color:var(--st-failed)}
   .tw-summary{display:grid;gap:4px;margin:0;font-size:13px;border:1px solid var(--line-soft);border-radius:var(--r-box);padding:10px 12px;background:var(--panel)}
@@ -172,18 +186,15 @@
     for(const key of ['material','corners','borders','shadows'])view.root.setAttribute('data-'+key,draft.style[key]);
     // The background, as a still frame.
     const b=draft.background||{effect:'off'},c=b.colors||['#6F8F82','#72709C','#8296B5'],fx=view.fx;
-    fx.style.cssText='';view.dim.style.opacity='0';fx.dataset.effect=b.effect;
-    const strength=Math.min(1,(b.intensity??.25)*({aurora:1,silk:1,tide:1.3,grid:1.6,fireflies:1.8,mesh:1.1,constellation:1.9,rain:1.7,contours:1.8,bokeh:1.4}[b.effect]||1)*1.6);
+    fx.style.cssText='';fx.replaceChildren();view.dim.style.opacity='0';fx.dataset.effect=b.effect;
+    const strength=Math.min(1,(b.intensity??.25)*({aurora:1,silk:1,tide:1.3,bokeh:1.4,custom:2}[b.effect]||1)*1.6);
     if(b.effect==='aurora')fx.style.cssText='background:radial-gradient(ellipse at 25% 30%,'+c[0]+',transparent 55%),radial-gradient(ellipse at 75% 65%,'+c[1]+',transparent 55%),radial-gradient(ellipse at 60% 15%,'+c[2]+',transparent 50%);opacity:'+strength;
     else if(b.effect==='silk')fx.style.cssText='background:conic-gradient(from 210deg at 45% 55%,'+c[0]+','+c[1]+','+c[2]+','+c[0]+');-webkit-mask:radial-gradient(ellipse at 50% 50%,#000 10%,transparent 72%);mask:radial-gradient(ellipse at 50% 50%,#000 10%,transparent 72%);opacity:'+strength*.7;
     else if(b.effect==='tide')fx.style.cssText='background:radial-gradient(140% 38% at 30% 104%,'+c[0]+' 0 60%,transparent 61%),radial-gradient(130% 30% at 75% 104%,'+c[1]+' 0 60%,transparent 61%),radial-gradient(120% 22% at 50% 104%,'+c[2]+' 0 60%,transparent 61%);opacity:'+strength*.8;
-    else if(b.effect==='grid')fx.style.cssText='background-image:radial-gradient(circle,'+c[0]+' 1.2px,transparent 1.7px);background-size:16px 16px;-webkit-mask:radial-gradient(ellipse at 50% 42%,#000 18%,transparent 78%);mask:radial-gradient(ellipse at 50% 42%,#000 18%,transparent 78%);opacity:'+strength;
-    else if(b.effect==='fireflies')fx.style.cssText='background:'+[[12,22,0],[30,70,1],[48,35,2],[66,80,0],[80,24,1],[90,58,2],[22,48,1],[58,60,0]].map(([x,y,i])=>'radial-gradient(circle at '+x+'% '+y+'%,'+c[i]+' 0 3px,transparent 6px)').join(',')+';opacity:'+strength;
-    else if(b.effect==='mesh')fx.style.cssText='background:radial-gradient(circle at 18% 22%,'+c[0]+',transparent 55%),radial-gradient(circle at 82% 20%,'+c[1]+',transparent 55%),radial-gradient(circle at 22% 82%,'+c[2]+',transparent 55%),radial-gradient(circle at 80% 80%,'+c[0]+',transparent 55%);opacity:'+strength;
-    else if(b.effect==='constellation')fx.style.cssText='background:'+[[14,20],[30,38],[52,18],[70,34],[86,22],[22,66],[44,58],[64,74],[84,62]].map(([x,y])=>'radial-gradient(circle at '+x+'% '+y+'%,'+c[1]+' 0 2px,transparent 3px)').join(',')+',linear-gradient(20deg,transparent 49.7%,'+c[0]+' 50%,transparent 50.3%),linear-gradient(-34deg,transparent 49.7%,'+c[0]+' 50%,transparent 50.3%);opacity:'+strength;
-    else if(b.effect==='rain')fx.style.cssText='background:repeating-linear-gradient(97deg,transparent 0 26px,'+c[0]+' 26px 27.5px);-webkit-mask:linear-gradient(transparent,#000 30%,#000 70%,transparent);mask:linear-gradient(transparent,#000 30%,#000 70%,transparent);opacity:'+strength*.7;
-    else if(b.effect==='contours')fx.style.cssText='background:repeating-radial-gradient(ellipse 135% 100% at 34% 42%,transparent 0 13px,'+c[0]+' 13px 14.5px),repeating-radial-gradient(ellipse 135% 100% at 74% 68%,transparent 0 15px,'+c[2]+' 15px 16.5px);opacity:'+strength*.6;
     else if(b.effect==='bokeh')fx.style.cssText='background:'+[[14,24,40,0],[40,70,28,1],[60,30,52,2],[82,66,34,0],[28,46,22,2]].map(([x,y,r,i])=>'radial-gradient(circle at '+x+'% '+y+'%,'+c[i]+' 0 '+r+'px,transparent '+(r+10)+'px)').join(',')+';opacity:'+strength*.6;
+    // An animation of one's own: the page's own renderer draws it (a still frame, unless the
+    // preview is marked data-ab-live), from the checked spec alone.
+    else if(b.effect==='custom'&&window.HaskapBackdrop?.customLayers){fx.style.cssText='opacity:'+Math.min(1,strength*.8)+';--ab-speed:'+(Number(b.speed)>=8&&Number(b.speed)<=60?Number(b.speed):24)+'s';fx.append(window.HaskapBackdrop.customLayers(b.custom));}
     else if(b.effect==='image'&&pictureURL){fx.style.cssText='background:center/cover no-repeat url("'+pictureURL+'");filter:blur('+Math.round((b.blur||0)/2)+'px);transform:scale('+(b.blur?1.06:1)+')';view.dim.style.opacity=String((b.dim??30)/100);}
   }
   function buildPreview(){
@@ -228,7 +239,7 @@
     const startId=editing||(opts.from&&A.resolve(opts.from)?opts.from:'')||(!opts.fromCurrent&&A.resolve(A.current())?A.current():'');
     const base=only||opts.fromCurrent||!startId?A.currentLook():A.resolve(startId);
     let draft={name:editing?base.name:'',colors:clone(base.colors),style:clone(base.style),text:clone(base.text),material:clone(base.material||{}),background:clone(base.background||{effect:'off'})};
-    if(only&&B?.get){const now=B.get();draft.background={effect:now.effect,colors:now.colors,intensity:now.intensity,speed:now.speed,paused:now.paused,image:now.image,dim:now.dim,blur:now.blur};}
+    if(only&&B?.get){const now=B.get();draft.background={effect:now.effect,colors:now.colors,intensity:now.intensity,speed:now.speed,paused:now.paused,image:now.image,dim:now.dim,blur:now.blur,...(now.custom?{custom:clone(now.custom)}:{})};}
     // Describe a theme: what was asked, and what Haskap made of it (made: {model, fixed}).
     let described=opts.made?String(opts.made.described||''):'',made=null;
     let picked=startId||'',scheme=A.mode(),step=only?4:0,sameColors=JSON.stringify(A.paletteOf(draft.colors,'light'))===JSON.stringify(A.paletteOf(draft.colors,'dark')),pictureURL='',pictureKey='',closed=false;
@@ -271,7 +282,11 @@
       const blob=await B?.images?.get(key).catch(()=>null);if(closed||pictureKey!==key)return;if(pictureURL)URL.revokeObjectURL(pictureURL);pictureURL=blob?URL.createObjectURL(blob):'';render(true);}
     function render(previewOnly){
       paintPreview(view,draft,scheme,pictureURL);
-      previewNote.textContent=(draft.background.effect!=='off'&&draft.background.effect!=='image'?'Animations show as a still frame here. ':'')+(only?'':'Nothing changes until you save.');
+      // Making one's own, the preview moves as the background will (still when reduced motion is
+      // asked for or Keep it still is on); everywhere else an animation is a still frame.
+      const moving=STEPS[step][0]==='background'&&draft.background.effect==='custom'&&!draft.background.paused;
+      if(moving)view.fx.setAttribute('data-ab-live','');else view.fx.removeAttribute('data-ab-live');
+      previewNote.textContent=(moving?'The preview moves as your animation will. ':ANIMATED.includes(draft.background.effect)?'Animations show as a still frame here. ':'')+(only?'':'Nothing changes until you save.');
       if(draft.background.effect==='image')loadPicture();
       if(previewOnly)return;
       controls.replaceChildren();
@@ -354,14 +369,16 @@
       const b=draft.background;b.colors=b.colors||['#6F8F82','#72709C','#8296B5'];
       controls.append(make('p','tw-lead','None is the default. Animations move slowly, stop while the tab is hidden, and stay still when your system asks for reduced motion.'));
       const options=Object.fromEntries(Object.entries(EFFECT_ABOUT).map(([k,[name]])=>[k,name])),about=Object.fromEntries(Object.entries(EFFECT_ABOUT).map(([k,[,text]])=>[k,text]));
-      controls.append(radioCards('tw-effect','Background',options,b.effect==='image'&&!b.image?'image':b.effect,v=>{b.effect=v;render();},about));
-      if(['aurora','silk','tide','grid','fireflies','mesh','constellation','rain','contours','bokeh'].includes(b.effect)){
+      controls.append(radioCards('tw-effect','Background',options,b.effect==='image'&&!b.image?'image':b.effect,v=>{b.effect=v;if(v==='custom'&&!b.custom)b.custom=B?.validateCustom?.(newCustom(b.colors))||newCustom(b.colors);render();},about));
+      if(b.effect==='custom')customName(b);
+      if(ANIMATED.includes(b.effect)){
         const g=make('div','tw-fields');
         g.append(slider('Strength',0,60,1,Math.round((b.intensity??.25)*100),'%',n=>{b.intensity=n/100;render(true);},'tw-intensity'),slider('One cycle takes',8,60,1,b.speed??24,' seconds',n=>{b.speed=n;render(true);},'tw-speed'));
-        for(let i=0;i<3;i++){const wrap=make('label','tw-color'),pair=make('div','tw-pair'),color=make('input');color.type='color';color.value=b.colors[i];color.setAttribute('aria-label','Animation color '+(i+1));color.id='tw-effect-color-'+i;color.oninput=()=>{b.colors=[...b.colors];b.colors[i]=color.value.toUpperCase();render(true);};pair.append(color);wrap.append(make('span',null,'Color '+(i+1)),pair);g.append(wrap);}
-        const pause=make('label','tw-check'),box=make('input');box.type='checkbox';box.id='tw-paused';box.checked=!!b.paused;box.onchange=()=>{b.paused=box.checked;};pause.append(box,document.createTextNode('Keep it still (no motion)'));
+        for(let i=0;i<3&&b.effect!=='custom';i++){const wrap=make('label','tw-color'),pair=make('div','tw-pair'),color=make('input');color.type='color';color.value=b.colors[i];color.setAttribute('aria-label','Animation color '+(i+1));color.id='tw-effect-color-'+i;color.oninput=()=>{b.colors=[...b.colors];b.colors[i]=color.value.toUpperCase();render(true);};pair.append(color);wrap.append(make('span',null,'Color '+(i+1)),pair);g.append(wrap);}
+        const pause=make('label','tw-check'),box=make('input');box.type='checkbox';box.id='tw-paused';box.checked=!!b.paused;box.onchange=()=>{b.paused=box.checked;render(true);};pause.append(box,document.createTextNode('Keep it still (no motion)'));
         controls.append(g,pause);
       }
+      if(b.effect==='custom')layerControls(b);
       if(b.effect==='image'){
         const up=make('div','tw-upload'),file=make('input'),choose=make('button',null,b.image?'Choose another picture':'Choose a picture'),state=make('p','tw-upload-status');
         file.type='file';file.accept='image/jpeg,image/png,image/webp';file.className='tw-sr';file.id='tw-picture';file.tabIndex=-1;file.setAttribute('aria-hidden','true');
@@ -374,6 +391,44 @@
         controls.append(up,state);
         if(b.image){const g=make('div','tw-fields');g.append(slider('Dim',0,80,1,b.dim??30,'%',n=>{b.dim=n;render(true);},'tw-dim'),slider('Blur',0,24,1,b.blur??0,' px',n=>{b.blur=n;render(true);},'tw-picture-blur'));controls.append(g);}
       }
+    }
+    // Make your own: the animation's name (shown in Settings), kept as plain text.
+    function customName(b){
+      const wrap=make('label','tw-field'),input=make('input');wrap.append(make('span',null,'Animation name'));
+      input.type='text';input.maxLength=40;input.id='tw-custom-name';input.value=b.custom.name||'';input.placeholder='For example, Embers';
+      input.oninput=()=>{b.custom.name=input.value;};wrap.append(input);controls.append(wrap);
+    }
+    // Make your own: one to three layers, each a kind, its colors and its numbers, all within the
+    // bounds the background module keeps (the sliders cannot leave them; saving checks again).
+    function layerControls(b){
+      const lim=B?.customLimits?.()||{kinds:{blobs:5,particles:20,waves:3,gradient:1},layers:3,colors:3};
+      // Draws the controls again (a kind or a number of colors changed), keeping focus where it was.
+      const again=id=>{render();controls.querySelector('#'+id)?.focus();};
+      b.custom.layers.forEach((L,i)=>{
+        const id='tw-layer-'+i,fs=make('fieldset','tw-layer');fs.dataset.part='custom-layer';fs.append(make('legend',null,'Layer '+(i+1)));
+        const g=make('div','tw-fields');
+        g.append(choose('Kind',KIND_NAMES,L.kind,v=>{L.kind=v;L.count=Math.min(L.count,lim.kinds[v]);again(id+'-kind');},id+'-kind'),
+          choose('Colors',[['1','One'],['2','Two'],['3','Three']].slice(0,lim.colors),String(L.colors.length),v=>{const n=Number(v);L.colors=Array.from({length:n},(_,j)=>L.colors[j]||b.colors[j]||'#8296B5');again(id+'-colors');},id+'-colors'));
+        const colors=make('div','tw-layer-colors');
+        L.colors.forEach((c,j)=>{const input=make('input');input.type='color';input.value=c;input.id=id+'-color-'+j;input.setAttribute('aria-label','Layer '+(i+1)+' color '+(j+1));
+          input.oninput=()=>{L.colors[j]=input.value.toUpperCase();render(true);};colors.append(input);});
+        const numbers=make('div','tw-fields');
+        if(lim.kinds[L.kind]>1)numbers.append(slider('How many',1,lim.kinds[L.kind],1,L.count,'',n=>{L.count=n;render(true);},id+'-count'));
+        numbers.append(slider('Size',1,10,1,L.size,' of 10',n=>{L.size=n;render(true);},id+'-size'),
+          slider('Speed',1,10,1,L.speed,' of 10',n=>{L.speed=n;render(true);},id+'-speed'),
+          slider('Direction',0,359,1,L.direction,'°',n=>{L.direction=n;render(true);},id+'-direction'),
+          slider('Softness',0,10,1,L.softness,' of 10',n=>{L.softness=n;render(true);},id+'-softness'),
+          slider('Opacity',5,100,1,L.opacity,'%',n=>{L.opacity=n;render(true);},id+'-opacity'));
+        fs.append(g,colors,numbers);
+        if(b.custom.layers.length>1){const remove=make('button','link small','Remove layer '+(i+1));remove.type='button';remove.id=id+'-remove';
+          remove.onclick=()=>{b.custom.layers.splice(i,1);render();say('Layer '+(i+1)+' removed.');controls.querySelector('#tw-add-layer,#tw-layer-0-kind')?.focus();};fs.append(remove);}
+        controls.append(fs);
+      });
+      const actions=make('div','tw-layer-actions');
+      if(b.custom.layers.length<lim.layers){const add=make('button',null,'Add a layer');add.type='button';add.id='tw-add-layer';
+        add.onclick=()=>{b.custom.layers.push(newLayer(b.colors));const n=b.custom.layers.length;render();say('Layer '+n+' added.');controls.querySelector('#tw-layer-'+(n-1)+'-kind')?.focus();};actions.append(add);}
+      actions.append(make('p','tw-note','Up to '+lim.layers+' layers, the first at the back. Direction: 0° moves right, 90° down, 180° left, 270° up; waves flow left or right, and a gradient starts at that angle.'));
+      controls.append(actions);
     }
     // Prepares a chosen file and keeps it as the draft's picture. Returns: true when kept.
     async function usePicture(f,state){
@@ -394,7 +449,7 @@
       const dl=make('dl','tw-summary');dl.dataset.part='theme-summary';
       const row=(k,v)=>{const d=make('div');d.append(make('dt',null,k),make('dd',null,v));dl.append(d);};
       row('Started from',picked?A.label(picked):'Your current look');row('Material',C.material[draft.style.material]);row('Corners',C.corners[draft.style.corners]);row('Borders and shadows',C.borders[draft.style.borders]+', '+C.shadows[draft.style.shadows].toLowerCase());
-      row('Fonts',(fonts[draft.text.bodyFont||'geist']||'Geist')+' and '+(fonts[draft.text.displayFont||'serif']||'Instrument Serif')+' for headings');row('Background',EFFECT_ABOUT[draft.background.effect]?.[0]||'None');
+      row('Fonts',(fonts[draft.text.bodyFont||'geist']||'Geist')+' and '+(fonts[draft.text.displayFont||'serif']||'Instrument Serif')+' for headings');row('Background',effectName(draft.background));
       controls.append(dl);
       setTimeout(()=>{if(!closed&&step===STEPS.length-1)input.focus();},0);
     }
@@ -417,7 +472,7 @@
       const background=clone(draft.background);
       if(background.effect==='image'){if(!background.image){background.effect='off';}
         else if(background.image===DRAFT_IMAGE){const ok=await B?.images?.copy(DRAFT_IMAGE,CURRENT_IMAGE).catch(()=>false);if(!ok){const s=controls.querySelector('#tw-picture-status');if(s){s.classList.add('bad');s.textContent='The picture could not be kept on this browser.';}return;}background.image=CURRENT_IMAGE;saved=true;B?.images?.remove(DRAFT_IMAGE);}}
-      saved=true;B?.apply?.({effect:'off',...background});close();say((EFFECT_ABOUT[background.effect]?.[0]||'No')+' background in use.');
+      saved=true;B?.apply?.({effect:'off',...background});close();say((background.effect==='off'?'No':effectName(background))+' background in use.');
     }
     render();if(!only)live.textContent='Step 1 of '+STEPS.length+': '+STEPS[0][2];
     setTimeout(()=>{if(!closed)(controls.querySelector('input:checked')||controls.querySelector('h4'))?.focus();},0);
@@ -480,7 +535,8 @@
       asks.push(next);
       made={theme:r.theme,fixed:r.fixed||[],described:asks.join('. Then: ')};
       const b=bubble('haskap');b.dataset.part='theme-describe-made';
-      b.append(make('span',null,'Here is “'+(r.theme.name||'Your theme')+'”.'+(made.fixed.length?' I made '+made.fixed.length+' colour'+(made.fixed.length>1?'s':'')+' easier to read.':'')));
+      const own=r.theme.background?.effect==='custom'&&r.theme.background.custom?' It has a background animation of its own, “'+effectName(r.theme.background)+'”.':'';
+      b.append(make('span',null,'Here is “'+(r.theme.name||'Your theme')+'”.'+(made.fixed.length?' I made '+made.fixed.length+' colour'+(made.fixed.length>1?'s':'')+' easier to read.':'')+own));
       const view=buildPreview();const t=r.theme;
       paintPreview(view,{name:t.name,colors:t.colors,style:{...A.defaults().style,...t.style},text:t.text||{},material:{},background:t.background||{effect:'off'}},A.mode(),'');
       b.append(view.root);thread.scrollTop=thread.scrollHeight;

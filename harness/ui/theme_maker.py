@@ -6,7 +6,10 @@
 #   of its own; never a direct call to a vendor. The answer must be one strict JSON object:
 #   hex colors only, the material, corners, borders, shadows, density and background from
 #   their fixed lists, fonts from the bundled catalogue (harness/ui/page/00_font_catalog.js).
-#   Anything else is refused; a color pair that is hard to read is fixed (moved toward black
+#   The background may instead be an animation of the theme's own: a small spec of data (one
+#   to three layers of a fixed kind, hex colours and whole numbers within bounds), drawn by the
+#   page's fixed renderer; never code, CSS or a link. Numbers outside their bounds are brought
+#   within them. Anything else is refused; a color pair that is hard to read is fixed (moved toward black
 #   or white until it reads at 4.5 to 1) and said.
 # Used by: harness.ui.entries_routes.post (after the owner's session and the same-site rule
 #   were checked); harness/ui/page/theme_wizard.js; tests/ui/test_theme_maker.py.
@@ -20,6 +23,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 import secrets
 from pathlib import Path
@@ -32,10 +36,21 @@ BORDERS = ("none", "subtle", "strong")
 SHADOWS = ("none", "soft", "deep", "hard")
 DENSITY = ("compact", "comfortable", "spacious")
 WEIGHTS = (400, 500, 600, 700, 800)
-# The backgrounds a described theme may ask for (page/ambient_background.js EFFECTS, without a
-# picture: a picture is the person's own).
-EFFECTS = ("off", "aurora", "silk", "tide", "grid", "fireflies", "mesh", "constellation",
-           "rain", "contours", "bokeh")
+# The built-in backgrounds a described theme may ask for (page/ambient_background.js EFFECTS,
+# without a picture, which is the person's own, and without "custom", which is asked for as an
+# animation spec instead, below).
+EFFECTS = ("off", "aurora", "silk", "tide", "bokeh")
+# A background animation of the theme's own: data only, drawn by the page's fixed renderer
+# (page/ambient_background.js CUSTOM, which these must match). One to three layers, each a kind
+# from this list (with the most of it one layer draws), up to three colours, and whole numbers
+# within these bounds (a number outside them is brought within; a direction turns round).
+CUSTOM_KINDS = {"blobs": 5, "particles": 20, "waves": 3, "gradient": 1}
+CUSTOM_ABOUT = {"blobs": "drifting soft blobs", "particles": "floating dots",
+                "waves": "waves flowing along the bottom", "gradient": "a slowly turning gradient"}
+CUSTOM_BOUNDS = {"count": (1, 20), "size": (1, 10), "speed": (1, 10), "direction": (0, 359),
+                 "softness": (0, 10), "opacity": (5, 100)}
+CUSTOM_DEFAULTS = {"count": 3, "size": 5, "speed": 5, "direction": 0, "softness": 6, "opacity": 60}
+CUSTOM_LAYERS, CUSTOM_COLORS, CUSTOM_NAME = 3, 3, 40
 REQUIRED = {"name", "light", "dark", "material", "corners", "borders", "shadows", "density",
             "body_font", "heading_font", "heading_weight", "background"}
 OPTIONAL = {"background_colors"}
@@ -57,6 +72,29 @@ def font_ids() -> list[str]:
     return re.findall(r'"id":\s*"([a-z][a-z0-9_-]*)"', text)
 
 
+# Returns: How the model may describe an animation of the theme's own (part of instructions()).
+def _custom_instructions() -> str:
+    kinds = ", ".join(f"{k} ({CUSTOM_ABOUT[k]})" for k in CUSTOM_KINDS)
+    most = ", ".join(f"{k} 1 to {n}" if n > 1 else f"{k} 1" for k, n in CUSTOM_KINDS.items())
+    b, d = CUSTOM_BOUNDS, CUSTOM_DEFAULTS
+    return (
+        "An animation of the theme's own is an object with exactly the keys "
+        f'"layers" and, optionally, "name" (a short name, at most {CUSTOM_NAME} characters). '
+        f'"layers" is a list of 1 to {CUSTOM_LAYERS} layers, drawn in order (the first at the '
+        'back). Each layer is an object with "kind", one of: ' + kinds + '; "colors", a list of '
+        f'1 to {CUSTOM_COLORS} "#RRGGBB" colours; and, optionally, these whole numbers: '
+        f'"count", how many ({most}; default {d["count"]}); '
+        f'"size", {b["size"][0]} to {b["size"][1]} (default {d["size"]}); '
+        f'"speed", {b["speed"][0]} (slowest) to {b["speed"][1]} (default {d["speed"]}); '
+        f'"direction", the way it moves in degrees, {b["direction"][0]} to {b["direction"][1]} '
+        "(0 right, 90 down, 180 left, 270 up; waves flow left or right; a gradient starts at "
+        f'this angle; default {d["direction"]}); '
+        f'"softness", {b["softness"][0]} (crisp edges) to {b["softness"][1]} (default '
+        f'{d["softness"]}); "opacity", {b["opacity"][0]} to {b["opacity"][1]} percent (default '
+        f'{d["opacity"]}). Nothing else: no other keys, code, CSS or links. Keep it calm: slow, '
+        "soft and few.\n")
+
+
 # Returns: What the model is told: the rules and the exact shape of its answer.
 def instructions() -> str:
     fonts = ", ".join(font_ids())
@@ -76,8 +114,11 @@ def instructions() -> str:
         f'  "density": one of {", ".join(DENSITY)};\n'
         f'  "body_font" and "heading_font": each one of {fonts};\n'
         f'  "heading_weight": one of {", ".join(str(w) for w in WEIGHTS)};\n'
-        f'  "background": one of {", ".join(EFFECTS)} ("off" for none);\n'
-        '  "background_colors" (optional): three "#RRGGBB" colours for the background.\n'
+        f'  "background": one of {", ".join(EFFECTS)} ("off" for none), or an animation of the '
+        "theme's own (below);\n"
+        '  "background_colors" (optional): three "#RRGGBB" colours for a background named above.\n'
+        + _custom_instructions() +
+
         "Do not name or imitate any company or product. Choose what fits the description.")
 
 
@@ -166,6 +207,57 @@ def _json_of(answer: str) -> dict:
     return doc
 
 
+# Returns: ``value`` (a number from the model) as a whole number within ``key``'s bounds: rounded
+#   and brought within them; a direction turns round instead (-90 is 270).
+# Errors: ThemeError when it is not a finite number.
+def _bounded(value, key: str, top: int, where: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        raise ThemeError(f"its background {where} {key} was not a number")
+    low, high = CUSTOM_BOUNDS[key]
+    if key == "direction":
+        return int(round(value)) % 360
+    return max(low, min(top, int(round(value))))
+
+
+# Checks an animation of the theme's own (the spec in instructions()) and brings its numbers
+# within their bounds. ``fallback`` names it when the model did not.
+# Returns: {name, layers: [{kind, colors, count, size, speed, direction, softness, opacity}]}.
+# Errors: ThemeError naming the first thing that is not allowed.
+def custom_animation(spec: dict, fallback: str) -> dict:
+    if extra := set(spec) - {"name", "layers"}:
+        raise ThemeError(f"its background added keys Haskap does not use: {', '.join(sorted(extra))}")
+    name = spec.get("name", fallback)
+    name = " ".join(name.split()) if isinstance(name, str) else ""
+    if not name or len(name) > CUSTOM_NAME or any(ord(ch) < 32 or ord(ch) == 127 for ch in name):
+        raise ThemeError("its background name was not a short text")
+    layers = spec.get("layers")
+    if not isinstance(layers, list) or not 1 <= len(layers) <= CUSTOM_LAYERS:
+        raise ThemeError(f"its background layers were not a list of 1 to {CUSTOM_LAYERS}")
+    out = []
+    for i, layer in enumerate(layers, 1):
+        where = f"layer {i}"
+        if not isinstance(layer, dict):
+            raise ThemeError(f"its background {where} was not an object")
+        if extra := set(layer) - {"kind", "colors"} - set(CUSTOM_BOUNDS):
+            raise ThemeError(f"its background {where} added keys Haskap does not use: "
+                             f"{', '.join(sorted(extra))}")
+        kind = layer.get("kind")
+        if not isinstance(kind, str) or kind not in CUSTOM_KINDS:
+            raise ThemeError(f"its background {where} kind {kind!r} is not one of "
+                             f"{', '.join(CUSTOM_KINDS)}")
+        colors = layer.get("colors")
+        if (not isinstance(colors, list) or not 1 <= len(colors) <= CUSTOM_COLORS
+                or not all(isinstance(c, str) and HEX.match(c) for c in colors)):
+            raise ThemeError(f"its background {where} colours were not 1 to {CUSTOM_COLORS} "
+                             "#RRGGBB colours")
+        clean = {"kind": kind, "colors": [c.upper() for c in colors]}
+        for key in CUSTOM_BOUNDS:
+            top = CUSTOM_KINDS[kind] if key == "count" else CUSTOM_BOUNDS[key][1]
+            clean[key] = _bounded(layer.get(key, min(CUSTOM_DEFAULTS[key], top)), key, top, where)
+        out.append(clean)
+    return {"name": name, "layers": out}
+
+
 # Checks the model's answer and turns it into a theme record the page can show.
 # Returns: (theme, fixed): {name, colors: {light, dark}, style, text, background}, and the
 #   colour fixes made for readability.
@@ -195,7 +287,9 @@ def parse(answer: str) -> tuple[dict, list[str]]:
         raise ThemeError("its dark colours had a light background")
     for key, allowed in (("material", MATERIALS), ("corners", CORNERS), ("borders", BORDERS),
                          ("shadows", SHADOWS), ("density", DENSITY), ("background", EFFECTS)):
-        if doc[key] not in allowed:
+        if key == "background" and isinstance(doc[key], dict):
+            continue
+        if not isinstance(doc[key], str) or doc[key] not in allowed:
             raise ThemeError(f"its {key} {doc[key]!r} is not one of {', '.join(allowed)}")
     fonts = font_ids()
     for key in ("body_font", "heading_font"):
@@ -205,7 +299,10 @@ def parse(answer: str) -> tuple[dict, list[str]]:
             raise ThemeError(f"its {' '.join(key.split('_'))} {doc[key]!r} is not a bundled font")
     if doc["heading_weight"] not in WEIGHTS or isinstance(doc["heading_weight"], bool):
         raise ThemeError("its heading weight was not 400, 500, 600, 700 or 800")
-    background = {"effect": doc["background"]}
+    if isinstance(doc["background"], dict):
+        background = {"effect": "custom", "custom": custom_animation(doc["background"], name.strip())}
+    else:
+        background = {"effect": doc["background"]}
     if "background_colors" in doc:
         bc = doc["background_colors"]
         if (not isinstance(bc, list) or len(bc) != 3

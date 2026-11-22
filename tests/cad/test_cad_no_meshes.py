@@ -56,10 +56,8 @@ def test_no_tool_format_install_step_or_document_offers_a_mesh():
     docs = [ROOT / "README.md",
             *sorted(d for d in (ROOT / "docs").glob("*.md") if d.name not in catalog_docs),
             *sorted((ROOT / "harness" / "cad" / "recipes").glob("*.md"))]
-    # "Gradient mesh" is one of the page's animated backgrounds (harness/ui/page/
-    # ambient_background.js, named in the README since 8aa226ee), not a model format.
     found = [f"{p.relative_to(ROOT)}: {m.group(0)}" for p in docs
-             for m in MESH_WORDS.finditer(re.sub(r"\bGradient mesh\b", "", p.read_text()))]
+             for m in MESH_WORDS.finditer(p.read_text())]
     assert not found, found
 
 

@@ -89,12 +89,14 @@
     return out;
   }
   function cleanStyle(src){const out={};for(const key of Object.keys(STYLE_DEFAULT))out[key]=Object.hasOwn(CHOICES[key],src?.[key])?src[key]:STYLE_DEFAULT[key];return out;}
-  // A theme's background, as the background module keeps it (page/ambient_background.js).
+  // A theme's background, as the background module keeps it (page/ambient_background.js): an
+  // animation of one's own comes as its checked spec (custom), never as code or CSS.
   function cleanBackground(src){
     const B=window.HaskapBackdrop;
     if(!src||typeof src!=='object')return {effect:'off'};
-    if(B?.validate){const v=B.validate({...src,version:1});const out={};for(const key of ['effect','colors','intensity','speed','paused','image','dim','blur'])if(v[key]!==undefined)out[key]=v[key];return out;}
-    return {effect:typeof src.effect==='string'&&/^[a-z]{2,16}$/.test(src.effect)?src.effect:'off'};
+    if(B?.validate){const v=B.validate({...src,version:1});const out={};for(const key of ['effect','colors','intensity','speed','paused','image','dim','blur','custom'])if(v[key]!==undefined)out[key]=v[key];return out;}
+    // Without the background module: a name it offers, else None (a removed one loads as None).
+    return {effect:['aurora','silk','tide','bokeh'].includes(src.effect)?src.effect:'off'};
   }
   // One theme record (built-in, saved or the wizard's draft), checked as strictly as the live
   // preferences; a broken entry is dropped, never repaired into live values.
@@ -582,7 +584,9 @@
   }
   function field(label){const wrap=make('label','as-field');wrap.append(make('span',null,label));return wrap;}
   function range(label,key,value,suffix){const wrap=field(label),head=wrap.firstChild,out=make('output','as-value',prefs.material[key]===undefined?'Default':value+suffix),input=make('input');head.append(out);input.type='range';input.min=LIMITS[key][0];input.max=LIMITS[key][1];input.step=2;input.value=value;input.setAttribute('aria-label',label);input.oninput=()=>{const n=Number(input.value);prefs.material[key]=n;out.textContent=n+suffix;input.setAttribute('aria-valuetext',n+suffix);persist();};wrap.append(input);return wrap;}
-  const BACKGROUND_NAMES={off:'None',aurora:'Aurora',silk:'Silk',tide:'Tide',grid:'Dot grid',fireflies:'Fireflies',mesh:'Gradient mesh',constellation:'Constellation',rain:'Rain on glass',contours:'Contours',bokeh:'Bokeh',image:'Your picture'};
+  const BACKGROUND_NAMES={off:'None',aurora:'Aurora',silk:'Silk',tide:'Tide',bokeh:'Bokeh',custom:'Your own animation',image:'Your picture'};
+  // The name Settings shows for background b: an animation of one's own by the name it was given.
+  const backgroundName=b=>b?.effect==='custom'&&b.custom?.name?b.custom.name:(BACKGROUND_NAMES[b?.effect]||'None');
   // Settings, Voice and look: every theme as a tile (built-in first, then the person's own with
   // Edit, Duplicate and Delete under each), Create a theme, the background, the sidebar's width
   // and Reset appearance. Choosing a tile applies that theme at once, on this browser.
@@ -633,7 +637,7 @@
     const bg=make('div','as-row as-background-row'),bgText=make('div','as-grow'),bgName=make('span');bgText.append(make('b',null,'Background'),bgName);
     const bgButton=make('button',null,'Change background');bgButton.type='button';bgButton.id='as-change-background';bgButton.setAttribute('aria-haspopup','dialog');bgButton.onclick=()=>wizard()?.openBackground();
     bg.append(bgText,bgButton);host.append(bg);
-    const paintBackground=()=>{const b=window.HaskapBackdrop?.get?.();bgName.textContent=b?(BACKGROUND_NAMES[b.effect]||'None')+(b.effect!=='off'&&b.paused?' (paused)':''):'None';};
+    const paintBackground=()=>{const b=window.HaskapBackdrop?.get?.();bgName.textContent=b?backgroundName(b)+(b.effect!=='off'&&b.paused?' (paused)':''):'None';};
     paintBackground();if(window.HaskapBackdrop?.subscribe){const off=window.HaskapBackdrop.subscribe(()=>{if(host&&!host.isConnected){off();return;}paintBackground();});}
     const layout=make('div','as-row');layout.append(range('Sidebar width','sidebarWidth',prefs.material.sidebarWidth??246,' px'));host.append(layout);
     function updateTheme(){const vt=BUILTINS[prefs.theme],vv=vt&&vt.variants.find(x=>x.id===prefs.variant);currentTheme.textContent='In use: '+labelOf_(prefs.theme)+(vv&&vv.id!=='base'?' · '+vv.name:'');for(const d of dots)d.setAttribute('aria-pressed',String(d.dataset.theme===prefs.theme&&d.dataset.variant===prefs.variant));for(const item of tiles)item.button.setAttribute('aria-pressed',String(prefs.theme===item.id));copy.textContent=BUILTINS[prefs.theme]?'Change a copy of this theme':savedOf(prefs.theme)?'Edit this theme':'Save this look as a theme';}
@@ -651,7 +655,7 @@
   window.HaskapAppearance={mount,apply,decorate,enter,exit,validate,defaults,getPreferences:()=>clone(prefs),setPreferences:raw=>{prefs=validate(raw);persist();},move,storageKey:KEY,
     themes,choose,current:()=>prefs.theme,label:labelOf_,resolve,currentLook,saveTheme,deleteTheme,duplicateTheme,newThemeId,cleanTheme,preview,tile,
     lookCSS,paletteOf,contrast,onAccent,colorCSS,mode,builtinIds:()=>BUILTIN.map(t=>t.id),retired:()=>({...RETIRED}),
-    choices:()=>clone(CHOICES),fonts:()=>Object.keys(FONTS).map(id=>({id,label:FONT_LABELS[id],family:FONTS[id],style:FONT_STYLES[id]||'normal'})),backgroundNames:()=>({...BACKGROUND_NAMES}),
+    choices:()=>clone(CHOICES),fonts:()=>Object.keys(FONTS).map(id=>({id,label:FONT_LABELS[id],family:FONTS[id],style:FONT_STYLES[id]||'normal'})),backgroundNames:()=>({...BACKGROUND_NAMES}),backgroundName,
     corners:()=>clone(CORNERS),schemeCSS,cornerCSS,variantColors:(id,v)=>BUILTINS[id]?variantColors(BUILTINS[id],v):null,variant:()=>prefs.variant,readable,readableAccent};
   // The tiles follow the system's light or dark when the page follows it.
   try{window.matchMedia?.('(prefers-color-scheme: dark)')?.addEventListener?.('change',()=>apply());}catch(_){}
