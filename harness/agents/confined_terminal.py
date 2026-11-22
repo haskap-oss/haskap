@@ -271,6 +271,16 @@ def checked_command(command: str):
     return scope, None
 
 
+# Returns: the ConfinementRefused for a session whose shell never gave its first prompt. The
+#   SDK's SubprocessTerminal.initialize waits for that prompt and raises RuntimeError (closing
+#   the terminal) when the shell ends first, as the confined shell does when its confinement is
+#   refused; the reason is the shell's own "confine:" line, or confine.py's when run again.
+def _not_started(session) -> ConfinementRefused:
+    term = getattr(session, "terminal", None)
+    return ConfinementRefused("terminal", ["the confined shell did not start: "
+                                           + refusal_reason(term)])
+
+
 # The SDK terminal executor restricted to the confined subprocess shell. State: _checked is
 # the session last verified by _assert_confined; a session other than that one is checked
 # again before it receives a command.
@@ -307,8 +317,12 @@ class ConfinedTerminalExecutor(TerminalExecutor):
             raise ConfinementRefused("terminal", problems)
         require_confined("terminal")
         self._checked = None
-        super().__init__(working_dir, terminal_type="subprocess", shell_path=str(CONFINED_SHELL),
-                         env=env, **kw)
+        self._session = None
+        try:
+            super().__init__(working_dir, terminal_type="subprocess",
+                             shell_path=str(CONFINED_SHELL), env=env, **kw)
+        except RuntimeError:
+            raise _not_started(self._session) from None
         try:
             self._assert_confined()
         except ConfinementRefused:
@@ -343,8 +357,12 @@ class ConfinedTerminalExecutor(TerminalExecutor):
             username=old.username if old is not None else self._username,
             no_change_timeout_seconds=(old.no_change_timeout_seconds if old is not None
                                        else self._no_change_timeout_seconds),
-            terminal_type="subprocess", shell_path=str(CONFINED_SHELL), env=self._env)
-        self._session.initialize()
+            terminal_type="subprocess", shell_path=str(CONFINED_SHELL), env=self._env,
+            max_observation_wait_seconds=getattr(self, "_max_observation_wait_seconds", None))
+        try:
+            self._session.initialize()
+        except RuntimeError:
+            raise _not_started(self._session) from None
         try:
             self._assert_confined()
         except ConfinementRefused:

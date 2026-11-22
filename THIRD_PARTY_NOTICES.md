@@ -18,15 +18,16 @@ its upstream folder. Which licences are free is decided by one list,
 ## Included in this repository
 
 **OpenHands Software Agent SDK** (openhands-sdk, openhands-tools, openhands-workspace and
-openhands-agent-server, v1.42.1 and 27 commits), in `system_upstream/openhands-sdk/`,
+openhands-agent-server, v1.63.1), in `system_upstream/openhands-sdk/`,
 unmodified at the upstream commit its
 [`.haskap-upstream.json`](system_upstream/openhands-sdk/.haskap-upstream.json) records, with a
 hash of the whole tree checked by the test suite and before a release packs it. Copyright (c)
 2026 OpenHands contributors. MIT License; the full text is in
 `system_upstream/openhands-sdk/LICENSE`. Source: https://github.com/OpenHands/software-agent-sdk
-at d98fd95005fba2faf41983c3cec13282e27e8264: its four package folders and its top-level
-`LICENSE`, `README.md`, `pyproject.toml` and `.gitignore` (the upstream project's tests,
-examples, CI configuration and developer files are not imported). The repository keeps only the
+at 722e5d403cf75d4e032b79296cfaf178f8678a93 (the v1.63.1 tag): its four package folders and
+its top-level `LICENSE`, `README.md`, `pyproject.toml` and `.gitignore` (the upstream
+project's tests, examples, CI configuration and developer files are not imported). The
+repository keeps only the
 record; `./setup.sh` fetches the copy, and the release archive and the Linux and Mac desktop
 packages carry it.
 
@@ -230,7 +231,7 @@ Python, so it needs no Homebrew or system Python. These are inside
 |---|---|---|---|
 | CPython, as python-build-standalone's relocatable `install_only_stripped` build | `python_runtime` in `config/toolchains.yaml` (3.12.16, release 20261026) | github.com/astral-sh/python-build-standalone releases, checked against the release's `SHA256SUMS` | Python Software Foundation License 2.0 (`python/lib/python3.12/LICENSE.txt`). The build statically links third-party libraries (OpenSSL, SQLite, XZ, zlib, bzip2, libffi, Tcl/Tk and others), each under its own licence; python-build-standalone lists them in the `PYTHON.json` of its full release archives (not in the `install_only` archive). A release build should copy those texts into the app; this development build does not yet |
 | Python packages in `requirements.lock` (219, less those in `config/lock-excludes.txt`) | pinned there | PyPI, each checked against its hash by the pinned uv | each package's own, in `python/lib/python3.12/site-packages/*.dist-info/`; the non-permissive ones are listed above |
-| OpenHands Software Agent SDK packages | `system_upstream/openhands-sdk` (d98fd95005fb) | built from the pinned upstream copy in this checkout | MIT |
+| OpenHands Software Agent SDK packages | `system_upstream/openhands-sdk` (722e5d403cf7, v1.63.1) | built from the pinned upstream copy in this checkout | MIT |
 
 The uv that installs the packages is used at build time only and is not in the
 app. Electron and its Chromium are under their own licences, which
@@ -341,7 +342,7 @@ vendored into this repository.
 
 Voice input installs, on request:
 
-* sherpa-onnx and sherpa-onnx-core 2.0.1 (Apache-2.0, k2-fsa). These bundle ONNX Runtime
+* sherpa-onnx and sherpa-onnx-core 2.0.3 (Apache-2.0, k2-fsa). These bundle ONNX Runtime
   (MIT) and ALSA libasound (LGPL-2.1, as an unmodified shared library).
 * OpenAI Whisper base weights (MIT), as exported to ONNX by k2-fsa
   (huggingface.co/csukuangfj/sherpa-onnx-whisper-base).
@@ -393,9 +394,9 @@ sources are pinned, unmodified, in `system_upstream/`:
   `package.json` in `system_upstream/reveal-js` at commit
   75dff6f515d2d08df0c32cf2b7328b89425c6f25 (the 6.0.2 tag).
 
-The voice engine's source, sherpa-onnx v2.0.1 (Apache-2.0, https://github.com/k2-fsa/sherpa-onnx),
+The voice engine's source, sherpa-onnx v2.0.3 (Apache-2.0, https://github.com/k2-fsa/sherpa-onnx),
 is pinned unmodified in `system_upstream/sherpa-onnx` at commit
-af2d8d81dbfa61c4cea4c568da78f3982edca005 (the v2.0.1 tag); the repository keeps its record. Its
+38016c6e0622e90bf417c35e8b47e0eb805af417 (the v2.0.3 tag); the repository keeps its record. Its
 LICENSE is the Apache License 2.0 text with the template copyright line only; the project names
 k2-fsa as its publisher.
 
@@ -585,12 +586,12 @@ are Haskap's own, written from the skills' descriptions.
 
 ## The LangGraph host
 
-* **LangGraph** 1.2.18. Copyright (c) 2024 LangChain, Inc. MIT License; the full text is in
+* **LangGraph** 1.2.24. Copyright (c) 2024 LangChain, Inc. MIT License; the full text is in
   `system_upstream/langgraph/LICENSE`. Source: https://github.com/langchain-ai/langgraph at
-  3521f08e21a7d89c28331191374bc85c11ecb6e2 (the 1.2.18 tag), kept unmodified in
+  58a6e1cc5b7dfc3619fc6e7e7573b040d554649b (the 1.2.24 tag), kept unmodified in
   `system_upstream/langgraph/` (the repository keeps its record); installed from PyPI by hash
-  through `requirements.lock` (langgraph 1.2.18, langgraph-checkpoint 4.3.0,
-  langgraph-prebuilt 1.1.1, langgraph-sdk 0.4.10), not redistributed.
+  through `requirements.lock` (langgraph 1.2.24, langgraph-checkpoint 4.3.2,
+  langgraph-prebuilt 1.1.3, langgraph-sdk 0.4.10), not redistributed.
 * LangGraph, langgraph-checkpoint, langgraph-prebuilt, langgraph-sdk, langchain-core,
   langchain-protocol and langsmith: MIT.
 * pyagentspec (Open Agent Spec): Apache-2.0 OR UPL-1.0.

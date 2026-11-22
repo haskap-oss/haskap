@@ -1811,21 +1811,19 @@ async def run_role[T: BaseModel](
     # agent iterations, so it bounds a runaway role rather than stopping it
     # exactly. sdk_stages passes the ceiling of the call's admitted hold.
     #
-    # Assigned after construction rather than passed in: `LocalConversation`
-    # accepts `max_budget_per_run`, but the `Conversation` factory neither
-    # declares nor forwards it, so passing it raises TypeError on the first
-    # real model call. The value is read lazily by `_budget_exceeded_detail`
-    # on every iteration, so assigning it here is equivalent, and it leaves
-    # the pinned SDK tree unmodified.
-    if max_budget_usd is not None:
-        if not hasattr(conversation, "max_budget_per_run"):
-            # RemoteConversation (sandbox: docker) has no such attribute.
-            # Setting one would be a dead write and the per-role ceiling would
-            # disappear silently, so refuse instead.
-            raise RuntimeError(
-                f"{type(conversation).__name__} does not support a per-role cost "
-                f"ceiling; refusing to run {role.value} with an unenforced budget."
-            )
+    # Assigned after construction rather than passed in: the SDK keeps the
+    # ceiling in the conversation's saved state, and a resumed conversation
+    # given none keeps the one saved by the call that made it. This call's
+    # ceiling, or none, replaces it (the SDK's own way to clear a saved one).
+    # The value is read by `_budget_exceeded_detail` on every iteration.
+    if max_budget_usd is not None and not hasattr(conversation, "max_budget_per_run"):
+        # A conversation without the attribute would make setting it a dead
+        # write and the per-role ceiling would disappear silently, so refuse.
+        raise RuntimeError(
+            f"{type(conversation).__name__} does not support a per-role cost "
+            f"ceiling; refusing to run {role.value} with an unenforced budget."
+        )
+    if max_budget_usd is not None or resume_dir is not None:
         conversation.max_budget_per_run = max_budget_usd
 
     # A Documentation call's tools shape what they return themselves here:

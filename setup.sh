@@ -740,7 +740,10 @@ else
 	# config/lock-excludes.txt: packages a dependency asks for that are not
 	# installed (they are not in the lock), and are removed if an earlier
 	# install put them in .venv.
-	"$UV" pip install --quiet --python "$PY" --require-hashes -r requirements.lock \
+	# The lock is the whole resolved set (make lock resolves it, with the versions
+	# config/lock-overrides.txt holds), so it is installed as it is, with --no-deps, as the
+	# desktop app's runtime is (desktop/electron/stage_runtime.py).
+	"$UV" pip install --quiet --python "$PY" --require-hashes -r requirements.lock --no-deps \
 		--excludes config/lock-excludes.txt ||
 		fail "Installing the Python packages failed (above). Run ./setup.sh again: what was downloaded is kept."
 	"$UV" pip uninstall --quiet --python "$PY" -r config/lock-excludes.txt ||

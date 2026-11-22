@@ -73,7 +73,7 @@ def _recognizer(sherpa_onnx, req: dict):
 # Returns: (the clip cleaned by the request's noise-removal model, its rate, the chunks in
 #   samples of that rate) for samples (floats, -1 to 1) at rate. The model's kind says how the
 #   engine loads it: "gtcrn" (OfflineSpeechDenoiserModelConfig's gtcrn) or "dpdfnet" (its
-#   dpdfnet, which the pinned 2.0.1 has). sherpa-onnx's OfflineSpeechDenoiser gives the clip at
+#   dpdfnet, which the pinned 2.0.3 has). sherpa-onnx's OfflineSpeechDenoiser gives the clip at
 #   the model's own rate, so the chunk bounds are scaled when that differs.
 # Errors: ValueError for a kind it does not run; whatever the engine raises when it does not load.
 def denoise(sherpa_onnx, req: dict, samples: list, rate: int, chunks: list) -> tuple:

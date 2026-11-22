@@ -77,13 +77,43 @@ def test_the_lock_leaves_out_the_excluded_packages():
 def test_setup_installs_without_them_and_removes_an_earlier_copy():
     script = (ROOT / "setup.sh").read_text()
     install = script.split("--require-hashes -r requirements.lock", 1)[1].split("||", 1)[0]
-    # uv refuses a hashed install whose resolution asks for an unpinned
-    # package, so the exclusion is needed at install time too.
+    # The excludes file is passed at install time too, so a package it names is
+    # never installed whatever asks for it.
     assert "--excludes config/lock-excludes.txt" in install
     assert re.search(r'"\$UV" pip uninstall --quiet --python "\$PY" -r config/lock-excludes\.txt',
                      script)
     # A change to the list installs again.
     assert re.search(r"want=.*config/lock-excludes\.txt", script)
+
+
+# Returns {name: requirement} of config/lock-overrides.txt's lines (no comments).
+def _overrides() -> dict[str, str]:
+    lines = (ROOT / "config/lock-overrides.txt").read_text().splitlines()
+    reqs = [ln.strip() for ln in lines if ln.strip() and not ln.lstrip().startswith("#")]
+    return {re.split(r"[\[=<>!~ ]", r, maxsplit=1)[0].lower(): r for r in reqs}
+
+
+# Checks that each override is an exact pin, held in requirements.lock and in
+# pyproject.toml at that version, that `make lock` and the lock's recorded command
+# pass the file, and that setup.sh installs the lock as it is (--no-deps): uv's
+# hashed install would otherwise resolve again and refuse what the override holds.
+def test_the_lock_holds_its_overrides_and_setup_installs_it_as_it_is():
+    overrides = _overrides()
+    assert overrides, "config/lock-overrides.txt holds no override"
+    lock = (ROOT / "requirements.lock").read_text()
+    declared = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["dependencies"]
+    for name, req in overrides.items():
+        version = req.split("==", 1)[1].strip()
+        assert re.fullmatch(r"[0-9][0-9A-Za-z.]*", version), req
+        assert re.search(rf"^{re.escape(name)}=={re.escape(version)} ", lock, re.MULTILINE), req
+        assert f"{name}=={version}" in declared, req
+    header = lock.splitlines()[1]
+    assert "--overrides config/lock-overrides.txt" in header
+    lock_target = (ROOT / "Makefile").read_text().split("\nlock:", 1)[1].split("\n\n", 1)[0]
+    assert "--overrides config/lock-overrides.txt" in lock_target
+    script = (ROOT / "setup.sh").read_text()
+    install = script.split("--require-hashes -r requirements.lock", 1)[1].split("||", 1)[0]
+    assert "--no-deps" in install
 
 
 _WITHOUT_PROXY = r"""
