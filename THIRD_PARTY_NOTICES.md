@@ -342,7 +342,7 @@ vendored into this repository.
 
 Voice input installs, on request:
 
-* sherpa-onnx and sherpa-onnx-core 2.0.1 (Apache-2.0, k2-fsa). These bundle ONNX Runtime
+* sherpa-onnx and sherpa-onnx-core 2.0.3 (Apache-2.0, k2-fsa). These bundle ONNX Runtime
   (MIT) and ALSA libasound (LGPL-2.1, as an unmodified shared library).
 * OpenAI Whisper base weights (MIT), as exported to ONNX by k2-fsa
   (huggingface.co/csukuangfj/sherpa-onnx-whisper-base).
@@ -394,9 +394,9 @@ sources are pinned, unmodified, in `system_upstream/`:
   `package.json` in `system_upstream/reveal-js` at commit
   75dff6f515d2d08df0c32cf2b7328b89425c6f25 (the 6.0.2 tag).
 
-The voice engine's source, sherpa-onnx v2.0.1 (Apache-2.0, https://github.com/k2-fsa/sherpa-onnx),
+The voice engine's source, sherpa-onnx v2.0.3 (Apache-2.0, https://github.com/k2-fsa/sherpa-onnx),
 is pinned unmodified in `system_upstream/sherpa-onnx` at commit
-af2d8d81dbfa61c4cea4c568da78f3982edca005 (the v2.0.1 tag); the repository keeps its record. Its
+38016c6e0622e90bf417c35e8b47e0eb805af417 (the v2.0.3 tag); the repository keeps its record. Its
 LICENSE is the Apache License 2.0 text with the template copyright line only; the project names
 k2-fsa as its publisher.
 

@@ -14,7 +14,7 @@
 # asterisks ("*sighs*"), music notes ("♪ ♪"), the TV captions' speaker change (">>") and the
 # dialogue dash ("- Hello. - Hi."). Its special tokens ("<|endoftext|>", "<|nospeech|>",
 # "<|en|>", timestamps "<|0.00|>") and whisper.cpp's ("[_BEG_]", "[_TT_123]") are left out too:
-# sherpa-onnx 2.0.1's Whisper drops every token past its tokens.txt (all the special ones), and
+# sherpa-onnx 2.0's Whisper drops every token past its tokens.txt (all the special ones), and
 # Parakeet writes plain words, but an owner's own model or another export may not. A bracketed
 # group is a tag only when it stands on its own (at the start, or after a space or a mark, never
 # straight after a letter: "foo(bar)", "file(s)") and holds at most TAG_CHARS characters with at

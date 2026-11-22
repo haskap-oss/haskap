@@ -711,7 +711,7 @@ voice:
   licence_policy: config/cad/licences.yaml
   engine:
     name: sherpa-onnx
-    version: "2.0.1"             # released 2026-10-26
+    version: "2.0.3"             # released 2026-11-22
     licence: Apache-2.0
   model:
     id: whisper-base
@@ -899,7 +899,7 @@ voice:
   # speech-enhancement model that cleans each clip before the speech model writes it down
   # (speech recognition only, never Haskap's own voice). Downloaded only when the person turns it
   # on or presses Download, into a folder of its own (not part of voice input's pins:
-  # runtime.pinned leaves it out), and run by the installed engine above (sherpa-onnx 2.0.1's
+  # runtime.pinned leaves it out), and run by the installed engine above (sherpa-onnx 2.0.3's
   # OfflineSpeechDenoiser). GTCRN (Rong Xiaobin et al., ICASSP 2024; MIT,
   # github.com/Xiaobin-Rong/gtcrn LICENSE, read 2026-11-21 at commit 502ebfab64da), as exported to
   # ONNX by k2-fsa (gtcrn_simple.onnx, the file sherpa-onnx's own speech-enhancement examples
@@ -943,9 +943,9 @@ voice:
     # Licence of the weights: Apache-2.0, read 2026-11-21 in the model card at this revision
     # (its "license: apache-2.0" metadata and its "License: Apache-2.0" section) and in
     # github.com/ceva-ip/DPDFNet (LICENSE, the Apache License 2.0, at commit 9bd9844a227b).
-    # Engine: sherpa-onnx 2.0.1 runs them (OfflineSpeechDenoiserModelConfig's dpdfnet field,
+    # Engine: sherpa-onnx 2.0.3 runs them (OfflineSpeechDenoiserModelConfig's dpdfnet field,
     # OfflineSpeechDenoiserDpdfNetModelConfig(model=...)); checked 2026-11-21 in the installed
-    # 2.0.1 wheel by cleaning the check clip with each.
+    # 2.0.1 wheel by cleaning the check clip with each, and again 2026-11-22 in 2.0.3's.
     # Checked 2026-11-21: each file against Hugging Face's LFS size and sha256 and a download.
     choices:
       dpdfnet:
@@ -1006,7 +1006,7 @@ voice:
             sha256: 899d4f23f3ff86edbffa8c537e4bcbdc49da1b4e84e0ef390611e0604a3b26cb
   # The voice call's speech (harness/voice/speech.py), installed on the first call into a folder
   # of its own (not part of voice input's pins: runtime.pinned leaves it out). Spoken by the
-  # installed engine above: sherpa-onnx 2.0.1 reads Kokoro with a lexicon and no espeak-ng (it
+  # installed engine above: sherpa-onnx 2.0.3 reads Kokoro with a lexicon and no espeak-ng (it
   # removed espeak-ng in 2.0.0). Checked 2026-11-20: each file against Hugging Face's LFS sha256
   # (tokens.txt and LICENSE, kept in git there, by a download) and the model speaking with that
   # engine on this computer.
