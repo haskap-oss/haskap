@@ -98,8 +98,11 @@ def test_every_colour_the_page_names_is_one_it_defines():
     defined |= {m for s in text.values() for m in re.findall(r"setProperty\(\s*'(--[\w-]+)'", s)}
     # Names a module sets through setProperty from a list ('--ab-a', '--ab-b', ...).
     defined |= {m for s in text.values() if "setProperty(" in s for m in re.findall(r"'(--[\w-]+)'", s)}
+    # A name built by joining strings ('var(--ab-' + 'abc'[c] + ')', page/ambient_background.js
+    # since 7bda23f8) is read as its stem ("--ab-"): it counts when defined names start with it.
     undefined = {(name, v) for name, s in text.items() for v in re.findall(r"var\((--[\w-]+)", s)
-                 if v not in defined}
+                 if v not in defined
+                 and not (v.endswith("-") and any(d.startswith(v) for d in defined))}
     assert not undefined, sorted(undefined)
 
 

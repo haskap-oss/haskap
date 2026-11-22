@@ -19,7 +19,7 @@ from pathlib import Path
 
 import pytest
 
-from harness.runtime import confine, sandbox
+from harness.runtime import confine, sandbox, toolchains
 from tests.support import signin
 from tests.support.browser import CHROME
 from tests.support.shots import shots_folder
@@ -38,9 +38,11 @@ def _sandboxed(fn):
 
 SHOTS = shots_folder("custom-ui")
 UI = Path(__file__).resolve().parents[2] / "harness" / "ui"
-# The node that checks the two page parts (the toolchain's, else one on PATH).
-NODE = next((str(p) for p in Path(__file__).resolve().parents[2].glob(
-    "haskap-data/toolchains/node-*/bin/node")), "node")
+# The node that checks the two page parts: the pinned one where ./setup.sh installed it
+# (toolchains.node(), which follows HASKAP_TOOLCHAINS, so a worktree finds its checkout's), else
+# one on PATH.
+_PINNED_NODE = toolchains.node()
+NODE = str(_PINNED_NODE["bin"] / "node") if _PINNED_NODE else "node"
 
 
 # Waits until `ready` (a JS expression) holds after setting the address to hash_.

@@ -115,17 +115,26 @@ def _shot(page, name):
         page.screenshot(SHOTS / name)
 
 
-# Connects the ChatGPT plan on Settings, Models (Continue with ChatGPT,
-# approved on the stand-in in a new tab).
-# Returns: (the ChatGPT card's text before, its text after connecting).
+# Opens ChatGPT's Connect pop-up from its line in Connect another (a connection not connected is
+# a line there whose Connect opens the pop-up with its sign-in: cf143f62) and waits for the
+# element `ready` (an id) in it.
+# Returns: the pop-up's ChatGPT part's text.
+def _open_connect(page, ready="plan-connect"):
+    return page.js("(await until(() => document.getElementById('connect-chatgpt'), 15000)).click();"
+                   f" await until(() => document.querySelector('.modal #route-chatgpt #{ready}'), 15000);"
+                   " return document.getElementById('route-chatgpt').innerText")
+
+
+# Connects the ChatGPT plan on Settings, Models (Connect, then Continue with ChatGPT in its
+# pop-up, approved on the stand-in in a new tab); once connected it is a row in Connected.
+# Returns: (the ChatGPT pop-up's text before, its row's text after connecting).
 def _connect_plan(page):
     # The repository chosen, its sheets closed and the start page drawn again.
     page.js("await until(() => document.getElementById('target-name') && document.getElementById('target-name').textContent.includes('acme/widgets')"
             " && !document.querySelector('.modal')"
             " && (document.getElementById('home-project') || document.querySelector('[data-part=first-run-step]')), 30000);"
-            " document.getElementById('nav-settings').click();"
-            " await until(() => document.getElementById('plan-connect'), 15000); return 1")
-    before = page.js("return document.getElementById('route-chatgpt').innerText")
+            " document.getElementById('nav-settings').click(); return 1")
+    before = _open_connect(page)
     page.js("document.getElementById('plan-connect').click();"
             " await until(() => (document.getElementById('route-chatgpt')?.innerText || '').includes('owner@example.test'), 30000);"
             " await until(() => document.getElementById('plan-disconnect'), 15000); return 1")
@@ -239,13 +248,14 @@ def test_signing_out_keeps_the_registration_and_another_account_registers_anew(p
     try:
         _connect_plan(page)
         first_client = auth.client_id
-        card = page.js("""document.getElementById('plan-disconnect').click();
+        # Disconnected, ChatGPT is a line in Connect another again, saying what happened; its
+        # pop-up offers the same account again, or another.
+        msg = page.js("""document.getElementById('plan-disconnect').click();
             (await until(() => document.getElementById('plan-disconnect-yes'))).click();
-            await until(() => document.getElementById('plan-connect-other'), 15000);
-            const now = document.getElementById('route-chatgpt');
-            return {text: now.innerText, msg: now.querySelector('.pmsg').textContent}""")
-        assert "OpenAI confirmed the sign-in has ended" in card["msg"]
-        assert "Sign in again" in card["text"] and "signs in owner@example.test again" in card["text"]
+            return (await until(() => document.querySelector('#connect-row-chatgpt #msg-chatgpt'), 15000)).textContent""")
+        assert "OpenAI confirmed the sign-in has ended" in msg
+        text = _open_connect(page, "plan-connect-other")
+        assert "Sign in again" in text and "signs in owner@example.test again" in text
         assert len(auth.revoked) == 1
         registrations = sum(1 for r in auth.requests if r["path"] == "/api/accounts/authorize")
         page.js("document.getElementById('plan-connect').click();"
@@ -256,7 +266,8 @@ def test_signing_out_keeps_the_registration_and_another_account_registers_anew(p
         # Another ChatGPT account: a new registration on this computer.
         page.js("document.getElementById('plan-disconnect').click();"
                 " (await until(() => document.getElementById('plan-disconnect-yes'))).click();"
-                " await until(() => document.getElementById('plan-connect-other'), 15000); return 1")
+                " await until(() => document.getElementById('connect-row-chatgpt'), 15000); return 1")
+        _open_connect(page, "plan-connect-other")
         auth.subject, auth.email = "user-standin-2", "other@example.test"
         auth.client_id = "oaiapp_" + secrets.token_hex(6)
         text = page.js("document.getElementById('plan-connect-other').click();"
