@@ -298,7 +298,8 @@ const awState = {tab: 'agents', login: null, show: null, agents: []};
 
 let awTipId = 0, awTipOpen = null;
 
-// A tooltip on `anchor` shown while it is hovered or focused (Escape hides it), filled by
+// A tooltip on `anchor` shown while it (or the tip) is hovered or it has keyboard focus, gone
+// as soon as neither holds or the anchor is redrawn away (Escape hides it too), filled by
 // fill(tip) each time it shows; positioned under it (above when there is no room), inside the
 // window. Returns {refresh()} (fills it again while it is shown).
 function awTip(anchor, fill){
@@ -317,7 +318,15 @@ function awTip(anchor, fill){
   // Fills it, and gives its words to the anchor for a screen reader (shown or not).
   const draw = () => { tip.textContent = ''; fill(tip);
     anchor.setAttribute('aria-description', [...tip.children].map(c => c.textContent).join(' ')); };
+  // While shown, it is checked a few times a second: it goes once neither the anchor nor the tip
+  // is under the pointer and the anchor has no keyboard focus, or once the anchor is gone (a
+  // click that redraws the toolbar), so it never outlives what it describes.
+  // clicked: the anchor's focus came from a pointer press, which does not keep it shown.
+  let watch = 0, clicked = false;
+  const focused = () => document.activeElement === anchor && !clicked;
+  const wanted = () => anchor.isConnected && (anchor.matches(':hover') || tip.matches(':hover') || focused());
   function hide(){
+    clearInterval(watch); watch = 0;
     tip.remove(); anchor.removeAttribute('aria-describedby');
     if (awTipOpen === hide) awTipOpen = null;
     removeEventListener('scroll', place, true); removeEventListener('resize', place);
@@ -327,10 +336,16 @@ function awTip(anchor, fill){
     awTipOpen = hide; draw();
     if (!tip.isConnected) { document.body.append(tip); addEventListener('scroll', place, true); addEventListener('resize', place); }
     anchor.setAttribute('aria-describedby', tip.id); place();
+    if (!watch) watch = setInterval(() => { if (!wanted()) hide(); }, 250);
   }
   anchor.addEventListener('mouseenter', show);
-  anchor.addEventListener('mouseleave', () => { if (document.activeElement !== anchor) hide(); });
-  anchor.addEventListener('focus', show); anchor.addEventListener('blur', hide);
+  // Leaving the anchor hides it, unless the pointer went onto the tip or the anchor has keyboard
+  // focus (a click's focus does not keep it).
+  anchor.addEventListener('mouseleave', e => { if (!tip.contains(e.relatedTarget) && !focused()) hide(); });
+  tip.addEventListener('mouseleave', e => { if (e.relatedTarget !== anchor && !anchor.contains(e.relatedTarget) && !focused()) hide(); });
+  anchor.addEventListener('pointerdown', () => { clicked = true; });
+  anchor.addEventListener('focus', () => { if (!clicked) show(); });
+  anchor.addEventListener('blur', () => { clicked = false; hide(); });
   anchor.addEventListener('keydown', e => { if (e.key === 'Escape' && tip.isConnected) { e.preventDefault(); e.stopPropagation(); hide(); } });
   // Its words for a screen reader before it is first shown, too (once the anchor is drawn).
   queueMicrotask(draw);
