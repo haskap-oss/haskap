@@ -251,7 +251,8 @@ def _notify(s: _Session, signed: bool) -> None:
     with contextlib.suppress(Exception):
         from harness.runtime import notifications
 
-        notifications.record("done", title, words, f"Catalog · {name}",
+        notifications.record(event="done", title=title, words=words,
+                             where=f"Catalog · {name}",
                              open={"kind": "catalog", "id": s.entry_id},
                              part="entry-signin-toast")
 

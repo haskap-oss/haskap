@@ -8,6 +8,8 @@
 //   harness.ui.background_frame) put before it. A shader names its own settings in tagged
 //   comment lines ("// @color u_leaf "Leaf colour" #D07A3C", "// @range u_speed "Speed" 0.1 2.0 1.0"),
 //   which Settings shows as colour pickers and sliders (params below).
+// Used by: Appearance (page/appearance_studio.js, page/theme_wizard.js) and production page
+//   assembly.
 //
 //   Safety: code written by a person or a model never runs in this page. A shader runs only
 //   through WebGL (it reaches nothing but its own pixels); code runs only in the sealed frame
@@ -37,8 +39,6 @@
 //
 //   Yours, pictures and videos are kept in this browser's IndexedDB; when that storage is
 //   unavailable nothing is kept and the page simply goes on without them.
-// Used by: Appearance (page/appearance_studio.js, page/theme_wizard.js) and production page
-//   assembly.
 // No network beyond this server's own noise file; no framework or execution access.
 (() => {
   'use strict';

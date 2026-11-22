@@ -96,15 +96,13 @@ def test_every_download_is_pinned_to_the_projects_own_builds():
     assert m.extra["linux-x64"][0].only == ("node-v24.21.0-linux-x64/bin/node",
                                             "node-v24.21.0-linux-x64/LICENSE")
     # The same, for every platform: Chrome for Testing's headless shell and Node's own builds,
-    # each by the sha256 its project's published files have (Node's SHASUMS256.txt, as
-    # config/toolchains.yaml pins it).
-    import yaml
-
-    node = yaml.safe_load((Path(__file__).resolve().parents[2] / "config"
-                           / "toolchains.yaml").read_text())["node"]
-    shas = {"linux-x64": node["sha256"], "linux-arm64": node["aarch64"]["sha256"],
-            "darwin-x64": node["darwin-x64"]["sha256"],
-            "darwin-arm64": node["darwin-arm64"]["sha256"]}
+    # each by the sha256 its project's published files have: the entry's own Node 24.21.0, by
+    # nodejs.org/dist/v24.21.0/SHASUMS256.txt (read 2026-11-22). The entry keeps its own pin;
+    # Haskap's own Node (config/toolchains.yaml) moves separately.
+    shas = {"linux-x64": "fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6",
+            "linux-arm64": "6ad1325edbdb5649c379b75a237147a666c95d4f9ae8d340fef2d1575d289ad2",
+            "darwin-x64": "0ae5a24c24bb7d015cd816c5036b3f90f2945aa872fcf54e58da054753b3a299",
+            "darwin-arm64": "6239d4cf92d864487ec8cd3615038f7b67e7f58b77b21cd2f09ea9fbd68065fe"}
     tags = {"linux-x64": "linux64", "linux-arm64": "linux-arm64", "darwin-x64": "mac-x64",
             "darwin-arm64": "mac-arm64"}
     for p, sha in shas.items():

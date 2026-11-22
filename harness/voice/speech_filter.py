@@ -32,8 +32,8 @@
 # times in a row (Whisper's decoding loop: "so so so so so so") becomes one, loud or quiet.
 # STOCK_LINES and CREDITS were drawn from the hallucinations documented for Whisper on silence and
 # noise (the Whisper repository's discussions #679, #928 and #1783; Koenecke et al., "Careless
-# Whisper", FAccT 2024; Barański et al., "Investigation of Whisper ASR Hallucinations Induced by
-# Non-Speech Audio", ICASSP 2025, whose "Bag of Hallucinations" lists the most frequent ones),
+# Whisper", FAccT 2024; Barański et al. on Whisper ASR hallucinations induced by non-speech
+# audio, ICASSP 2025, whose "Bag of Hallucinations" lists the most frequent ones),
 # and from what the pinned Whisper base wrote here on 2026-11-21 for quiet noise in nine
 # languages ("[Music]", "[Ambient]", "(音楽)", "( 字幕:J Chong )", "(끝)", "* Erinnersprache *",
 # "A new video was uploaded on the channel.", "Je vous invite à vous en faire une autre vidéo.",

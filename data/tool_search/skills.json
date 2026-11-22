@@ -2358,11 +2358,6 @@
      "path": "catalog_upstream/scientific-skills/skills/deepchem/SKILL.md"
     },
     {
-     "name": "deepspot-m",
-     "description": "Generates transcriptome-wide virtual spatial transcriptomics from H&E histology with DeepSpot-M. Used for predicted log1p-CPM expression from 224x224 tiles at about 20x, querying the released protein-coding gene panel by symbol, and whole-slide prediction after resolution-aware tiling with histolab.",
-     "path": "catalog_upstream/scientific-skills/skills/deepspot-m/SKILL.md"
-    },
-    {
      "name": "deeptools",
      "description": "NGS analysis toolkit. BAM to bigWig conversion, QC (correlation, PCA, fingerprints), heatmaps/profiles (TSS, peaks), for ChIP-seq, RNA-seq, ATAC-seq visualization.",
      "path": "catalog_upstream/scientific-skills/skills/deeptools/SKILL.md"
@@ -2903,11 +2898,6 @@
      "path": "catalog_upstream/scientific-skills/skills/research-lookup/SKILL.md"
     },
     {
-     "name": "rowan",
-     "description": "Rowan is a cloud-native molecular modeling and medicinal-chemistry workflow platform with a Python API. Use for pKa and macropKa prediction, conformer and tautomer ensembles, docking and analogue docking, protein-ligand cofolding, MSA generation, molecular dynamics, permeability, descriptor workflows, and related small-molecule or protein modeling tasks. Ideal for programmatic batch screening, multi-step chemistry pipelines, and workflows that would otherwise require maintaining local HPC/GPU infrastructure.",
-     "path": "catalog_upstream/scientific-skills/skills/rowan/SKILL.md"
-    },
-    {
      "name": "scanpy",
      "description": "Performs Scanpy single-cell RNA-seq QC, normalization, HVG selection, PCA/UMAP/t-SNE, clustering, exploratory marker ranking, pseudobulk preparation, visualization, and Seurat or SingleCellExperiment RDS conversion to h5ad. Applies to established exploratory scRNA-seq workflows with explicit count and expression provenance; complementary skills cover scvi-tools models and AnnData format details.",
      "path": "catalog_upstream/scientific-skills/skills/scanpy/SKILL.md"
@@ -3081,11 +3071,6 @@
      "name": "waypoint-bio",
      "description": "Supports work with Outpost Bio's open microbiome foundation models - the Waypoint checkpoints (Waypoint-6m, Waypoint-45m, Waypoint-170m), the Atlas pretraining corpus, the Compass eight-task benchmark, or the `waypoint` CLI from the `waypoint-bio` package. Covers embedding microbiome samples, fine-tuning on taxonomic abundance data, benchmarking a checkpoint on Compass, pretraining a GPT-2 model on taxonomic abundance profiles, and converting MetaPhlAn, Kraken2, QIIME 2, or MGnify abundance tables into waypoint format.",
      "path": "catalog_upstream/scientific-skills/skills/waypoint-bio/SKILL.md"
-    },
-    {
-     "name": "what-if-oracle",
-     "description": "Supports structured what-if scenario analysis for research planning, experimental contingencies, and scientific project decisions. Explores favorable, reference, adverse, wild-card, contrarian, and second-order scenarios with explicit assumptions, evidence, and decision triggers. Use to stress-test a research plan under uncertainty; scenario narratives do not estimate causal effects or calibrated forecast probabilities.",
-     "path": "catalog_upstream/scientific-skills/skills/what-if-oracle/SKILL.md"
     },
     {
      "name": "zarr-python",
