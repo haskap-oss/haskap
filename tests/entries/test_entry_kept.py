@@ -61,7 +61,7 @@ def home(tmp_path, monkeypatch):
     (h / "skills" / ".hub" / "x" / "SKILL.md").write_text("# Hidden\n")
     (h / "memories").mkdir()
     (h / "memories" / "MEMORY.md").write_text("Likes short replies\n§\nUses fish shell\n")
-    (h / "memories" / "USER.md").write_text("Raymond's timezone is PST\n")
+    (h / "memories" / "USER.md").write_text("Sam's timezone is PST\n")
     (h / "cron").mkdir()
     (h / "cron" / "jobs.json").write_text(json.dumps({"jobs": [
         {"id": "j1", "name": "Morning summary", "prompt": "Summarise my inbox",

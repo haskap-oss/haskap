@@ -33,8 +33,8 @@ function local(meta, expected) {
   assert(nodes['#target'].attributes['aria-label'].includes('Connected to ' + expected));
   nodes['#target'].onclick(); checks++;
 }
-local({repo_path: '/Users/andrew/projects/cosmos-editor', repo_github: 'vxnuaj/cosmos-editor', repo_branch: 'main'}, 'cosmos-editor');
-local({repo_path: '/Users/andrew/projects/my actual folder/', repo_github: 'other/remote-name'}, 'my actual folder');
+local({repo_path: '/Users/you/projects/cosmos-editor', repo_github: 'example-owner/cosmos-editor', repo_branch: 'main'}, 'cosmos-editor');
+local({repo_path: '/Users/you/projects/my actual folder/', repo_github: 'other/remote-name'}, 'my actual folder');
 local({repo_path: 'C:\\Users\\owner\\native-folder\\', repo_branch: 'main'}, 'native-folder');
 local({repo_path: '/workspace/local-only'}, 'local-only');
 assert.equal(opens, 4);

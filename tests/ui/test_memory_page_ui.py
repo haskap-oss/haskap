@@ -22,6 +22,7 @@ from harness import memory
 from harness.memory import settings as ms
 from harness.runtime import confine
 from tests.journeys.test_ui_journey import CAN, CHROME, WHY
+from tests.support.shots import shots_folder
 from tests.ui.test_entry_run_ui import _page
 from tests.ui.test_memory_ui import _hermes_home, _setup
 
@@ -30,9 +31,15 @@ pytestmark = [pytest.mark.browser,
               pytest.mark.skipif(not CAN, reason=f"no sandbox here: {WHY}"),
               pytest.mark.skipif(confine.abi() < 6, reason="no Landlock ABI 6")]
 
-SHOTS = __import__("pathlib").Path(
-    "/tmp/claude-1000/-home-raymondl-Documents-haskap/aafc8f2e-6288-4a0f-80f9-74ce7ff147ab/"
-    "scratchpad/shots/memory-page")
+# Screenshots go to $HASKAP_TEST_SHOTS/memory-page when that is set (tests/support/shots.py).
+SHOTS = shots_folder("memory-page")
+
+
+# Takes a screenshot named name into SHOTS, when screenshots are wanted.
+def _shot(page, name: str) -> None:
+    if SHOTS.parts:
+        page.shot(SHOTS / name)
+
 
 # Waits for the project pop-up's sections (after a change it is drawn again).
 POP = ("await until(() => document.querySelectorAll('[data-part=memory-project-pop] "
@@ -47,7 +54,6 @@ def test_the_memory_page_as_approved(journey, tmp_path, monkeypatch):
     other.mkdir()
     oth = str(other.resolve())
     memory.add_note(oth, "other project note")
-    SHOTS.mkdir(parents=True, exist_ok=True)
     page = _page(journey, tmp_path)
     try:
         page.js("location.hash = '#settings/memory';"
@@ -90,9 +96,9 @@ def test_the_memory_page_as_approved(journey, tmp_path, monkeypatch):
                                ".map(n => n.tagName + '.' + n.className + ' ' + n.scrollWidth + '>' + n.clientWidth)].filter(Boolean)")
                 assert not wide, (theme, w, wide)
                 page.js("document.querySelector('[data-part=memory-settings]').scrollIntoView(); return 1")
-                page.shot(SHOTS / f"memory-top-{theme}-{w}.png")
+                _shot(page, f"memory-top-{theme}-{w}.png")
                 page.js("document.querySelector('[data-part=memory-kinds]').scrollIntoView({block: 'center'}); return 1")
-                page.shot(SHOTS / f"memory-bottom-{theme}-{w}.png")
+                _shot(page, f"memory-bottom-{theme}-{w}.png")
         page.js("document.documentElement.removeAttribute('data-theme'); return 1")
         page.size(1280, 900)
 
@@ -106,7 +112,7 @@ def test_the_memory_page_as_approved(journey, tmp_path, monkeypatch):
             given: document.querySelector('[data-part=memory-every-given]').innerText}""")
         assert got == {"word": '"Off"', "note": True, "dim": [True, True, True],
                        "given": "Not given while memory is off."}, got
-        page.shot(SHOTS / "memory-off.png")
+        _shot(page, "memory-off.png")
         page.js("""document.querySelector('[data-part=memory-every] [data-part=memory-add-note]').click();
             const ta = await until(() => document.querySelector('[data-part=memory-text-pop] #memory-text'));
             ta.value = 'Never push straight to main'; document.querySelector('[data-part=memory-text-save]').click();
@@ -172,11 +178,11 @@ def test_the_memory_page_as_approved(journey, tmp_path, monkeypatch):
         assert got["notice"].startswith("Left out. Haskap doesn’t use or add to this project’s memory.") and not got["leave"], got
         assert got["row"] == "Left out\nnothing kept or given" or got["row"] == "Left outnothing kept or given", got
         assert "other" in page.js("return document.querySelector('[data-part=memory-every-given]').innerText")
-        page.shot(SHOTS / "memory-project-left-out.png")
+        _shot(page, "memory-project-left-out.png")
         page.js("""document.querySelector('[data-part=memory-remember-again]').click();
             await until(() => document.querySelector('[data-part=memory-project-pop] [data-part=memory-leave-out]'), 15000); return 1""")
         assert not ms.left_out(path) and memory.current(path)
-        page.shot(SHOTS / "memory-project.png")
+        _shot(page, "memory-project.png")
         # Open as files: facts.md, decisions.md and notes.md, each rendered, with ← All files.
         got = page.js("""document.querySelector('[data-part=memory-open-files]').click();
             await until(() => document.querySelectorAll('[data-part=memory-files-pop] [data-part=memory-file]').length === 3, 15000);
@@ -221,7 +227,7 @@ def test_the_memory_page_as_approved(journey, tmp_path, monkeypatch):
         assert got["now"] == "Agents you invite get: Project facts only" and got["applied"] == ["facts"], got
         assert got["buttons"] == ["✓ Applied", "Apply"] and not got["custom"], got
         assert got["ticks"]["share:test_command"] == "on" and got["ticks"]["share:decision"] == "off", got
-        page.shot(SHOTS / "memory-table.png")
+        _shot(page, "memory-table.png")
         # Applied does nothing when clicked.
         before = json.dumps(ms.current()["share"], sort_keys=True)
         change(choice("facts"))
@@ -237,7 +243,7 @@ def test_the_memory_page_as_approved(journey, tmp_path, monkeypatch):
         assert got["now"].endswith("Custom") and got["applied"] == [] and got["custom"], got
         assert ms.share_choice() == "custom" and "remembered" not in ms.shares_on()
         assert "Apply a ready-made choice to go back to one." in page.js("return document.querySelector('[data-part=memory-kinds-pop] .mm-share-d').innerText")
-        page.shot(SHOTS / "memory-table-custom.png")
+        _shot(page, "memory-table-custom.png")
         change(share("remembered"))
         got = page.js(state)
         assert got["applied"] == ["all"] and got["buttons"] == ["Apply", "✓ Applied"] and ms.share_choice() == "all", got
@@ -270,7 +276,7 @@ def test_the_memory_page_as_approved(journey, tmp_path, monkeypatch):
         assert got["title"] == "Forget project?" and got["list"] == ["2 facts · 1 note"], got
         assert "Notes for every project and other projects stay." in got["text"] and "can’t be undone" in got["text"], got
         assert got["focus"] == "Keep it" and got["go"] == "Forget project" and not got["disabled"], got
-        page.shot(SHOTS / "memory-forget-project.png")
+        _shot(page, "memory-forget-project.png")
         page.js("""document.querySelector('[data-part=memory-forget-pop] [data-part=memory-forget-go]').click();
             await until(() => !document.querySelector('[data-part=memory-forget-pop]')
               && document.getElementById('memory-forget-project')?.disabled, 15000); return 1""")
@@ -315,7 +321,7 @@ def test_the_memory_page_as_approved(journey, tmp_path, monkeypatch):
             const go = await until(() => document.querySelector('[data-part=memory-forget-pop] [data-part=memory-forget-go]'), 15000);
             return [...document.querySelectorAll('[data-part=memory-forget-list] li')].map(li => li.innerText)""")
         assert got[0] == "2 notes for every project" and "other: 1 note" in got, got
-        page.shot(SHOTS / "memory-forget-everything.png")
+        _shot(page, "memory-forget-everything.png")
         page.js("""document.querySelector('[data-part=memory-forget-pop] [data-part=memory-forget-go]').click();
             await until(() => !document.querySelector('[data-part=memory-forget-pop]')
               && document.querySelector('[data-part=memory-every]').innerText.includes('No notes yet'), 15000); return 1""")
