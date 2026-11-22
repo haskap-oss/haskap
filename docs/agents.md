@@ -288,7 +288,8 @@ Notifies grants `notify_person`; Asks also grants `ask_person`; Requests
 approval also grants `request_approval` for budget, time, compute, network or
 an online source. Approve everything grants that tool as well, and its enforced
 requests offer Approve once, Approve this kind for the rest of the run (one host
-for a host request), and Decline. Notices open a corner toast, and important notices stay in
+for a host request), and Decline. Notices are said in the notifications (the bell in the
+sidebar's foot; see the Notifications section of docs/workflows.md), and important notices stay in
 **Needs your attention** until acknowledged. Questions and approvals pause the
 run without a process waiting, and the person's decision resumes the same
 conversation. Haskap's questions keep their existing durable

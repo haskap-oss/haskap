@@ -78,6 +78,8 @@ button.notif-bell[aria-expanded=true]{background:var(--panel);color:var(--ink)}
 .saved-line{position:fixed;z-index:46;transform:translateX(-50%);display:flex;align-items:center;gap:12px;max-width:calc(100vw - 24px);box-sizing:border-box;
   padding:8px 10px 8px 14px;border-radius:var(--r-pill);background:var(--ink);color:var(--bg);font-size:13px;box-shadow:var(--shadow-lg);animation:saved-rise .15s ease-out;
   pointer-events:none}
+/* At phone width: at the top, centred (whatever the last placing said). */
+@media (max-width:860px){.saved-line{left:50%!important;top:64px!important;bottom:auto!important}}
 @keyframes saved-rise{from{opacity:0;transform:translate(-50%,8px)}to{opacity:1;transform:translate(-50%,0)}}
 .saved-line>*{pointer-events:auto}
 .saved-line .saved-words{overflow-wrap:anywhere}
@@ -151,20 +153,22 @@ function notifSeen(id){ if (id && !notifAway()) NOTIF.seen.set(id, Date.now()); 
 
 // Takes the list d: what is new is a card (unless it is from what is open, then read at once), an
 // alert when away, and the bell, the panel and the title are drawn again. local: the answer to
-// this page's own action (nothing new to show).
+// this page's own action: what is new in it is left to the next read, which shows it).
 function notifTake(d, local){
-  const first = !NOTIF.loaded;
-  NOTIF.loaded = true; NOTIF.items = d.items; NOTIF.needs = d.needs || 0; NOTIF.unread = d.unread || 0;
+  NOTIF.items = d.items; NOTIF.needs = d.needs || 0; NOTIF.unread = d.unread || 0;
   if (d.settings) { NOTIF.settings = d.settings; notifTray(); }
-  const fresh = d.items.filter(i => !NOTIF.known.has(i.id)).reverse();
-  fresh.forEach(i => NOTIF.known.add(i.id));
   // A card whose item is gone, read (here or on another device) or done is closed.
   for (const [id, t] of NOTIF.cards) {
     const it = d.items.find(i => i.id === id);
     if (!it || it.read || (it.done && t.dataset.kind === 'needs')) { t.remove(); NOTIF.cards.delete(id); }
   }
+  if (local) { notifPaint(); return; }
+  const first = !NOTIF.loaded;
+  NOTIF.loaded = true;
+  const fresh = d.items.filter(i => !NOTIF.known.has(i.id)).reverse();
+  fresh.forEach(i => NOTIF.known.add(i.id));
   const here = [], alerts = [];
-  if (!local) for (const it of fresh) {
+  for (const it of fresh) {
     // On opening: what needs you and was not read is shown as its cards; nothing else old.
     if (first) { if (it.kind === 'needs' && !it.done && !it.read) notifCard(it); continue; }
     if (it.read || (it.kind === 'needs' && it.done)) continue;
@@ -423,16 +427,19 @@ const notifInCall = () => !!(window.HaskapCall && typeof window.HaskapCall.curre
 // for several from one conversation; a sound for what needs you. One tab alerts per event.
 async function notifAlert(items){
   const s = NOTIF.settings || {};
-  if (!s.system || !notifAway() || notifQuiet(s)) return;
+  if (!notifAway() || notifQuiet(s)) return;
   const desk = notifDesk();
-  if (!desk && !('Notification' in window && Notification.permission === 'granted')) return;
-  let pick = items.filter(i => (s.kinds || {})[i.event]);
+  const system = !!s.system && (!!desk || ('Notification' in window && Notification.permission === 'granted'));
+  const ring = !!s.sound && !notifInCall();
+  let pick = items.filter(i => (system && (s.kinds || {})[i.event]) || (ring && i.kind === 'needs'));
   if (!pick.length) return;
   // One tab alerts: a short wait, then whatever another tab claimed is left to it.
   await new Promise(r => setTimeout(r, Math.random() * 250));
   pick = pick.filter(i => !notifClaimed.has(i.id));
   if (!pick.length) return;
   if (notifChannel) notifChannel.postMessage({claim: pick.map(i => i.id)});
+  if (ring && pick.some(i => i.kind === 'needs')) notifSound();
+  pick = system ? pick.filter(i => (s.kinds || {})[i.event]) : [];
   // Bursts: several from one conversation (or one place) within a minute are one notification.
   const groups = new Map();
   for (const it of pick) { const k = it.conversation || it.run || it.id; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(it); }
@@ -454,7 +461,6 @@ async function notifAlert(items){
       NOTIF.shownOs.set(k, note);
     } catch (_) { /* the browser refused: nothing more to do */ }
   }
-  if (s.sound && pick.some(i => i.kind === 'needs') && !notifInCall()) notifSound();
 }
 let notifAudio = null;
 // A short two-note sound. A browser plays it only after the page was used: otherwise it is silent.
@@ -556,7 +562,7 @@ async function drawNotificationSettings(page){
   row.append(g); card.append(row);
   // 3. Sound.
   const snd = setSwitch(!!s.sound, 'Sound', on => save({sound: on}, on ? 'A sound plays for what needs you.' : 'No sound.'), 'notif-sound');
-  card.append(setRow('Sound', 'A short sound with a notification about something that needs you. Never in quiet hours or during a voice call.'
+  card.append(setRow('Sound', 'A short sound when something needs you while Haskap isn’t showing. Never in quiet hours or during a voice call.'
     + (desk ? '' : ' The browser plays it only after the page was used.'), snd));
   // 4. Quiet hours.
   const times = el('div', 'notif-times'); times.dataset.part = 'notif-quiet-times';
