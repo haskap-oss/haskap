@@ -897,7 +897,7 @@ def test_blocked_storage_leaves_the_page_working(served, tmp_path):
         page.click("label:has(#tw-effect-image)")
         page.js(PICK % (BIG_PNG, json.dumps("tw-picture-file")))
         refused = page.js("await until(() => /not keeping/.test(document.getElementById('tw-file-status')?.textContent || ''), 30000); return document.getElementById('tw-file-status').textContent")
-        empty = page.js("return document.querySelector('[data-part=background-yours] .tw-note').textContent")
+        empty = page.js("return document.querySelector('[data-part=background-yours-empty]').textContent")
         page.press("Escape")
         assert page.errors == [], page.errors
     finally:
@@ -905,7 +905,7 @@ def test_blocked_storage_leaves_the_page_working(served, tmp_path):
     assert home == ["pearl", "off", True], home
     assert applied[:2] == ["swiss", "sharp"] and "not keeping" in applied[2], applied
     assert "storage is blocked" in refused, refused
-    assert empty.startswith("Backgrounds you make or upload are kept here"), empty
+    assert empty == "No backgrounds yetBackgrounds you upload, write or have Haskap make are kept here, on this browser.", empty
 
 
 # A background saved before Bokeh and the layered "Make your own" were removed (Bokeh in use, an
