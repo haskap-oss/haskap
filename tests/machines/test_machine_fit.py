@@ -270,7 +270,13 @@ def _with_machine(task: dict, machine: str) -> dict:
 
 
 def test_haskap_proposes_the_machine_for_a_gpu_step(tmp_path, _planning):
+    from harness.haskap_agents import spread
+
     planner = _planning
+    # Haskap's Spread pill is on by default since df902b87, which puts the run's Spread models
+    # modifier first on every plan (tests/haskap_agents/test_spread.py checks it); off here, so
+    # the plan's modifiers are the machine's alone.
+    spread.set_takes_part(spread.HASKAP, False)
     _add("m-lab", "lab-box", gpu={"present": False})
     _add("m-gpu", "gpu-box")
     op, made = opener([[("call", "list_machines", {}),
