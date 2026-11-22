@@ -129,7 +129,10 @@ def compile_document(source: Path, *, entry: str = "main.tex", template: str = "
                                                  harness_tools=False))
         pdf = out / (Path(entry).stem + ".pdf")
         if done.returncode != 0 or not pdf.is_file():
-            detail = (done.stderr or done.stdout).strip().splitlines()
+            # Not Rust's closing hint ("note: run with `RUST_BACKTRACE=1` ..."): when Tectonic
+            # panics, the line before it says why.
+            detail = [ln for ln in (done.stderr or done.stdout).strip().splitlines()
+                      if not (ln.startswith("note: run with") and "RUST_BACKTRACE" in ln)]
             raise RenderError("offline LaTeX compile failed: " + (detail[-1] if detail else "no output"))
         sync = out / (Path(entry).stem + ".synctex.gz")
         if not sync.is_file():
