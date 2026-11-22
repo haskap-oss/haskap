@@ -1,17 +1,23 @@
 # harness/ui/host_runs.py
-# Purpose: Starting a catalog entry from its page, and the page of such a run: the start form
-#   (the task, documents, what it works on, the connection and model, where it runs, the
-#   spending limit), the run itself as a one-step host workflow (the entry's entry point, then
-#   Haskap's checks, then the person's approval as the approval mode decides) started through
-#   `harness host run`, and the run's page: its state, its events in words, the person's
-#   decision (`harness host resume --decision`), pause, resume and stop, and publishing an
-#   approved change to GitHub step by step, each only when the person asks. A run on the
-#   project is given the project's memory as notes in the form its entry reads (harness.memory.
-#   notes_for, harness.entries.step), unless the person chose not to use memory for it.
+# Purpose: Host runs and their page. No page starts a run here: Haskap starts every run from its
+#   conversation (harness.ui.plan_runs: a plan's Start run, which goes through launch). What
+#   Haskap's own agents start with one entry (the Researcher's engines: harness.haskap_agents.
+#   researcher; an installed entry's service and extras: harness.ui.entry_setup_routes) goes
+#   through start, held to the same checks as a plan (start_form: installed, a connection it
+#   works on, where it runs, a required sign-in with its vendor, the person's own confirmation
+#   of a dual-use entry, the accounts its task needs): the run itself is a one-step host
+#   workflow (the entry's entry point, then Haskap's checks, then the person's approval as the
+#   approval mode decides) started through `harness host run`. And every host run's page: its
+#   state, its events in words, the person's decision (`harness host resume --decision`),
+#   pause, resume and stop, and publishing an approved change to GitHub step by step, each only
+#   when the person asks. A run on the project is given the project's memory as notes in the
+#   form its entry reads (harness.memory.notes_for, harness.entries.step), unless the person
+#   chose not to use memory for it.
 # Used by: harness.ui.entries_routes (the paths below, after the owner's session and the
 #   same-site rule were checked), which also finds a host run's folder here for the Results
 #   viewers (run_dir); harness.ui.plan_runs (a plan's run is started by launch and has the same
-#   page); harness/ui/page/catalog.js and page/entry_run.js.
+#   page); harness.haskap_agents.researcher and harness.ui.entry_setup_routes (start);
+#   harness/ui/page/entry_run.js and page/conversation_run.js.
 #
 # Everything a run does is done by the LangGraph host (harness.host): this module only writes
 # the workflow it runs, copies the person's documents, starts and stops `harness host`
@@ -20,11 +26,6 @@
 # this window keeps of a start (the workflow file, the documents, the process's output) is in
 # <host runs folder>/.ui/<run id>/, which the host's listing does not read.
 #
-# GET  /api/catalog/<id>/start            the start form
-# POST /api/catalog/<id>/start {task, entry_point, model, second_model, works_on,
-#                               documents, compute, max_usd, memory (false: don't use
-#                               memory for this run), request_id}
-#                                                               starts a run (202 {run_id})
 # GET  /api/entry-runs                    the host runs, newest first
 # GET  /api/entry-runs/<id>               one run's page
 # POST /api/entry-runs/<id>/decide {decision, note}             approve, revise or reject
@@ -278,14 +279,17 @@ def works_on_options(m, p, project: dict | None) -> list[dict]:
     return out
 
 
-# Returns: (status, GET /api/catalog/<id>/start): what the start form offers for the entry:
+# Returns: (status, what a start of the entry may use, as start checks it; no page reads it):
 #   {"entry", "name", "installed", "install_command", "needs_model", "entry_points": [{"id",
 #   "summary", "task" ("required" | "optional" | "none"), "documents" (its documents input or
 #   ""), "code", "works_on": [option]}], "connections": [model], "second_connection" (whether
 #   it may also be given a second connection: an orchestrator whose agents may come from two
 #   model families), "compute": [{"id", "name",
 #   "startable", "why"}], "max_usd", "approval" (the mode in words), "blockers": [why it
-#   cannot start now]}.
+#   cannot start now: not installed, no connection, nowhere to run, a required sign-in with
+#   its vendor not done (harness.entries.vendor_signins.blocker)], "confirm" (what the person
+#   must confirm for this run of a dual-use entry, or ""), "accounts_missing" (the accounts
+#   it needs for its main work that are not connected), "accounts_optional"}.
 def start_form(state, entry_id: str) -> tuple[int, dict]:
     from harness.ui import entries_routes
 
@@ -316,12 +320,22 @@ def start_form(state, entry_id: str) -> tuple[int, dict]:
                         "why": why, "note": c.get("note", "")})
     blockers = []
     if not card["installed"]:
-        blockers.append(f"It is not installed on this computer: run {card['install_command']}.")
+        blockers.append(f"{m.name} isn't installed on this computer: install it from its card "
+                        "in the Catalog.")
     if needs_model and not any(c["works"] for c in conns):
         blockers.append("None of your connections can run it now: connect one it works on in "
                         "Settings, Models.")
     if not any(c["startable"] for c in compute):
         blockers.append("It cannot run on this computer.")
+    from harness.entries import vendor_signins
+
+    signin = vendor_signins.blocker(e)
+    if signin:
+        blockers.append(signin)
+    needed, optional = _accounts_missing(m.id)
+    if needed:
+        blockers.append("Connect " + " and ".join(a["name"] for x in needed
+                                                  for a in x["accounts"]) + " first.")
     try:
         from harness.runtime import approval_settings
 
@@ -338,15 +352,17 @@ def start_form(state, entry_id: str) -> tuple[int, dict]:
                  "project": project, "max_usd": DEFAULT_USD, "max_usd_limit": MAX_USD,
                  "approval": approval, "risk": card["risk"], "blockers": blockers,
                  "memory": memory_of_start(state, project), "web_search": web_search_of(m),
-                 "accounts_missing": _accounts_missing(m.id)}
+                 "confirm": " ".join(m.risk.confirm.split()),
+                 "accounts_missing": needed, "accounts_optional": optional}
 
 
-# Returns: The entry's accounts the person has not connected, with a Connect in place
-#   (harness.ui.plan_runs.accounts_missing).
-def _accounts_missing(entry_id: str) -> list[dict]:
+# Returns: (the entry's accounts it needs for its main work that the person has not connected,
+#   the optional ones not connected), each as harness.ui.plan_runs.accounts_missing gives them.
+def _accounts_missing(entry_id: str) -> tuple[list[dict], list[dict]]:
     from harness.ui import plan_runs
 
-    return plan_runs.accounts_missing([entry_id])
+    return (plan_runs.accounts_missing([entry_id]),
+            plan_runs.accounts_missing([entry_id], required=False))
 
 
 # Returns: What an entry's start form says of web search through Haskap for manifest ``m``:
@@ -500,10 +516,12 @@ def _usd(value) -> tuple[float | None, str]:
     return usd, ""
 
 
-# Starts entry entry_id from its page (POST /api/catalog/<id>/start).
+# Starts one entry for one of Haskap's own agents (the Researcher's engines, an installed
+# entry's service or extras); no page reaches it. Held to the same checks as a plan's Start.
 # Inputs: body {"task", "entry_point", "model" ("route/model"; none for an entry that calls no
 #   model), "works_on" ("documents" | "project" | "nothing"), "documents" (attachment ids),
-#   "compute" ("local"), "max_usd", "request_id" (the same request again starts nothing new)}.
+#   "compute" ("local"), "max_usd", "confirmed" (true: the person confirmed a dual-use entry's
+#   risk.confirm for this run), "request_id" (the same request again starts nothing new)}.
 # Returns: (202, {"run_id"}), or (400 | 404 | 409 | 422, {"error"}) when refused: nothing has
 #   started then.
 # Side effects: Writes the workflow and copies the documents into this window's folder for the
@@ -532,6 +550,15 @@ def start(state, entry_id: str, body: dict) -> tuple[int, dict]:
         return 400, {"error": f"The task is longer than {MAX_TASK} characters."}
     if shown["task"] == "required" and not task:
         return 400, {"error": "Say what you want it to do."}
+    # A dual-use entry starts only on the person's own confirmation for this run.
+    if form["confirm"] and body.get("confirmed") is not True:
+        return 409, {"error": f"{m.name} starts only once you confirm: {form['confirm']}"}
+    # An account this task needs (MoneyPrinterTurbo's "footage: pexels"), said before it starts.
+    from harness.ui import plan_runs
+
+    need = plan_runs.task_accounts_missing(e, p.id, task)
+    if need:
+        return 409, {"error": need[0]["words"]}
     model = ""
     if form["needs_model"]:
         model = str(body.get("model") or "")
@@ -574,7 +601,11 @@ def start(state, entry_id: str, body: dict) -> tuple[int, dict]:
     ui = _ui_dir(state, run_id)
     repo = ""
     record = {"run_id": run_id, "entry": m.id, "entry_point": p.id, "works_on": works,
-              "model": model, "second_model": second, "compute": compute, "max_usd": usd, "request_id": request_id}
+              "model": model, "second_model": second, "compute": compute, "max_usd": usd,
+              "request_id": request_id}
+    if form["confirm"]:
+        # What the person confirmed for this run, in the words they were shown.
+        record["confirmed"] = form["confirm"]
     # Project memory: notes for a run on the project, unless "don't use memory for this run"
     # (then nothing is kept from it either: harness.memory.sync passes it over).
     notes = ""
@@ -1060,7 +1091,7 @@ def _entry_node(wf) -> dict:
 #   "name", "credit"} or null), "task", "model", "max_usd", "spent_usd", "started", "applied",
 #   "question", "reason", "approval_mode", "events", "changes", "output" (what its process
 #   printed, when it did not start or was interrupted), "can": {"decide", "pause", "resume",
-#   "stop"}, "can_again" (it can be started again as it was: again), "connect" (what it needs
+#   "stop"}, "connect" (what it needs
 #   connected that is not: harness.ui.run_connect.needed), "busy" (a process this window
 #   started for it still runs), "refused" (why the last action started here was refused, or
 #   ""), "steps" (its catalog steps: _steps_of),
@@ -1094,7 +1125,6 @@ def view(state, run_id: str) -> tuple[int, dict]:
                    steps=_steps_of(_read(_ui_dir(state, run_id) / "workflow.json")),
                    plan=_plan_of(started))
         out["connect"] = _connect(None, started.get("entry"), [out["output"]])
-        out["can_again"] = _can_again(started, state_now)
         return 200, out
     status = desc.get("status") or {}
     wf = _read(folder / "host" / "workflow.json")
@@ -1159,12 +1189,10 @@ def view(state, run_id: str) -> tuple[int, dict]:
     # The "needs you" card, its explanations, and the estimate against what it used.
     out.update(run_help.view_parts(state, run_id, folder))
     out["publish"] = _publish_view(state, folder) if out["applied"] else None
-    # What it needs connected that is not, offered in place (harness.ui.run_connect), and
-    # whether it can be run again as it was started (once connected).
+    # What it needs connected that is not, offered in place (harness.ui.run_connect).
     ended = st in ("ended", "interrupted", "stopped") and out["outcome"] != "completed"
     out["connect"] = _connect(folder, (out.get("entry") or {}).get("id"),
                               [out["detail"], out["output"]]) if ended or st == "paused" else []
-    out["can_again"] = _can_again(started, st) and out["outcome"] != "completed"
     # How it ends in its conversation (harness.ui.run_finish): the decision it waits for, the
     # finish card and its pull request, a spending limit's estimate, a plan's usage limit, why it
     # failed, a step sent back and fixed.
@@ -1206,74 +1234,6 @@ def _connect(folder, entry_id, texts) -> list[dict]:
         return run_connect.needed(folder, str(entry_id or ""), texts)
     except Exception:  # noqa: BLE001 - what cannot be read offers nothing, never a crash
         return []
-
-
-# Returns: Whether a run started from an entry's page (its started.json ``record``), now in
-#   state ``st``, can be started again as it was (again): one that ended, did not start, or
-#   was stopped, and was not started from a plan.
-def _can_again(record, st: str) -> bool:
-    return (isinstance(record, dict) and bool(record.get("entry_point"))
-            and record.get("prepared") is not False
-            and st in ("ended", "not_started", "interrupted", "stopped"))
-
-
-# Starts run ``run_id`` again as it was started from its entry's page (POST
-# /api/entry-runs/<id>/again): a new run of the same entry and way of working, task, model,
-# second connection, place, spending limit, web search and project or documents (the
-# documents it was given, copied again). For a run that stopped because something was not
-# connected, once it is.
-# Returns: (202, {"run_id"}) or (404 | 409 | 422 | 500, {"error"}).
-def again(state, run_id: str) -> tuple[int, dict]:
-    import shutil
-
-    code, v = view(state, run_id)
-    if code != 200:
-        return code, v
-    old = _ui_dir(state, run_id)
-    record = _read(old / "started.json")
-    if not v.get("can_again") or not isinstance(record, dict):
-        return 409, {"error": "This run cannot be started again from here."}
-    e, err = _entry(str(record.get("entry") or ""))
-    if e is None:
-        return err
-    wf = _read(old / "workflow.json")
-    if not isinstance(wf, dict):
-        return 422, {"error": "Its workflow could not be read."}
-    new = new_run_id()
-    ui = _ui_dir(state, new)
-    works = str(record.get("works_on") or "nothing")
-    repo = ""
-    try:
-        fresh = {k: record[k] for k in ("entry", "entry_point", "works_on", "model",
-                                         "second_model", "compute", "max_usd", "memory",
-                                         "search", "memory_notes", "test_command")
-                 if k in record}
-        fresh.update(run_id=new, request_id="", again_of=run_id)
-        _write(ui / "started.json", {**fresh, "at": time.time(), "prepared": False})
-        _write(ui / "workflow.json", wf)
-        if (old / "library").is_dir():
-            # Its items from the person's Library, the read-only copies it was given
-            # (harness.record.library_inputs), copied again: its steps name them.
-            shutil.copytree(old / "library", ui / "library", symlinks=False)
-        if works == "documents":
-            shutil.copytree(old / "documents", ui / "documents", symlinks=False)
-            repo = str(ui / "documents")
-        elif works == "project":
-            _status, form = start_form(state, e.manifest.id)
-            repo = str(((form or {}).get("project") or {}).get("path") or "")
-            if not repo:
-                return 409, {"error": "Open the project it worked on, then start it again."}
-    except OSError as exc:
-        return 500, {"error": f"The run could not be prepared: {type(exc).__name__}."}
-    task = str(_entry_node(wf).get("task") or "")
-    goal = task.splitlines()[0][:200] if task else e.manifest.outcome
-    compute = str(record.get("compute") or "local")
-    return launch(state, new, fresh, model=str(record.get("model") or "") or NO_MODEL,
-                  usd=float(record.get("max_usd") or 0) or 1.0, goal=goal, repo=repo,
-                  second=str(record.get("second_model") or ""),
-                  machine="" if compute == "local" else compute,
-                  search=record.get("search") is not False,
-                  test_command=str(record.get("test_command") or ""))
 
 
 # Returns: The GitHub repository publishing reaches: a test's stand-in (UIState.github_git),
@@ -1709,10 +1669,9 @@ def publish_step(state, run_id: str, body: dict) -> tuple[int, dict]:
 
 # ------------------------------------------------------------------ routes
 
-_START = re.compile(r"^/api/catalog/([a-z0-9][a-z0-9-]{1,62})/start$")
 _RUN = re.compile(r"^/api/entry-runs/([^/]+)(?:/(decide|pause|resume|stop|publish|"
                   r"approve-action|answer|live|deliverables|change|steer|hold|graph|propose|"
-                  r"proposal|again))?$")
+                  r"proposal))?$")
 
 
 # What each node of a host workflow is called when it has run, by how it ended.
@@ -2035,10 +1994,6 @@ def hold(state, run_id: str, body: dict) -> tuple[int, dict]:
 
 # Answers the GETs this module owns. Returns: True when it answered.
 def get(handler, path: str, query: dict) -> bool:
-    m = _START.match(path)
-    if m:
-        handler._json(*start_form(handler.state, m.group(1)))
-        return True
     if path == "/api/entry-runs":
         handler._json(200, listing(handler.state))
         return True
@@ -2076,10 +2031,6 @@ def get(handler, path: str, query: dict) -> bool:
 
 # Answers the POSTs this module owns (body already parsed). Returns: True when it answered.
 def post(handler, path: str, body: dict) -> bool:
-    m = _START.match(path)
-    if m:
-        handler._json(*start(handler.state, m.group(1), body))
-        return True
     m = _RUN.match(path)
     if m and m.group(2):
         rid, act = m.group(1), m.group(2)
@@ -2089,8 +2040,6 @@ def post(handler, path: str, body: dict) -> bool:
             handler._json(*pause(handler.state, rid))
         elif act == "resume":
             handler._json(*resume(handler.state, rid, body))
-        elif act == "again":
-            handler._json(*again(handler.state, rid))
         elif act == "publish":
             handler._json(*publish_step(handler.state, rid, body))
         elif act == "approve-action":

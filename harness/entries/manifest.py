@@ -1247,6 +1247,29 @@ class ModifierSupport(_Strict):
 class Risk(_Strict):
     tier: Literal["R0", "R1", "R2", "R3"] = "R0"
     reasons: tuple[str, ...] = ()
+    # What the person confirms, in their own words, before each run of a dual-use entry
+    # starts ("I'm allowed to analyse the file I give it"): a plan or run that uses it waits
+    # until they tick it for that run (harness.ui.plan_runs, harness.ui.host_runs.start_form),
+    # and nothing of Haskap's ever confirms it for them. "" for an entry that asks none.
+    confirm: str = ""
+
+
+# How an entry uses one of the third-party accounts it declares (``accounts``): needed for
+# its main work (``required``, ``why`` the feature it needs it for), or optional (``why``
+# what connecting it adds). An account left out of ``account_use`` is optional, and its
+# own description (harness.entries.accounts.Account.what) says what it adds.
+class AccountUse(_Strict):
+    required: bool = False
+    why: str = ""
+
+
+# Programs of the person's own an entry uses where they are installed, never needs (REA's
+# Ghidra, IDA, JADX, Binwalk, TShark): their names, what works without them, and how to add
+# them, said on its card's "Works best with" line.
+class OptionalTools(_Strict):
+    names: tuple[str, ...]
+    without: str
+    how: str
 
 
 class Tests(_Strict):
@@ -1455,13 +1478,29 @@ class PackPlugin(_Strict):
 # A pack's own account with its vendor (Impeccable's), kept in a folder of Haskap's for this
 # entry (harness.entries.vendor_signins) that is bound read-write into its host's jail on every run,
 # its tools pointed at it by their own settings (``env``, "{account}" being the folder). The
-# person signs in by running the vendor's own sign-in command (``signin``) in their own
-# terminal, as Haskap shows it; Haskap never runs it and never reads the credential: it reads
-# only the vendor's own signed-in marker (``state_file``, a JSON file that holds no secret,
-# whose ``state_key`` is true when signed in).
+# person signs in with the Sign in button on its page or plan card, which runs the vendor's own
+# sign-in command (``signin``) in a sandbox of its own, its window opened on the person's
+# screen or its questions in a guided terminal on the page (harness.entries.vendor_signin_session);
+# Haskap never reads the credential: it reads only the vendor's own signed-in marker
+# (``state_file``, a JSON file that holds no secret, whose ``state_key`` is true when signed in).
 class PackAccount(_Strict):
     # The account as the person reads it ("Impeccable account").
     name: str
+    # Whether the pack cannot do its work without it (Unity's editor needs its licence, SteamCMD
+    #   uploads as the person's Steam account): a plan or run that uses it waits until the
+    #   person signed in. False: optional, ``adds`` says what signing in adds.
+    required: bool = False
+    # What signing in adds, for an optional account ("signing in keeps your critiques and
+    #   audits"); "" for a required one.
+    adds: str = ""
+    # The vendor (as the page says "Sign in to <vendor>"): "Unity", "Steam".
+    vendor: str = ""
+    # How its sign-in shows: "window" (the vendor's own window, opened on the person's screen:
+    #   Unity Hub, Burp Suite) or "terminal" (its questions in a guided terminal on the page).
+    signin_how: Literal["window", "terminal"] = "terminal"
+    # A question asked before the sign-in starts, its answer put where ``signin`` says
+    #   "{answer}" as one argument ("Your Steam account name"); "" for none.
+    signin_asks: str = ""
     env: dict[str, str] = Field(default_factory=dict)
     # Folders under a home where the vendor's own tools keep their sign-in, activation or
     #   licence, for tools that have no setting to keep it elsewhere (Unity's licence in
@@ -1515,6 +1554,11 @@ class PackAccount(_Strict):
                                  f"{h!r}")
         if not self.signin.strip():
             raise ValueError("pack.account signin is the vendor's own sign-in command")
+        if ("{answer}" in self.signin) != bool(self.signin_asks):
+            raise ValueError("pack.account signin_asks is the question whose answer is "
+                             "{answer} in signin: name both or neither")
+        if self.required and self.adds:
+            raise ValueError("pack.account adds says what an optional account adds")
         p = Path(self.state_file)
         if not self.state_file or p.is_absolute() or ".." in p.parts:
             raise ValueError("pack.account state_file is a file in the account folder")
@@ -1536,6 +1580,17 @@ class Pack(_Strict):
     #   (a name the pack has is the pack's), its settings never over the pack's
     #   (harness.entries.broker, _companions).
     companions: tuple[str, ...] = ()
+    # What each companion is used for, in the person's words ({"android-sdk": "Android
+    #   export"}), said on its card's "Works best with" line beside a link to its card.
+    companion_uses: dict[str, str] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _companion_uses_named(self) -> Pack:
+        stray = [c for c in self.companion_uses if c not in self.companions]
+        if stray:
+            raise ValueError(f"pack.companion_uses names entries not among its companions: "
+                             f"{stray}")
+        return self
     # Programs of the pack's own installation (install.method release: the engine its
     #   instructions run, such as Godot), by the command name its instructions call them by
     #   ({"godot": "<path in the installation>"}): each is bound read-only into its host's
@@ -1785,6 +1840,11 @@ class EntryManifest(_Strict):
     # messaging bot, an image service's key), connected in Settings and handed to its run only
     # at run time; () for none.
     accounts: tuple[str, ...] = ()
+    # How it uses each of them: needed (for which feature) or optional (what it adds)
+    # (AccountUse); an account not named here is optional. Keys are among ``accounts``.
+    account_use: dict[str, AccountUse] = Field(default_factory=dict)
+    # Programs of the person's own it uses where they are installed (OptionalTools), or None.
+    optional_tools: OptionalTools | None = None
     # Things a person should know before using it, in plain words, shown in its View workflow
     # (e.g. a part an outside service's terms keep Haskap from running); () for none.
     notices: tuple[str, ...] = ()
@@ -2000,6 +2060,11 @@ class EntryManifest(_Strict):
         if self.pack is not None and self.pack.accounts_env and not self.accounts:
             raise ValueError("pack.accounts_env holds the keys of the accounts it declares "
                              "(accounts), and it declares none")
+        stray = [a for a in self.account_use if a not in self.accounts]
+        if stray:
+            raise ValueError(f"account_use names accounts it does not declare: {stray}")
+        if any(u.required and not u.why for u in self.account_use.values()):
+            raise ValueError("account_use says what a required account is needed for (why)")
         if self.network.hosted_search and (self.models is None or self.models.protocol not in (
                 "anthropic-messages", "openai-responses")):
             raise ValueError("network.hosted_search is for an entry whose requests speak "

@@ -99,8 +99,8 @@ def _click_at(page, x: int, y: int) -> None:
 # workflow and View graph (disabled, said why, for an entry whose graph is not drawn yet). View
 # workflow opens a pop-up over the Catalog at the entry's address, the mockup's W2: the project's
 # line (GitHub mark, owner / repo, ↗, linked at the pinned version), what it does, a thin line
-# and the rows Pinned version, Licence, Made by and Risk (a word); none of what it is for, where
-# it works, what it takes and makes, how a run goes, the start form, its runs or a graph. Escape
+# and the rows Pinned version, Licence, Made by, Runs on and Risk (a word); none of what it is
+# for, where it works, what it takes and makes, how a run goes, the start form, its runs or a graph. Escape
 # and a click outside close it, focus back on the button; its address opens it on a fresh page. On a phone the tabs wrap and nothing scrolls
 # sideways.
 def test_catalog_shelves_as_tabs_and_view_workflow(journey, tmp_path, monkeypatch):
@@ -205,9 +205,10 @@ def test_catalog_shelves_as_tabs_and_view_workflow(journey, tmp_path, monkeypatc
         assert entry["slug"].startswith("SWE-agent / mini-swe-agent") and entry["slug"].endswith("↗"), entry
         assert entry["mark"] and int(entry["name"]) >= 600, entry
         assert entry["order"] == ["entry-repo", "entry-summary", "cat-sep", "catalog-credit"], entry
-        assert entry["facts"] == ["Pinned version", "Licence", "Made by", "Risk"], entry
+        assert entry["facts"] == ["Pinned version", "Licence", "Made by", "Runs on", "Risk"], entry
         assert entry["values"][0] == "v2.4.6" and entry["values"][1] == "MIT", entry
-        assert entry["risk"] == "Low" and entry["values"][3] == "Low" + entry["about"], entry
+        assert entry["values"][3].startswith("Linux"), entry
+        assert entry["risk"] == "Low" and entry["values"][4] == "Low" + entry["about"], entry
         assert entry["about"].startswith("It works only in its sandbox on your files."), entry
         assert not entry["heads"] and not entry["credit"] and entry["boxes"] == 0, entry
         assert not TIER_CODE.search(entry["text"]), entry["text"]
@@ -428,7 +429,7 @@ def test_view_workflow_says_what_its_risk_means(journey, tmp_path):
         assert got["about"] == got["want"] and got["about"], (eid, width, got)
         assert got["color"] == got["dim"] and got["below"] and got["inRow"], (eid, width, got)
         assert got["size"] < 14.5 and not got["lists"] and not got["boxed"] and not got["wide"], got
-        assert got["facts"] == ["Pinned version", "Licence", "Made by", "Risk"], got
+        assert got["facts"] == ["Pinned version", "Licence", "Made by", "Runs on", "Risk"], got
         assert not TIER_CODE.search(got["text"]), got["text"]
     assert seen[("claude-code", 1440)]["word"] == "Low"
     assert seen[("claude-code", 1440)]["about"] == "It works only in its sandbox on your files."

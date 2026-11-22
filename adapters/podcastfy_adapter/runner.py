@@ -187,6 +187,18 @@ def parse_task(text: str) -> dict:
             "topic": settings.get("topic", "").strip()}
 
 
+# Returns: The accounts a run on ``task`` needs connected, each with what for: ElevenLabs for
+#   "voices: elevenlabs" ([] otherwise, or for a task it cannot read: prepare says why). A
+#   plan waits for it before Start (harness.ui.plan_runs.task_accounts_missing), as prepare
+#   refuses without it.
+def accounts_needed(task: str) -> list[tuple[str, str]]:
+    try:
+        req = parse_task(task)
+    except ValueError:
+        return []
+    return [("elevenlabs", "its ElevenLabs voices")] if req["tts"] == "elevenlabs" else []
+
+
 # Returns: The pictures among its documents (the ``documents`` input, else the workspace),
 #   at most MAX_IMAGES.
 def images_of(ctx) -> list[Path]:

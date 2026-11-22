@@ -93,7 +93,8 @@
 #                                           (harness.ui.memory_routes)
 # GET  /api/composer/models, POST /api/composer/model, /api/composer/pin   the composer's
 #                                           model picker (harness.ui.model_picker)
-# GET/POST /api/entry-accounts...          catalog entries' own accounts
+# GET/POST /api/entry-accounts..., /api/entry-signin/<id>...   catalog entries' own accounts,
+#                                           and a pack's sign-in with its vendor
 #                                           (harness.ui.entry_accounts_routes)
 # GET  /api/entry-setup, /api/entry-memory, /api/entries/<id>/..., POST ...   an installed
 #                                           entry's Setup (harness.ui.entry_setup_routes)

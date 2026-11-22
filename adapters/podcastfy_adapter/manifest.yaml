@@ -130,6 +130,16 @@ network:
 # Its own accounts (harness.entries.accounts), connected on its page's Setup: ElevenLabs for its
 # ElevenLabs voices, its key written only into the run's own .env.
 accounts: [elevenlabs]
+# Optional: Kokoro on this computer is its voice unless the task asks for ElevenLabs's voices
+# (voices: elevenlabs), which then need your account; its plan waits until it is connected
+# (runner.accounts_needed).
+account_use:
+  elevenlabs: {why: "ElevenLabs's voices instead of Kokoro's, when the task says voices: elevenlabs."}
+notices:
+  - >-
+    Its voices are Kokoro's by default, made on this computer. With "voices: elevenlabs" in the task it uses
+    ElevenLabs's voices on your own ElevenLabs account instead, billed to your account, outside
+    your spending limit; connect it in this entry's Setup first.
 sandbox:
   # It only reads the workspace (its documents when none are given); it writes into its
   # outputs folder.

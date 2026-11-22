@@ -11,17 +11,24 @@
 //   installed with Install again (entryUninstall*). Each "View …" opens
 //   a pop-up over the Catalog: View graph (#catalog/<id>/graph) draws the entry's own steps with
 //   Haskap's ring around them; View workflow (#catalog/<id>) is the entry's project on GitHub (its
-//   mark, owner / repo, linked at the pinned version), what it does, and four rows: pinned
-//   version, licence, who made it and its risk in a word (never the tier's code) with what that
-//   means for it under the word, in dim text; a skill pack's has Use it under them (catalogUse:
-//   Ask Haskap to use it, Make an agent with it, Add to a workflow, or Install first). At the top,
+//   mark, owner / repo, linked at the pinned version), what it does, and its rows: pinned
+//   version (a commit with no tag behind a details), licence, who made it, where it runs, its
+//   risk in a word (never the tier's code) with what that means for it under the word, in dim
+//   text, and its accounts (needed, optional, billed outside your spending limit); its "Works
+//   best with" line (catalogWorksBest, on its card too: a GPU, a companion entry linked to its
+//   page, your own programs and how to add them); its own account with its vendor (Sign in, run
+//   in a sandbox: page/entry_setup.js entrySigninBox); a skill pack's has Use it under them
+//   (catalogUse: Ask Haskap to use it, Make an agent with it, Add to a workflow, or Install
+//   first). A card says where the entry runs, and an entry this computer cannot run has Install
+//   off with the reason beside it before it is pressed (install_block). At the top,
 //   All · Agents · Skill packs filters the cards, keeping each shelf's groups and star order, and is
 //   remembered by this browser only (catalogFilter*).
 // Used by: index.html (render, the popstate handler: catalogKeep); reads GET
 //   /api/catalog, /api/catalog/<id>/graph and /api/catalog/installs, and posts
 //   /api/catalog/<id>/install and /api/catalog/<id>/uninstall (harness.ui.entries_routes,
 //   harness.entries.install_queue: the files are the installer's to remove, never this page's), and
-//   GET /api/entry-runs (harness.ui.host_runs). Graphs are drawn by page/graph.js
+//   GET /api/entry-runs (harness.ui.host_runs). Nothing here starts a run: Use it asks Haskap in a
+//   new conversation. Graphs are drawn by page/graph.js
 //   (window.HaskapGraph.mountGraph); pop-ups are index.html's sheet().
 
 const CATALOG_CSS = `
@@ -31,10 +38,22 @@ const CATALOG_CSS = `
 .cat-shelf{display:grid;gap:10px;min-width:0}.cat-shelf>p.cat-blurb{margin:0;color:var(--dim);font-size:13px}
 .cat-shelf h4.cat-group{margin:8px 0 -2px;font-size:11.5px;font-weight:650;letter-spacing:.06em;text-transform:uppercase;color:var(--faint)}
 .cat-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(250px,100%),1fr));gap:12px}
-.cat-card{display:grid;grid-template-rows:auto auto auto 1fr;gap:7px;border:1px solid var(--line);border-radius:var(--r-card);padding:12px;background:var(--raised);min-width:0;text-align:left;color:inherit}
+.cat-card{display:flex;flex-direction:column;gap:7px;border:1px solid var(--line);border-radius:var(--r-card);padding:12px;background:var(--raised);min-width:0;text-align:left;color:inherit}
 .cat-card h4{margin:0;font-size:15px;overflow-wrap:anywhere}.cat-card p{margin:0;font-size:13px}
-.cat-card-acts{display:flex;flex-wrap:wrap;gap:6px;align-items:center;align-self:end;padding-top:4px}
+.cat-card-acts{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:auto;padding-top:4px}
 .cat-card-acts .dim{font-size:12px}
+/* Why Install is off on this computer, beside it (said before it is pressed). */
+.cat-install-why{font-size:12px;color:var(--ink);overflow-wrap:anywhere;min-width:0}
+/* "Works best with": one quiet line on the card and in View workflow. */
+.cat-card p.cat-works,.cat-entry p.cat-works{font-size:12.5px;color:var(--dim);overflow-wrap:anywhere}
+.cat-entry p.cat-works{margin:12px 0 0;font-size:13.5px;line-height:1.5}
+.cat-works-label{color:var(--ink);font-weight:550}
+.cat-works .cat-works-link{font-size:inherit;padding:0;min-height:0}
+.cat-card.cat-card-off p.cat-works{color:var(--faint)}
+.cat-facts details summary{cursor:pointer;color:var(--ink)}
+.cat-facts details .mono{display:block;margin-top:3px;color:var(--dim)}
+/* An account's line in View workflow and Setup: billed outside the limit, in plain words. */
+.cat-billed{color:var(--dim);font-size:13px}
 .cat-meta{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:var(--dim)}
 /* A card for an entry not installed here, greyed by the theme's own tokens (never opacity on the
    card, which would dim Install too): the page's ground under it, a notch below a card's raised
@@ -165,6 +184,41 @@ function catalogRepoLine(credit){
 // An entry's licence as its credit line says it: "MIT", "CC BY-NC 4.0 · non-free" or "MIT · needs
 // Claude Code" (its area, harness/entries/areas.py), or the licence alone from an older server.
 function catalogLicence(c){ return (c && (c.licence_line || c.licence)) || ''; }
+
+// An entry's pinned version in words: its tag ("v1.4.2"), or "Pinned commit" when it is pinned to a
+// commit with no tag (the commit itself is behind a details in View workflow, never on a card).
+function catalogVersion(c){
+  const v = (c && c.version) || '';
+  return c && c.commit && v && c.commit.startsWith(v) ? 'Pinned commit' : v;
+}
+
+// The "Works best with" line of entry e (its works_best: a GPU it uses when there is one, a
+// companion entry, the person's own programs), the same on its card and in View workflow; full:
+// View workflow's, which says what works without the programs and how to add them. A companion is
+// a link that opens its own View workflow. Returns the element, or null when there is nothing.
+function catalogWorksBest(e, full){
+  const parts = e.works_best || [];
+  if (!parts.length) return null;
+  const p = el('p', 'cat-works'); p.dataset.part = 'catalog-works-best';
+  p.append(el('span', 'cat-works-label', 'Works best with: '));
+  parts.forEach((x, i) => {
+    if (i) p.append(' · ');
+    const s = el('span'); s.dataset.kind = x.kind;
+    if (x.kind === 'companion' && x.entry) {
+      const [before, after] = String(x.text).split(x.name);
+      const a = el('button', 'link small cat-works-link', x.name); a.type = 'button'; a.dataset.part = 'catalog-works-companion';
+      a.dataset.entry = x.entry; a.setAttribute('aria-label', 'Open ' + x.name + '’s page');
+      a.onclick = ev => { ev.stopPropagation(); catalogPopOpen(x.entry, 'workflow', true); };
+      s.append(before || '', a, after || '');
+    } else if (x.kind === 'tools' && !full) s.append(String(x.text).split('. ')[0].replace(/\.$/, ''));
+    else s.append(String(x.text).replace(/\.$/, ''));
+    p.append(s);
+  });
+  p.append('.');
+  const tools = parts.find(x => x.kind === 'tools' && x.how);
+  if (full && tools) { const how = el('span', 'cat-works-how', ' ' + tools.how); how.dataset.part = 'catalog-works-how'; p.append(how); }
+  return p;
+}
 
 // ---- Installing an entry (POST /api/catalog/<id>/install: harness.entries.install_queue) ----
 
@@ -300,8 +354,9 @@ function catalogCard(e){
   c.append(el('h4', null, e.name), el('p', null, e.summary));
   const meta = el('div', 'cat-meta');
   const inst = el('span', null, entryInstallWords(e)); inst.dataset.part = 'catalog-installed';
-  meta.append(el('span', null, e.credit.version + ' · ' + catalogLicence(e.credit)),
+  meta.append(el('span', null, catalogVersion(e.credit) + ' · ' + catalogLicence(e.credit)),
     el('span', null, 'Risk: ' + catalogRisk(e.risk)), inst);
+  if (e.runs_on) { const ro = el('span', null, 'Runs on ' + e.runs_on); ro.dataset.part = 'catalog-runs-on'; meta.append(ro); }
   const box = el('div', 'entry-install'); box.dataset.part = 'catalog-install';
   if (entryCanUninstall(e)) {
     const un = el('button', 'link small cat-uninstall', 'Uninstall'); un.type = 'button'; un.dataset.part = 'catalog-uninstall';
@@ -331,14 +386,24 @@ function catalogCard(e){
       catalogFollow(c, e, ins, box, go, j);
     };
     ins.onclick = go;
-    if (e.licence_accept && !e.licence_accept.accepted) {
-      // A licence to accept first (its Setup, in its pop-up): Install opens it to read.
-      ins.textContent = 'Read licence to install'; ins.dataset.needsLicence = '1';
-      ins.setAttribute('aria-label', 'Read and accept ' + e.licence_accept.title + ' to install ' + e.name);
-      ins.onclick = () => catalogPopOpen(e.id, 'workflow', true);
+    if (e.install_block) {
+      // This computer cannot run it (its platform, or a display, container or browser it cannot
+      // give): Install is off before it is pressed, and says why beside it.
+      ins.disabled = true; ins.dataset.blocked = '1';
+      const why = el('span', 'cat-install-why', e.install_block); why.id = 'cat-noinstall-' + e.id; why.dataset.part = 'catalog-install-blocked';
+      why.title = e.install_block_why || e.install_block;
+      ins.setAttribute('aria-describedby', why.id);
+      acts.append(ins, why);
+    } else {
+      if (e.licence_accept && !e.licence_accept.accepted) {
+        // A licence to accept first (its Setup, in its pop-up): Install opens it to read.
+        ins.textContent = 'Read licence to install'; ins.dataset.needsLicence = '1';
+        ins.setAttribute('aria-label', 'Read and accept ' + e.licence_accept.title + ' to install ' + e.name);
+        ins.onclick = () => catalogPopOpen(e.id, 'workflow', true);
+      }
+      acts.append(ins);
+      if (e.install) catalogFollow(c, e, ins, box, go, e.install);
     }
-    acts.append(ins);
-    if (e.install) catalogFollow(c, e, ins, box, go, e.install);
   }
   if (e.has_graph) gr.onclick = () => catalogPopOpen(e.id, 'graph', true);
   else {
@@ -346,7 +411,10 @@ function catalogCard(e){
     const why = el('span', 'dim', 'Its graph is not drawn yet'); why.id = 'cat-nograph-' + e.id; why.dataset.part = 'catalog-no-graph';
     gr.setAttribute('aria-describedby', why.id); acts.append(why);
   }
-  c.append(meta, acts, box);
+  const best = catalogWorksBest(e, false);
+  c.append(meta);
+  if (best) c.append(best);
+  c.append(acts, box);
   return c;
 }
 
@@ -524,7 +592,7 @@ function catalogPopOpen(id, kind, pushed){
     // View graph keeps its credit line (version · licence · run unmodified · repository).
     const credit = el('p', 'cat-pop-credit'); credit.dataset.part = 'entry-credit-line';
     const repo = el('a', null, e.credit.repo); repo.href = e.credit.repo; repo.target = '_blank'; repo.rel = 'noopener noreferrer';
-    credit.append(e.credit.version + ' · ' + catalogLicence(e.credit) + ' · run unmodified · ', repo);
+    credit.append(catalogVersion(e.credit) + ' · ' + catalogLicence(e.credit) + ' · run unmodified · ', repo);
     head.after(credit);
     const pick = el('div'), box = el('div', 'cat-pop-graph'); box.dataset.part = 'entry-graph-box';
     s.body.append(pick, box);
@@ -598,24 +666,46 @@ function catalogFact(dl, name, value){ dl.append(el('dt', null, name)); const dd
 // version (its tag, else its commit's first 7 characters), Licence (its name, " · non-free" when it is not
 // free), Made by and Risk (its word, then under it what that means for this entry in dim text: the
 // tier's sentence and the manifest's reasons, risk.about, harness.ui.entries_routes.risk_about).
-// Once it is installed, its Setup (catalogSetup): what only this entry needs, never in global
-// Settings. Nothing else: how it runs and where it works are its graph's and the start form's. Its
-// footer has a quiet Uninstall when it can be (catalogWorkflowFoot).
+// Also where it runs (and why it cannot be installed here, when it cannot), its accounts and its
+// "Works best with" line. Once it is installed, its Setup (catalogSetup): what only this entry
+// needs, never in global Settings. How it runs is its graph's and Haskap's plan's. Its footer has
+// a quiet Uninstall when it can be (catalogWorkflowFoot).
 function catalogWorkflow(body, e){
   const page = el('div', 'cat-entry'); page.dataset.part = 'catalog-entry'; page.dataset.entry = e.id;
   const c = e.credit || {};
   const desc = el('p', 'cat-desc', e.summary); desc.dataset.part = 'entry-summary';
   const dl = el('dl', 'cat-facts'); dl.dataset.part = 'catalog-credit';
-  catalogFact(dl, 'Pinned version', el('span', 'mono', c.tag || (c.commit || '').slice(0, 7) || c.version || ''));
+  // Its tag; a commit with no tag is "A pinned commit", the commit itself behind a details.
+  if (c.tag) catalogFact(dl, 'Pinned version', el('span', 'mono', c.tag));
+  else {
+    const d = el('details'); d.dataset.part = 'catalog-pinned-commit';
+    d.append(el('summary', null, 'A pinned commit'), el('span', 'mono', c.commit || c.version || ''));
+    catalogFact(dl, 'Pinned version', d);
+  }
   catalogFact(dl, 'Licence', c.licence_short || catalogLicence(c)).dataset.part = 'catalog-licence';
   if (c.authors) catalogFact(dl, 'Made by', c.authors);
+  if (e.runs_on) {
+    const ro = catalogFact(dl, 'Runs on', e.runs_on); ro.dataset.part = 'catalog-runs-on-fact';
+    if (e.install_block_why && !e.installed) { const why = el('p', 'cat-risk-about', e.install_block_why); why.dataset.part = 'catalog-install-blocked-why'; ro.append(why); }
+  }
   const risk = catalogFact(dl, 'Risk', ''), word = el('span', null, catalogRisk(e.risk));
   word.dataset.part = 'catalog-risk'; risk.append(word);
   if ((e.risk || {}).about) {
     const about = el('p', 'cat-risk-about', e.risk.about); about.dataset.part = 'catalog-risk-about'; risk.append(about);
   }
+  // Its accounts, before it is installed too: the ones it needs, then one line of the optional ones.
+  const accts = e.accounts || [];
+  if (accts.length) {
+    const dd = catalogFact(dl, 'Accounts', ''); dd.dataset.part = 'catalog-accounts';
+    const need = accts.filter(a => a.required), opt = accts.filter(a => !a.required);
+    const billed = accts.filter(a => a.billed).map(a => a.name);
+    if (need.length) dd.append(el('div', null, 'Needs your ' + need.map(a => a.name).join(', ') + '.'));
+    if (opt.length) { const o = el('div', null, 'Optional: ' + opt.map(a => a.name).join(', ')); o.dataset.part = 'catalog-accounts-optional'; dd.append(o); }
+    if (billed.length) { const b = el('p', 'cat-risk-about', billed.join(', ') + ': billed to your account, outside your spending limit.'); b.dataset.part = 'catalog-accounts-billed'; dd.append(b); }
+  }
   const foot = el('div', 'cat-pop-foot'); foot.dataset.part = 'entry-workflow-foot';
   page.append(catalogRepoLine(c), desc, el('div', 'cat-sep'), dl);
+  const best = catalogWorksBest(e, true); if (best) page.append(best);
   // What a person should know before using it (its manifest's notices), each in a notice box.
   for (const n of e.notices || []) { const p = el('p', 'cat-notice', n); p.dataset.part = 'catalog-notice'; p.setAttribute('role', 'note'); page.append(p); }
   catalogSetup(page, e);
@@ -639,24 +729,18 @@ function catalogSetup(page, e){
   const h = el('h4', null, 'Setup'); h.id = 'cat-setup-h-' + e.id; box.setAttribute('aria-labelledby', h.id);
   const dl = el('dl', 'cat-facts'); box.append(h, dl);
   if (e.images) catalogFact(dl, 'Images', e.images.how).dataset.part = 'catalog-images';
-  if (e.signin) catalogAccount(catalogFact(dl, e.signin.name, ''), e.signin);
+  if (e.signin) catalogAccount(catalogFact(dl, e.signin.name, ''), e);
   page.append(box);
 }
 
-// An entry's own account (into dd): "Signed in" with the sign-out command, or "Signed out" with
-// the vendor's own sign-in command to run in the person's own terminal, each with a Copy button;
-// "Install it first" while it is not installed. Haskap never runs either command.
-function catalogAccount(dd, a){
+// Entry e's own account with its vendor (into dd): Signed in, Not signed in (a required one), or
+// "Optional: <what signing in adds>", with Sign in (Sign out, or Open its window, once signed in),
+// which runs the vendor's own sign-in in a sandbox of its own (page/entry_setup.js
+// entrySigninBox). No command or path is shown.
+function catalogAccount(dd, e){
   dd.dataset.part = 'catalog-account';
-  const state = el('span', null, a.signed_in ? 'Signed in' : 'Signed out'); state.dataset.part = 'catalog-account-state';
-  dd.append(state);
-  const cmd = a.signed_in ? a.signout : a.signin;
-  if (!cmd) { if (!a.signed_in) dd.append(el('p', 'cat-risk-about', 'Install it first; then its sign-in command is shown here.')); return; }
-  dd.append(el('p', 'cat-risk-about', a.signed_in ? 'To sign out, run this in your own terminal:' : 'To sign in, run this in your own terminal and answer its own questions there (some open your browser, some ask for a code such as Steam Guard’s):'));
-  const code = el('code', 'mono', cmd); code.dataset.part = 'catalog-account-command';
-  const copy = el('button', 'ghost small', 'Copy'); copy.type = 'button';
-  copy.addEventListener('click', () => { try { navigator.clipboard.writeText(cmd); copy.textContent = 'Copied'; } catch (_) {} });
-  dd.append(code, copy);
+  const a = e.signin;
+  dd.append(entrySigninBox(e.id, a, v => { a.signed_in = !!v.signed_in; }));
   // A program that updates itself (SteamCMD): the version it last updated itself to.
   if (a.updated_to) { const u = el('p', 'cat-risk-about', 'It updated itself to version ' + a.updated_to + (a.updated_at ? ' (recorded ' + String(a.updated_at).replace('T', ' ').replace('+00:00', ' UTC') + ')' : '') + '.'); u.dataset.part = 'catalog-account-updated'; dd.append(u); }
 }

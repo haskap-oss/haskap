@@ -92,6 +92,13 @@ network:
 # Its own accounts (harness.entries.accounts), connected on its page's Setup and written only
 # into the run's own config.toml.
 accounts: [pexels, pixabay, upload-post]
+# All optional: it makes its video from the clips you give it. A task that asks for Pexels or
+# Pixabay footage, or for posting, needs that account, and its plan waits until it is
+# connected (runner.accounts_needed).
+account_use:
+  pexels: {why: "Free stock footage from Pexels, when the task says footage: pexels."}
+  pixabay: {why: "Free stock footage from Pixabay, when the task says footage: pixabay."}
+  upload-post: {why: "Posting the finished video to TikTok, Instagram or YouTube (each post asks you first)."}
 sandbox:
   # It only reads the workspace (its materials when no folder is given); it writes its
   # video into its outputs folder.

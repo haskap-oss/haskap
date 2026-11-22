@@ -62,9 +62,13 @@ def test_its_licence_is_burps_own_preferences_in_haskaps_folder(tmp_path, monkey
     monkeypatch.setattr(install, "installed", lambda _e: tmp_path / "inst")
     card = accounts.card(e)
     where = accounts.folder("burp-suite")
-    assert card["signin"] == (f"JAVA_TOOL_OPTIONS=-Djava.util.prefs.userRoot={where}/java-prefs "
-                              f"{tmp_path}/inst/jdk/bin/java -jar "
-                              f"{tmp_path}/inst/burp/burpsuite_desktop.jar")
+    # Required, its own window on the person's screen: a plan waits until it is signed in.
+    assert card["required"] is True and card["how"] == "window" and card["vendor"] == "Burp Suite"
+    assert accounts.blocker(e) == "Sign in to Burp Suite first."
+    got = accounts.launch(e, "signin")
+    assert got["argv"] == [f"{tmp_path}/inst/jdk/bin/java", "-jar",
+                           f"{tmp_path}/inst/burp/burpsuite_desktop.jar"]
+    assert got["env"]["JAVA_TOOL_OPTIONS"] == f"-Djava.util.prefs.userRoot={where}/java-prefs"
     assert accounts.env(a, where) == {
         "JAVA_TOOL_OPTIONS": f"-Djava.util.prefs.userRoot={where}/java-prefs"}
     prefs = tmp_path / "acct" / "java-prefs/.userPrefs/burp"

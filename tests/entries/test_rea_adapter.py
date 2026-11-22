@@ -57,7 +57,9 @@ def test_its_mcp_server_names_all_its_tools():
     assert len(mcp.tools) == len(set(mcp.tools))
     assert mcp.env["DO_NOT_TRACK"] == "1"
     assert mcp.env["REA_TELEMETRY"] == "off"
-    assert mcp.env["REA_ACCEPT_DISCLAIMER"] == "1"
+    # Never accepted for the person by default: they confirm on each run's card.
+    assert "REA_ACCEPT_DISCLAIMER" not in mcp.env
+    assert "allowed to analyse" in m.risk.confirm
 
 
 def test_its_tools_are_valid_and_unique():

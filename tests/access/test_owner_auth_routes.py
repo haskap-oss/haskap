@@ -65,7 +65,7 @@ def routes() -> list[str]:
     out |= {"/api/run/x/results", "/api/run/x/result", "/api/run/x/result-slides",
             "/api/run/x/result-frame", "/api/entry-runs", "/api/entry-runs/x",
             "/api/entry-runs/x/publish", "/api/entry-runs/x/stop", "/api/catalog",
-            "/api/catalog/x/start"}
+            "/api/catalog/x/install", "/api/entry-signin/x"}
     return sorted(out)
 
 

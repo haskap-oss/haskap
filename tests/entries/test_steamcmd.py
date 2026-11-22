@@ -132,21 +132,30 @@ def test_its_settings_name_the_pinned_loader_and_not_on_a_mac(tmp_path):
     (mac / "steamcmd-bootstrap").chmod(0o755)
 
 
-def test_the_sign_in_is_a_command_for_the_persons_terminal(tmp_path, monkeypatch):
+def test_the_sign_in_asks_the_account_name_and_is_required(tmp_path, monkeypatch):
     inst = tmp_path / "inst"
     _standin(inst)
     monkeypatch.setattr(install, "installed", lambda e: inst)
     card = accounts.card(_steam())
     where = accounts.folder("steamcmd")
     assert card["name"] == "Steam account" and card["signed_in"] is False
-    assert card["signin"].startswith(f"DEBUGGER='{inst}/{LOADER} --library-path ")
-    assert card["signin"].endswith(f"HOME={where}/home {where}/steamcmd/steamcmd.sh "
-                                   "+login YOUR_STEAM_ACCOUNT_NAME +quit")
+    assert card["required"] is True and card["how"] == "terminal"
+    assert card["asks"] == "Your Steam account name"
+    assert accounts.blocker(_steam()) == "Sign in to Steam first."
+    got = accounts.launch(_steam(), "signin", "gabe_n")
+    assert got["env"]["DEBUGGER"].startswith(f"{inst}/{LOADER} --library-path ")
+    assert got["env"]["HOME"] == f"{where}/home"
+    # The answer is one argument of SteamCMD's own +login, never parsed as more.
+    assert got["argv"] == [f"{where}/steamcmd/steamcmd.sh", "+login", "gabe_n", "+quit"]
+    for bad in ("", "a b", "x;rm -rf ~", "$(id)"):
+        with pytest.raises(ValueError, match="Steam account name"):
+            accounts.launch(_steam(), "signin", bad)
     # The card seeds its folder, so the sign-in works before the first run.
     assert (where / "steamcmd" / "steamcmd.sh").is_file()
     (where / "steamcmd" / "config").mkdir()
     (where / "steamcmd" / "config" / "config.vdf").write_text('"InstallConfigStore" {}\n')
     assert accounts.card(_steam())["signed_in"] is True
+    assert accounts.blocker(_steam()) == ""
     (inst / "steamcmd-bootstrap").chmod(0o755)
 
 

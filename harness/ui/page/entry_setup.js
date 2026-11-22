@@ -9,7 +9,12 @@
 //   their sha256), the platforms it runs on, and Delete what it keeps. Also: Settings' one
 //   generic row of the installed entries with something to set up (none: no row), Settings >
 //   Memory's entries' memory under each entry's name, and the Connect in place a plan or run
-//   card shows for an account its entry can use that is not connected (entryAccountsInline).
+//   card shows for an account a step needs that is not connected (entryAccountsInline), with one
+//   quiet line of the optional ones (entryOptionalAccounts). Each account row says whether the
+//   entry needs it (for what) or what it adds, and when its service bills the person outside
+//   the spending limit; Settings counts only the needed ones. A skill pack's own account with
+//   its vendor has Sign in (entrySigninBox: the vendor's own sign-in in a sandbox of its own, a
+//   window on your screen or a guided terminal here, never a command or path to copy).
 //   A licence the entry asks to be accepted before it is installed (Google's Android SDK
 //   licence) is the one part shown before then too: its text, Accept (POST
 //   /api/entries/<id>/licence/accept with the shown text's sha256), and once accepted, who
@@ -17,7 +22,8 @@
 // Used by: page/catalog.js (catalogWorkflow: drawEntrySetup), index.html drawSystemSection
 //   (drawInstalledEntriesRow), page/memory.js (drawEntryMemory), page/plan.js
 //   (entryAccountsInline); reads GET /api/entries/<id>/setup, /api/entries/<id>/home-file,
-//   /api/entry-setup, /api/entry-memory and POSTs /api/entry-accounts/<id>[/disconnect],
+//   /api/entry-setup, /api/entry-memory, /api/entry-signin/<id> and POSTs
+//   /api/entry-signin/<id>[/signout|/answer|/cancel], /api/entry-accounts/<id>[/disconnect],
 //   /api/entries/<id>/services/<point>/start, /api/entries/<id>/home/delete
 //   (harness.ui.entry_accounts_routes, harness.ui.entry_setup_routes).
 
@@ -29,6 +35,13 @@ const ENTRY_SETUP_CSS = `
 .es-files{display:flex;gap:6px;flex-wrap:wrap}
 .es-mono{font-family:var(--mono);font-size:12.5px;overflow-wrap:anywhere}
 .es-inline{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:13.5px;margin:6px 0}
+.es-signin{display:grid;gap:8px;min-width:0}.es-signin p{margin:0}
+.es-signin .set-steps,.es-signin ol{margin:0}
+.es-signin-log{max-height:220px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-family:var(--mono);font-size:12px;margin:0;padding:10px;
+  border:1px solid var(--line);border-radius:var(--r-box);background:var(--panel);color:var(--ink)}
+.es-sums summary{cursor:pointer;font-size:12.5px}.es-sums .es-mono{margin-top:3px}
+.es-optional{margin:6px 0;font-size:13px;color:var(--dim);overflow-wrap:anywhere}
+.es-optional .link{font-size:inherit;padding:0;min-height:0}
 .es-licence-text{max-height:260px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-family:var(--mono);font-size:12px;margin:0;padding:10px;border:1px solid var(--line, rgba(127,127,127,.3));border-radius:8px}
 `;
 (() => { const st = document.createElement('style'); st.textContent = ENTRY_SETUP_CSS; document.head.append(st); })();
@@ -86,18 +99,135 @@ function entryAccountPop(a, done){
   setTimeout(() => { const f = form.querySelector('input'); if (f) f.focus(); }, 0);
 }
 
-// Returns: account a's row in a Setup: its name and what it is for, its tag, Connect or Change.
+// What a billed account's row says (harness.entries.accounts.BILLED_WORDS).
+const ENTRY_BILLED = 'Billed to your account, outside your spending limit.';
+
+// Returns: account a's row in a Setup: its name, "Needed for <feature>" or "Optional: <what it
+// adds>", that it is billed outside your spending limit when it is, its tag, Connect or Change.
 function entryAccountRow(a, redraw){
   const r = el('div', 'es-row'); r.dataset.part = 'entry-account'; r.dataset.account = a.id; r.dataset.connected = a.connected ? '1' : '0';
-  const g = el('div', 'es-grow'); g.append(el('b', null, a.name), el('div', 'dim', a.what));
+  r.dataset.required = a.required ? '1' : '0';
+  const g = el('div', 'es-grow');
+  const why = a.why || a.what || '';
+  const use = el('div', 'dim', a.required ? 'Needed for ' + why.charAt(0).toLowerCase() + why.slice(1) : 'Optional: ' + why);
+  use.dataset.part = 'entry-account-use';
+  g.append(el('b', null, a.name), use);
+  if (a.billed) { const b = el('div', 'dim', ENTRY_BILLED); b.dataset.part = 'entry-account-billed'; g.append(b); }
   const b = el('button', 'small', a.connected ? 'Change' : 'Connect'); b.type = 'button'; b.dataset.part = 'entry-account-connect';
+  b.setAttribute('aria-label', (a.connected ? 'Change ' : 'Connect ') + a.name);
   b.onclick = () => entryAccountPop(a, () => redraw());
   r.append(g, entryAccountTag(a), b); return r;
 }
 
+// ---- A skill pack's own account with its vendor: Sign in, run in a sandbox of its own ----
+// (GET/POST /api/entry-signin/<id>..., harness.entries.vendor_signin_session.) A "window" sign-in
+// opens the vendor's own window on your screen; a "terminal" one shows its words here, with one
+// field for its next answer (a password field when it asks for one). Nothing typed is kept.
+
+// A corner notification that entry's sign-in with vendor ended signed in (or out).
+function entrySigninToast(words){
+  if (!document.querySelector('#toasts') || typeof toastLife !== 'function') { announce(words); return; }
+  const t = el('div', 'toast'); t.setAttribute('role', 'status'); t.dataset.part = 'entry-signin-toast';
+  const body = el('div', 'tb'); body.append(el('div', 'tt', words));
+  const x = el('button', 'icon ghost x', '×'); x.setAttribute('aria-label', 'Dismiss'); x.onclick = ev => { ev.stopPropagation(); t.remove(); };
+  t.append(el('span', 'dot ok'), body, x); t.onclick = () => t.remove();
+  document.querySelector('#toasts').append(toastLife(t, 12000));
+}
+
+// Returns: the Sign in box of entry id's own account a (its sign-in card: harness.entries.
+// vendor_signins.card): its state (Signed in; Not signed in, for one it needs; "Optional: <what
+// signing in adds>"), then Sign in (its question's field first when it asks one), or Sign out
+// (Open <vendor> for a window sign-in) once signed in; while one runs, what it says, and for a
+// terminal sign-in its words with one answer field, Send and Stop. done(view) after one ends.
+function entrySigninBox(id, a, done){
+  const box = el('div', 'es-signin'); box.dataset.part = 'entry-signin'; box.dataset.entry = id;
+  const url = '/api/entry-signin/' + encodeURIComponent(id);
+  let timer = null, last = '';
+  const stopPoll = () => { if (timer) clearTimeout(timer); timer = null; };
+  const poll = () => { stopPoll(); timer = setTimeout(async () => {
+    if (!box.isConnected) return;
+    const v = await api(url).catch(() => null);
+    if (v) show(v); }, 1500); };
+  const idle = (said, problem) => {
+    box.textContent = ''; box.dataset.state = 'idle';
+    const head = el('div', 'es-row');
+    const tag = setTag(a.signed_in ? 'Signed in' : a.required ? 'Not signed in' : 'Optional', a.signed_in ? 'ok' : '');
+    tag.dataset.part = 'entry-signin-state'; head.append(tag);
+    if (!a.signed_in && !a.required && a.adds) { const o = el('span', 'dim', a.adds); o.dataset.part = 'entry-signin-optional'; head.append(o); }
+    box.append(head);
+    if (said) { const p = el('p', problem ? 'problem' : 'dim', said); p.dataset.part = 'entry-signin-said'; p.setAttribute('role', problem ? 'alert' : 'status'); box.append(p); }
+    if (!a.can_sign_in) { box.append(el('p', 'dim', 'Install it first; then you can sign in here.')); return; }
+    if (!a.signed_in && (a.steps || []).length) { const s = setSteps(a.steps); s.dataset.part = 'entry-signin-steps'; box.append(s); }
+    const row = el('div', 'es-row');
+    let answer = null;
+    if (!a.signed_in && a.asks) {
+      const lab = el('label', 'set-field es-grow'); lab.append(el('span', null, a.asks));
+      answer = el('input'); answer.type = 'text'; answer.autocomplete = 'username'; answer.dataset.part = 'entry-signin-ask';
+      lab.append(answer); row.append(lab);
+    }
+    const act = a.signed_in ? (a.how === 'window' ? 'Open ' + a.vendor : a.can_sign_out ? 'Sign out' : '') : 'Sign in to ' + a.vendor;
+    if (act) {
+      const b = el('button', a.signed_in ? 'ghost small' : 'primary small', act); b.type = 'button'; b.dataset.part = a.signed_in && a.how !== 'window' ? 'entry-signout' : 'entry-signin-button';
+      b.onclick = async () => {
+        if (answer && !answer.value.trim()) { answer.focus(); return; }
+        b.disabled = true;
+        const out = await post(url + (a.signed_in && a.how !== 'window' ? '/signout' : ''), answer ? {answer: answer.value.trim()} : {}).catch(e => reachError(e));
+        if (!out || out.error) { idle((out && out.error) || 'It could not start.', true); return; }
+        show(out);
+      };
+      row.append(b);
+    }
+    if (row.childNodes.length) box.append(row);
+  };
+  const show = v => {
+    if (v.state !== 'running') {
+      stopPoll();
+      const was = a.signed_in; a.signed_in = !!v.signed_in;
+      if (v.state !== 'idle' && last === 'running') {
+        if (a.signed_in !== was || a.signed_in) entrySigninToast(a.signed_in ? 'Signed in to ' + a.vendor : 'Signed out of ' + a.vendor);
+        if (done) done(v);
+      }
+      last = v.state; idle(v.state === 'idle' ? '' : v.said, v.state !== 'idle' && !v.signed_in && v.action !== 'signout');
+      return;
+    }
+    last = 'running'; box.dataset.state = 'running';
+    const keep = box.querySelector('[data-part=entry-signin-answer]');
+    const typed = keep ? keep.value : '', focused = keep && document.activeElement === keep;
+    box.textContent = '';
+    const said = el('p', null, v.said); said.dataset.part = 'entry-signin-said'; said.setAttribute('role', 'status'); box.append(said);
+    if (v.how === 'terminal') {
+      const log = el('pre', 'es-signin-log'); log.dataset.part = 'entry-signin-log'; log.tabIndex = 0;
+      log.setAttribute('aria-label', a.vendor + '’s sign-in'); log.textContent = (v.lines || []).slice(-40).join('\n') + (v.prompt ? '\n' + v.prompt : '');
+      box.append(log); setTimeout(() => { log.scrollTop = log.scrollHeight; }, 0);
+      for (const l of v.links || []) { const p = el('p'), aa = el('a', null, 'Open ' + a.vendor + '’s sign-in page'); aa.href = l; aa.target = '_blank'; aa.rel = 'noopener noreferrer'; aa.dataset.part = 'entry-signin-link'; p.append(aa); box.append(p); }
+      if (v.can_answer) {
+        const form = el('form', 'es-row'); form.dataset.part = 'entry-signin-form';
+        const lab = el('label', 'set-field es-grow'); lab.append(el('span', null, v.secret ? 'Password (sent to ' + a.vendor + ', never kept)' : 'Your answer'));
+        const inp = el('input'); inp.type = v.secret ? 'password' : 'text'; inp.autocomplete = 'off'; inp.dataset.part = 'entry-signin-answer';
+        inp.value = typed; lab.append(inp);
+        const send = el('button', 'primary small', 'Send'); send.type = 'submit'; send.dataset.part = 'entry-signin-send';
+        form.append(lab, send);
+        form.onsubmit = async ev => { ev.preventDefault(); send.disabled = true;
+          const out = await post(url + '/answer', {text: inp.value}).catch(e => reachError(e)); inp.value = '';
+          if (out && !out.error) show(out); else { send.disabled = false; said.textContent = (out && out.error) || 'It could not be sent.'; } };
+        box.append(form);
+        if (focused) setTimeout(() => inp.focus(), 0);
+      }
+    }
+    const stop = el('button', 'ghost small', 'Stop'); stop.type = 'button'; stop.dataset.part = 'entry-signin-stop';
+    stop.onclick = async () => { stop.disabled = true; const out = await post(url + '/cancel', {}).catch(e => reachError(e)); if (out && !out.error) show(out); };
+    const r = el('div', 'es-row'); r.append(stop); box.append(r);
+    poll();
+  };
+  idle('');
+  // One already under way in this Haskap (opened elsewhere) is shown as it is.
+  api(url).then(v => { if (v && v.state === 'running') show(v); }).catch(() => {});
+  return box;
+}
+
 // A memory or skill file of entry id's home in a pop-up, rendered as Markdown.
 async function entryHomeFilePop(id, name, path){
-  const s = setPop(name + ' / ' + path, {wide: true, part: 'entry-home-file-pop'});
+  const s = setPop(name + ' · ' + entryHomeWords(path), {wide: true, part: 'entry-home-file-pop'});
   const doc = el('div', 'mem-doc'); doc.dataset.part = 'entry-home-doc'; s.body.append(doc);
   try {
     const d = await api('/api/entries/' + encodeURIComponent(id) + '/home-file?path=' + encodeURIComponent(path));
@@ -106,10 +236,31 @@ async function entryHomeFilePop(id, name, path){
   const close = el('button', 'primary', 'Close'); close.type = 'button'; close.onclick = s.close; s.foot.append(close);
 }
 
+// Returns: the checksums of packages list ([{name, version, sha256?, commit?}]) behind a
+// "Checksums" details, one line each ("name version · sha256 …" or "· commit …"), never on the
+// rows themselves.
+function entryChecksums(list){
+  const d = el('details', 'es-sums'); d.dataset.part = 'entry-checksums';
+  d.append(el('summary', 'dim', 'Checksums'));
+  for (const p of list || []) {
+    const sum = p.commit ? 'commit ' + p.commit : p.sha256 ? 'sha256 ' + p.sha256 : '';
+    if (sum) d.append(el('div', 'es-mono', p.name + ' ' + p.version + ' · ' + sum));
+  }
+  return d;
+}
+
+// Returns: what a file of an entry's home is called on its chip, in words: "Skill: greet" for a
+// skill's SKILL.md, "Memory: MEMORY" for a memory file (never its folder path).
+function entryHomeWords(path){
+  const parts = String(path).split('/');
+  if (/^skill\.md$/i.test(parts[parts.length - 1]) && parts.length > 1) return 'Skill: ' + parts[parts.length - 2];
+  return 'Memory: ' + parts[parts.length - 1].replace(/\.md$/i, '');
+}
+
 // Returns: a chip that opens file path of entry id's home (its name e.name).
 function entryHomeChip(id, name, path){
-  const b = el('button', 'ghost small', path.split('/').slice(-2).join('/')); b.type = 'button';
-  b.dataset.part = 'entry-home-file'; b.dataset.path = path; b.title = path;
+  const b = el('button', 'ghost small', entryHomeWords(path)); b.type = 'button';
+  b.dataset.part = 'entry-home-file'; b.dataset.path = path;
   b.onclick = () => entryHomeFilePop(id, name, path); return b;
 }
 
@@ -170,7 +321,7 @@ async function drawEntrySetup(box, e){
     for (const sv of s.services) {
       const run = (d.running || {})[sv.id];
       const r = el('div', 'es-row'); r.dataset.part = 'entry-service'; r.dataset.service = sv.id;
-      const gg = el('div', 'es-grow'); gg.append(el('b', null, sv.id), el('div', 'dim', sv.summary));
+      const gg = el('div', 'es-grow'); gg.append(el('b', null, sv.summary));
       const msg = el('span', 'dim'); msg.setAttribute('role', 'status');
       r.append(gg, setTag(run ? 'Running' : 'Stopped', run ? 'ok' : ''));
       if (run) {
@@ -192,7 +343,7 @@ async function drawEntrySetup(box, e){
     for (const j of s.schedules) {
       const r = el('div', 'es-row'); r.dataset.part = 'entry-schedule';
       r.append(el('span', 'es-grow', j.name || j.id), el('span', 'dim', (j.schedule || '') + (j.next ? ' · next ' + j.next : '')),
-        setTag(j.enabled ? 'On' : 'Off', j.enabled ? 'ok' : ''));
+        setTag(j.enabled ? 'Runs on schedule' : 'Paused', j.enabled ? 'ok' : ''));
       g.append(r);
     }
   }
@@ -204,15 +355,17 @@ async function drawEntrySetup(box, e){
     g.append(files.childNodes.length ? files : el('p', 'dim', 'Nothing yet: its memory and skills appear here after its runs.'));
     if ((s.packages || []).length) {
       const pk = el('div'); pk.dataset.part = 'entry-setup-packages';
-      pk.append(el('div', 'dim', 'Packages it installed (each checked against its sha256)'));
-      for (const p of s.packages) pk.append(el('div', 'es-mono', p.name + ' ' + p.version + (p.sha256 ? ' · sha256 ' + p.sha256.slice(0, 16) + '…' : '')));
+      pk.append(el('div', 'dim', 'Packages it installed, each checked before it was installed'));
+      for (const p of s.packages) pk.append(el('div', null, p.name + ' ' + p.version));
+      pk.append(entryChecksums(s.packages));
       g.append(pk);
     }
     const ex = s.extras || {};
     if ((ex.available || []).length || (ex.installed || []).length || (ex.refused || []).length || (ex.own || []).length) {
       const xg = el('div'); xg.dataset.part = 'entry-setup-extras';
-      xg.append(el('div', 'dim', 'Python extras (only what its own lock pins, each wheel checked against its sha256)'));
-      for (const p of ex.installed || []) { const r = el('div', 'es-mono', p.name + ' ' + p.version + (p.source ? ' · built from source' : '') + (p.commit ? ' · commit ' + String(p.commit).slice(0, 12) : ' · sha256 ' + String(p.sha256 || '').slice(0, 16) + '…') + (p['for'] ? ' · for ' + p['for'] : '')); r.dataset.part = 'entry-extra'; if (p.source) r.dataset.source = '1'; xg.append(r); }
+      xg.append(el('div', 'dim', 'Python extras (only what its own lock pins, each checked before it was installed)'));
+      for (const p of ex.installed || []) { const r = el('div', null, p.name + ' ' + p.version + (p.source ? ' · built from source' : '') + (p['for'] ? ' · for ' + p['for'] : '')); r.dataset.part = 'entry-extra'; if (p.source) r.dataset.source = '1'; xg.append(r); }
+      if ((ex.installed || []).length) xg.append(entryChecksums(ex.installed));
       if ((ex.own || []).length) {
         const o = el('div', 'es-mono', 'Added by its own installer when a tool asked: ' + ex.own.join(', ') + ' (every file checked against its lock)');
         o.dataset.part = 'entry-extra-own'; xg.append(o);
@@ -251,11 +404,7 @@ async function drawEntrySetup(box, e){
       const row = el('div', 'es-row'); row.append(del, ask); g.append(row);
     }
   }
-  if ((s.platforms || []).length) {
-    const g = group('Runs on', 'entry-setup-platforms');
-    const names = {'linux-x64': 'Linux (x86-64)', 'linux-arm64': 'Linux (ARM64)', 'darwin-x64': 'Mac (Intel)', 'darwin-arm64': 'Mac (Apple silicon)'};
-    g.append(el('p', null, s.platforms.map(p => names[p] || p).join(', ')));
-  }
+  // Where it runs is one of its page's rows (and on its card), not repeated here.
   box.append(sec);
 }
 
@@ -268,11 +417,19 @@ async function drawInstalledEntriesRow(page){
   card.dataset.part = 'installed-entries';
   const links = el('div', 'es-files');
   for (const x of list) {
+    // Only the accounts an entry needs are counted; optional ones are on one quiet line below.
     const b = el('button', 'ghost small', x.name + ((x.missing || []).length ? ' · ' + x.missing.length + ' to connect' : ''));
     b.type = 'button'; b.dataset.part = 'installed-entry-link'; b.dataset.entry = x.id;
+    if ((x.missing || []).length) b.title = 'Needs ' + x.missing.join(', ');
     b.onclick = () => open('catalog', x.id); links.append(b);
   }
-  card.append(setRow('Set up what an entry uses', 'Accounts, services, scheduled jobs and what it keeps, on each entry’s page.', links));
+  const box = el('div'); box.append(links);
+  const optional = [...new Set(list.flatMap(x => x.optional || []))];
+  if (optional.length) {
+    const p = el('p', 'es-optional', 'Optional: ' + optional.join(', ')); p.dataset.part = 'installed-entries-optional';
+    box.append(p);
+  }
+  card.append(setRow('Set up what an entry uses', 'Accounts, services, scheduled jobs and what it keeps, on each entry’s page.', box));
   page.append(card);
 }
 
@@ -292,18 +449,42 @@ async function drawEntryMemory(page){
   page.append(card);
 }
 
-// Returns: the Connect in place for missing (a start form's accounts_missing: [{entry, name,
-// accounts}]): one line per account, "<entry> can use your <account>, not connected" with
-// Connect (its entry's Connect pop-up); null when nothing is missing. onChange() after a change.
+// Returns: the Connect in place for missing (a plan's accounts_missing: [{entry, name, accounts,
+// for?}], the accounts it needs: an entry's required ones and those a step's task needs): one
+// line per account, "<entry> needs your <account> for <what>." (billed outside your spending
+// limit, when it is) with Connect (its Connect pop-up); null when nothing is missing.
+// onChange(account) after one is connected.
 function entryAccountsInline(missing, onChange){
   if (!(missing || []).length) return null;
   const box = el('div'); box.dataset.part = 'entry-accounts-inline';
   for (const m of missing) for (const a of m.accounts || []) {
     const r = el('div', 'es-inline'); r.dataset.part = 'entry-account-inline'; r.dataset.account = a.id;
-    r.append(el('span', null, m.name + ' can use your ' + a.name + ', which isn’t connected.'));
-    const b = el('button', 'small', 'Connect'); b.type = 'button'; b.dataset.part = 'entry-account-inline-connect';
+    const what = m.for || (a.required && a.why ? a.why.charAt(0).toLowerCase() + a.why.slice(1).replace(/\.$/, '') : '');
+    r.append(el('span', null, m.name + ' needs your ' + a.name + (what ? ' for ' + what : '') + '.'
+      + (a.billed ? ' ' + ENTRY_BILLED : '')));
+    const b = el('button', 'small', 'Connect ' + a.name); b.type = 'button'; b.dataset.part = 'entry-account-inline-connect';
     b.onclick = () => entryAccountPop(a, acc => { if (acc && acc.connected) { r.remove(); if (onChange) onChange(acc); } });
     r.append(b); box.append(r);
   }
   return box;
+}
+
+// Returns: one quiet line of the optional accounts not connected (a plan's accounts_optional:
+// [{entry, name, accounts}]): "Optional: Pexels, Pixabay, Upload-Post", each name opening its
+// Connect pop-up; null when there are none. onChange(account) after one is connected.
+function entryOptionalAccounts(optional, onChange){
+  const seen = new Map();
+  for (const m of optional || []) for (const a of m.accounts || []) if (!seen.has(a.id)) seen.set(a.id, a);
+  if (!seen.size) return null;
+  const p = el('p', 'es-optional'); p.dataset.part = 'entry-accounts-optional';
+  p.append('Optional: ');
+  [...seen.values()].forEach((a, i) => {
+    if (i) p.append(', ');
+    const b = el('button', 'link small', a.name); b.type = 'button'; b.dataset.part = 'entry-account-optional'; b.dataset.account = a.id;
+    b.title = (a.why || a.what || '') + (a.billed ? ' ' + ENTRY_BILLED : '');
+    b.setAttribute('aria-label', 'Connect ' + a.name + ' (optional)');
+    b.onclick = () => entryAccountPop(a, acc => { if (acc && acc.connected && onChange) onChange(acc); });
+    p.append(b);
+  });
+  return p;
 }

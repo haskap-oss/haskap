@@ -110,6 +110,23 @@ def parse_task(text: str) -> tuple[str, dict[str, str]]:
     return topic, settings
 
 
+# Returns: The accounts a run on ``task`` needs connected, each with what for: Pexels or
+#   Pixabay for "footage: pexels" or "footage: pixabay", Upload-Post for "post: ..."; [] when
+#   it needs none or the task cannot be read (prepare then says why). A plan waits for them
+#   before Start (harness.ui.plan_runs.task_accounts_missing), as prepare refuses without.
+def accounts_needed(task: str) -> list[tuple[str, str]]:
+    try:
+        _topic, settings = parse_task(task)
+    except ValueError:
+        return []
+    out = []
+    if settings["footage"] in ("pexels", "pixabay"):
+        out.append((settings["footage"], f"its {settings['footage'].title()} footage"))
+    if settings["post"]:
+        out.append(("upload-post", "posting the video"))
+    return out
+
+
 # Returns: Its command-line options for background music by ``music`` (parse_task's): its
 #   own random pick of its songs, none, or the one named, which must be in its songs folder
 #   ``songs``.

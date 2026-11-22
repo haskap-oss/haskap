@@ -20,14 +20,16 @@
 # Adoptium's sha256 (the same pins as Trail of Bits Skills'). The skill's own wrapper finds them
 # by its BURP_JAVA and BURP_JAR settings.
 #
-# Sign-in: the person starts Burp Suite in their own terminal, as this entry's page shows it,
-# with its preferences kept in Haskap's folder for this entry (Java's own java.util.prefs.userRoot
-# setting): there they accept PortSwigger's terms, enter their Professional licence key if they
-# have one, and add the burpsuite-project-file-parser extension the skill needs (BuffaloWill's;
-# it publishes no licence or build, so the person builds or downloads it themselves, as the skill
-# says). The same folder is bound into its host's jail, so the run's Burp has their licence and
-# extension. Haskap never runs the sign-in and never reads the preferences, only whether Burp's
-# preferences file is there.
+# Sign-in: the person presses Sign in on this entry's page (or on a plan's card that waits for
+# it), which opens Burp Suite's own window on their screen from a sandbox of its own
+# (harness.entries.vendor_signin_session), with its preferences kept in Haskap's folder for this
+# entry (Java's own java.util.prefs.userRoot setting): there they accept PortSwigger's terms,
+# enter their Professional licence key if they have one, and add the
+# burpsuite-project-file-parser extension the skill needs (BuffaloWill's; it publishes no licence
+# or build, so the person builds or downloads it themselves, as the skill says). The same folder
+# is bound into its host's jail, so the run's Burp has their licence and extension. Haskap never
+# reads the preferences, only whether Burp's preferences file is there; until it is, a plan that
+# uses it waits (pack.account.required).
 schema: 1
 id: burp-suite
 name: Burp Suite
@@ -116,6 +118,10 @@ pack:
   # run starts), the folder bound read-write into its host's jail.
   account:
     name: Burp Suite licence
+    vendor: Burp Suite
+    # Its skill runs Burp with the person's accepted terms and extension: nothing works before.
+    required: true
+    signin_how: window
     env:
       JAVA_TOOL_OPTIONS: "-Djava.util.prefs.userRoot={account}/java-prefs"
     signin: "{install}/jdk/bin/java -jar {install}/burp/burpsuite_desktop.jar"

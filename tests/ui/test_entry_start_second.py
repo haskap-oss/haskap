@@ -14,7 +14,9 @@ from tests.ui.test_entry_start import (  # noqa: F401 - the fixture
     CONNS,
     GPT,
     _arg,
+    form_of,
     ready,
+    start_of,
 )
 
 RALPH = "ralph-orchestrator"
@@ -30,21 +32,21 @@ def test_a_second_connection_is_offered_and_passed_only_where_it_is_taken(
     _state, started = ready
     monkeypatch.setattr(host_runs, "connections_for",
                         lambda m: [dict(c) for c in (*CONNS, OPENAI)])
-    status, form = call(ui, "GET", f"/api/catalog/{RALPH}/start")
+    status, form = form_of(ui, RALPH)
     assert status == 200 and form["second_connection"] is True, form
-    assert call(ui, "GET", f"/api/catalog/{GPT}/start")[1]["second_connection"] is False
+    assert form_of(ui, GPT)[1]["second_connection"] is False
     base = {"task": "Review this change.", "works_on": "project", "compute": "local",
             "max_usd": "1", "model": CONNS[0]["ref"]}
     for second, why in ((CONNS[0]["ref"], "other than the first"),
                         (CONNS[1]["ref"], "works on as the second")):
-        status, out = call(ui, "POST", f"/api/catalog/{RALPH}/start",
+        status, out = start_of(ui, RALPH,
                            {**base, "second_model": second})
         assert status == 400 and why in out["error"], out
-    status, out = call(ui, "POST", f"/api/catalog/{GPT}/start",
+    status, out = start_of(ui, GPT,
                        {**base, "works_on": "nothing", "second_model": OPENAI["ref"]})
     assert status == 400 and "takes one connection" in out["error"], out
     assert started == []
-    status, out = call(ui, "POST", f"/api/catalog/{RALPH}/start",
+    status, out = start_of(ui, RALPH,
                        {**base, "second_model": OPENAI["ref"], "request_id": "two-1"})
     assert status == 202, out
     [argv] = started

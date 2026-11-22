@@ -496,8 +496,11 @@ pack:
   brief: brief.md
   # The person's own Unity account: the licence Unity Hub activates is kept in Haskap's folder for
   # this entry (its home/ is Unity Hub's home when the person signs in), and the editor's own
-  # licence and settings folders are bound at their places in its host's jail home. Haskap never
-  # runs Unity Hub and never reads the licence: it only sees whether Unity's licence file is there.
+  # licence and settings folders are bound at their places in its host's jail home. Sign in (its
+  # page, or a plan's card that waits for it) opens Unity Hub's own window on the person's screen
+  # from a sandbox of its own (harness.entries.vendor_signin_session); Haskap never reads the
+  # licence: it only sees whether Unity's licence file is there. The editor does not run without
+  # it, so a plan that uses Unity waits until the person signed in (required).
   # Unity's activation FAQ (Unity 6) names where a licence is kept: on Linux a named-user or
   # floating licence in ~/.config/unity3d/Unity/licenses/ and a serial one in
   # ~/.local/share/unity3d/Unity/; on macOS a named-user or floating licence in
@@ -505,6 +508,9 @@ pack:
   # /Library/Application Support/Unity/, a system folder outside any home.
   account:
     name: Unity account
+    vendor: Unity
+    required: true
+    signin_how: window
     home: [.local/share/unity3d, .config/unity3d, Library/Unity]
     signin: "HOME={account}/home {install}/hub/usr/lib/unityhub/unityhub"
     # Signed in once Unity Hub has activated the named-user licence (Unity Personal's, and a

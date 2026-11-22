@@ -67,7 +67,9 @@ def test_settings_lists_only_installed_entries_with_something_to_set_up(home):
     (row,) = setup.installed_with_setup()
     assert row["id"] == "hermes-agent"
     assert {"accounts", "services", "memory", "schedules", "packages"} <= set(row["parts"])
-    assert "Telegram bot" in row["missing"]
+    # Only the accounts it needs for its main work are counted as missing; the optional ones
+    # (each of its messaging bots) are listed apart, for one quiet line.
+    assert row["missing"] == [] and "Telegram bot" in row["optional"]
     (mem,) = setup.memories()
     assert mem["name"] == "Hermes Agent"
     assert {f["path"] for f in mem["files"]} == {"memories/MEMORY.md", "skills/greet/SKILL.md"}

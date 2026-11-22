@@ -1970,6 +1970,7 @@ pack:
   # Android SDK (Google's licence, accepted in its Setup), with which godot-export's Android
   # export runs (its SDK, JDK 17 and debug keystore are Godot's export settings).
   companions: [android-sdk]
+  companion_uses: {android-sdk: Android export}
   python: venv
   brief: brief.md
   # Its toolchains' own switches: no telemetry, first-run messages or update notices; Cargo's

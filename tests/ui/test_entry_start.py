@@ -1,6 +1,7 @@
 # tests/ui/test_entry_start.py
-# Purpose: Checks starting a catalog entry from its page and that run's page, on the real UI
-#   server signed in as the owner (harness.ui.host_runs): the start form offers what the entry
+# Purpose: Checks that no page starts a run (the catalog's start route is gone), and one entry's
+#   start as Haskap's own agents make it (harness.ui.host_runs.start) and that run's page, on the
+#   real UI server signed in as the owner: the start form offers what the entry
 #   can work on, the connections it works on and where it can start; a start writes a valid
 #   one-step host workflow (the entry, Haskap's checks, the person's decision), copies attached
 #   documents into a repository of their own and starts `harness host run` with them; refusals
@@ -29,6 +30,16 @@ CONNS = [{"ref": "anthropic/claude-haiku-4-5", "route": "anthropic", "route_name
          {"ref": "glm-coding/glm-5", "route": "glm-coding", "route_name": "GLM", "model": "glm-5",
           "connection": "glm_sub", "connection_name": "GLM Coding Plan", "works": False,
           "why": "not this one"}]
+
+# A start of one entry as Haskap's own agents make it (harness.ui.host_runs.start: no page
+# reaches it since the catalog's start route was removed), answered as the route answered.
+def start_of(ui, entry, body=None):  # noqa: F811
+    return host_runs.start(ui["state"], entry, body if body is not None else {})
+
+
+# What such a start may use and why it cannot start now (harness.ui.host_runs.start_form).
+def form_of(ui, entry):  # noqa: F811
+    return host_runs.start_form(ui["state"], entry)
 
 
 # A process stand-in: what host_spawn returned (never a real process).
@@ -72,25 +83,27 @@ def _arg(argv: list[str], flag: str) -> str:
 # The start form says what each entry can work on, offers only connections it works on as such,
 # and lets a run start on This PC only; a not-installed entry says how to install it.
 def test_the_start_form_offers_what_the_entry_can_use(ui, ready, monkeypatch):  # noqa: F811
-    assert call(ui, "GET", f"/api/catalog/{GPT}/start", session=False)[0] == 401
-    status, form = call(ui, "GET", f"/api/catalog/{GPT}/start")
+    # No page starts a run: the catalog's start route is gone (Haskap starts runs).
+    assert call(ui, "GET", f"/api/catalog/{GPT}/start")[0] == 404
+    assert call(ui, "POST", f"/api/catalog/{GPT}/start", {"task": "x"})[0] == 404
+    status, form = form_of(ui, GPT)
     assert status == 200 and form["needs_model"] and not form["blockers"]
     point = form["entry_points"][0]
     assert point["task"] == "required" and point["documents"] == "documents"
     assert [o["id"] for o in point["works_on"]] == ["documents", "project", "nothing"]
     assert [c["works"] for c in form["connections"]] == [True, False]
     assert [c["startable"] for c in form["compute"]] == [True] + [False] * (len(form["compute"]) - 1)
-    status, leaks = call(ui, "GET", f"/api/catalog/{LEAKS}/start")
+    status, leaks = form_of(ui, LEAKS)
     assert not leaks["needs_model"] and leaks["connections"] == []
     assert leaks["entry_points"][0]["task"] == "none"
     assert [o["id"] for o in leaks["entry_points"][0]["works_on"]] == ["project", "nothing"]
     from harness.entries import install
 
     monkeypatch.setattr(install, "installed", lambda entry: None)
-    status, form = call(ui, "GET", f"/api/catalog/{LEAKS}/start")
-    assert form["blockers"] and "harness entries install gitleaks" in form["blockers"][0]
-    assert call(ui, "POST", f"/api/catalog/{LEAKS}/start", {"works_on": "project"})[0] == 409
-    assert call(ui, "GET", "/api/catalog/no-such-entry/start")[0] == 404
+    status, form = form_of(ui, LEAKS)
+    assert form["blockers"] and "install it from its card" in form["blockers"][0]
+    assert start_of(ui, LEAKS, {"works_on": "project"})[0] == 409
+    assert form_of(ui, "no-such-entry")[0] == 404
 
 
 # A start writes the one-step workflow the host accepts and starts `harness host run` with the
@@ -98,10 +111,10 @@ def test_the_start_form_offers_what_the_entry_can_use(ui, ready, monkeypatch):  
 def test_starting_a_scanner_on_the_project(ui, ready):  # noqa: F811
     state, started = ready
     body = {"works_on": "project", "compute": "local", "max_usd": "2", "request_id": "r-1"}
-    status, out = call(ui, "POST", f"/api/catalog/{LEAKS}/start", body)
+    status, out = start_of(ui, LEAKS, body)
     assert status == 202, out
     rid = out["run_id"]
-    assert call(ui, "POST", f"/api/catalog/{LEAKS}/start", body) == (202, {"run_id": rid,
+    assert start_of(ui, LEAKS, body) == (202, {"run_id": rid,
                                                                            "repeated": True})
     assert len(started) == 1
     argv = started[0]
@@ -126,7 +139,7 @@ def test_starting_a_scanner_on_the_project(ui, ready):  # noqa: F811
     # One whose files name its runner: the run is given it, for Haskap's checks.
     project = Path(_arg(argv, "--repo"))
     (project / "go.mod").write_text("module x\n")
-    status, out = call(ui, "POST", f"/api/catalog/{LEAKS}/start", {**body, "request_id": "r-2"})
+    status, out = start_of(ui, LEAKS, {**body, "request_id": "r-2"})
     assert status == 202, out
     assert "--test-command=go test ./..." in started[-1]
 
@@ -135,14 +148,14 @@ def test_starting_a_scanner_on_the_project(ui, ready):  # noqa: F811
 # limits; unticked, the run is started with --no-search (and without, by default).
 def test_web_search_and_pages_can_be_turned_off_for_a_run(ui, ready):  # noqa: F811
     _state, started = ready
-    form = call(ui, "GET", f"/api/catalog/{GPT}/start")[1]
+    form = form_of(ui, GPT)[1]
     web = form["web_search"]
     # (No search limit: searches is None; pages keep the run's fetch limit.)
     assert web["offered"] and web["searches"] is None and web["pages"] > 0
-    assert call(ui, "GET", f"/api/catalog/{LEAKS}/start")[1]["web_search"]["offered"] is False
+    assert form_of(ui, LEAKS)[1]["web_search"]["offered"] is False
     body = {"works_on": "project", "compute": "local", "max_usd": "2"}
     for search, want in ((False, True), (True, False)):
-        status, out = call(ui, "POST", f"/api/catalog/{LEAKS}/start",
+        status, out = start_of(ui, LEAKS,
                            {**body, "search": search, "request_id": f"web-{search}"})
         assert status == 202, out
         assert ("--no-search" in started[-1]) is want
@@ -171,10 +184,10 @@ def test_starting_research_on_attached_documents(ui, ready):  # noqa: F811
                         ({"documents": ["att-0000000000000000"]}, "could not be found"),
                         ({"max_usd": "-1"}, "spending limit"),
                         ({"works_on": "nothing"}, "only given when")):
-        status, out = call(ui, "POST", f"/api/catalog/{GPT}/start", {**base, **change})
+        status, out = start_of(ui, GPT, {**base, **change})
         assert status in (400, 422) and why in out["error"], (change, out)
     assert started == []
-    status, out = call(ui, "POST", f"/api/catalog/{GPT}/start", base)
+    status, out = start_of(ui, GPT, base)
     assert status == 202, out
     argv = started[-1]
     docs = Path(_arg(argv, "--repo"))

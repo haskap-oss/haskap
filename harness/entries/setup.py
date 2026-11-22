@@ -23,6 +23,9 @@
 #   that adds extras on demand also defines check_extra(entry, home, request) -> {"packages",
 #   "source"}, raising ValueError with the reason for a refusal, and an entry point "extras"
 #   (a task: the request) that installs one in its jail; Setup checks, then starts that run.
+#   A runner whose task can ask for one of its accounts (MoneyPrinterTurbo's "footage: pexels")
+#   defines accounts_needed(task) -> [(account id, what for)], read through _adapter_module by
+#   harness.ui.plan_runs.task_accounts_missing, so a plan waits for it before Start.
 # Used by: harness.ui.entry_setup_routes (an entry's Setup, Settings' Installed entries row,
 #   Settings > Memory), harness.entries.schedules (the jobs Haskap fires),
 #   tests/entries/test_entry_setup.py, tests/ui/test_entry_setup_ui.py.
@@ -97,7 +100,7 @@ def listing(entry, home: Path | None) -> dict:
 
 
 # Returns: Entry ``entry``'s Setup, or None when it is not installed or has nothing to set up:
-#   {"accounts": [status], "services": [{"id", "summary"}], "home": bool (it keeps one),
+#   {"accounts": [status with "required" and "why": harness.entries.accounts.uses], "services": [{"id", "summary"}], "home": bool (it keeps one),
 #   "has_data": bool (its home holds something), "memory", "skills", "schedules", "packages",
 #   "extras", "platforms": [platform keys], "licence" (a licence it asks the person to accept:
 #   harness.entries.licence_accept.status; left out when none), "installed": True}. An entry
@@ -120,7 +123,7 @@ def setup_of(entry) -> dict | None:
 
     home = home_path(entry)
     got = listing(entry, home)
-    return {"accounts": accounts.status(m.accounts) if m.accounts else [],
+    return {"accounts": accounts.uses(m),
             "services": services, "home": bool(m.sandbox.home),
             "has_data": bool(home is not None and any(home.iterdir())),
             **got, "platforms": list(m.platforms),
@@ -140,7 +143,8 @@ def accept_licence(entry, sha256: str) -> dict:
 
 # Returns: The installed entries with something to set up, in the catalog's order: [{"id",
 #   "name", "parts": [what: "accounts", "services", "memory", "schedules", "packages"],
-#   "missing": [account names not connected]}]; [] when there is none.
+#   "missing": [names of the accounts it needs for its main work, not connected],
+#   "optional": [names of its optional accounts not connected]}]; [] when there is none.
 def installed_with_setup() -> list[dict]:
     from harness.entries import registry
 
@@ -154,7 +158,10 @@ def installed_with_setup() -> list[dict]:
             parts.append("memory")
         parts += [k for k in ("schedules", "packages") if s[k]]
         out.append({"id": e.id, "name": e.manifest.name, "parts": parts,
-                    "missing": [a["name"] for a in s["accounts"] if not a["connected"]]})
+                    "missing": [a["name"] for a in s["accounts"]
+                                if not a["connected"] and a["required"]],
+                    "optional": [a["name"] for a in s["accounts"]
+                                 if not a["connected"] and not a["required"]]})
     return out
 
 

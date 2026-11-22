@@ -15,7 +15,7 @@
 //   approve, open a pull request".
 // Used by: page/conversation_run.js (crRun draws crCard into Haskap's last card; crNotes adds the
 //   quiet notes of a step sent back and fixed), index.html loadSidebar (crPrToasts),
-//   page/machines.js (crOpenPrRow); POSTs /api/entry-runs/<id>/finish, decide, resume, again,
+//   page/machines.js (crOpenPrRow); POSTs /api/entry-runs/<id>/finish, decide, resume,
 //   approve-action and explain (harness.ui.run_finish, harness.ui.host_runs), reads GET
 //   /api/finish-settings and the run's browser screen (GET /api/entry-runs/<id>/screen).
 
@@ -176,12 +176,9 @@ function rcBody(v, ctx){
   if (v.state === 'paused' && v.reason === 'machine') return set('machine', ...rcMachine(v, ctx));
   if (v.state === 'paused') return set('paused', ...rcResume(v, ctx, 'paused'));
   if (v.failure) return set('failure', ...rcFailure(v, v.failure, ctx));
-  if (v.state === 'not_started') {
-    const p = el('p', 'problem', 'It did not start. What it printed is in Activity.');
-    const again = v.can_again ? rcButton('Run it again', 'primary small', b => rcAgain(v, ctx, b), {part: 'entry-run-again'}) : null;
-    const row = el('div', 'rc-acts'); if (again) row.append(again);
-    return set('not-started', p, row.childElementCount ? row : null);
-  }
+  // A run never starts again from its own card: Haskap starts runs from the conversation
+  // (ask it there to try again).
+  if (v.state === 'not_started') return set('not-started', el('p', 'problem', 'It did not start. What it printed is in Activity.'));
   if (v.state === 'ended') {
     const row = el('div', 'rc-acts');
     row.append(rcButton('Look at what it made', 'primary small', () => ctx.select('deliverables'), {part: 'entry-run-look'}));
@@ -309,7 +306,7 @@ function rcFollow(out){
 }
 
 // What it needs connected: "Podcastfy needs your ElevenLabs account." with Connect <it>; once
-// connected the run goes on by itself (resumes, or starts again).
+// connected the run goes on by itself (resumes, or in its conversation a new round).
 function rcConnect(v, ctx){
   // Its entry's own account first (its failure named it), then the connections the proxy needed.
   const list = [...(v.connect || []).filter(x => x.kind === 'account'), ...(v.connect || []).filter(x => x.kind !== 'account')];
@@ -329,27 +326,23 @@ function rcConnect(v, ctx){
     }, {part: 'entry-run-connect-button'}));
     return row;
   });
-  return [lead, ...rows, el('p', 'rc-foot', 'Once it’s connected, the run goes on by itself.')];
+  // It goes on by itself when it can resume, or in its conversation (a new round of its plan);
+  // a run with no conversation that ended is started again only by asking Haskap.
+  const goesOn = (v.can && v.can.resume) || (v.plan || {}).conversation;
+  return [lead, ...rows, el('p', 'rc-foot', goesOn ? 'Once it’s connected, the run goes on by itself.'
+    : 'Once it’s connected, ask Haskap to try it again.')];
 }
 
 // After each read of run v: a run whose card asked to go on once connected, and that needs
-// nothing more, goes on (resumes, starts again, or a new round of its plan).
+// nothing more, goes on: it resumes, or, in its conversation, a new round of its plan. A run
+// with no conversation never starts a new run by itself (Haskap starts runs).
 function crAfterRead(v, ctl){
   if (!crGoOnConnected.has(v.run_id) || (v.connect || []).length || v.busy) return;
   crGoOnConnected.delete(v.run_id);
   const say = ctl.said;
   if (v.can && v.can.resume) entryRunAct(v, 'resume', {}, say, ctl.again);
-  else if (v.can_again) rcAgain(v, {say, again: ctl.again});
-  else if (['ended', 'interrupted', 'stopped', 'not_started'].includes(v.state))
+  else if ((v.plan || {}).conversation && ['ended', 'interrupted', 'stopped', 'not_started'].includes(v.state))
     rcFinish(v, {action: 'rerun'}, {say, again: ctl.again}).then(rcFollow);
-}
-
-// Run it again, as it was started.
-async function rcAgain(v, ctx, b){
-  if (b) b.disabled = true; ctx.say.textContent = 'Starting it again…';
-  const out = await post('/api/entry-runs/' + encodeURIComponent(v.run_id) + '/again', {}).catch(e => reachError(e));
-  if (out && out.run_id) { open('entryrun', out.run_id); return; }
-  ctx.say.textContent = (out && out.error) || 'It could not be started again.'; if (b) b.disabled = false;
 }
 
 // Stopped by you, cut off when Haskap stopped, or paused: Resume, which runs that step again.

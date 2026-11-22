@@ -76,6 +76,15 @@ def settings_of(text: str) -> tuple[str, dict]:
     return "\n".join(lines).strip(), out
 
 
+# Returns: The accounts a run on ``task`` needs connected, each with what for: ModelsLab for
+#   "images: modelslab" ([] otherwise). A plan waits for it before Start
+#   (harness.ui.plan_runs.task_accounts_missing), as prepare refuses without it.
+def accounts_needed(task: str) -> list[tuple[str, str]]:
+    _question, settings = settings_of(task)
+    return [("modelslab", "its report's ModelsLab pictures")] \
+        if settings["images"] == "modelslab" else []
+
+
 # Returns: The wire protocol of the provider ``model`` is on (harness.providers).
 def _protocol(model: str) -> str:
     from harness import providers
