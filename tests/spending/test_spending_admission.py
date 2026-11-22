@@ -1057,9 +1057,16 @@ snap = prices.snapshot_for(prices.configured().models)
 name = {m: providers.client_model(m) for m in snap.models}
 native = {m: name[m] == m for m in snap.models}
 caps = {m: (litellm.supports_vision(m), litellm.supports_function_calling(m)) for m in snap.models}
-before = litellm.cost_per_token(model="anthropic/claude-opus-5", prompt_tokens=1000, completion_tokens=0)
+# A model the installed table cannot price (litellm 1.110 prices claude-opus-5 itself),
+# by the name its client is given: litellm refuses to price it, or prices it at nothing.
+probe = name["kimi/kimi-k3"]
+try:
+    before = litellm.cost_per_token(model=probe, prompt_tokens=1000, completion_tokens=0)
+except Exception:
+    before = (0.0, 0.0)
 left = use_prices(snap)
-out = {"before_opus": sum(before), "left": left, "rows": []}
+after = litellm.cost_per_token(model=probe, prompt_tokens=1000, completion_tokens=0)
+out = {"before_unpriced": sum(before), "after_unpriced": sum(after), "left": left, "rows": []}
 for m, p in snap.models.items():
     # A router's model is priced by the rates its client is built with (client_costs),
     # from usage as Chat Completions reports it (cache reads inside prompt_tokens).
@@ -1087,9 +1094,11 @@ print(json.dumps(out))
     env = subprocess_env(base={**os.environ, "LITELLM_LOCAL_MODEL_COST_MAP": "True",
                                "OPENHANDS_SUPPRESS_BANNER": "1"})
     done = subprocess.run([sys.executable, "-c", code], cwd=ROOT, env=env, capture_output=True,
-                          text=True, timeout=300, check=True)
+                          text=True, timeout=300, check=False)
+    assert done.returncode == 0, done.stderr[-3000:]
     out = json.loads(done.stdout.strip().splitlines()[-1])
-    assert out["before_opus"] == 0.0, "the installed table has no price for claude-opus-5"
+    assert out["before_unpriced"] == 0.0, "the installed table has no price for kimi-k3"
+    assert out["after_unpriced"] > 0.0, "use_prices installs kimi-k3's pinned price"
     assert out["left"] == []
     for model, got, want, same in out["rows"]:
         assert got == pytest.approx(want), model
