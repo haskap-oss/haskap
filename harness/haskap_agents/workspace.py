@@ -77,6 +77,12 @@ class WorkspaceError(ValueError):
     pass
 
 
+# One of the workspace's controls refused what was asked (the risky-command check, a path out of
+# the workspace, a zip bomb, no confinement here, no room): a WorkspaceError, said as refused.
+class WorkspaceRefused(WorkspaceError):
+    pass
+
+
 def _lock(cid: str) -> threading.RLock:
     with _MU:
         return _LOCKS.setdefault(cid, threading.RLock())
@@ -216,8 +222,8 @@ class Workspace:
                                  "workspace, such as notes/totals.md.")
         got = in_copy(self.dir, text)
         if got.startswith("!"):
-            raise WorkspaceError(f"{raw!r} is outside your workspace. Name a path inside it, "
-                                 "such as notes/totals.md.")
+            raise WorkspaceRefused(f"{raw!r} is outside your workspace. Name a path inside it, "
+                                   "such as notes/totals.md.")
         return got
 
     def path(self, rel: str) -> Path:
@@ -335,7 +341,7 @@ class Workspace:
             from harness.record import storage
 
             limit = storage.limit_gb()
-            raise WorkspaceError(
+            raise WorkspaceRefused(
                 f"There is no room for {size_words(incoming)} more: "
                 + (f"the storage limit of {limit:g} GB (Settings, Storage) would be passed"
                    if limit and left < WORKSPACE_BYTES - self.size() else
@@ -638,12 +644,12 @@ class Workspace:
             python=Path(sys.executable), flags=("-I", "-S", "-B"), shown=(),
             mark="HASKAP_WS_RESULT ", name="workspace")
 
-    def _confined(self, req: dict, limits) -> dict:
+    def _confined(self, req: dict, limits, started=None) -> dict:
         from harness.runtime import confined_driver
 
         try:
             return confined_driver.request(req, cwd=self.dir, writable=[self.dir],
-                                           limits=limits, driver=self._driver())
+                                           limits=limits, driver=self._driver(), on_start=started)
         except confined_driver.Unavailable as exc:
             return {"ok": False, "refused": f"it cannot run confined here ({exc}), so nothing "
                                             "ran"}
@@ -688,7 +694,8 @@ class Workspace:
             if not res.get("ok"):
                 shutil.rmtree(staging, ignore_errors=True)
                 why = res.get("refused") or res.get("error") or "it could not be extracted"
-                raise WorkspaceError(f"{rel} was not extracted: {why}. Nothing of it was kept.")
+                raise (WorkspaceRefused if res.get("refused") else WorkspaceError)(
+                    f"{rel} was not extracted: {why}. Nothing of it was kept.")
             # An archive holding only a folder of its own name (budget.zip → budget/…) becomes
             # budget/…, not budget/budget/…; any other content keeps the archive's folder.
             inside = list(staging.iterdir())
@@ -713,12 +720,14 @@ class Workspace:
                 "names": names, "renamed": name != Path(want).name}
 
     # Runs ``command`` in the workspace with /bin/sh, confined (no network, writes only the
-    #   workspace), after the risky-command check, for at most ``seconds``.
+    #   workspace), after the risky-command check, for at most ``seconds``. ``live``, when given,
+    #   is called with the worker's folder once it starts (its output files are read there while
+    #   it runs, to show it: harness.haskap_agents.activity).
     # Returns: {"code", "timed_out", "seconds", "stdout", "stderr", "saved" (the workspace
     #   path holding its whole output when it was long, else ""), "made" (files it added),
     #   "check" (the risky-command check's reason)}.
     # Errors: WorkspaceError, in words, when the check refuses it or it cannot run confined.
-    def run(self, command: str, seconds: float = COMMAND_SECONDS) -> dict:
+    def run(self, command: str, seconds: float = COMMAND_SECONDS, live=None) -> dict:
         from harness.runtime import confined_driver, download_scope
 
         command = str(command or "").strip()
@@ -727,7 +736,7 @@ class Workspace:
         seconds = min(max(float(seconds or COMMAND_SECONDS), 1.0), float(COMMAND_MAX))
         decision = download_scope.check_command(command, None, "haskap", None)
         if not decision.allowed:
-            raise WorkspaceError(f"The command was not run: {decision.reason}")
+            raise WorkspaceRefused(f"The command was not run: {decision.reason}")
         with _lock(self.cid):
             self.ensure()
             if self.room() <= 0:
@@ -746,10 +755,12 @@ class Workspace:
                                         file_mb=file_mb)
         res = self._confined({"op": "run", "command": command, "cwd": str(self.dir),
                               "seconds": seconds, "save_to": str(save_to), "inline": INLINE,
-                              "path_env": f"{python_bin}:/usr/local/bin:/usr/bin:/bin"}, limits)
+                              "path_env": f"{python_bin}:/usr/local/bin:/usr/bin:/bin"}, limits,
+                              started=live)
         if not res.get("ok"):
             why = res.get("refused") or res.get("error") or "it gave no answer"
-            raise WorkspaceError(f"The command did not run to an answer: {why}.")
+            raise (WorkspaceRefused if res.get("refused") else WorkspaceError)(
+                f"The command did not run to an answer: {why}.")
         after = self._names()
         made = sorted(after - before - {f"{OUTPUTS}/{save_to.name}"})
         for m in made[:500]:
@@ -843,5 +854,5 @@ def sync_ledger(cid: str, root: Path | None = None) -> None:
 
 
 __all__ = ("COMMAND_MAX", "COMMAND_SECONDS", "EXTRACT_BYTES", "EXTRACT_FILES", "INLINE",
-           "PREFIX", "Workspace", "WorkspaceError", "audit_path", "folder", "kinds_words",
+           "PREFIX", "Workspace", "WorkspaceError", "WorkspaceRefused", "audit_path", "folder", "kinds_words",
            "remove", "size_words", "sync_ledger", "total_bytes", "tree_bytes")
