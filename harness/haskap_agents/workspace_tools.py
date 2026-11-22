@@ -8,7 +8,9 @@
 #   Every call is recorded in the conversation's workspace audit; what changes the workspace is
 #   said as a quiet one-line note in the chat ("Extracted budget.zip · 14 files") and brings the
 #   ledger's workspace section up to date; a long answer gives its start and where the whole of
-#   it is kept, never all of it.
+#   it is kept, never all of it. What each call did is also recorded on the conversation as it
+#   runs (harness.haskap_agents.activity: a write's or an edit's diff, a command's output tail,
+#   live while it runs, what changed, and a refusal by one of the workspace's controls).
 # Used by: harness.haskap_agents.planner (Planner.specs), tests/haskap_agents/test_workspace.py.
 
 from __future__ import annotations
@@ -18,6 +20,7 @@ import hashlib
 import json
 import time
 
+from harness.haskap_agents import activity
 from harness.haskap_agents import workspace as ws_mod
 from harness.haskap_agents.tools import Spec, _obj
 
@@ -116,6 +119,7 @@ def specs(conv) -> list[Spec]:
         if writes and in_trash(conv.id):
             text, ok = ("This conversation is in Trash, so its workspace does not change. Ask "
                         "the person to restore it first."), False
+            activity.refuse(text)
         else:
             try:
                 got = fn()
@@ -125,6 +129,8 @@ def specs(conv) -> list[Spec]:
             except ws_mod.WorkspaceError as exc:
                 text, ok = str(exc), False
                 note = refused_note
+                if isinstance(exc, ws_mod.WorkspaceRefused):
+                    activity.refuse(text)
         space.audit(tool, args, ok, text, time.monotonic() - t0, **extra)
         if note:
             conv.add("system", note, workspace={"tool": tool, "ok": ok})
@@ -133,6 +139,15 @@ def specs(conv) -> list[Spec]:
         if writes:
             ws_mod.sync_ledger(conv.id, conv.root)
         return text, not ok
+
+    # Notes on the call under way what it changed in workspace file ``rel``: its diff from
+    #   ``before`` (None for a new file), ``change`` (new or changed), ``meta`` in a few words.
+    def changed(rel: str, before: str | None, change: str, meta: str) -> None:
+        activity.note(meta=meta, files=[{"path": rel, "change": change}])
+        after = _text_of(space, rel)
+        if after is not None:
+            activity.note_diff(conv.id, conv.root, rel, None if change == "new" else before,
+                               after)
 
     def workspace_list(a: dict):
         def go():
@@ -161,10 +176,15 @@ def specs(conv) -> list[Spec]:
 
     def workspace_write(a: dict):
         def go():
+            before = _text_of(space, a.get("path"))
             rel, new, size = space.write(a.get("path"), str(a.get("text") or ""),
                                          append=bool(a.get("append")),
                                          about=str(a.get("about") or ""))
             verb = "Wrote" if new else ("Added to" if a.get("append") else "Updated")
+            changed(rel, before, "new" if new else "changed",
+                    ("new" if new else "added to" if a.get("append") else "replaced")
+                    + f" · {ws_mod.size_words(size)}"
+                    + (f" · “{activity.safe(a.get('about'), 80)}”" if a.get("about") else ""))
             return (f"{verb} {rel} ({ws_mod.size_words(size)}). Reopen it with workspace_read "
                     "when you need it again."), f"{verb} {rel}"
         return act("workspace_write", a, go, writes=True,
@@ -172,8 +192,10 @@ def specs(conv) -> list[Spec]:
 
     def workspace_edit(a: dict):
         def go():
+            before = _text_of(space, a.get("path"))
             rel, n = space.edit(a.get("path"), str(a.get("find") or ""),
                                 str(a.get("replace") or ""), every=bool(a.get("all")))
+            changed(rel, before, "changed", f"{n} place{'s' if n != 1 else ''}")
             return f"Changed {n} place{'s' if n != 1 else ''} in {rel}.", f"Edited {rel}"
         return act("workspace_edit", a, go, writes=True)
 
@@ -181,6 +203,11 @@ def specs(conv) -> list[Spec]:
         def go():
             rel, n, freed = space.delete(a.get("path"))
             more = f" · {n} files" if n > 1 else ""
+            activity.note(meta=f"{n} file{'s' if n != 1 else ''} · {ws_mod.size_words(freed)} "
+                          "freed", files=[{"path": rel, "change": "deleted", "files": n}],
+                          diff={"path": rel, "status": "removed", "added": 0, "removed": 0,
+                                "hunks": [], "cut": 0, "files": n, "whole": False},
+                          result={"files": n, "freed": freed})
             return (f"Deleted {rel} ({n} file{'s' if n != 1 else ''}, "
                     f"{ws_mod.size_words(freed)})."), f"Deleted {rel}{more}"
         return act("workspace_delete", a, go, writes=True)
@@ -206,6 +233,11 @@ def specs(conv) -> list[Spec]:
                     raise ws_mod.WorkspaceError(f"{name} changed in the Library since it was "
                                                 "listed; nothing was copied.")
             renamed = f" as {rel.rsplit('/', 1)[-1]}, since {asked} was taken" if asked else ""
+            with contextlib.suppress(OSError):
+                activity.note(meta=f"{where} into the workspace · "
+                              f"{ws_mod.size_words(space.path(rel).stat().st_size)}",
+                              files=[{"path": rel, "change": "new"}],
+                              target=activity.safe(name, 200))
             return (f"Copied {name} {where} to {rel} in your workspace{renamed}. The original is "
                     "unchanged."), (f"Copied {name} {where} into the workspace"
                                     + (f" as {rel.rsplit('/', 1)[-1]}" if asked else ""))
@@ -231,6 +263,12 @@ def specs(conv) -> list[Spec]:
             text += " Note what you find in a file there (workspace_write) as you go."
             note = (f"Extracted {got['archive'].rsplit('/', 1)[-1]} · {got['files']} files"
                     + (f" · {len(skipped)} left out" if skipped else ""))
+            activity.note(
+                meta=(f"{got['files']} files · {ws_mod.size_words(got['bytes'])} into "
+                      f"{got['into']}/" + (f" · {len(skipped)} left out" if skipped else "")),
+                files=[{"path": got["into"] + "/", "change": "new", "files": got["files"]}],
+                left=[activity.safe(f"{s['name']} ({s['why']})", 200) for s in skipped[:10]],
+                result={"files": got["files"], "skipped": len(skipped)})
             return text, note, {"files": got["files"], "skipped": len(skipped)}
         name = str(a.get("path") or "").rsplit("/", 1)[-1][:80]
         return act("workspace_extract", a, go, writes=True,
@@ -239,7 +277,9 @@ def specs(conv) -> list[Spec]:
     def workspace_run(a: dict):
         def go():
             r = space.run(str(a.get("command") or ""), float(a.get("seconds")
-                                                             or ws_mod.COMMAND_SECONDS))
+                                                             or ws_mod.COMMAND_SECONDS),
+                          live=lambda scratch: activity.note(live=str(scratch)))
+            _ran(space, r)
             where = r["saved"] or "the output"
             lines = [("Stopped at its time limit" if r["timed_out"] else
                       f"Exit code {r['code']}") + f" after {r['seconds']} s."]
@@ -310,6 +350,66 @@ def specs(conv) -> list[Spec]:
              "person's Library (from your workspace) and each step whose entry takes its kind "
              "gets a read-only copy, as with find_library.", GIVE_SCHEMA, workspace_give),
     ]
+
+
+# Returns: The text of workspace file ``raw`` before a change (None when it is not there, is not
+#   text or is too large to show as a diff).
+def _text_of(space, raw) -> str | None:
+    try:
+        _rel, p = space.file(raw)
+        with space._open(p) as f:
+            data = f.read(ws_mod.WRITE_BYTES + 1)
+    except (ws_mod.WorkspaceError, OSError):
+        return None
+    if len(data) > ws_mod.WRITE_BYTES or b"\x00" in data[:8192]:
+        return None
+    return data.decode("utf-8", "replace")
+
+
+# Notes on the call under way how command answer ``r`` (Workspace.run's) ended: failed when it
+#   ended with a code other than 0 or at its time limit; its output's tail (from the kept file
+#   when the output was long), what it made, and its exit in a few words.
+def _ran(space, r: dict) -> None:
+    saved_text, total = "", None
+    if r.get("saved"):
+        with contextlib.suppress(ws_mod.WorkspaceError, OSError):
+            _rel, p = space.file(r["saved"])
+            size = p.stat().st_size
+            with space._open(p) as f:
+                if size > 65536:
+                    f.seek(size - 65536)
+                saved_text = f.read().decode("utf-8", "replace")
+            if size > 65536 and "\n" in saved_text:
+                saved_text = saved_text.split("\n", 1)[1]
+            total = _count_lines(space, p)
+    out = activity.tail(r.get("stdout") or "", r.get("stderr") or "", saved_text, total)
+    out.update(code=r.get("code"), timed_out=bool(r.get("timed_out")), saved=r.get("saved") or "")
+    lines = out.get("total") or 0
+    how = "stopped at its time limit" if r.get("timed_out") else f"exit {r.get('code')}"
+    meta = f"{how} · {r.get('seconds')} s · {lines:,} line{'s' if lines != 1 else ''}"
+    fields = {"out": out, "meta": meta, "result": {"code": r.get("code"),
+                                                   "timed_out": bool(r.get("timed_out")),
+                                                   "lines": lines}}
+    made = list(r.get("made") or [])
+    if made or r.get("saved"):
+        fields["files"] = [{"path": m, "change": "new"} for m in made[:50]] + (
+            [{"path": r["saved"], "change": "new"}] if r.get("saved") else [])
+    if r.get("timed_out") or r.get("code") not in (0, None):
+        fields["state"] = "failed"
+        fields["why"] = ("It was stopped at its time limit." if r.get("timed_out") else
+                         f"It ended with exit code {r.get('code')}.")
+    activity.note(**fields)
+
+
+# Returns: How many lines file ``p`` of ``space`` holds (counted up to 64 MB).
+def _count_lines(space, p) -> int:
+    n = 0
+    with space._open(p) as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            n += chunk.count(b"\n")
+            if f.tell() > 64 * 1024 * 1024:
+                break
+    return n
 
 
 def _sha(path) -> str:

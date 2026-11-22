@@ -45,13 +45,16 @@ class Spec:
     handler: Callable[[dict], tuple[str, bool]]
 
 
-# The MCP server of one session: ``specs`` by name, answered by their handlers.
+# The MCP server of one session: ``specs`` by name, answered by their handlers. With a
+# ``recorder`` (harness.haskap_agents.activity.Recorder) each call is recorded on the conversation
+# while it runs: only recorded, never changed by it, and a record that fails never fails the call.
 class Server(rehost_tools.Tools):
 
     # Binds the socket (see rehost_tools.Tools) and serves ``specs`` until ``close``.
-    def __init__(self, specs: list[Spec], parent: str = "/tmp"):
+    def __init__(self, specs: list[Spec], parent: str = "/tmp", recorder=None):
         self.specs = {s.name: s for s in specs}
         self.calls: list[dict] = []
+        self.recorder = recorder
         super().__init__([Tool(s.name, s.description, s.schema) for s in specs],
                          queue.Queue(), parent)
 
@@ -60,13 +63,27 @@ class Server(rehost_tools.Tools):
     def call(self, name: str, arguments) -> dict:
         spec = self.specs.get(name)
         args = arguments if isinstance(arguments, dict) else {}
-        if spec is None:
-            text, error = f"There is no tool named {name!r}.", True
-        else:
+        action = None
+        if self.recorder is not None:
             try:
-                text, error = spec.handler(args)
-            except Exception as exc:  # noqa: BLE001 - a tool's failure is the model's answer
-                text, error = f"The tool failed: {type(exc).__name__}: {exc}", True
+                action = self.recorder.start(name, args)
+            except Exception:  # noqa: BLE001 - recording never stops a call
+                action = None
+        text, error = "", True
+        try:
+            if spec is None:
+                text, error = f"There is no tool named {name!r}.", True
+            else:
+                try:
+                    text, error = spec.handler(args)
+                except Exception as exc:  # noqa: BLE001 - a tool's failure is the model's answer
+                    text, error = f"The tool failed: {type(exc).__name__}: {exc}", True
+        finally:
+            if action is not None:
+                try:
+                    self.recorder.finish(action, text, bool(error))
+                except Exception:  # noqa: BLE001 - recording never stops a call
+                    pass
         self.calls.append({"tool": name, "error": bool(error)})
         return {"content": [{"type": "text", "text": text}], "isError": bool(error)}
 

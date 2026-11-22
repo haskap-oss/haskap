@@ -197,6 +197,12 @@ def record(conv, row: dict) -> None:
                        "agent": ID, **row}, ensure_ascii=False)
     with _MU, open(d / RECORD, "a", encoding="utf-8") as fh:
         fh.write(line + "\n")
+    if row.get("status") == "refused":
+        # The call under way is said as refused, with why (harness.haskap_agents.activity).
+        from harness.haskap_agents import activity
+
+        why = row.get("why")
+        activity.refuse(" ".join(map(str, why)) if isinstance(why, list) else str(why or ""))
 
 
 # Returns: The conversation's research record, oldest first ([] when none).
@@ -622,7 +628,10 @@ def speak(conv, row: dict, text: str, opener, *, asked: str = "person") -> dict:
     else:
         from harness.voice import call_tools
 
-        server = tools.Server(tools_for(conv, turn, connection))
+        from harness.haskap_agents import activity
+
+        server = tools.Server(tools_for(conv, turn, connection),
+                              recorder=activity.Recorder(conv.id, conv.root, ID, NAME))
         session = None
         try:
             session = hosting.open_session(connection, groupchat.instructions(g), server.path,
