@@ -5,8 +5,9 @@
 #   nodes); the theme pop-up creates, saves, edits, duplicates and deletes a theme. The background:
 #   None by default; the six ready-made ones (Aurora, Silk, Tide, Fog, Clouds, Northern lights) are
 #   WebGL shaders that compile, move and draw, in light and dark; a shader's tagged lines are its
-#   sliders and colour pickers, live; Every setting edits its code with a live preview and plain
-#   compile errors; Duplicate and edit; the three uploads (a picture, a video or GIF warned about
+#   sliders and colour pickers, live, with Drawing resolution and Frame rate beside them (there is
+#   no Every setting); Edit code in Yours opens a shader's code with a live preview and plain
+#   compile errors; Duplicate and edit opens the copy's code; the three uploads (a picture, a video or GIF warned about
 #   when large, code in the sealed frame that cannot reach Haskap's page or the network); Yours
 #   with Rename, Duplicate, Export and Delete (which asks first; there is no Import); Readability (each area of
 #   the page in the theme's light or dark look as a whole over the background, no veil); a background
@@ -473,9 +474,10 @@ def test_the_six_ready_made_backgrounds_are_shaders(served, tmp_path, scheme):
 
 
 # A shader's tagged lines are its settings: colour pickers and sliders that change the preview
-# live and are kept when the background is used. Every setting opens its code in an editor with a
-# live preview: a compile error is said in plain words (Save is held), and saving changes to a
-# ready-made one keeps them as a copy in Yours.
+# live and are kept when the background is used, with Drawing resolution and Frame rate as plain
+# sliders. A ready-made background shows only these: there is no Every setting and no code. The
+# code of one of Yours opens with Edit code: a compile error is said in plain words (Save is held)
+# and Save changes keeps it.
 def test_sliders_come_from_the_shaders_tags(served, tmp_path):
     page = _open(served, tmp_path)
     try:
@@ -485,35 +487,50 @@ def test_sliders_come_from_the_shaders_tags(served, tmp_path):
         fields = page.js("""await until(() => document.querySelector('[data-part=background-settings]'));
             return [...document.querySelectorAll('[data-part=background-settings] input')].map(i => [i.dataset.setting, i.type, i.closest('label').firstChild.firstChild.textContent])""")
         tags = page.js("return HaskapBackdrop.params(HaskapBackdrop.readySource('tide')).map(p => [p.name, p.kind === 'color' ? 'color' : 'range', p.label])")
+        ready_only = page.js("""const o = document.querySelector('[data-part=background-options]');
+            return {every: !!document.getElementById('tw-every-setting') || /Every setting/.test(o.textContent), code: !!o.querySelector('textarea'),
+                    drawing: [...document.querySelectorAll('[data-part=background-drawing] input')].map(i => [i.id, i.type, i.getAttribute('aria-valuetext') || i.value])}""")
         page.js(SET % (json.dumps("tw-set-u_height"), "1.4"))
         page.js(SET % (json.dumps("tw-set-u_color1"), json.dumps("#ff0000")))
+        page.js(SET % (json.dumps("tw-fps"), "2"))
         live = page.js("await until(() => window.__bg.preview() && window.__bg.preview().view); return window.__bg.preview().view.values()")
-        # Every setting: the code, compiled as it is written.
-        page.js("document.querySelector('#tw-every-setting > summary').click(); return 1")
-        code = page.js("return document.getElementById('tw-shader-code').value === HaskapBackdrop.readySource('tide')")
+        fps = page.js("return [window.__bg.reading().fps, document.getElementById('tw-fps').getAttribute('aria-valuetext')]")
+        _shot(page, "background-ready-made-settings")
+        # Duplicate and edit: the copy in Yours, its code open; compiled as it is written.
+        page.click("#tw-duplicate-edit")
+        code = page.js("await until(() => document.getElementById('tw-shader-code')); return document.getElementById('tw-shader-code').value === HaskapBackdrop.readySource('tide')")
         page.js("""const a = document.getElementById('tw-shader-code'); a.value = a.value.replace('vec4 c = vec4(0.0);', 'vec4 c = vec4(0.0) + leaf;'); a.dispatchEvent(new Event('input')); return 1""")
         broken = page.js("""await until(() => /did not compile/.test(document.getElementById('tw-shader-said').textContent), 15000);
             return [document.getElementById('tw-shader-said').textContent, document.getElementById('tw-shader-save').disabled]""")
-        _shot(page, "background-every-setting-error")
+        _shot(page, "background-edit-code-error")
         page.js("""const a = document.getElementById('tw-shader-code'); a.value = a.value.replace(' + leaf', '').replace('0.34, 0.045', '0.40, 0.045'); a.dispatchEvent(new Event('input')); return 1""")
         fixed = page.js("""await until(() => /compiles/.test(document.getElementById('tw-shader-said').textContent), 15000);
             return [document.getElementById('tw-shader-said').textContent, document.getElementById('tw-shader-save').disabled]""")
         page.click("#tw-shader-save")
-        copy = page.js("""await until(() => document.querySelector('[data-part=background-yours] li')); const d = window.__bg.draft().background;
+        copy = page.js("""await until(() => document.getElementById('tw-shader-said').textContent === 'Saved.'); const d = window.__bg.draft().background;
             return {effect: d.effect, name: d.name, values: d.values, checked: document.querySelector('[data-part=background-yours] input:checked').getAttribute('aria-label')}""")
+        # Close the editor; Edit code in Yours opens it again.
+        page.click("#tw-shader-close")
+        closed = page.js("return !document.getElementById('tw-shader-code')")
+        page.js("document.querySelector('[data-part=background-yours] button[data-act=edit-code]').click(); return 1")
+        again = page.js("await until(() => document.getElementById('tw-shader-code')); return document.getElementById('tw-shader-code').value.includes('0.40, 0.045')")
+        _shot(page, "background-edit-code")
         page.click("#tw-save")
         _wait_closed(page)
-        used = page.js("await new Promise(r => setTimeout(r, 300)); const b = HaskapBackdrop.get(), y = await HaskapBackdrop.yours.get(b.item); return {effect: b.effect, values: b.values, source: y.source.includes('0.40, 0.045'), origin: y.origin, renderer: document.querySelector('.haskap-backdrop').dataset.renderer}")
+        used = page.js("await new Promise(r => setTimeout(r, 300)); const b = HaskapBackdrop.get(), y = await HaskapBackdrop.yours.get(b.item); return {effect: b.effect, values: b.values, fps: b.fps, source: y.source.includes('0.40, 0.045'), origin: y.origin, renderer: document.querySelector('.haskap-backdrop').dataset.renderer}")
         assert page.errors == [], page.errors
     finally:
         page.close()
     assert fields == tags and len(fields) == 6, (fields, tags)
+    assert ready_only == {"every": False, "code": False, "drawing": [["tw-scale", "range", "50"], ["tw-fps", "range", "30 a second"]]}, ready_only
     assert live == {"u_height": 1.4, "u_color1": "#FF0000"}, live
+    assert fps == [60, "60 a second"], fps
     assert code
     assert broken[0].startswith("It did not compile. Line ") and "“leaf” is used but never declared." in broken[0] and broken[1], broken
     assert fixed == ["It compiles and runs.", False], fixed
     assert copy["effect"] == "shader" and copy["name"] == "Tide copy" and copy["values"] == live and copy["checked"] == "Use Tide copy", copy
-    assert used == {"effect": "shader", "values": live, "source": True, "origin": "you", "renderer": "shader"}, used
+    assert closed and again
+    assert used == {"effect": "shader", "values": live, "fps": 60, "source": True, "origin": "you", "renderer": "shader"}, used
 
 
 # Duplicate and edit: on a ready-made background it makes an editable copy in Yours, chosen, its
@@ -524,7 +541,7 @@ def test_duplicate_and_edit(served, tmp_path):
         _background_popup(page)
         page.click("label:has(#tw-effect-aurora)")
         page.click("#tw-duplicate-edit")
-        first = page.js("""await until(() => document.getElementById('tw-every-setting')?.open); const y = await HaskapBackdrop.yours.list();
+        first = page.js("""await until(() => document.getElementById('tw-shader-code')); const y = await HaskapBackdrop.yours.list();
             return {names: y.map(r => r.name), kinds: y.map(r => r.kind), editor: document.getElementById('tw-shader-code').value === y[0].source && y[0].source === HaskapBackdrop.readySource('aurora'),
                     checked: document.querySelector('[data-part=background-yours] input:checked').getAttribute('aria-label')}""")
         page.click("#tw-duplicate-edit")
@@ -667,8 +684,8 @@ def test_yours_rename_delete_and_export(served, tmp_path):
         assert page.errors == [], page.errors
     finally:
         page.close()
-    assert rows == [["Ember storm", "Shader · Made by Haskap from your words · 1 KB", ["Rename", "Duplicate", "Export", "Delete"]],
-                    ["Slow tide lines", "Shader · Made by you · 1 KB", ["Rename", "Duplicate", "Export", "Delete"]]], rows
+    assert rows == [["Ember storm", "Shader · Made by Haskap from your words · 1 KB", ["Rename", "Edit code", "Duplicate", "Export", "Delete"]],
+                    ["Slow tide lines", "Shader · Made by you · 1 KB", ["Rename", "Edit code", "Duplicate", "Export", "Delete"]]], rows
     assert renamed == ["Embers", "Slow tide lines"], renamed
     assert asked["title"] == "Delete “Embers”?" and "(1 KB freed)" in asked["text"] and "None takes its place" in asked["text"], asked
     assert asked["buttons"] == ["Keep it", "Delete"] and kept == 2, asked
@@ -921,7 +938,7 @@ def test_old_saved_bokeh_and_custom_load_as_none(served, tmp_path):
 
 
 # Nothing scrolls sideways: Home, Settings and every page of the theme pop-up (the background page
-# with Every setting open, and Your code with its editor) at 1280 and 390 pixels, light and dark. At
+# with a shader's code open to edit, and Your code with its editor) at 1280 and 390 pixels, light and dark. At
 # 390 the preview sits above the controls.
 OVERFLOW = """const d = document.documentElement, s = document.querySelector('[data-part=theme-wizard]');
   // Inside a box that scrolls or clips sideways of its own (the Settings section list at phone width).
@@ -951,11 +968,11 @@ def test_no_sideways_scroll_at_1280_and_390(served, tmp_path, width, scheme):
             if width < 500 or scheme == "dark":
                 _shot(page, f"wizard-{i + 1}-{step}-{width}-{scheme}")
             if step == "background":
-                # A shader with Every setting open, then Your code with its editor.
+                # A shader with its code open to edit (Duplicate and edit), then Your code with its editor.
                 page.click("label:has(#tw-effect-fog)")
-                page.js("await until(() => document.getElementById('tw-every-setting')); document.querySelector('#tw-every-setting > summary').click();"
-                        " await new Promise(r => setTimeout(r, 150)); return 1")
-                seen["every-setting"] = page.js(OVERFLOW)
+                page.js("await until(() => document.getElementById('tw-duplicate-edit')); document.getElementById('tw-duplicate-edit').click();"
+                        " await until(() => document.getElementById('tw-shader-code')); await new Promise(r => setTimeout(r, 150)); return 1")
+                seen["edit-code"] = page.js(OVERFLOW)
                 page.click("label:has(#tw-effect-code)")
                 page.js("await until(() => document.getElementById('tw-code-text')); await new Promise(r => setTimeout(r, 150)); return 1")
                 seen["your-code"] = page.js(OVERFLOW)
