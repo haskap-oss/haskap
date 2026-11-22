@@ -1,5 +1,5 @@
 # harness/voice/route.py
-# Purpose: Answers the page's voice input requests (POST /api/voice/transcribe): whether voice input is ready, one clip turned into text, the speech models (download, cancel, pick, delete), the noise filter (its switch, its models' download, cancel, pick and delete), Test your setup and the two voice filters' switches.
+# Purpose: Answers the page's voice input requests (POST /api/voice/transcribe): whether voice input is ready, one clip turned into text, the speech models (download, cancel, pick, delete), the noise filter (its switch, its models' download, cancel, pick and delete) and the two voice filters' switches. Settings' Test your setup sends its clip as the microphone does.
 # Used by: harness.ui.server (Handler._do_post, after the Host check, the same-site rule and the
 #   owner's session, like every other write; GET /api/voice/status reads status());
 #   tests/voice/test_voice_route.py, tests/voice/test_voice_models.py,
@@ -15,9 +15,7 @@
 # {"op": "denoise", "on": bool} (turning it on downloads the model picked when it is not yet),
 # {"op": "denoise_download", "model"} (one at a time; the one picked when no model is named),
 # {"op": "denoise_cancel"}, {"op": "denoise_choose", "model"} (only a downloaded one),
-# {"op": "denoise_remove", "model"} (not the one picked), and {"op": "try_denoise", "audio",
-# "language"}: Test your setup, the same clip turned into text without and (once downloaded) with
-# the noise-removal model picked, each with what the model wrote before the voice filters; the voice
+# {"op": "denoise_remove", "model"} (not the one picked); the voice
 # filters (harness.voice.speech_filter): {"op": "filter", "filter": "sounds" | "made_up", "on"}.
 # One clip is transcribed at a time (another gets 429 at once). The audio is kept only
 # in memory for the request, never written, logged or recorded; the text goes back to the page,
@@ -127,25 +125,6 @@ def _filter_op(body: dict) -> tuple[int, dict]:
     return 200, {**status()[1], "result": {"state": "set"}}
 
 
-# Returns: (status, body) of Test your setup: the clip in data turned into text with the speech
-#   model in use and the voice filters, without the noise filter and, when the one picked is
-#   downloaded, with it too ({"raw": {...}, "cleaned": {...} or None, "name": its name,
-#   "denoise_on": whether the switch is on, so which of the two is what gets typed}, each as
-#   transcribe gives it, with "wrote" and "left_out"); the VoiceError status otherwise.
-def _try(data: bytes, body: dict) -> tuple[int, dict]:
-    language = str(body.get("language") or "")
-    have = denoise.model_file() is not None
-    try:
-        raw = transcribe.transcribe(data, language=language, denoise=False)
-        cleaned = transcribe.transcribe(data, language=language, denoise=True) if have else None
-    except transcribe.VoiceError as exc:
-        return STATUS.get(exc.kind, 500), {"error": str(exc), "kind": "voice",
-                                           "reason": exc.kind}
-    picked = denoise.chosen()
-    return 200, {"raw": raw, "cleaned": cleaned, "name": picked.name if picked and have else "",
-                 "denoise_on": denoise.enabled() and have}
-
-
 # Answers one request of length bytes read from stream.
 # Returns: (status, body): 200 with the status or {"text", ...}; 400 empty or unreadable;
 #   409 a model or noise filter op that cannot be done;
@@ -171,7 +150,7 @@ def answer(length: int, stream) -> tuple[int, dict]:
             return _denoise_op(op, body)
         if op == "filter":
             return _filter_op(body)
-        if op not in ("transcribe", "try_denoise"):
+        if op != "transcribe":
             raise ValueError(op)
         data = base64.b64decode(str(body.get("audio") or ""), validate=True)
     except (ValueError, TypeError, binascii.Error):
@@ -182,8 +161,6 @@ def answer(length: int, stream) -> tuple[int, dict]:
         return 429, {"error": "Another recording is being turned into text; try again in a "
                               "moment.", "kind": "voice"}
     try:
-        if op == "try_denoise":
-            return _try(data, body)
         got = transcribe.transcribe(data, source=str(body.get("source") or "local"),
                                     language=str(body.get("language") or ""))
     except transcribe.VoiceError as exc:

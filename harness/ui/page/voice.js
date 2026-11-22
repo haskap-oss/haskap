@@ -362,7 +362,7 @@
       const s = r.seconds();
       if (tick) tick(s);
       if (s >= max) { finish('stop'); return; }
-      timer = setTimeout(step, 200);
+      timer = setTimeout(step, 100);
     };
     step();
     return {stop: () => finish('stop'), cancel: () => finish('cancel'), level: () => (end ? r.level() : 0), done};

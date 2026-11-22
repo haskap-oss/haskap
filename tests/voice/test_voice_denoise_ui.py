@@ -1,5 +1,5 @@
 # tests/voice/test_voice_denoise_ui.py
-# Purpose: Checks "Clean up background noise first" and the two voice filters in Settings, Voice and look in headless Chrome: the switches say their state in words (Off, On); the noise filter is off by default and turning it on downloads the model picked (GTCRN when none was); the list of noise-removal models shows each one's state (✓ Downloaded, Downloading · 30% with Cancel, Not downloaded with Download), one download at a time, a model picked only once downloaded, Delete for one not picked; Test your setup, the last row, records until Stop (or Discard) and shows what Haskap heard without and with the one picked side by side, which one gets typed, and what the model wrote when a filter changed it; the filters' rows keep their examples folded under Examples (closed until opened) and save their switches; at a desk's and a phone's width, light and dark.
+# Purpose: Checks "Clean up background noise first" and the two voice filters in Settings, Voice and look in headless Chrome: the switches say their state in words (Off, On); the noise filter is off by default and turning it on downloads the model picked (GTCRN when none was); the list of noise-removal models shows each one's state (✓ Downloaded, Downloading · 30% with Cancel, Not downloaded with Download), one download at a time, a model picked only once downloaded, Delete for one not picked; Test your setup, the last row, records until Stop (or Discard) with the time so far and a live waveform, shows Haskap's working arcs while converting, then what gets typed with every setting above and what the model wrote when a filter changed it; the filters' rows keep their examples folded under Examples (closed until opened) and save their switches; at a desk's and a phone's width, light and dark.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # The real server with the owner signed in. Chrome's fake microphone plays a stand-in recording
@@ -12,10 +12,11 @@ from __future__ import annotations
 
 import math
 import random
+import threading
 
 import pytest
 
-from harness.voice import choices, denoise, speech_filter
+from harness.voice import choices, denoise, speech_filter, transcribe
 from tests.support import browser, owner_auth_world
 from tests.voice import clips
 from tests.voice.settings_world import open_voice, shots, voice_world  # noqa: F401
@@ -47,7 +48,7 @@ def _until_said(page, pattern: str) -> None:
             "'voice-settings-said').textContent), 10000); return 1")
 
 
-def test_the_noise_filter_its_models_and_try_it(auth, voice_world, tmp_path):  # noqa: F811
+def test_the_noise_filter_its_models_and_try_it(auth, voice_world, monkeypatch, tmp_path):  # noqa: F811
     r = random.Random(5)
     noisy = [int(5000 * math.sin(2 * math.pi * 220 * i / 16000)) + r.randint(-5000, 5000)
              for i in range(16000 * 8)]
@@ -59,6 +60,16 @@ def test_the_noise_filter_its_models_and_try_it(auth, voice_world, tmp_path):  #
         "--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream",
         f"--use-file-for-fake-audio-capture={rec}", "--autoplay-policy=no-user-gesture-required"))
     downloads = voice_world["downloads"]
+    # Holds a transcription while the test looks at the converting step.
+    hold = threading.Event()
+    hold.set()
+    standin = transcribe.transcribe
+
+    def held(*args, **kw):
+        hold.wait(20)
+        return standin(*args, **kw)
+
+    monkeypatch.setattr(transcribe, "transcribe", held)
     try:
         open_voice(page, auth, session)
         state = page.js("""const s = document.getElementById('voice-denoise');
@@ -121,32 +132,39 @@ def test_the_noise_filter_its_models_and_try_it(auth, voice_world, tmp_path):  #
         page.js("await until(() => document.getElementById('voice-try-status').textContent === 'Recording discarded.'"
                 " && document.getElementById('voice-try-stage').dataset.step === 'idle', 5000); return 1")
         assert voice_world["heard"] == []
-        # Record until Stop (no fixed length), heard twice, side by side; the cleaned side is what
-        # gets typed (the switch is on), and says what the model wrote and which filter changed it.
+        # Record until Stop: the time so far (no limit shown) and a live waveform of the level.
         page.click("#voice-try")
         page.js("await until(() => document.getElementById('voice-try').textContent === 'Stop', 5000); return 1")
         assert page.js("return document.getElementById('voice-try-stage').dataset.step") == "recording"
         page.js("await new Promise(r => setTimeout(r, 2500)); return 1", timeout=10)
-        assert page.js("return /^0:0[1-9] \\/ 2:00$/.test(document.getElementById('voice-try-time').textContent)")
-        assert page.js("return parseFloat(document.getElementById('voice-try-level').style.width) > 0")
+        assert page.js("return /^0:0[1-9]$/.test(document.getElementById('voice-try-time').textContent)")
+        assert page.js("return [...document.querySelectorAll('#voice-try-wave i')].some(b => parseFloat(b.style.height) > 12)")
+        # Stop: Haskap's working arcs and "Converting to text" while it is turned into text.
+        hold.clear()
         page.click("#voice-try")
-        page.js("await until(() => document.getElementById('voice-try-cleaned'), 30000); return 1", timeout=60)
-        got = page.js("""return {raw: document.querySelector('#voice-try-raw p').textContent,
-          cleaned: document.querySelector('#voice-try-cleaned p').textContent,
-          rawTitle: document.querySelector('#voice-try-raw h4').textContent,
-          cleanedTitle: document.querySelector('#voice-try-cleaned h4').textContent,
-          wrote: [...document.querySelectorAll('[data-part=voice-try-wrote]')].map(p => p.textContent)}""")
-        assert got == {"raw": "hello fan whirr bear", "cleaned": "hello from a quiet room",
-                       "rawTitle": "Without noise cleaning",
-                       "cleanedTitle": "With DPDFNet · What gets typed",
+        page.js("await until(() => document.getElementById('voice-try-working'), 5000); return 1")
+        got = page.js("""const w = document.getElementById('voice-try-working');
+          return {arcs: !!w.querySelector('[data-part=working-arcs] .ui-arc-a'), label: w.getAttribute('aria-label'),
+                  step: document.getElementById('voice-try-stage').dataset.step}""")
+        assert got == {"arcs": True, "label": "Converting to text…", "step": "working"}, got
+        hold.set()
+        # What gets typed, once, with every setting above (the noise filter is on: DPDFNet),
+        # and what the model wrote, since a filter changed it.
+        page.js("await until(() => document.getElementById('voice-try-result'), 30000); return 1", timeout=60)
+        got = page.js("""return {text: document.getElementById('voice-try-text').textContent,
+          head: document.querySelector('#voice-try-result .vs-result-head').textContent,
+          wrote: [...document.querySelectorAll('[data-part=voice-try-wrote]')].map(p => p.textContent),
+          step: document.getElementById('voice-try-stage').dataset.step,
+          again: document.getElementById('voice-try').textContent,
+          cards: document.querySelectorAll('#voice-try-row .vs-result').length}""")
+        assert got == {"text": "hello from a quiet room", "head": "What gets typed 5 s · heard in 0.1 s",
                        "wrote": [("The model wrote “[Music] hello from a quiet room”. Changed by: "
-                                  "Leave out sounds that aren’t words.")]}, got
-        assert page.js("return [document.getElementById('voice-try-stage').dataset.step,"
-                       " document.getElementById('voice-try').textContent]") == ["done", "Record again"]
+                                  "Leave out sounds that aren’t words.")],
+                       "step": "done", "again": "Record again", "cards": 1}, got
         heard = voice_world["heard"]
-        assert [h["cleaned"] for h in heard] == [False, True]
-        # The length the person recorded (about 2.5 s of 16 kHz 16-bit mono), the same both times.
-        assert heard[0]["bytes"] == heard[1]["bytes"] and 1.5 * 32000 < heard[0]["bytes"] < 6 * 32000
+        assert [h["cleaned"] for h in heard] == [True]
+        # The length the person recorded (about 2.5 s of 16 kHz 16-bit mono).
+        assert 1.5 * 32000 < heard[0]["bytes"] < 6 * 32000
         shots(page, "noise-filter-tried", anchor="voice-try-row")
         # Delete GTCRN (not picked).
         page.click("#vd-delete-gtcrn")

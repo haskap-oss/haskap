@@ -342,28 +342,11 @@ def _call(body):
     return route.answer(len(raw), io.BytesIO(raw))
 
 
-# Test your setup: before a noise-removal model is downloaded, the recording is heard once (no
-# cleaned side); once one is, without and with it, side by side, with its name and whether the
-# switch is on (which of the two gets typed).
-def test_try_it_gives_both_transcripts(world, monkeypatch):
-    audio = base64.b64encode(clips.wav(_noisy(5.0))).decode()
-    seen = []
-
-    def fake(data, *, language="", denoise=None, **kw):
-        seen.append(denoise)
-        return {"text": "hello there" if denoise else "hello bear fan", "cleaned": bool(denoise)}
-
-    monkeypatch.setattr(transcribe, "transcribe", fake)
-    code, body = _call({"op": "try_denoise", "audio": audio})
-    assert code == 200 and seen == [False] and body["cleaned"] is None
-    assert body["raw"]["text"] == "hello bear fan" and body["name"] == "" and not body["denoise_on"]
-    seen.clear()
-    denoise.start_download()
-    _until(denoise.installed)
-    code, body = _call({"op": "try_denoise", "audio": audio})
-    assert code == 200 and seen == [False, True] and body["name"] == "GTCRN"
-    assert body["raw"]["text"] == "hello bear fan" and body["cleaned"]["text"] == "hello there"
-    assert body["denoise_on"] is False
+# The route's switch and its download; the comparison Try it once had is gone (Test your setup
+# sends its clip as the microphone does).
+def test_the_routes_switch(world):
+    audio = base64.b64encode(clips.wav(_noisy(1.0))).decode()
+    assert _call({"op": "try_denoise", "audio": audio})[0] == 400
     # The route's switch and its download.
     code, body = _call({"op": "denoise", "on": True})
     assert code == 200 and body["denoise"]["on"] is True
