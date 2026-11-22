@@ -488,9 +488,11 @@ def test_the_conversation_chip_the_working_arcs_and_the_loader(world, tmp_path, 
         working = page.js("""const w = document.querySelector('[data-part=np-working]'), a = w.querySelector('[data-part=working-arcs]');
             const arcs = [...a.querySelectorAll('.ui-arc')].map(x => { const s = getComputedStyle(x);
               return {w: x.offsetWidth, anim: s.animationName, dur: s.animationDuration, bg: s.backgroundImage}; });
-            return {text: w.innerText, arcs, logo: !!a.querySelector('img'), hidden: a.getAttribute('aria-hidden'),
+            return {text: w.innerText, label: w.getAttribute('aria-label'), dots: w.querySelectorAll('.ui-dot').length, arcs, logo: !!a.querySelector('img'), hidden: a.getAttribute('aria-hidden'),
               chip: !!document.querySelector('#box [data-part=composer-approval]:not([hidden])')}""")
-        assert working["text"] == "Working…" and not working["logo"] and working["hidden"] == "true", working
+        # "Working" with the loading screen's stepping dots; its name stays "Working…".
+        assert working["text"].startswith("Working") and working["dots"] == 3 and working["label"] == "Working…", working
+        assert not working["logo"] and working["hidden"] == "true", working
         assert [(a["w"], a["anim"], a["dur"]) for a in working["arcs"]] == [
             (20, "ui-arc-spin", "1.3s"), (14, "ui-arc-back", "1.9s")], working
         assert working["chip"]

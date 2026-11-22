@@ -703,7 +703,7 @@ def test_new_planner_plans_invites_a_guest_and_shows_its_workflow(journey, tmp_p
         assert "Which language?" in q and "recommended" in q, q
         page.js("document.querySelector('#np-survey .np-survey-opt[data-n=\"1\"]').click();"
                 " await until(() => document.querySelector('#plan-card[data-flow=host] [data-part=plan-steps] li')"
-                "   && !document.querySelector('[data-part=agent-conversation]').innerText.includes('Working…'), 30000);"
+                "   && !document.querySelector('[data-part=agent-conversation] [data-part=np-working]'), 30000);"
                 " return 1")
         # The proposed task and plan: the Proposed plan card, each step's entry with its credit.
         # The card fills from its start form once the turn's last redraw is in.

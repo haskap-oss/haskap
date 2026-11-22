@@ -3440,6 +3440,7 @@ const UI_LOADING_CSS = `
 .ui-logo-loader{gap:14px}.ui-twin-page .ui-arc-a{width:56px;height:56px}.ui-twin-page .ui-arc-b{width:44px;height:44px}.ui-loading-word{color:var(--dim);font-size:14px;letter-spacing:.01em}.ui-loading-word .ui-dot{opacity:0}.ui-loading-word .ui-dot:nth-child(1){animation:ui-dot1 1.6s steps(1,end) infinite}.ui-loading-word .ui-dot:nth-child(2){animation:ui-dot2 1.6s steps(1,end) infinite}.ui-loading-word .ui-dot:nth-child(3){animation:ui-dot3 1.6s steps(1,end) infinite}@keyframes ui-dot1{0%,100%{opacity:1}}@keyframes ui-dot2{0%{opacity:0}33%,100%{opacity:1}}@keyframes ui-dot3{0%{opacity:0}66%,100%{opacity:1}}@media(prefers-reduced-motion:reduce){.ui-loading-word .ui-dot{animation:none;opacity:1}}
 .ui-twin-mini{display:inline-grid;place-items:center;width:20px;height:20px;flex:none;vertical-align:middle}.ui-twin-mini>*{grid-area:1/1}.ui-twin-mini .ui-arc{--w:2px}.ui-twin-mini .ui-arc-a{width:20px;height:20px}.ui-twin-mini .ui-arc-b{width:14px;height:14px}
 .ui-working{display:flex;align-items:center;gap:9px;color:var(--dim)}
+.ui-working .ui-working-word{font-size:inherit;color:inherit;letter-spacing:normal}
 @keyframes ui-arc-spin{to{transform:rotate(360deg)}}@keyframes ui-arc-back{to{transform:rotate(-360deg)}}
 .ui-loaded{display:contents}.ui-loaded>*{animation:ui-content-in .12s ease-out}.ui-crossfade-old{pointer-events:none;animation:ui-content-out .12s ease-in}@keyframes ui-content-in{from{opacity:0}to{opacity:1}}@keyframes ui-content-out{to{opacity:0}}@media(prefers-reduced-motion:reduce){.ui-arc,.ui-loaded>*,.ui-crossfade-old{animation:none}}
 .ui-load-error{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 0}.ui-load-error p{margin:0;color:var(--dim)}
@@ -3471,8 +3472,17 @@ function uiWorkingArcs(){
   const box = uiTwinArcs('ui-twin-mini'); box.dataset.part = 'working-arcs'; return box;
 }
 // A line that says Haskap is working: the small arcs, then words. Returns the element.
+// Words ending in "…" step their dots like the loading screen's (. → .. → ..., the dots keeping
+// their place so the words never move); the line's name for assistive technology stays the words.
 function uiWorkingLine(tag, words, cls){
-  const p = el(tag || 'p', 'ui-working' + (cls ? ' ' + cls : '')); p.append(uiWorkingArcs(), el('span', null, words)); return p;
+  const p = el(tag || 'p', 'ui-working' + (cls ? ' ' + cls : '')); p.append(uiWorkingArcs());
+  const w = String(words || '');
+  if (/(…|\.\.\.)$/.test(w)) {
+    const word = el('span', 'ui-loading-word ui-working-word', w.replace(/(…|\.\.\.)$/, ''));
+    for (let i = 0; i < 3; i++) { const d = el('span', 'ui-dot', '.'); d.setAttribute('aria-hidden', 'true'); word.append(d); }
+    p.append(word); p.setAttribute('aria-label', w);
+  } else p.append(el('span', null, w));
+  return p;
 }
 function uiLoading(parent, skeleton){
   let shown = false, shownAt = 0, settled = false;
