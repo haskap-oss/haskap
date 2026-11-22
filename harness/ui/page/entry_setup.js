@@ -26,7 +26,8 @@
 //     Python extras added to it behind a details toggle (each checked against its sha256), what
 //     was refused in plain words, and Add extra: an install shown inline (Haskap runs its setup
 //     step under every control of a run; no run page), its result listed when it ends;
-//   * what was done on its page (its setup activity), the platforms it runs on.
+//   * what was done on its page (its setup activity). Where it runs is not listed: adapters are
+//     to make entries work on every major system.
 //   A licence the entry asks to be accepted before it is installed (Google's Android SDK
 //   licence) is the one part shown before then too: its text, Accept (POST
 //   /api/entries/<id>/licence/accept with the shown text's sha256), and once accepted, who
@@ -677,7 +678,7 @@ async function drawEntrySetup(box, e){
   const group = (title, part) => { const g = el('div', 'es-group'); g.dataset.part = part; g.append(el('h5', null, title)); sec.append(g); return g; };
   if (s.licence) sec.append(entryLicenceGroup(e, s.licence, l => {
     if (e.licence_accept) e.licence_accept.accepted = l.accepted;
-    // Its "Needs you to accept ..." badge turns quiet (page/catalog.js).
+    // Its "Needs from you: accept ..." badge and box turn quiet (page/catalog.js).
     if (typeof catalogNeedMet === 'function') catalogNeedMet(e, 'licence', !!l.accepted);
     redraw(); }));
   if (!s.installed) { box.replaceChildren(sec); return; }
@@ -716,11 +717,6 @@ async function drawEntrySetup(box, e){
     const ul = el('ul', 'es-events');
     for (const a of d.activity.slice(0, 6)) ul.append(el('li', null, esAgo(a.at) + ': ' + a.words));
     g.append(ul);
-  }
-  if ((s.platforms || []).length) {
-    const g = group('Runs on', 'entry-setup-platforms');
-    const names = {'linux-x64': 'Linux (x86-64)', 'linux-arm64': 'Linux (ARM64)', 'darwin-x64': 'Mac (Intel)', 'darwin-arm64': 'Mac (Apple silicon)'};
-    g.append(el('p', null, s.platforms.map(p => names[p] || p).join(', ')));
   }
   box.replaceChildren(sec);
 }

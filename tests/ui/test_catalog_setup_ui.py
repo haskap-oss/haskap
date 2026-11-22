@@ -1,8 +1,8 @@
 # tests/ui/test_catalog_setup_ui.py
 # Purpose: Checks in a real Chrome the catalog-wide Setup rules where a person sees them
-#   (page/catalog.js, page/plan.js, page/entry_setup.js): on the Catalog, every card says where
-#   its entry runs, and an entry this computer cannot run has Install off with the reason beside
-#   it before it is pressed; the "Works best with" line on a card and in View workflow (a GPU, a
+#   (page/catalog.js, page/plan.js, page/entry_setup.js): on the Catalog, no card says where its
+#   entry runs, and an entry this computer cannot run has Install off with the reason beside it
+#   before it is pressed (the longer one in its View workflow's footer); the "Works best with" line on a card and in View workflow (a GPU, a
 #   companion entry linked to its page); a Proposed plan card whose Unity step waits for "Sign in
 #   to Unity first." with its steps and Sign in, whose MoneyPrinterTurbo step's own task needs
 #   Pexels (Connect in place, Start waits), with the optional accounts on one quiet line, the
@@ -45,10 +45,11 @@ def _scheme(page, scheme):
               features=[{"name": "prefers-color-scheme", "value": scheme}])
 
 
-# The Catalog on a Mac (stand-in platform): Linux-only entries have Install off with the reason;
-# every card says where it runs; Godogen's card has the GPU line, Game Dev Skills' its
+# The Catalog on a Mac (stand-in platform): Linux-only entries have Install off with the short
+# reason beside it, naming this computer only, and View workflow's footer the longer one; no
+# card or page says where an entry runs; Godogen's card has the GPU line, Game Dev Skills' its
 # companion, which opens the Android SDK's page.
-def test_cards_say_where_they_run_and_turn_install_off(journey, tmp_path, monkeypatch):
+def test_cards_turn_install_off_without_listing_where_they_run(journey, tmp_path, monkeypatch):
     monkeypatch.setattr(install, "platform_key", lambda: "darwin-arm64")
     # Nothing installed, whatever this computer has, so every card offers Install.
     real = install_queue.state_of
@@ -65,10 +66,18 @@ def test_cards_say_where_they_run_and_turn_install_off(journey, tmp_path, monkey
             const why = c.querySelector('[data-part=catalog-install-blocked]');
             return {disabled: b.disabled, why: why ? why.textContent : '',
                     described: b.getAttribute('aria-describedby') === (why || {}).id,
-                    runs: (c.querySelector('[data-part=catalog-runs-on]') || {}).textContent,
-                    all: [...document.querySelectorAll('[data-part=catalog-card]')].every(x => x.querySelector('[data-part=catalog-runs-on]'))}""")
-        assert got["disabled"] and got["why"] == "Runs on Linux (x86-64) only" and got["described"], got
-        assert got["runs"] == "Runs on Linux (x86-64)" and got["all"], got
+                    runs: document.querySelectorAll('[data-part=catalog-runs-on]').length,
+                    text: /Runs on/.test(document.querySelector('[data-part=catalog]').textContent)}""")
+        assert got["disabled"] and got["why"] == "Not available on Mac (Apple silicon) yet" and got["described"], got
+        assert got["runs"] == 0 and not got["text"], got
+        # Its View workflow: the longer reason in its footer, no Runs on row.
+        page.js("location.hash = '#catalog/podcastfy'; await until(() => document.querySelector('[data-part=entry-workflow-sheet][data-entry=podcastfy] [data-part=catalog-install-blocked-why]'), 15000); return 1")
+        got = page.js("""const s = document.querySelector('[data-part=entry-workflow-sheet]');
+            return {why: s.querySelector('[data-part=entry-workflow-foot] [data-part=catalog-install-blocked-why]').textContent,
+                    facts: [...s.querySelectorAll('[data-part=catalog-credit] dt')].map(d => d.textContent), runs: /Runs on/.test(s.innerText)}""")
+        assert got["why"] == "Install is off on this computer. Haskap can't run Podcastfy on Mac (Apple silicon) yet.", got
+        assert "Runs on" not in got["facts"] and not got["runs"], got
+        page.js("document.querySelector('[data-part=catalog-pop-close]').click(); await until(() => !document.querySelector('[data-part=entry-workflow-sheet]'), 5000); return 1")
         for scheme in ("light", "dark"):
             _scheme(page, scheme)
             for width, height in SIZES:

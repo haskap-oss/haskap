@@ -1,14 +1,19 @@
 # tests/ui/test_catalog_needs.py
 # Purpose: Checks what the catalog says an entry can't work without and the catalog's order
-#   (harness.ui.catalog_needs, harness.ui.entries_routes card and catalog): a "Needs ..." for
-#   each kind of hard requirement (a required vendor sign-in: Unity, Steam, Burp Suite; a
-#   required account; a licence to accept: the Android SDK; a GPU; a sandbox need this computer
-#   can't give), each turning into a quiet "✓ ..." once met; an optional sign-in (Impeccable) and
-#   an optional account are no need; one feature's need (Hermes's gateway: any one bot) is a
-#   quieter line and never counts; and in every group the entries that need nothing come first
+#   (harness.ui.catalog_needs, harness.ui.entries_routes card and catalog): a "Needs from you:
+#   ..." for each kind of hard requirement the person gives (a required vendor sign-in: Unity,
+#   Steam, Burp Suite; a required account; a licence to accept: the Android SDK) and "This
+#   computer needs ..." for what the computer needs (a GPU; a sandbox need this computer can't
+#   give), each turning into a quiet "✓ ..." once met, with what Haskap truly holds back until it
+#   is (a plan that uses it does not start; it is not installed; it runs only where there is a
+#   GPU; Install stays off); an optional sign-in (Impeccable) and an optional account are no
+#   need; one feature's need (Hermes's gateway: any one bot) is an optional line that never
+#   counts, saying where the feature is (nobody allowed yet, turned off, or started on its own,
+#   never that it is running); Install off on another platform names no platform list and no
+#   card says where an entry runs; and in every group the entries that need nothing come first
 #   by stars, then those with a requirement by stars, even when one has more stars.
 #   Hermetic: what is installed, signed in, connected or accepted, the stars and this computer's
-#   display, container and GPU are all stand-ins; nothing reads this computer or a key.
+#   platform, display, container and GPU are all stand-ins; nothing reads this computer or a key.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -23,6 +28,7 @@ from harness.entries import (
     install_queue,
     licence_accept,
     registry,
+    services,
     stars,
     vendor_signins,
 )
@@ -33,10 +39,11 @@ from harness.ui import catalog_needs, entries_routes
 # no GPU, whatever this computer has: each test turns on only what it checks.
 @pytest.fixture
 def world(monkeypatch, tmp_path):
-    state = {"signed_in": set(), "accepted": set(), "cannot": {}, "gpu": False}
+    state = {"signed_in": set(), "accepted": set(), "cannot": {}, "gpu": False,
+             "installed": False}
     monkeypatch.setattr(install_queue, "state_of", lambda e: {
-        "installed": False, "state": "not_installed", "size": {"words": "about 1 GB"},
-        "job": None})
+        "installed": state["installed"], "state": "not_installed",
+        "size": {"words": "about 1 GB"}, "job": None})
     monkeypatch.setattr(install, "installed", lambda e: None)
     monkeypatch.setattr(install, "removable", lambda e: False)
     monkeypatch.setattr(install, "platform_key", lambda: "linux-x64")
@@ -45,6 +52,7 @@ def world(monkeypatch, tmp_path):
     monkeypatch.setattr(vendor_signins, "root", lambda: tmp_path / "entry-accounts")
     monkeypatch.setattr(licence_accept, "accepted", lambda e: e.manifest.id in state["accepted"])
     monkeypatch.setattr(accounts, "store_path", lambda: tmp_path / "cfg" / "entry-accounts.json")
+    monkeypatch.setattr(services, "_settings_doc", lambda: state.get("services_doc", {}))
 
     def blocks(need):
         if need == "gpu":
@@ -61,32 +69,48 @@ def _needs(entry_id):
     return entries_routes.card(registry.get(entry_id))["needs"]
 
 
-# A required vendor sign-in is a "Needs ..." in plain words; once the vendor's marker says
-# signed in it is a quiet "✓ ...", still a need. An optional one (Impeccable) is none.
+# A required vendor sign-in is a "Needs from you: ..." in plain words, holding back a plan that
+# uses it; once the vendor's marker says signed in it is a quiet "✓ ...", still a need. An
+# optional one (Impeccable) is none.
 def test_a_required_sign_in_says_so_until_signed_in(world):
-    assert _needs("unity") == [{"kind": "signin", "text": "Needs a Unity account", "met": False,
-                                "done": "✓ Unity account connected"}]
-    assert [n["text"] for n in _needs("steamcmd")] == ["Needs a Steam account"]
+    assert _needs("unity") == [{
+        "kind": "signin", "from_you": True, "text": "Needs from you: a Unity account",
+        "thing": "A Unity account", "met": False, "done": "✓ Unity account connected",
+        "until": "Haskap won't start a plan that uses Unity until this is done."}]
+    assert [n["text"] for n in _needs("steamcmd")] == ["Needs from you: a Steam account"]
     (burp,) = _needs("burp-suite")
-    assert burp["text"] == "Needs a Burp Suite licence" and burp["done"] == "✓ Signed in to Burp Suite"
+    assert burp["text"] == "Needs from you: a Burp Suite licence"
+    assert burp["done"] == "✓ Signed in to Burp Suite"
     world["signed_in"].add("unity")
     (n,) = _needs("unity")
     assert n["met"] and n["done"] == "✓ Unity account connected"
     assert _needs("impeccable") == []
 
 
+# What the box says is held back is what Haskap really does: a plan with a step whose required
+# sign-in is not done does not start (harness.ui.plan_runs: vendor_signins.blocker).
+def test_the_sign_in_line_matches_the_plan_blocker(world):
+    assert vendor_signins.blocker(registry.get("unity")) == "Sign in to Unity first."
+    world["signed_in"].add("unity")
+    assert vendor_signins.blocker(registry.get("unity")) == ""
+
+
 # A licence to accept before it is installed: said until accepted, then quiet.
 def test_a_licence_to_accept(world):
     (n,) = _needs("android-sdk")
-    assert n == {"kind": "licence", "text": "Needs you to accept the Android SDK licence",
-                 "met": False, "done": "✓ Android SDK licence accepted"}
+    assert n == {"kind": "licence", "from_you": True,
+                 "text": "Needs from you: accept the Android SDK licence",
+                 "thing": "Accept the Android SDK licence", "met": False,
+                 "done": "✓ Android SDK licence accepted",
+                 "until": "Haskap won't install Android SDK until its licence is accepted."}
     world["accepted"].add("android-sdk")
     assert _needs("android-sdk")[0]["met"] is True
 
 
 # A required account (account_use required) is a need, met once connected; an optional one is
-# none. A GPU it is refused without is "Needs a GPU", met where this computer has one; a GPU it
-# only uses when there is one is no need.
+# none. A GPU it is refused without is what the computer needs ("This computer needs a GPU",
+# not "from you"), met where this computer has one; a GPU it only uses when there is one is no
+# need.
 def test_a_required_account_and_a_gpu():
     m = SimpleNamespace(name="Stand-in", compute=SimpleNamespace(gpu="required"),
                         sandbox=SimpleNamespace(needs=()))
@@ -94,46 +118,81 @@ def test_a_required_account_and_a_gpu():
              {"id": "telegram", "name": "Telegram bot", "connected": False, "required": True},
              {"id": "fal", "name": "fal.ai", "connected": False, "required": False}]
     got = catalog_needs.needs_of(m, accounts=accts)
-    assert [(n["kind"], n["text"]) for n in got] == [
-        ("account", "Needs a Pexels account"), ("account", "Needs a Telegram bot"),
-        ("gpu", "Needs a GPU")]
+    assert [(n["kind"], n["text"], n["from_you"]) for n in got] == [
+        ("account", "Needs from you: a Pexels account", True),
+        ("account", "Needs from you: a Telegram bot", True),
+        ("gpu", "This computer needs a GPU", False)]
+    assert got[0]["account"] == "pexels" and got[0]["thing"] == "A Pexels account"
+    assert got[0]["until"] == "Haskap won't start a plan that uses Stand-in until this is done."
+    assert got[2]["until"] == "Haskap runs Stand-in only where there is a GPU."
     accts[0]["connected"] = True
     got = catalog_needs.needs_of(m, accounts=accts, gpu_here=True)
     assert got[0]["met"] and got[0]["done"] == "✓ Pexels account connected"
     assert got[2]["met"] and got[2]["done"].startswith("✓ GPU")
     by_need = SimpleNamespace(name="X", compute=SimpleNamespace(gpu="none"),
                               sandbox=SimpleNamespace(needs=("gpu",)))
-    assert [n["text"] for n in catalog_needs.needs_of(by_need)] == ["Needs a GPU"]
+    assert [n["text"] for n in catalog_needs.needs_of(by_need)] == ["This computer needs a GPU"]
     optional = SimpleNamespace(name="X", compute=SimpleNamespace(gpu="optional"),
                                sandbox=SimpleNamespace(needs=()))
     assert catalog_needs.needs_of(optional) == []
     assert catalog_needs._a("itch.io account") == "an itch.io account"
 
 
-# A display, container or browser its sandbox needs that this computer can't give is a need,
-# beside Install's own reason; on a computer that gives it, it is none.
-def test_a_sandbox_need_this_computer_cannot_give(world):
-    needy = next(e for e in registry.entries().values()
-                 if "display" in e.manifest.sandbox.needs)
-    assert all(n["kind"] != "computer" for n in _needs(needy.manifest.id))
+# A display, container or browser its sandbox needs that this computer can't give is what the
+# computer needs, beside Install's own reason; on a computer that gives it, it is none. On a
+# computer of another platform only Install's reason says so, naming no platform list, and no
+# card says where an entry runs.
+def test_a_sandbox_need_this_computer_cannot_give(world, monkeypatch):
+    needy = registry.get("godogen")
+    assert "display" in needy.manifest.sandbox.needs
+    assert all(n["kind"] != "computer" for n in _needs("godogen"))
     world["cannot"]["display"] = "needs a virtual display (Xvfb is not installed)"
-    got = [n for n in _needs(needy.manifest.id) if n["kind"] == "computer"]
-    assert got == [{"kind": "computer", "text": "Needs a virtual display", "met": False,
-                    "done": ""}]
+    got = [n for n in _needs("godogen") if n["kind"] == "computer"]
+    assert got == [{"kind": "computer", "from_you": False,
+                    "text": "This computer needs a virtual display",
+                    "thing": "A virtual display on this computer", "met": False, "done": "",
+                    "until": "Install stays off on this computer until it can give this."}]
+    monkeypatch.setattr(install, "platform_key", lambda: "darwin-arm64")
+    assert entries_routes.install_block(needy.manifest) == {
+        "install_block": "Not available on Mac (Apple silicon) yet",
+        "install_block_why": "Haskap can't run Godogen on Mac (Apple silicon) yet."}
+    card = entries_routes.card(needy)
+    assert all(n["kind"] != "computer" for n in card["needs"]), card["needs"]
+    assert "runs_on" not in card and "Runs on" not in card["install_block"]
 
 
-# Hermes's bots are needed by its gateway only: a quieter line, never a need of the entry; once
-# a bot is connected the line says which.
-def test_a_feature_need_is_a_quiet_line_not_a_need(world, monkeypatch):
-    c = entries_routes.card(registry.get("hermes-agent"))
+# Hermes's bots are needed by its gateway only: an optional line built from its manifest
+# (service_does, service_accounts), never a need of the entry. A bot set up with nobody allowed
+# yet is said so (its gateway doesn't run without who may use it); once one is connected the
+# line says which, and where the gateway is: it runs once Hermes is installed, it is turned off
+# in Setup, or Haskap starts it on its own; never that it is running.
+def test_a_feature_need_is_an_optional_line_not_a_need(world):
+    hermes = registry.get("hermes-agent")
+    c = entries_routes.card(hermes)
     assert c["needs"] == []
     assert c["feature_needs"] == [{
         "kind": "feature", "accounts": ["telegram", "discord", "slack"], "met": False, "done": "",
-        "text": "Messaging from your phone needs a Telegram bot, Discord bot or Slack app"}]
+        "text": "Messaging from your phone needs a Telegram bot, Discord bot or Slack app",
+        "without": "Hermes works without it", "state": "", "setup": "connect"}]
+    accounts.save("telegram", {"TELEGRAM_BOT_TOKEN": "stand-in-0000"})
+    (f,) = entries_routes.card(hermes)["feature_needs"]
+    assert not f["met"] and f["setup"] == "choose" and f["state"] == (
+        "Telegram bot is set up, but nobody is allowed to use it yet; it starts once you choose "
+        "who may.")
     accounts.save("telegram", {"TELEGRAM_BOT_TOKEN": "stand-in-0000",
                                "TELEGRAM_ALLOWED_USERS": "12345"})
-    (f,) = entries_routes.card(registry.get("hermes-agent"))["feature_needs"]
+    (f,) = entries_routes.card(hermes)["feature_needs"]
     assert f["met"] and f["done"] == "✓ Messaging from your phone: Telegram bot connected"
+    assert f["state"] == "It runs once Hermes is installed." and f["setup"] == ""
+    world["installed"] = True
+    (f,) = entries_routes.card(hermes)["feature_needs"]
+    assert f["state"] == "Haskap starts it on its own; its Setup says whether it is answering."
+    assert "running" not in f["state"] and f["setup"] == ""
+    point = next(p for p in hermes.manifest.entry_points if getattr(p, "service", False))
+    world["services_doc"] = {"services": {services._key("hermes-agent", point.id): {"on": False}}}
+    (f,) = entries_routes.card(hermes)["feature_needs"]
+    assert f["state"] == "It is turned off in its Setup, so it isn't running."
+    assert f["setup"] == "turn_on"
 
 
 # The order: no requirement first by stars, then those with one by stars, a met one too; those

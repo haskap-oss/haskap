@@ -10,9 +10,10 @@
 #   for the page's viewer and Forget one at a time), the packages it installed, the Python
 #   extras added to it on demand (an install its page shows inline, made by a setup step under
 #   every control of a run and never shown as a run: extra_job), with what was refused and why,
-#   what was set up on its page (its setup activity: record, activity) and the platforms it runs
-#   on. Uninstalling hides all of it; what the home holds stays until the person deletes it from
-#   the entry's page (delete_home), never while one of its runs is running.
+#   and what was set up on its page (its setup activity: record, activity). Where it runs is
+#   not listed (adapters are to make entries work on every major system). Uninstalling hides
+#   all of it; what the home holds stays until the person deletes it from the entry's page
+#   (delete_home), never while one of its runs is running.
 # Used by: harness.ui.entry_setup_routes, tests/entries/test_entry_setup.py,
 #   tests/ui/test_entry_setup_ui.py.
 #
@@ -117,7 +118,7 @@ def listing(entry, home: Path | None) -> dict:
 # Returns: Entry ``entry``'s Setup, or None when it is not installed or has nothing to set up:
 #   {"accounts": [status with "required" and "why": harness.entries.accounts.uses], "services": [{"id", "summary"}], "home": bool (it keeps one),
 #   "has_data": bool (its home holds something), "memory", "skills", "schedules", "packages",
-#   "extras", "platforms": [platform keys], "licence" (a licence it asks the person to accept:
+#   "extras", "licence" (a licence it asks the person to accept:
 #   harness.entries.licence_accept.status; left out when none), "installed": True}. An entry
 #   that is not installed but asks for a licence to be accepted first has {"licence",
 #   "installed": False}: its Install is refused until it is accepted.
@@ -141,7 +142,7 @@ def setup_of(entry) -> dict | None:
     return {"accounts": accounts.uses(m),
             "services": services, "home": bool(m.sandbox.home),
             "has_data": bool(home is not None and any(home.iterdir())),
-            **got, "platforms": list(m.platforms),
+            **got,
             **({"licence": licence} if licence else {}), "installed": True}
 
 

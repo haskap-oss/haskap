@@ -14,11 +14,12 @@
 # installation folder is removed, by harness.entries.install). Everything about an entry comes from its
 # checked, pinned manifest (harness.entries.registry) and the support rules
 # (harness.entries.support), the same ones a run is refused by, so the page never says an
-# entry works where a run would be refused: each card says where it runs, why Install is off
-# on this computer before it is pressed (install_block), one "Works best with" line
-# (works_best), and what it can't work without (needs: a required sign-in, account, licence,
-# GPU, or a need this computer can't give, harness.ui.catalog_needs), with the catalog's
-# entries that need nothing first. Nothing here starts a run or calls a model: Haskap starts every run from its
+# entry works where a run would be refused: each card says why Install is off on this computer
+# before it is pressed (install_block; where an entry runs is not listed, as adapters are to
+# make entries work on every major system), one "Works best with" line (works_best), what it
+# can't work without (needs: a required sign-in, account, licence, GPU, or a need this computer
+# can't give, harness.ui.catalog_needs), with the catalog's entries that need nothing first,
+# and what one of its features needs (feature_needs). Nothing here starts a run or calls a model: Haskap starts every run from its
 # conversation (harness.ui.plan_runs); a host run's page is harness.ui.host_runs (its paths
 # are handed there first).
 #
@@ -258,14 +259,15 @@ def support_of(m) -> list[dict]:
 #   harness.entries.install.removable), its
 #   support per connection (kept for Haskap's own checks: every listed entry works on every
 #   connection, tests/entries/test_every_connection.py, so a card says nothing of it),
-#   whether its graph is drawn (has_graph), a skill pack's skills by name (skills), where it
-#   runs (runs_on) and why Install is off here (install_block, install_block_why), its "Works
-#   best with" line (works_best), its accounts (required or optional, billed outside the
-#   limit), what the person confirms before each run of a dual-use entry (confirm), what it
-#   can't work without, each met or not (needs: harness.ui.catalog_needs.needs_of), and what
-#   one of its features needs (feature_needs: catalog_needs.feature_needs_of).
+#   whether its graph is drawn (has_graph), a skill pack's skills by name (skills), why
+#   Install is off here (install_block, install_block_why), its "Works best with" line
+#   (works_best), its accounts (required or optional, set up with nobody allowed yet, billed
+#   outside the limit), what the person confirms before each run of a dual-use entry
+#   (confirm), what it can't work without, each met or not (needs:
+#   harness.ui.catalog_needs.needs_of), and what one of its features needs, with where that
+#   feature is (feature_needs: catalog_needs.feature_needs_of).
 def card(e) -> dict:
-    from harness.entries import areas, install, install_queue, needs
+    from harness.entries import areas, install, install_queue, needs, services
     from harness.haskap_agents.catalog_view import pinned_url
     from harness.ui import catalog_needs
 
@@ -280,7 +282,11 @@ def card(e) -> dict:
     signin = _signin_of(e)
     licence = _licence_accept_of(e)
     accts = [{"id": a["id"], "name": a["name"], "connected": a["connected"],
-              "required": a["required"], "billed": a["billed"]} for a in _accounts_of(m)]
+              "needs_who": bool(a.get("needs_who")), "required": a["required"],
+              "billed": a["billed"]} for a in _accounts_of(m)]
+    # Whether the person left each of its services on (its Turn off / Turn on in Setup).
+    on = {p.id: services.choice(m.id, p.id)["on"] for p in m.entry_points
+          if getattr(p, "service", False) and getattr(p, "service_accounts", ())}
     return {"id": m.id, "name": m.name, "summary": " ".join(m.summary.split()),
             "outcome": m.outcome, "shelf": m.shelf, "group": m.group or "", "kind": m.kind,
             "area": lic["area"],
@@ -295,9 +301,9 @@ def card(e) -> dict:
                      "reasons": list(m.risk.reasons) + ([billed] if billed else []),
                      "about": risk_about(tier, m.risk.reasons) + (" " + billed if billed
                                                                   else "")},
-            # Where it runs, in words ("Linux (x86-64)", "Linux and Mac"), and why Install is
-            # off on this computer before it is pressed ("" when it can be installed here).
-            "runs_on": runs_on(m), **blocked,
+            # Why Install is off on this computer before it is pressed ("" when it can be
+            # installed here), short and in full.
+            **blocked,
             # One "Works best with" line: a GPU it uses when there is one, a companion entry
             # (linked), the person's own programs it uses where installed.
             "works_best": works_best(m),
@@ -322,15 +328,16 @@ def card(e) -> dict:
             # the person connected it (never a value), whether it needs it for its main work,
             # and whether its service bills the person outside the spending limit.
             "accounts": accts,
-            # What it can't work without, each met or not ("Needs a Unity account", "✓ Unity
-            # account connected"), and what one feature of it needs (its gateway's bots), which
-            # is not a need of the whole entry (harness.ui.catalog_needs).
+            # What it can't work without, each met or not ("Needs from you: a Unity account",
+            # "✓ Unity account connected"), and what one feature of it needs (its gateway's
+            # bots), which is not a need of the whole entry (harness.ui.catalog_needs). On a
+            # computer of another platform only Install's reason says so, not its sandbox needs.
             "needs": catalog_needs.needs_of(
                 m, signin=signin, licence=licence, accounts=accts,
-                cannot_give=([] if blocked["install_block"].startswith("Runs on ")
-                             else cannot_give(m)),
+                cannot_give=(cannot_give(m) if install.platform_key() in m.platforms else []),
                 gpu_here=needs.gpu_mode(m) == "required" and not _need_blocks("gpu")),
-            "feature_needs": catalog_needs.feature_needs_of(m, accts),
+            "feature_needs": catalog_needs.feature_needs_of(m, accts, installed=installed,
+                                                            on=on),
             # What the person confirms before each run of a dual-use entry ("" for none).
             "confirm": " ".join(m.risk.confirm.split())}
 
@@ -338,17 +345,6 @@ def card(e) -> dict:
 # Each platform in the person's words.
 PLATFORM_WORDS = {"linux-x64": "Linux (x86-64)", "linux-arm64": "Linux (ARM64)",
                   "darwin-x64": "Mac (Intel)", "darwin-arm64": "Mac (Apple silicon)"}
-
-
-# Returns: The platforms ``m`` runs on in words: both Linux builds as "Linux", both Macs as
-#   "Mac" ("Linux and Mac", "Linux (x86-64)").
-def runs_on(m) -> str:
-    plats = list(m.platforms)
-    names = []
-    for family, word in (("linux", "Linux"), ("darwin", "Mac")):
-        mine = [p for p in plats if p.startswith(family)]
-        names += [word] if len(mine) == 2 else [PLATFORM_WORDS.get(p, p) for p in mine]
-    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
 
 # The sandbox needs an entry's Install is turned off for when this computer cannot give them,
@@ -397,18 +393,19 @@ def cannot_give(m) -> list[str]:
     return [needs._WHAT.get(n, n) for n, _why in _blocking(m)]
 
 
-# Returns: {"install_block" (why Install is off here, short: "Runs on Linux (x86-64) only",
-#   or "" when it can be installed), "install_block_why" (the same in full)} for ``m``: its
-#   platform, or a display, container or browser need this computer cannot give.
+# Returns: {"install_block" (why Install is off here, short: "Not available on Mac (Apple
+#   silicon) yet", or "" when it can be installed), "install_block_why" (the same in full)}
+#   for ``m``: this computer's platform, which its pinned version can't run on yet, or a
+#   display, container or browser need this computer cannot give. The platforms it does run
+#   on are not listed: adapters are to make entries work on every major system.
 def install_block(m) -> dict:
     from harness.entries import install, needs
 
     here = install.platform_key()
     if here not in m.platforms:
-        short = f"Runs on {runs_on(m)} only"
-        return {"install_block": short,
-                "install_block_why": f"{short}; this computer is "
-                                     f"{PLATFORM_WORDS.get(here, here)}."}
+        words = PLATFORM_WORDS.get(here, here)
+        return {"install_block": f"Not available on {words} yet",
+                "install_block_why": f"Haskap can't run {m.name} on {words} yet."}
     for need, why in _blocking(m)[:1]:
         what = needs._WHAT.get(need, need)
         return {"install_block": f"Needs {what}, which this computer can't give",
