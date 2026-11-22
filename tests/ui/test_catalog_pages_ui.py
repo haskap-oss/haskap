@@ -730,7 +730,9 @@ def test_new_planner_plans_invites_a_guest_and_shows_its_workflow(journey, tmp_p
             panel: !!document.querySelector('[data-part=np-guests]')}""")
         assert [" ".join(g.split()) for g in got["guest"]] == ["Critic Check expiry first."], got
         # It stays in the chat after it speaks (until the person lets it go).
-        assert got["notices"] == ["Critic joined the conversation"], got
+        # Joined, then Spread's quiet line saying which model it is on (on by default since df902b87).
+        assert got["notices"][0] == "Critic joined the conversation", got
+        assert len(got["notices"]) == 2 and got["notices"][1].startswith("Critic is on "), got
         assert not got["panel"]
         said = page.js("return document.querySelector('[data-part=agent-conversation]').innerText")
         assert "Task Planner" not in said and "Designer" not in said, said

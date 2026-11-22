@@ -157,7 +157,8 @@ def test_a_guest_at_its_limit_says_when_and_retries(world, tmp_path, monkeypatch
         # The guest's plan is at its limit: its card says when it resets; nothing is sent.
         limited = {"route": "chatgpt", "route_name": "ChatGPT plan",
                    "limit": {"limited": True, "reset_at": reset, "unknown_reset": False}}
-        monkeypatch.setattr(hosting, "limit_now", lambda ref: limited if ref == CHATGPT else None)
+        # Any ChatGPT model: Spread may give the Critic another model of the family than CHATGPT.
+        monkeypatch.setattr(hosting, "limit_now", lambda ref: limited if ref.startswith("chatgpt/") else None)
         before = len(standin.opened)
         page.js("""const i = document.getElementById('input'); await until(() => !document.getElementById('send').disabled, 15000);
             i.value = '@Critic what could go wrong?'; i.dispatchEvent(new Event('input')); document.getElementById('send').click();
@@ -180,7 +181,9 @@ def test_a_guest_at_its_limit_says_when_and_retries(world, tmp_path, monkeypatch
     assert sent_while_limited == 0
     # Answered on Retry: it stayed in the chat and answered; no retry is left to press.
     assert not after["retry"], after
-    assert after["notices"] == ["Critic joined the conversation"], after
+    # Joined, then Spread's quiet line (on by default since df902b87); no line about the limit.
+    assert after["notices"][0] == "Critic joined the conversation", after
+    assert len(after["notices"]) == 2 and after["notices"][1].startswith("Critic is on "), after
 
 
 def test_the_run_page_resumes_on_a_saved_machine(world, tmp_path, monkeypatch):  # noqa: F811
