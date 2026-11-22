@@ -100,6 +100,15 @@ button.notif-bell[aria-expanded=true]{background:var(--panel);color:var(--ink)}
 .notif-kinds-off{opacity:.6}
 .notif-times{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13.5px;flex-basis:100%}
 .notif-times input{width:auto;min-height:34px;font-size:14px}
+.notif-tones{flex-basis:100%;display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px;margin-top:4px}
+.notif-tone{display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid var(--line);border-radius:var(--r-ctl,8px);background:var(--raised);min-width:0}
+.notif-tone:has(input:checked){border-color:var(--accent);background:var(--accent-soft)}
+.notif-tone label{display:flex;align-items:center;gap:10px;flex:1;min-width:0;cursor:pointer}
+.notif-tone input{margin:0;flex:none}
+.notif-tone-words{display:flex;flex-direction:column;min-width:0}
+.notif-tone-words b{font-weight:600;font-size:13.5px}
+.notif-tone-words small{color:var(--dim);font-size:12px;overflow-wrap:anywhere}
+.notif-tone button{flex:none}
 @media (max-width:560px){.notif-kinds th:not(:first-child),.notif-kinds td:not(:first-child){width:74px}}
 `;
 (() => { const s = document.createElement('style'); s.id = 'notif-css'; s.textContent = NOTIF_CSS; document.head.append(s); })();
@@ -471,20 +480,38 @@ async function notifAlert(items){
   }
 }
 let notifAudio = null;
-// A short two-note sound. A browser plays it only after the page was used: otherwise it is silent.
-function notifSound(){
+// The sounds a notification may play: Haskap's own, drawn here with WebAudio (no sound file, so
+// nothing to license or download). Each note: [frequency, start s, length s, wave, loudness,
+// overtones (each [multiple, loudness])?, glide to (frequency)?]. The keys are the server's TONES
+// (harness.runtime.notifications).
+const NOTIF_TONES = [
+  ['chime', 'Chime', 'Two quick rising notes', [[660, 0, 0.22, 'sine', 0.18], [880, 0.14, 0.24, 'sine', 0.18]]],
+  ['bell', 'Bell', 'One clear note that rings on', [[880, 0, 1.1, 'sine', 0.16, [[2, 0.35], [3, 0.12]]]]],
+  ['marimba', 'Marimba', 'Two soft wooden notes', [[523.25, 0, 0.28, 'triangle', 0.22, [[4, 0.08]]], [783.99, 0.12, 0.32, 'triangle', 0.2, [[4, 0.08]]]]],
+  ['pop', 'Pop', 'A short, light pop', [[1100, 0, 0.09, 'triangle', 0.24, null, 520]]],
+  ['rise', 'Rise', 'Three notes going up', [[523.25, 0, 0.16, 'sine', 0.15], [659.25, 0.1, 0.16, 'sine', 0.15], [783.99, 0.2, 0.3, 'sine', 0.16]]],
+  ['soft', 'Soft', 'One low, gentle note', [[440, 0, 0.7, 'sine', 0.12, [[2, 0.15]]]]]];
+// Returns: the tone called key, or Chime.
+function notifTone(key){ return NOTIF_TONES.find(t => t[0] === key) || NOTIF_TONES[0]; }
+// Plays tone key (the chosen one when none is given). A browser plays it only after the page
+// was used: otherwise it is silent.
+function notifSound(key){
   try {
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
     notifAudio = notifAudio || new AC();
-    const ctx = notifAudio;
+    const ctx = notifAudio, notes = notifTone(key || (NOTIF.settings || {}).tone)[3];
     const play = () => {
-      const t0 = ctx.currentTime;
-      [[660, 0], [880, 0.14]].forEach(([f, at]) => {
-        const o = ctx.createOscillator(), g = ctx.createGain(); o.type = 'sine'; o.frequency.value = f;
-        g.gain.setValueAtTime(0.0001, t0 + at); g.gain.exponentialRampToValueAtTime(0.18, t0 + at + 0.02);
-        g.gain.exponentialRampToValueAtTime(0.0001, t0 + at + 0.22);
-        o.connect(g).connect(ctx.destination); o.start(t0 + at); o.stop(t0 + at + 0.25);
-      });
+      const t0 = ctx.currentTime + 0.01;
+      for (const [f, at, len, wave, loud, over, glide] of notes) {
+        const g = ctx.createGain(); g.connect(ctx.destination);
+        g.gain.setValueAtTime(0.0001, t0 + at); g.gain.exponentialRampToValueAtTime(loud, t0 + at + Math.min(0.02, len / 4));
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + at + len);
+        for (const [mult, part] of [[1, 1], ...(over || [])]) {
+          const o = ctx.createOscillator(), og = ctx.createGain(); o.type = wave; o.frequency.setValueAtTime(f * mult, t0 + at);
+          if (glide) o.frequency.exponentialRampToValueAtTime(glide * mult, t0 + at + len);
+          og.gain.value = part; o.connect(og).connect(g); o.start(t0 + at); o.stop(t0 + at + len + 0.03);
+        }
+      }
     };
     if (ctx.state === 'suspended') ctx.resume().then(play, () => {}); else play();
   } catch (_) { /* no sound here */ }
@@ -568,10 +595,25 @@ async function drawNotificationSettings(page){
   table.append(thead, tbody); g.append(table);
   const hint = el('p', 'set-d', 'Turn on ' + sysName.toLowerCase() + ' to choose these.'); hint.hidden = !!s.system; g.append(hint);
   row.append(g); card.append(row);
-  // 3. Sound.
+  // 3. Sound, and which one: each can be listened to (Play), whether the sound is on or off.
+  const tones = el('div', 'notif-tones'); tones.dataset.part = 'notif-tones'; tones.setAttribute('role', 'radiogroup'); tones.setAttribute('aria-label', 'Notification sound');
+  for (const [key, name, sub] of NOTIF_TONES) {
+    const row = el('div', 'notif-tone'); row.dataset.tone = key;
+    const lab = el('label'); const r = el('input'); r.type = 'radio'; r.name = 'notif-tone'; r.value = key; r.id = 'notif-tone-' + key;
+    r.checked = (s.tone || 'chime') === key;
+    r.onchange = async () => { if (!r.checked) return; notifSound(key);
+      const ok = await save({tone: key}, name + ' is the notification sound.');
+      if (!ok) { const was = tones.querySelector('#notif-tone-' + (s.tone || 'chime')); if (was) was.checked = true; } };
+    const words = el('span', 'notif-tone-words'); words.append(el('b', null, name), el('small', null, sub));
+    lab.append(r, words);
+    const play = el('button', 'small', 'Play'); play.type = 'button'; play.dataset.play = key; play.setAttribute('aria-label', 'Play ' + name);
+    play.onclick = () => { notifSound(key); said.textContent = 'Playing ' + name + '.'; };
+    row.append(lab, play); tones.append(row);
+  }
   const snd = setSwitch(!!s.sound, 'Sound', on => save({sound: on}, on ? 'A sound plays for what needs you.' : 'No sound.'), 'notif-sound');
-  card.append(setRow('Sound', 'A short sound when something needs you while Haskap isn’t showing. Never in quiet hours or during a voice call.'
-    + (desk ? '' : ' The browser plays it only after the page was used.'), snd));
+  const srow = setRow('Sound', 'A short sound when something needs you while Haskap isn’t showing. Never in quiet hours or during a voice call.'
+    + (desk ? '' : ' The browser plays it only after the page was used.') + ' Choose which one below; Play lets you hear each first.', snd);
+  srow.append(tones); card.append(srow);
   // 4. Quiet hours.
   const times = el('div', 'notif-times'); times.dataset.part = 'notif-quiet-times';
   const from = el('input'); from.type = 'time'; from.value = (s.quiet || {}).from || '22:00'; from.id = 'notif-quiet-from'; from.setAttribute('aria-label', 'Quiet hours from');

@@ -116,6 +116,8 @@ def test_the_api_changes_the_one_list(ui):  # noqa: F811
     assert call(ui, "POST", "/api/notifications/dismiss", {"id": "n-nothing"})[0] == 404
     assert call(ui, "POST", "/api/notifications/later", {})[0] == 404
     assert call(ui, "POST", "/api/notifications/settings", {"sound": "loud"})[0] == 400
+    assert call(ui, "POST", "/api/notifications/settings", {"tone": "siren"})[0] == 400
+    assert call(ui, "POST", "/api/notifications/settings", {"tone": 3})[0] == 400
     # Read, act, dismiss, clear.
     status, v = call(ui, "POST", "/api/notifications/read", {"ids": [done["id"]]})
     assert status == 200 and v["ok"] and v["unread"] == 1
@@ -129,6 +131,9 @@ def test_the_api_changes_the_one_list(ui):  # noqa: F811
                        {"system": True, "sound": True, "tray": True, "quiet": {"on": True, "to": "07:15"}})
     assert status == 200 and got["ok"] and got["settings"]["quiet"]["to"] == "07:15"
     assert call(ui, "GET", "/api/notifications")[1]["settings"]["tray"] is True
+    assert call(ui, "GET", "/api/notifications")[1]["settings"]["tone"] == "chime"
+    status, got = call(ui, "POST", "/api/notifications/settings", {"tone": "marimba"})
+    assert status == 200 and got["settings"]["tone"] == "marimba" and store.settings()["sound"] is True
     store.record("done", "Run finished")
     status, v = call(ui, "POST", "/api/notifications/read", {"all": True})
     assert status == 200 and v["unread"] == 0

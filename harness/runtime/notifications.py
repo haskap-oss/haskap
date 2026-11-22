@@ -35,10 +35,12 @@ KEEP = 50
 # Each event's kind: what needs the person stays until it is done; what is done goes.
 EVENTS = {"approval": "needs", "question": "needs", "failed": "needs", "done": "done"}
 MAX_TEXT = 300
+# The sounds a notification may play (drawn by the page itself: page/notifications.js NOTIF_TONES).
+TONES = ("chime", "bell", "marimba", "pop", "rise", "soft")
 _TIME = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 DEFAULT_SETTINGS = {"system": False,
                     "kinds": {"approval": True, "question": True, "failed": True, "done": False},
-                    "sound": False,
+                    "sound": False, "tone": "chime",
                     "quiet": {"on": False, "from": "22:00", "to": "08:00"},
                     "tray": False}
 
@@ -264,6 +266,11 @@ def settings() -> dict:
                 out[k] = doc[k]
             else:
                 problems.append(f"the saved {k} switch could not be read, so it is off")
+    if "tone" in doc:
+        if doc["tone"] in TONES:
+            out["tone"] = doc["tone"]
+        else:
+            problems.append("the saved sound could not be read, so Chime is used")
     kinds = doc.get("kinds") if isinstance(doc.get("kinds"), dict) else {}
     for k in out["kinds"]:
         if k in kinds:
@@ -300,6 +307,8 @@ def save_settings(changes) -> dict:
     for k in ("system", "sound", "tray"):
         if k in changes and not isinstance(changes[k], bool):
             return {"ok": False, "error": "A switch is either on or off."}
+    if "tone" in changes and changes["tone"] not in TONES:
+        return {"ok": False, "error": "Haskap has no notification sound called that."}
     kinds = changes.get("kinds", {})
     if not isinstance(kinds, dict) or set(kinds) - set(DEFAULT_SETTINGS["kinds"]) \
             or not all(isinstance(v, bool) for v in kinds.values()):
@@ -315,7 +324,7 @@ def save_settings(changes) -> dict:
     with private_json.locked(LOCK):
         now = settings()
         now.pop("problems", None)
-        for k in ("system", "sound", "tray"):
+        for k in ("system", "sound", "tray", "tone"):
             if k in changes:
                 now[k] = changes[k]
         now["kinds"].update(kinds)
@@ -324,5 +333,5 @@ def save_settings(changes) -> dict:
     return {"ok": True, "settings": settings()}
 
 
-__all__ = ("DEFAULT_SETTINGS", "EVENTS", "KEEP", "act", "clear", "dismiss", "mark_read",
+__all__ = ("DEFAULT_SETTINGS", "EVENTS", "KEEP", "TONES", "act", "clear", "dismiss", "mark_read",
            "observe", "record", "save_settings", "settings", "view")
