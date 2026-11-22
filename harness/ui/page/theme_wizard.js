@@ -151,6 +151,7 @@
   .tw-yours input[type=radio]{width:auto;margin:0;flex:none}
   .tw-yname{min-width:0;display:grid}.tw-yname b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;font-size:13px}
   .tw-yacts{display:flex;gap:2px;flex-wrap:wrap}
+  .tw-yours-empty{padding:16px 14px;gap:0}.tw-yours-empty h3{font-size:14px;margin:0 0 4px;padding:0;border:0;letter-spacing:normal;font-weight:600}.tw-yours-empty p{font-size:12.5px}
   .tw-read{display:grid;gap:14px}
   .tw-readopt{display:grid;gap:3px;min-width:0}
   .tw-swrow{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:13px;font-weight:500}
@@ -649,7 +650,10 @@
     function yoursList(){
       const fs=make('fieldset','tw-group');fs.dataset.part='background-yours';fs.append(make('legend',null,'Yours'));
       if(!mineLoaded)fs.append(make('p','tw-note','Looking on this browser…'));
-      else if(!mine.length)fs.append(make('p','tw-note','Backgrounds you make or upload are kept here, on this browser.'));
+      else if(!mine.length){
+        // Empty: the Library's empty state (page/library.js .pcard.lib-empty), a size smaller.
+        const empty=make('section','pcard lib-empty tw-yours-empty');empty.dataset.part='background-yours-empty';
+        empty.append(make('h3',null,'No backgrounds yet'),make('p',null,'Backgrounds you upload, write or have Haskap make are kept here, on this browser.'));fs.append(empty);}
       const list=make('ul','tw-yours');
       for(const r of mine){
         const li=make('li');li.dataset.item=r.id;const label=make('label'),radio=make('input');radio.type='radio';radio.name='tw-yours';radio.id='tw-use-'+r.id;radio.checked=bgPick==='yours:'+r.id;

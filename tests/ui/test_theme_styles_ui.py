@@ -451,6 +451,11 @@ def test_the_six_ready_made_backgrounds_are_shaders(served, tmp_path, scheme):
             _shot(page, f"background-{effect}-{scheme}")
         page.js("HaskapBackdrop.apply({effect: 'off'}); return 1")
         _background_popup(page)
+        empty = page.js("""const e = await until(() => document.querySelector('[data-part=background-yours-empty]')), cs = getComputedStyle(e), h = e.querySelector('h3');
+            return {cls: e.className, heading: h.textContent, line: e.querySelector('p').textContent, center: cs.textAlign, size: parseFloat(getComputedStyle(h).fontSize), pad: parseFloat(cs.paddingTop),
+                    list: document.querySelectorAll('[data-part=background-yours] li').length}""")
+        page.js("document.querySelector('[data-part=background-yours]').scrollIntoView({block: 'center'}); return 1")
+        _shot(page, f"yours-empty-{scheme}")
         cards = page.js("""return [...document.querySelectorAll('[data-part=theme-wizard] input[name=tw-effect]')]
             .map(i => [i.value, i.closest('label').querySelector('b').textContent])""")
         legends = page.js("return [...document.querySelectorAll('[data-part=theme-wizard] .tw-group > legend')].map(l => l.textContent)")
@@ -471,6 +476,9 @@ def test_the_six_ready_made_backgrounds_are_shaders(served, tmp_path, scheme):
                      ["northern", "Northern lights"], ["image", "Your picture"], ["video", "Your video or GIF"], ["code", "Your code"]], cards
     assert legends[:2] == ["Animations", "From your files"] and "Yours" in legends and "Readability" in legends, legends
     assert preview and used == ["clouds", "shader", "Clouds"], used
+    # Yours, empty: the Library's empty state, a size smaller.
+    assert empty == {"cls": "pcard lib-empty tw-yours-empty", "heading": "No backgrounds yet", "line": "Backgrounds you upload, write or have Haskap make are kept here, on this browser.",
+                     "center": "center", "size": 14, "pad": 16, "list": 0}, empty
 
 
 # A shader's tagged lines are its settings: colour pickers and sliders that change the preview
