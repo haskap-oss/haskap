@@ -1,7 +1,7 @@
 # tests/ui/test_settings_layout_ui.py
 # Purpose: Checks the Settings layout in a real Chrome, on the stand-ins: each section's cards and
 #   rows at a desk's and a phone's width, in light and dark; the pop-ups (Connect, Add machine,
-#   a machine's Details, Remember something, a memory file, How access works) open as dialogs
+#   a machine's Details, How access works) open as dialogs
 #   with their title, close on Escape and on their close button, and give focus back; the
 #   chevrons are New agent's, pointing right when closed and down when open, with no filled
 #   triangle in the page.

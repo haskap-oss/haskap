@@ -61,7 +61,7 @@ def main(argv: list[str]) -> int:
         agents = tmp / "agents"
         proj = {"path": str(project.resolve()), "name": "project"}
         if not memory.settings.is_on(proj["path"]):
-            print("Memory is off for new projects in Settings, Memory: turn it on to check.")
+            print("Remember between runs is off in Settings, Memory: turn it on to check.")
             return 1
         a = planner.create(FIRST, ref, root=agents, project=proj)
         va = _turns(planner.first_turn(a), planner, agents)

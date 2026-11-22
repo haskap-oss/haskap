@@ -320,8 +320,8 @@ def _uninvited(doc: dict, text: str) -> list[str]:
 
 # Returns: What a guest is shown (a new session each turn): the task, its plan and the
 #   alternatives, the facts Haskap verified about the conversation's project when it uses project
-#   memory (harness.memory.for_guests: facts only, never the person's decisions or notes, unless
-#   Settings, Memory gives guests those too), who is on what in the group chat with each other
+#   memory (harness.memory.for_guests: only the kinds Settings, Memory both keeps and gives
+#   agents you invite, the facts Haskap verified by default), who is on what in the group chat with each other
 #   agent's last point and what it said itself earlier here (``gid``: floor.brief_part), and the
 #   person's message (or the event it joins in on). Which facts a step was given is the
 #   planner's, so the plan is shown without them.

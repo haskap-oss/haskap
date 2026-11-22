@@ -6,8 +6,10 @@
 #   with the run, the commit and the files; a fact is out of date once its files change, and the
 #   person can edit, confirm or delete it; Haskap keeps only the person's own words
 #   when asked to remember, gives each step the facts it names (added to the step's task), and
-#   is the only reader; guests get facts only, unless Settings says otherwise; "don't use
-#   memory" turns it off for a conversation and a run.
+#   is the only reader; agents you invite get only the kinds Settings both keeps and shares
+#   (project facts by default); "don't use memory" turns it off for a conversation and a run,
+#   leaving a project out turns it off for that project, and Remember between runs off turns it
+#   off everywhere; a version 1 settings file is migrated keeping what each project was given.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -133,7 +135,11 @@ def test_a_run_started_without_memory_and_a_project_with_memory_off_keep_nothing
     assert memory.sync(str(w.repo), w.root) == 0 and db.facts(str(w.repo.resolve())) == []
     (ui / "started.json").unlink()
     (w.run_dir / "host" / "status.json").touch()       # read again
-    ms.save(project=str(w.repo.resolve()), on=False)
+    ms.save(project=str(w.repo.resolve()), left_out=True)
+    assert memory.sync(str(w.repo), w.root) == 0 and db.facts(str(w.repo.resolve())) == []
+    # Remember between runs off: nothing is read either, the project back in.
+    ms.save(project=str(w.repo.resolve()), left_out=False)
+    ms.save(on=False)
     assert memory.sync(str(w.repo), w.root) == 0 and db.facts(str(w.repo.resolve())) == []
 
 
@@ -287,9 +293,17 @@ def test_a_conversation_without_memory_is_given_none(tmp_path, db):
 
     proj = _project(tmp_path)
     db.put(_fact(proj, "test_command", "The tests pass with: pytest -q"))
-    ms.save(project=proj, on=False)
+    ms.save(project=proj, left_out=True)
     op, made = opener([[("text", "ok")]])
     planner.first_turn(_planner(tmp_path, proj), op)
+    assert "pytest" not in made[0].texts[0]
+    # Remember between runs off: no conversation is given any, the project back in.
+    ms.save(project=proj, left_out=False)
+    ms.save(on=False)
+    conv = _planner(tmp_path, proj)
+    assert not conv.uses_memory()
+    op, made = opener([[("text", "ok")]])
+    planner.first_turn(conv, op)
     assert "pytest" not in made[0].texts[0]
 
 
@@ -307,11 +321,29 @@ def test_guests_get_project_facts_only_unless_settings_gives_them_more(tmp_path,
     seen = groupchat.brief(doc, "@Critic is this sound?")
     assert "pytest -q" in seen and "too many deps" not in seen and "tabs" not in seen
     assert '"memory"' not in seen and t.ref not in seen
-    ms.save(guests="facts_and_decisions")
+    assert ms.save(share=ms.share_of("all", ms.current()["kinds"]))["ok"]
     loose = groupchat.brief(doc, "@Critic is this sound?")
     assert "too many deps" in loose and "tabs" in loose
-    # Memory off for the conversation: no facts at all.
+    assert ms.share_choice() == "all"
+    # Only what is ticked: notes, not decisions or facts.
+    assert ms.save(share={k: k == "remembered" for k in ms.DEFAULT_SHARE})["ok"]
+    only = groupchat.brief(doc, "@Critic is this sound?")
+    assert "tabs" in only and "too many deps" not in only and "pytest -q" not in only
+    assert ms.share_choice() == "custom"
+    # A kind Haskap doesn't keep is never given: it can't be ticked, and no longer keeping it
+    # takes it away.
+    assert not ms.save(kinds={"decision": False}, share={"decision": True})["ok"]
+    assert ms.save(kinds={"remembered": False})["ok"]
+    assert ms.current()["share"]["remembered"] is False and ms.shares_on() == ()
+    assert "tabs" not in groupchat.brief(doc, "@Critic is this sound?")
+    assert ms.save(kinds={"remembered": True}, share={"test_command": True})["ok"]
+    # Ticked back to project facts only: that ready-made choice again.
+    assert ms.save(share=ms.share_of("facts", ms.current()["kinds"]))["ok"]
+    assert ms.share_choice() == "facts"
+    # Memory off for the conversation: no facts at all; nor with Remember between runs off.
     assert "pytest" not in groupchat.brief({**doc, "memory": False}, "@Critic?")
+    ms.save(on=False)
+    assert "pytest" not in groupchat.brief(doc, "@Critic?")
 
 
 # ----------------------------------------------------------------- an entry started from its page
@@ -438,15 +470,79 @@ def test_a_host_agent_gets_its_own_notes_file_and_your_claude_md_and_agents_md_a
 
 # ----------------------------------------------------------------- Settings, Memory
 
-def test_memory_is_on_by_default_and_can_be_turned_off_per_project():
+def test_memory_is_on_by_default_and_a_project_can_be_left_out():
     now = ms.current()
-    assert now["default_on"] is True and now["guests"] == "facts"
+    assert now["on"] is True and now["left_out"] == frozenset()
+    assert ms.shares_on() == memory.FACT_KINDS and ms.share_choice() == "facts"
     assert all(now["kinds"].values())
-    assert ms.is_on("/some/project") and not ms.is_on("")
-    assert ms.save(project="/some/project", on=False)["ok"]
-    assert not ms.is_on("/some/project") and ms.is_on("/other")
-    assert not ms.save(guests="everything")["ok"]
+    assert ms.is_on("/some/project") and not ms.is_on("") and ms.is_on("*")
+    assert ms.save(project="/some/project", left_out=True)["ok"]
+    assert not ms.is_on("/some/project") and ms.is_on("/other") and ms.left_out("/some/project")
+    assert ms.save(project="/some/project", left_out=False)["ok"]
+    assert ms.is_on("/some/project")
+    # The one switch: off, nothing anywhere (the notes for every project included).
+    assert ms.save(on=False)["ok"]
+    assert not ms.is_on("/some/project") and not ms.is_on("*")
+    assert not ms.save(on="off")["ok"]
+    assert not ms.save(project="*", left_out=True)["ok"]
+    assert not ms.save(share={"claims": True})["ok"]
     assert not ms.save(kinds={"claims": True})["ok"]
+
+
+# The settings file of version 1 (the setting for new projects, each project's own On or Off,
+# "guests") is read once as version 2, keeping what each project was given.
+def _v1(doc: dict) -> dict:
+    from harness.runtime import private_json
+
+    private_json.write_json(private_json.config_dir() / ms.NAME, {"version": 1, **doc})
+    now = ms.current()
+    saved = json.loads((private_json.config_dir() / ms.NAME).read_text())
+    assert saved["version"] == 2 and "default_on" not in saved and "guests" not in saved
+    assert saved["left_out"] == sorted(now["left_out"])
+    return now
+
+
+def test_migration_on_for_new_projects_leaves_out_the_projects_switched_off(monkeypatch):
+    monkeypatch.setattr(memory, "known_projects", lambda tickets_root=None: {"/k": {}})
+    now = _v1({"default_on": True, "projects": {"/a": False, "/b": True, "*": True},
+               "guests": "facts", "kinds": {"checks": False}})
+    assert now["on"] is True and now["left_out"] == {"/a"}
+    assert ms.is_on("/b") and ms.is_on("/k") and ms.is_on("/new") and not ms.is_on("/a")
+    assert now["kinds"]["checks"] is False and ms.shares_on() == (
+        "test_command", "build", "protected_paths")
+    assert now["migrated"]["everywhere_was_off"] is False
+
+
+def test_migration_off_for_new_projects_with_none_switched_on_is_off(monkeypatch):
+    monkeypatch.setattr(memory, "known_projects", lambda tickets_root=None: {"/k": {}})
+    now = _v1({"default_on": False, "projects": {"/a": False}, "guests": "facts"})
+    assert now["on"] is False and now["left_out"] == {"/a"}
+    assert not ms.is_on("/k")
+    # Turned on again later, the project switched off stays out.
+    ms.save(on=True)
+    assert ms.is_on("/k") and not ms.is_on("/a")
+
+
+def test_migration_off_for_new_projects_keeps_only_those_switched_on(monkeypatch):
+    monkeypatch.setattr(memory, "known_projects",
+                        lambda tickets_root=None: {"/k": {}, "/b": {}, "*": {}})
+    now = _v1({"default_on": False, "projects": {"/a": False, "/b": True, "/c": True,
+                                                 "*": False},
+               "guests": "facts_and_decisions", "kinds": {"decision": False}})
+    assert now["on"] is True and now["left_out"] == {"/a", "/k"}
+    assert ms.is_on("/b") and ms.is_on("/c") and not ms.is_on("/k") and not ms.is_on("/a")
+    # Everywhere's own switch is gone (its notes now go with every project): said once.
+    assert "*" not in now["left_out"] and now["migrated"]["everywhere_was_off"] is True
+    # Facts and decisions: every kind kept, never one that is not.
+    assert ms.shares_on() == ("test_command", "build", "protected_paths", "checks", "remembered")
+    assert ms.share_choice() == "all"
+
+
+def test_migration_reads_a_broken_file_as_the_defaults(monkeypatch):
+    monkeypatch.setattr(memory, "known_projects", lambda tickets_root=None: {})
+    now = _v1({"default_on": "yes", "projects": ["/a"], "guests": "everything"})
+    assert now["on"] is True and now["left_out"] == frozenset()
+    assert ms.share_choice() == "facts"
 
 
 def test_recall_ranks_the_facts_a_request_is_about_first(tmp_path, db):
@@ -494,10 +590,19 @@ def test_the_memory_api_views_and_changes_only_known_projects(tmp_path, monkeypa
     assert [r["project"] for r in listed["projects"]] == [proj] and listed["everywhere"]["project"] == "*"
     assert agents_routes.post(h, f"/api/memory/facts/{fid}", {"text": "we ship with make"})
     assert h.out[-1][1]["fact"]["text"] == "we ship with make"
-    assert agents_routes.post(h, "/api/memory/settings", {"guests": "facts_and_decisions"})
-    assert h.out[-1][0] == 200 and ms.current()["guests"] == "facts_and_decisions"
-    assert agents_routes.post(h, "/api/memory/settings", {"project": proj, "on": False})
+    assert agents_routes.post(h, "/api/memory/settings", {"share_choice": "all"})
+    assert h.out[-1][0] == 200 and h.out[-1][1]["settings"]["share_choice"] == "all"
+    assert ms.shares_on() == tuple(memory.KINDS)
+    assert agents_routes.post(h, "/api/memory/settings", {"share_choice": "everything"})
+    assert h.out[-1][0] == 400
+    assert agents_routes.post(h, "/api/memory/settings", {"project": proj, "left_out": True})
     assert not ms.is_on(proj)
+    assert agents_routes.get(h, "/api/memory/projects", {})
+    assert h.out[-1][1]["projects"][0]["left_out"] is True
+    assert h.out[-1][1]["given"] == {"total": 0, "names": []}
+    # A folder Haskap doesn't know can't be left out.
+    assert agents_routes.post(h, "/api/memory/settings", {"project": "/etc", "left_out": True})
+    assert h.out[-1][0] == 400 and "/etc" not in ms.current()["left_out"]
     assert agents_routes.post(h, f"/api/memory/facts/{fid}/delete", {})
     assert h.out[-1][0] == 200 and db.facts(proj) == []
     # A planner conversation's switch.
