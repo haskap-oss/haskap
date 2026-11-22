@@ -5156,7 +5156,7 @@ async function renderProfilesPage(){
   $('#thread').append(page);
   plannerAt = 0;       // an agent's model may change here: the composer asks again
   const loading = uiLoading(page, uiLogoLoader());
-  // The recommended setup's state (page/defaults.js) is read with it: the ▾ menu holds its actions.
+  // The recommended setup's state (page/defaults.js) is read with it: the menu beside New agent holds its actions.
   if (typeof defLoad === 'function') await defLoad().catch(() => null);
   if (mine !== renderSeq) return;
   const loaded = el('div', 'ui-loaded');
@@ -5248,8 +5248,8 @@ const HELP = [
    links: [['Agents and workflows', 'profiles', '']]},
   {id: 'import-export', sub: true, q: 'Import and export', a: [
     '**Export** is in the **View agent** of your agents. Haskap shows the file, and **Download** saves it. The file holds the structure and your words only. It holds no model choices, keys, sign-ins, passwords, Web search, project context, paths, conversations or authorizations.',
-    '**Import** is in the ▾ beside **New agent** on Agents and workflows. It reads a JSON file of 256 KB or less. Haskap checks the file first and shows what each agent can do. It writes nothing until you choose **Import**. A file that is not correct is refused with the reason.',
-    '**Export all workflows** and **Import a workflow** are in the ▾ beside **New workflow** on the Workflows tab. The file holds each workflow’s steps and checks in Haskap’s own workflow format, and never what a run sets: the model, machine or tests of a step, its reviewers’ models, or your project notes. An import is checked first, as Haskap checks its own workflows, and shows what it left out; it writes nothing until you choose **Import**, and nothing runs from it.',
+    '**Import** is in the menu (the arrow) beside **New agent** on Agents and workflows. It reads a JSON file of 256 KB or less. Haskap checks the file first and shows what each agent can do. It writes nothing until you choose **Import**. A file that is not correct is refused with the reason.',
+    '**Export all workflows** and **Import a workflow** are in the menu (the arrow) beside **New workflow** on the Workflows tab. The file holds each workflow’s steps and checks in Haskap’s own workflow format, and never what a run sets: the model, machine or tests of a step, its reviewers’ models, or your project notes. An import is checked first, as Haskap checks its own workflows, and shows what it left out; it writes nothing until you choose **Import**, and nothing runs from it.',
     'An imported agent has no model, Web search Off, project context Off, and no Web access. A legacy import without Downloads stays Registries only, never gaining Open. An import never gives paid API use, network or file access, Git publishing or access to other projects. Choose models for imported agents before you use them.'],
    links: [['Agents and workflows', 'profiles', '']]},
   {id: 'profiles', q: 'Agents and profiles', a: [
@@ -5265,7 +5265,7 @@ const HELP = [
    links: [['Agents and workflows', 'profiles', '']]},
   {id: 'custom-agents', sub: true, q: 'Custom agents', a: [
     'A **custom agent** is an agent of yours: a name, a purpose, instructions, tools, models and limits. Its tools decide what it may do. Its name and instructions never do.',
-    'On **Agents and workflows**, choose **New agent**: a new conversation opens, you describe the agent, and Haskap asks what it needs and proposes it with its tools; **Save agent** keeps it. **Import**, in the ▾ beside **New agent**, reads an agent file. Each new agent is on the **Agents** tab, by your GitHub @handle, and you can choose it in a workflow step.',
+    'On **Agents and workflows**, choose **New agent**: a new conversation opens, you describe the agent, and Haskap asks what it needs and proposes it with its tools; **Save agent** keeps it. **Import**, in the menu (the arrow) beside **New agent**, reads an agent file. Each new agent is on the **Agents** tab, by your GitHub @handle, and you can choose it in a workflow step.',
     '**Skills**: an agent can carry skills from skill packs installed on this computer. Haskap suggests ones that fit when it makes the agent, and the agent is given them when it runs. See Skill packs.',
     '**Purpose** tells Haskap when to use the agent, and gives the agent its job. **Instructions** are added to the agent’s prompt; they never change its tools or permissions. **Short description** is the one line shown for the agent in agent lists. Haskap writes them when it makes the agent.',
     '**Tools** are in groups: Read, Change, Run, Web, Project, See, Documents and CAD. A tool that needs another tool has it too. **Web access** gives the web search and web page reader tools; the agent, workflow and run settings must also allow it. **Downloads** is a separate agent setting: Offline, Registries only or Open.',

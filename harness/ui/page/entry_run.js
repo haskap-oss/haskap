@@ -105,6 +105,10 @@ const ENTRY_RUN_CSS = `
 .er-dv-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.er-dv-bar input[type=search]{flex:1 1 220px;min-width:0}
 .er-dd{position:relative}.er-dd > summary{list-style:none;cursor:pointer;border:1px solid var(--line);border-radius:var(--r-ctl);padding:5px 10px;white-space:nowrap}
 .er-dd > summary::-webkit-details-marker{display:none}
+.er-dd > summary{display:inline-flex;align-items:center;gap:6px}
+.er-dd-chev{width:12px;height:12px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;color:var(--dim);transition:transform .18s ease}
+.er-dd[open] .er-dd-chev{transform:rotate(180deg)}
+@media(prefers-reduced-motion:reduce){.er-dd-chev{transition:none}}
 .er-dd-menu{position:absolute;right:0;top:calc(100% + 4px);z-index:30;display:grid;min-width:220px;padding:4px;background:var(--raised);border:1px solid var(--line);border-radius:min(12px,var(--r-cap));box-shadow:var(--shadow-md)}
 .er-dd-opt{display:block;text-align:left;border:0;background:transparent;padding:6px 10px;border-radius:min(6px,var(--r-cap));font:inherit;color:inherit;cursor:pointer}
 .er-dd-opt[aria-checked=true]{background:var(--accent-soft)}.er-dd-opt[role=menuitemcheckbox]::before{content:'☐ '}.er-dd-opt[role=menuitemcheckbox][aria-checked=true]::before{content:'☑ '}
@@ -302,11 +306,12 @@ function erGraph(panel, id, hooks){
 const ER_KINDS = [['all', 'All deliverables'], ['document', 'Documents'], ['image', 'Images'], ['video', 'Videos'],
   ['audio', 'Sound'], ['build', 'Builds'], ['code-diff', 'Code'], ['findings', 'Findings'], ['3d-model', '3D models'], ['download', 'Files']];
 
-// One "Show: … ▾" menu: its choices (one picked) and its switches. onChange(value, switches).
+// One "Show: …" ⌄ menu: its choices (one picked) and its switches. onChange(value, switches).
 // Returns the element.
 function erShowMenu(choices, switches, onChange, part){
   const d = el('details', 'er-dd'); d.dataset.part = part;
-  const sm = el('summary', 'er-dd-btn'); const lab = el('span', null, 'Show: ' + choices[0][1]); sm.append(lab, el('span', 'dim', ' ▾')); d.append(sm);
+  const sm = el('summary', 'er-dd-btn'); const lab = el('span', null, 'Show: ' + choices[0][1]); const chev = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); chev.setAttribute('viewBox', '0 0 12 12'); chev.setAttribute('aria-hidden', 'true'); chev.setAttribute('class', 'er-dd-chev');
+  chev.innerHTML = '<path d="M3 4.5l3 3 3-3"/>'; sm.append(lab, chev); d.append(sm);
   const menu = el('div', 'er-dd-menu'); menu.setAttribute('role', 'menu');
   let value = choices[0][0]; const sw = Object.fromEntries(switches.map(([k, , on]) => [k, on]));
   for (const [k, t] of choices) {
@@ -335,7 +340,7 @@ function erShowMenu(choices, switches, onChange, part){
 }
 
 // The Deliverables tab (GET .../deliverables): grouped by the entry that made them in the
-// workflow's order; a set is one row with its progress; search and one "Show: … ▾" menu (kinds,
+// workflow's order; a set is one row with its progress; search and one "Show: …" ⌄ menu (kinds,
 // and whether what is still to come is shown); one viewer beside the list. Open (only what Haskap
 // can show; a code change as its diff) opens it in a centred pop-up; Download is always there.
 const erDvState = new Map();
@@ -500,7 +505,7 @@ const ER_ACT_KINDS = [['all', 'All'], ['model', 'Model requests'], ['tool', 'Too
 
 // The Activity tab: every model request, tool call, command check, file, Haskap check and note of
 // the run (its live signals, GET .../live, read with its cursor so only what is new is fetched),
-// newest first; search and one "Show: … ▾" menu; a totals line. Returns {read() (reads what is new;
+// newest first; search and one "Show: …" ⌄ menu; a totals line. Returns {read() (reads what is new;
 // resolves to {count, files, notes}), only(node, name) (one step's activity only; '' for all),
 // all, steps, notes}.
 function erActivity(panel, id){
