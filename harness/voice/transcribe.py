@@ -1,5 +1,5 @@
 # harness/voice/transcribe.py
-# Purpose: Turns one recorded clip into text on this computer: checks the WAV, skips silence, splits it for Whisper and runs the confined driver.
+# Purpose: Turns one recorded clip into text on this computer: checks the WAV, skips silence, splits it for Whisper, runs the confined driver and puts what the model wrote through the voice filters of Settings.
 # Used by: harness.voice.route (the UI server's /api/voice/transcribe), harness.voice.install
 #   and harness.voice.choices (the self-checks), tests/voice/.
 #
@@ -12,9 +12,17 @@
 # Landlock, seccomp with no network, its CPU, memory, wall time and output limits), reading the
 # engine and model folders and nothing of Haskap's data; the audio goes in on its stdin and is
 # never written to disk. Nothing leaves this computer. With "Clean up background noise first" on
-# (harness.voice.denoise), the same confined process first cleans the clip with the pinned
-# speech-enhancement model, and the speech model reads the cleaned clip; a chosen model's files
+# (harness.voice.denoise), the same confined process first cleans the clip with the
+# noise-removal model picked (GTCRN or a DPDFNet), and the speech model reads the cleaned clip; a
+# chosen model's files
 # are checked against their pins before it is used (harness.voice.choices.check_files).
+#
+# What the model wrote then goes through the two filters of Settings (harness.voice.speech_filter,
+# each on by default): sounds that aren't words ("[Music]", "*sighs*", "【音楽】") are left out,
+# and so is a stock line the model makes up in silence when it is the whole transcript of a quiet
+# clip (judged from the clip's own frame levels here), and a word looped six times or more
+# becomes one. Every path that turns speech into text comes here (the microphone, calls, Try it),
+# so the filters apply to all of them.
 #
 # Transcription by a provider is not built: none of Haskap's connections offers it yet, so
 # source="provider" is refused in words (VoiceError kind "not_built").
@@ -25,7 +33,6 @@ import array
 import base64
 import io
 import os
-import re
 import sys
 import threading
 import time
@@ -75,12 +82,14 @@ class Clip:
         return len(self.samples) / self.rate
 
 
-# The bounds of one transcription: the model in use (its pinned memory; whisper base 4096 MB) on
-#   up to MAX_SECONDS of audio, a few threads; a larger model gets more CPU time.
-def limits(model: runtime.Model | None = None):
+# The bounds of one transcription: the model in use (its pinned memory; whisper base 4096 MB),
+#   plus the noise-removal model's own when clean names one, on up to MAX_SECONDS of audio, a
+#   few threads; a larger model gets more CPU time.
+def limits(model: runtime.Model | None = None, clean=None):
     from harness.runtime.confined_driver import Limits
 
-    memory = max(runtime.MEMORY_MB, model.memory_mb if model is not None else 0)
+    memory = max(runtime.MEMORY_MB, model.memory_mb if model is not None else 0) + (
+        int(clean.memory_mb) if clean is not None else 0)
     return Limits(cpu_seconds=240 if memory <= runtime.MEMORY_MB else 480, memory_mb=memory,
                   wall_seconds=120.0, output_bytes=200_000, file_mb=16)
 
@@ -180,21 +189,22 @@ def choose_model(rt: runtime.Runtime) -> runtime.Model:
 
 # Returns: The confined driver of voice input on Haskap's interpreter, reading the engine and
 #   model folders (and the owner's model files).
-def driver(rt: runtime.Runtime, model: runtime.Model, clean: Path | None = None):
+def driver(rt: runtime.Runtime, model: runtime.Model, clean=None):
     from harness.runtime import confined_driver as confined
 
     return confined.Driver(files=((HERE / "driver.py", "haskap_voice_driver.py"),),
                            python=Path(sys.executable), flags=("-I", "-S", "-B"),
-                           shown=(rt.home, *model.files(), *((clean,) if clean else ())),
+                           shown=(rt.home, *model.files(), *((clean.model,) if clean else ())),
                            mark=RESULT_MARK, name="voice")
 
 
-# Runs the confined driver on the clip's chunks with model; with clean (the noise filter's model
-#   file), the driver cleans the clip with it first and the speech model reads the cleaned clip.
+# Runs the confined driver on the clip's chunks with model; with clean (the noise-removal model,
+#   a harness.voice.denoise.Cleaner: its kind and file), the driver cleans the clip with it first
+#   and the speech model reads the cleaned clip.
 # Returns: The driver's answer ({"ok", "text", "language"} or {"ok": False, "error", "stage"}).
 # Errors: VoiceError "failed" when the engine cannot be confined here.
 def _run(clip: Clip, model: runtime.Model, rt: runtime.Runtime, language: str,
-         cancel: threading.Event | None, clean: Path | None = None) -> dict:
+         cancel: threading.Event | None, clean=None) -> dict:
     from harness.runtime import confined_driver as confined
 
     pcm = clip.samples if sys.byteorder == "little" else array.array("h", clip.samples)
@@ -209,35 +219,41 @@ def _run(clip: Clip, model: runtime.Model, rt: runtime.Runtime, language: str,
                                                                                   MAX_CHUNK))),
            "threads": min(4, os.cpu_count() or 1), "pcm": base64.b64encode(pcm.tobytes()).decode()}
     if clean is not None:
-        req["denoise"] = {"kind": "gtcrn", "model": str(clean)}
+        req["denoise"] = {"kind": clean.kind, "model": str(clean.model)}
     try:
         return confined.request(req, cwd=rt.home, writable=[],
-                                readable=[rt.home, *model.files(), *((clean,) if clean else ())],
-                                limits=limits(model), cancel=cancel,
+                                readable=[rt.home, *model.files(),
+                                          *((clean.model,) if clean else ())],
+                                limits=limits(model, clean), cancel=cancel,
                                 driver=driver(rt, model, clean))
     except confined.Unavailable as exc:
         raise VoiceError("failed", f"The speech engine cannot be confined here, so it does not "
                                    f"run: {exc}") from None
 
 
-# Whisper writes what is not speech as a tag ("[Music]", "[BLANK_AUDIO]", "(applause)", "♪"):
-# those are dropped, so a clip of only music or noise gives no words at all.
-_NON_SPEECH = re.compile(r"\[[^\]]{0,40}\]|\([^)]{0,40}\)|[♪♫]+")
-
-
-# Returns: text with Whisper's non-speech tags removed and its spaces tidied; "" when no
-#   letter or digit is left.
+# Returns: text with the sounds that aren't words left out (harness.voice.speech_filter
+#   .sounds_removed: Whisper's tags, its tokens, music notes, speaker marks), tidied; "" when no
+#   letter or digit is left. Whatever the switch says.
 def speech_only(text: str) -> str:
-    left = " ".join(_NON_SPEECH.sub(" ", str(text or "")).split())
-    return left if any(ch.isalnum() for ch in left) else ""
+    from harness.voice import speech_filter
+
+    return speech_filter.sounds_removed(text)
 
 
-# Returns: The noise filter's model file to clean a clip with: denoise None follows the switch
-#   (harness.voice.denoise.in_use; never for an install's own check, use_owner False); False
-#   none; True the installed model whatever the switch says (Try it); a Path that file (the
-#   filter's own install check).
+# Returns: Whether the clip is quiet as harness.voice.speech_filter.quiet judges it from its frame
+#   levels: only then may a stock line that is its whole transcript be left out.
+def quiet(clip: Clip) -> bool:
+    from harness.voice import speech_filter
+
+    return speech_filter.quiet(frame_levels(clip.samples, clip.rate), FRAME_SECONDS)
+
+
+# Returns: The noise-removal model to clean a clip with (a harness.voice.denoise.Cleaner), or
+#   None: denoise None follows the switch (harness.voice.denoise.in_use; never for an install's
+#   own check, use_owner False); False none; True the one picked whatever the switch says (Try
+#   it); a Cleaner that one (a model's own install check).
 # Errors: VoiceError "unavailable" when True and it is not downloaded or not the pinned file.
-def _cleaner(denoise, use_owner: bool) -> Path | None:
+def _cleaner(denoise, use_owner: bool):
     from harness.voice import denoise as filt
 
     if denoise is None:
@@ -245,12 +261,13 @@ def _cleaner(denoise, use_owner: bool) -> Path | None:
     if denoise is False:
         return None
     if denoise is True:
-        f = filt.model_file()
-        why = filt.check_file(f) if f is not None else "it is not downloaded"
+        f = filt.chosen()
+        path = filt.model_file(f) if f is not None else None
+        why = filt.check_file(path, f) if path is not None else "it is not downloaded"
         if why:
             raise VoiceError("unavailable", f"The noise filter cannot be used: {why}.")
-        return f
-    return Path(denoise)
+        return filt.cleaner(f)
+    return denoise
 
 
 # Turns a clip into text on this computer.
@@ -263,8 +280,10 @@ def _cleaner(denoise, use_owner: bool) -> Path | None:
 # A model chosen in Settings that gives no text (it does not load, or stops at a limit) is
 #   recorded as failed (harness.voice.choices.mark_failed) and the clip is turned into text with
 #   the default instead; the answer's "notice" says so in plain words.
-# Returns: {"text", "language", "audio_seconds", "seconds", "model", "own_model", "silent",
-#   "cleaned" (whether the noise filter cleaned it)}, and "notice" after a fallback.
+# Returns: {"text" (through the filters of Settings, harness.voice.speech_filter.apply),
+#   "language", "audio_seconds", "seconds", "model", "own_model", "silent", "cleaned" (whether
+#   the noise filter cleaned it), "cleaned_by" (that model's name, or "")}, and "notice" after a
+#   fallback.
 # Errors: VoiceError (its kind says why): not installed, not a clip this reads, too long, the
 #   owner's model unusable, a provider asked for, or the engine gave no text (stopped at a
 #   limit, crashed, confinement unavailable here).
@@ -285,7 +304,8 @@ def transcribe(data: bytes, *, source: str = "local", language: str = "",
     model = choose_model(rt) if use_owner else rt.model
     clean = _cleaner(denoise, use_owner)
     base = {"audio_seconds": round(clip.seconds, 2), "model": model.name,
-            "own_model": model.owner, "cleaned": clean is not None}
+            "own_model": model.owner, "cleaned": clean is not None,
+            "cleaned_by": str(getattr(clean, "name", "") or "") if clean is not None else ""}
     if not chunks(clip):
         return {"text": "", "language": "", "silent": True,
                 "seconds": round(time.monotonic() - started, 3), **base}
@@ -308,6 +328,9 @@ def transcribe(data: bytes, *, source: str = "local", language: str = "",
     if not got.get("ok"):
         raise VoiceError("failed", "The speech engine gave no text: "
                                    + str(got.get("error") or "no answer")[:400])
-    return {"text": speech_only(str(got.get("text") or "")), "language": str(got.get("language") or ""),
+    from harness.voice import speech_filter
+
+    text = speech_filter.apply(str(got.get("text") or ""), quiet=quiet(clip))
+    return {"text": text, "language": str(got.get("language") or ""),
             "silent": False, "seconds": round(time.monotonic() - started, 3), **base,
             **({"notice": notice} if notice else {})}

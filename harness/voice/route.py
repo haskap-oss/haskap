@@ -1,9 +1,9 @@
 # harness/voice/route.py
-# Purpose: Answers the page's voice input requests (POST /api/voice/transcribe): whether voice input is ready, one clip turned into text, the speech models (download, cancel, pick, delete), the noise filter (its switch, download, Try it).
+# Purpose: Answers the page's voice input requests (POST /api/voice/transcribe): whether voice input is ready, one clip turned into text, the speech models (download, cancel, pick, delete), the noise filter (its switch, its models' download, cancel, pick and delete, Try it) and the two voice filters' switches.
 # Used by: harness.ui.server (Handler._do_post, after the Host check, the same-site rule and the
 #   owner's session, like every other write; GET /api/voice/status reads status());
 #   tests/voice/test_voice_route.py, tests/voice/test_voice_models.py,
-#   tests/voice/test_voice_denoise.py.
+#   tests/voice/test_voice_denoise.py, tests/voice/test_speech_filter.py.
 #
 # The body is JSON like every other write (the same-site rule depends on it), read here before
 # the server's small JSON body parser, and only up to MAX_UPLOAD bytes, checked from
@@ -12,10 +12,13 @@
 # (harness.voice.choices): {"op": "download", "model": <id>} (in the background, through
 # Haskap's installer), {"op": "cancel", "model"}, {"op": "choose", "model"} (only a downloaded
 # one), {"op": "remove", "model"} (not the one in use); the noise filter (harness.voice.denoise):
-# {"op": "denoise", "on": bool} (turning it on downloads it when it is not yet),
-# {"op": "denoise_download"}, {"op": "denoise_cancel"}, {"op": "denoise_remove"}, and
-# {"op": "try_denoise", "audio", "language"}: the same clip turned into text without and with
-# the filter. One clip is transcribed at a time (another gets 429 at once). The audio is kept only
+# {"op": "denoise", "on": bool} (turning it on downloads the model picked when it is not yet),
+# {"op": "denoise_download", "model"} (one at a time; the one picked when no model is named),
+# {"op": "denoise_cancel"}, {"op": "denoise_choose", "model"} (only a downloaded one),
+# {"op": "denoise_remove", "model"} (not the one picked), and {"op": "try_denoise", "audio",
+# "language"}: the same clip turned into text without and with the model picked; the voice
+# filters (harness.voice.speech_filter): {"op": "filter", "filter": "sounds" | "made_up", "on"}.
+# One clip is transcribed at a time (another gets 429 at once). The audio is kept only
 # in memory for the request, never written, logged or recorded; the text goes back to the page,
 # which puts it in the box without sending anything.
 
@@ -26,7 +29,7 @@ import binascii
 import json
 import threading
 
-from harness.voice import choices, denoise, runtime, transcribe
+from harness.voice import choices, denoise, runtime, speech_filter, transcribe
 
 # The largest request: the largest WAV, base64-encoded, and the JSON around it.
 MAX_UPLOAD = transcribe.MAX_WAV_BYTES * 4 // 3 + 4096
@@ -34,7 +37,8 @@ MAX_UPLOAD = transcribe.MAX_WAV_BYTES * 4 // 3 + 4096
 STATUS = {"unavailable": 503, "refused": 415, "too_large": 413, "model": 409,
           "not_built": 501, "failed": 500}
 MODEL_OPS = ("choose", "remove", "download", "cancel")
-DENOISE_OPS = ("denoise", "denoise_download", "denoise_cancel", "denoise_remove")
+DENOISE_OPS = ("denoise", "denoise_download", "denoise_cancel", "denoise_remove",
+               "denoise_choose")
 # The words Settings says about where the speech goes.
 PRIVACY = ("Everything runs on this computer. Nothing you say is sent anywhere to be written "
            "down.")
@@ -43,7 +47,8 @@ _BUSY = threading.Lock()
 
 # Returns: (200, whether voice input is ready here, the limits the page records within, the
 #   speech models with their states (choices.overview(): "ready" says whether the microphone
-#   can listen now) and the noise filter (denoise.overview())).
+#   can listen now), the noise filter (denoise.overview(): its switch and its models) and the
+#   voice filters (speech_filter.overview(): the two switches and their examples)).
 def status() -> tuple[int, dict]:
     pre = runtime.preflight()
     own = None
@@ -56,7 +61,7 @@ def status() -> tuple[int, dict]:
                  "model": pre["model"], "engine": pre["engine"], "own_model": own,
                  "local": True, "provider": "not built", "privacy": PRIVACY,
                  "max_seconds": transcribe.MAX_SECONDS, "rate": 16000, **choices.overview(),
-                 "denoise": denoise.overview()}
+                 "denoise": denoise.overview(), "filters": speech_filter.overview()}
 
 
 # Returns: (status, body) of a model op: 200 with the new status and what was done, 409 when it
@@ -85,17 +90,22 @@ def _model_op(op: str, body: dict) -> tuple[int, dict]:
 # Returns: (status, body) of a noise filter op: 200 with the new status and what was done, 409
 #   when it cannot be done.
 def _denoise_op(op: str, body: dict) -> tuple[int, dict]:
-    if not denoise.declared():
+    if not denoise.catalogue():
         return 409, {"error": "This Haskap pins no noise filter.", "kind": "voice"}
+    fid = str(body.get("model") or "") or None
+    if op in ("denoise_choose", "denoise_remove") and not fid:
+        return 400, {"error": "Say which noise-removal model.", "kind": "voice"}
     try:
         if op == "denoise":
             got = {"state": "set", "download": denoise.set_enabled(bool(body.get("on")))}
         elif op == "denoise_download":
-            got = denoise.start_download()
+            got = denoise.start_download(fid)
         elif op == "denoise_cancel":
-            got = denoise.cancel()
+            got = denoise.cancel(fid)
+        elif op == "denoise_choose":
+            got = denoise.choose(fid)
         else:
-            denoise.remove()
+            denoise.remove(fid)
             got = {"state": "removed"}
     except ValueError as exc:
         return 409, {"error": str(exc), "kind": "voice"}
@@ -104,9 +114,22 @@ def _denoise_op(op: str, body: dict) -> tuple[int, dict]:
     return 200, {**status()[1], "result": got}
 
 
+# Returns: (status, body) of a voice filter's switch ({"op": "filter", "filter": "sounds" |
+#   "made_up", "on": bool}): 200 with the new status, 400 for another filter.
+def _filter_op(body: dict) -> tuple[int, dict]:
+    try:
+        speech_filter.set_setting(str(body.get("filter") or ""), bool(body.get("on")))
+    except ValueError as exc:
+        return 400, {"error": str(exc), "kind": "voice"}
+    except OSError as exc:
+        return 500, {"error": f"It could not be done: {exc.strerror or exc}", "kind": "voice"}
+    return 200, {**status()[1], "result": {"state": "set"}}
+
+
 # Returns: (status, body) of Try it: the clip in data turned into text without the noise filter
-#   and with it ({"raw": {...}, "cleaned": {...}}, each as transcribe gives it); 409 when the
-#   filter is not downloaded; the VoiceError status otherwise.
+#   and with the one picked ({"raw": {...}, "cleaned": {...}, "name": its name}, each as
+#   transcribe gives it, through the voice filters as typed text is); 409 when the one picked is
+#   not downloaded; the VoiceError status otherwise.
 def _try(data: bytes, body: dict) -> tuple[int, dict]:
     if denoise.model_file() is None:
         return 409, {"error": "Download the noise filter first, then try it.", "kind": "voice"}
@@ -117,7 +140,8 @@ def _try(data: bytes, body: dict) -> tuple[int, dict]:
     except transcribe.VoiceError as exc:
         return STATUS.get(exc.kind, 500), {"error": str(exc), "kind": "voice",
                                            "reason": exc.kind}
-    return 200, {"raw": raw, "cleaned": cleaned}
+    picked = denoise.chosen()
+    return 200, {"raw": raw, "cleaned": cleaned, "name": picked.name if picked else ""}
 
 
 # Answers one request of length bytes read from stream.
@@ -143,6 +167,8 @@ def answer(length: int, stream) -> tuple[int, dict]:
             return _model_op(op, body)
         if op in DENOISE_OPS:
             return _denoise_op(op, body)
+        if op == "filter":
+            return _filter_op(body)
         if op not in ("transcribe", "try_denoise"):
             raise ValueError(op)
         data = base64.b64decode(str(body.get("audio") or ""), validate=True)

@@ -347,6 +347,11 @@ sha256 in `config/toolchains.yaml` (voice.choices, voice.denoise):
   (gtcrn_simple.onnx, huggingface.co/csukuangfj/speech-enhancement-models). Its licence is
   checked against Haskap's licence policy before it is downloaded. It cleans only what the
   person says, before the speech model writes it down.
+* DPDFNet, DPDFNet 2, DPDFNet 4 and DPDFNet 8, the other noise-removal models one may pick for
+  "Clean up background noise first" (Apache-2.0, Ceva Inc., github.com/ceva-ip/DPDFNet; the
+  16 kHz ONNX files from huggingface.co/Ceva-IP/DPDFNet, whose model card names the
+  Apache-2.0 licence). Each is downloaded only when the person presses its Download, and its
+  licence is checked against Haskap's licence policy first.
 
 Voice calls install, the first time a call starts, and speak with the same sherpa-onnx:
 

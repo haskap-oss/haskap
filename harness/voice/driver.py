@@ -7,8 +7,8 @@
 # It imports nothing of Haskap's: the standard library, and sherpa_onnx from the engine folder
 # the request names (read-only to it). It reads one request, lowers its own limits (CPU seconds,
 # memory MB, largest file MB, no core files) before the engine loads the model of the kind the
-# request names, cleans the clip first with the request's speech-enhancement model when it names
-# one ("denoise": the noise filter, harness.voice.denoise), decodes each chunk the caller chose
+# request names, cleans the clip first with the request's noise-removal model when it names one
+# ("denoise": GTCRN or a DPDFNet, harness.voice.denoise), decodes each chunk the caller chose
 # (Whisper reads at most 30 seconds at a
 # time) and prints one answer line: RESULT_MARK followed by JSON ({"ok": true, "text",
 # "language"} or {"ok": false, "error"}, with "stage": "load" when the model did not load).
@@ -70,20 +70,24 @@ def _recognizer(sherpa_onnx, req: dict):
     raise ValueError(f"this driver loads no {kind!r} model")
 
 
-# Returns: (the clip cleaned by the request's speech-enhancement model, its rate, the chunks in
-#   samples of that rate) for samples (floats, -1 to 1) at rate. sherpa-onnx's
-#   OfflineSpeechDenoiser gives the clip at the model's own rate, so the chunk bounds are scaled
-#   when that differs.
+# Returns: (the clip cleaned by the request's noise-removal model, its rate, the chunks in
+#   samples of that rate) for samples (floats, -1 to 1) at rate. The model's kind says how the
+#   engine loads it: "gtcrn" (OfflineSpeechDenoiserModelConfig's gtcrn) or "dpdfnet" (its
+#   dpdfnet, which the pinned 2.0.1 has). sherpa-onnx's OfflineSpeechDenoiser gives the clip at
+#   the model's own rate, so the chunk bounds are scaled when that differs.
 # Errors: ValueError for a kind it does not run; whatever the engine raises when it does not load.
 def denoise(sherpa_onnx, req: dict, samples: list, rate: int, chunks: list) -> tuple:
     spec = req["denoise"]
-    if str(spec.get("kind") or "gtcrn") != "gtcrn":
+    kind, path = str(spec.get("kind") or "gtcrn"), str(spec["model"])
+    if kind == "gtcrn":
+        part = {"gtcrn": sherpa_onnx.OfflineSpeechDenoiserGtcrnModelConfig(model=path)}
+    elif kind == "dpdfnet":
+        part = {"dpdfnet": sherpa_onnx.OfflineSpeechDenoiserDpdfNetModelConfig(model=path)}
+    else:
         raise ValueError(f"this driver runs no {spec.get('kind')!r} noise filter")
     threads = max(1, min(8, int(req.get("threads") or 2)))
     config = sherpa_onnx.OfflineSpeechDenoiserConfig(
-        model=sherpa_onnx.OfflineSpeechDenoiserModelConfig(
-            gtcrn=sherpa_onnx.OfflineSpeechDenoiserGtcrnModelConfig(model=str(spec["model"])),
-            num_threads=threads))
+        model=sherpa_onnx.OfflineSpeechDenoiserModelConfig(**part, num_threads=threads))
     out = sherpa_onnx.OfflineSpeechDenoiser(config)(samples, rate)
     got, got_rate = list(out.samples), int(out.sample_rate)
     if got_rate != rate:

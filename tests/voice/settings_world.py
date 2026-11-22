@@ -1,5 +1,5 @@
 # tests/voice/settings_world.py
-# Purpose: The stand-in world the voice settings browser tests share: voice input "installed" with nothing real (a stand-in engine, files checked by a stand-in), downloads that move only when the test says, the noise filter's install a stand-in, and helpers to open Settings at the Voice card, read its model list and keep screenshots at a desk's and a phone's width, light and dark.
+# Purpose: The stand-in world the voice settings browser tests share: voice input "installed" with nothing real (a stand-in engine, files checked by a stand-in), downloads that move only when the test says, the noise-removal models' installs stand-ins, and helpers to open Settings at the Voice card, read its model list and keep screenshots at a desk's and a phone's width, light and dark.
 # Used by: tests/voice/test_voice_settings_ui.py, tests/voice/test_voice_download_ui.py,
 #   tests/voice/test_voice_denoise_ui.py, tests/voice/test_voice_ready_ui.py.
 #
@@ -55,6 +55,15 @@ def mark(c) -> None:
     (dest / toolchains.MARKER).write_text(choices.digest(c) + "\n")
 
 
+# Writes noise-removal model f's installed folder with its marker and a stand-in file of its
+# pinned size (nothing in it is a real model).
+def mark_filter(f) -> None:
+    dest = denoise.home_dir(f)
+    (dest / runtime.MODEL).mkdir(parents=True, exist_ok=True)
+    (dest / runtime.MODEL / Path(str(f.files["model"]["path"])).name).write_bytes(b"\0" * f.size)
+    (dest / toolchains.MARKER).write_text(denoise.digest(f) + "\n")
+
+
 @pytest.fixture
 def voice_world(tmp_path, monkeypatch):
     home = tmp_path / "voice-engine"
@@ -79,23 +88,30 @@ def voice_world(tmp_path, monkeypatch):
     downloads = Downloads()
     monkeypatch.setattr(choices, "install_choice", downloads.install)
 
-    # The noise filter's install: its folder written with a file of the pinned size, slowly.
-    def filter_install(progress=None):
-        d = denoise.declared()
-        size = int(d["files"]["model"]["size"])
-        for i in range(1, 5):
-            if progress:
-                progress(size * i // 5)
-            time.sleep(0.15)
-        dest = denoise.home_dir(d)
-        (dest / runtime.MODEL).mkdir(parents=True, exist_ok=True)
-        (dest / runtime.MODEL / d["files"]["model"]["path"]).write_bytes(b"\0" * size)
-        (dest / toolchains.MARKER).write_text(denoise.digest(d) + "\n")
+    # A noise-removal model's install: slowly to its full size, or held at the percent the test
+    # put in downloads.percent["denoise:<id>"] until downloads.finish("denoise:<id>"); then its
+    # folder is written (mark_filter).
+    def filter_install(fid=None, progress=None):
+        f = denoise.chosen() if fid is None else denoise.find(fid)
+        key = "denoise:" + f.id
+        if key in downloads.percent:
+            downloads.started.append(key)
+            ev = downloads.go.setdefault(key, threading.Event())
+            while not ev.is_set():
+                if progress:
+                    progress((f.size * downloads.percent[key] + 99) // 100)
+                time.sleep(0.05)
+        else:
+            for i in range(1, 5):
+                if progress:
+                    progress(f.size * i // 5)
+                time.sleep(0.15)
+        mark_filter(f)
         return "installed"
 
     monkeypatch.setattr(denoise, "install", filter_install)
-    monkeypatch.setattr(denoise, "check_file", lambda path=None: "" if denoise.model_file()
-                        else "it is not downloaded")
+    monkeypatch.setattr(denoise, "check_file", lambda path=None, x=None: "" if (
+        path or denoise.model_file(x)) else "it is not downloaded")
     # Transcription is a stand-in: "noise" when the filter is off, the words when it is on.
     heard = []
 
@@ -140,16 +156,17 @@ def drawn(page) -> dict:
       return out;""")
 
 
-# Keeps screenshots of the Voice card at a desk's and a phone's width, light and dark, when
-# HASKAP_TEST_SHOTS is set; checks there is no horizontal scroll at the phone's width.
-def shots(page, tag: str) -> None:
+# Keeps screenshots of the Voice card (from the element anchor names, its top by default) at a
+# desk's and a phone's width, light and dark, when HASKAP_TEST_SHOTS is set; checks there is no
+# horizontal scroll at the phone's width.
+def shots(page, tag: str, anchor: str = "settings-group-voice") -> None:
     folder: Path = shots_folder("voice-settings")
     for width, height in ((1440, 1100), (390, 1500)):
         for scheme in ("light", "dark"):
             page.size(width, height)
             page.call("Emulation.setEmulatedMedia",
                       features=[{"name": "prefers-color-scheme", "value": scheme}])
-            page.js("document.getElementById('settings-group-voice').scrollIntoView({block: 'start'});"
+            page.js(f"document.getElementById({anchor!r}).scrollIntoView({{block: 'start'}});"
                     " await document.fonts.ready; await new Promise(r => setTimeout(r, 250)); return 1")
             if width < 500:
                 wide = page.js("return document.documentElement.scrollWidth")
