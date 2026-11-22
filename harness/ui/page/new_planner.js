@@ -23,9 +23,14 @@
 //   earlier conversation it continues), and an agent Haskap proposed, with Save agent (New agent
 //   on Agent profiles opens a new conversation for that: npStartAgent; New workflow:
 //   npStartWorkflow; both open with Haskap's own first message, npOpeningInto, and may come with a
-//   skill pack chosen in the Catalog; Ask Haskap to use it: npAskToUse); and Haskap's own
-//   workspace, with its Workspace button and panel, its work there said as quiet lines among
-//   the messages (page/workspace_panel.js wsDraw, wsNote).
+//   skill pack chosen in the Catalog; Ask Haskap to use it: npAskToUse); what Haskap and each
+//   guest did in a turn, as a Timeline inside the message it led to (npTimeline, from the view's
+//   activity: live while it works, "Working 0:24 · 11 actions" with each step in present-tense
+//   words, like steps grouped with their names in view, a running command's tail and an edit's
+//   diff; folded to one line when the turn ends, its failures, refusals and changed files staying
+//   in view); and Haskap's own workspace, with its Workspace button and panel (Activity, Files,
+//   Changes, Terminal), its work there said as quiet lines among the messages where a turn has no
+//   Timeline (page/workspace_panel.js wsDraw, wsNote).
 // Used by: index.html (render: renderNewPlanner; the conversation box opens a conversation here
 //   after its first message, when Haskap's model is on a plan); reads and writes
 //   /api/agents (harness.ui.agents_routes, harness.ui.plan_runs). A turn runs on the server in
@@ -117,6 +122,80 @@ const NEWPLAN_CSS = `
 .empty[data-opening]{padding-top:12px}
 .np-msgs.np-opening{margin:0}
 .np-opening .np-opening-text{color:var(--ink)}
+/* What Haskap and its guests did in a turn (the Timeline): a rail of its steps inside its message,
+   live while it works, folded to one line when it ends; failures, refusals and changed files stay
+   in view under the fold. */
+.np-tl{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;margin:0 0 6px;min-width:0}
+.np-tl-head{display:flex;align-items:flex-start;justify-content:flex-start;gap:8px;flex-wrap:nowrap;min-height:30px;height:auto;padding:5px 8px 5px 4px;border:0;background:transparent;color:var(--dim);font:inherit;font-size:13px;font-weight:400;line-height:1.4;border-radius:min(8px,var(--r-cap));text-align:left;justify-self:start;max-width:100%;min-width:0}
+.np-tl-head > .ui-chev,.np-tl-head > .st-ic,.np-tl-head > .ui-twin-mini{flex:none;margin-top:2px}
+.np-tl-head > .np-tl-words{flex:0 1 auto;min-width:0;overflow-wrap:anywhere}
+button.np-tl-head{cursor:pointer}
+button.np-tl-head:hover{background:var(--accent-soft);color:var(--ink)}
+.np-tl-head .np-tl-t{color:var(--ink);font-weight:500}
+.np-tl-attn{color:var(--st-warning);font-weight:600}.np-tl-attn[data-tone=bad]{color:var(--st-failed)}
+.np-tl-timer{font-variant-numeric:tabular-nums;color:var(--dim);font-size:12.5px}
+.np-rail{list-style:none;margin:0 0 2px 10px;padding:0 0 0 14px;border-left:2px solid var(--line);display:grid;grid-template-columns:minmax(0,1fr);gap:2px;min-width:0}
+.np-rail.np-rail-attn{border-left-color:transparent}
+.np-step{position:relative;min-width:0}
+.np-step > .np-mk{position:absolute;left:-22px;top:6px;width:14px;height:14px;display:grid;place-items:center;background:var(--raised)}
+.np-step > .np-mk .st-ic{width:12px;height:12px}
+.np-step > .np-mk .ui-twin-mini{width:14px;height:14px}
+.np-step > .np-mk .ui-twin-mini .ui-arc-a{width:14px;height:14px}.np-step > .np-mk .ui-twin-mini .ui-arc-b{width:9px;height:9px}
+.np-step-line{display:flex;width:100%;min-height:0;height:auto;align-items:flex-start;justify-content:flex-start;flex-wrap:nowrap;gap:6px;padding:3px 6px;margin-left:-6px;border:0;background:transparent;font:inherit;font-size:13.5px;font-weight:400;line-height:1.45;color:var(--dim);cursor:default;border-radius:min(6px,var(--r-cap));text-align:left;min-width:0}
+.np-step-line[aria-expanded]{cursor:pointer}
+.np-step-line[aria-expanded]:hover{background:var(--accent-soft)}
+.np-step-line .ui-chev{flex:none;width:12px;height:12px;margin-top:4px}
+.np-step-line .np-chev-space{width:12px;flex:none}
+.np-step[data-state=running] .np-tl-t{color:var(--link)}
+.np-line{display:block;flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
+.np-line > :is(.np-tl-m,.np-tl-names,.np-tl-timer,.np-tl-chip){margin-left:2px}
+.np-line code{font-family:var(--mono);font-size:12.5px;background:var(--code);color:var(--code-ink);padding:1px 5px;border-radius:min(5px,var(--r-cap));box-decoration-break:clone;-webkit-box-decoration-break:clone}
+.np-line .np-tl-t{color:var(--ink);font-weight:500}
+.np-line .np-tl-m{color:var(--dim);font-size:12.5px}
+.np-line .np-tl-names{color:var(--dim);font-size:12.5px;font-family:var(--mono)}
+.np-line[data-state=failed] .np-tl-m{color:var(--st-failed)}
+.np-tl-who{font-size:11.5px;color:var(--dim);border:1px solid var(--line);border-radius:min(999px,var(--r-cap));padding:0 7px;line-height:18px;background:var(--panel);white-space:nowrap}
+.np-tl-chip{display:inline-flex;align-items:center;padding:0 7px;border-radius:min(999px,var(--r-cap));border:1px solid var(--line);font-size:11.5px;color:var(--dim);background:var(--panel);line-height:18px;white-space:nowrap}
+.np-tl-chip[data-tone=add]{color:var(--st-completed)}.np-tl-chip[data-tone=del]{color:var(--st-failed)}
+.np-tl-chip[data-tone=new]{color:var(--st-completed);border-color:color-mix(in srgb,var(--st-completed) 45%,var(--line))}
+.np-tl-chip[data-tone=changed]{color:var(--link);border-color:var(--accent-ring)}
+.np-tl-chip[data-tone=deleted]{color:var(--st-failed)}
+.np-step-body{padding:2px 0 8px;min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:8px;font-size:13px}
+.np-step-body p{margin:0}
+.np-step-kids{list-style:none;margin:2px 0 4px;padding:0 0 0 12px;display:grid;grid-template-columns:minmax(0,1fr);gap:1px;border-left:1px dashed var(--line);min-width:0}
+.np-step-kids .np-step > .np-mk{left:-19px;top:6px;width:10px;height:10px}
+.np-step-kids .np-step > .np-mk .st-ic{width:9px;height:9px}
+.np-tl-refused{border-left:3px solid var(--st-warning);padding:6px 10px;background:color-mix(in srgb,var(--st-warning) 9%,transparent);border-radius:0 min(8px,var(--r-cap)) min(8px,var(--r-cap)) 0;overflow-wrap:anywhere}
+.np-tl-failed{border-left:3px solid var(--st-failed);padding:6px 10px;background:color-mix(in srgb,var(--st-failed) 8%,transparent);border-radius:0 min(8px,var(--r-cap)) min(8px,var(--r-cap)) 0;overflow-wrap:anywhere}
+.np-term{border-radius:min(8px,var(--r-cap));background:var(--code);color:var(--code-ink);font-family:var(--mono);font-size:12px;line-height:1.5;min-width:0;overflow:hidden}
+.np-term-head{display:flex;gap:8px;align-items:center;padding:6px 10px;border-bottom:1px solid color-mix(in srgb,var(--code-ink) 14%,transparent);flex-wrap:wrap}
+.np-term-head .np-term-cmd{flex:1;min-width:0;overflow-wrap:anywhere}
+.np-term-body{margin:0;padding:6px 10px;max-height:200px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}
+.np-term-body .np-term-err{color:var(--st-failed)}
+.np-term-body .np-term-more{opacity:.7;font-style:italic}
+.np-term-foot{display:flex;gap:6px 10px;flex-wrap:wrap;align-items:center;padding:6px 10px;border-top:1px solid color-mix(in srgb,var(--code-ink) 14%,transparent);font-family:Geist,system-ui,sans-serif;font-size:12px;opacity:.9}
+.np-term-foot button{min-height:0;height:auto;padding:0;font-size:12px}
+.np-term-foot .ui-twin-mini{width:14px;height:14px}.np-term-foot .ui-twin-mini .ui-arc-a{width:14px;height:14px}.np-term-foot .ui-twin-mini .ui-arc-b{width:9px;height:9px}
+.np-exit{padding:0 7px;border-radius:min(999px,var(--r-cap));font-size:11.5px;font-weight:600;line-height:18px;font-family:Geist,system-ui,sans-serif;white-space:nowrap}
+.np-exit[data-ok=true]{background:color-mix(in srgb,var(--st-completed) 22%,transparent);color:var(--st-completed)}
+.np-exit[data-ok=false]{background:color-mix(in srgb,var(--st-failed) 22%,transparent);color:var(--st-failed)}
+.np-exit[data-ok=run]{background:color-mix(in srgb,var(--link) 18%,transparent);color:var(--link)}
+.np-tl-rows{list-style:none;margin:0;padding:0;display:grid;gap:2px;min-width:0}
+.np-tl-rows li{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;padding:3px 0;border-bottom:1px solid var(--line-soft);min-width:0;overflow-wrap:anywhere}
+.np-tl-rows li:last-child{border-bottom:0}
+.np-tl-rows .np-tl-site{margin-left:auto;color:var(--dim);font-size:12px}
+.np-step-body .er-diff-file{margin:0}
+.np-step-body .er-diff-lines{max-height:260px;overflow:auto}
+.np-tl-changed{display:flex;flex-wrap:wrap;gap:4px 6px;align-items:center;margin:0 0 4px 32px}
+.np-tl-changed .np-tl-m{color:var(--dim);font-size:12.5px}
+.np-tl-chip-btn{min-height:0;height:auto;cursor:pointer;font-family:var(--mono);font-size:11.5px}
+.np-tl-chip-btn:hover{background:var(--accent-soft)}
+@media (max-width:640px){
+  /* Haskap's and the guests' messages take the whole width (the name above says who), so a rail,
+     a terminal or a diff has room. */
+  .np-msgs > .np-msg[data-who=planner],.np-msgs > .np-msg[data-who=guest]{margin-left:0;max-width:100%}
+  .np-msgs > .np-msg[data-who=planner]::before,.np-msgs > .np-msg[data-who=guest]::before{display:none}
+  .np-rail{margin-left:4px}.np-tl-changed{margin-left:0}}
 `;
 (() => { const s = document.createElement('style'); s.id = 'newplan-css'; s.textContent = NEWPLAN_CSS; document.head.append(s); })();
 
@@ -373,6 +452,293 @@ function npSources(m, v){
   const c = ((v && v.answers) || []).find(x => x.id === m.answer) || {status: 'answered', answer: m.text || ''};
   d.append(el('div', 'np-who', (m.name || 'Researcher') + (m.spoken ? ' · spoken' : '')),
     typeof hostSourcesCard === 'function' ? hostSourcesCard(c) : md(m.text || ''));
+  return d;
+}
+
+// ------------------------------------------------------------------ the Timeline
+// What Haskap and its guests did in a turn (v.activity, harness.haskap_agents.activity), inside
+// the message the turn led to: while it works, "Working 0:24 · 11 actions" and each step on a rail
+// (present-tense words while it runs, past tense once done; like steps in a row as one, "Read 5
+// files", their names in view); a running command shows its live tail and an edit its diff.
+// When the turn ends it folds to one line ("Worked for 52 s · read 5 files, ran 1 command · 1
+// refused"), its failures and refusals staying open under it and the files it changed as chips
+// that open the Workspace panel's Changes tab (page/workspace_panel.js).
+
+// Each kind of step's words: [while it runs, once done, after "Could not"].
+const NP_TL_WORDS = {
+  read: ['Reading', 'Read', 'read'], list: ['Listing', 'Listed', 'list'], search: ['Searching for', 'Searched for', 'search for'],
+  query: ['Querying', 'Queried', 'query'], archive: ['Looking inside', 'Looked inside', 'look inside'],
+  write: ['Writing', 'Wrote', 'write'], edit: ['Editing', 'Edited', 'edit'], delete: ['Deleting', 'Deleted', 'delete'],
+  copy_in: ['Copying', 'Copied', 'copy'], extract: ['Extracting', 'Extracted', 'extract'], run: ['Running', 'Ran', 'run'],
+  give: ['Giving the next run', 'Gave the next run', 'give the next run'],
+  list_entries: ['Listing', 'Listed', 'list'], read_entry: ['Reading entry', 'Read entry', 'read entry'],
+  search_tools: ['Searching tools for', 'Searched tools for', 'search tools for'], list_agents: ['Listing', 'Listed', 'list'],
+  list_machines: ['Listing', 'Listed', 'list'], check_fit: ['Checking fit of', 'Checked fit of', 'check fit of'],
+  library: ['Looking in your Library for', 'Looked in your Library for', 'look in your Library for'],
+  memory: ['Searching the conversation for', 'Searched the conversation for', 'search the conversation for'],
+  web_search: ['Searching the web for', 'Searched the web for', 'search the web for'], read_page: ['Reading', 'Read', 'read'],
+  quick_answer: ['Asking Vane', 'Asked Vane', 'ask Vane'], deep_research: ['Starting research on', 'Started research on', 'start research on'],
+  give_answer: ['Checking its answer', 'Checked its answer', 'keep its answer'],
+  ask_questions: ['Asking you', 'Asked you', 'ask you'], propose_task: ['Proposing the plan', 'Proposed the plan', 'propose the plan'],
+  propose_workflow: ['Proposing a workflow', 'Proposed a workflow', 'propose a workflow'], invite_guest: ['Inviting', 'Invited', 'invite'],
+  ask_researcher: ['Asking the Researcher', 'Asked the Researcher', 'ask the Researcher'],
+  propose_agent: ['Proposing the agent', 'Proposed the agent', 'propose the agent'],
+  remember: ['Remembering what you asked', 'Remembered what you asked', 'remember what you asked'],
+  claim_topic: ['Claiming', 'Claimed', 'claim'], give_verdict: ['Giving its verdict:', 'Gave its verdict:', 'give its verdict:'],
+  standing: ['Updating your standing requests', 'Updated your standing requests', 'update your standing requests'],
+  show_deliverable: ['Showing a deliverable', 'Showed a deliverable', 'show a deliverable'],
+  propose_change: ['Proposing a change to the run', 'Proposed a change to the run', 'propose a change to the run'],
+  tell_step: ['Passing your note to a step', 'Passed your note to a step', 'pass your note to a step']};
+// Like steps in a row shown as one: [while, done, one, many].
+const NP_TL_GROUPS = {read: ['Reading', 'Read', 'file', 'files'], look: ['Looking in the catalog', 'Looked in the catalog', 'lookup', 'lookups'],
+  web: ['Searching the web', 'Searched the web', 'step', 'steps']};
+// The folded line's words for each kind: [verb, one, many].
+const NP_TL_SUM = {read: ['read', 'file'], search: ['searched', 'time'], query: ['queried', 'table'], run: ['ran', 'command'],
+  write: ['wrote', 'file'], edit: ['edited', 'file'], delete: ['deleted', 'item'], copy_in: ['copied in', 'file'],
+  extract: ['extracted', 'archive'], archive: ['looked inside', 'archive'], web_search: ['searched the web', 'time'],
+  read_page: ['read', 'page'], look: ['looked in the catalog', 'time'], library: ['looked in your Library', 'time'],
+  memory: ['searched the conversation', 'time'], give: ['gave the next run', 'file set']};
+const NP_TL_OWN = {ask_questions: 'asked you questions', propose_task: 'proposed a plan', propose_workflow: 'proposed a workflow',
+  invite_guest: 'invited a guest', ask_researcher: 'asked the Researcher', propose_agent: 'proposed an agent',
+  remember: 'remembered what you asked', claim_topic: 'claimed its topic', give_verdict: 'gave its verdict',
+  give_answer: 'checked its answer', quick_answer: 'asked Vane', deep_research: 'started research', standing: 'updated your standing requests',
+  show_deliverable: 'showed a deliverable', propose_change: 'proposed a change', tell_step: 'passed on your note'};
+const NP_TL_LOOK = new Set(['list_entries', 'read_entry', 'search_tools', 'list_agents', 'list_machines', 'check_fit']);
+const NP_TL_TIMES = new Set(['search', 'web_search', 'look', 'library', 'memory']);
+
+// Which steps and turns are open (by key), as the person left them; a key not here takes its default.
+const npTlOpen = new Map();
+// Seconds this browser's clock is behind the server's (v.activity.now), so timers agree with it.
+let npTlSkew = 0;
+const npTlNow = () => Date.now() / 1000 + npTlSkew;
+const npPlural = (n, one, many) => n + ' ' + (n === 1 ? one : (many || one + 's'));
+// A clock for a running step ("0:24") and a span of seconds in words ("52 s", "1 min 4 s").
+const npClock = s => { s = Math.max(0, Math.floor(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+function npDur(s){ s = Math.max(0, Math.round(s)); if (s < 60) return s + ' s'; const m = Math.floor(s / 60), r = s % 60; return m + ' min' + (r ? ' ' + r + ' s' : ''); }
+// A live timer since epoch seconds t0, ticked by npTlTick.
+function npTimer(t0){ const t = el('span', 'np-tl-timer', npClock(npTlNow() - Number(t0 || 0))); t.dataset.t0 = String(t0 || 0); t.dataset.part = 'np-tl-timer'; return t; }
+setInterval(() => { for (const t of document.querySelectorAll('.np-tl-timer[data-t0]')) t.textContent = npClock(npTlNow() - Number(t.dataset.t0)); }, 500);
+
+// A step's mark: the small arcs while it runs, else its state's mark from page/status.js.
+function npTlMark(state){
+  if (state === 'running') { const a = uiWorkingArcs(); a.setAttribute('role', 'img'); a.setAttribute('aria-label', 'Running'); a.removeAttribute('aria-hidden'); return a; }
+  const H = window.HaskapStatus;
+  const word = {done: 'Done', failed: 'Failed', refused: 'Refused', waiting: 'Waiting for you', stopped: 'Stopped'}[state] || 'Done';
+  return H ? H.icon({done: 'completed', failed: 'failed', refused: 'blocked', waiting: 'waiting', stopped: 'stopped'}[state] || 'completed', word) : el('span', 'st-ic');
+}
+// The page's chevron (page/settings_kit.js uiChevron), or a space where a step has nothing to open.
+const npTlChev = () => typeof uiChevron === 'function' ? uiChevron() : el('span', 'np-chev-space');
+
+// One step's line: what it does or did, to what, then a few words of its result (or its timer).
+function npTlLine(a){
+  const p = el('span', 'np-line'); p.dataset.state = a.state;
+  const w = NP_TL_WORDS[a.kind] || ['Using ' + a.tool, 'Used ' + a.tool, 'use ' + a.tool];
+  const verb = a.state === 'running' ? w[0] : a.state === 'refused' ? 'Refused:' : a.state === 'failed' ? (a.kind === 'run' ? 'Failed:' : 'Could not ' + w[2]) : w[1];
+  p.append(document.createTextNode(verb + (a.target ? ' ' : '')));
+  if (a.target) p.append(a.code ? el('code', null, a.target) : el('span', 'np-tl-t', a.target));
+  if (a.state === 'running') p.append(' ', npTimer(a.t0));
+  else {
+    const d = a.diff;
+    if (d && a.kind === 'edit' && (d.added || d.removed)) {
+      const add = el('span', 'np-tl-chip', '+' + d.added); add.dataset.tone = 'add';
+      const del = el('span', 'np-tl-chip', '−' + d.removed); del.dataset.tone = 'del'; p.append(' ', add, ' ', del);
+    }
+    if (a.meta && a.state !== 'refused') p.append(' ', el('span', 'np-tl-m', a.meta));
+  }
+  return p;
+}
+// Whether a step opens by itself: a command while it runs, an edit's diff, a failure or a refusal.
+const npTlOpensItself = a => (a.kind === 'run' && a.state === 'running') || (a.kind === 'edit' && a.state === 'done' && a.diff) || a.state === 'failed' || a.state === 'refused';
+
+// A command's terminal: its command, its exit, its output's tail (live while it runs), and where the
+// whole of it is kept. cid: the conversation (Open in Workspace opens its Terminal tab).
+function npTerm(cid, a){
+  const box = el('div', 'np-term'); box.dataset.part = 'np-term';
+  const head = el('div', 'np-term-head'); head.append(el('span', 'np-term-cmd', '$ ' + (a.target || '')));
+  const o = a.out || {};
+  const ex = el('span', 'np-exit'); ex.dataset.part = 'np-exit';
+  ex.dataset.ok = a.state === 'running' ? 'run' : a.state === 'refused' ? 'false' : String(o.code === 0 && !o.timed_out);
+  ex.textContent = a.state === 'running' ? 'running' : a.state === 'refused' ? 'not run' : o.timed_out ? 'time limit' : o.code == null ? 'ended' : 'exit ' + o.code;
+  head.append(ex); box.append(head);
+  if (a.state === 'refused') return box;
+  const body = el('pre', 'np-term-body'); body.dataset.part = 'np-term-body';
+  const lines = o.lines || [];
+  if (o.more) body.append(el('span', 'np-term-more', o.total ? '… ' + (o.total - lines.length).toLocaleString() + ' earlier lines\n' : '… earlier lines\n'));
+  for (const l of lines) { if (l.startsWith('!')) body.append(el('span', 'np-term-err', l.slice(1) + '\n')); else body.append(l + '\n'); }
+  if (!lines.length) body.append(el('span', 'np-term-more', a.state === 'running' ? 'Waiting for its first output…' : 'It printed nothing.'));
+  box.append(body);
+  const foot = el('div', 'np-term-foot');
+  if (a.state === 'running') foot.append(uiWorkingArcs(), 'Running · no network · writes only the workspace · ', npTimer(a.t0));
+  else {
+    if (o.saved) foot.append('The whole output (' + (o.total || lines.length).toLocaleString() + ' lines) is kept in ' + o.saved + '.');
+    else if (a.meta) foot.append(a.meta);
+    if (cid && typeof wsOpen === 'function') { const b = el('button', 'link small', 'Open in Workspace'); b.type = 'button'; b.dataset.part = 'np-term-open'; b.onclick = () => wsOpen(cid, 'terminal'); foot.append(b); }
+  }
+  box.append(foot);
+  requestAnimationFrame(() => { body.scrollTop = body.scrollHeight; });
+  return box;
+}
+// An edit's diff (page/entry_run.js erDiffFile), with the whole of it on demand when it was cut.
+function npTlDiff(cid, a){
+  const d = a.diff || {};
+  if (d.status === 'removed') { const p = el('p', 'dim', npPlural(d.files || 1, 'file') + ' deleted for good: the workspace keeps no copies.'); p.dataset.part = 'np-tl-deleted'; return p; }
+  if (typeof erDiffFile !== 'function') return null;
+  const wrap = el('div'); wrap.dataset.part = 'np-tl-diff';
+  wrap.append(erDiffFile({binary: false, ...d, status: d.status === 'added' ? 'added' : 'changed'}));
+  if (d.cut && d.whole && cid) {
+    const b = el('button', 'ghost small', 'Show the whole change'); b.type = 'button'; b.dataset.part = 'np-tl-whole';
+    b.onclick = async () => { b.disabled = true;
+      const r = await api('/api/agents/c/' + encodeURIComponent(cid) + '/workspace/diff?action=' + encodeURIComponent(a.id)).catch(e => ({error: e.message}));
+      if (r && r.diff) { wrap.textContent = ''; wrap.append(erDiffFile({binary: false, ...r.diff, status: d.status === 'added' ? 'added' : 'changed'})); }
+      else { b.disabled = false; b.after(el('span', 'np-problem', ' ' + ((r && r.error) || 'It could not be read.'))); } };
+    wrap.append(b);
+  }
+  return wrap;
+}
+// What a step shows when open (null when it has nothing more than its line).
+function npTlDetail(cid, a){
+  const box = el('div', 'np-step-body'); box.dataset.part = 'np-step-body';
+  if (a.state === 'refused') { const r = el('div', 'np-tl-refused'); r.dataset.part = 'np-tl-refused';
+    r.append(el('p', null, a.why || 'Haskap’s controls said no.')); r.append(el('p', 'dim', a.kind === 'run' ? 'It was not run, and nothing was sent anywhere.' : 'Nothing was changed or sent.')); box.append(r); }
+  else if (a.state === 'failed' && a.why) { const f = el('p', 'np-tl-failed', a.why); f.dataset.part = 'np-tl-failed'; box.append(f); }
+  if (a.kind === 'run' && a.state !== 'refused') box.append(npTerm(cid, a));
+  if (a.diff && a.state === 'done') { const d = npTlDiff(cid, a); if (d) box.append(d); }
+  if ((a.results || []).length) { const ul = el('ul', 'np-tl-rows'); for (const r of a.results) { const li = el('li'); li.append(el('span', null, r.title || ''), el('span', 'np-tl-site', r.site || '')); ul.append(li); } box.append(ul); }
+  if ((a.left || []).length) box.append(el('p', 'np-tl-attn', 'Left out: ' + a.left.join('; ') + '.'));
+  return box.childNodes.length ? box : null;
+}
+
+// One step on the rail. opts: {cid, key (where its open state is kept), who (the agent's name, shown
+// in the panel)}. Returns the list item.
+function npTlStep(a, opts){
+  const li = el('li', 'np-step'); li.dataset.state = a.state; li.dataset.part = 'np-step'; li.dataset.kind = a.kind;
+  const mk = el('span', 'np-mk'); mk.append(npTlMark(a.state)); li.append(mk);
+  const b = el('button', 'np-step-line'); b.type = 'button';
+  if (opts.who) b.append(el('span', 'np-tl-who', a.name || ''));
+  b.append(npTlLine(a));
+  const key = (opts.key || '') + a.id;
+  const dt = npTlDetail(opts.cid, a);
+  if (dt) {
+    const open = npTlOpen.has(key) ? npTlOpen.get(key) : npTlOpensItself(a);
+    b.setAttribute('aria-expanded', String(open)); b.prepend(npTlChev());
+    b.onclick = () => { npTlOpen.set(key, !open); li.replaceWith(npTlStep(a, opts)); };
+    li.append(b); if (open) li.append(dt);
+  } else { b.prepend(el('span', 'np-chev-space')); li.append(b); }
+  return li;
+}
+// Like steps in a row: [{a}] or [{g, list}] (two or more reads, catalog lookups, web steps).
+function npTlGroups(actions){
+  const out = [];
+  for (const a of actions) {
+    const last = out[out.length - 1];
+    if (a.group && last && last.g === a.group) last.list.push(a);
+    else out.push(a.group ? {g: a.group, list: [a]} : {a});
+  }
+  return out.map(x => x.g && x.list.length === 1 ? {a: x.list[0]} : x);
+}
+// A group of like steps: "Read 5 files" with their names always in view; open, each of them.
+function npTlGroup(g, opts){
+  const going = g.list.some(a => a.state === 'running'), bad = g.list.some(a => a.state === 'failed' || a.state === 'refused');
+  const li = el('li', 'np-step'); li.dataset.state = going ? 'running' : 'done'; li.dataset.part = 'np-step-group';
+  const mk = el('span', 'np-mk'); mk.append(npTlMark(going ? 'running' : bad ? 'failed' : 'done')); li.append(mk);
+  const key = (opts.key || '') + 'g' + g.list[0].id;
+  const open = npTlOpen.has(key) ? npTlOpen.get(key) : false;
+  const b = el('button', 'np-step-line'); b.type = 'button'; b.setAttribute('aria-expanded', String(open));
+  const [ing, ed, one, many] = NP_TL_GROUPS[g.g];
+  const p = el('span', 'np-line'); p.dataset.state = going ? 'running' : 'done';
+  p.append(el('span', 'np-tl-t', (going ? ing : ed) + (g.g === 'read' ? ' ' + npPlural(g.list.length, one, many) : ' · ' + npPlural(g.list.length, one, many))));
+  const names = g.list.map(a => g.g === 'read' ? String(a.target || '').split('/').pop() : String(a.target || '').replace(/^“|”$/g, '')).join(', ');
+  const n = el('span', 'np-tl-names', names); n.dataset.part = 'np-tl-names'; p.append(' ', n);
+  if (going) p.append(' ', npTimer(g.list[0].t0));
+  b.append(npTlChev(), p); b.onclick = () => { npTlOpen.set(key, !open); li.replaceWith(npTlGroup(g, opts)); };
+  li.append(b);
+  if (open) { const kids = el('ol', 'np-step-kids'); for (const a of g.list) kids.append(npTlStep(a, opts)); li.append(kids); }
+  return li;
+}
+// A rail of steps (like ones grouped). Returns the list.
+function npTlRail(actions, opts){
+  const ol = el('ol', 'np-rail'); ol.setAttribute('aria-label', 'What it did'); ol.dataset.part = 'np-rail';
+  for (const x of npTlGroups(actions)) ol.append(x.g ? npTlGroup(x, opts) : npTlStep(x.a, opts));
+  return ol;
+}
+// What a turn did in a few words: "Read 5 files, ran 1 command, wrote 1 file and 2 more".
+function npTlSummary(actions){
+  const n = new Map(), own = [];
+  // (A refused step did not happen: the fold says it apart.)
+  for (const a of actions.filter(x => x.state !== 'refused')) {
+    if (NP_TL_OWN[a.kind]) { if (!own.includes(NP_TL_OWN[a.kind])) own.push(NP_TL_OWN[a.kind]); continue; }
+    const k = NP_TL_LOOK.has(a.kind) ? 'look' : a.kind;
+    if (!NP_TL_SUM[k]) continue;
+    n.set(k, (n.get(k) || 0) + 1);
+  }
+  const parts = [...n.entries()].map(([k, c]) => { const [v, one, many] = NP_TL_SUM[k];
+    return v + ' ' + (NP_TL_TIMES.has(k) ? (c === 1 ? 'once' : c + ' times') : npPlural(c, one, many)); });
+  parts.push(...own);
+  if (!parts.length) return npPlural(actions.length, 'action');
+  const s = parts.slice(0, 4).join(', ') + (parts.length > 4 ? ' and ' + (parts.length - 4) + ' more' : '');
+  return s[0].toUpperCase() + s.slice(1);
+}
+// A turn's Timeline (t: a turn of v.activity), for the top of its message; null when it did nothing.
+function npTimeline(cid, t){
+  const acts = t.actions || [];
+  const live = t.state === 'working';
+  if (!acts.length && !live) return null;
+  const box = el('div', 'np-tl'); box.dataset.part = 'np-timeline'; box.dataset.turn = t.id; box.dataset.state = live ? 'working' : 'done';
+  const key = cid + ':tl:' + t.id;
+  const refused = acts.filter(a => a.state === 'refused'), failed = acts.filter(a => a.state === 'failed');
+  const open = live || (npTlOpen.has(key) ? npTlOpen.get(key) : false);
+  let head;
+  if (live) {
+    head = el('div', 'np-tl-head'); head.setAttribute('role', 'status');
+    const words = el('span', 'np-tl-words'); words.append(el('span', 'np-tl-t', 'Working'), ' ', npTimer(t.t0));
+    if (acts.length) words.append(' · ' + npPlural(acts.length, 'action'));
+    head.append(uiWorkingArcs(), words);
+  } else {
+    head = el('button', 'np-tl-head'); head.type = 'button'; head.setAttribute('aria-expanded', String(open));
+    const stopped = t.state === 'stopped' || t.state === 'failed';
+    const words = el('span', 'np-tl-words', (stopped ? 'Stopped after ' : 'Worked for ') + npDur((t.t1 || t.t0) - t.t0) + ' · ' + npTlSummary(acts));
+    if (refused.length) { const r = el('span', 'np-tl-attn', ' · ' + refused.length + ' refused'); r.dataset.part = 'np-tl-refused-count'; words.append(r); }
+    if (failed.length) { const f = el('span', 'np-tl-attn', ' · ' + failed.length + ' failed'); f.dataset.tone = 'bad'; f.dataset.part = 'np-tl-failed-count'; words.append(f); }
+    head.append(npTlChev(), npTlMark(stopped ? 'stopped' : 'done'), words);
+    head.onclick = () => { npTlOpen.set(key, !open); const nb = npTimeline(cid, t); if (nb) box.replaceWith(nb); };
+  }
+  head.dataset.part = 'np-tl-head';
+  box.append(head);
+  const opts = {cid, key: cid + ':'};
+  if (open) box.append(npTlRail(acts, opts));
+  else if (refused.length || failed.length) {
+    // Folded: what went wrong stays in view.
+    const ol = el('ol', 'np-rail np-rail-attn'); ol.dataset.part = 'np-tl-attention';
+    for (const a of acts.filter(x => x.state === 'refused' || x.state === 'failed')) ol.append(npTlStep(a, opts));
+    box.append(ol);
+  }
+  // Folded, what it changed stays in view: each file a chip that opens its change.
+  const changed = [], seen = new Set();
+  for (const a of acts) for (const f of (a.state === 'done' && ['write', 'edit', 'delete'].includes(a.kind) ? a.files || [] : [])) {
+    const k = f.path + ':' + f.change; if (seen.has(k)) continue; seen.add(k); changed.push([a, f]); }
+  if (!open && changed.length) {
+    const row = el('div', 'np-tl-changed'); row.dataset.part = 'np-tl-changed';
+    row.append(el('span', 'np-tl-m', 'Changed in the workspace:'));
+    for (const [a, f] of changed) {
+      const d = a.diff || {};
+      const words = f.path + (f.change === 'new' ? ' · new' : f.change === 'deleted' ? ' · deleted' : (d.added || d.removed ? ' · +' + (d.added || 0) + ' −' + (d.removed || 0) : ' · changed'));
+      const c = el('button', 'np-tl-chip np-tl-chip-btn', words); c.type = 'button'; c.dataset.tone = f.change; c.dataset.part = 'np-tl-file';
+      c.title = 'Show this change in the Workspace';
+      c.onclick = () => { if (typeof wsOpen === 'function') wsOpen(cid, 'changes', a.id); };
+      row.append(c);
+    }
+    box.append(row);
+  }
+  return box;
+}
+// A bubble of its own for a turn whose message is not in the chat (yet): the turn running now, or
+// one that ended without a message it could sit in. Returns the element.
+function npTurnBubble(cid, t){
+  const d = el('div', 'np-msg'); d.dataset.who = t.who === 'haskap' ? 'planner' : 'guest'; d.dataset.part = 'np-turn';
+  if (t.who === 'haskap') { d.dataset.mark = ''; d.dataset.logo = ''; } else d.dataset.mark = (t.name || '?')[0].toUpperCase();
+  d.append(el('div', 'np-who', t.name || 'Haskap'));
+  const tl = npTimeline(cid, t); if (tl) d.append(tl);
+  d.dataset.at = String(t.t0 || 0);
   return d;
 }
 
@@ -771,7 +1137,9 @@ async function renderAgentConversation(cid){
     if (mine !== renderSeq) return;
     const v = await api('/api/agents/c/' + cid).catch(e => reachError(e));
     if (mine !== renderSeq) return;
-    const key = JSON.stringify(v);
+    // (The server's clock, v.activity.now, changes every read: only the timers use it.)
+    if (v.activity && v.activity.now) npTlSkew = v.activity.now - Date.now() / 1000;
+    const key = JSON.stringify(v, (k, x) => k === 'now' ? undefined : x);
     if (key !== last) { last = key; draw(v); }
     agentViews.set(cid, v); if (typeof updateComposer === 'function') updateComposer();
     if (v.speaking && !following) { following = true; setTimeout(() => { following = false; refresh(); }, NP_POLL_MS); }
@@ -821,7 +1189,20 @@ async function renderAgentConversation(cid){
     const msgs = el('div', 'np-msgs'); msgs.dataset.part = 'np-messages';
     const all = v.messages || [];
     const took = new Map();   // the topic each agent was last shown taking
+    // What each turn did (v.activity), drawn in the message it led to (npTimeline): the first
+    // message of Haskap or a guest that carries the turn's id; a turn with none gets its own bubble.
+    const turns = new Map(((v.activity || {}).turns || []).map(t => [t.id, t]));
+    const placed = new Set();
+    const withTimeline = (d, m) => {
+      const t = m.turn && turns.get(m.turn);
+      if (!t || placed.has(t.id) || !['planner', 'guest', 'sources', 'haskap', 'card'].includes(m.who)) return;
+      const tl = npTimeline(cid, t); if (!tl) return;
+      placed.add(t.id);
+      const who = d.querySelector(':scope > .np-who'); if (who) who.after(tl); else d.prepend(tl);
+    };
     all.forEach((m, i) => {
+      // Haskap's quiet line about its workspace is said by the turn's Timeline when there is one.
+      if (m.who === 'system' && m.workspace && m.turn && ((turns.get(m.turn) || {}).actions || []).length) return;
       if (m.who === 'guest' && m.topic && took.get(m.guest) !== m.topic) { took.set(m.guest, m.topic); m = {...m, takes: true}; }
       // A turn that did not finish is said once: by its card below, with its retry, not also as
       // Haskap's last message.
@@ -833,10 +1214,12 @@ async function renderAgentConversation(cid){
         const replied = i > 0 && all[i - 1].who === 'guest' && all[i - 1].guest === m.guest;
         if (replied && !c.failed) return;
         const d = npMessage(m); d.dataset.part = c.failed ? 'np-guest-failed' : 'np-guest-said';
+        withTimeline(d, m);
         if (c.failed && !c.retried && !v.speaking) d.append(npGuestRetry(cid, c, refresh));
         d.dataset.at = String(m.at || 0); msgs.append(d); return;
       }
       const d = m.who === 'sources' ? npSources(m, v) : npMessage(m);
+      withTimeline(d, m);
       // What Haskap showed of its run (a deliverable in its viewer) and proposed (a change to the
       // running plan, as a card), beneath its reply (page/conversation_run.js).
       if (m.who === 'planner' && typeof crShown === 'function') d.append(...crShown(cid, m), ...crProposals(cid, m));
@@ -844,10 +1227,23 @@ async function renderAgentConversation(cid){
       d.dataset.at = String(m.at || 0);
       msgs.append(d);
     });
+    // A turn not drawn in a message: the one running now (at the end), or one whose message is not
+    // shown, where it happened.
+    let running = null;
+    for (const t of turns.values()) {
+      if (placed.has(t.id)) continue;
+      if (t.state === 'working') { running = t; continue; }
+      if (!(t.actions || []).length) continue;
+      const b = npTurnBubble(cid, t);
+      const after = [...msgs.children].find(k => Number(k.dataset.at) > Number(t.t1 || t.t0));
+      if (after) msgs.insertBefore(b, after); else msgs.append(b);
+    }
+    if (running && (running.actions || []).length) msgs.append(npTurnBubble(cid, running));
     body.append(msgs);
     // An agent not used in a while: a quiet line here, with Remove and Keep (npIdleLines).
     const idle = npIdleLines(cid, v, refresh); if (idle) body.append(idle);
-    if (v.speaking) { const w = uiWorkingLine('p', 'Working…'); w.dataset.part = 'np-working'; body.append(w); }
+    // Working: the running turn's own bubble says it once it has done something (npTimeline).
+    if (v.speaking && !(running && (running.actions || []).length)) { const w = uiWorkingLine('p', 'Working…'); w.dataset.part = 'np-working'; body.append(w); }
     // A turn that did not finish (a plan's limit, the request allowance, your Stop, a failure):
     // said plainly where the reply would have been, with what to do and a retry of the saved message.
     if (v.stop && !v.speaking) body.append(npStop(cid, v, refresh));
