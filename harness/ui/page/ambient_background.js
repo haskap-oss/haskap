@@ -705,21 +705,6 @@ void main(){
       if (rec.source !== undefined) out.source = rec.source; if (rec.lang) out.lang = rec.lang;
       if (rec.media) { const blob = await images.get(rec.media); if (!blob) return null; out.mime = blob.type; out.data = await new Promise(r => { const f = new FileReader(); f.onload = () => r(String(f.result)); f.onerror = () => r(''); f.readAsDataURL(blob); }); }
       return new Blob([JSON.stringify(out)], {type: 'application/json'});
-    },
-    // Reads a file made by Export. Returns: the record added. Errors: Error with .reason 'read'.
-    async importFile(file){
-      const fail = () => { const e = new Error('read'); e.reason = 'read'; return e; };
-      let doc; try { doc = JSON.parse(await file.text()); } catch (_) { throw fail(); }
-      if (!doc || doc.haskap !== 'background' || !KINDS.includes(doc.kind)) throw fail();
-      const spec = {name: doc.name, kind: doc.kind, origin: 'you', values: doc.values, lang: doc.lang};
-      if (doc.kind === 'shader' || doc.kind === 'code') { if (typeof doc.source !== 'string') throw fail(); spec.source = doc.source; }
-      else {
-        const m = typeof doc.data === 'string' && doc.data.match(/^data:([\w.+/-]{1,80})?(;base64)?,(.*)$/s); if (!m || !m[2]) throw fail();
-        let bin; try { bin = atob(m[3]); } catch (_) { throw fail(); }
-        const bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-        spec.blob = new Blob([bytes], {type: m[1] || doc.mime || ''});
-      }
-      const rec = await yours.add(spec); if (!rec) { const e = new Error('storage'); e.reason = 'storage'; throw e; } return rec;
     }
   };
   // Yours' texts already read, by id.

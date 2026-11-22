@@ -12,7 +12,7 @@
 //   name and save. "Change background" in Settings opens the background page on its own.
 //   The background page: None or one of the six ready-made animations, "Describe one" (Haskap
 //   writes a background alone), the person's own files (a picture, a video or GIF, code), Yours
-//   (everything made or uploaded: use, rename, duplicate, export, import, delete), and
+//   (everything made or uploaded: use, rename, duplicate, export, delete), and
 //   Readability. A shader's tagged settings are sliders and colour pickers; "Every setting" opens
 //   its code in an editor with a live preview, a compile error said in plain words; "Duplicate
 //   and edit" copies a ready-made background or one of Yours. Nothing is refused for size: a
@@ -628,7 +628,7 @@
       box.append(field,make('div','tw-actions'),make('p','tw-note','It runs with no network and no access to Haskap’s page or your session, and never sees the mouse.'));box.lastChild.previousSibling.append(run);
     }
     // Yours: everything made or uploaded, kept on this browser: use, rename, duplicate, export or
-    // delete each; import one exported before.
+    // delete each.
     function yoursList(){
       const fs=make('fieldset','tw-group');fs.dataset.part='background-yours';fs.append(make('legend',null,'Yours'));
       if(!mineLoaded)fs.append(make('p','tw-note','Looking on this browser…'));
@@ -643,12 +643,6 @@
         li.append(label,acts);list.append(li);
       }
       fs.append(list);
-      const imp=make('input');imp.type='file';imp.accept='.json,application/json';imp.hidden=true;imp.id='tw-import-file';
-      const ib=make('button',null,'Import');ib.type='button';ib.id='tw-import';ib.onclick=()=>imp.click();
-      const said=make('p','tw-note');said.id='tw-yours-said';said.setAttribute('role','status');
-      imp.onchange=async()=>{const f=imp.files[0];imp.value='';if(!f)return;try{const rec=await B.yours.importFile(f);mine=[rec,...mine];render();say(rec.name+' imported.');const s=controls.querySelector('#tw-yours-said');if(s)s.textContent=rec.name+' imported.';}
-        catch(e){said.textContent=e?.reason==='storage'?'This browser is not keeping files for Haskap, so it cannot be imported.':'That is not a background exported from Haskap.';}};
-      const acts=make('div','tw-actions');acts.append(ib,imp);fs.append(acts,said);
       return fs;
     }
     async function duplicate(r){const added=await B.yours.duplicate(r.id);if(added){mine=[added,...mine];render();say(added.name+' added.');}}

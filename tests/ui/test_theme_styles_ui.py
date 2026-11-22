@@ -8,7 +8,7 @@
 #   sliders and colour pickers, live; Every setting edits its code with a live preview and plain
 #   compile errors; Duplicate and edit; the three uploads (a picture, a video or GIF warned about
 #   when large, code in the sealed frame that cannot reach Haskap's page or the network); Yours
-#   with Rename, Duplicate, Export, Import and Delete (which asks first); Readability (each area of
+#   with Rename, Duplicate, Export and Delete (which asks first; there is no Import); Readability (each area of
 #   the page in the theme's light or dark look as a whole over the background, no veil); a background
 #   is idle (no pointer makes it draw); reduced motion gives a still frame and a hidden tab stops
 #   it; an old saved Bokeh or layered animation loads as None; blocked storage leaves the page
@@ -615,9 +615,10 @@ def test_the_three_uploads(served, tmp_path):
 
 
 # Yours: what the person made, Haskap made or the person uploaded, kept on this browser: Use,
-# Rename, Duplicate, Export and Import as a small file, and Delete, which asks first in the page's
-# own pop-up with the size freed (Keep it keeps it); the one in use deleted, None takes its place.
-def test_yours_rename_delete_export_and_import(served, tmp_path):
+# Rename, Duplicate, Export as a small file, and Delete, which asks first in the page's own pop-up
+# with the size freed (Keep it keeps it); the one in use deleted, None takes its place. There is no
+# Import button, file field or copy about importing.
+def test_yours_rename_delete_and_export(served, tmp_path):
     page = _open(served, tmp_path)
     try:
         page.js("""const B = HaskapBackdrop; await B.yours.add({name: 'Slow tide lines', kind: 'shader', origin: 'you', source: B.readySource('tide')});
@@ -638,19 +639,16 @@ def test_yours_rename_delete_export_and_import(served, tmp_path):
         _shot(page, "yours-delete-asks")
         page.click("#tw-keep-it")
         kept = page.js("await until(() => !document.querySelector('[data-part=background-confirm]')); return (await HaskapBackdrop.yours.list()).length")
-        # Export: a small file holding it; Import brings it back.
+        # Export: a small file holding it.
         page.js("""window.__exported = null; const click = HTMLAnchorElement.prototype.click, made = URL.createObjectURL;
             URL.createObjectURL = b => { window.__blob = b; return made.call(URL, b); };
             HTMLAnchorElement.prototype.click = function () { if (this.download) { window.__exported = {name: this.download, href: this.href}; return; } return click.call(this); };
             document.querySelector('button[aria-label=\"Export Slow tide lines\"]').click(); return 1""")
         exported = page.js("""const e = await until(() => window.__exported); const text = await window.__blob.text(); window.__file = text;
             const doc = JSON.parse(text); return {name: e.name, size: text.length, haskap: doc.haskap, kind: doc.kind, title: doc.name, source: doc.source === HaskapBackdrop.readySource('tide')}""")
-        page.js("""const f = new File([window.__file], 'Slow tide lines.haskap-background.json', {type: 'application/json'}); const input = document.getElementById('tw-import-file');
-            const dt = new DataTransfer(); dt.items.add(f); input.files = dt.files; input.dispatchEvent(new Event('change')); return 1""")
-        imported = page.js("await until(async () => (await HaskapBackdrop.yours.list()).length === 3); return (await HaskapBackdrop.yours.list()).map(r => r.name)")
-        page.js("""const f = new File(['{"not": "a background"}'], 'x.json', {type: 'application/json'}); const input = document.getElementById('tw-import-file');
-            const dt = new DataTransfer(); dt.items.add(f); input.files = dt.files; input.dispatchEvent(new Event('change')); return 1""")
-        bad_import = page.js("await until(() => /not a background/.test(document.getElementById('tw-yours-said').textContent)); return document.getElementById('tw-yours-said').textContent")
+        no_import = page.js("""const p = document.querySelector('[data-part=theme-wizard]');
+            return [!!document.getElementById('tw-import'), !!document.getElementById('tw-import-file'), [...p.querySelectorAll('button')].some(b => /import/i.test(b.textContent)),
+                    /import/i.test(p.textContent), 'importFile' in HaskapBackdrop.yours]""")
         page.click("#tw-save")
         _wait_closed(page)
         in_use = page.js("await new Promise(r => setTimeout(r, 300)); return [HaskapBackdrop.get().effect, HaskapBackdrop.get().name, document.querySelector('.as-background-row span').textContent]")
@@ -676,11 +674,10 @@ def test_yours_rename_delete_export_and_import(served, tmp_path):
     assert asked["buttons"] == ["Keep it", "Delete"] and kept == 2, asked
     assert exported["name"] == "Slow tide lines.haskap-background.json" and exported["haskap"] == "background" and exported["kind"] == "shader", exported
     assert exported["title"] == "Slow tide lines" and exported["source"] and exported["size"] < 8000, exported
-    assert sorted(imported) == ["Embers", "Slow tide lines", "Slow tide lines"], imported
-    assert bad_import == "That is not a background exported from Haskap.", bad_import
+    assert no_import == [False, False, False, False, False], no_import
     assert in_use == ["shader", "Embers", "Embers"], in_use
-    assert "None takes its place" in in_use_note and after == [["Slow tide lines", "Slow tide lines"], True], after
-    assert reloaded == ["off", 2], reloaded
+    assert "None takes its place" in in_use_note and after == [["Slow tide lines"], True], after
+    assert reloaded == ["off", 1], reloaded
 
 
 # The page's areas, each with its look (data-tone) and colours, the root's colours, the background
