@@ -427,13 +427,22 @@ class UIState:
                 except Exception as exc:  # noqa: BLE001 - the next scan tries again
                     print(f"entry services: {type(exc).__name__}: {exc}", file=sys.stderr)
 
+            # Notifications (harness.ui.notifications_routes): what changed since the last read
+            # of runs, conversations and services, recorded whether or not a page is open.
+            def watch() -> None:
+                from harness.ui import notifications_routes
+
+                notifications_routes.scan(self)
+
             run_services()
+            watch()
             while not self._control_stop.wait(self.CONTROL_SCAN_SECONDS):
                 try:
                     self.control_scan()
                 except Exception as exc:  # noqa: BLE001 - the next scan tries again
                     print(f"run control: {type(exc).__name__}: {exc}", file=sys.stderr)
                 run_services()
+                watch()
                 if time.monotonic() - fired >= schedules.TICK_SECONDS:
                     # The scheduled jobs catalog entries keep, started as runs when due.
                     fired = time.monotonic()
@@ -3849,10 +3858,10 @@ class Handler(BaseHTTPRequestHandler):
 
         # The catalog pages, Settings > Approval and a run's Results (harness.ui.entries_routes);
         # Haskap, Designer and group chat (harness.ui.agents_routes).
-        from harness.ui import agents_routes, entries_routes, workspace_routes
+        from harness.ui import agents_routes, entries_routes, notifications_routes, workspace_routes
 
         if entries_routes.get(self, path, query) or workspace_routes.get(self, path, query) \
-                or agents_routes.get(self, path, query):
+                or agents_routes.get(self, path, query) or notifications_routes.get(self, path, query):
             return None
 
         if path == "/api/voice/status":
@@ -4309,10 +4318,10 @@ class Handler(BaseHTTPRequestHandler):
 
         # Settings > Approval and a result's frame (harness.ui.entries_routes); the new Task
         # Planner, Designer and group chat (harness.ui.agents_routes).
-        from harness.ui import agents_routes, entries_routes, workspace_routes
+        from harness.ui import agents_routes, entries_routes, notifications_routes, workspace_routes
 
         if entries_routes.post(self, path, body) or workspace_routes.post(self, path, body) \
-                or agents_routes.post(self, path, body):
+                or agents_routes.post(self, path, body) or notifications_routes.post(self, path, body):
             return None
 
         if path.startswith("/api/attachments/") and path.endswith("/remove"):

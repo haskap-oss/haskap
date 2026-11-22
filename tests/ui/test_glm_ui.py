@@ -367,7 +367,7 @@ def test_use_this_connection_is_a_switch_that_keeps_the_key_and_works_from_the_k
         # The card is drawn again from the server's answer, and focus returns to the switch.
         page.js("await until(() => document.getElementById('use-glm-coding')?.getAttribute('aria-checked') === 'false'"
                 " && document.activeElement.id === 'use-glm-coding' && !document.activeElement.disabled); return 1")
-        off_note = _text(page, "#toasts")
+        off_note = _text(page, "#saved-line")
         off = accounts.permissions().get("glm-coding")
         route = {r["id"]: r for r in _call(glm, "GET", "/api/providers")[1]["providers"]}["glm-coding"]
         models_off = page.js("return [...document.querySelectorAll('#models-glm-coding [data-part=model-state]')].map(c => c.innerText)")

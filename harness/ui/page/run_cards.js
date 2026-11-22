@@ -10,11 +10,12 @@
 //   finish, one card that changes in place: Done (what changed, the checks and the review, with
 //   Approve and Ask for changes, See the change, Reject and Explain this in ⋯), the pull request
 //   open with GitHub's checks running, Ready with Merge, a failed check, a review asking for
-//   changes or a conflict with Fix it and Show me, merged. Also the corner toasts for a pull
-//   request that is ready or failed while you are elsewhere, and the Settings choice "When you
-//   approve, open a pull request".
+//   changes or a conflict with Fix it and Show me, merged. Also the Settings choice "When you
+//   approve, open a pull request". (A pull request that becomes ready, fails a check, is asked
+//   for changes, conflicts or is merged is said in the notifications: harness.ui.
+//   notifications_routes records it, page/notifications.js shows it.)
 // Used by: page/conversation_run.js (crRun draws crCard into Haskap's last card; crNotes adds the
-//   quiet notes of a step sent back and fixed), index.html loadSidebar (crPrToasts),
+//   quiet notes of a step sent back and fixed),
 //   page/machines.js (crOpenPrRow); POSTs /api/entry-runs/<id>/finish, decide, resume,
 //   approve-action and explain (harness.ui.run_finish, harness.ui.host_runs), reads GET
 //   /api/finish-settings and the run's browser screen (GET /api/entry-runs/<id>/screen).
@@ -499,32 +500,6 @@ function crFinishParts(v, f, ctx){
     case 'rejected': return [text('Rejected. Nothing was kept: no branch, no pull request. The run’s record stays in Activity.')];
   }
   return [];
-}
-
-// ------------------------------------------------------------------ toasts
-
-// What each pull request phase says in a corner toast, when it lands while you are elsewhere.
-const CR_PR_TOAST = {ready: p => '#' + p.number + ' is ready to merge', failed: p => '#' + p.number + ' failed a check',
-  changes: p => '#' + p.number + ': ' + (p.who || 'a reviewer') + ' asked for changes', conflict: p => '#' + p.number + ' has a merge conflict',
-  merged: p => '#' + p.number + ' was merged'};
-// Each run's pull request phase at the last read: run id -> phase (null before the first read).
-let crPrKnown = null;
-
-// Toasts each pull request that became ready, failed, was asked for changes, conflicts or was
-// merged since the last read (rows: GET /api/entry-runs's runs), unless its conversation (or run
-// page) is the one open. The first read says nothing. convOf(run id) is the conversation it is in.
-function crPrToasts(rows, convOf){
-  const now = new Map((rows || []).filter(r => r.pr).map(r => [r.run_id, r.pr]));
-  if (crPrKnown === null) { crPrKnown = new Map([...now].map(([k, p]) => [k, p.phase])); return; }
-  for (const [rid, p] of now) {
-    const before = crPrKnown.get(rid);
-    if (before === p.phase || !CR_PR_TOAST[p.phase]) continue;
-    const c = convOf(rid);
-    const here = typeof view !== 'undefined' && ((c && view.kind === 'planner' && view.id === c.id) || (view.kind === 'entryrun' && view.id === rid));
-    if (!here) toast({kind: c ? 'planner' : 'entryrun', id: c ? c.id : rid, label: c ? c.title || 'Conversation with Haskap' : 'Run',
-      runState: 'pr', meta: CR_PR_TOAST[p.phase](p), dot: p.phase === 'ready' || p.phase === 'merged' ? 'ok' : 'err', part: 'pr-toast'});
-  }
-  crPrKnown = new Map([...now].map(([k, p]) => [k, p.phase]));
 }
 
 // ------------------------------------------------------------------ Settings

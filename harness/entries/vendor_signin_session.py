@@ -236,6 +236,24 @@ def _read(s: _Session) -> None:
             if s.state == "running":
                 s.state = "ended"
         _record(s, "ended")
+        _notify(s, signed)
+
+
+# Says in the person's notifications (harness.runtime.notifications) that sign-in ``s`` ended
+# signed in, or a sign-out signed out; nothing for one that did not.
+def _notify(s: _Session, signed: bool) -> None:
+    if (s.action == "signout") == bool(signed):
+        return
+    name = s.entry.manifest.name
+    title = f"Signed in to {s.vendor}" if signed else f"Signed out of {s.vendor}"
+    words = (f"{name} can use your {s.vendor} account now." if signed
+             else f"{name} no longer uses your {s.vendor} account.")
+    with contextlib.suppress(Exception):
+        from harness.runtime import notifications
+
+        notifications.record("done", title, words, f"Catalog · {name}",
+                             open={"kind": "catalog", "id": s.entry_id},
+                             part="entry-signin-toast")
 
 
 # Stops sign-in ``s``'s sandbox (its whole process group), saying ``why``.

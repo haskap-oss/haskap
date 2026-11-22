@@ -180,7 +180,7 @@ REVIEW = """
 # A notification naming a conversation with a long name cuts the name with an ellipsis
 # inside the box, keeps the whole name on hover, and the box stays on screen (centred on
 # a phone).
-# Desktop and phone sizes; the toast's structure is built in the test to match toast().
+# Desktop and phone sizes; the card's structure is built in the test to match notifCard().
 @pytest.mark.browser
 @pytest.mark.skipif(CHROME is None, reason="no headless Chrome here")
 @pytest.mark.parametrize("size", ["desktop", "phone"])
@@ -196,7 +196,7 @@ def test_a_long_name_in_a_notification_ends_in_an_ellipsis_inside_its_box(ui, tm
         got = page.js("""
             const label = 'Hey I want to produce releastic defects for a cad files. Like RELEASTIC '
               + 'mistakes. There are two zip files containing good cad to then use to generate defects.';
-            // The structure toast() builds (its text column 'tb', title 'tt', name 'ts2').
+            // The structure notifCard() builds (its text column 'tb', title 'tt', words 'ts2').
             const t = document.createElement('div'); t.className = 'toast';
             const dot = document.createElement('span'); dot.className = 'dot';
             const body = document.createElement('div'); body.className = 'tb';
@@ -222,11 +222,11 @@ def test_a_long_name_in_a_notification_ends_in_an_ellipsis_inside_its_box(ui, tm
     assert got["cut"] and got["ellipsis"] == "ellipsis" and got["title"], got
 
 
-# The page script's toast() builds the structure the browser test measures: the "tb"
-# text column and the full name (a run's with its conversation's) as the title.
+# The notifications' card builder (page/notifications.js notifCard) builds the structure the browser
+# test measures: the "tb" text column and its whole words as the title.
 def test_the_notification_builder_gives_its_text_the_shrinkable_column_and_the_whole_name():
     from pathlib import Path
 
-    page = (Path(__file__).resolve().parents[2] / "harness/ui/index.html").read_text()
-    body = page[page.index("function toast(it){"):page.index("function toast(it){") + 1200]
-    assert "el('div', 'tb')" in body and "name.title = said" in body
+    page = (Path(__file__).resolve().parents[2] / "harness/ui/page/notifications.js").read_text()
+    body = page[page.index("function notifCard(it){"):page.index("function notifCard(it){") + 1200]
+    assert "el('div', 'tb')" in body and "words.title = said" in body

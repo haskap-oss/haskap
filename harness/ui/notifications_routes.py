@@ -1,0 +1,404 @@
+# harness/ui/notifications_routes.py
+# Purpose: Notifications (the bell in the sidebar's foot, its list, the cards and the system
+#   notifications the page shows from it): the API over the list Haskap keeps
+#   (harness.runtime.notifications), and the watcher that records each event where it happens,
+#   whether or not a page is open: a turn of Haskap answered or stopped, a question for the
+#   person, a run waiting for their decision or at its spending limit, a run that finished or
+#   failed, a pull request that became ready, failed a check, was asked for changes, conflicts
+#   or was merged, and entries' services and scheduled jobs (harness.entries.services notices).
+# Used by: harness.ui.server (Handler.do_GET and _do_post hand these paths here, after the
+#   owner's session and the same-site rule were checked; UIState's run-control loop calls scan
+#   every few seconds); harness/ui/page/notifications.js.
+#
+# GET  /api/notifications[?scan=1]       {items (newest first), needs, unread, rev, keep, settings}
+#                                         (scan=1 reads the sources first, now)
+# POST /api/notifications/read {ids} | {all: true}   marks them read (on every device)
+# POST /api/notifications/act {id}       the person acted on it: read, and a failure seen is done
+# POST /api/notifications/dismiss {id}   removes it from the list
+# POST /api/notifications/clear {}       clears the list but what still needs the person
+# POST /api/notifications/settings {...} Settings > Notifications (harness.runtime.notifications)
+#
+# The watcher only reads: runs' folders (harness.host.runs), conversations
+# (harness.haskap_agents), the older conversations (harness.decide.spec_session) and services'
+# notices; what it last saw is kept with the list, so a change is said once, also when it
+# happened while Haskap was closed. The first read of a source records what needs the person
+# now and nothing that already finished.
+
+from __future__ import annotations
+
+import sys
+import threading
+import time
+from pathlib import Path
+
+# The least time between two reads of the sources, unless one is asked for (scan=1).
+MIN_GAP = 2.0
+_SCAN = threading.Lock()
+_LAST = [0.0]
+
+# What each pull request phase says.
+PR_WORDS = {"ready": ("done", "#{n} is ready to merge"),
+            "merged": ("done", "#{n} was merged"),
+            "failed": ("failed", "#{n} failed a check"),
+            "changes": ("failed", "#{n}: {who} asked for changes"),
+            "conflict": ("failed", "#{n} has a merge conflict")}
+# What each kind of service notice is (harness.entries.services NOTIFY).
+SERVICE_EVENTS = {"answering": ("done", "{name} is answering"), "off": ("done", "{name} is off"),
+                  "stopped": ("failed", "{name} stopped"), "failing": ("failed", "{name} keeps failing"),
+                  "limit": ("failed", "{name} reached its spending limit"),
+                  "skipped": ("failed", "A scheduled job was skipped"),
+                  "asking": ("question", "A question for you")}
+LIVE = ("running", "starting", "waiting", "paused")
+
+
+# ------------------------------------------------------------------ reading the sources
+
+# Returns: {cid: {"title", "speaking", "asking", "stop", "runs": [run ids]}} for the
+#   conversations with Haskap, or None when they could not be read.
+def _planner() -> dict | None:
+    try:
+        from harness.ui import agents_routes
+
+        rows = agents_routes.sidebar()["planner"]
+    except Exception:  # noqa: BLE001 - not read now: kept as last seen
+        return None
+    out = {}
+    for r in rows:
+        cid = str(r.get("id") or "")
+        if not cid:
+            continue
+        speaking = bool(r.get("speaking"))
+        out[cid] = {"title": str(r.get("title") or "Conversation with Haskap"),
+                    "speaking": speaking, "stop": str(r.get("stop") or ""),
+                    "asking": r.get("state") == "asking" and not speaking and not r.get("stop"),
+                    "runs": [str(x.get("run_id") or "") for x in r.get("runs") or []]}
+    return out
+
+
+# Returns: {sid: {"title", "running"}} for the older conversations, or None when not read.
+def _sessions(state) -> dict | None:
+    try:
+        from harness.decide import spec_session
+        from harness.ui import server
+
+        rows = spec_session.listing(state.tickets_root)
+        out = {}
+        for row in rows:
+            op = state.effective_turn(
+                row["session_id"], row.get("operation"), row.get("run_ids") or [],
+                answered=server._answered(row.get("status", ""), bool(row.get("awaiting_human")),
+                                          row.get("last_turn_ts", ""), row.get("operation")))
+            out[row["session_id"]] = {"title": str(row.get("objective") or "Conversation"),
+                                      "running": bool(op and op.get("state") == "running")}
+        return out
+    except Exception:  # noqa: BLE001 - not read now: kept as last seen
+        return None
+
+
+# Returns: {run id: what the notifications need of it} for the newest 50 host runs, or None.
+def _runs(state) -> dict | None:
+    try:
+        from harness.host import runs
+        from harness.ui import host_runs, run_finish
+
+        out = {}
+        for r in runs.list_runs(host_runs.root_of(state))[:50]:
+            folder = Path(r["folder"])
+            st = r.get("state")
+            if st == "running":
+                r = host_runs._describe(folder) or r
+                st = r.get("state")
+            started = host_runs._read(folder.parent / host_runs.UI_DIR / r["run_id"] / "started.json")
+            started = started if isinstance(started, dict) else {}
+            status = r.get("status") or {}
+            row = {"state": str(st or ""), "outcome": str(status.get("outcome") or ""),
+                   "reason": str(status.get("reason") or ""), "goal": str(r.get("goal") or ""),
+                   "purpose": str(started.get("purpose") or ""),
+                   "point": str(started.get("entry_point") or ""), "entry": "", "entry_name": "",
+                   "question": "", "browser": "", "pr": None}
+            if row["purpose"]:
+                wf = host_runs._read(folder / "host" / "workflow.json")
+                row["entry"] = str(host_runs._entry_node(wf).get("entry") or "")
+                row["entry_name"] = str((host_runs._entry_view(row["entry"]).get("entry") or {})
+                                        .get("name") or row["entry"]) if row["entry"] else ""
+            if st == "running":
+                asked = host_runs.asking_of(folder)
+                if asked:
+                    row["question"] = str(asked[0].get("question") or "") or "It asks a question."
+                b = host_runs.browser_approval_of(folder)
+                if b:
+                    row["browser"] = str(b.get("question") or "") or "Its browser waits for your approval."
+            row["pr"] = run_finish.listing_pr(folder)
+            out[r["run_id"]] = row
+        return out
+    except Exception as exc:  # noqa: BLE001 - not read now: kept as last seen
+        print(f"notifications: runs: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return None
+
+
+# Returns: (the services' notices after ``after``, its "now"), or None when not read.
+def _services(after: float):
+    try:
+        from harness.entries import services
+
+        d = services.notices(after)
+        return d.get("notices") or [], float(d.get("now") or time.time())
+    except Exception:  # noqa: BLE001 - not read now
+        return None
+
+
+# ------------------------------------------------------------------ deciding what to say
+
+class _Out:
+    def __init__(self):
+        self.adds: list[dict] = []
+        self.resolves: set[str] = set()
+
+    def add(self, event, title, words="", where="", **kw):
+        self.adds.append({"event": event, "title": title, "words": words, "where": where, **kw})
+
+
+def _conv_of(planner: dict, rid: str) -> tuple[str, str]:
+    for cid, c in (planner or {}).items():
+        if rid in c.get("runs", []):
+            return cid, c.get("title") or ""
+    return "", ""
+
+
+# Says the changes of the conversations with Haskap: an answer, a stop, a question.
+def _say_planner(out: _Out, before: dict | None, now: dict) -> None:
+    first = before is None
+    before = before or {}
+    for cid, c in now.items():
+        b = before.get(cid)
+        where = "Conversation · " + c["title"]
+        common = {"open": {"kind": "planner", "id": cid}, "conversation": cid, "part": "turn-toast"}
+        key = f"planner:{cid}:ask"
+        if c["asking"] and (b is None or not b.get("asking")):
+            out.add("question", "A question for you", "Haskap is waiting for your answer.", where,
+                    key=key, action="Answer", **common)
+        elif not c["asking"] and b and b.get("asking"):
+            out.resolves.add(key)
+        if first or b is None or not b.get("speaking") or c["speaking"] or c["asking"]:
+            continue
+        if c["stop"]:
+            out.add("done", "Haskap’s turn stopped", c["title"], "Conversation", bad=True, **common)
+        else:
+            out.add("done", "Haskap answered", c["title"], "Conversation", **common)
+
+
+# Says the older conversations' answers.
+def _say_sessions(out: _Out, before: dict | None, now: dict) -> None:
+    if before is None:
+        return
+    for sid, s in now.items():
+        b = before.get(sid)
+        if b and b.get("running") and not s["running"]:
+            out.add("done", "Haskap answered", s["title"], "Conversation",
+                    open={"kind": "session", "id": sid}, conversation=sid, part="turn-toast")
+
+
+# Says the changes of host runs: a decision, a question, a browser approval, a spending limit,
+# the end, and its pull request.
+def _say_runs(out: _Out, before: dict | None, now: dict, planner: dict) -> None:
+    first = before is None
+    before = before or {}
+    for rid, r in now.items():
+        b = before.get(rid)
+        cid, ctitle = _conv_of(planner, rid)
+        name = r["entry_name"] or r["entry"] or "An extra"
+        if cid:
+            where = "Conversation · " + ctitle
+        elif r["purpose"] == "scheduled":
+            where = f"Catalog · {name} · scheduled job"
+        elif r["purpose"]:
+            where = f"Catalog · {name}"
+        else:
+            where = "Run"
+        goal = r["goal"] or (name if r["purpose"] else "The run")
+        part = "service-toast" if r["purpose"] == "service" else "run-toast"
+        common = {"open": {"kind": "entryrun", "id": rid}, "conversation": cid, "run": rid}
+
+        def need(flag: bool, was: bool, key: str, event: str, title: str, words: str, action: str):
+            if flag and not was:
+                out.add(event, title, words, where, key=key, action=action, part=part, **common)
+            elif not flag and was:
+                out.resolves.add(key)
+
+        bb = b or {}
+        need(r["state"] == "waiting", bb.get("state") == "waiting", f"run:{rid}:decide",
+             "approval", "Approval needed", f"{goal}: the run waits for your decision.", "Review")
+        # (A service's spending limit is said by the service's own notice.)
+        budget = r["state"] == "paused" and r["reason"] == "budget" and r["purpose"] != "service"
+        need(budget, bb.get("state") == "paused" and bb.get("reason") == "budget",
+             f"run:{rid}:budget", "approval", "Approval needed",
+             f"{goal}: paused at its spending limit.", "Review")
+        asks = (f"{name} is waiting for your answer: {r['question']}" if r["purpose"] and r["question"]
+                else r["question"] or "")
+        need(bool(r["question"]), bool(bb.get("question")), f"run:{rid}:ask", "question",
+             "A question for you", asks, "Answer")
+        need(bool(r["browser"]), bool(bb.get("browser")), f"run:{rid}:browser", "approval",
+             "Approval needed", r["browser"] or "", "Review")
+        if first or b is None:
+            continue
+        # Its end, said once, when it was live at the last read (a service's or a setup step's
+        # end is said by the service's own notices or its page).
+        if b.get("state") in LIVE and r["state"] not in LIVE and r["purpose"] not in ("service", "setup"):
+            label = "A scheduled job" if r["purpose"] == "scheduled" else "The run"
+            if r["state"] == "ended" and r["outcome"] == "completed":
+                if r["purpose"] != "scheduled":
+                    out.add("done", "Run finished", goal, where, part=part, **common)
+            elif r["state"] == "ended" and r["outcome"] != "rejected":
+                out.add("failed", f"{label} failed", f"{goal}: it ended without finishing.", where,
+                        action="Open the run", part=part, key=f"run:{rid}:end", **common)
+            elif r["state"] in ("interrupted", "not_started"):
+                said = "stopped unexpectedly" if r["state"] == "interrupted" else "did not start"
+                out.add("failed", f"{label} {said}", goal, where, action="Open the run", part=part,
+                        key=f"run:{rid}:end", **common)
+        p, bp = r.get("pr") or {}, bb.get("pr") or {}
+        if p.get("phase") and p.get("phase") != bp.get("phase") and p["phase"] in PR_WORDS:
+            event, title = PR_WORDS[p["phase"]]
+            words = (p.get("check") or "") if p["phase"] == "failed" else (ctitle or goal)
+            out.add(event, title.format(n=p.get("number"), who=p.get("who") or "a reviewer"),
+                    words or ctitle or goal, where, action="Open the run" if event == "failed" else "",
+                    part="pr-toast", key=f"run:{rid}:pr:{p['phase']}" if event == "failed" else "",
+                    **common)
+
+
+# Says the services' and scheduled jobs' notices.
+def _say_services(out: _Out, notices: list[dict]) -> None:
+    for n in notices:
+        kind = str(n.get("kind") or "")
+        if kind not in SERVICE_EVENTS:
+            continue
+        event, title = SERVICE_EVENTS[kind]
+        name = str(n.get("name") or n.get("entry_name") or n.get("entry") or "")
+        cron = n.get("point") == "cron"
+        where = "Catalog · " + str(n.get("entry_name") or name) + (" · scheduled jobs" if cron else "")
+        run = str(n.get("run") or "")
+        asking = kind == "asking" and run
+        out.add(event, title.format(name=name), str(n.get("words") or ""), where,
+                open={"kind": "entryrun", "id": run} if asking else {"kind": "catalog", "id": str(n.get("entry") or "")},
+                run=run, part="service-toast", action="Answer" if asking else ("Open" if event != "done" else ""),
+                key=f"run:{run}:ask" if asking else "")
+
+
+# Reads the sources and records what changed since the last read (all in the list's lock).
+# Returns: The items added.
+def scan(state, force: bool = False) -> list[dict]:
+    if not force and time.monotonic() - _LAST[0] < MIN_GAP:
+        return []
+    if not _SCAN.acquire(blocking=force):
+        return []
+    try:
+        _LAST[0] = time.monotonic()
+        planner = _planner()
+        sessions = _sessions(state)
+        runs = _runs(state)
+        from harness.runtime import notifications
+
+        def decide(seen: dict):
+            out = _Out()
+            new = dict(seen)
+            if "services_after" not in seen:
+                got = _services(time.time())
+                if got is not None:
+                    new["services_after"] = got[1]
+            else:
+                got = _services(float(seen.get("services_after") or 0))
+                if got is not None:
+                    _say_services(out, got[0])
+                    new["services_after"] = max([float(seen.get("services_after") or 0)]
+                                                + [float(n.get("at") or 0) for n in got[0]])
+            if planner is not None:
+                _say_planner(out, seen.get("planner"), planner)
+                new["planner"] = {k: {x: v[x] for x in ("speaking", "asking", "stop")}
+                                  for k, v in planner.items()}
+            if sessions is not None:
+                _say_sessions(out, seen.get("sessions"), sessions)
+                new["sessions"] = {k: {"running": v["running"]} for k, v in sessions.items()}
+            if runs is not None:
+                _say_runs(out, seen.get("runs"), runs, planner or {})
+                new["runs"] = {k: {"state": v["state"], "reason": v["reason"],
+                                   "question": bool(v["question"]), "browser": bool(v["browser"]),
+                                   "pr": {"phase": (v["pr"] or {}).get("phase")} if v["pr"] else None}
+                               for k, v in runs.items()}
+            return new, out.adds, out.resolves
+
+        return notifications.observe(decide)
+    except Exception as exc:  # noqa: BLE001 - the next read tries again
+        print(f"notifications: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return []
+    finally:
+        _SCAN.release()
+
+
+# ------------------------------------------------------------------ the API
+
+def _full(extra: dict | None = None) -> dict:
+    from harness.runtime import notifications
+
+    return {**notifications.view(), "settings": notifications.settings(), **(extra or {})}
+
+
+def get(handler, path: str, query: dict) -> bool:
+    if path != "/api/notifications":
+        return False
+    scan(handler.state, force=(query.get("scan") or [""])[0] == "1")
+    handler._json(200, _full())
+    return True
+
+
+def _ids(body) -> list[str] | None:
+    ids = body.get("ids") if isinstance(body, dict) else None
+    if not isinstance(ids, list) or not ids or len(ids) > 200 \
+            or not all(isinstance(i, str) and 0 < len(i) <= 80 for i in ids):
+        return None
+    return ids
+
+
+def _one(body) -> str | None:
+    iid = body.get("id") if isinstance(body, dict) else None
+    return iid if isinstance(iid, str) and 0 < len(iid) <= 80 else None
+
+
+def post(handler, path: str, body: dict) -> bool:
+    if not path.startswith("/api/notifications/"):
+        return False
+    from harness.runtime import notifications
+
+    what = path[len("/api/notifications/"):]
+    if what == "read":
+        if isinstance(body, dict) and body.get("all") is True:
+            notifications.mark_read(None)
+        else:
+            ids = _ids(body)
+            if ids is None:
+                handler._json(400, {"error": "Say which notifications to mark read."})
+                return True
+            if not notifications.mark_read(ids):
+                handler._json(404, {"error": "There is no such notification."})
+                return True
+        handler._json(200, _full({"ok": True}))
+        return True
+    if what in ("act", "dismiss"):
+        iid = _one(body)
+        if iid is None:
+            handler._json(400, {"error": "Say which notification."})
+            return True
+        found = notifications.act(iid) if what == "act" else notifications.dismiss(iid)
+        if not found:
+            handler._json(404, {"error": "There is no such notification."})
+            return True
+        handler._json(200, _full({"ok": True}))
+        return True
+    if what == "clear":
+        gone = notifications.clear()
+        handler._json(200, _full({"ok": True, "cleared": gone}))
+        return True
+    if what == "settings":
+        got = notifications.save_settings(body)
+        handler._json(200 if got["ok"] else 400, got)
+        return True
+    handler._json(404, {"error": "There is no such notifications action."})
+    return True

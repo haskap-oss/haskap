@@ -16,7 +16,7 @@ test('opening app creates startup only; explicit trusted Start creates isolated 
  const host=await hostFixture(),{windows,launches,handlers}=host;
  assert.equal(windows.length,1);assert.equal(launches.length,0);assert.equal(windows[0].url,'haskap://startup/index.html');assert(windows[0].options.webPreferences.preload.endsWith('preload.cjs'));
  const start=handlers.get('haskap:start');assert.throws(()=>start({sender:windows[0].webContents,senderFrame:{url:'https://evil.example'}}));assert.equal(launches.length,0);
- await host.start();assert.equal(launches.length,1);assert.equal(windows.length,2);const prefs=windows[1].options.webPreferences;assert.equal(prefs.nodeIntegration,false);assert.equal(prefs.sandbox,true);assert.equal(prefs.contextIsolation,true);assert(!Object.hasOwn(prefs,'preload'));assert.equal(windows[1].url,'http://127.0.0.1:8765/#setup=private');
+ await host.start();assert.equal(launches.length,1);assert.equal(windows.length,2);const prefs=windows[1].options.webPreferences;assert.equal(prefs.nodeIntegration,false);assert.equal(prefs.sandbox,true);assert.equal(prefs.contextIsolation,true);assert.equal(prefs.preload,path.join(path.dirname(path.join(__dirname,'../main.cjs')),'workspace','preload.cjs'));assert.equal(windows[1].url,'http://127.0.0.1:8765/#setup=private');
 });
 test('runtime output and errors reach startup diagnostics with bootstrap secrets redacted',async()=>{
   const host=await hostFixture(async(_root,_action,{onOutput})=>{

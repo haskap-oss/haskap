@@ -280,12 +280,9 @@ function projAsk(title, label, value, hint, okWord, ok){
   foot.append(cancel, save);
   setTimeout(() => { inp.focus(); inp.select(); }, 0);
 }
-// A short confirmation that a change was saved, gone after a few seconds (held while hovered:
-//   toastLife); announced too.
-function projToast(text){
-  const t = el('div', 'toast proj-toast'); t.setAttribute('role', 'status'); t.dataset.part = 'project-toast';
-  t.append(el('div', 'tb', text)); $('#toasts').append(toastLife(t, 4000));
-}
+// A short confirmation that a change was saved: the Saved line above the message box, gone after a
+//   few seconds (page/notifications.js notifySaved); announced too.
+function projToast(text){ notifySaved(text, {part: 'project-toast'}); }
 // Creates a project from its name (POST /api/projects); then, when cid is given, moves that
 // conversation into it.
 function projCreateDialog(cid){
@@ -333,7 +330,7 @@ function projNewInLine(){
   d.append(x); return d;
 }
 // Moves conversation cid into project pid ('' for Ungrouped) (POST /api/conversation/<cid>/move).
-// quiet skips the toast. Returns the server's answer.
+// quiet skips the Saved line. Returns the server's answer.
 async function projMove(cid, pid, quiet){
   const c = projMeta.byId.get(cid) || {}, was = (projById(c.project_id || '') || {}).name;
   const r = await post('/api/conversation/' + cid + '/move', {project_id: pid, kind: c.kind || (String(cid).startsWith('run-') ? 'run' : 'session')})

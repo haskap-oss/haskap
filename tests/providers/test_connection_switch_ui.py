@@ -97,7 +97,7 @@ def wait_switch(page, route, on: bool):
 
 # On desktop and phone every connected row has its own enabled switch, named for its connection,
 # on its row's line, inside the viewport and big enough to touch; turning off the Anthropic API
-# leaves OpenAI on, says so in the lower-right toast (never beside the switch, so nothing around
+# leaves OpenAI on, says so in the Saved line (never beside the switch, so nothing around
 # it moves), the row stays as it was (closed), and the page shows no technical text. A
 # connection not connected has no switch.
 @pytest.mark.parametrize("size", ["desktop", "phone"])
@@ -116,8 +116,8 @@ def test_every_connection_card_has_its_own_switch_with_its_actions(world, tmp_pa
         after = switches(page)
         note = page.js("return document.getElementById('use-box-anthropic').innerText")
         moved = page.js(boxes)
-        toast = page.js("await until(() => document.querySelector('#toasts [data-part=custom-note]'), 5000);"
-                        " return document.querySelector('#toasts [data-part=custom-note]').innerText")
+        toast = page.js("await until(() => document.querySelector('.saved-line[data-part=custom-note]'), 5000);"
+                        " return document.querySelector('.saved-line[data-part=custom-note]').innerText")
         technical = page.js("return document.querySelector('[data-part=settings-body]').innerText")
         shot(page, f"switch-anthropic-off-{size}.png", "models-connected")
         page.click("#use-glm-coding")

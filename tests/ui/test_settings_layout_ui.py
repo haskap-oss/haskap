@@ -27,7 +27,8 @@ pytestmark = [pytest.mark.browser,
 
 # Each section, and what shows it has drawn.
 SECTIONS = [("models", "#key-cap"), ("machines", "#machine-limits"), ("memory", "#memory-forget-all"),
-            ("look", "#voice-settings"), ("access", "#access-address"), ("system", "#system-removal")]
+            ("look", "#voice-settings"), ("notifications", "#notif-clear-list"), ("access", "#access-address"),
+            ("system", "#system-removal")]
 
 
 # Keeps screenshots of every section at a desk's and a phone's width, light and dark, when asked.

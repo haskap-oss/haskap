@@ -42,11 +42,9 @@ async function customAgents(fresh){
   }
   return customAgentsData;
 }
-// A short confirmation, gone after a few seconds (held while hovered: toastLife); announced too.
-function customNote(text){
-  const t = el('div', 'toast'); t.setAttribute('role', 'status'); t.dataset.part = 'custom-note';
-  t.append(el('div', 'tb', text)); const box = $('#toasts'); if (box) box.append(toastLife(t, 4000));
-}
+// A short confirmation: the Saved line above the message box, gone after a few seconds
+// (page/notifications.js notifySaved); announced too.
+function customNote(text){ notifySaved(text, {part: 'custom-note'}); }
 // Sends method m with JSON body b to /api path p. Returns the answer, or {ok: false, error} when the
 //   server cannot be reached.
 const customSend = (p, m, b) => api(p, {method: m, headers: {'Content-Type': 'application/json'},
@@ -657,7 +655,7 @@ function awRoster(a, sheetEl, onSaved){
 // Delete for agent a (every agent but Haskap), as a conversation is deleted (page/trash.js
 // deleteConversation): it asks first ("Delete this agent?", what happens, Cancel and Delete),
 // then moves it to Trash (POST /api/agents/<id>/trash, harness.catalog.agent_trash), closes
-// `then` (View agent, when open), draws the page again and offers Undo in a toast. A deleted
+// `then` (View agent, when open), draws the page again and offers Undo in a Saved line. A deleted
 // agent of the person's waits in Trash (its saved models kept) until it is deleted
 // permanently there; a deleted built-in guest is only left out for this person (no @ list,
 // no invitation) until it is restored. Nothing of Haskap's code or catalog is changed.
@@ -683,19 +681,14 @@ function awDeleteAgent(a, then){
   foot.append(cancel, del);
   setTimeout(() => cancel.focus(), 0);
 }
-// The toast after an agent is deleted: "Moved to Trash: <name>." with Undo (POST
+// The Saved line after an agent is deleted: "Moved to Trash: <name>." with Undo (POST
 // /api/agents/<id>/restore), as page/trash.js undoToast says it for a conversation.
 function awUndoToast(a){
-  const t = el('div', 'toast trash-toast'); t.setAttribute('role', 'status'); t.dataset.part = 'trash-toast';
-  const tb = el('div', 'tb'); const undo = el('button', 'ghost small undo', 'Undo'); undo.type = 'button'; undo.id = 'agent-trash-undo';
-  undo.onclick = async e => { e.stopPropagation(); undo.disabled = true; t.remove();
-    const r = await customSend('/api/agents/' + encodeURIComponent(a.id) + '/restore', 'POST', {});
-    customAgentsData = null; if (typeof loadAgentTrash === 'function') loadAgentTrash();
-    customNote(r && r.ok ? 'Restored.' : (customWhy(r) || 'Not restored.')); if (view.kind === 'profiles') render(); };
-  tb.append(el('span', null, 'Moved to Trash: ' + a.name + '.'), undo);
-  const x = el('button', 'icon ghost x', '×'); x.type = 'button'; x.setAttribute('aria-label', 'Dismiss');
-  x.onclick = e => { e.stopPropagation(); t.remove(); };
-  t.append(tb, x); $('#toasts').append(toastLife(t, 12000)); announce('Moved to Trash: ' + a.name + '. Undo is available.');
+  notifySaved('Moved to Trash: ' + a.name + '.', {part: 'trash-toast', announce: 'Moved to Trash: ' + a.name + '. Undo is available.',
+    undo: {id: 'agent-trash-undo', onClick: async () => {
+      const r = await customSend('/api/agents/' + encodeURIComponent(a.id) + '/restore', 'POST', {});
+      customAgentsData = null; if (typeof loadAgentTrash === 'function') loadAgentTrash();
+      customNote(r && r.ok ? 'Restored.' : (customWhy(r) || 'Not restored.')); if (view.kind === 'profiles') render(); }}});
 }
 
 // View agent's model menu: the composer's model picker (window.HaskapModelPicker.fill, the same

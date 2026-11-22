@@ -31,9 +31,7 @@ const TRASH_CSS = `
 .convmenu .menu-item{display:block}
 .convmenu .menu-item.danger{color:var(--st-failed)}
 .convmenu hr{border:0;border-top:1px solid var(--line-soft);margin:4px 2px}
-.trash-toast .tb{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-.trash-toast .undo{flex:none}
-/* A phone's open list covers the page: a toast about it shows above it. */
+/* A phone's open list covers the page: a card about it shows above it. */
 @media (max-width:860px){body.nav-open .toasts{position:fixed;z-index:45}}
 button.danger{color:var(--st-failed);border-color:currentColor}
 button.primary.danger{background:var(--st-failed);border-color:var(--st-failed);color:#fff}
@@ -226,8 +224,8 @@ async function deleteConversation(cid, run){
   setTimeout(() => cancel.focus(), 0);
 }
 // Moves conversation cid to Trash (POST /api/session/<cid>/trash; dontAsk saves "Don't ask me again").
-// Then the list is read again, the conversation is closed when open, and a toast offers Undo. Refused:
-// the reasons are shown (unfinished work) or a toast says why.
+// Then the list is read again, the conversation is closed when open, and a Saved line offers Undo. Refused:
+// the reasons are shown (unfinished work) or a Saved line says why.
 // Returns: true when moved, false when refused, null when Haskap could not be reached.
 async function trashConversation(cid, dontAsk){
   let r; try { r = await post('/api/session/' + cid + '/trash', {dont_ask: !!dontAsk}); }
@@ -241,20 +239,14 @@ async function trashConversation(cid, dontAsk){
   undoToast(cid, r.title || 'Conversation', (r.unapproved || []).length ? NOT_APPROVED : '');
   return true;
 }
-// The toast after a deletion: what moved to Trash (and note, when given), with Undo. Gone after 12 s
-//   unless held (toastLife).
+// The Saved line after a deletion: what moved to Trash (and note, when given), with Undo. Gone
+//   after a few seconds unless held (page/notifications.js notifySaved).
 function undoToast(cid, title, note){
-  const t = el('div', 'toast trash-toast'); t.setAttribute('role', 'status'); t.dataset.part = 'trash-toast';
-  const body = el('div', 'tb'); const words = el('span', null, 'Moved to Trash: ' + title + '.' + (note ? ' ' + note : ''));
-  const undo = el('button', 'ghost small undo', 'Undo'); undo.type = 'button'; undo.id = 'trash-undo';
-  undo.onclick = async e => { e.stopPropagation(); undo.disabled = true; t.remove();
-    const r = await post('/api/session/' + cid + '/restore', {}).catch(() => ({error: 'Could not reach Haskap.'}));
-    await projLoad(); paintSidebar(false); projToast(r.restored ? 'Restored.' : (r.error || 'Not restored.')); };
-  body.append(words, undo);
-  const x = el('button', 'icon ghost x', '×'); x.type = 'button'; x.setAttribute('aria-label', 'Dismiss');
-  x.onclick = e => { e.stopPropagation(); t.remove(); };
-  t.append(body, x); t.onclick = e => { if (e.target === t) t.remove(); };
-  $('#toasts').append(toastLife(t, 12000)); announce('Moved to Trash: ' + title + '. Undo is available.');
+  notifySaved('Moved to Trash: ' + title + '.' + (note ? ' ' + note : ''), {part: 'trash-toast', ms: 12000,
+    announce: 'Moved to Trash: ' + title + '. Undo is available.',
+    undo: {id: 'trash-undo', onClick: async () => {
+      const r = await post('/api/session/' + cid + '/restore', {}).catch(() => ({error: 'Could not reach Haskap.'}));
+      await projLoad(); paintSidebar(false); projToast(r.restored ? 'Restored.' : (r.error || 'Not restored.')); }}});
 }
 // The refusal of a deletion while work is unfinished: each reason and what to do.
 function showBlockers(r){

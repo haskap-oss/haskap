@@ -44,7 +44,16 @@ const WORKSPACE_COMMAND_SCRIPTS=Object.freeze({
   settings:'('+clickWorkspaceControl.toString()+')('+JSON.stringify('#nav-settings')+')',
   home:'('+clickWorkspaceControl.toString()+')('+JSON.stringify('#brand-home')+')'
 });
+// A notification the workspace page asks the host to show (workspace/preload.cjs): an id of letters, digits, - and _,
+// a title, a body and whether it needs the person; control characters removed and lengths capped. Anything else is refused.
+function notificationPayload(raw){
+  if(!raw||typeof raw!=='object'||Array.isArray(raw))return null;
+  const text=(v,max)=>typeof v==='string'?v.replace(/[\u0000-\u001f\u007f]+/g,' ').replace(/\s+/g,' ').trim().slice(0,max):'';
+  const id=typeof raw.id==='string'?raw.id:'';if(!/^[A-Za-z0-9_-]{1,80}$/.test(id))return null;
+  const title=text(raw.title,120);if(!title)return null;
+  return{id,title,body:text(raw.body,300),needs:raw.needs===true};
+}
 function workspaceCommandScript(command){return Object.hasOwn(WORKSPACE_COMMAND_SCRIPTS,command)?WORKSPACE_COMMAND_SCRIPTS[command]:null;}
 // backgroundThrottling is Electron's default, stated so a hidden or minimised window keeps Chromium's timer throttling.
 const WORKSPACE_PREFERENCES=Object.freeze({nodeIntegration:false,contextIsolation:true,sandbox:true,webSecurity:true,allowRunningInsecureContent:false,webviewTag:false,navigateOnDragDrop:false,backgroundThrottling:true});
-module.exports={STARTUP,REMOVE,backendURL,startupURL,startupContentType,backendNavigation,backendResource,externalURL,appAction,redact,bootLink,WORKSPACE_PREFERENCES,workspaceCommandScript};
+module.exports={STARTUP,REMOVE,backendURL,startupURL,startupContentType,backendNavigation,backendResource,externalURL,appAction,redact,bootLink,WORKSPACE_PREFERENCES,workspaceCommandScript,notificationPayload};

@@ -38,20 +38,20 @@
 //   run card shows for an account its entry can use that is not connected
 //   (entryAccountsInline: an account a step needs, an entry's required one or one its task asks
 //   for, with "needs your <account> for <what>"), one quiet line of the optional ones
-//   (entryOptionalAccounts), and the corner notifications of the services and scheduled jobs
-//   (entryServiceNotices: it starts answering, stops, hits its limit, waits for an answer, a job
-//   is skipped). Settings' row counts only the accounts an entry needs; its optional ones are one
+//   (entryOptionalAccounts). (What the services and scheduled jobs do, starting to answer,
+//   stopping, reaching a limit, waiting for an answer, a job skipped, is said in the
+//   notifications: harness.ui.notifications_routes records it.) Settings' row counts only the accounts an entry needs; its optional ones are one
 //   quiet line. A skill pack's own account with its vendor has Sign in (entrySigninBox: the
 //   vendor's own sign-in in a sandbox of its own, a window on your screen or a guided terminal
-//   here, never a command or path to copy), and a corner notification when it ends.
+//   here, never a command or path to copy); Haskap says in the notifications when it ends.
 // Used by: page/catalog.js (catalogWorkflow: drawEntrySetup), index.html drawSystemSection
-//   (drawInstalledEntriesRow) and loadSidebar (entryServiceNotices), page/memory.js (esSize,
+//   (drawInstalledEntriesRow), page/memory.js (esSize,
 //   esAgo), page/plan.js (entryAccountsInline, entryOptionalAccounts,
 //   entrySigninBox), page/catalog.js (catalogAccount: entrySigninBox); reads
 //   /api/entry-signin/<id> and POSTs /api/entry-signin/<id>[/signout|/answer|/cancel]; reads GET /api/entries/<id>/setup,
 //   /api/entries/<id>/kept-item, /api/entries/<id>/extras/<job>,
-//   /api/entries/<id>/services/<point>/activity, /api/entry-setup, /api/entry-memory,
-//   /api/entry-services and POSTs /api/entry-accounts/<id>[/disconnect],
+//   /api/entries/<id>/services/<point>/activity, /api/entry-setup, /api/entry-memory
+//   and POSTs /api/entry-accounts/<id>[/disconnect],
 //   /api/entries/<id>/services/<point>, /api/entries/<id>/jobs/<job>,
 //   /api/entries/<id>/schedule-limit, /api/entries/<id>/kept/forget,
 //   /api/entries/<id>/home/delete, /api/entries/<id>/extras (harness.ui.entry_accounts_routes,
@@ -224,16 +224,6 @@ const ENTRY_BILLED = 'Billed to your account, outside your spending limit.';
 // opens the vendor's own window on your screen; a "terminal" one shows its words here, with one
 // field for its next answer (a password field when it asks for one). Nothing typed is kept.
 
-// A corner notification that entry's sign-in with vendor ended signed in (or out).
-function entrySigninToast(words){
-  if (!document.querySelector('#toasts') || typeof toastLife !== 'function') { announce(words); return; }
-  const t = el('div', 'toast'); t.setAttribute('role', 'status'); t.dataset.part = 'entry-signin-toast';
-  const body = el('div', 'tb'); body.append(el('div', 'tt', words));
-  const x = el('button', 'icon ghost x', '×'); x.setAttribute('aria-label', 'Dismiss'); x.onclick = ev => { ev.stopPropagation(); t.remove(); };
-  t.append(el('span', 'dot ok'), body, x); t.onclick = () => t.remove();
-  document.querySelector('#toasts').append(toastLife(t, 12000));
-}
-
 // Returns: the Sign in box of entry id's own account a (its sign-in card: harness.entries.
 // vendor_signins.card): its state (Signed in; Not signed in, for one it needs; "Optional: <what
 // signing in adds>"), then Sign in (its question's field first when it asks one), or Sign out
@@ -284,7 +274,8 @@ function entrySigninBox(id, a, done){
       stopPoll();
       const was = a.signed_in; a.signed_in = !!v.signed_in;
       if (v.state !== 'idle' && last === 'running') {
-        if (a.signed_in !== was || a.signed_in) entrySigninToast(a.signed_in ? 'Signed in to ' + a.vendor : 'Signed out of ' + a.vendor);
+        // (Haskap says it in the notifications: harness.entries.vendor_signin_session.)
+        if (a.signed_in !== was && typeof notifPoll === 'function') notifPoll();
         if (done) done(v);
       }
       last = v.state; idle(v.state === 'idle' ? '' : v.said, v.state !== 'idle' && !v.signed_in && v.action !== 'signout');
@@ -784,34 +775,4 @@ function entryOptionalAccounts(optional, onChange){
     p.append(b);
   });
   return p;
-}
-
-// The corner notifications of entries' services and scheduled jobs (GET /api/entry-services):
-// each event shown there once (when it starts answering, stops, is turned off, reaches its
-// limit, waits for an answer, keeps failing, or a job is skipped), at most every 4 s. The first
-// read in a window shows only what happened in the last two minutes; later ones what is new.
-const ES_NOTICE_KEY = 'haskap-service-notice-at';
-let esNoticeAt = null, esNoticeAsked = 0;
-async function entryServiceNotices(){
-  if (Date.now() - esNoticeAsked < 4000) return;
-  esNoticeAsked = Date.now();
-  let saved = null; try { saved = Number(localStorage.getItem(ES_NOTICE_KEY)) || null; } catch (_) { saved = null; }
-  const after = esNoticeAt != null ? esNoticeAt : saved != null ? saved : 0;
-  let d; try { d = await api('/api/entry-services?after=' + encodeURIComponent(after)); } catch (_) { return; }
-  const floor = esNoticeAt == null ? Math.max(after, (d.now || 0) - 120) : after;
-  let newest = esNoticeAt != null ? esNoticeAt : (d.now || 0);
-  for (const n of d.notices || []) {
-    newest = Math.max(newest, n.at);
-    if (n.at <= floor) continue;
-    const asking = n.kind === 'asking' && n.run;
-    const bad = ['stopped', 'failing', 'limit', 'skipped', 'off'].includes(n.kind);
-    toast({kind: asking ? 'entryrun' : 'catalog', id: asking ? n.run : n.entry, label: (n.entry_name || n.name || n.entry) + (n.point === 'cron' ? '’s scheduled jobs' : ''),
-      runState: 'service', meta: n.words, dot: n.kind === 'answering' ? 'ok' : asking ? 'warn' : bad ? 'err' : '', part: 'service-toast'});
-    // Opening it closes an entry's pop-up first: a question opens its run's question panel.
-    const t = $('#toasts').lastElementChild;
-    if (t) { const go = t.onclick; t.dataset.kind = n.kind;
-      t.onclick = () => { if (typeof catalogPop !== 'undefined' && catalogPop) catalogPop.dismiss(false); go(); }; }
-  }
-  esNoticeAt = newest;
-  try { localStorage.setItem(ES_NOTICE_KEY, String(newest)); } catch (_) {}
 }

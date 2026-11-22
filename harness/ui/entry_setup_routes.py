@@ -18,8 +18,8 @@
 #
 # GET  /api/entry-setup                    {"entries": setup.installed_with_setup()}
 # GET  /api/entry-memory[?entry=<id>]      {"entries": setup.memories()} (or that one entry's)
-# GET  /api/entry-services?after=<time>    the services' corner notifications since then
-#                                          (services.notices)
+# GET  /api/entry-services?after=<time>    the services' notices since then (the notifications
+#                                          record them: harness.ui.notifications_routes; services.notices)
 # GET  /api/entries/<id>/setup             {"setup": setup.setup_of(e), "services": [status],
 #                                          "jobs": schedules.jobs_view (an entry with scheduled
 #                                          jobs), "activity": its setup activity, newest first}

@@ -227,9 +227,9 @@ def test_use_this_connection_off_makes_the_models_unavailable_and_keeps_the_key(
         said_once = page.js("return (document.getElementById('state-why-openai') || {}).textContent || ''")
         again = page.js("return (document.getElementById('models-why-openai') || {}).innerText || ''")
         dot = page.js("return document.querySelector('#route-openai .set-dot').className")
-        # The change is said in the page's lower-right toast; the switch's own box keeps its shape
-        # (no note appears beside it, so nothing around the toggle moves).
-        note = text(page, "#toasts")
+        # The change is said in the Saved line above the message box; the switch's own box keeps its
+        # shape (no note appears beside it, so nothing around the toggle moves).
+        note = text(page, "#saved-line")
         shape = page.js("""return {note: document.getElementById('use-box-openai').children.length,
             height: document.getElementById('use-box-openai').getBoundingClientRect().height}""")
         page.click("#use-openai")
