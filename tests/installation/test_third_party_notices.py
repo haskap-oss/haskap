@@ -17,8 +17,10 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
+import subprocess
 from pathlib import Path
 
 import yaml
@@ -43,11 +45,21 @@ def _slug(repo: str) -> str:
 
 
 # Returns: every pinned upstream source as (folder, id, record), from the records in the
-# checkout's catalog_upstream/, nonfree_upstream/ and system_upstream/.
+# checkout's catalog_upstream/, nonfree_upstream/ and system_upstream/ that ship: the ones git
+# tracks. A folder left on disk by an entry that has since left the catalog (its record no
+# longer tracked) is not shipped and needs no notice. Outside a git checkout (a release
+# archive), every record on disk is what ships.
 def _records() -> list[tuple[str, str, dict]]:
+    tracked = None
+    with contextlib.suppress(OSError, subprocess.SubprocessError):
+        done = subprocess.run(["git", "ls-files", "-z", "--", *[f"{f}/*/{upstream.RECORD}" for f in upstream.FOLDERS]],
+                              cwd=ROOT, capture_output=True, timeout=30, check=True)
+        tracked = {Path(x) for x in done.stdout.decode().split("\0") if x}
     found = []
     for folder in upstream.FOLDERS:
         for path in sorted((ROOT / folder).glob(f"*/{upstream.RECORD}")):
+            if tracked is not None and path.relative_to(ROOT) not in tracked:
+                continue
             found.append((folder, path.parent.name, json.loads(path.read_text())))
     return found
 

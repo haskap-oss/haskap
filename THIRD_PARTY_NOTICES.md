@@ -600,7 +600,7 @@ LangSmith tracing is never turned on.
 * **gitleaks** 8.30.1. Copyright (c) 2019 Zachary Rice. MIT. The release binary is
   downloaded from github.com/gitleaks/gitleaks at install, not redistributed; its source is in
   catalog_upstream/gitleaks (commit 83d9cd684c87d95d656c1458ef04895a7f1cbd8e).
-* **opengrep** 1.33.1. Copyright (C) 2019–2024 Semgrep Inc. and the opengrep contributors.
+* **opengrep** 1.33.1. Copyright (C) 2019-2024 Semgrep Inc. and the opengrep contributors.
   LGPL-2.1-only. Run unmodified from its signed release binary, not redistributed. The
   corresponding source is at github.com/opengrep/opengrep, commit
   092c80faa0817840228349f93eff12a50fb9cf6b (also in catalog_upstream/opengrep).
