@@ -1,371 +1,906 @@
 // harness/ui/page/ambient_background.js
-// Purpose: The page's background: none (the default), one of the animations (Aurora, Silk,
-//   Tide, Bokeh), an animation of the person's own ("Make your own", or one a described theme
-//   brought) or a picture of the person's own, dimmed and blurred to taste.
-//   An animation of one's own is data only (CUSTOM below): one to three layers, each a kind from
-//   a fixed list with up to three hex colours and whole numbers within bounds, drawn by the
-//   fixed renderer here (customLayers). No code, CSS or link from a person or a model is ever
-//   run or inserted: only checked numbers, kinds and #RRGGBB colours reach the page.
-//   Every animation moves only by transform and opacity (Silk by one small WebGL pass), shows a
-//   still frame when the system asks for reduced motion, and stops while the tab is hidden.
-//   A picture is kept in this browser's IndexedDB (scaled to at most 2560 px and 3 MB); when
-//   that storage is unavailable the page simply has no picture.
+// Purpose: The page's background: none (the default); one of six ready-made animations (Aurora,
+//   Silk, Tide, Fog, Clouds, Northern lights); or one of the person's own, kept in "Yours": a
+//   shader the person or Haskap wrote, a picture, a video or GIF, or code (an .html or .js file).
+//   One engine draws every animation: a WebGL fragment shader, given u_res (the drawing size),
+//   u_time (seconds) and the theme's colours (u_bg, u_ink, u_accent, u_panel), with the shared
+//   noise functions (snoise(vec3), stegu/webgl-noise, pinned and served by
+//   harness.ui.background_frame) put before it. A shader names its own settings in tagged
+//   comment lines ("// @color u_leaf "Leaf colour" #D07A3C", "// @range u_speed "Speed" 0.1 2.0 1.0"),
+//   which Settings shows as colour pickers and sliders (params below).
+//
+//   Safety: code written by a person or a model never runs in this page. A shader runs only
+//   through WebGL (it reaches nothing but its own pixels); code runs only in the sealed frame
+//   (/background-frame/, an iframe sandboxed with allow-scripts alone, no same origin, a policy
+//   with no network, pointer-events none). Nothing here evaluates text as JavaScript.
+//
+//   A background is idle: it never reacts to the mouse, a click, a touch or tilt (no listener and
+//   no mouse uniform). It stops while the tab is hidden, shows one still frame when the system
+//   asks for reduced motion, and stays still while paused. It draws at a lower internal
+//   resolution and a capped frame rate by default (both adjustable); after it starts, its frame
+//   time is measured and a slow one is reported (state().heavy) for a warning, never refused.
+//   Readability: a veil of the page's colour is laid over the background. Kept automatic (the
+//   default), its strength comes from the background's sampled brightness, so text reads at
+//   4.5 to 1; "Stronger behind the conversation" makes it a soft column behind the conversation,
+//   the edges left vivid. With automatic off, the person sets it.
+//
+//   Yours, pictures and videos are kept in this browser's IndexedDB; when that storage is
+//   unavailable nothing is kept and the page simply goes on without them.
 // Used by: Appearance (page/appearance_studio.js, page/theme_wizard.js) and production page
 //   assembly.
-// No network, framework or execution access.
+// No network beyond this server's own noise file; no framework or execution access.
 (() => {
   'use strict';
   const KEY = 'haskap_backdrop_v1', listeners = new Set();
-  // A choice no longer offered (Dot grid, Fireflies, Gradient mesh, Constellation, Rain on glass,
-  // Contours) loads as None, like any other name not in this list.
-  const EFFECTS=['off','aurora','silk','tide','bokeh','custom','image'];
-  // How strongly each animation shows at a given intensity (the lighter ones need more).
-  const GAIN={aurora:1,silk:1,tide:1.3,bokeh:1.4,custom:2};
-  // An animation of one's own: the kinds (with the most of each one layer draws), the bounds of
-  // every number, their defaults, and how many layers, colours and name characters. Kept as
-  // JSON so harness/ui/theme_maker.py (CUSTOM_*) can be checked against it.
-  const CUSTOM={"kinds":{"blobs":5,"particles":20,"waves":3,"gradient":1},"bounds":{"count":[1,20],"size":[1,10],"speed":[1,10],"direction":[0,359],"softness":[0,10],"opacity":[5,100]},"defaults":{"count":3,"size":5,"speed":5,"direction":0,"softness":6,"opacity":60},"layers":3,"colors":3,"name":40};
-  const HEX=/^#[0-9a-f]{6}$/i;
-  // Returns: raw as an animation of one's own ({name, layers}), every number a whole number
-  //   within its bounds (a direction turned round), every colour #RRGGBB; a layer of an unknown
-  //   kind or with no colour is dropped; null when no layer is left.
-  function validateCustom(raw){
-    if(!raw||typeof raw!=='object'||!Array.isArray(raw.layers))return null;
-    const layers=[];
-    for(const layer of raw.layers.slice(0,12)){
-      if(layers.length>=CUSTOM.layers)break;
-      if(!layer||typeof layer!=='object'||!Object.hasOwn(CUSTOM.kinds,layer.kind))continue;
-      const colors=(Array.isArray(layer.colors)?layer.colors:[]).filter(c=>typeof c==='string'&&HEX.test(c)).slice(0,CUSTOM.colors).map(c=>c.toUpperCase());
-      if(!colors.length)continue;
-      const out={kind:layer.kind,colors};
-      for(const [key,[min,max]] of Object.entries(CUSTOM.bounds)){
-        const top=key==='count'?CUSTOM.kinds[layer.kind]:max,v=layer[key];
-        const n=typeof v==='number'&&Number.isFinite(v)?Math.round(v):Math.min(CUSTOM.defaults[key],top);
-        out[key]=key==='direction'?((n%360)+360)%360:Math.min(top,Math.max(min,n));
-      }
-      layers.push(out);
-    }
-    if(!layers.length)return null;
-    const name=typeof raw.name==='string'?raw.name.replace(/[\u0000-\u001f\u007f]/g,' ').split(/\s+/).filter(Boolean).join(' ').slice(0,CUSTOM.name).trim():'';
-    return {name:name||'My animation',layers};
+  const HEX = /^#[0-9a-f]{6}$/i, NAME_RE = /^[A-Za-z_][A-Za-z0-9_]{0,39}$/;
+  const IMG_KEY = /^img-[a-z0-9-]{1,64}$/, ITEM_KEY = /^y-[a-z0-9]{6,32}$/;
+  const NOISE_URL = '/background-frame/webgl-noise-22434e0/noise3D.glsl';
+  const FRAME_URL = '/background-frame/index.html';
+  // The theme colours a colour setting may follow (warm and cool: the accent turned round the
+  // colour wheel a little), and the uniforms every shader is given.
+  const THEME_KEYS = ['accent', 'warm', 'cool', 'bg', 'ink', 'panel'];
+  const PROVIDED = ['u_res', 'u_time', 'u_bg', 'u_ink', 'u_accent', 'u_panel'];
+
+  // ---------------------------------------------------------------- the six ready-made shaders
+  // Haskap's own, written for these backgrounds. Aurora, Silk and Tide keep the look the page's
+  // earlier animations had (soft colour over the page); Fog, Clouds and Northern lights fill it.
+  const READY = {
+    aurora: {name: 'Aurora', about: 'Soft colored light drifting slowly.', source: `// Aurora: soft coloured light drifting slowly over the page. By Haskap.
+// @color u_color1 "First colour" accent
+// @color u_color2 "Second colour" cool
+// @color u_color3 "Third colour" warm
+// @range u_speed "Speed" 0.2 3.0 1.0
+// @range u_strength "Strength" 0.0 1.0 0.45
+float glow(vec2 p, vec2 c, float r){ vec2 d = p - c; return exp(-dot(d, d) / r); }
+void main(){
+  vec2 uv = gl_FragCoord.xy / u_res;
+  vec2 p = (uv - 0.5) * vec2(u_res.x / u_res.y, 1.0);
+  float t = u_time * u_speed * 0.07;
+  p += 0.06 * vec2(snoise(vec3(p * 1.2, t)), snoise(vec3(p * 1.2 + 7.3, t)));
+  float a1 = glow(p, vec2(-0.38 + 0.2 * sin(t * 1.1), 0.12 + 0.12 * cos(t * 0.9)), 0.16);
+  float a2 = glow(p, vec2(0.40 + 0.16 * cos(t * 0.8), -0.16 + 0.14 * sin(t * 1.3)), 0.14);
+  float a3 = glow(p, vec2(0.08 + 0.22 * sin(t * 0.6 + 1.0), 0.34 + 0.1 * cos(t * 1.2)), 0.12);
+  float a = a1 + a2 + a3;
+  vec3 col = (u_color1 * a1 + u_color2 * a2 + u_color3 * a3) / max(a, 0.001);
+  gl_FragColor = vec4(col, clamp(a, 0.0, 1.0) * u_strength);
+}`},
+    silk: {name: 'Silk', about: 'Flowing ribbons of color.', source: `// Silk: flowing ribbons of colour, folded and turning slowly. By Haskap.
+// @color u_color1 "First colour" accent
+// @color u_color2 "Second colour" cool
+// @color u_color3 "Sheen" warm
+// @range u_speed "Speed" 0.2 3.0 1.0
+// @range u_strength "Strength" 0.0 1.0 0.5
+void main(){
+  vec2 uv = gl_FragCoord.xy / u_res;
+  vec2 p = (uv - 0.5) * vec2(u_res.x / u_res.y, 1.0);
+  float ph = u_time * u_speed * 0.26;
+  float warp = sin(p.y * 3.6 + sin(p.x * 2.4 + ph)) * 0.45;
+  float ribbon = sin(p.x * 3.7 + warp + sin(ph) * 0.7);
+  float fold = sin(p.y * 4.1 + cos(ph) * 0.65 + ribbon * 0.8);
+  float sheen = pow(0.5 + 0.5 * sin(ribbon * 3.0 + fold * 1.6), 2.0);
+  vec3 col = mix(u_color1, u_color2, smoothstep(-1.0, 1.0, fold));
+  col = mix(col, u_color3, smoothstep(0.1, 0.95, sheen) * 0.7);
+  float alpha = (0.1 + sheen * 0.4) * (1.0 - smoothstep(0.1, 1.3, length(p * 0.65)));
+  gl_FragColor = vec4(col, clamp(alpha * u_strength * 2.0, 0.0, 1.0));
+}`},
+    tide: {name: 'Tide', about: 'Gentle waves rolling along the bottom.', source: `// Tide: three gentle waves rolling along the bottom of the page. By Haskap.
+// @color u_color1 "Back wave" accent
+// @color u_color2 "Middle wave" cool
+// @color u_color3 "Front wave" warm
+// @range u_speed "Speed" 0.2 3.0 1.0
+// @range u_height "Height" 0.3 1.6 1.0
+// @range u_strength "Strength" 0.0 1.0 0.55
+float wave(vec2 q, float h, float amp, float k, float ph){
+  float y = h + amp * sin(q.x * k + ph) + amp * 0.35 * sin(q.x * k * 2.1 - ph * 1.3);
+  return smoothstep(y + 0.006, y - 0.006, q.y);
+}
+void main(){
+  vec2 uv = gl_FragCoord.xy / u_res;
+  vec2 q = vec2(uv.x * u_res.x / u_res.y, uv.y / u_height);
+  float t = u_time * u_speed * 0.22;
+  vec4 c = vec4(0.0);
+  float w = wave(q, 0.34, 0.045, 2.2, t) * 0.42;
+  c = vec4(mix(c.rgb, u_color1, w / max(c.a + w * (1.0 - c.a), 0.001)), c.a + w * (1.0 - c.a));
+  w = wave(q, 0.25, 0.04, 2.9, -t * 1.3 + 1.0) * 0.36;
+  c = vec4(mix(c.rgb, u_color2, w / max(c.a + w * (1.0 - c.a), 0.001)), c.a + w * (1.0 - c.a));
+  w = wave(q, 0.16, 0.03, 3.7, t * 1.8 + 2.0) * 0.32;
+  c = vec4(mix(c.rgb, u_color3, w / max(c.a + w * (1.0 - c.a), 0.001)), c.a + w * (1.0 - c.a));
+  gl_FragColor = vec4(c.rgb, clamp(c.a * u_strength * 1.8, 0.0, 1.0));
+}`},
+    fog: {name: 'Fog', about: 'Banks of colored fog moving through.', source: `// Fog: banks of coloured fog folding slowly through each other (warped layered noise). By Haskap.
+// @color u_base "Background" bg
+// @color u_low "Shadow" cool
+// @color u_mid "Fog" accent
+// @color u_high "Light" warm
+// @range u_speed "Speed" 0.1 3.0 1.0
+// @range u_size "Size" 0.4 3.0 1.0
+// @range u_glow "Brightness" 0.0 1.0 0.6
+float layered(vec3 p){
+  float v = 0.0, a = 0.5;
+  for (int i = 0; i < 4; i++){ v += a * snoise(p); p = p * 2.03 + vec3(17.1, -3.7, 1.3); a *= 0.45; }
+  return v;
+}
+void main(){
+  vec2 uv = gl_FragCoord.xy / u_res;
+  vec2 p = vec2(uv.x * u_res.x / u_res.y, uv.y) * 0.8 / u_size;
+  float t = u_time * u_speed * 0.035;
+  vec2 q = vec2(layered(vec3(p, t)), layered(vec3(p + vec2(4.2, 1.7), t)));
+  vec2 r = vec2(layered(vec3(p + 0.9 * q + vec2(1.3, 7.9), t * 1.3)),
+                layered(vec3(p + 0.9 * q + vec2(6.1, 2.4), t * 1.1)));
+  float f = 0.5 + 0.5 * layered(vec3(p + 0.8 * r, t * 0.8));
+  vec3 col = mix(u_base, u_low, smoothstep(0.25, 0.85, f) * 0.7);
+  col = mix(col, u_mid, smoothstep(0.2, 1.0, length(q)) * 0.6);
+  col = mix(col, u_high, smoothstep(0.3, 1.0, r.x + 0.3) * u_glow * 0.8);
+  gl_FragColor = vec4(col, 1.0);
+}`},
+    clouds: {name: 'Clouds', about: 'A sky of drifting clouds.', source: `// Clouds: a sky of soft clouds drifting past, two layers apart. By Haskap.
+// @color u_sky "Sky" #7FA8D2
+// @color u_cloud "Clouds" #F5F7FB
+// @color u_shade "Cloud shadow" #8395B4
+// @range u_speed "Speed" 0.1 3.0 1.0
+// @range u_cover "How cloudy" 0.0 1.0 0.5
+// @range u_size "Size" 0.5 2.5 1.0
+float layered(vec3 p){
+  float v = 0.0, a = 0.5;
+  for (int i = 0; i < 5; i++){ v += a * snoise(p); p = p * 2.07 + vec3(5.2, 1.3, -2.1); a *= 0.5; }
+  return v;
+}
+void main(){
+  vec2 uv = gl_FragCoord.xy / u_res;
+  vec2 p = vec2(uv.x * u_res.x / u_res.y, uv.y);
+  float t = u_time * u_speed * 0.015;
+  vec3 col = mix(u_sky * 1.12, u_sky * 0.82, uv.y);
+  for (int i = 0; i < 2; i++){
+    float k = float(i);
+    vec2 q = p * (1.4 + k * 1.1) / u_size + vec2(t * (1.0 + k * 0.7) * 3.0, k * 11.0);
+    float n = 0.5 + 0.5 * layered(vec3(q, t * 2.0 + k));
+    float cover = smoothstep(0.75 - u_cover * 0.5, 1.05 - u_cover * 0.5, n);
+    float lit = 0.5 + 0.5 * layered(vec3(q + vec2(-0.05, 0.07), t * 2.0 + k));
+    vec3 cloud = mix(u_shade, u_cloud, smoothstep(0.35, 0.8, lit + 0.15 * (1.0 - k)));
+    col = mix(col, cloud, cover * (0.7 + 0.3 * k));
   }
-  const defaults = () => ({version:1,effect:'off',colors:['#6F8F82','#72709C','#8296B5'],intensity:0.25,speed:24,paused:false,image:'',dim:30,blur:0});
-  const copy = value => JSON.parse(JSON.stringify(value));
-  function validate(raw) {
-    const out=defaults(); if(!raw || raw.version!==1)return out;
-    if(EFFECTS.includes(raw.effect))out.effect=raw.effect;
-    if(Array.isArray(raw.colors))out.colors=out.colors.map((c,i)=>typeof raw.colors[i]==='string'&&/^#[0-9a-f]{6}$/i.test(raw.colors[i])?raw.colors[i].toUpperCase():c);
-    for(const [key,min,max] of [['intensity',0,.6],['speed',8,60],['dim',0,80],['blur',0,24]])if(typeof raw[key]==='number'&&Number.isFinite(raw[key]))out[key]=Math.min(max,Math.max(min,raw[key]));
-    if(typeof raw.paused==='boolean')out.paused=raw.paused;
-    if(typeof raw.image==='string'&&/^img-[a-z0-9-]{1,64}$/.test(raw.image))out.image=raw.image;
-    const custom=validateCustom(raw.custom);if(custom)out.custom=custom;
-    // A picture background names the picture it shows; an animation of one's own, its layers.
-    if(out.effect==='image'&&!out.image)out.effect='off';
-    if(out.effect==='custom'&&!out.custom)out.effect='off';
+  gl_FragColor = vec4(col, 1.0);
+}`},
+    northern: {name: 'Northern lights', about: 'Ribbons of green and violet light.', source: `// Northern lights: curtains of green and violet light rippling over a night sky. By Haskap.
+// @color u_sky "Sky" #060A16
+// @color u_green "First light" #3DE8A0
+// @color u_violet "Second light" #8C6BF0
+// @range u_speed "Speed" 0.1 3.0 1.0
+// @range u_height "Height" 0.3 1.0 0.62
+// @range u_stars "Stars" 0.0 1.0 0.5
+float curtain(vec2 p, float t, float seed){
+  float x = p.x * 1.2 + seed;
+  float base = u_height + 0.1 * snoise(vec3(x * 0.7, seed, t * 0.35)) + 0.04 * snoise(vec3(x * 2.4, seed + 3.0, t * 0.6));
+  float d = p.y - base;
+  float rays = 0.35 + 0.65 * pow(0.5 + 0.5 * snoise(vec3(x * 9.0, seed * 2.0, t * 1.1)), 2.0);
+  float shape = d > 0.0 ? exp(-d * 2.6) * rays : exp(d * 9.0) * 0.55;
+  return shape * (0.6 + 0.4 * snoise(vec3(x * 1.6, seed + 9.0, t * 0.5)));
+}
+float star(vec2 p){
+  vec2 cell = floor(p * vec2(120.0, 70.0));
+  float h = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
+  return step(0.996, h) * (0.5 + 0.5 * sin(u_time * 0.8 + h * 60.0));
+}
+void main(){
+  vec2 uv = gl_FragCoord.xy / u_res;
+  vec2 p = vec2(uv.x * u_res.x / u_res.y, uv.y);
+  float t = u_time * u_speed * 0.12;
+  vec3 col = mix(u_sky * 1.6, u_sky, uv.y);
+  col += vec3(star(uv)) * u_stars * smoothstep(0.3, 0.9, uv.y);
+  float g = curtain(p, t, 1.7), v = curtain(p + vec2(0.4, 0.08), t * 0.9, 5.3);
+  col += u_green * g * 0.9 + u_violet * v * 0.7;
+  gl_FragColor = vec4(col, 1.0);
+}`}
+  };
+  const EFFECTS = ['off', ...Object.keys(READY), 'shader', 'code', 'video', 'image'];
+
+  // ---------------------------------------------------------------- settings from tagged lines
+  const TAG = /^[ \t]*\/\/[ \t]*@(color|range)[ \t]+([A-Za-z_][A-Za-z0-9_]{0,39})[ \t]+"([^"\n]{1,60})"[ \t]*([^\n]*)$/gm;
+  // Returns: the settings a shader's tagged lines name, in order (at most 24; the first of a name
+  //   counts; a provided uniform is never a setting): {kind: 'color', name, label, def} where def
+  //   is "#RRGGBB" or a theme colour's name, or {kind: 'range', name, label, min, max, def}.
+  function params(src){
+    const out = [], seen = new Set();
+    for (const m of String(src || '').matchAll(TAG)) {
+      const [, kind, name, label, rest] = m;
+      if (seen.has(name) || PROVIDED.includes(name) || out.length >= 24) continue;
+      seen.add(name);
+      const words = rest.trim().split(/\s+/).filter(Boolean);
+      if (kind === 'color') {
+        const d = words[0] || '';
+        out.push({kind, name, label, def: HEX.test(d) ? d.toUpperCase() : THEME_KEYS.includes(d) ? d : 'accent'});
+      } else {
+        let [a, b, c] = words.map(Number);
+        if (!Number.isFinite(a) || !Number.isFinite(b) || a === b) { a = 0; b = 1; }
+        if (a > b) [a, b] = [b, a];
+        out.push({kind, name, label, min: a, max: b, def: Number.isFinite(c) ? Math.min(b, Math.max(a, c)) : (a + b) / 2});
+      }
+    }
     return out;
   }
-  let prefs; try{prefs=validate(JSON.parse(localStorage.getItem(KEY)||'null'));}catch(_){prefs=defaults();}
-  let instance=null;
-  function publish(){if(instance)instance.refresh();for(const fn of listeners)fn(copy(prefs));
-    if(typeof window.CustomEvent==='function')window.dispatchEvent(new CustomEvent('haskap-backdrop-change',{detail:copy(prefs)}));}
-  function apply(partial={}){prefs=validate({...prefs,...partial,version:1});try{localStorage.setItem(KEY,JSON.stringify(prefs));}catch(_){}publish();return copy(prefs);}
-  function reset(){prefs=defaults();try{localStorage.removeItem(KEY);}catch(_){}publish();return copy(prefs);}
-  function subscribe(fn){listeners.add(fn);return()=>listeners.delete(fn);}
-  // Pure policy shared by the actual renderer and state tests. No clock runs when Off, hidden,
-  // offscreen, in forced colors, or (for an animation) with reduced transparency. A picture
-  // shows once it has loaded (env.image true) and never animates.
-  function rendererState(value,env={}){
-    const p=validate(value);
-    const enabled=p.effect!=='off'&&!env.forcedColors&&(p.effect==='image'?env.image===true:p.intensity>0&&!env.reducedTransparency);
-    const visible=enabled&&!env.hidden&&env.inView!==false;
-    const renderer=!enabled?'off':p.effect==='silk'?(env.webgl!==false?'silk':'aurora'):p.effect;
-    return {enabled,visible,renderer,animate:visible&&renderer!=='image'&&!p.paused&&!env.reducedMotion};
-  }
-  // ---- Pictures, kept in IndexedDB. Every call is guarded: blocked storage gives null/false.
-  const DB='haskap-appearance',STORE='images';
-  function openDB(){return new Promise(resolve=>{try{if(typeof indexedDB==='undefined'||!indexedDB){resolve(null);return;}const req=indexedDB.open(DB,1);
-    req.onupgradeneeded=()=>{try{req.result.createObjectStore(STORE);}catch(_){}};req.onsuccess=()=>resolve(req.result);req.onerror=()=>resolve(null);req.onblocked=()=>resolve(null);}catch(_){resolve(null);}});}
-  async function inStore(mode,fn){const db=await openDB();if(!db)return undefined;
-    return new Promise(resolve=>{let out;try{const t=db.transaction(STORE,mode);const req=fn(t.objectStore(STORE));req.onsuccess=()=>{out=req.result;};
-      t.oncomplete=()=>{try{db.close();}catch(_){}resolve(out===undefined?null:out);};t.onerror=t.onabort=()=>{try{db.close();}catch(_){}resolve(undefined);};}catch(_){try{db.close();}catch(__){}resolve(undefined);}});}
-  const images={
-    // Returns: true when blob was kept under key.
-    async put(key,blob){if(!/^img-[a-z0-9-]{1,64}$/.test(key)||typeof Blob==='undefined'||!(blob instanceof Blob))return false;const r=await inStore('readwrite',s=>s.put(blob,key));if(r!==undefined)forget(key);return r!==undefined;},
-    // Returns: the picture kept under key, or null.
-    async get(key){if(!/^img-[a-z0-9-]{1,64}$/.test(key))return null;const r=await inStore('readonly',s=>s.get(key));return typeof Blob!=='undefined'&&r instanceof Blob?r:null;},
-    async remove(key){if(!/^img-[a-z0-9-]{1,64}$/.test(key))return false;forget(key);return (await inStore('readwrite',s=>s.delete(key)))!==undefined;},
-    async copy(from,to){const blob=await images.get(from);return blob?images.put(to,blob):false;}
-  };
-  const cache=new Map();
-  // A picture changed or removed under key: decoded again when next shown.
-  function forget(key){cache.delete(key);if(instance)instance.forget(key);}
-  const LIMIT_SIDE=2560,LIMIT_BYTES=3*1024*1024,TYPES=['image/jpeg','image/png','image/webp'];
-  // Turns a chosen file into a picture fit to keep: JPEG, PNG or WebP only; at most 2560 px on
-  // its long side and 3 MB, scaled and re-encoded when larger.
-  // Returns: a Blob. Errors: Error with .reason 'type', 'unreadable' or 'large'.
-  async function prepareImage(file){
-    const fail=reason=>{const e=new Error(reason);e.reason=reason;return e;};
-    if(!file||!TYPES.includes(file.type))throw fail('type');
-    if(file.size>60*1024*1024)throw fail('large');
-    let bitmap;try{bitmap=await decode(file);}catch(_){throw fail('unreadable');}
-    const w=bitmap.width,h=bitmap.height;if(!w||!h)throw fail('unreadable');
-    if(Math.max(w,h)<=LIMIT_SIDE&&file.size<=LIMIT_BYTES){bitmap.close?.();return file;}
-    let scale=Math.min(1,LIMIT_SIDE/Math.max(w,h));
-    for(let attempt=0;attempt<6;attempt++){
-      const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(w*scale));canvas.height=Math.max(1,Math.round(h*scale));
-      const ctx=canvas.getContext('2d');ctx.fillStyle='#FFFFFF';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);
-      for(const quality of [.86,.72]){
-        let blob=await new Promise(r=>canvas.toBlob(r,'image/webp',quality));
-        if(!blob||blob.type!=='image/webp')blob=await new Promise(r=>canvas.toBlob(r,'image/jpeg',quality));
-        if(blob&&blob.size<=LIMIT_BYTES){bitmap.close?.();return blob;}
-      }
-      scale*=.8;
+  // Returns: values with only settings' names, each a finite number or "#RRGGBB" (at most 32).
+  function cleanValues(raw){
+    const out = {};
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+    for (const [k, v] of Object.entries(raw).slice(0, 64)) {
+      if (Object.keys(out).length >= 32 || !NAME_RE.test(k)) continue;
+      if (typeof v === 'number' && Number.isFinite(v)) out[k] = Math.max(-1e6, Math.min(1e6, v));
+      else if (typeof v === 'string' && HEX.test(v)) out[k] = v.toUpperCase();
     }
-    bitmap.close?.();throw fail('large');
+    return out;
+  }
+  const cleanName = (v, max = 60) => typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]/g, ' ').split(/\s+/).filter(Boolean).join(' ').slice(0, max).trim() : '';
+
+  // ---------------------------------------------------------------- preferences
+  const defaults = () => ({version: 1, effect: 'off', paused: false, image: '', item: '', name: '', values: {}, dim: 30, blur: 0,
+    auto: true, focus: true, veil: 30, scale: 0.5, fps: 30});
+  const copy = value => JSON.parse(JSON.stringify(value));
+  // Returns: raw as preferences the page can use. A choice no longer offered (Bokeh, an animation
+  //   made of layers, Dot grid and the rest) loads as None, never an error.
+  function validate(raw){
+    const out = defaults(); if (!raw || raw.version !== 1) return out;
+    if (EFFECTS.includes(raw.effect)) out.effect = raw.effect;
+    if (typeof raw.paused === 'boolean') out.paused = raw.paused;
+    for (const k of ['auto', 'focus']) if (typeof raw[k] === 'boolean') out[k] = raw[k];
+    for (const [k, min, max] of [['dim', 0, 80], ['blur', 0, 24], ['veil', 0, 95], ['scale', 0.25, 1]])
+      if (typeof raw[k] === 'number' && Number.isFinite(raw[k])) out[k] = Math.min(max, Math.max(min, raw[k]));
+    if (typeof raw.fps === 'number' && Number.isFinite(raw.fps)) out.fps = [15, 30, 60].reduce((a, b) => Math.abs(b - raw.fps) < Math.abs(a - raw.fps) ? b : a);
+    if (typeof raw.image === 'string' && IMG_KEY.test(raw.image)) out.image = raw.image;
+    if (typeof raw.item === 'string' && ITEM_KEY.test(raw.item)) out.item = raw.item;
+    out.name = cleanName(raw.name);
+    out.values = cleanValues(raw.values);
+    // The earlier animations' three colours become the ready-made shader's own.
+    if (READY[out.effect] && !Object.keys(out.values).length && Array.isArray(raw.colors))
+      raw.colors.slice(0, 3).forEach((c, i) => { if (typeof c === 'string' && HEX.test(c)) out.values['u_color' + (i + 1)] = c.toUpperCase(); });
+    // A picture or video names the file it shows; a shader or code of one's own, its item in Yours.
+    if ((out.effect === 'image' || out.effect === 'video') && !out.image) out.effect = 'off';
+    if ((out.effect === 'shader' || out.effect === 'code') && !out.item) out.effect = 'off';
+    return out;
+  }
+  let prefs; try { prefs = validate(JSON.parse(localStorage.getItem(KEY) || 'null')); } catch (_) { prefs = defaults(); }
+  let instance = null;
+  function publish(){ if (instance) instance.refresh(); for (const fn of listeners) fn(copy(prefs));
+    if (typeof window.CustomEvent === 'function') window.dispatchEvent(new CustomEvent('haskap-backdrop-change', {detail: copy(prefs)})); }
+  function apply(partial = {}){ prefs = validate({...prefs, ...partial, version: 1}); try { localStorage.setItem(KEY, JSON.stringify(prefs)); } catch (_) {} publish(); return copy(prefs); }
+  function reset(){ prefs = defaults(); try { localStorage.removeItem(KEY); } catch (_) {} publish(); return copy(prefs); }
+  function subscribe(fn){ listeners.add(fn); return () => listeners.delete(fn); }
+  // Returns: what draws value: 'shader' (a ready-made one or one's own), 'code', 'video', 'image' or 'off'.
+  const kindOf = effect => READY[effect] ? 'shader' : effect;
+  // Pure policy shared by the renderer and tests. Nothing runs when None, hidden, offscreen, in
+  // forced colours, or (for an animation) with reduced transparency. One's own shader or code
+  // shows once its text is loaded (env.source), a picture or video once its file is (env.media).
+  function rendererState(value, env = {}){
+    const p = validate(value), kind = kindOf(p.effect);
+    const media = kind === 'image' || kind === 'video';
+    const loaded = READY[p.effect] ? true : media ? env.media === true : (kind === 'shader' || kind === 'code') ? env.source === true : false;
+    const enabled = p.effect !== 'off' && !env.forcedColors && loaded && (media || !env.reducedTransparency) && !(kind === 'shader' && env.webgl === false);
+    const visible = enabled && !env.hidden && env.inView !== false;
+    const renderer = enabled ? kind : 'off';
+    return {enabled, visible, renderer, animate: visible && renderer !== 'image' && !p.paused && !env.reducedMotion};
+  }
+
+  // ---------------------------------------------------------------- colours
+  const rgbOf = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
+  const hexOf = v => '#' + v.map(x => Math.round(Math.min(1, Math.max(0, x)) * 255).toString(16).padStart(2, '0')).join('').toUpperCase();
+  function cssColor(text, fallback){
+    const s = String(text || '').trim();
+    if (HEX.test(s)) return s.toUpperCase();
+    if (/^#[0-9a-f]{3}$/i.test(s)) return ('#' + s[1] + s[1] + s[2] + s[2] + s[3] + s[3]).toUpperCase();
+    const m = s.match(/^rgba?\(\s*([\d.]+)[ ,]+([\d.]+)[ ,]+([\d.]+)/i);
+    return m ? hexOf([m[1], m[2], m[3]].map(n => Number(n) / 255)) : fallback;
+  }
+  // Returns: hex turned round the colour wheel by deg (its lightness and saturation kept).
+  function turn(hex, deg){
+    const [r, g, b] = rgbOf(hex), max = Math.max(r, g, b), min = Math.min(r, g, b), l = (max + min) / 2, d = max - min;
+    if (!d) return hex;
+    const s = d / (1 - Math.abs(2 * l - 1));
+    let h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    h = ((h * 60 + deg) % 360 + 360) % 360;
+    const c = (1 - Math.abs(2 * l - 1)) * s, x = c * (1 - Math.abs((h / 60) % 2 - 1)), m = l - c / 2;
+    const [a, bb, cc] = h < 60 ? [c, x, 0] : h < 120 ? [x, c, 0] : h < 180 ? [0, c, x] : h < 240 ? [0, x, c] : h < 300 ? [x, 0, c] : [c, 0, x];
+    return hexOf([a + m, bb + m, cc + m]);
+  }
+  // Returns: the page's theme colours now ({bg, ink, accent, panel}, "#RRGGBB").
+  function themeColors(){
+    let cs = null; try { cs = getComputedStyle(document.documentElement); } catch (_) {}
+    const v = name => cs ? cs.getPropertyValue(name) : '';
+    return {bg: cssColor(v('--bg'), '#F7F7F5'), ink: cssColor(v('--ink'), '#1B1D21'), accent: cssColor(v('--accent'), '#5E63AE'), panel: cssColor(v('--panel'), '#FFFFFF')};
+  }
+  function themeValue(theme, key){
+    if (key === 'warm') return turn(theme.accent, 32);
+    if (key === 'cool') return turn(theme.accent, -48);
+    return theme[key] || theme.accent;
+  }
+  // Returns: {name: number | [r, g, b]} for every setting of src, values chosen over defaults.
+  function resolved(src, values, theme){
+    const out = {};
+    for (const p of params(src)) {
+      const v = values ? values[p.name] : undefined;
+      if (p.kind === 'color') out[p.name] = rgbOf(typeof v === 'string' && HEX.test(v) ? v : HEX.test(p.def) ? p.def : themeValue(theme, p.def));
+      else out[p.name] = typeof v === 'number' && Number.isFinite(v) ? Math.min(p.max, Math.max(p.min, v)) : p.def;
+    }
+    return out;
+  }
+  // Returns: the hex a colour setting shows now.
+  const colorOf = (p, values, theme) => { const v = values ? values[p.name] : undefined; return typeof v === 'string' && HEX.test(v) ? v.toUpperCase() : HEX.test(p.def) ? p.def : themeValue(theme, p.def); };
+
+  // ---------------------------------------------------------------- shaders on WebGL
+  let noiseText = null, noisePromise = null;
+  // Loads the shared noise functions once (this server's pinned copy). Resolves to their text, or
+  // '' when they cannot be had (a shader that uses snoise then reports it as an error).
+  function loadNoise(){
+    if (noiseText !== null) return Promise.resolve(noiseText);
+    if (!noisePromise) noisePromise = (typeof fetch === 'function' ? fetch(NOISE_URL, {credentials: 'omit'}).then(r => r.ok ? r.text() : '').catch(() => '') : Promise.resolve(''))
+      .then(t => { noiseText = String(t || ''); return noiseText; });
+    return noisePromise;
+  }
+  const HEAD = '#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n'
+    + PROVIDED.map(n => 'uniform ' + (n === 'u_res' ? 'vec2' : n === 'u_time' ? 'float' : 'vec3') + ' ' + n + ';').join('') + '\n';
+  // Returns: the fragment shader the graphics card is given for src: the head (precision and the
+  //   provided uniforms), the noise functions, a declaration for each setting src does not
+  //   declare, then src from line 1 (so an error's line is src's own). A declaration of a
+  //   provided uniform or a #version line becomes an empty line; a character the shading
+  //   language does not take becomes a space; a Shadertoy-style mainImage gets a main.
+  function prepare(src, noise){
+    let body = String(src || '').replace(/[^\x09\x0A\x0D\x20-\x7E]/g, ' ');
+    body = body.replace(/^[ \t]*#[ \t]*version[^\n]*$/gm, '');
+    body = body.replace(new RegExp('^[ \\t]*uniform[ \\t]+(?:(?:lowp|mediump|highp)[ \\t]+)?(?:vec2|vec3|float)[ \\t]+(?:' + PROVIDED.join('|') + ')[ \\t]*;[ \\t]*$', 'gm'), '');
+    const decl = params(src).filter(p => !new RegExp('\\buniform\\b[^;]*\\b' + p.name + '\\b').test(body))
+      .map(p => 'uniform ' + (p.kind === 'color' ? 'vec3' : 'float') + ' ' + p.name + ';').join('\n');
+    let tail = '', shadertoy = '';
+    if (/\bmainImage\s*\(/.test(body) && !/\bvoid\s+main\s*\(/.test(body)) {
+      shadertoy = '#define iTime u_time\n#define iResolution vec3(u_res, 1.0)\n';
+      tail = '\nvoid main(){ vec4 c = vec4(0.0); mainImage(c, gl_FragCoord.xy); gl_FragColor = c; }';
+    }
+    return HEAD + (noise || '') + '\n' + decl + '\n' + shadertoy + '#line 1\n' + body + tail;
+  }
+  // Returns: a compile log in plain words: at most three lines, each "Line N: what is wrong".
+  function plainError(log){
+    const words = msg => {
+      let m;
+      if ((m = msg.match(/^'([^']*)'\s*:\s*undeclared identifier/))) return '“' + m[1] + '” is used but never declared.';
+      if ((m = msg.match(/^'([^']*)'\s*:\s*syntax error/))) return 'Something is wrong just before “' + m[1] + '” (a missing semicolon or bracket?).';
+      if ((m = msg.match(/^'([^']*)'\s*:\s*no matching overloaded function found/))) return '“' + m[1] + '” is not given the kinds of values it takes.';
+      if ((m = msg.match(/^'([^']*)'\s*:\s*wrong operand types/))) return 'The two sides of “' + m[1] + '” are different kinds of value (a number and a vector, say).';
+      if ((m = msg.match(/^'([^']*)'\s*:\s*cannot convert from\s*'([^']*)'\s*to\s*'([^']*)'/))) return 'A ' + m[2] + ' is given where a ' + m[3] + ' is needed.';
+      if ((m = msg.match(/^'([^']*)'\s*:\s*(?:function |variable )?(?:already has a body|redefinition)/))) return '“' + m[1] + '” is declared twice.';
+      if (/missing main/i.test(msg)) return 'There is no main() function.';
+      return msg.replace(/'([^']*)'/g, '“$1”');
+    };
+    const out = [];
+    for (const raw of String(log || '').split('\n')) {
+      const l = raw.trim().replace(/\u0000/g, ''); if (!l) continue;
+      const m = l.match(/^(ERROR|WARNING):\s*\d+:(-?\d+|\?):\s*(.*)$/);
+      if (!m) { if (!/compilation errors?|^ERROR:\s*$/i.test(l)) out.push(l); }
+      else if (m[1] === 'ERROR') out.push((Number(m[2]) > 0 ? 'Line ' + m[2] + ': ' : '') + words(m[3]));
+      if (out.length >= 3) break;
+    }
+    return out.join('\n') || 'The graphics card did not take this shader.';
+  }
+  const VERTEX = 'attribute vec2 a_pos;void main(){gl_Position=vec4(a_pos,0.,1.);}';
+  // A shader drawn on canvas. opts: theme() gives the theme colours; scale (of the canvas's CSS
+  //   size, default 1) and maxSide bound its drawing size; fps caps its frame rate (default 30).
+  // Returns: null without WebGL, else {setSource(src) → Promise {ok, error}, setValues(values),
+  //   start(), stop(), still(), draw(time), measure(frames) → ms, sample() → [[r,g,b,a] 0..1],
+  //   running(), dispose()}. Never reads the pointer.
+  function shaderView(canvas, opts = {}){
+    let gl = null;
+    try { gl = canvas.getContext('webgl', {alpha: true, premultipliedAlpha: false, antialias: false, depth: false, stencil: false, powerPreference: 'low-power', preserveDrawingBuffer: false}); } catch (_) {}
+    if (!gl) return null;
+    let program = null, locs = {}, source = '', values = {}, buffer = null, raf = 0, wait = 0, running = false, clock = 0, last = 0, lastDraw = -Infinity, disposed = false, settings = [], lost = false;
+    const theme = () => (typeof opts.theme === 'function' ? opts.theme() : null) || themeColors();
+    function setup(){
+      buffer = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+    }
+    setup();
+    function build(src){
+      const shaders = [], prog = gl.createProgram();
+      const drop = () => { for (const s of shaders) gl.deleteShader(s); gl.deleteProgram(prog); };
+      for (const [kind, text] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, prepare(src, noiseText)]]) {
+        const sh = gl.createShader(kind); shaders.push(sh); gl.shaderSource(sh, text); gl.compileShader(sh);
+        if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) { const log = gl.getShaderInfoLog(sh); drop(); return {error: plainError(log)}; }
+        gl.attachShader(prog, sh);
+      }
+      gl.linkProgram(prog);
+      if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) { const log = gl.getProgramInfoLog(prog); drop(); return {error: plainError(log)}; }
+      for (const s of shaders) gl.deleteShader(s);
+      return {prog};
+    }
+    async function setSource(src){
+      await loadNoise(); if (disposed) return {ok: false, error: 'Closed.'};
+      if (lost) return {ok: false, error: 'The graphics card is not available just now.'};
+      const got = build(src);
+      if (got.error) return {ok: false, error: got.error};
+      if (program) gl.deleteProgram(program);
+      program = got.prog; source = String(src); settings = params(source);
+      gl.useProgram(program);
+      const pos = gl.getAttribLocation(program, 'a_pos'); gl.bindBuffer(gl.ARRAY_BUFFER, buffer); gl.enableVertexAttribArray(pos); gl.vertexAttribPointer(pos, 2, gl.FLOAT, false, 0, 0);
+      locs = {}; for (const n of [...PROVIDED, ...settings.map(p => p.name)]) locs[n] = gl.getUniformLocation(program, n);
+      draw(); return {ok: true, error: ''};
+    }
+    function size(){
+      const w = Math.max(1, canvas.clientWidth || canvas.width || 1), h = Math.max(1, canvas.clientHeight || canvas.height || 1);
+      const max = opts.maxSide || 1600, k = Math.min((opts.scale || 1) * Math.min(window.devicePixelRatio || 1, 2), max / w, max / h);
+      const cw = Math.max(1, Math.round(w * k)), ch = Math.max(1, Math.round(h * k));
+      if (canvas.width !== cw) canvas.width = cw; if (canvas.height !== ch) canvas.height = ch;
+    }
+    function draw(time){
+      if (!program || disposed || lost) return;
+      size(); gl.viewport(0, 0, canvas.width, canvas.height); gl.useProgram(program);
+      const th = theme(), t = time === undefined ? clock : time;
+      if (locs.u_res) gl.uniform2f(locs.u_res, canvas.width, canvas.height);
+      if (locs.u_time) gl.uniform1f(locs.u_time, t);
+      for (const k of ['bg', 'ink', 'accent', 'panel']) if (locs['u_' + k]) gl.uniform3fv(locs['u_' + k], rgbOf(th[k]));
+      const r = resolved(source, values, th);
+      for (const p of settings) { const l = locs[p.name]; if (!l) continue; if (p.kind === 'color') gl.uniform3fv(l, r[p.name]); else gl.uniform1f(l, r[p.name]); }
+      gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); gl.drawArrays(gl.TRIANGLES, 0, 3);
+      if (opts.onDraw) opts.onDraw();
+    }
+    function frame(now){
+      raf = 0; if (!running || disposed) return;
+      if (last) clock += Math.min((now - last) / 1000, 0.1); last = now;
+      const real = performance.now(), gap = 1000 / (opts.fps || 30) - 2;
+      if (real - lastDraw >= gap) { draw(); lastDraw = real; }
+      // The next frame is asked for only when one is due, so the display's full rate does not
+      // wake the page for frames that would draw nothing.
+      wait = setTimeout(() => { wait = 0; if (running && !disposed) raf = window.requestAnimationFrame(frame); }, Math.max(0, lastDraw + gap - performance.now()));
+    }
+    const stop = () => { running = false; if (raf) window.cancelAnimationFrame(raf); raf = 0; if (wait) clearTimeout(wait); wait = 0; last = 0; };
+    const onLost = e => { e.preventDefault(); lost = true; stop(); program = null; if (opts.onLost) opts.onLost(); };
+    const onRestored = () => { lost = false; setup(); if (source) setSource(source).then(() => { if (opts.onRestored) opts.onRestored(); }); };
+    canvas.addEventListener('webglcontextlost', onLost); canvas.addEventListener('webglcontextrestored', onRestored);
+    // Returns: the median time (ms) a frame takes to draw and finish at the present size.
+    function measure(frames = 6){
+      if (!program) return 0; const px = new Uint8Array(4), times = [];
+      for (let i = 0; i < frames; i++) { const a = performance.now(); draw(clock + i / 30); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); times.push(performance.now() - a); }
+      times.sort((a, b) => a - b); return times[Math.floor(times.length / 2)] || 0;
+    }
+    // Returns: a 12 by 8 grid of the pixels drawn now, as [r, g, b, a] from 0 to 1.
+    function sample(time){
+      if (!program) return []; draw(time); const out = [], px = new Uint8Array(4);
+      for (let j = 0; j < 8; j++) for (let i = 0; i < 12; i++) {
+        gl.readPixels(Math.floor((i + 0.5) / 12 * canvas.width), Math.floor((j + 0.5) / 8 * canvas.height), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+        out.push([px[0] / 255, px[1] / 255, px[2] / 255, px[3] / 255]);
+      }
+      return out;
+    }
+    return {setSource, setValues(v){ values = cleanValues(v); if (!running) draw(); }, values: () => copy(values), source: () => source,
+      start(){ if (running || !program) return; running = true; raf = window.requestAnimationFrame(frame); }, stop, still(){ stop(); draw(); }, draw, measure, sample,
+      running: () => running, time: () => clock, setOptions(o){ Object.assign(opts, o || {}); if (!running) draw(); },
+      dispose(){ if (disposed) return; stop(); disposed = true; canvas.removeEventListener('webglcontextlost', onLost); canvas.removeEventListener('webglcontextrestored', onRestored);
+        try { if (program) gl.deleteProgram(program); if (buffer) gl.deleteBuffer(buffer); gl.getExtension('WEBGL_lose_context')?.loseContext(); } catch (_) {} program = null; }};
+  }
+  // Test-renders src on a small canvas of its own: compiles it, draws three frames (at 0, 1.5 and
+  // 3 seconds) and reads them back.
+  // Returns: Promise {ok, compiled, error, moving, blank, flat, ms}: ok when it compiles, moves,
+  //   and is neither blank (nothing drawn) nor one flat colour; ms is a frame's time at 640 by 400.
+  async function testRender(src, values){
+    const canvas = document.createElement('canvas'); canvas.width = 160; canvas.height = 100;
+    const view = shaderView(canvas, {maxSide: 160, scale: 1, theme: () => themeColors()});
+    if (!view) return {ok: false, compiled: false, error: 'This browser has no WebGL, so a shader cannot be drawn here.', moving: false, blank: true, flat: true, ms: 0};
+    try {
+      const got = await view.setSource(src); if (!got.ok) return {ok: false, compiled: false, error: got.error, moving: false, blank: true, flat: true, ms: 0};
+      if (values) view.setValues(values);
+      const frames = [0, 1.5, 3].map(t => view.sample(t));
+      const lum = s => 0.2126 * s[0] + 0.7152 * s[1] + 0.0722 * s[2];
+      const blank = frames.every(f => f.every(s => s[3] < 0.02));
+      const flat = frames.every(f => { const v = f.map(s => lum(s) * s[3]); return Math.max(...v) - Math.min(...v) < 0.015; });
+      const diff = (a, b) => a.reduce((n, s, i) => n + Math.abs(lum(s) * s[3] - lum(b[i]) * b[i][3]), 0) / a.length;
+      const moving = diff(frames[0], frames[1]) > 0.002 || diff(frames[1], frames[2]) > 0.002;
+      const ms = view.measure(4) * (640 * 400) / (canvas.width * canvas.height);
+      const error = blank ? 'It draws nothing.' : flat ? 'It draws one flat colour.' : !moving ? 'It does not move.' : '';
+      return {ok: !error, compiled: true, error, moving, blank, flat, ms: Math.round(ms * 10) / 10};
+    } finally { view.dispose(); }
+  }
+
+  // ---------------------------------------------------------------- readability
+  const lumOf = rgb => { const v = rgb.map(x => x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
+  const ratio = (a, b) => { const [hi, lo] = [lumOf(a), lumOf(b)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05); };
+  // Returns: the veil (0 to 0.95: how much of the page's colour covers the background) that makes
+  //   ink read at 4.5 to 1 over 95 in 100 of samples ([r, g, b, a] 0..1, drawn over bg).
+  function veilFor(samples, bg, ink){
+    const B = rgbOf(bg), I = rgbOf(ink);
+    const over = (s, k) => [0, 1, 2].map(i => { const c = B[i] + (s[i] - B[i]) * (s[3] ?? 1); return c + (B[i] - c) * k; });
+    const list = (samples || []).filter(s => Array.isArray(s) && s.length >= 3); if (!list.length) return 0;
+    for (let k = 0; k <= 0.95 + 1e-9; k += 0.05) {
+      const bad = list.filter(s => ratio(I, over(s, k)) < 4.5).length;
+      if (bad <= list.length * 0.05) return Math.round(k * 100) / 100;
+    }
+    return 0.95;
+  }
+  // Returns: a 12 by 8 grid of pixels of an image or video now, or null when it cannot be read.
+  function sampleMedia(media){
+    try {
+      const c = document.createElement('canvas'); c.width = 12; c.height = 8; const x = c.getContext('2d'); if (!x) return null;
+      x.drawImage(media, 0, 0, 12, 8); const d = x.getImageData(0, 0, 12, 8).data, out = [];
+      for (let i = 0; i < d.length; i += 4) out.push([d[i] / 255, d[i + 1] / 255, d[i + 2] / 255, d[i + 3] / 255]);
+      return out;
+    } catch (_) { return null; }
+  }
+  // The veil a sealed frame's code is given: Haskap cannot see inside it, so it is strong.
+  const CODE_VEIL = 0.6;
+  // Paints veil node over a background: uniform, or (focus) a soft column behind the conversation
+  // (column, the column's left and right in px) with the edges left vivid.
+  function paintVeil(node, k, focus, column, bg){
+    const [r, g, b] = rgbOf(bg).map(x => Math.round(x * 255)), c = a => 'rgba(' + r + ',' + g + ',' + b + ',' + Math.max(0, Math.min(0.95, a)).toFixed(3) + ')';
+    if (!k) { node.style.background = 'none'; return; }
+    if (focus && column) {
+      const inner = Math.min(0.95, k + 0.15), edge = k * 0.3, [L, R] = column;
+      node.style.background = 'linear-gradient(90deg,' + c(edge) + ' 0,' + c(edge) + ' ' + Math.max(0, L - 90) + 'px,' + c(inner) + ' ' + L + 'px,' + c(inner) + ' ' + R + 'px,' + c(edge) + ' ' + (R + 90) + 'px,' + c(edge) + ' 100%)';
+    } else node.style.background = c(k);
+  }
+  function conversationColumn(){
+    const t = document.querySelector?.('#thread'), m = document.querySelector?.('.main');
+    const pick = [t, m].find(n => n && n.getBoundingClientRect && n.getBoundingClientRect().width > 40);
+    if (!pick) return null; const r = pick.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right)];
+  }
+
+  // ---------------------------------------------------------------- storage: pictures, videos, Yours
+  const DB = 'haskap-appearance', STORE = 'images', YOURS = 'yours';
+  function openDB(){ return new Promise(resolve => { try {
+    if (typeof indexedDB === 'undefined' || !indexedDB) { resolve(null); return; }
+    const req = indexedDB.open(DB, 2);
+    req.onupgradeneeded = () => { try { const db = req.result; if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE); if (!db.objectStoreNames.contains(YOURS)) db.createObjectStore(YOURS); } catch (_) {} };
+    req.onsuccess = () => resolve(req.result); req.onerror = () => resolve(null); req.onblocked = () => resolve(null);
+  } catch (_) { resolve(null); } }); }
+  async function inStore(store, mode, fn){ const db = await openDB(); if (!db) return undefined;
+    return new Promise(resolve => { let out; try { const t = db.transaction(store, mode); const req = fn(t.objectStore(store)); req.onsuccess = () => { out = req.result; };
+      t.oncomplete = () => { try { db.close(); } catch (_) {} resolve(out === undefined ? null : out); }; t.onerror = t.onabort = () => { try { db.close(); } catch (_) {} resolve(undefined); }; }
+    catch (_) { try { db.close(); } catch (__) {} resolve(undefined); } }); }
+  const images = {
+    // Returns: true when blob was kept under key.
+    async put(key, blob){ if (!IMG_KEY.test(key) || typeof Blob === 'undefined' || !(blob instanceof Blob)) return false; const r = await inStore(STORE, 'readwrite', s => s.put(blob, key)); if (r !== undefined) forget(key); return r !== undefined; },
+    // Returns: the file kept under key, or null.
+    async get(key){ if (!IMG_KEY.test(key)) return null; const r = await inStore(STORE, 'readonly', s => s.get(key)); return typeof Blob !== 'undefined' && r instanceof Blob ? r : null; },
+    async remove(key){ if (!IMG_KEY.test(key)) return false; forget(key); return (await inStore(STORE, 'readwrite', s => s.delete(key))) !== undefined; },
+    async copy(from, to){ const blob = await images.get(from); return blob ? images.put(to, blob) : false; }
+  };
+  const cache = new Map();
+  function forget(key){ cache.delete(key); if (instance) instance.forget(key); }
+  const newId = () => 'y-' + Array.from(crypto.getRandomValues(new Uint8Array(8)), b => b.toString(36).padStart(2, '0')).join('').slice(0, 12);
+  const KINDS = ['shader', 'code', 'video', 'image'], ORIGINS = ['you', 'haskap', 'upload'];
+  // A record in Yours: {id, name, kind (shader, code, video or image), origin (you, haskap or
+  // upload), lang (html or js, for code), source (a shader's or code's text), media (the key of
+  // its file, for a picture or video), mime, size (bytes), made (ms), values, file (the name of the
+  // file it was uploaded from)}.
+  function cleanRecord(r){
+    if (!r || typeof r !== 'object' || !ITEM_KEY.test(r.id) || !KINDS.includes(r.kind)) return null;
+    const out = {id: r.id, name: cleanName(r.name) || 'Untitled', kind: r.kind, origin: ORIGINS.includes(r.origin) ? r.origin : 'you',
+      size: Number.isFinite(r.size) ? Math.max(0, r.size) : 0, made: Number.isFinite(r.made) ? r.made : 0, values: cleanValues(r.values)};
+    if (cleanName(r.file, 120)) out.file = cleanName(r.file, 120);
+    if (r.kind === 'shader' || r.kind === 'code') out.source = typeof r.source === 'string' ? r.source : '';
+    if (r.kind === 'code') out.lang = r.lang === 'js' ? 'js' : 'html';
+    if (r.kind === 'video' || r.kind === 'image') { out.media = IMG_KEY.test(r.media) ? r.media : 'img-' + r.id; out.mime = typeof r.mime === 'string' ? r.mime.slice(0, 80) : ''; }
+    return out;
+  }
+  const textSize = s => typeof Blob !== 'undefined' ? new Blob([s]).size : String(s).length;
+  const yours = {
+    // Returns: every background in Yours, newest first ([] without storage).
+    async list(){ const all = await inStore(YOURS, 'readonly', s => s.getAll()); return (Array.isArray(all) ? all : []).map(cleanRecord).filter(Boolean).sort((a, b) => b.made - a.made); },
+    async get(id){ if (!ITEM_KEY.test(id || '')) return null; return cleanRecord(await inStore(YOURS, 'readonly', s => s.get(id))); },
+    // Adds a background: {name, kind, origin, source | blob, lang, mime, values}.
+    // Returns: its record, or null when this browser keeps nothing.
+    async add(spec){
+      const id = newId(), rec = cleanRecord({...spec, id, made: Date.now(), size: spec.blob ? spec.blob.size : textSize(spec.source || ''), mime: spec.blob ? spec.blob.type : spec.mime});
+      if (!rec) return null;
+      if (spec.blob) { if (!(await images.put(rec.media, spec.blob))) return null; }
+      const r = await inStore(YOURS, 'readwrite', s => s.put(rec, id)); if (r === undefined) { if (spec.blob) await images.remove(rec.media); return null; }
+      return rec;
+    },
+    // Changes a record (its name, source or values). Returns: the record, or null.
+    async update(id, change){
+      const rec = await yours.get(id); if (!rec) return null;
+      const next = cleanRecord({...rec, ...change, id, kind: rec.kind, media: rec.media});
+      if (typeof change.source === 'string') next.size = textSize(change.source);
+      const r = await inStore(YOURS, 'readwrite', s => s.put(next, id)); if (r === undefined) return null; sources.delete(id); if (instance) instance.forgetItem(id); return next;
+    },
+    rename(id, name){ return cleanName(name) ? yours.update(id, {name}) : Promise.resolve(null); },
+    // Deletes a record and its file. Returns: the bytes freed (0 when nothing was deleted).
+    async remove(id){
+      const rec = await yours.get(id); if (!rec) return 0;
+      if (rec.media) await images.remove(rec.media);
+      const r = await inStore(YOURS, 'readwrite', s => s.delete(id)); sources.delete(id); if (instance) instance.forgetItem(id);
+      return r === undefined ? 0 : rec.size;
+    },
+    // Copies a record (its file too) under "<name> copy". Returns: the new record, or null.
+    async duplicate(id, name){
+      const rec = await yours.get(id); if (!rec) return null;
+      const blob = rec.media ? await images.get(rec.media) : null; if (rec.media && !blob) return null;
+      return yours.add({...rec, name: cleanName(name) || (rec.name + ' copy').slice(0, 60), origin: rec.origin === 'upload' ? 'upload' : 'you', blob: blob || undefined});
+    },
+    // Returns: a small file holding the background (its text, or its file as a data address).
+    async exportBlob(id){
+      const rec = await yours.get(id); if (!rec) return null;
+      const out = {haskap: 'background', version: 1, name: rec.name, kind: rec.kind, values: rec.values};
+      if (rec.source !== undefined) out.source = rec.source; if (rec.lang) out.lang = rec.lang;
+      if (rec.media) { const blob = await images.get(rec.media); if (!blob) return null; out.mime = blob.type; out.data = await new Promise(r => { const f = new FileReader(); f.onload = () => r(String(f.result)); f.onerror = () => r(''); f.readAsDataURL(blob); }); }
+      return new Blob([JSON.stringify(out)], {type: 'application/json'});
+    },
+    // Reads a file made by Export. Returns: the record added. Errors: Error with .reason 'read'.
+    async importFile(file){
+      const fail = () => { const e = new Error('read'); e.reason = 'read'; return e; };
+      let doc; try { doc = JSON.parse(await file.text()); } catch (_) { throw fail(); }
+      if (!doc || doc.haskap !== 'background' || !KINDS.includes(doc.kind)) throw fail();
+      const spec = {name: doc.name, kind: doc.kind, origin: 'you', values: doc.values, lang: doc.lang};
+      if (doc.kind === 'shader' || doc.kind === 'code') { if (typeof doc.source !== 'string') throw fail(); spec.source = doc.source; }
+      else {
+        const m = typeof doc.data === 'string' && doc.data.match(/^data:([\w.+/-]{1,80})?(;base64)?,(.*)$/s); if (!m || !m[2]) throw fail();
+        let bin; try { bin = atob(m[3]); } catch (_) { throw fail(); }
+        const bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        spec.blob = new Blob([bytes], {type: m[1] || doc.mime || ''});
+      }
+      const rec = await yours.add(spec); if (!rec) { const e = new Error('storage'); e.reason = 'storage'; throw e; } return rec;
+    }
+  };
+  // Yours' texts already read, by id.
+  const sources = new Map();
+  async function itemOf(id){ if (sources.has(id)) return sources.get(id); const rec = await yours.get(id); if (rec) sources.set(id, rec); return rec; }
+
+  // ---------------------------------------------------------------- files the person chooses
+  const LIMIT_SIDE = 2560, LIMIT_BYTES = 3 * 1024 * 1024, TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/avif'];
+  const VIDEO_TYPES = ['video/mp4', 'video/webm', 'image/gif', 'image/webp'];
+  // Sizes over which a file is warned about (never refused).
+  const WARN = {image: 25e6, video: 40e6, code: 2e6};
+  // Turns a chosen picture into one fit to keep: JPEG, PNG, WebP or AVIF; one larger than 2560 px
+  // on its long side or 3 MB is scaled and re-encoded (the smallest made is kept, however large).
+  // Returns: a Blob. Errors: Error with .reason 'type' or 'unreadable'.
+  async function prepareImage(file){
+    const fail = reason => { const e = new Error(reason); e.reason = reason; return e; };
+    if (!file || !TYPES.includes(file.type)) throw fail('type');
+    let bitmap; try { bitmap = await decode(file); } catch (_) { throw fail('unreadable'); }
+    const w = bitmap.width, h = bitmap.height; if (!w || !h) throw fail('unreadable');
+    if (Math.max(w, h) <= LIMIT_SIDE && file.size <= LIMIT_BYTES) { bitmap.close?.(); return file; }
+    let scale = Math.min(1, LIMIT_SIDE / Math.max(w, h)), best = null;
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const canvas = document.createElement('canvas'); canvas.width = Math.max(1, Math.round(w * scale)); canvas.height = Math.max(1, Math.round(h * scale));
+      const ctx = canvas.getContext('2d'); ctx.fillStyle = '#FFFFFF'; ctx.fillRect(0, 0, canvas.width, canvas.height); ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      for (const quality of [0.86, 0.72]) {
+        let blob = await new Promise(r => canvas.toBlob(r, 'image/webp', quality));
+        if (!blob || blob.type !== 'image/webp') blob = await new Promise(r => canvas.toBlob(r, 'image/jpeg', quality));
+        if (blob && (!best || blob.size < best.size)) best = blob;
+        if (blob && blob.size <= LIMIT_BYTES) { bitmap.close?.(); return blob; }
+      }
+      scale *= 0.8;
+    }
+    bitmap.close?.(); if (best) return best; throw fail('unreadable');
   }
   async function decode(blob){
-    if(typeof createImageBitmap==='function')return createImageBitmap(blob);
-    const url=URL.createObjectURL(blob);
-    try{const img=new Image();img.src=url;await img.decode();return img;}finally{URL.revokeObjectURL(url);}
+    if (typeof createImageBitmap === 'function') return createImageBitmap(blob);
+    const url = URL.createObjectURL(blob);
+    try { const img = new Image(); img.src = url; await img.decode(); return img; } finally { URL.revokeObjectURL(url); }
   }
-  const css=`
+  // Returns: what a chosen file is: 'image', 'video' (MP4, WebM, GIF or animated WebP chosen as a
+  //   video), 'shader' (.glsl, .frag), 'code' (.html, .htm, .js) or '' for anything else.
+  function fileKind(file, wanted){
+    const name = String(file?.name || '').toLowerCase(), type = String(file?.type || '');
+    if (/\.(glsl|frag)$/.test(name)) return 'shader';
+    if (/\.(html?|m?js)$/.test(name) || type === 'text/html' || type === 'text/javascript') return 'code';
+    if (wanted === 'video' && (VIDEO_TYPES.includes(type) || /\.(mp4|webm|gif|webp)$/.test(name))) return 'video';
+    if (TYPES.includes(type)) return 'image';
+    if (VIDEO_TYPES.includes(type)) return 'video';
+    return '';
+  }
+  const playsAsImage = mime => /^image\//.test(mime || '');
+
+  // ---------------------------------------------------------------- a background drawn in a box
+  // Draws background b (preferences, or {effect, source, values, ...}) into host: the page's
+  // previews (Settings, Describe a theme). opts: theme() for the colours, scale, fps, still
+  // (one frame), onReady({ok, error}).
+  // Returns: {stop(), setValues(v), setSource(src) → Promise, sample() → samples | null, view}.
+  function preview(host, b, opts = {}){
+    const box = document.createElement('div'); box.className = 'ab-preview'; box.style.cssText = 'position:absolute;inset:0;overflow:hidden;pointer-events:none';
+    host.append(box);
+    const effect = b?.effect || 'off', kind = kindOf(effect); let view = null, url = '', media = null, stopped = false;
+    const reduced = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const still = opts.still || b?.paused || reduced;
+    const api = {view: null, stop(){ stopped = true; view?.dispose(); if (url) try { URL.revokeObjectURL(url); } catch (_) {} box.remove(); },
+      setValues(v){ view?.setValues(v); }, async setSource(src){ if (!view) return {ok: false, error: ''}; const r = await view.setSource(src); if (r.ok && !still) view.start(); else if (r.ok) view.still(); return r; },
+      sample(){ if (view) return view.sample(); if (media) return sampleMedia(media); return null; }};
+    if (kind === 'shader') {
+      const canvas = document.createElement('canvas'); canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%'; box.append(canvas);
+      view = api.view = shaderView(canvas, {theme: opts.theme, scale: opts.scale || 1, fps: opts.fps || 30, maxSide: opts.maxSide || 900});
+      const src = READY[effect] ? READY[effect].source : b.source;
+      if (!view) opts.onReady?.({ok: false, error: 'This browser has no WebGL.'});
+      else { view.setValues(b.values || {}); (async () => { const s = typeof src === 'string' ? src : (await itemOf(b.item))?.source || ''; const r = await view.setSource(s); if (stopped) return; if (r.ok) { if (still) view.still(); else view.start(); } opts.onReady?.(r); })(); }
+    } else if (kind === 'image' || kind === 'video') {
+      (async () => {
+        const blob = b.blob || (b.image ? await images.get(b.image) : null); if (stopped || !blob) { opts.onReady?.({ok: !!blob, error: ''}); return; }
+        url = URL.createObjectURL(blob);
+        const asImage = kind === 'image' || playsAsImage(blob.type);
+        media = document.createElement(asImage ? 'img' : 'video'); media.src = url; media.alt = '';
+        media.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover';
+        media.style.filter = b.blur ? 'blur(' + Math.round(b.blur / 2) + 'px)' : 'none'; media.style.transform = b.blur ? 'scale(1.06)' : 'none';
+        if (!asImage) { media.muted = true; media.loop = true; media.playsInline = true; if (!still) media.autoplay = true; }
+        box.append(media);
+        if (kind === 'image') { const dim = document.createElement('div'); dim.style.cssText = 'position:absolute;inset:0;background:var(--bg)'; dim.style.opacity = String((b.dim ?? 30) / 100); box.append(dim); }
+        opts.onReady?.({ok: true, error: ''});
+      })();
+    } else if (kind === 'code') {
+      (async () => { const rec = typeof b.source === 'string' ? {source: b.source, lang: b.lang} : await itemOf(b.item); if (stopped || !rec) return; sealedFrame(box, rec.lang === 'js' ? 'js' : 'html', rec.source, still); opts.onReady?.({ok: true, error: ''}); })();
+    }
+    return api;
+  }
+  // Puts code in a sealed frame inside host: sandbox allow-scripts (no same origin), the frame's
+  // own policy with no network, pointer-events none. Returns: the iframe.
+  function sealedFrame(host, lang, code, still){
+    const f = document.createElement('iframe'); f.setAttribute('sandbox', 'allow-scripts'); f.setAttribute('aria-hidden', 'true'); f.tabIndex = -1;
+    f.setAttribute('referrerpolicy', 'no-referrer'); f.title = 'Background'; f.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;border:0;pointer-events:none;background:transparent';
+    f.addEventListener('load', () => { try { f.contentWindow.postMessage({type: 'run', kind: lang === 'js' ? 'js' : 'html', code: String(code || '')}, '*');
+      if (still) setTimeout(() => { try { f.contentWindow.postMessage({type: 'pause', paused: true}, '*'); } catch (_) {} }, 400); } catch (_) {} }, {once: true});
+    f.src = FRAME_URL; host.append(f); return f;
+  }
+
+  // ---------------------------------------------------------------- the page's background
+  const css = `
 .haskap-backdrop{position:fixed;inset:0;z-index:0;overflow:hidden;pointer-events:none;isolation:isolate;contain:strict}
 .haskap-backdrop[hidden]{display:none}.haskap-backdrop~.app,.haskap-backdrop~.demo-banner{position:relative;z-index:1}
-.haskap-backdrop canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.haskap-backdrop canvas,.haskap-backdrop iframe,.haskap-backdrop video,.haskap-backdrop img{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;border:0}
 .haskap-backdrop>[data-only]{display:none}
-.haskap-backdrop[data-renderer=aurora]>[data-only~=aurora],.haskap-backdrop[data-renderer=silk]>[data-only~=silk],.haskap-backdrop[data-renderer=tide]>[data-only~=tide],.haskap-backdrop[data-renderer=image]>[data-only~=image],.haskap-backdrop[data-renderer=bokeh]>[data-only~=bokeh],.haskap-backdrop[data-renderer=custom]>[data-only~=custom]{display:block}
-.haskap-backdrop-lights{position:absolute;inset:-24%;pointer-events:none}
-.haskap-backdrop-light{position:absolute;inset:0;background:radial-gradient(ellipse at 30% 35%,var(--ab-a),transparent 57%);opacity:.7;transform:translate3d(-6%,2%,0) rotate(-12deg) scale(1.1)}
-.haskap-backdrop-light:nth-child(2){background:radial-gradient(ellipse at 70% 62%,var(--ab-b),transparent 55%);transform:translate3d(6%,-3%,0) rotate(15deg) scale(1.08)}
-.haskap-backdrop-light:nth-child(3){background:radial-gradient(ellipse at 58% 20%,var(--ab-c),transparent 53%);transform:translate3d(2%,5%,0) rotate(-5deg) scale(1.14)}
-.haskap-backdrop-tide{position:absolute;left:0;right:0;bottom:0;height:62%}
-.haskap-backdrop-wave{position:absolute;left:0;bottom:0;width:200%;height:100%;color:var(--ab-a);will-change:transform}
-.haskap-backdrop-wave svg{display:block;width:100%;height:100%}
-.haskap-backdrop-wave:nth-child(2){height:78%;color:var(--ab-b);opacity:.8}.haskap-backdrop-wave:nth-child(3){height:52%;color:var(--ab-c);opacity:.7}
-.haskap-backdrop-bokeh{position:absolute;inset:0}
-.haskap-backdrop-orb{position:absolute;width:var(--s);height:var(--s);border-radius:50%;background:radial-gradient(circle,var(--c) 0 52%,transparent 70%);box-shadow:inset 0 0 0 1px var(--c);opacity:.55;will-change:transform,opacity}
-.haskap-backdrop-custom,.ab-custom{position:absolute;inset:0;overflow:hidden}
-.haskap-backdrop-picture{position:absolute;inset:0}
+.haskap-backdrop[data-renderer=shader]>[data-only~=shader],.haskap-backdrop[data-renderer=image]>[data-only~=image],.haskap-backdrop[data-renderer=video]>[data-only~=video],.haskap-backdrop[data-renderer=code]>[data-only~=code]{display:block}
+.haskap-backdrop video,.haskap-backdrop img{object-fit:cover}
 .haskap-backdrop-picture canvas{transform:scale(var(--ab-zoom,1))}
 .haskap-backdrop-dim{position:absolute;inset:0;background:var(--bg);opacity:var(--ab-dim,0)}
-.haskap-backdrop[data-animate=false] *{animation-play-state:paused!important}
-@media(prefers-reduced-motion:no-preference){
-.haskap-backdrop-light{animation:ab-drift-a var(--ab-speed,24s) ease-in-out infinite;animation-delay:calc(var(--ab-speed,24s) * -.27)}.haskap-backdrop-light:nth-child(2){animation:ab-drift-b calc(var(--ab-speed,24s) * 1.31) ease-in-out infinite;animation-delay:calc(var(--ab-speed,24s) * -.63)}.haskap-backdrop-light:nth-child(3){animation:ab-drift-c calc(var(--ab-speed,24s) * 1.73) ease-in-out infinite;animation-delay:calc(var(--ab-speed,24s) * -.91)}
-.haskap-backdrop-wave{animation:ab-tide calc(var(--ab-speed,24s) * 1.2) linear infinite}.haskap-backdrop-wave:nth-child(2){animation-duration:calc(var(--ab-speed,24s) * .9);animation-direction:reverse}.haskap-backdrop-wave:nth-child(3){animation-duration:calc(var(--ab-speed,24s) * .65)}
-.haskap-backdrop-orb{animation:ab-bokeh calc(var(--ab-speed,24s) * var(--k)) ease-in-out infinite;animation-delay:calc(var(--ab-speed,24s) * var(--k) * -.4)}
-:is(.haskap-backdrop,[data-ab-live]) .ab-c-drift{animation:ab-c-drift var(--d) ease-in-out infinite;animation-delay:calc(var(--d) * var(--k) * -1)}
-:is(.haskap-backdrop,[data-ab-live]) .ab-c-float{animation:ab-c-float var(--d) ease-in-out infinite alternate,ab-c-glow var(--d2) ease-in-out infinite alternate;animation-delay:calc(var(--d) * var(--k) * -1),calc(var(--d2) * var(--k) * -1)}
-:is(.haskap-backdrop,[data-ab-live]) .ab-c-flow{animation:ab-c-flow var(--d) linear infinite;animation-direction:var(--dir,normal)}
-:is(.haskap-backdrop,[data-ab-live]) .ab-c-spin{animation:ab-c-spin var(--d) linear infinite}}
-@keyframes ab-drift-a{50%{transform:translate3d(9%,-7%,0) rotate(12deg) scale(1.22)}}
-@keyframes ab-drift-b{50%{transform:translate3d(-8%,8%,0) rotate(-9deg) scale(1.2)}}
-@keyframes ab-drift-c{50%{transform:translate3d(-5%,-9%,0) rotate(11deg) scale(1.04)}}
-@keyframes ab-tide{to{transform:translate3d(-50%,0,0)}}
-@keyframes ab-bokeh{50%{transform:translate3d(var(--dx),var(--dy),0) scale(1.12);opacity:.95}}
-@keyframes ab-c-drift{50%{transform:translate3d(var(--dx),var(--dy),0) scale(var(--sc))}}
-@keyframes ab-c-float{to{transform:translate3d(var(--dx),var(--dy),0)}}@keyframes ab-c-glow{from{opacity:.3}to{opacity:1}}
-@keyframes ab-c-flow{to{transform:translate3d(-50%,0,0)}}
-@keyframes ab-c-spin{from{transform:translate(-50%,-50%) rotate(0deg)}to{transform:translate(-50%,-50%) rotate(360deg)}}
-@media(prefers-reduced-motion:reduce){.haskap-backdrop *{animation:none!important}[data-ab-live] *{animation:none!important}}
+.haskap-backdrop-veil{position:absolute;inset:0;pointer-events:none}
 @media(forced-colors:active){.haskap-backdrop{display:none!important}}
-@media(prefers-reduced-transparency:reduce){.haskap-backdrop:not([data-renderer=image]){display:none!important}}
+@media(prefers-reduced-transparency:reduce){.haskap-backdrop:not([data-renderer=image]):not([data-renderer=video]){display:none!important}}
 `;
-  const vertex=`attribute vec2 aPosition;void main(){gl_Position=vec4(aPosition,0.,1.);}`;
-  // Analytic periodic domain warping: no textures, fbm loops or blur passes.
-  // Transparent output leaves the user's actual page background intact.
-  const fragment=`precision mediump float;uniform vec2 uResolution;uniform float uPhase;uniform vec3 uA;uniform vec3 uB;uniform vec3 uC;
-void main(){vec2 uv=gl_FragCoord.xy/uResolution;vec2 p=(uv-.5)*vec2(uResolution.x/uResolution.y,1.);float warp=sin(p.y*3.6+sin(p.x*2.4+uPhase))*.45;
-float ribbon=sin(p.x*3.7+warp+sin(uPhase)*.7);float fold=sin(p.y*4.1+cos(uPhase)*.65+ribbon*.8);float silk=pow(.5+.5*sin(ribbon*3.+fold*1.6),2.);
-vec3 col=mix(uA,uB,smoothstep(-1.,1.,fold));col=mix(col,uC,smoothstep(.1,.95,silk)*.7);float alpha=(.1+silk*.4)*(1.-smoothstep(.1,1.3,length(p*.65)));gl_FragColor=vec4(col,alpha);}`;
-  function webgl(canvas){
-    let gl;try{gl=canvas.getContext('webgl',{alpha:true,premultipliedAlpha:false,antialias:false,depth:false,stencil:false,powerPreference:'low-power',preserveDrawingBuffer:false});}catch(_){return null;}
-    if(!gl)return null;
-    const shaders=[],program=gl.createProgram();let buffer=null;
-    const dispose=()=>{if(buffer)gl.deleteBuffer(buffer);for(const shader of shaders)gl.deleteShader(shader);if(program)gl.deleteProgram(program);};
-    try{
-      for(const [kind,source] of [[gl.VERTEX_SHADER,vertex],[gl.FRAGMENT_SHADER,fragment]]){
-        const shader=gl.createShader(kind);shaders.push(shader);gl.shaderSource(shader,source);gl.compileShader(shader);
-        if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS))throw Error('Shader unavailable');gl.attachShader(program,shader);
-      }
-      gl.linkProgram(program);if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error('Shader unavailable');
-      gl.useProgram(program);buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
-      gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
-      const position=gl.getAttribLocation(program,'aPosition');gl.enableVertexAttribArray(position);gl.vertexAttribPointer(position,2,gl.FLOAT,false,0,0);
-      const loc=Object.fromEntries(['uResolution','uPhase','uA','uB','uC'].map(key=>[key,gl.getUniformLocation(program,key)]));
-      return {draw(phase,colors){gl.viewport(0,0,canvas.width,canvas.height);gl.useProgram(program);gl.uniform2f(loc.uResolution,canvas.width,canvas.height);gl.uniform1f(loc.uPhase,phase);
-        colors.forEach((hex,i)=>gl.uniform3fv(loc[['uA','uB','uC'][i]],hex.slice(1).match(/../g).map(n=>parseInt(n,16)/255)));gl.drawArrays(gl.TRIANGLES,0,3);},dispose};
-    }catch(_){dispose();return null;}
-  }
-  // Bokeh: [left %, top %, size px, colour, pace, drift x, drift y].
-  const ORBS=[[10,20,120,0,1.2,30,-20],[28,70,80,1,1.5,-25,20],[45,30,160,2,1.0,20,25],[62,75,100,0,1.3,-30,-15],[78,25,140,1,1.1,25,20],[90,60,70,2,1.6,-20,-25],[20,45,60,2,1.4,15,-30],[70,48,90,0,1.25,-15,25]];
-  const NS='http://www.w3.org/2000/svg';
-  // ---- An animation of one's own, drawn from its spec (validateCustom) and nothing else.
-  // The same scene every visit: places and paces come from a small seeded generator.
-  function seeded(seed){let a=seed>>>0;return()=>{a=(a+0x6D2B79F5)>>>0;let t=a;t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return ((t^(t>>>14))>>>0)/4294967296;};}
-  // Speed 1 to 10: the share of the background's cycle (One cycle takes) one movement takes.
-  const PACE=[2.6,2.1,1.7,1.4,1.2,1,.85,.7,.58,.48];
-  const styled=(node,values)=>{for(const [k,v] of Object.entries(values))node.style.setProperty(k,v);return node;};
-  // Returns: a still scene of spec's layers (a div). Inside the page's background, or a node
-  //   marked data-ab-live, it moves: transform and opacity only, never faster than one movement
-  //   in 3 seconds. Only validated numbers and #RRGGBB colours are written into its styles.
-  function customLayers(raw){
-    const spec=validateCustom(raw),root=document.createElement('div');root.className='ab-custom';
-    if(!spec)return root;
-    spec.layers.forEach((L,li)=>{
-      const box=styled(document.createElement('div'),{position:'absolute',inset:'0',overflow:'hidden',opacity:String(L.opacity/100)});
-      box.className='ab-c-layer';box.dataset.kind=L.kind;
-      const rand=seeded(li*7919+L.count*131+L.size*17+L.direction*3+L.colors.length);
-      const rad=L.direction*Math.PI/180,ux=Math.cos(rad),uy=Math.sin(rad),soft=L.softness/10,color=i=>L.colors[i%L.colors.length];
-      const time=k=>'max(3s, calc(var(--ab-speed, 24s) * '+(PACE[L.speed-1]*k).toFixed(3)+'))';
-      const piece=(cls,values)=>{const n=styled(document.createElement('div'),{position:'absolute',...values});n.className=cls;box.append(n);return n;};
-      if(L.kind==='blobs')for(let i=0;i<L.count;i++){
-        // Drifting soft blobs: 15% to 60% of the width across, out along the direction and back.
-        const w=10+L.size*5,far=20+rand()*25,side=(rand()-.5)*20;
-        piece('ab-c-drift',{left:(rand()*100).toFixed(1)+'%',top:(rand()*100).toFixed(1)+'%',width:w+'%','aspect-ratio':'1','margin-left':(-w/2)+'%','margin-top':(-w/2)+'%','border-radius':'50%',
-          background:'radial-gradient(circle closest-side, '+color(i)+' '+Math.round((1-soft)*90)+'%, transparent 100%)',
-          '--dx':(ux*far-uy*side).toFixed(1)+'%','--dy':(uy*far+ux*side).toFixed(1)+'%','--sc':(1.05+rand()*.15).toFixed(2),'--d':time(1+rand()*.6),'--k':rand().toFixed(2)});
-      }
-      else if(L.kind==='particles')for(let i=0;i<L.count;i++){
-        // Floating dots: 4 to 22 pixels, gliding along the direction and back, brightening.
-        const d=2+L.size*2,far=40+L.size*6+rand()*60;
-        piece('ab-c-float',{left:(rand()*100).toFixed(1)+'%',top:(rand()*100).toFixed(1)+'%',width:d+'px',height:d+'px','border-radius':'50%',
-          background:'radial-gradient(circle closest-side, '+color(i)+' '+Math.round((1-soft)*80)+'%, transparent 100%)',
-          '--dx':Math.round(ux*far)+'px','--dy':Math.round(uy*far)+'px','--d':time(.5+rand()*.5),'--d2':time(.2+rand()*.15),'--k':rand().toFixed(2)});
-      }
-      else if(L.kind==='waves')for(let i=0;i<L.count;i++){
-        // Waves along the bottom: a row of soft crests twice the width, sliding one width and
-        // starting over (seamless: one width holds a whole number of crests).
-        const crests=Math.min(5,Math.max(2,5-Math.floor(L.size/3))),high=(15+L.size*4.5)*(1-i*.22);
-        piece('ab-c-flow',{left:'0',bottom:'0',width:'200%',height:high.toFixed(1)+'%',opacity:String(1-i*.2),
-          background:'radial-gradient(ellipse farthest-side at 50% 100%, '+color(i)+' '+Math.round((1-soft)*92)+'%, transparent 100%) '+(i*31)+'% 100% / '+(100/(2*crests)).toFixed(4)+'% 100% repeat-x',
-          '--d':time(1.2+i*.35),'--dir':ux<0?'normal':'reverse'});
-      }
-      else{
-        // A slowly turning gradient, starting at the direction's angle, faded at its edge.
-        const outer=40+L.size*6,inner=Math.round(outer*(1-soft)),mask='radial-gradient(ellipse at 50% 50%, #000 '+inner+'%, transparent '+outer+'%)';
-        styled(box,{'-webkit-mask':mask,mask});
-        const stops=L.colors.length>1?[...L.colors,L.colors[0]]:[L.colors[0],'transparent',L.colors[0]];
-        piece('ab-c-spin',{left:'50%',top:'50%',width:'max(150%, 150vh)','aspect-ratio':'1',transform:'translate(-50%, -50%)',
-          background:'conic-gradient(from '+L.direction+'deg, '+stops.join(', ')+')','--d':time(4)});
-      }
-      root.append(box);
-    });
-    return root;
-  }
   function scene(layer){
-    const part=(cls,only)=>{const node=document.createElement('div');node.className=cls;node.setAttribute('data-only',only);return node;};
-    const lights=part('haskap-backdrop-lights','aurora');
-    for(let i=0;i<3;i++){const light=document.createElement('div');light.className='haskap-backdrop-light';lights.append(light);}
-    const canvas=document.createElement('canvas');canvas.setAttribute('aria-hidden','true');
-    layer.append(lights,canvas);
-    const tide=part('haskap-backdrop-tide','tide');
-    // One seamless wave 1440 units long, drawn twice side by side so a half-width slide loops.
-    const wave='M0 160C240 100 480 100 720 160S1200 220 1440 160L1440 320L0 320Z';
-    for(let i=0;i<3;i++){const box=document.createElement('div');box.className='haskap-backdrop-wave';
-      if(document.createElementNS){const svg=document.createElementNS(NS,'svg');svg.setAttribute('viewBox','0 0 2880 320');svg.setAttribute('preserveAspectRatio','none');
-        for(const dx of [0,1440]){const path=document.createElementNS(NS,'path');path.setAttribute('d',wave);path.setAttribute('transform','translate('+dx+' 0)');path.setAttribute('fill','currentColor');path.setAttribute('fill-opacity','.42');svg.append(path);}
-        box.append(svg);}
-      tide.append(box);}
-    // Bokeh: large soft discs of out-of-focus light, drifting and brightening.
-    const bokeh=part('haskap-backdrop-bokeh','bokeh');
-    for(const [x,y,sz,c,k,dx,dy] of ORBS){const o=document.createElement('div');o.className='haskap-backdrop-orb';o.style.left=x+'%';o.style.top=y+'%';
-      for(const [name,value] of [['--s',sz+'px'],['--c','var(--ab-'+'abc'[c]+')'],['--k',String(k)],['--dx',dx+'px'],['--dy',dy+'px']])o.style.setProperty(name,value);bokeh.append(o);}
-    // An animation of one's own: drawn into this part when chosen (mount's refresh).
-    const custom=part('haskap-backdrop-custom','custom');
-    const picture=part('haskap-backdrop-picture','image');const photo=document.createElement('canvas');photo.setAttribute('aria-hidden','true');picture.append(photo);
-    const dim=part('haskap-backdrop-dim','image');
-    layer.append(tide,bokeh,custom,picture,dim);
-    return {canvas,photo,custom};
+    const part = (tag, cls, only) => { const node = document.createElement(tag); node.className = cls; if (only) node.setAttribute('data-only', only); return node; };
+    const canvas = part('canvas', 'haskap-backdrop-shader', 'shader'); canvas.setAttribute('aria-hidden', 'true');
+    const picture = part('div', 'haskap-backdrop-picture', 'image'), photo = document.createElement('canvas'); photo.setAttribute('aria-hidden', 'true'); picture.append(photo);
+    const video = part('div', 'haskap-backdrop-media', 'video'), code = part('div', 'haskap-backdrop-code', 'code');
+    const dim = part('div', 'haskap-backdrop-dim', 'image video'), veil = part('div', 'haskap-backdrop-veil');
+    layer.append(canvas, picture, video, code, dim, veil);
+    return {canvas, photo, video, code, veil};
   }
-  function mount(container=document.body){
-    if(instance)instance.destroy();
+  function mount(container = document.body){
+    if (instance) instance.destroy();
     ensureCSS();
-    const layer=document.createElement('div');layer.className='haskap-backdrop';layer.setAttribute('aria-hidden','true');layer.setAttribute('inert','');
-    const {canvas,photo,custom}=scene(layer);container.prepend(layer);
-    // The animation of one's own drawn in the custom part, by its spec ('' when none is).
-    let customDrawn='';
-    const media=query=>typeof window.matchMedia==='function'?window.matchMedia(query):{matches:false};
-    const reduced=media('(prefers-reduced-motion: reduce)'),transparency=media('(prefers-reduced-transparency: reduce)'),forced=media('(forced-colors: active)');
-    let renderer=null,failed=false,failureReason='',raf=0,wait=0,last=0,phase=0,lastDraw=-Infinity,inView=true,destroyed=false,observer=null,state;
-    // The picture in use: its key, the decoded image (or null while loading or missing).
-    let picture={key:'',image:null,loading:false,done:false,drawn:''};
-    const stop=()=>{if(raf)window.cancelAnimationFrame(raf);raf=0;if(wait)clearTimeout(wait);wait=0;last=0;};
-    const release=()=>{if(renderer)renderer.dispose();renderer=null;};
-    function size(){const w=Math.max(1,window.innerWidth||1),h=Math.max(1,window.innerHeight||1);
-      const ratio=Math.min(window.devicePixelRatio||1,1.5,960/w,640/h);canvas.width=Math.max(1,Math.round(w*ratio));canvas.height=Math.max(1,Math.round(h*ratio));}
-    function draw(){if(renderer)renderer.draw(phase,prefs.colors);}
-    function frame(now){raf=0;if(destroyed||!state.animate||state.renderer!=='silk')return;
-      if(last)phase=(phase+Math.min((now-last)/1000,.1)/prefs.speed*Math.PI*2)%(Math.PI*2);last=now;
-      // ~30 fps: the next frame is asked for only ~31 ms after this draw (it lands on the following
-      // vsync), so the compositor is not woken at the display's full rate (60-120 Hz) for frames
-      // that would draw nothing. The wall clock decides, as some hosts pass a stale frame time.
-      const real=performance.now();if(real-lastDraw>=30){draw();lastDraw=real;}
-      wait=setTimeout(()=>{wait=0;if(!destroyed&&state.animate&&state.renderer==='silk')raf=window.requestAnimationFrame(frame);},Math.max(0,lastDraw+31-performance.now()));}
-    // Loads the picture prefs name (once per key) and draws again when it is ready.
-    function loadPicture(){
-      const key=prefs.effect==='image'?prefs.image:'';
-      if(key===picture.key&&(picture.loading||picture.done))return;
-      picture={key,image:null,loading:!!key,done:!key,drawn:''};if(!key)return;
-      (async()=>{let image=null;try{let blob=cache.get(key);if(!blob){blob=await images.get(key);if(blob)cache.set(key,blob);}if(blob)image=await decode(blob);}catch(_){image=null;}
-        if(destroyed||picture.key!==key)return;picture.image=image;picture.loading=false;picture.done=true;refresh();})();
+    const layer = document.createElement('div'); layer.className = 'haskap-backdrop'; layer.setAttribute('aria-hidden', 'true'); layer.setAttribute('inert', '');
+    const {canvas, photo, video, code, veil} = scene(layer); container.prepend(layer);
+    const media = query => typeof window.matchMedia === 'function' ? window.matchMedia(query) : {matches: false};
+    const reduced = media('(prefers-reduced-motion: reduce)'), transparency = media('(prefers-reduced-transparency: reduce)'), forced = media('(forced-colors: active)');
+    let view = null, failed = false, failureReason = '', inView = true, destroyed = false, observer = null, state = rendererState(prefs), shown = '', error = '';
+    let frameMs = 0, heavy = false, veilNow = 0, samples = null, sampleTimer = 0, colors = themeColors();
+    // What is loaded: one's own shader or code (by item), a picture or video (by key).
+    let src = {key: '', rec: null, loading: false}, file = {key: '', blob: null, image: null, loading: false, drawn: ''};
+    let frame = null, mediaNode = null, mediaURL = '';
+    const shaderSource = () => READY[prefs.effect] ? READY[prefs.effect].source : prefs.effect === 'shader' && src.rec ? src.rec.source : '';
+    function release(){ if (view) view.dispose(); view = null; shown = ''; }
+    function loadSource(){
+      const key = prefs.effect === 'shader' || prefs.effect === 'code' ? prefs.item : '';
+      if (key === src.key && (src.loading || src.rec || !key)) return;
+      src = {key, rec: null, loading: !!key}; if (!key) return;
+      itemOf(key).then(rec => { if (destroyed || src.key !== key) return; src.rec = rec && (rec.kind === 'shader' || rec.kind === 'code') ? rec : null; src.loading = false; refresh(); });
+    }
+    function loadFile(){
+      const key = prefs.effect === 'image' || prefs.effect === 'video' ? prefs.image : '';
+      if (key === file.key && (file.loading || file.blob || !key)) return;
+      file = {key, blob: null, image: null, loading: !!key, drawn: ''}; if (!key) return;
+      (async () => { let blob = cache.get(key); if (!blob) { blob = await images.get(key); if (blob) cache.set(key, blob); }
+        let image = null; if (blob && prefs.effect === 'image') { try { image = await decode(blob); } catch (_) { image = null; } }
+        if (destroyed || file.key !== key) return; file.blob = blob; file.image = image; file.loading = false; refresh(); })();
     }
     // Draws the picture to cover the window, blurred as asked (on the canvas, once per change).
     function paintPicture(){
-      const image=picture.image;if(!image)return;
-      const w=Math.max(1,window.innerWidth||1),h=Math.max(1,window.innerHeight||1),ratio=Math.min(window.devicePixelRatio||1,2);
-      const signature=[picture.key,w,h,ratio,prefs.blur].join(':');if(picture.drawn===signature)return;picture.drawn=signature;
-      photo.width=Math.round(w*ratio);photo.height=Math.round(h*ratio);
-      const ctx=photo.getContext&&photo.getContext('2d');if(!ctx)return;
-      const iw=image.width,ih=image.height,scale=Math.max(photo.width/iw,photo.height/ih),dw=iw*scale,dh=ih*scale,dx=(photo.width-dw)/2,dy=(photo.height-dh)/2;
-      const blur=prefs.blur*ratio;
-      if(blur&&'filter' in ctx){ctx.filter='blur('+blur+'px)';ctx.drawImage(image,dx,dy,dw,dh);ctx.filter='none';}
-      else if(blur){// No canvas filter here (older WebKit): draw small, then smooth it back up.
-        const f=Math.max(1,blur/2),tmp=document.createElement('canvas');tmp.width=Math.max(1,Math.round(photo.width/f));tmp.height=Math.max(1,Math.round(photo.height/f));
-        const t=tmp.getContext('2d');t.imageSmoothingQuality='high';t.drawImage(image,dx/f,dy/f,dw/f,dh/f);ctx.imageSmoothingQuality='high';ctx.drawImage(tmp,0,0,photo.width,photo.height);}
-      else ctx.drawImage(image,dx,dy,dw,dh);
-      layer.style.setProperty('--ab-zoom',blur?String(1+Math.min(.08,prefs.blur/300)):'1');
+      const image = file.image; if (!image) return;
+      const w = Math.max(1, window.innerWidth || 1), h = Math.max(1, window.innerHeight || 1), r = Math.min(window.devicePixelRatio || 1, 2);
+      const signature = [file.key, w, h, r, prefs.blur].join(':'); if (file.drawn === signature) return; file.drawn = signature;
+      photo.width = Math.round(w * r); photo.height = Math.round(h * r);
+      const ctx = photo.getContext && photo.getContext('2d'); if (!ctx) return;
+      const iw = image.width, ih = image.height, scale = Math.max(photo.width / iw, photo.height / ih), dw = iw * scale, dh = ih * scale, dx = (photo.width - dw) / 2, dy = (photo.height - dh) / 2;
+      const blur = prefs.blur * r;
+      if (blur && 'filter' in ctx) { ctx.filter = 'blur(' + blur + 'px)'; ctx.drawImage(image, dx, dy, dw, dh); ctx.filter = 'none'; }
+      else if (blur) { const f = Math.max(1, blur / 2), tmp = document.createElement('canvas'); tmp.width = Math.max(1, Math.round(photo.width / f)); tmp.height = Math.max(1, Math.round(photo.height / f));
+        const t = tmp.getContext('2d'); t.imageSmoothingQuality = 'high'; t.drawImage(image, dx / f, dy / f, dw / f, dh / f); ctx.imageSmoothingQuality = 'high'; ctx.drawImage(tmp, 0, 0, photo.width, photo.height); }
+      else ctx.drawImage(image, dx, dy, dw, dh);
+      layer.style.setProperty('--ab-zoom', blur ? String(1 + Math.min(0.08, prefs.blur / 300)) : '1');
+      samples = sampleMedia(photo);
     }
-    function refresh(){if(destroyed)return;stop();
-      loadPicture();
-      const env=()=>({hidden:document.hidden,inView,reducedMotion:reduced.matches,reducedTransparency:transparency.matches,forcedColors:forced.matches,webgl:!failed,image:!!picture.image});
-      state=rendererState(prefs,env());
-      layer.hidden=!state.visible;layer.dataset.animate=String(state.animate);
-      layer.style.opacity=String(state.renderer==='image'?1:Math.min(1,prefs.intensity*(GAIN[state.renderer]||1)));layer.style.setProperty('--ab-speed',prefs.speed+'s');
-      layer.style.setProperty('--ab-dim',String(prefs.dim/100));
-      ['--ab-a','--ab-b','--ab-c'].forEach((key,i)=>layer.style.setProperty(key,prefs.colors[i]));
-      if(state.renderer==='silk'&&state.visible&&!renderer){renderer=webgl(canvas);if(!renderer){failed=true;failureReason='webgl-unavailable';state=rendererState(prefs,env());}}
-      layer.dataset.renderer=state.renderer;layer.dataset.fallback=prefs.effect==='silk'&&failed?failureReason:'';canvas.hidden=state.renderer!=='silk';
-      if(!state.enabled||prefs.effect!=='silk')release();
-      if(state.visible&&state.renderer==='silk'){size();draw();if(state.animate)raf=window.requestAnimationFrame(frame);}
-      if(state.visible&&state.renderer==='image')paintPicture();
-      // Drawn again only when its spec changes; let go when another background is in use.
-      const wanted=state.visible&&state.renderer==='custom'?JSON.stringify(prefs.custom):'';
-      if(wanted!==customDrawn){if(custom.replaceChildren)custom.replaceChildren();else custom.children=[];if(wanted)custom.append(customLayers(prefs.custom));customDrawn=wanted;}
+    // The video or GIF: played muted and looped, blurred as asked; still when it should not move.
+    function paintVideo(animate){
+      if (!file.blob) return;
+      const sig = file.key;
+      if (!mediaNode || mediaNode.dataset.key !== sig) {
+        video.replaceChildren(); if (mediaURL) URL.revokeObjectURL(mediaURL); mediaURL = URL.createObjectURL(file.blob);
+        const asImage = playsAsImage(file.blob.type);
+        mediaNode = document.createElement(asImage ? 'img' : 'video'); mediaNode.dataset.key = sig; mediaNode.alt = '';
+        if (!asImage) { mediaNode.muted = true; mediaNode.loop = true; mediaNode.playsInline = true; mediaNode.addEventListener('loadeddata', () => { samples = sampleMedia(mediaNode); scheduleVeil(); }); }
+        else mediaNode.addEventListener('load', () => { samples = sampleMedia(mediaNode); scheduleVeil(); });
+        mediaNode.src = mediaURL; video.append(mediaNode);
+      }
+      mediaNode.style.filter = prefs.blur ? 'blur(' + prefs.blur + 'px)' : 'none'; mediaNode.style.transform = prefs.blur ? 'scale(1.06)' : 'none';
+      if (mediaNode.tagName === 'VIDEO') { if (animate) mediaNode.play?.().catch?.(() => {}); else mediaNode.pause?.(); }
+      else {
+        // A GIF cannot be held: a still copy is drawn over it and the moving one hidden.
+        let still = video.querySelector('canvas');
+        if (!animate) { if (!still && mediaNode.complete && mediaNode.naturalWidth) { still = document.createElement('canvas'); still.width = mediaNode.naturalWidth; still.height = mediaNode.naturalHeight;
+          still.style.cssText = 'object-fit:cover'; try { still.getContext('2d').drawImage(mediaNode, 0, 0); } catch (_) {} still.style.filter = mediaNode.style.filter; video.append(still); }
+          mediaNode.style.visibility = still ? 'hidden' : 'visible'; }
+        else { still?.remove(); mediaNode.style.visibility = 'visible'; }
+      }
     }
-    function lost(event){event.preventDefault();stop();release();failed=true;failureReason='webgl-context-lost';refresh();}
-    function restored(){failed=false;failureReason='';refresh();}
-    canvas.addEventListener('webglcontextlost',lost);canvas.addEventListener('webglcontextrestored',restored);
-    const bindings=[];for(const [target,event] of [[document,'visibilitychange'],[window,'resize'],[reduced,'change'],[transparency,'change'],[forced,'change']]){
-      if(target.addEventListener){target.addEventListener(event,refresh);bindings.push(()=>target.removeEventListener(event,refresh));}
-      else if(target.addListener){target.addListener(refresh);bindings.push(()=>target.removeListener(refresh));}
+    function dropVideo(){ if (mediaNode) { mediaNode.pause?.(); video.replaceChildren(); mediaNode = null; } if (mediaURL) { URL.revokeObjectURL(mediaURL); mediaURL = ''; } }
+    function paintCode(animate){
+      if (!src.rec) return;
+      const sig = src.rec.id + ':' + src.rec.size;
+      if (!frame || frame.dataset.sig !== sig) { code.replaceChildren(); frame = sealedFrame(code, src.rec.lang, src.rec.source, !animate); frame.dataset.sig = sig; }
+      else try { frame.contentWindow.postMessage({type: 'pause', paused: !animate}, '*'); } catch (_) {}
     }
-    if(typeof window.IntersectionObserver==='function'){
-      observer=new window.IntersectionObserver(entries=>{inView=entries[0]?.isIntersecting!==false;refresh();});
-      // Observe the stable workspace, never the layer we hide when Off.
-      // Observing that layer traps it offscreen and prevents later activation.
+    function dropCode(){ if (frame) { code.replaceChildren(); frame = null; } }
+    // The veil: from the samples when automatic, else the person's own; laid out on resize.
+    let veilTimer = 0;
+    function scheduleVeil(){ if (!veilTimer) veilTimer = setTimeout(() => { veilTimer = 0; paintVeilNow(); }, 30); }
+    function paintVeilNow(){
+      if (destroyed) return;
+      if (!state.visible) { veilNow = 0; paintVeil(veil, 0, false, null, colors.bg); return; }
+      const auto = prefs.auto ? (state.renderer === 'code' ? CODE_VEIL : samples ? veilFor(samples, colors.bg, colors.ink) : 0) : prefs.veil / 100;
+      veilNow = auto; paintVeil(veil, auto, prefs.focus, prefs.focus ? conversationColumn() : null, colors.bg);
+    }
+    function measureAndSample(){
+      if (!view || destroyed || !state.visible) return;
+      if (!frameMs) { frameMs = Math.round(view.measure(6) * 10) / 10; heavy = frameMs > 14; }
+      samples = view.sample(view.time()); paintVeilNow();
+    }
+    function refresh(){
+      if (destroyed) return;
+      colors = themeColors(); loadSource(); loadFile();
+      const env = {hidden: document.hidden, inView, reducedMotion: reduced.matches, reducedTransparency: transparency.matches, forcedColors: forced.matches, webgl: !failed,
+        source: !!src.rec, media: prefs.effect === 'image' ? !!file.image : !!file.blob};
+      state = rendererState(prefs, env);
+      layer.hidden = !state.visible; layer.dataset.animate = String(state.animate); layer.dataset.renderer = state.renderer;
+      layer.style.setProperty('--ab-dim', prefs.effect === 'image' ? String(prefs.dim / 100) : '0');
+      // Shaders: built once per source, drawn with the latest settings, moving or still.
+      const wanted = state.visible && state.renderer === 'shader' ? shaderSource() : '';
+      // A lost context keeps its view (it is drawn again when the context comes back).
+      if (!wanted && view) { if ((!state.enabled || kindOf(prefs.effect) !== 'shader') && !(failureReason === 'webgl-context-lost' && kindOf(prefs.effect) === 'shader')) release(); else view.stop(); }
+      if (wanted) {
+        if (!view) { view = shaderView(canvas, {theme: () => colors, scale: prefs.scale, fps: prefs.fps, maxSide: 1600, onLost: () => { failed = true; failureReason = 'webgl-context-lost'; refresh(); },
+          onRestored: () => { failed = false; failureReason = ''; refresh(); }});
+          if (!view) { failed = true; failureReason = 'webgl-unavailable'; return refresh(); } }
+        view.setOptions({scale: prefs.scale, fps: prefs.fps}); view.setValues(prefs.values);
+        if (shown !== wanted) {
+          shown = wanted; frameMs = 0; heavy = false; error = '';
+          view.setSource(wanted).then(r => { if (destroyed || shown !== wanted) return; error = r.ok ? '' : r.error; if (!r.ok) { layer.hidden = true; return; } go(); setTimeout(measureAndSample, 600); });
+        } else go();
+      }
+      function go(){ if (!view || destroyed) return; if (state.animate) view.start(); else view.still(); }
+      if (state.visible && state.renderer === 'image') paintPicture();
+      if (state.visible && state.renderer === 'video') paintVideo(state.animate); else if (state.renderer !== 'video') dropVideo();
+      if (state.visible && state.renderer === 'code') paintCode(state.animate); else if (state.renderer !== 'code') dropCode(); else if (frame) try { frame.contentWindow.postMessage({type: 'pause', paused: true}, '*'); } catch (_) {}
+      if (state.renderer === 'off' || state.renderer === 'code') samples = null;
+      if (sampleTimer) { clearInterval(sampleTimer); sampleTimer = 0; }
+      if (state.animate && state.renderer === 'shader') sampleTimer = setInterval(measureAndSample, 5000);
+      if (state.animate && state.renderer === 'video') sampleTimer = setInterval(() => { if (mediaNode) { samples = sampleMedia(mediaNode); paintVeilNow(); } }, 5000);
+      layer.dataset.fallback = kindOf(prefs.effect) === 'shader' && failed ? failureReason : '';
+      paintVeilNow();
+    }
+    const onResize = () => refresh();
+    const bindings = [];
+    for (const [target, event, fn] of [[document, 'visibilitychange', refresh], [window, 'resize', onResize], [reduced, 'change', refresh], [transparency, 'change', refresh], [forced, 'change', refresh], [document, 'haskap-appearance', refresh], [media('(prefers-color-scheme: dark)'), 'change', refresh]]) {
+      if (target.addEventListener) { target.addEventListener(event, fn); bindings.push(() => target.removeEventListener(event, fn)); }
+      else if (target.addListener) { target.addListener(fn); bindings.push(() => target.removeListener(fn)); }
+    }
+    if (typeof window.IntersectionObserver === 'function') {
+      observer = new window.IntersectionObserver(entries => { inView = entries[0]?.isIntersecting !== false; refresh(); });
+      // Observe the stable workspace, never the layer hidden when None: observing that layer
+      // traps it offscreen and prevents later activation.
       observer.observe(container);
     }
-    const api={refresh,destroy(){if(destroyed)return;destroyed=true;stop();release();bindings.forEach(fn=>fn());if(observer)observer.disconnect();canvas.removeEventListener('webglcontextlost',lost);canvas.removeEventListener('webglcontextrestored',restored);layer.remove();if(instance===api)instance=null;},
-      state:()=>({...state,picture:!!picture.image,loading:picture.loading}),
-      forget(key){if(picture.key===key){picture={key:'',image:null,loading:false,done:false,drawn:''};refresh();}}};
-    instance=api;refresh();return api;
+    const api = {refresh, destroy(){ if (destroyed) return; destroyed = true; release(); dropVideo(); dropCode(); if (sampleTimer) clearInterval(sampleTimer); bindings.forEach(fn => fn()); if (observer) observer.disconnect(); layer.remove(); if (instance === api) instance = null; },
+      state: () => ({...state, picture: !!file.image, media: !!file.blob, source: !!src.rec, loading: file.loading || src.loading, frameMs, heavy, veil: veilNow, error, fallback: layer.dataset.fallback || ''}),
+      forget(key){ if (file.key === key) { file = {key: '', blob: null, image: null, loading: false, drawn: ''}; dropVideo(); refresh(); } },
+      forgetItem(id){ if (src.key === id) { src = {key: '', rec: null, loading: false}; shown = ''; dropCode(); refresh(); } }};
+    instance = api; refresh(); loadNoise().then(() => { if (!destroyed && kindOf(prefs.effect) === 'shader') { shown = ''; refresh(); } }); return api;
   }
-  // The styles the scene needs (also for a preview drawn outside the page's background).
-  function ensureCSS(){if(!document.getElementById('haskap-backdrop-css')){const style=document.createElement('style');style.id='haskap-backdrop-css';style.textContent=css;document.head.append(style);}}
-  window.HaskapBackdrop=Object.freeze({get:()=>copy(prefs),apply,reset,validate,rendererState,mount,subscribe,images:Object.freeze(images),prepareImage,effects:()=>[...EFFECTS],
-    validateCustom,customLayers:spec=>{ensureCSS();return customLayers(spec);},customLimits:()=>copy(CUSTOM),gain:()=>({...GAIN}),
-    state:()=>instance?instance.state():null,limits:Object.freeze({side:LIMIT_SIDE,bytes:LIMIT_BYTES,types:[...TYPES]})});
-  // The module is assembled after the body. Mount once at startup so a saved background
-  // appears on Home without opening Settings; None (the default) draws nothing.
-  if(document.body)mount(document.body);
+  // The styles the background needs.
+  function ensureCSS(){ if (!document.getElementById('haskap-backdrop-css')) { const style = document.createElement('style'); style.id = 'haskap-backdrop-css'; style.textContent = css; document.head.append(style); } }
+  window.HaskapBackdrop = Object.freeze({get: () => copy(prefs), apply, reset, validate, rendererState, mount, subscribe, images: Object.freeze(images), yours: Object.freeze(yours), prepareImage, fileKind,
+    effects: () => [...EFFECTS], ready: () => Object.entries(READY).map(([id, r]) => ({id, ...r})), readySource: id => READY[id]?.source || '', params, colorOf, themeColors, themeKeys: () => [...THEME_KEYS],
+    plainError, prepare, shaderView, testRender, preview, sealedFrame, veilFor, loadNoise, cleanValues,
+    state: () => instance ? instance.state() : null, limits: Object.freeze({side: LIMIT_SIDE, bytes: LIMIT_BYTES, types: [...TYPES], video: [...VIDEO_TYPES], warn: {...WARN}})});
+  // The module is assembled after the body. Mount once at startup so a saved background appears
+  // on Home without opening Settings; None (the default) draws nothing.
+  if (document.body) mount(document.body);
 })();
