@@ -71,13 +71,13 @@
   .tw-describe textarea{width:100%;min-height:58px;font-size:14px;padding:8px 10px}
   .tw-describe-row{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
   .tw-describe-status{margin:0;font-size:12.5px;color:var(--dim);flex:1 1 200px;min-width:0}
-  .tw-describe-pop .sheet{width:min(520px,calc(100vw - 24px))}
+  .modal.set-pop.tw-describe-pop .sheet{width:min(760px,100%);max-width:none}
   .tw-describe-pop .sheet>.body{display:flex;flex-direction:column;gap:10px;height:min(64vh,560px)}
   .tw-dthread{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;gap:10px;overflow:auto;padding:2px}
   .tw-describe-pop .tw-describe-status{flex:none;min-height:1.2em}
   .tw-dthread.np-msgs{display:flex;flex-direction:column;gap:10px}
-  .tw-dthread>.np-msg{flex:none;font-size:14px}
-  .tw-dthread>.np-msg[data-who=person]{align-self:flex-end}
+  .tw-dthread>.np-msg{flex:none;font-size:14px;min-width:0;overflow-wrap:anywhere;word-break:break-word}
+  .tw-dthread>.np-msg[data-who=person]{align-self:flex-end;max-width:80%;white-space:pre-wrap}
   .tw-dthread>.np-msg[data-who=planner]{align-self:flex-start;width:calc(100% - 40px);box-sizing:border-box}
   .tw-dthread .tw-dbody{display:grid;gap:8px}
   .tw-dthread .tw-dmsg.problem .tw-dbody{color:var(--st-failed)}
