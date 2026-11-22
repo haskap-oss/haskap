@@ -68,6 +68,30 @@ DONE = ("merged", "closed", "fixing")
 MERGE_GREEN = re.compile(r"\bmerge\b.*\b(green|checks?\s+(all\s+)?pass(es|ed)?|passes|passing)\b",
                          re.IGNORECASE)
 _RUN_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,80}$")
+# One lock per run, re-entrant: the watcher's advance (and its poll) and the person's Open pull
+# request, Merge and Fix it each read the run's watch.json, ask GitHub, then write it. Under its
+# run's lock none of them writes back a watch another changed meanwhile: a poll begun before Fix
+# it no longer puts "fixing" back to "failed", and two callers never open the pull request at once.
+_RUN_LOCKS: dict[str, threading.RLock] = {}
+_RUN_LOCKS_MU = threading.Lock()
+
+
+# Returns: run rid's lock, made on first use.
+def _run_lock(rid: str) -> threading.RLock:
+    with _RUN_LOCKS_MU:
+        return _RUN_LOCKS.setdefault(str(rid), threading.RLock())
+
+
+# Wraps fn(state, rid, ...) so that it runs holding run rid's lock (_run_lock).
+# Returns: the wrapped function.
+def _per_run(fn):
+    import functools
+
+    @functools.wraps(fn)
+    def locked(state, rid, *args, **kwargs):
+        with _run_lock(rid):
+            return fn(state, rid, *args, **kwargs)
+    return locked
 
 
 def _read(path: Path):
@@ -666,6 +690,7 @@ def _changes_part(reviews: list[dict]) -> list[dict]:
 # checks, reviews and mergeability, when to read it next, and the ledger's record of it; then
 # honours a standing "merge it when it's green". Nothing is posted to GitHub here but that merge.
 # Returns: The watch as kept, or {} when the run has no pull request.
+@_per_run
 def poll(state, rid: str, *, now: float | None = None, client=None) -> dict:
     from harness.github.client import GitHubError
     from harness.github.publishing import read_pr
@@ -862,6 +887,7 @@ def opens_pr(state, rid: str) -> bool:
 # Opens run rid's pull request once its approved change is on its branch (Approve's press),
 # with the drafted title and description, ready for review.
 # Returns: True when it is open (or was), False while it waits or failed (the reason kept).
+@_per_run
 def open_pr(state, rid: str) -> bool:
     from harness.github.client import GitHubError
     from harness.host import publish
@@ -899,6 +925,7 @@ def open_pr(state, rid: str) -> bool:
 # (harness.host.publish: every precondition, the approved head as GitHub's sha), accepting
 # exactly what the card said GitHub does not show.
 # Returns: (200, {"ok", "words"}) or (404 | 409, {"error"}).
+@_per_run
 def merge(state, rid: str) -> tuple[int, dict]:
     from harness.github.client import GitHubError
     from harness.host import publish
@@ -1013,6 +1040,7 @@ def relaunch(state, rid: str, *, note: str = "", node: str = "", model: str = ""
 # failed checks' output, the review comments; harness.github.feedback), and pushes to the same
 # pull request once it is approved.
 # Returns: (202, {"run_id"}) or (404 | 409, {"error"}).
+@_per_run
 def fix(state, rid: str) -> tuple[int, dict]:
     from harness.github import feedback
     from harness.github.client import GitHubError
@@ -1225,6 +1253,7 @@ def ensure(state, rid: str, folder: Path | None = None, *, intent: dict | None =
 # Does what is due for run rid now: opens its pull request once Approve's change is on its
 # branch, reads its open pull request when its interval has passed, starts a scheduled resume.
 # Returns: Whether anything is still to watch for it.
+@_per_run
 def advance(state, rid: str, *, now: float | None = None) -> bool:
     from harness.host import publish
     from harness.ui import host_runs
