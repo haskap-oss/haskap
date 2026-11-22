@@ -186,7 +186,7 @@ def test_stage_real_runtime(tmp_path):
     done = subprocess.run([sys.executable, "-I", "-c", runner,
                            str(ROOT / "desktop/electron/stage_runtime.py"), str(staged)],
                           capture_output=True, text=True, timeout=3600,
-                          env={"PATH": "/usr/bin:/bin", "HOME": str(work), "TMPDIR": str(work)})
+                          env={"PATH": "/usr/bin:/bin", "HOME": str(work), "TMPDIR": str(work)}, check=False)
     assert done.returncode == 0, done.stderr[-3000:]
     result = json.loads(done.stdout.strip().splitlines()[-1])
     assert result["python"]["version"] == RAW["python_runtime"]["version"]
@@ -198,7 +198,7 @@ def test_stage_real_runtime(tmp_path):
                           str(ROOT / "desktop/native-macos/runtime/launcher.py"), "--check",
                           "--source-root", str(ROOT), "--data-root", str(tmp_path / "data")],
                          capture_output=True, text=True, env={"PATH": "/usr/bin:/bin",
-                                                              "PYTHONDONTWRITEBYTECODE": "1"})
+                                                              "PYTHONDONTWRITEBYTECODE": "1"}, check=False)
     report = json.loads(out.stdout)
     assert out.returncode == 0 and report["ok"] and not report["missing_packages"]
 

@@ -938,7 +938,7 @@ def _controls(chrome=False, grants=None, extra=None):
             )
             got = json.loads(result.stdout.strip())
             if not isinstance(got, dict):
-                raise ValueError("control output is not an object")
+                raise ValueError("control output is not an object")  # noqa: TRY004 - handled with the JSON errors
             code = result.returncode
             if chrome:
                 browser = subprocess.run(
@@ -997,8 +997,8 @@ def probe():
     if problems:
         return "", problems
     return (
-        "macOS Seatbelt: filesystem, secrets, protected inputs, network, signals, process groups "
-        "and other processes' arguments, environment and process information checked",
+        ("macOS Seatbelt: filesystem, secrets, protected inputs, network, signals, process groups "
+        "and other processes' arguments, environment and process information checked"),
         [],
     )
 
@@ -1022,8 +1022,8 @@ def chrome_probe(webgl=False):
     if code or got != {**EXPECTED_CONTROLS, **EXPECTED_CHROME_CONTROLS} or not intact:
         return "", [CHROME_PROBLEM]
     return (
-        "macOS Seatbelt Chrome tool policy: every tool control holds, plus LaunchServices "
-        "only, no WindowServer, preferences or font services, and sockets only in its folder",
+        ("macOS Seatbelt Chrome tool policy: every tool control holds, plus LaunchServices "
+        "only, no WindowServer, preferences or font services, and sockets only in its folder"),
         [],
     )
 

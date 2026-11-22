@@ -102,7 +102,7 @@ def _plan(tmp_path):
 
 
 def test_its_runner_builds_a_headless_plan_with_model_and_docker(tmp_path):
-    e, plan = _plan(tmp_path)
+    _e, plan = _plan(tmp_path)
     argv_str = " ".join(str(a) for a in plan.argv)
     assert "strix.interface.main" in argv_str
     assert "-t" in plan.argv and "http://localhost:9090" in plan.argv

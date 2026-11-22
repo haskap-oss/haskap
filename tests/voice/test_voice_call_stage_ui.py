@@ -374,7 +374,7 @@ def test_slides_show_the_real_card_and_graph_and_ink_finds_their_steps(auth, rea
         page.js(MARK)
         page.js("document.documentElement.setAttribute('data-theme', 'dark'); return 1")
         page.size(390, 844)
-        _until(page, "window.HaskapCall.stats().pictures === %d" % (before + 4), 30000)
+        _until(page, f"window.HaskapCall.stats().pictures === {before + 4:d}", 30000)
         _until(page, f"({c}.deckAnchors || {{}}).slide === 1 && ({c}.deckAnchors.pics || []).some(p => p.form === 'card')", 30000)
         page.js(MARK)
         page.js(f"{c}.scheduleRelayout(0); return 1")

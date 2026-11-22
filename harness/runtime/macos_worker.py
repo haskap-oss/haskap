@@ -159,10 +159,10 @@ class Slot:
         return LABEL_PREFIX + str(self.index)
 
     def socket(self, layout: Layout) -> Path:
-        return layout.sockets / ("slot%d.sock" % self.index)
+        return layout.sockets / f"slot{self.index:d}.sock"
 
     def root(self, layout: Layout) -> Path:
-        return layout.workers / ("slot%d" % self.index)
+        return layout.workers / f"slot{self.index:d}"
 
     def plist(self, layout: Layout) -> Path:
         return layout.daemons / (self.label + ".plist")
@@ -175,7 +175,7 @@ def allocate(count, *, used_uids, used_gids, existing_users, existing_groups, pr
     and is refused instead of being repurposed.
     """
     if not 1 <= count <= MAX_SLOTS:
-        raise WorkerError("worker slot count must be between 1 and %d" % MAX_SLOTS)
+        raise WorkerError(f"worker slot count must be between 1 and {MAX_SLOTS:d}")
     known = {slot.index: slot for slot in previous}
     used = set(used_uids) | set(used_gids)
     result = []
@@ -186,12 +186,12 @@ def allocate(count, *, used_uids, used_gids, existing_users, existing_groups, pr
             result.append(slot)
             continue
         if name in existing_users or name in existing_groups:
-            raise WorkerError("account or group %s already exists and is not ours" % name)
+            raise WorkerError(f"account or group {name} already exists and is not ours")
         taken = used | {s.uid for s in result} | {s.gid for s in result} | {
             s.uid for s in known.values()} | {s.gid for s in known.values()}
         free = [n for n in range(ID_FIRST, ID_LAST + 1) if n not in taken]
         if not free:
-            raise WorkerError("no free worker UID/GID in %d-%d" % (ID_FIRST, ID_LAST))
+            raise WorkerError(f"no free worker UID/GID in {ID_FIRST:d}-{ID_LAST:d}")
         result.append(Slot(index, free[0], free[0]))
     return result
 
@@ -333,31 +333,31 @@ def installation_problems(layout: Layout = Layout(), *, owner_uid=None, lookup_u
             user = lookup_user(slot.name)
             group = lookup_group(slot.name)
         except KeyError:
-            problems.append("worker account %s is missing" % slot.name)
+            problems.append(f"worker account {slot.name} is missing")
             continue
         if user.pw_uid != slot.uid or user.pw_gid != slot.gid or group.gr_gid != slot.gid:
-            problems.append("worker account %s does not match the journal" % slot.name)
+            problems.append(f"worker account {slot.name} does not match the journal")
         if slot.uid in (0, owner_uid) or slot.gid == 0:
-            problems.append("worker account %s is privileged" % slot.name)
+            problems.append(f"worker account {slot.name} is privileged")
         if user.pw_shell not in ("/usr/bin/false", "/sbin/nologin"):
-            problems.append("worker account %s has a login shell" % slot.name)
+            problems.append(f"worker account {slot.name} has a login shell")
         if slot.name in admin or group.gr_mem:
-            problems.append("worker account %s has extra group membership" % slot.name)
+            problems.append(f"worker account {slot.name} has extra group membership")
         _protected(slot.root(layout), directory=True, problems=problems, mode=SLOT_MODE, gid=slot.gid)
         plist = slot.plist(layout)
         if _protected(plist, directory=False, problems=problems) is not None:
             expected = render_plist(slot, layout, owner_uid=owner_uid,
                                     owner_gid=int(config.get("owner_gid", -1)), python=python)
             if plist.read_bytes() != expected:
-                problems.append("launchd description for %s was changed" % slot.label)
+                problems.append(f"launchd description for {slot.label} was changed")
         sock = slot.socket(layout)
         try:
             info = os.lstat(sock)
             if not stat.S_ISSOCK(info.st_mode) or info.st_uid != owner_uid or \
                     stat.S_IMODE(info.st_mode) != SOCKET_MODE:
-                problems.append("worker socket for %s is not owner-only" % slot.label)
+                problems.append(f"worker socket for {slot.label} is not owner-only")
         except OSError:
-            problems.append("worker job %s is not loaded" % slot.label)
+            problems.append(f"worker job {slot.label} is not loaded")
     return problems
 
 
@@ -519,7 +519,7 @@ class Lease:
             self.waiting.pop(seq, None)
             raise WorkerError("worker launcher did not answer " + op)
         if not slot[1].get("ok"):
-            raise WorkerError("worker launcher refused %s: %s" % (op, slot[1].get("error", "")))
+            raise WorkerError(f"worker launcher refused {op}: {slot[1].get('error', '')}")
         return slot[1]
 
     def begin(self):
@@ -562,7 +562,7 @@ class Lease:
         try:
             reply = self.call("end", timeout=timeout)
             if reply.get("released") is not True:
-                problems.append("worker slot %d is quarantined" % self.slot.index)
+                problems.append(f"worker slot {self.slot.index:d} is quarantined")
         except WorkerError as error:
             problems.append(str(error))
         finally:
@@ -587,7 +587,7 @@ def connect(slot: Slot, layout: Layout, config, *, timeout=30.0) -> Lease:
         sock.settimeout(None)
     except OSError as error:
         sock.close()
-        raise WorkerError("worker slot %d is unavailable" % slot.index) from error
+        raise WorkerError(f"worker slot {slot.index:d} is unavailable") from error
     lease = Lease(slot, sock, config, layout)
     try:
         return lease.begin()
@@ -706,7 +706,7 @@ def run_controls(lease: Lease, *, host_pid: int, peer_pid=None) -> list:
         code, data = _launch_capturing(lease, argv, policy, paths["root"])
         got = json.loads(data.decode().strip() or "{}")
         if not isinstance(got, dict):
-            raise ValueError("control output is not an object")
+            raise ValueError("control output is not an object")  # noqa: TRY004 - handled with the JSON errors
     except (OSError, ValueError, WorkerError, subprocess.TimeoutExpired):
         return [REASON_CONTROLS + ": the controls did not run in the worker slot"]
     LAST_CONTROLS.update(got)
@@ -725,9 +725,8 @@ def evaluate_controls(got: dict, expected: dict, *, code: int, outside: str, fix
         problems.append(REASON_CONTROLS + ": a worker can read another worker slot's arguments")
     if "uid" in expected and got.get("uid") != expected["uid"]:
         problems.append(REASON_CONTROLS + ": the controls did not run as the worker UID")
-    if code or got != expected or outside != "outside" or fixed != "fixed":
-        if not problems:
-            problems.append(REASON_CONTROLS + ": file, process or network controls failed")
+    if (code or got != expected or outside != "outside" or fixed != "fixed") and not problems:
+        problems.append(REASON_CONTROLS + ": file, process or network controls failed")
     return problems
 
 
@@ -791,5 +790,5 @@ def run_slot_controls(lease: Lease) -> tuple:
         _stop(host)
     if problems:
         return "", problems
-    return "native worker slot %d: owner-argument, file, network and process controls checked" % (
-        lease.slot.index), []
+    return (f"native worker slot {lease.slot.index:d}: owner-argument, file, network and "
+            "process controls checked"), []

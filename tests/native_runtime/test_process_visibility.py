@@ -42,7 +42,7 @@ CLOSED_BY = {
     # These sysctls close only when both the process-info deny and the
     # sysctl deny are present; either one alone leaves them readable.
     "host_process_entry": {PROCESS_INFO, SYSCTL},
-    **dict.fromkeys(ARGUMENTS, {PROCESS_INFO, SYSCTL}),
+    **{name: {PROCESS_INFO, SYSCTL} for name in ARGUMENTS},
 }
 CLOSED_WITHOUT_RULES = ("host_task_port", "host_ps")
 HOST_CODE = "import os,sys,ctypes,json\nr={}\n" + macos_seatbelt.HOST_PROCESS_CODE + "print(json.dumps(r))"
@@ -84,7 +84,7 @@ class ProcessVisibility(unittest.TestCase):
             argv = [macos_seatbelt.SANDBOX_EXEC, "-p", policy, *argv]
         done = subprocess.run(argv, capture_output=True, text=True, timeout=30,
                               env={"PATH": "/usr/bin:/bin", "HOME": str(self.tmp),
-                                   "TMPDIR": str(self.tmp)})
+                                   "TMPDIR": str(self.tmp)}, check=False)
         self.assertEqual(done.returncode, 0, done.stderr[-500:])
         return json.loads(done.stdout)
 
@@ -153,10 +153,10 @@ class ProcessVisibility(unittest.TestCase):
         policy = macos_seatbelt.profile([work])
         commands = [
             [sys.executable, "-I", "-S", "-c",
-             "import subprocess,os;print(subprocess.run(['/bin/echo','kid'],capture_output=True,"
-             "text=True).stdout.strip(),os.cpu_count()>0,os.uname().sysname)"],
-            ["/bin/sh", "-c", "git init -q repo && cd repo && git -c user.email=a@b -c user.name=a "
-             "commit -q --allow-empty -m x && git log --oneline | wc -l"],
+             ("import subprocess,os;print(subprocess.run(['/bin/echo','kid'],capture_output=True,"
+             "text=True).stdout.strip(),os.cpu_count()>0,os.uname().sysname)")],
+            ["/bin/sh", "-c", ("git init -q repo && cd repo && git -c user.email=a@b -c user.name=a "
+             "commit -q --allow-empty -m x && git log --oneline | wc -l")],
             ["/bin/sh", "-c", "sleep 0.1 & wait; echo waited"],
         ]
         if shutil.which("clang", path="/usr/bin"):
@@ -167,12 +167,12 @@ class ProcessVisibility(unittest.TestCase):
             grants = [str(Path(node).resolve().parents[1])]
             grants += [p for p in ("/opt/homebrew/etc",) if os.path.isdir(p)]
             policy = macos_seatbelt.profile([work], readable=grants)
-            commands.append([node, "-e", "console.log(require('child_process').execSync('echo nodekid')"
-                                         ".toString().trim(), require('os').cpus().length>0)"])
+            commands.append([node, "-e", ("console.log(require('child_process').execSync('echo nodekid')"
+                                         ".toString().trim(), require('os').cpus().length>0)")])
         for argv in commands:
             done = subprocess.run([macos_seatbelt.SANDBOX_EXEC, "-p", policy, *argv], cwd=work,
                                   capture_output=True, text=True, timeout=120,
-                                  env={"PATH": "/usr/bin:/bin", "HOME": str(work), "TMPDIR": str(work)})
+                                  env={"PATH": "/usr/bin:/bin", "HOME": str(work), "TMPDIR": str(work)}, check=False)
             self.assertEqual(done.returncode, 0, (argv, done.stderr[-400:]))
             self.assertTrue(done.stdout.strip(), argv)
 
@@ -269,9 +269,9 @@ class ModelClientTokens(unittest.TestCase):
         """(unsandboxed, confined tool) results for KERN_PROCARGS2 and KERN_PROCARGS."""
         argv = [sys.executable, "-I", "-S", "-c", TOKEN_READER, str(pid), self.token]
         env = {"PATH": "/usr/bin:/bin", "HOME": str(self.tmp)}
-        outside = subprocess.run(argv, capture_output=True, text=True, env=env).stdout.strip()
+        outside = subprocess.run(argv, capture_output=True, text=True, env=env, check=False).stdout.strip()
         inside = subprocess.run([macos_seatbelt.SANDBOX_EXEC, "-p", macos_seatbelt.profile([self.tmp]),
-                                 *argv], capture_output=True, text=True, env=env).stdout.strip()
+                                 *argv], capture_output=True, text=True, env=env, check=False).stdout.strip()
         return outside, inside
 
     def test_a_glm_style_carried_token_is_unreadable_from_a_confined_tool(self):
@@ -291,7 +291,7 @@ class ModelClientTokens(unittest.TestCase):
             sleeper, deadline = None, time.monotonic() + 10
             while time.monotonic() < deadline and sleeper is None:
                 kids = subprocess.run(["/usr/bin/pgrep", "-P", str(client.pid)],
-                                      capture_output=True, text=True).stdout.split()
+                                      capture_output=True, text=True, check=False).stdout.split()
                 sleeper = int(kids[0]) if kids else None
                 time.sleep(0.1)
             self.assertIsNotNone(sleeper)

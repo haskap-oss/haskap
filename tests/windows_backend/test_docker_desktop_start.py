@@ -66,9 +66,9 @@ class DockerDesktopStart(unittest.TestCase):
         self.assertIn(self.runtime.DOCKER_INSTALL_URL, str(caught.exception))
 
     def test_engine_that_never_starts_says_what_to_check(self):
-        with patch.object(self.runtime.time, 'monotonic', side_effect=[0, 0, 1000]):
-            with self.assertRaises(self.runtime.DesktopError) as caught:
-                self.ensure(EngineAfter(99), self.app, timeout=10)
+        with patch.object(self.runtime.time, 'monotonic', side_effect=[0, 0, 1000]), \
+                self.assertRaises(self.runtime.DesktopError) as caught:
+            self.ensure(EngineAfter(99), self.app, timeout=10)
         self.assertIn('Engine running', str(caught.exception))
 
     def test_docker_host_override_is_never_touched(self):

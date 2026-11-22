@@ -202,7 +202,7 @@ def summarize_args(tool: str, args) -> dict:
             elif isinstance(v, list | dict):
                 out[f"{k}_count"] = len(v)
             continue
-        if isinstance(v, bool) or isinstance(v, int | float):
+        if isinstance(v, bool | int | float):
             out[k] = v
         elif k in ("path", "attachment", "into"):
             out[k] = _path(v)

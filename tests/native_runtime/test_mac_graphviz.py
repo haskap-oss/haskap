@@ -78,7 +78,7 @@ class MacGraphviz(unittest.TestCase):
         policy = macos_seatbelt.profile([self.work / "tree"], readable=[self.dot.parent.parent])
         done = subprocess.run([macos_seatbelt.SANDBOX_EXEC, "-p", policy, str(self.dot), "-Tsvg",
                                str(self.source), "-o", str(outside)],
-                              capture_output=True, text=True, timeout=60)
+                              capture_output=True, text=True, timeout=60, check=False)
         self.assertNotEqual(done.returncode, 0)
         self.assertFalse(outside.exists())
 

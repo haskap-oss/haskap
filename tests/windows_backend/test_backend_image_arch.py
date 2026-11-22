@@ -132,9 +132,9 @@ class EngineArchitectureTests(unittest.TestCase):
     def test_retired_engine_kinds_are_refused(self):
         runtime = load_runtime()
         for kind in ('lima', 'vz', 'qemu'):
-            with self.subTest(kind=kind):
-                with self.assertRaisesRegex(runtime.DesktopError, 'Unknown backend'):
-                    runtime.DockerBackend(kind)
+            with self.subTest(kind=kind), \
+                    self.assertRaisesRegex(runtime.DesktopError, 'Unknown backend'):
+                runtime.DockerBackend(kind)
 
 
 if __name__ == '__main__':

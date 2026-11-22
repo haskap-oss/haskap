@@ -15,6 +15,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import ClassVar
 from unittest import mock
 
 from harness.machines import capabilities
@@ -25,8 +26,8 @@ TEAM = "EQHXZ8M8AV"
 GOOD = {
     "codesign --verify": (0, ""),
     "codesign -dvv": (0, f"Identifier=com.google.Chrome\nTeamIdentifier={TEAM}\n"),
-    "spctl": (0, "accepted\nsource=Notarized Developer ID\n"
-                 f"origin=Developer ID Application: Google LLC ({TEAM})\n"),
+    "spctl": (0, ("accepted\nsource=Notarized Developer ID\n"
+                 f"origin=Developer ID Application: Google LLC ({TEAM})\n")),
 }
 
 
@@ -228,7 +229,7 @@ class MacRefusalTests(_Base):
         self.replies["codesign --verify"] = (1, "code object is not signed at all")
 
         class Binds:
-            ro = []
+            ro: ClassVar[list] = []
 
             def add_ro(self, p):
                 self.ro.append(Path(p))
@@ -272,7 +273,7 @@ class LinuxUnchangedTests(_Base):
 
         with mock.patch.object(ti, "resolve_chrome_app") as resolve:
             class Binds:
-                ro = []
+                ro: ClassVar[list] = []
 
                 def add_ro(self, p):
                     self.ro.append(Path(p))
@@ -315,7 +316,7 @@ class RealChromeTests(unittest.TestCase):
             for grant, ok in (([app], True), ([], False)):
                 policy = macos_seatbelt.profile([work], readable=grant)
                 done = subprocess.run([macos_seatbelt.SANDBOX_EXEC, "-p", policy, str(exe),
-                                       "--version"], capture_output=True, text=True, timeout=60)
+                                       "--version"], capture_output=True, text=True, timeout=60, check=False)
                 self.assertEqual(done.returncode == 0, ok, done.stdout + done.stderr)
                 if ok:
                     self.assertIn("Google Chrome", done.stdout)

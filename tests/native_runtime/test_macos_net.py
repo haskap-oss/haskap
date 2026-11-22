@@ -103,7 +103,7 @@ class ZaiGateSandbox(unittest.TestCase):
         done = subprocess.run(
             [macos_seatbelt.SANDBOX_EXEC, "-p", policy, sys.executable, "-I", "-S", "-c", PROBE, arg],
             capture_output=True, text=True, timeout=60,
-            env={**macos_net.environment(self.gate), "PATH": "/usr/bin:/bin"})
+            env={**macos_net.environment(self.gate), "PATH": "/usr/bin:/bin"}, check=False)
         self.assertEqual(done.returncode, 0, done.stderr)
         return json.loads(done.stdout)
 

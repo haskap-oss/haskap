@@ -306,7 +306,7 @@ def agent_ids() -> list[str]:
         from harness.catalog import custom
 
         ids += [str(a.id) for a in (custom.listing().get("agents") or {}).values()]
-    except Exception:  # noqa: BLE001 - an unreadable store: the built-in agents only
+    except Exception:  # noqa: BLE001, S110 - an unreadable store: the built-in agents only
         pass
     return ids
 

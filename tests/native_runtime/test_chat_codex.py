@@ -18,6 +18,7 @@ import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import ClassVar
 
 from harness.subscription import native_codex
 from harness.subscription.codex_runtime import FEATURES_OFF
@@ -189,7 +190,7 @@ print(json.dumps({'type':'turn.completed'}))
 
 
 class _Fixture(BaseHTTPRequestHandler):
-    requests: list = []
+    requests: ClassVar[list] = []
 
     def log_message(self, *_):
         pass

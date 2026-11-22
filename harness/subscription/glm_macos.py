@@ -62,7 +62,7 @@ def readiness() -> tuple[bool, str]:
 
     try:
         ok, why = macos_sandbox.available()
-    except Exception as exc:  # a probe that cannot run is not a ready sandbox
+    except Exception as exc:  # noqa: BLE001 - a probe that cannot run is not a ready sandbox
         ok, why = False, f"the readiness check failed ({type(exc).__name__})"
     if not ok:
         return False, f"{NOT_READY}: {why or 'no reason given'}."

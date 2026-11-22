@@ -86,7 +86,7 @@ def _run_render(tmp: Path, *argv: str) -> subprocess.CompletedProcess:
     if not link.exists():
         link.symlink_to(install.installed(_entry()) / "node_modules")
     return subprocess.run([str(_node()), str(work / "haskap-render.mjs"), *argv], cwd=tmp,
-                          capture_output=True, text=True, timeout=120)
+                          capture_output=True, text=True, timeout=120, check=False)
 
 
 @pytest.mark.skipif(_node() is None, reason="Strudel is not installed here")

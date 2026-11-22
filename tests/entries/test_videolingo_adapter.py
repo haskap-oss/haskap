@@ -341,6 +341,6 @@ def test_it_recognises_a_spoken_clip_offline_in_its_jail(tmp_path):
     rows = execve_guard.read_record(tmp_path / execve_guard.RECORD_NAME)
     assert rows and all(r["decision"] == "allow" for r in rows), rows
     ffmpegs = {r["program"] for r in rows if Path(r["program"]).name in ("ffmpeg", "ffprobe")}
-    assert ffmpegs and all(p.startswith(str(home.resolve())) or p.startswith(str(home))
+    assert ffmpegs and all(p.startswith((str(home.resolve()), str(home)))
                            for p in ffmpegs), ffmpegs
     assert sorted((tmp_path / "ws").iterdir()) == [ws / "haskap.mp4"]

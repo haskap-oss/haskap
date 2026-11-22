@@ -118,7 +118,7 @@ class StagingFixture(unittest.TestCase):
 
 class Layout(StagingFixture):
     def test_trees_are_staged_inside_the_run_root_with_private_modes(self):
-        job, argv, writes, reads, hidden, protected, env, cwd = self.prepare(
+        job, argv, writes, reads, hidden, _protected, env, cwd = self.prepare(
             writes=[self.cand], readable=[self.snap, self.cand / "src"],
             argv=["/bin/sh", str(self.cand / "run.sh")],
             env={"PATH": f"{self.cand}/bin{os.pathsep}/usr/bin", "HOME": str(self.cand)},
@@ -318,7 +318,7 @@ class CopyBack(StagingFixture):
         self.assert_refused(change, "leaves")
 
     def test_close_returns_results_and_removes_the_stage(self):
-        job, stage = self.stage()
+        _job, stage = self.stage()
         (stage / "late.txt").write_text("late\n")
         root = self.space.root
         self.assertEqual(self.space.close(), [])
@@ -328,7 +328,7 @@ class CopyBack(StagingFixture):
             self.prepare(writes=[self.cand])
 
     def test_close_reports_refused_results_and_still_removes_the_stage(self):
-        job, stage = self.stage()
+        _job, stage = self.stage()
         (stage / "bad").symlink_to("/etc/passwd")
         problems = self.space.close()
         self.assertEqual(len(problems), 1)
@@ -359,7 +359,7 @@ class EmbeddedArguments(StagingFixture):
             f"--file={c}/src/a.py", f"-I{c}/src", f"-o{c}/build/out.bin", f"-o={c}/o2",
             f"--output={c}/build/", f"key={self.snap}/view.txt", f"of={c}/dd.img",
             f"PATH={c}/bin:/usr/bin", f"--inside={c}/inside", f"--norm={c}/src/../run.sh"])
-        snap = Path([r for r in reads if r.endswith("/snapshot")][0])
+        snap = Path(next(r for r in reads if r.endswith("/snapshot")))
         self.assertEqual(argv, [
             f"--file={stage}/src/a.py", f"-I{stage}/src", f"-o{stage}/build/out.bin",
             f"-o={stage}/o2", f"--output={stage}/build/", f"key={snap}/view.txt",
@@ -506,7 +506,7 @@ class SameUserStagedEndToEnd(unittest.TestCase):
 
     def test_the_policy_grants_nothing_outside_the_run_and_system_places(self):
         jobs = []
-        policy, argv, _env, cwd = self.service.validate_worker(
+        policy, _argv, _env, cwd = self.service.validate_worker(
             {"argv": ["/bin/sh", "-c", "true"], "cwd": str(self.cand),
              "writable": [str(self.cand)], "readable": [str(self.cand)], "hidden": [],
              "protected": [], "net": "none", "proxy": "", "indexes": [], "app": [], "env": {}},
@@ -516,7 +516,7 @@ class SameUserStagedEndToEnd(unittest.TestCase):
         allowed = [run, *self.service.worker_defaults, str(self.lease.tool_probe)]
         grants = []
         for line in policy.splitlines():
-            if line.startswith("(allow file-read*") or line.startswith("(allow file-write*"):
+            if line.startswith(("(allow file-read*", "(allow file-write*")):
                 grants += re.findall(r'\((?:subpath|literal) "([^"]+)"\)', line)
         self.assertTrue(grants)
         fixed = {"/", "/dev/null", "/dev/zero", "/dev/random", "/dev/urandom", "/dev/tty"}
@@ -531,7 +531,7 @@ class SameUserStagedEndToEnd(unittest.TestCase):
         self.assertEqual(launcher.check_policy(policy), policy)
 
     def test_an_escaping_link_is_refused_and_the_owner_tree_is_unchanged(self):
-        out, records = self.request(f"ln -s {self.secret} leak; echo done")
+        _out, records = self.request(f"ln -s {self.secret} leak; echo done")
         self.assertIn("error", records[-1], records)
         self.assertIn("staged results were not returned", records[-1]["error"])
         self.assertFalse(os.path.lexists(self.cand / "leak"))

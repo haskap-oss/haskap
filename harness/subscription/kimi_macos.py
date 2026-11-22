@@ -224,9 +224,9 @@ def probe() -> tuple[str, list[str]]:
     LAST_CONTROLS.update(got)
     if code or got != {**macos_seatbelt.EXPECTED_CONTROLS, **EXPECTED_CONTROLS} or not intact:
         return "", [PROBE_PROBLEM]
-    return ("macOS Seatbelt Kimi Code CLI policy: every tool control holds, plus a loopback "
+    return (("macOS Seatbelt Kimi Code CLI policy: every tool control holds, plus a loopback "
             "listener made by Haskap, no bind on any address, and Kimi's hosts only through "
-            "the gate", [])
+            "the gate"), [])
 
 
 # ------------------------------------------------------------------ readiness
@@ -251,7 +251,7 @@ def readiness() -> tuple[bool, str]:
             _summary, problems = probe()
             if problems:
                 ok, why = False, "; ".join(problems)
-    except Exception as exc:  # a probe that cannot run is not a ready sandbox
+    except Exception as exc:  # noqa: BLE001 - a probe that cannot run is not a ready sandbox
         ok, routed, why = False, False, f"the readiness check failed ({type(exc).__name__})"
     if not ok:
         return False, f"{NOT_READY}: {why or 'no reason given'}."

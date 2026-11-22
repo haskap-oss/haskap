@@ -146,8 +146,8 @@ def test_export_keeps_skills_and_an_import_never_gains_an_uninstalled_packs_skil
     assert got["ok"], got
     assert got["agent"]["skills"] == [{"entry": "plan-critique", "skill": "red-team-review"}]
     assert got["left_out"] == [
-        "Left out the skill premortem from premortem: Premortem is not installed here. Install it "
-        "from the Catalog first.",
+        ("Left out the skill premortem from premortem: Premortem is not installed here. Install it "
+        "from the Catalog first."),
         "Left out the skill x from no-such-pack: 'no-such-pack' is not in this catalog."]
     b = custom.import_agent(doc)
     assert [(s.entry, s.skill) for s in b.skills] == [("plan-critique", "red-team-review")]
@@ -207,7 +207,7 @@ def test_an_edit_conversation_tells_haskap_the_agents_skills(packs, tmp_path):
     assert "Skills: premortem from premortem, red-team-review from plan-critique" in words
     # Proposed changes that do not name skills keep the ones it carries.
     change = {k: v for k, v in AGENT.items() if k != "skills"}
-    op, made = opener([[("call", "propose_agent", {**change, "instructions": "Read it twice."}),
+    op, _made = opener([[("call", "propose_agent", {**change, "instructions": "Read it twice."}),
                         ("text", "Here are the changes.")]])
     v = planner.first_turn(conv, op)
     assert [s["skill"] for s in v["agent"]["skills"]] == ["premortem", "red-team-review"]

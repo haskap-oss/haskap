@@ -3877,7 +3877,12 @@ class Handler(BaseHTTPRequestHandler):
 
         # The catalog pages, Settings > Approval and a run's Results (harness.ui.entries_routes);
         # Haskap, Designer and group chat (harness.ui.agents_routes).
-        from harness.ui import agents_routes, entries_routes, notifications_routes, workspace_routes
+        from harness.ui import (
+            agents_routes,
+            entries_routes,
+            notifications_routes,
+            workspace_routes,
+        )
 
         if entries_routes.get(self, path, query) or workspace_routes.get(self, path, query) \
                 or agents_routes.get(self, path, query) or notifications_routes.get(self, path, query):
@@ -4344,7 +4349,12 @@ class Handler(BaseHTTPRequestHandler):
 
         # Settings > Approval and a result's frame (harness.ui.entries_routes); the new Task
         # Planner, Designer and group chat (harness.ui.agents_routes).
-        from harness.ui import agents_routes, entries_routes, notifications_routes, workspace_routes
+        from harness.ui import (
+            agents_routes,
+            entries_routes,
+            notifications_routes,
+            workspace_routes,
+        )
 
         if entries_routes.post(self, path, body) or workspace_routes.post(self, path, body) \
                 or agents_routes.post(self, path, body) or notifications_routes.post(self, path, body):

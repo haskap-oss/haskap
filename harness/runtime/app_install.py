@@ -157,7 +157,7 @@ def _run(cid: str) -> None:
             from harness.subscription import native_claude
 
             native_claude.find(fresh=True)   # the next status read sees a new install at once
-        except Exception:  # noqa: BLE001 - only a cache refresh
+        except Exception:  # noqa: BLE001, S110 - only a cache refresh
             pass
 
 

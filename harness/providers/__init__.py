@@ -404,8 +404,8 @@ _ADAPTERS: tuple[Adapter, ...] = (
         env="GEMINI_API_KEY",
         check_url="https://generativelanguage.googleapis.com/v1beta/openai/models",
         key_prefix=4, client_prefix="openai",
-        notes=("Pay per use on Google's Gemini API: billed per token to your Google Cloud "
-               "billing account.",)),
+        notes=(("Pay per use on Google's Gemini API: billed per token to your Google Cloud "
+               "billing account."),)),
     # Qwen models on Alibaba Cloud Model Studio, billed per token (QWEN_API_REGIONS).
     Adapter(
         id="qwen", name="Qwen API", card="qwen", card_label="API",

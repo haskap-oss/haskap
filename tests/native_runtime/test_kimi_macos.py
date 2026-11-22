@@ -51,8 +51,8 @@ def tearDownModule():
 
 
 def _base(extra: str) -> str:
-    return "\n".join(["(version 1)", "(deny default)", "(allow process-exec process-fork)",
-                      "(allow sysctl-read)", "(allow file-read*)", extra])
+    return ("(version 1)\n(deny default)\n(allow process-exec process-fork)\n"
+            f"(allow sysctl-read)\n(allow file-read*)\n{extra}")
 
 
 # Run inside a policy: binds 0.0.0.0:PORT (SO_REUSEADDR) and listens; prints whether it could.
@@ -146,7 +146,7 @@ class Kernel(unittest.TestCase):
         return subprocess.run([macos_seatbelt.SANDBOX_EXEC, "-p", policy, sys.executable, "-I",
                                "-S", "-c", code, *map(str, args)], capture_output=True,
                               text=True, timeout=20, pass_fds=pass_fds,
-                              env={"PATH": "/usr/bin:/bin"})
+                              env={"PATH": "/usr/bin:/bin"}, check=False)
 
     def test_a_port_grant_does_not_keep_a_listener_on_loopback(self):
         # Why the server binds nothing: Seatbelt's local filter matches the port only.
@@ -233,7 +233,7 @@ class Kernel(unittest.TestCase):
             argv = macos_seatbelt.command(["/usr/bin/true"], [tempfile.gettempdir()],
                                           inherited_listener=(lst.fileno(), port + shift))
             proc = subprocess.run(argv, pass_fds=(lst.fileno(),), timeout=20,
-                                  env={"PATH": "/usr/bin:/bin"})
+                                  env={"PATH": "/usr/bin:/bin"}, check=False)
             lst.close()
             self.assertEqual(proc.returncode, 126, host)
 
@@ -254,9 +254,9 @@ class Launch(unittest.TestCase):
 
     @unittest.skipUnless(sys.platform == "darwin", "macOS")
     def test_jail_argv_is_refused_while_not_ready(self):
-        with patch.object(kimi_macos, "readiness", return_value=(False, "NOT READY: why")):
-            with self.assertRaises(ks.ServerError) as err:
-                ks.jail_argv(["/usr/bin/true"], ro=[], home=self.root, workdir=self.root)
+        with patch.object(kimi_macos, "readiness", return_value=(False, "NOT READY: why")), \
+                self.assertRaises(ks.ServerError) as err:
+            ks.jail_argv(["/usr/bin/true"], ro=[], home=self.root, workdir=self.root)
         self.assertEqual(err.exception.code, "unavailable")
         self.assertIn("NOT READY", str(err.exception))
 
@@ -311,8 +311,8 @@ class Card(unittest.TestCase):
             return accounts._kimi_code_route(a, {}, None)
 
     def test_not_ready_is_unsupported_with_the_readiness_reason(self):
-        r = self.route((False, "The Mac's native workflow sandbox is NOT READY, so Kimi Code "
-                               "is not started: x."))
+        r = self.route((False, ("The Mac's native workflow sandbox is NOT READY, so Kimi Code "
+                               "is not started: x.")))
         self.assertEqual(r.state, "unsupported")
         self.assertIn("NOT READY", r.reason)
 

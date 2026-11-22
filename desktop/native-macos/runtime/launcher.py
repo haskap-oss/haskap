@@ -72,22 +72,22 @@ def workflow_capabilities() -> dict:
 # privileged install: the helper is optional and never required.
 WORKER_REASONS = (
     ("macOS lets any process of the same user read other processes' arguments",
-     "Native agent runs are off on this Mac: macOS lets any process of the same user "
+     ("Native agent runs are off on this Mac: macOS lets any process of the same user "
      "read other processes' arguments and environment, and the sandbox policy did not block it. "
-     "Agent commands remain blocked; chat remains available."),
+     "Agent commands remain blocked; chat remains available.")),
     ("the native worker identity helper is not installed",
-     "Native agent runs are off on this Mac: the same-user isolation checks did not "
-     "all pass. Agent commands remain blocked; chat remains available."),
+     ("Native agent runs are off on this Mac: the same-user isolation checks did not "
+     "all pass. Agent commands remain blocked; chat remains available.")),
     ("the native worker identity helper installation is not valid",
-     "The optional native worker identity helper is installed but failed verification, "
-     "and the same-user isolation checks did not all pass. Agent commands remain blocked."),
+     ("The optional native worker identity helper is installed but failed verification, "
+     "and the same-user isolation checks did not all pass. Agent commands remain blocked.")),
     ("the native worker identity controls failed",
      "The optional native worker identity controls failed. Agent commands remain blocked."),
     ("the native worker slots are busy",
      "Native worker slots were busy during validation. Agent commands remain blocked."),
     ("the native worker identity boundary passed its controls",
-     "The native worker identity boundary passed its controls, but workflow "
-     "workspaces are not yet staged into worker run roots. Agent commands remain blocked."),
+     ("The native worker identity boundary passed its controls, but workflow "
+     "workspaces are not yet staged into worker run roots. Agent commands remain blocked.")),
 )
 
 

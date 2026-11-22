@@ -61,8 +61,8 @@ class RuleShape(unittest.TestCase):
     def test_webgl_adds_only_iosurface(self):
         chrome = macos_seatbelt.profile([self.work], defaults=[], chrome=True).splitlines()
         webgl = macos_seatbelt.profile([self.work], defaults=[], chrome="webgl").splitlines()
-        self.assertEqual(webgl, [*chrome, '(allow iokit-open-user-client '
-                                 '(iokit-user-client-class "IOSurfaceRootUserClient"))'])
+        self.assertEqual(webgl, [*chrome, ('(allow iokit-open-user-client '
+                                 '(iokit-user-client-class "IOSurfaceRootUserClient"))')])
         with self.assertRaises(ValueError):
             macos_seatbelt.profile([self.work], defaults=[], chrome="gpu")
 
@@ -340,9 +340,9 @@ class RealMermaid(unittest.TestCase):
         self.assertEqual(sorted(p.name for p in (work / "out").iterdir()),
                          ["flow.pdf", "flow.svg"])
         with mock.patch.object(macos_seatbelt, "chrome_rules", return_value=[]), \
-                mock.patch("harness.runtime.confine_check.chrome_problems", return_value=[]):
-            with self.assertRaises(diagrams.RenderError):
-                diagrams.render(source, out_dir=work / "out2")
+                mock.patch("harness.runtime.confine_check.chrome_problems", return_value=[]), \
+                self.assertRaises(diagrams.RenderError):
+            diagrams.render(source, out_dir=work / "out2")
 
 
 if __name__ == "__main__":

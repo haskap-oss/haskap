@@ -256,7 +256,7 @@ def offered_refs() -> list[str]:
             continue
         try:
             models = availability.route_models(route)
-        except Exception:  # noqa: BLE001 - a connection that cannot be read is not offered
+        except Exception:  # noqa: BLE001, S112 - a connection that cannot be read is not offered
             continue
         refs = models if route == "local" else [
             f"{route}/{providers.split(m)[1]}" for m in models]

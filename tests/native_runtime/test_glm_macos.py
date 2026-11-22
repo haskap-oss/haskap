@@ -184,7 +184,7 @@ class MacGlmSession(_Base):
         # The probe's config is carried like the CLI's own variables.
         jailed = glm_macos.command(_flags(), profile=self.profile, the_gate=rt.gate, env=env)
         done = subprocess.run(jailed, env=env, cwd=str(cc.work_dir(self.profile)),
-                              stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
+                              stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60, check=False)
         self.assertEqual(done.returncode, 0, done.stderr)
         out = json.loads(done.stdout)
         self.assertEqual(out["token"], FAKE_KEY)
@@ -232,9 +232,9 @@ class MacGlmSession(_Base):
     def test_any_verify_profile_problem_refuses_the_start(self):
         self.mac()
         rt = self.runtime()
-        with patch.object(macos_net, "verify_profile", return_value=["extra network grant: x"]):
-            with self.assertRaises(cr.RuntimeUnavailable) as caught:
-                rt._glm_start()
+        with patch.object(macos_net, "verify_profile", return_value=["extra network grant: x"]), \
+                self.assertRaises(cr.RuntimeUnavailable) as caught:
+            rt._glm_start()
         self.assertIn("extra network grant", str(caught.exception))
         self.assertIsNone(rt.gate)
         self.assertFalse(rt.mac_glm)
@@ -255,9 +255,9 @@ class MacGlmSession(_Base):
             # And at turn time, on a session started before the policy changed.
         with patch.object(glm_macos, "_grants", side_effect=real):
             rt._glm_start()
-        with patch.object(glm_macos, "_grants", side_effect=wider):
-            with self.assertRaises(cc.Unavailable):
-                rt._command(_flags())
+        with patch.object(glm_macos, "_grants", side_effect=wider), \
+                self.assertRaises(cc.Unavailable):
+            rt._command(_flags())
 
     def test_not_ready_stays_refused_and_starts_no_gate(self):
         self.mac(ready=(False, glm_macos.NOT_READY + ": the native worker identity helper is "
@@ -382,7 +382,7 @@ class CarriedEnvironment(unittest.TestCase):
         argv = macos_seatbelt.command([os.path.realpath(sys.executable), "-I", "-S", "-c", code],
                                       [], carry=["KEEP"])
         done = subprocess.run(argv, env={"PATH": "/usr/bin:/bin", "KEEP": "1", "DROP": "2"},
-                              capture_output=True, text=True, timeout=30)
+                              capture_output=True, text=True, timeout=30, check=False)
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(json.loads(done.stdout), {"KEEP": "1", "DROP": None})
 
