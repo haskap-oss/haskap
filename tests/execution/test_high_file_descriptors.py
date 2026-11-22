@@ -8,7 +8,9 @@
 #   model-call proxy) leaves no descriptor open, that a closed role-call tool server
 #   (harness.subscription.tool_server) ends its connections and threads, and that each socket
 #   service's stop ends its accept loop and the connections it still serves
-#   (harness.runtime.served).
+#   (harness.runtime.served). And the agents' confined terminals
+#   (harness.agents.confined_terminal): one whose pty is numbered 1024 or higher works, and
+#   terminals opened and closed one after another leave no pty descriptor or reader thread.
 # Used by: pytest (scripts/run_tests.py collects it).
 # Every process here is a stand-in started by this test; nothing is sent anywhere.
 
@@ -410,3 +412,126 @@ def test_a_stopped_service_leaves_no_thread_connection_or_descriptor(kind, monke
         if cleanup is not None:
             cleanup()
         shutil.rmtree(folder, ignore_errors=True)
+
+
+# ------------------------------------------------------------------ the agents' terminals
+
+# Returns: the environment a confined terminal is started with in work, with no network.
+def _terminal_env(work) -> dict[str, str]:
+    from harness.runtime import confine
+
+    return {"PATH": os.environ["PATH"], "TERM": "xterm", "HOME": str(work),
+            confine.ENV_NET: "none", confine.ENV_WRITE: str(work),
+            "HASKAP_CONFINE_PYTHON": sys.executable, "HASKAP_CONFINE_PY": str(confine.CONFINE_PY),
+            "HASKAP_CONFINE_SHELL": "/bin/bash"}
+
+
+# Skips the test where the confined shell cannot start (Landlock ABI below 6).
+def _needs_landlock() -> None:
+    from harness.runtime import confine
+
+    if confine.abi() < 6:
+        pytest.skip("Landlock ABI below 6 here")
+
+
+# Returns: this process's descriptors on a pseudo-terminal (/dev/ptmx or /dev/pts/N).
+def _ptys() -> list[str]:
+    out = []
+    for n in os.listdir("/proc/self/fd"):
+        with contextlib.suppress(OSError):
+            target = os.readlink(f"/proc/self/fd/{n}")
+            if target == "/dev/ptmx" or target.startswith("/dev/pts/"):
+                out.append(target)
+    return out
+
+
+# Returns: the live reader threads of the confined terminals.
+def _terminal_readers() -> list[threading.Thread]:
+    from harness.agents import confined_terminal as ct
+
+    return [t for t in threading.enumerate()
+            if isinstance(getattr(getattr(t, "_target", None), "__self__", None),
+                          ct.ConfinedSubprocessTerminal)]
+
+
+# An agent's confined terminal whose pty is numbered 1024 or higher (a long-running server's
+# process): the shell answers, a command longer than the SDK's line-by-line threshold (which
+# waits for the pty to take more input) runs whole, and a reset's new session answers too.
+# With select() the reader ended at once ("filedescriptor out of range in select()").
+def test_a_confined_terminal_works_on_a_high_descriptor(tmp_path, high_fds):
+    from openhands.tools.terminal.definition import TerminalAction
+
+    from harness.agents import confined_terminal as ct
+    from harness.agents.confined_tools import CONFINED_SHELL
+
+    _needs_landlock()
+    ex = ct.ConfinedTerminalExecutor(str(tmp_path), shell_path=str(CONFINED_SHELL),
+                                     env=_terminal_env(tmp_path))
+    try:
+        assert ex._session.terminal._pty_master_fd >= 1024
+        with terminal_net.recording(tmp_path / "call-run", "builder"):
+            out = ex(TerminalAction(command="echo high-$((6*7))"))
+            assert "high-42" in out.text, out.text
+            # A heredoc of 30 lines: one command, sent line by line.
+            lines = "\n".join(f"line-{i}" for i in range(30))
+            out = ex(TerminalAction(command=f"tr a-z A-Z <<'END'\n{lines}\nEND"))
+            assert "LINE-0" in out.text and "LINE-29" in out.text, out.text
+            ex(TerminalAction(command="echo again", reset=True))
+            assert ex._session.terminal._pty_master_fd >= 1024
+            out = ex(TerminalAction(command="echo after-$((6*7))"))
+            assert "after-42" in out.text, out.text
+    finally:
+        ex.close()
+
+
+# The polled reader (every Haskap terminal's: local, sealed and macOS) reads what arrives on a
+# descriptor numbered 1024 or higher and ends when the other side closes; no confinement needed.
+def test_the_terminal_reader_reads_a_high_descriptor(tmp_path, high_fds):
+    from harness.agents import confined_terminal as ct
+
+    near, far = socket.socketpair()
+    assert near.fileno() >= 1024
+    term = ct.ConfinedSubprocessTerminal(str(tmp_path), None, "/bin/bash")
+    term._pty_master_fd = near.fileno()
+    reader = threading.Thread(target=term._read_output_continuously_pty, daemon=True)
+    reader.start()
+    try:
+        assert term._wait_for_pty_writable(5)
+        far.sendall(b"first line\nsecond")
+        end = time.monotonic() + 10
+        while "second" not in "".join(term.output_buffer) and time.monotonic() < end:
+            time.sleep(0.02)
+        assert "".join(term.output_buffer) == "first line\nsecond"
+        far.close()
+        reader.join(10)
+        assert not reader.is_alive() and term._reader_finished.is_set()
+    finally:
+        far.close()
+        near.close()
+
+
+# Confined terminals opened, used, reset and closed one after another in one process (a server's
+# agents over a long uptime) leave no pseudo-terminal descriptor and no reader thread behind.
+def test_terminals_opened_and_closed_leave_no_descriptor_or_thread(tmp_path):
+    from openhands.tools.terminal.definition import TerminalAction
+
+    from harness.agents import confined_terminal as ct
+    from harness.agents.confined_tools import CONFINED_SHELL
+
+    _needs_landlock()
+    before = len(_ptys())
+    for i in range(6):
+        ex = ct.ConfinedTerminalExecutor(str(tmp_path), shell_path=str(CONFINED_SHELL),
+                                         env=_terminal_env(tmp_path))
+        try:
+            with terminal_net.recording(tmp_path / "call-run", "builder"):
+                assert f"run-{i}" in ex(TerminalAction(command=f"echo run-{i}")).text
+                if i % 2:
+                    ex(TerminalAction(command="echo reset", reset=True))
+        finally:
+            ex.close()
+    end = time.monotonic() + 10
+    while _terminal_readers() and time.monotonic() < end:
+        time.sleep(0.05)
+    assert not _terminal_readers(), "reader threads left running"
+    assert len(_ptys()) <= before, _ptys()

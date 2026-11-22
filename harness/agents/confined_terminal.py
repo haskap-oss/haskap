@@ -24,12 +24,20 @@
 #   and on close, ends the session's whole tree itself first (end_session_tree),
 #   then closes the session; a command still waited on then ends at its next poll
 #   (_reads_end_with_close), whatever time limit the agent gave it.
+# Every session's terminal is Haskap's ConfinedSubprocessTerminal (the SDK's SubprocessTerminal
+# with its waits on the pty made with poll, not select: _PolledWaits), made here
+# (create_session), never by the SDK's factory: select() refuses a descriptor numbered 1024 or
+# higher, and a long-running process (Haskap's server) reaches such numbers.
 
 from __future__ import annotations
 
 import contextlib
+import errno
 import logging
+import math
 import os
+import select
+import selectors
 import socket
 import sys
 import threading
@@ -42,7 +50,6 @@ from openhands.tools.terminal.constants import CMD_OUTPUT_PS1_END
 from openhands.tools.terminal.definition import TerminalObservation
 from openhands.tools.terminal.env import normalize_terminal_env
 from openhands.tools.terminal.impl import TerminalExecutor
-from openhands.tools.terminal.terminal import factory
 from openhands.tools.terminal.terminal.subprocess_terminal import SubprocessTerminal
 from openhands.tools.terminal.terminal.terminal_session import TerminalSession
 
@@ -101,6 +108,136 @@ def refusal_reason(term) -> str:
     return said[-1] if said else f"its confinement was refused (exit {p.returncode})"
 
 
+# Waits for one descriptor to be readable or writable, whatever its number. select() refuses a
+# descriptor numbered FD_SETSIZE (1024) or higher ("filedescriptor out of range in select()"):
+# poll() has no such limit. On macOS, whose poll() does not take a terminal device, a kqueue
+# selector instead (one descriptor of its own, closed by close()).
+class _FdWait:
+    def __init__(self, fd: int, *, write: bool = False) -> None:
+        self._poll = None
+        self._sel = None
+        if sys.platform != "darwin" and hasattr(select, "poll"):
+            self._poll = select.poll()
+            self._poll.register(fd, select.POLLOUT if write else select.POLLIN | select.POLLPRI)
+        else:
+            self._sel = selectors.DefaultSelector()
+            self._sel.register(fd, selectors.EVENT_WRITE if write else selectors.EVENT_READ)
+
+    # Returns: True when the descriptor is ready, has hung up or failed (the read or write that
+    #   follows then says which); False when timeout seconds passed first.
+    def ready(self, timeout: float) -> bool:
+        if self._poll is not None:
+            return bool(self._poll.poll(max(0, math.ceil(timeout * 1000))))
+        return bool(self._sel.select(timeout))
+
+    def close(self) -> None:
+        if self._sel is not None:
+            self._sel.close()
+
+
+# The SDK's SubprocessTerminal waits (OpenHands SDK 1.63.1,
+# openhands/tools/terminal/terminal/subprocess_terminal.py), made with _FdWait instead of
+# select.select: the reader thread's wait (line 290 of _read_output_continuously_pty) and the
+# wait for the pty to take more input (line 450, _wait_for_pty_writable). With select a
+# descriptor numbered 1024 or higher ends the reader at once ("PTY reader thread error:
+# filedescriptor out of range in select()", line 314), and the shell never answers. The rest is
+# the SDK's own. _wait_for_output's select.select([], [], [], 0.02) takes no descriptor (it only
+# sleeps) and is left as it is.
+class _PolledWaits:
+    # The SDK's reader loop (SDK 1.63.1, lines 281-316), waiting with _FdWait.
+    def _read_output_continuously_pty(self) -> None:
+        fd = self._pty_master_fd
+        if fd is None:
+            return
+        wait = None
+        try:
+            wait = _FdWait(fd)
+            while True:
+                if not wait.ready(0.1):
+                    if self.process and self.process.poll() is not None:
+                        break
+                    continue
+                try:
+                    chunk = os.read(fd, 4096)
+                    if not chunk:
+                        break  # EOF
+                    text = chunk.decode("utf-8", errors="replace")
+                    with self.output_lock:
+                        self._add_text_to_buffer(text)
+                except OSError as error:
+                    if error.errno in (errno.EAGAIN, errno.EWOULDBLOCK, errno.EINTR):
+                        continue
+                    # Linux reports the pty slave's closing as EIO, not as empty bytes; a
+                    # descriptor the terminal's close closed reports EBADF.
+                    break
+                except Exception as exc:  # noqa: BLE001 - as the SDK: the reader ends
+                    _log.debug("Error reading PTY output: %s", exc)
+                    break
+        except Exception as exc:  # noqa: BLE001 - as the SDK: said, and the reader ends
+            _log.error("PTY reader thread error: %s", exc, exc_info=True)
+        finally:
+            if wait is not None:
+                wait.close()
+            self._reader_finished.set()
+
+    # Returns: whether the pty takes more input within timeout seconds (SDK 1.63.1, line 443).
+    def _wait_for_pty_writable(self, timeout: float) -> bool:
+        if self._pty_master_fd is None:
+            return False
+        wait = _FdWait(self._pty_master_fd, write=True)
+        try:
+            return wait.ready(timeout)
+        finally:
+            wait.close()
+
+
+# The confined shell's terminal: the SDK's SubprocessTerminal with _PolledWaits. Made only by
+# create_session; check_session accepts no other kind of local session.
+class ConfinedSubprocessTerminal(_PolledWaits, SubprocessTerminal):
+    """The SDK's subprocess terminal, waiting on its pty with poll."""
+
+
+# Makes a terminal session on the confined shell, as the SDK's factory makes a "subprocess" one
+# (openhands.tools.terminal.terminal.factory.create_terminal_session, SDK 1.63.1) but with a
+# ConfinedSubprocessTerminal. Every local confined session is made here, so a test can stand in
+# for it.
+# Returns: the session, not yet initialized.
+def create_session(*, work_dir: str, username: str | None, no_change_timeout_seconds: int | None,
+                   env, max_observation_wait_seconds: float | None = None,
+                   shell_path: str = str(CONFINED_SHELL)) -> TerminalSession:
+    term = ConfinedSubprocessTerminal(work_dir, username, shell_path, env=env)
+    return TerminalSession(term, no_change_timeout_seconds, max_observation_wait_seconds)
+
+
+# Sets the fields the SDK's TerminalExecutor.__init__ sets (OpenHands SDK 1.63.1,
+# openhands/tools/terminal/impl.py lines 110-131) on an executor that makes its session itself,
+# with no tmux pane pool. Errors: ValueError for a wait cap that is not finite and positive, as
+# the SDK's.
+def _sdk_executor_fields(ex: TerminalExecutor, working_dir: str, *, username: str | None,
+                         no_change_timeout_seconds: int | None, env,
+                         full_output_save_dir: str | None,
+                         max_observation_wait_seconds: float | None = None,
+                         max_panes: int = 0) -> None:
+    if max_observation_wait_seconds is not None and (
+            not math.isfinite(max_observation_wait_seconds) or max_observation_wait_seconds <= 0):
+        raise ValueError("max_observation_wait_seconds must be finite and positive")
+    ex._max_observation_wait_seconds = max_observation_wait_seconds
+    ex.shell_path = str(CONFINED_SHELL)
+    ex._working_dir = working_dir
+    ex._username = username
+    ex._no_change_timeout_seconds = no_change_timeout_seconds
+    ex._terminal_type = "subprocess"
+    ex._env = normalize_terminal_env(env)
+    ex._max_panes = max_panes
+    ex.full_output_save_dir = full_output_save_dir
+    ex._pool = None
+    ex._session = None
+    ex._sessions = {}
+    ex._sessions_lock = threading.Lock()
+    ex._pool_recovery_lock = threading.Lock()
+    ex._unfinished_pane = None
+
+
 # Checks that a terminal session the SDK made is Haskap's confined shell.
 # Returns: the reasons it is not; [] when it is a SubprocessTerminal running confined_shell,
 #   whose process is confine.py with no_new_privs set, and whose first child shell (waited
@@ -124,7 +261,7 @@ def check_session(session) -> list[str]:
     if sys.platform == "darwin":
         from harness.agents.macos_terminal import NativeStreamTerminal
         native_stream = type(term) is NativeStreamTerminal
-    if type(term) is not SubprocessTerminal and not native_stream:
+    if type(term) is not ConfinedSubprocessTerminal and not native_stream:
         return [(f"the terminal library started a {type(term).__name__} session, not the "
                 "subprocess one that runs Haskap's confined shell")]
     if str(getattr(term, "shell_path", "")) != str(CONFINED_SHELL):
@@ -288,12 +425,13 @@ class ConfinedTerminalExecutor(TerminalExecutor):
     """The SDK's terminal executor, whose sessions are only ever the
     confined subprocess shell, each checked once started."""
 
-    # Validates the settings and starts the SDK executor with the confined subprocess shell.
+    # Validates the settings and starts the executor's first session on the confined shell
+    # (create_session), as the SDK executor would with terminal_type "subprocess".
     # Errors: ConfinementRefused for any terminal type but subprocess, any shell but
     #   confined_shell, no network mode in env, a different confine.py, or a machine where
     #   confinement is unavailable (require_confined); also when the first session fails the
-    #   check, after closing it.
-    # Side effects: starts the shell process (through the SDK executor).
+    #   check, after closing it. TypeError for an argument the SDK executor does not take.
+    # Side effects: starts the shell process.
     def __init__(self, working_dir: str, *, terminal_type: str | None = "subprocess",
                  shell_path: str | None = None, env: dict | None = None, **kw) -> None:
         env = dict(env or {})
@@ -317,10 +455,22 @@ class ConfinedTerminalExecutor(TerminalExecutor):
             raise ConfinementRefused("terminal", problems)
         require_confined("terminal")
         self._checked = None
-        self._session = None
+        # The SDK executor's fields, without its __init__: that would make the session with
+        # the SDK's own SubprocessTerminal (select-based waits), here it is create_session's.
+        _sdk_executor_fields(self, working_dir, username=kw.pop("username", None),
+                             no_change_timeout_seconds=kw.pop("no_change_timeout_seconds", None),
+                             env=env, full_output_save_dir=kw.pop("full_output_save_dir", None),
+                             max_observation_wait_seconds=kw.pop("max_observation_wait_seconds",
+                                                                 None))
+        kw.pop("max_panes", None)   # no pane pool: there is no tmux here
+        if kw:
+            raise TypeError(f"unexpected arguments: {', '.join(sorted(kw))}")
+        self._session = create_session(
+            work_dir=working_dir, username=self._username,
+            no_change_timeout_seconds=self._no_change_timeout_seconds, env=self._env,
+            max_observation_wait_seconds=self._max_observation_wait_seconds)
         try:
-            super().__init__(working_dir, terminal_type="subprocess",
-                             shell_path=str(CONFINED_SHELL), env=env, **kw)
+            self._session.initialize()
         except RuntimeError:
             raise _not_started(self._session) from None
         try:
@@ -352,12 +502,12 @@ class ConfinedTerminalExecutor(TerminalExecutor):
         self._checked = None
         if old is not None:
             self._end_session()
-        self._session = factory.create_terminal_session(
+        self._session = create_session(
             work_dir=old.work_dir if old is not None else self._working_dir,
             username=old.username if old is not None else self._username,
             no_change_timeout_seconds=(old.no_change_timeout_seconds if old is not None
                                        else self._no_change_timeout_seconds),
-            terminal_type="subprocess", shell_path=str(CONFINED_SHELL), env=self._env,
+            env=self._env,
             max_observation_wait_seconds=getattr(self, "_max_observation_wait_seconds", None))
         try:
             self._session.initialize()
@@ -440,7 +590,7 @@ class ConfinedTerminalExecutor(TerminalExecutor):
 # mode to the started application only) and relays its pseudo-terminal over a Unix socket. This
 # drives that socket as if it were a local pty master, reusing the SDK's reader, prompt and
 # exit-code parsing, send_keys and read_screen, with no local shell process of its own.
-class RemoteSealedTerminal(SubprocessTerminal):
+class RemoteSealedTerminal(_PolledWaits, SubprocessTerminal):
     """A SubprocessTerminal whose pseudo-terminal is a confined, sandboxed
     shell the run's broker runs on the supervisor side, joined to the run's
     sealed target, and relays over a Unix socket."""
@@ -556,18 +706,9 @@ class RemoteSealedTerminalExecutor(TerminalExecutor):
                  username: str | None = None, no_change_timeout_seconds: int | None = None,
                  env=None, full_output_save_dir: str | None = None) -> None:
         require_confined("terminal")
-        self.shell_path = str(CONFINED_SHELL)
-        self._working_dir = working_dir
-        self._username = username
-        self._no_change_timeout_seconds = no_change_timeout_seconds
-        self._terminal_type = "subprocess"
-        self._env = normalize_terminal_env(env)
-        self._max_panes = 0
-        self.full_output_save_dir = full_output_save_dir
-        self._pool = None
-        self._sessions: dict = {}
-        self._sessions_lock = threading.Lock()
-        self._pool_recovery_lock = threading.Lock()
+        _sdk_executor_fields(self, working_dir, username=username,
+                             no_change_timeout_seconds=no_change_timeout_seconds, env=env,
+                             full_output_save_dir=full_output_save_dir)
         self._socket_path, self._sealed_id, self._scratch = socket_path, sealed_id, scratch
         self._checked = None
         self._session = self._new_session()
