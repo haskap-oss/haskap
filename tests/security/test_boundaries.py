@@ -391,7 +391,7 @@ def test_the_page_itself_loads_but_every_api_call_needs_a_session(locked):
                  "/api/entry-runs", "/api/catalog"):
         status, _, body = _req(locked["base"] + path)
         assert status == 401 and json.loads(body)["locked"] is True, path
-    for path in ("/api/session", "/api/entry-runs/x/publish", "/api/catalog/x/start",
+    for path in ("/api/session", "/api/entry-runs/x/publish", "/api/catalog/x/install",
                  "/api/github/connect", "/api/target"):
         assert _req(locked["base"] + path, method="POST", body={})[0] == 401, path
 

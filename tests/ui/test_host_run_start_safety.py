@@ -17,7 +17,13 @@ from harness.host import cli as host_cli
 from harness.host import workflow as hw
 from harness.ui import host_runs
 from tests.ui.test_catalog_and_results import call, ui  # noqa: F401 - the fixture
-from tests.ui.test_entry_start import GPT, LEAKS, ready  # noqa: F401 - the fixture
+from tests.ui.test_entry_start import (  # noqa: F401 - the fixture
+    GPT,
+    LEAKS,
+    form_of,
+    ready,
+    start_of,
+)
 
 BODY = {"works_on": "project", "compute": "local", "max_usd": "2"}
 
@@ -43,7 +49,7 @@ def test_a_start_never_arrives_approved(ui, ready):  # noqa: F811
     body = {**BODY, "request_id": "approved-1", "decision": "approve", "approved": True,
             "human_approved": True, "approve": True, "approval_mode": "full_auto",
             "allowance_approved": True}
-    status, out = call(ui, "POST", f"/api/catalog/{LEAKS}/start", body)
+    status, out = start_of(ui, LEAKS, body)
     assert status == 202, out
     argv = started[-1]
     assert not [a for a in argv if "approv" in a or "decision" in a], argv
@@ -60,12 +66,12 @@ def test_a_start_never_arrives_approved(ui, ready):  # noqa: F811
 def test_a_start_always_has_its_spending_limit(ui, ready):  # noqa: F811
     _state, started = ready
     for bad in ("0", "-1", "abc", str(host_runs.MAX_USD + 1)):
-        status, out = call(ui, "POST", f"/api/catalog/{LEAKS}/start",
+        status, out = start_of(ui, LEAKS,
                            {**BODY, "max_usd": bad, "request_id": f"bad-{bad}"})
         assert status in (400, 422) and "spending limit" in out["error"], (bad, out)
     assert started == []
     body = {k: v for k, v in BODY.items() if k != "max_usd"}
-    status, out = call(ui, "POST", f"/api/catalog/{LEAKS}/start", {**body, "request_id": "dflt"})
+    status, out = start_of(ui, LEAKS, {**body, "request_id": "dflt"})
     assert status == 202, out
     assert _parsed(started[-1]).max_usd == host_runs.DEFAULT_USD
 
@@ -74,12 +80,12 @@ def test_a_start_always_has_its_spending_limit(ui, ready):  # noqa: F811
 # workflow the host would not accept (refused before any process starts).
 def test_a_start_with_nothing_to_run_spawns_nothing(ui, ready, monkeypatch):  # noqa: F811
     _state, started = ready
-    assert call(ui, "POST", "/api/catalog/no-such-entry/start", BODY)[0] == 404
-    status, out = call(ui, "POST", f"/api/catalog/{LEAKS}/start",
+    assert start_of(ui, "no-such-entry", BODY)[0] == 404
+    status, out = start_of(ui, LEAKS,
                        {**BODY, "entry_point": "no-such-point"})
     assert status in (400, 404, 422), out
     monkeypatch.setattr(host_runs, "workflow_of", lambda *a, **k: {"format": hw.FORMAT})
-    status, out = call(ui, "POST", f"/api/catalog/{LEAKS}/start", {**BODY, "request_id": "bad-wf"})
+    status, out = start_of(ui, LEAKS, {**BODY, "request_id": "bad-wf"})
     assert status == 422, out
     assert started == []
 
@@ -89,7 +95,7 @@ def test_a_start_with_nothing_to_run_spawns_nothing(ui, ready, monkeypatch):  # 
 # decision, no mode, no other repository).
 def test_the_child_gets_exactly_its_own_options(ui, ready):  # noqa: F811
     state, started = ready
-    status, out = call(ui, "POST", f"/api/catalog/{GPT}/start",
+    status, out = start_of(ui, GPT,
                        {"task": "What changed?", "works_on": "project", "compute": "local",
                         "model": "anthropic/claude-haiku-4-5", "max_usd": "3",
                         "request_id": "exact"})
@@ -111,7 +117,7 @@ def test_a_host_run_has_no_mode(ui, ready):  # noqa: F811
     options = {o for a in _parser()._subparsers._group_actions[0].choices["host"]._subparsers
                ._group_actions[0].choices["run"]._actions for o in a.option_strings}
     assert "--mode" not in options and "--config" not in options
-    status, out = call(ui, "POST", f"/api/catalog/{LEAKS}/start",
+    status, out = start_of(ui, LEAKS,
                        {**BODY, "mode": "trial", "request_id": "mode"})
     assert status == 202, out
     assert not [a for a in started[-1] if a.split("=", 1)[0] in ("--mode", "--config") or a == "trial"]

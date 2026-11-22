@@ -1,8 +1,9 @@
 // harness/ui/page/entry_run.js
 // Purpose: A run on the LangGraph host (#entryrun/<id>). A plan's run lives in the conversation it
 //   was started from, so its address opens that conversation with the run's panel beside the chat
-//   (page/conversation_run.js). A run started from a catalog entry's page has no conversation: its
-//   page is its title in the page's left gutter (page/title_gutter.js) and the same parts as a
+//   (page/conversation_run.js). A run one of Haskap's own agents started with one entry (the
+//   Researcher's engines, an entry's service) has no conversation: its page is its title in the
+//   page's left gutter (page/title_gutter.js) and the same parts as a
 //   conversation's run: the status strip, its quiet notes, your notes to a step through the
 //   composer and Haskap's proposals to put one of your agents in (Apply, Not now), its questions
 //   in the question panel, and last, Haskap's card for where the run is and what you can do (one
@@ -14,10 +15,10 @@
 //   and merge it, each only when you press it) and Activity (every signal of the run, newest
 //   first: harness.entries.signals; its totals and the estimate against what it used; what
 //   happened step by step; what it printed).
-// Used by: index.html render (view kind "entryrun"), page/catalog.js and page/entry_setup.js
-//   (opened after Start and from the entry's runs), page/conversation_run.js (the panels),
-//   page/run_cards.js (entryRunAct); reads GET /api/entry-runs/<id> and POSTs its decide, pause, resume, stop and
-//   again (harness.ui.host_runs); publishing reads GET /api/entry-runs/<id>/publish and POSTs one
+// Used by: index.html render (view kind "entryrun"), page/plan.js and page/entry_setup.js
+//   (Open the run), page/conversation_run.js (the panels),
+//   page/run_cards.js (entryRunAct); reads GET /api/entry-runs/<id> and POSTs its decide, pause,
+//   resume and stop (harness.ui.host_runs); publishing reads GET /api/entry-runs/<id>/publish and POSTs one
 //   step to it; results come from /api/run/<id>/results (page/results.js resultCard).
 
 const ENTRY_RUN_CSS = `

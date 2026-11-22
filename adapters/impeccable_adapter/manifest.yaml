@@ -116,12 +116,16 @@ pack:
   # The person's own Impeccable account (its saved critiques and audits, design health, taste):
   # kept in Haskap's folder for this entry, bound into its host's jail, the engine pointed at it
   # by its own IMPECCABLE_HOME, its sign-in kept in a private file there
-  # (IMPECCABLE_CREDENTIAL_STORE=file: a jail has no keychain). The person signs in by running
-  # the engine's own `login` in their own terminal, as the entry's page shows it; Haskap never
-  # runs it and never reads the token, only the engine's signed-in marker (state.json, which
-  # holds no secret).
+  # (IMPECCABLE_CREDENTIAL_STORE=file: a jail has no keychain). Signing in is optional: it keeps
+  # the person's critiques and audits. The person presses Sign in on the entry's page, which runs
+  # the engine's own `login` in a sandbox of its own, its words (the page to open, a code) in a
+  # guided box on the page (harness.entries.vendor_signin_session); Haskap never reads the token,
+  # only the engine's signed-in marker (state.json, which holds no secret).
   account:
     name: Impeccable account
+    vendor: Impeccable
+    adds: Signing in keeps your critiques and audits.
+    signin_how: terminal
     env:
       IMPECCABLE_HOME: "{account}"
       IMPECCABLE_CREDENTIAL_STORE: file

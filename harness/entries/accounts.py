@@ -16,14 +16,17 @@
 #   ACCOUNTS: {id: Account} every account kind Haskap knows; add one here to offer it.
 #     Account(id, name, what, fields=(Field(env, label, secret, required, allows),...), url,
 #     steps, billed); a field that ``allows`` names who may use it (a bot's allowed users);
-#     ``billed``: its use is billed to the person's own account, outside any spending limit.
+#     ``billed``: its use is billed to the person's own account, outside Haskap's spending
+#     limit (BILLED_WORDS, said wherever it is shown).
 #   EntryManifest.accounts (manifest `accounts: [id, ...]`): the kinds an entry can use; each must
-#     be in ACCOUNTS (harness.entries.manifest checks it).
+#     be in ACCOUNTS (harness.entries.manifest checks it). EntryManifest.account_use says which
+#     it needs for its main work (required, and for what) and what each optional one adds.
 #   status(ids=None) -> [{"id", "name", "what", "url", "steps", "billed", "connected", "needs_who" (set
 #     up but nobody allowed yet), "who" (who may use it, as saved),
 #     "fields": [{"env", "label", "secret", "required", "allows", "set", "masked"}],
 #     "entries": [names]}] for an entry's Setup and Connect pop-up (never a secret value);
 #     ``ids``: only those.
+#   uses(manifest) -> [status + {"required", "why"}]: how that entry uses each it declares.
 #   connected(account_id) -> bool: every required field saved.
 #   fingerprint(ids) -> str: a digest of what is saved for the connected ones (never a value),
 #     so a running service can be started again when its accounts change.
@@ -47,7 +50,7 @@ import fcntl
 import json
 import os
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from harness.paths import config_dir, guard_write
@@ -77,9 +80,15 @@ class Account:
     # Where the person gets the token or key.
     url: str = ""
     steps: tuple[str, ...] = ()
-    # Its use is billed to the person's own account with that service, outside a run's
-    # spending limit (Haskap's grant never pays for it): its Setup says so.
+    # Whether its service bills the person's own account for what an entry uses (a picture, a
+    # voice, cloud compute, an order), outside Haskap's spending limit (Haskap's grant never
+    # pays for it): said on its row, in the entry's risk and beside a run's limit when the run
+    # uses it (BILLED_WORDS).
     billed: bool = False
+
+
+# What a billed account's row, an entry's risk and a run's limit say of it.
+BILLED_WORDS = "billed to your account, outside your spending limit"
 
 
 ACCOUNTS: dict[str, Account] = {a.id: a for a in (
@@ -241,9 +250,6 @@ ACCOUNTS: dict[str, Account] = {a.id: a for a in (
           ("parallel", "Parallel",
            "A science pack searches the web and runs research tasks with your Parallel account.",
            (Field("PARALLEL_API_KEY", "Parallel API key"),), "https://platform.parallel.ai"),
-          ("rowan", "Rowan",
-           "A science pack runs chemistry calculations on Rowan, billed to your Rowan account.",
-           (Field("ROWAN_API_KEY", "Rowan API key"),), "https://labs.rowansci.com/account/api-keys"),
           ("tamarind", "Tamarind Bio",
            "A science pack runs protein and molecule tools on Tamarind Bio with your account.",
            (Field("TAMARIND_API_KEY", "Tamarind Bio API key"),), "https://app.tamarind.bio"),
@@ -283,6 +289,14 @@ ACCOUNTS: dict[str, Account] = {a.id: a for a in (
            (Field("ESM_API_KEY", "Forge API token"),), "https://forge.evolutionaryscale.ai"),
       )),
 )}
+
+# The accounts whose services bill the person's own account for what an entry uses with them
+# (pictures, voices, cloud compute, paid searches, lab orders), outside Haskap's spending limit.
+_BILLED = frozenset({
+    "elevenlabs", "modelslab", "fal", "bfl", "ideogram", "stability", "replicate",
+    "siliconflow", "minimax", "tencent", "volcengine", "modelscope", "nous-portal", "modal",
+    "dnanexus", "tamarind", "adaptyv", "parallel", "exa", "esm-forge"})
+ACCOUNTS = {i: replace(a, billed=True) if i in _BILLED else a for i, a in ACCOUNTS.items()}
 
 
 # Returns: The file the accounts are kept in (hidden from every sandbox).
@@ -458,3 +472,23 @@ def env_for(manifest) -> dict[str, str]:
             continue
         out.update({f.env: mine[f.env] for f in a.fields if mine.get(f.env)})
     return out
+
+
+# Returns: How manifest ``m`` uses each account it declares, with its status (never a value):
+#   [{**status(...)[i], "required" (it cannot do its main work without it), "why" (the
+#   feature a required one is needed for, or what an optional one adds)}], the required ones
+#   first, then the optional ones in the order the manifest declares them.
+def uses(m) -> list[dict]:
+    declared = tuple(getattr(m, "accounts", ()) or ())
+    if not declared:
+        return []
+    got = {a["id"]: a for a in status(declared)}
+    out = []
+    for i in declared:
+        use = (getattr(m, "account_use", None) or {}).get(i)
+        a = got.get(i)
+        if a is None:
+            continue
+        out.append({**a, "required": bool(use is not None and use.required),
+                    "why": (use.why if use is not None and use.why else a["what"])})
+    return sorted(out, key=lambda a: not a["required"])

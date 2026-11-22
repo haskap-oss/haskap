@@ -12,14 +12,16 @@
 # GPU code objects and more. It is an MCP server: `rea mcp` over stdio.
 #
 # Dual-use: every run asks the person to confirm they are allowed to analyse the target
-# before anything runs (the host agent's confirmation, R3 / always-ask). The target is a
-# file the person attaches, in the sandbox only.
+# before anything runs: a tick on the run's card (risk.confirm), which only the person can give
+# and without which it does not start; its result then always asks (R3). The target is a file
+# the person attaches, in the sandbox only.
 #
 # External analysis tools (Ghidra, Hopper, IDA, Kuna for native; JADX/Apktool for Android;
 # Binwalk/Unblob for firmware; TShark for packets) are optional: REA's MCP tools that need
 # them report what is missing, and the host agent tells the person. Without them, JavaScript,
 # .NET, Electron, session and direct analysis still work. Haskap does not install these:
-# they are the person's own installations, found on PATH in the sandbox.
+# they are the person's own installations, found on PATH in the sandbox; its card's "Works
+# best with" line says so (optional_tools).
 schema: 1
 id: rea
 name: REA
@@ -64,6 +66,15 @@ install:
       strip: 1
       only: [node-v22.23.4-linux-x64/bin/node, node-v22.23.4-linux-x64/LICENSE]
       size: 31029996
+optional_tools:
+  names: [Ghidra, IDA, JADX, Binwalk, TShark]
+  without: >-
+    Without them, its JavaScript, .NET, Electron, web, session and direct analysis all work;
+    native decompiling, Android decompiling, firmware unpacking and packet captures say what
+    is missing.
+  how: >-
+    Install the ones you want with your system's package manager (its sandbox sees the
+    programs your system installs); REA finds them on its next run.
 pack:
   hosts: [claude-code, codex]
   tools: {}
@@ -74,8 +85,9 @@ pack:
       # Runs from the built installation ({install}: the source copy with dist/), not the
       # pinned upstream, which carries no dist/ and is read-only.
       args: ["{install}/scripts/rea.mjs", "mcp"]
+      # No REA_ACCEPT_DISCLAIMER: REA at this pin reads no such setting, and Haskap never
+      # accepts its terms for the person (they confirm them on each run's card: risk.confirm).
       env:
-        REA_ACCEPT_DISCLAIMER: "1"
         DO_NOT_TRACK: "1"
         REA_TELEMETRY: "off"
         NO_UPDATE_NOTIFIER: "1"
@@ -286,6 +298,11 @@ controls:
   credit: graph-node
 risk:
   tier: R3
+  # Asked on every run's card before it can start; the person's tick, never Haskap's, is what
+  # confirms it (harness.ui.plan_runs, harness.ui.host_runs.start_form).
+  confirm: >-
+    I am allowed to analyse the file I give REA: it is my own software, or I have permission,
+    and I accept REA's responsible-use terms.
   reasons:
     - "Dual-use: reverse engineering tools. Every run asks the person to confirm they are
       allowed to analyse the target before anything runs."

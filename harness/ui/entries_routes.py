@@ -14,15 +14,18 @@
 # installation folder is removed, by harness.entries.install). Everything about an entry comes from its
 # checked, pinned manifest (harness.entries.registry) and the support rules
 # (harness.entries.support), the same ones a run is refused by, so the page never says an
-# entry works where a run would be refused. Nothing here starts a run or calls a model:
-# starting an entry from its page, and that run's page, are harness.ui.host_runs (its paths are
-# handed there first).
+# entry works where a run would be refused: each card says where it runs, why Install is off
+# on this computer before it is pressed (install_block), and one "Works best with" line
+# (works_best). Nothing here starts a run or calls a model: Haskap starts every run from its
+# conversation (harness.ui.plan_runs); a host run's page is harness.ui.host_runs (its paths
+# are handed there first).
 #
 # GET  /api/catalog                    the shelves and every entry, with its support
 # GET  /api/catalog/<entry id>         one entry's page
 # GET  /api/catalog/<entry id>/graph[?entry_point=<id>]   its graph (its own steps, drawn)
 # GET  /api/catalog/installs           the installs asked for in this process, by entry
-# POST /api/catalog/<entry id>/install  queues its installation (202 its job; 409 no room)
+# POST /api/catalog/<entry id>/install  queues its installation (202 its job; 409 no room, or
+#                                       an entry this computer cannot run: install_block)
 # POST /api/catalog/<entry id>/uninstall  removes its installation (200; 409 refused, said why)
 # GET  /api/approval-mode              Settings > Approval
 # POST /api/approval-mode {mode}       saves it
@@ -253,7 +256,10 @@ def support_of(m) -> list[dict]:
 #   harness.entries.install.removable), its
 #   support per connection (kept for Haskap's own checks: every listed entry works on every
 #   connection, tests/entries/test_every_connection.py, so a card says nothing of it),
-#   whether its graph is drawn (has_graph), and a skill pack's skills by name (skills).
+#   whether its graph is drawn (has_graph), a skill pack's skills by name (skills), where it
+#   runs (runs_on) and why Install is off here (install_block, install_block_why), its "Works
+#   best with" line (works_best), its accounts (required or optional, billed outside the
+#   limit), and what the person confirms before each run of a dual-use entry (confirm).
 def card(e) -> dict:
     from harness.entries import areas, install, install_queue
     from harness.haskap_agents.catalog_view import pinned_url
@@ -264,6 +270,7 @@ def card(e) -> dict:
     sup = support_of(m)
     tier = risk_tier(m)
     lic = areas.facts(m)
+    billed = billed_words(m)
     return {"id": m.id, "name": m.name, "summary": " ".join(m.summary.split()),
             "outcome": m.outcome, "shelf": m.shelf, "group": m.group or "", "kind": m.kind,
             "area": lic["area"],
@@ -275,8 +282,15 @@ def card(e) -> dict:
                        "pinned_url": pinned_url(m.upstream)},
             "risk": {"tier": tier, "name": tiers.risk_name(tier),
                      "words": RISK_WORDS.get(tier, ""),
-                     "reasons": list(m.risk.reasons),
-                     "about": risk_about(tier, m.risk.reasons)},
+                     "reasons": list(m.risk.reasons) + ([billed] if billed else []),
+                     "about": risk_about(tier, m.risk.reasons) + (" " + billed if billed
+                                                                  else "")},
+            # Where it runs, in words ("Linux (x86-64)", "Linux and Mac"), and why Install is
+            # off on this computer before it is pressed ("" when it can be installed here).
+            "runs_on": runs_on(m), **install_block(m),
+            # One "Works best with" line: a GPU it uses when there is one, a companion entry
+            # (linked), the person's own programs it uses where installed.
+            "works_best": works_best(m),
             "installed": installed, "install_command": f"harness entries install {m.id}",
             "removable": install.removable(e),
             "size": st["size"], "install": st["job"] if not installed else None,
@@ -294,10 +308,127 @@ def card(e) -> dict:
             "notices": [" ".join(n.split()) for n in m.notices],
             # A skill pack's skills an agent can carry (its manifest's pack.skills), by name.
             "skills": [s.name for s in m.pack.skills] if m.pack is not None else [],
-            # Its own third-party accounts (harness.entries.accounts): each with whether the
-            # person connected it in Settings (never a value).
-            "accounts": [{"id": a["id"], "name": a["name"], "connected": a["connected"]}
-                         for a in _accounts_of(m)]}
+            # Its own third-party accounts (harness.entries.accounts.uses): each with whether
+            # the person connected it (never a value), whether it needs it for its main work,
+            # and whether its service bills the person outside the spending limit.
+            "accounts": [{"id": a["id"], "name": a["name"], "connected": a["connected"],
+                          "required": a["required"], "billed": a["billed"]}
+                         for a in _accounts_of(m)],
+            # What the person confirms before each run of a dual-use entry ("" for none).
+            "confirm": " ".join(m.risk.confirm.split())}
+
+
+# Each platform in the person's words.
+PLATFORM_WORDS = {"linux-x64": "Linux (x86-64)", "linux-arm64": "Linux (ARM64)",
+                  "darwin-x64": "Mac (Intel)", "darwin-arm64": "Mac (Apple silicon)"}
+
+
+# Returns: The platforms ``m`` runs on in words: both Linux builds as "Linux", both Macs as
+#   "Mac" ("Linux and Mac", "Linux (x86-64)").
+def runs_on(m) -> str:
+    plats = list(m.platforms)
+    names = []
+    for family, word in (("linux", "Linux"), ("darwin", "Mac")):
+        mine = [p for p in plats if p.startswith(family)]
+        names += [word] if len(mine) == 2 else [PLATFORM_WORDS.get(p, p) for p in mine]
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+
+
+# The sandbox needs an entry's Install is turned off for when this computer cannot give them,
+# and how long a probe of one is kept (a container's or memory limit's probe starts a process).
+_BLOCKING_NEEDS = ("display", "container", "container-engine", "container-daemon", "browser",
+                   "service-stack")
+_NEED_SECONDS = 300.0
+_NEED_SEEN: dict[str, tuple[float, str]] = {}
+
+
+# Returns: Why this computer cannot give sandbox need ``need``, when installing an entry would
+#   not change that ("" otherwise): a missing Xvfb that the entry's install brings, or a
+#   container image its install fetches, is not a reason to turn Install off.
+def _need_blocks(need: str) -> str:
+    import time
+
+    from harness.entries import needs
+
+    seen = _NEED_SEEN.get(need)
+    if seen is None or time.monotonic() - seen[0] > _NEED_SECONDS:
+        try:
+            why = needs.problem(need)
+        except Exception:  # noqa: BLE001 - a probe that fails turns nothing off
+            why = ""
+        if "installing the entry" in why or (need == "container" and why and not any(
+                w in why for w in ("bubblewrap", "overlay root", "memory limit"))):
+            why = ""
+        seen = _NEED_SEEN[need] = (time.monotonic(), why)
+    return seen[1]
+
+
+# Returns: {"install_block" (why Install is off here, short: "Runs on Linux (x86-64) only",
+#   or "" when it can be installed), "install_block_why" (the same in full)} for ``m``: its
+#   platform, or a display, container or browser need this computer cannot give.
+def install_block(m) -> dict:
+    from harness.entries import install, needs, support
+
+    here = install.platform_key()
+    if here not in m.platforms:
+        short = f"Runs on {runs_on(m)} only"
+        return {"install_block": short,
+                "install_block_why": f"{short}; this computer is "
+                                     f"{PLATFORM_WORDS.get(here, here)}."}
+    for need in support._needs_of(m):
+        if need not in _BLOCKING_NEEDS:
+            continue
+        why = _need_blocks(need)
+        if why:
+            what = needs._WHAT.get(need, need)
+            return {"install_block": f"Needs {what}, which this computer can't give",
+                    "install_block_why": f"{m.name} {why}."}
+    return {"install_block": "", "install_block_why": ""}
+
+
+# Returns: The parts of ``m``'s "Works best with" line: [{"kind" ("gpu" | "companion" |
+#   "tools"), "text", "entry" (a companion's id, linked to its card), "how" (how to add the
+#   person's own programs)}]; [] for none.
+def works_best(m) -> list[dict]:
+    out = []
+    if m.compute.gpu == "optional":
+        out.append({"kind": "gpu", "text": "Uses a GPU when there is one; slower without"})
+    pack = m.pack
+    for c in (pack.companions if pack is not None else ()):
+        from harness.entries import registry
+
+        other = registry.get(c)
+        if other is None:
+            continue
+        accept = " with its licence accepted" if other.manifest.install.accept else ""
+        use = pack.companion_uses.get(c, "")
+        out.append({"kind": "companion", "entry": c, "name": other.manifest.name,
+                    "text": (f"{use} needs the {other.manifest.name} entry installed{accept}"
+                             if use else f"The {other.manifest.name} entry, "
+                             f"installed{accept}")})
+    tools = m.optional_tools
+    if tools is not None:
+        names = list(tools.names)
+        listed = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " or " + names[-1]
+        out.append({"kind": "tools", "text": f"Your own {listed}, where installed. "
+                    + " ".join(tools.without.split()), "how": " ".join(tools.how.split())})
+    return out
+
+
+# Returns: What ``m``'s risk says of the accounts it can use that bill the person's own account
+#   outside Haskap's spending limit ("ElevenLabs is billed to your account, outside your
+#   spending limit, when it uses it."), or "" when none does.
+def billed_words(m) -> str:
+    from harness.entries import accounts
+
+    names = [accounts.ACCOUNTS[i].name for i in m.accounts
+             if i in accounts.ACCOUNTS and accounts.ACCOUNTS[i].billed]
+    if not names:
+        return ""
+    said = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+    one = len(names) == 1
+    return (f"{said} {'is' if one else 'are'} {accounts.BILLED_WORDS}, when it uses "
+            f"{'it' if one else 'them'}.")
 
 
 # Returns: {"title", "accepted"} of the licence entry ``e`` asks to be accepted before it is
@@ -311,13 +442,13 @@ def _licence_accept_of(e) -> dict | None:
     return {"title": acc.title, "accepted": licence_accept.accepted(e)}
 
 
-# Returns: The status of the accounts manifest ``m`` declares ([] for none).
+# Returns: How manifest ``m`` uses each account it declares, with its status ([] for none).
 def _accounts_of(m) -> list[dict]:
     if not m.accounts:
         return []
     from harness.entries import accounts
 
-    return accounts.status(m.accounts)
+    return accounts.uses(m)
 
 
 # Returns: GET /api/catalog: {"shelves": [{"id", "title", "short", "blurb", "count", "groups": [{"id",
@@ -406,6 +537,8 @@ def compute_of(m) -> list[dict]:
              "why": local_why}
     if m.compute.gpu == "required":
         local["note"] = "Needs a GPU: Haskap checks this computer has one when the run starts."
+    elif m.compute.gpu == "optional":
+        local["note"] = "Uses a GPU when there is one; slower without."
     machines = []
     try:
         from harness.compute import resources, settings
@@ -674,6 +807,18 @@ def post(handler, path: str, body: dict) -> bool:
         eid = unquote(m.group(1))
         if not _ENTRY.match(eid):
             handler._json(404, {"error": "There is no such entry in the catalog."})
+            return True
+        # One this computer cannot run (its platform, a display, container or browser it
+        # cannot give) is refused before anything downloads, as its card says.
+        from harness.entries import registry
+
+        try:
+            e = registry.get(eid)
+        except ValueError:
+            e = None
+        blocked = install_block(e.manifest) if e is not None else {}
+        if blocked.get("install_block"):
+            handler._json(409, {"error": blocked["install_block_why"]})
             return True
         handler._json(*install_queue.request(eid))
         return True

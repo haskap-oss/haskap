@@ -20,8 +20,12 @@
 // started unseen) and one request id per card (a second press starts nothing new). The person's
 // choices (connection, a second connection for a step whose entry takes two, where it runs: this
 // computer or a machine, what it works on, documents, limit, workflow) are kept per
-// conversation across the redraws of the conversation (hostPlanChoices), with the same rules as an
-// entry's start form (page/catalog.js).
+// conversation across the redraws of the conversation (hostPlanChoices). This card's Start is
+// the only way a page starts a run. What must be done first is on the card: an install, a
+// required sign-in with a step's vendor (Sign in, run in a sandbox: page/entry_setup.js
+// entrySigninBox), an account a step needs (Connect in place; the optional ones on one quiet
+// line), and for a dual-use entry the person's own tick, sent as "confirmed"; the accounts in use
+// that bill the person outside the spending limit are said beside it.
 //
 
 const PLAN_CSS = `
@@ -80,7 +84,11 @@ const PLAN_CSS = `
 .plan-card .plan-tag{border:1px solid var(--line);border-radius:min(999px,var(--r-cap));padding:2px 10px;font-size:12.5px;background:var(--panel)}
 .plan-card .plan-install{display:grid;gap:5px;margin-top:4px;max-width:440px}
 .plan-card .plan-install-row{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;font-size:12.5px}
-.plan-card .plan-install-row .warn-note{margin:0}`;
+.plan-card .plan-install-row .warn-note{margin:0}
+.plan-card .plan-signin{display:grid;gap:6px;padding:10px 12px;border:1px solid color-mix(in srgb,var(--st-warning) 40%,var(--line));border-radius:var(--r-box);
+  background:color-mix(in srgb,var(--st-warning) 7%,transparent);min-width:0}
+.plan-card .plan-confirm{display:flex;gap:8px;align-items:baseline;font-size:14px;overflow-wrap:anywhere;min-width:0}
+.plan-card .plan-confirm input{flex:none}`;
 (() => { const s = document.createElement('style'); s.id = 'plan-css'; s.textContent = PLAN_CSS; document.head.append(s); })();
 
 // ---- The Proposed plan of a conversation with Haskap: the plan flow on the LangGraph host ----
@@ -186,7 +194,7 @@ async function hostPlanFill(v, node, loading, {say, scope = '', picture = false}
     li.append(el('b', null, st.name), ' ' + (st.does || st.entry_point));
     const c = st.credit || {}, cr = el('div', 'plan-credit');
     if (c.repo) { const a = el('a', null, c.repo); a.href = c.repo; a.target = '_blank'; a.rel = 'noopener noreferrer'; cr.append(a); }
-    cr.append([c.version, c.licence_line || c.licence, st.agent ? 'its extracted agent ' + st.agent : 'run unmodified'].filter(Boolean).map(x => ' · ' + x).join(''));
+    cr.append([typeof catalogVersion === 'function' ? catalogVersion(c) : c.version, c.licence_line || c.licence, st.agent ? 'its extracted agent ' + st.agent : 'run unmodified'].filter(Boolean).map(x => ' · ' + x).join(''));
     li.append(cr);
     // Where the plan places it, and what Haskap inferred it needs: said as Haskap's inference,
     // which the person changes by asking Haskap in the conversation.
@@ -282,28 +290,59 @@ async function hostPlanFill(v, node, loading, {say, scope = '', picture = false}
     for (const c of f.chips) tags.append(el('span', 'plan-tag', c));
     node.append(tags);
   }
-  // An account a step's entry can use that is not connected: Connect, here (page/entry_setup.js).
+  // The accounts in use that bill your own account, beside the limit the setup line says.
+  if ((f.outside_limit || {}).words) {
+    const o = el('p', 'dim plan-setup plan-outside', f.outside_limit.words); o.dataset.part = 'plan-outside-limit';
+    node.append(o);
+  }
+  const refill = () => hostPlanRefill(v, node, {say, scope, picture});
+  // An account a step needs that is not connected (its entry's required ones, and those its task
+  // asks for): Connect, here, and Start waits; the optional ones on one quiet line
+  // (page/entry_setup.js).
   if (typeof entryAccountsInline === 'function') {
-    const inline = entryAccountsInline(f.accounts_missing);
+    const inline = entryAccountsInline(f.accounts_missing, refill);
     if (inline) node.append(inline);
+    const opt = typeof entryOptionalAccounts === 'function' ? entryOptionalAccounts(f.accounts_optional, refill) : null;
+    if (opt) node.append(opt);
+  }
+  // A required sign-in with a step's vendor (Unity, Steam, Burp Suite): "Sign in to Unity first."
+  // with its steps and Sign in, which runs the vendor's own sign-in in a sandbox of its own
+  // (page/entry_setup.js entrySigninBox); once signed in the card is read again.
+  for (const s of f.signins || []) {
+    const row = el('div', 'plan-signin'); row.dataset.part = 'plan-signin'; row.dataset.entry = s.entry;
+    row.append(el('b', null, 'Sign in to ' + (s.vendor || s.name) + ' first.'));
+    if (typeof entrySigninBox === 'function' && !picture) row.append(entrySigninBox(s.entry, s, x => { if (x.signed_in) refill(); }));
+    node.append(row);
+  }
+  // A dual-use entry (REA): what you confirm for this run, ticked by you; Start waits for it.
+  const ticks = [];
+  for (const c of f.confirm || []) {
+    const lab = el('label', 'plan-confirm'); lab.dataset.part = 'plan-confirm'; lab.dataset.entry = c.entry;
+    const box = el('input'); box.type = 'checkbox'; box.dataset.part = 'plan-confirm-box';
+    lab.append(box, el('span', null, c.name + ': ' + c.text));
+    ticks.push({entry: c.entry, box}); node.append(lab);
   }
   why.id = 'plan-blocked'; why.dataset.part = 'plan-blocked'; why.setAttribute('role', 'status');
   why.hidden = !(f.blockers || []).length; why.textContent = (f.blockers || []).join(' ');
   const acts = el('div', 'plan-acts');
   const go = el('button', 'primary', 'Start run'); go.type = 'button'; go.id = 'plan-start'; go.dataset.part = 'plan-start';
-  go.disabled = !!(f.blockers || []).length || (f.needs_model && !(f.setup || {}).model);
+  const blocked = !!(f.blockers || []).length || (f.needs_model && !(f.setup || {}).model);
+  go.disabled = blocked || ticks.some(t => !t.box.checked);
+  for (const t of ticks) t.box.onchange = () => { go.disabled = blocked || ticks.some(x => !x.box.checked); };
   const out = el('div', 'dim'); out.dataset.part = 'plan-start-said'; out.setAttribute('role', 'status');
   // This version of the plan running now: its run is above (its strip and notes), not started twice.
   const rows = typeof entryRunRows === 'object' ? entryRunRows : {};
   if ((f.runs || []).some(r => r.task_version === f.task_version
       && ['running', 'starting', 'waiting', 'paused', undefined].includes((rows[r.run_id] || {}).state))) {
     go.disabled = true; out.textContent = 'This plan is running now. Its progress is above.';
+    for (const t of ticks) t.box.disabled = true;
   }
   go.onclick = async () => {
     go.disabled = true; out.textContent = 'Starting…';
     // How it runs is what Haskap's questions set up (the start form's setup); only the version
     // read, the workflow shown and this card's request id are sent.
-    const body = {task_version: f.task_version, workflow: ch.workflow || 'plan', request_id: ch.rid};
+    const body = {task_version: f.task_version, workflow: ch.workflow || 'plan', request_id: ch.rid,
+      confirmed: ticks.filter(t => t.box.checked).map(t => t.entry)};
     const r = await post('/api/agents/c/' + encodeURIComponent(cid) + '/start', body).catch(e => reachError(e));
     // Refused (a plan revised meanwhile among the reasons): said here; nothing started.
     if (!r || r.error || !r.run_id) { go.disabled = false; out.textContent = (r && r.error) || 'It could not be started.'; return; }

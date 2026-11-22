@@ -2,15 +2,19 @@
 # Purpose: A skill pack's own account with its vendor (manifest pack.account, Impeccable's):
 #   the folder Haskap keeps it in for that entry (in its state folder, private to the person,
 #   among the sandbox's secret paths), bound read-write into its host's jail on every run on this
-#   computer; the vendor's own sign-in and sign-out commands as words for the person's own
-#   terminal (as "Sign in with Claude" shows a command); and whether it is signed in, from the
-#   vendor's own signed-in marker. Haskap never runs the sign-in and never reads the credential.
+#   computer; the vendor's own sign-in and sign-out commands (launch), which the page's Sign in
+#   and Sign out buttons run in a sandbox of their own (harness.entries.vendor_signin_session);
+#   whether it is signed in, from the vendor's own signed-in marker; whether the pack needs it
+#   (a required account's sign-in is a plan's blocker until done: blocker) and the sign-in's
+#   steps in words. Haskap never reads the credential, and the page is never shown a path.
 #   A program that updates itself (SteamCMD) has its own folder in the account folder, seeded
 #   once from its pinned bootstrapper (seed), run by name through a launcher there
 #   (launchers), and what it updated itself to recorded after each run, beside the folder
 #   (record_update).
 # Used by: harness.entries.broker (the folder and its settings in the host's jail),
-#   harness.ui.entries_routes (the entry's card), tests/entries/test_vendor_signins.py.
+#   harness.ui.entries_routes (the entry's card), harness.ui.plan_runs and harness.ui.host_runs
+#   (a required sign-in's blocker), harness.entries.vendor_signin_session (launch),
+#   tests/entries/test_vendor_signins.py.
 
 from __future__ import annotations
 
@@ -195,16 +199,6 @@ def updates(entry_id: str) -> list[dict]:
     return out
 
 
-# Returns: ``template`` (a sign-in or sign-out command) as words for the person's terminal: the
-#   account's settings before it, "{account}" and "{install}" filled in, each path quoted.
-def command(account, template: str, where: Path, install: Path | None) -> str:
-    words = " ".join(f"{k}={shlex.quote(v)}" for k, v in env(account, where, install).items())
-    text = template.replace("{account}", shlex.quote(str(where)))
-    if install is not None:
-        text = text.replace("{install}", str(install))
-    return f"{words} {text}".strip()
-
-
 # Returns: Whether the account in ``where`` is signed in: some file of the account's
 #   state_file glob holds its state_key as true (the vendor's own marker, never a secret), or,
 #   for an account with no state_key, some such file is there (it is never read).
@@ -224,30 +218,118 @@ def signed_in(account, where: Path) -> bool:
     return False
 
 
-# Returns: What an entry's card says of its own account, or None for one with none:
-#   {"name", "signed_in", "signin" (the command for the person's terminal, "" when it is not
-#   installed yet), "signout", "folder"}.
+# Returns: The installation of ``entry`` as pinned, or None when it is not installed (or its
+#   installation cannot be read).
+def _installation(entry) -> Path | None:
+    from harness.entries import install
+
+    try:
+        return install.installed(entry)
+    except Exception:  # noqa: BLE001 - not installed as pinned: nothing to sign in with yet
+        return None
+
+
+# Returns: The vendor's name as "Sign in to <vendor>" says it: its manifest's ``vendor``, else
+#   the account's name without " account" or " licence".
+def vendor_of(account) -> str:
+    if account.vendor:
+        return account.vendor
+    name = account.name
+    for tail in (" account", " licence", " license"):
+        if name.lower().endswith(tail):
+            return name[: -len(tail)]
+    return name
+
+
+# Returns: The steps of ``account``'s sign-in, as its page and a plan's blocker say them.
+def steps_of(account) -> list[str]:
+    vendor = vendor_of(account)
+    if account.signin_how == "window":
+        return [(f"Press Sign in: {vendor}'s own window opens on your screen, in a sandbox of "
+                 "its own."),
+                f"Sign in there with your {account.name}, then close the window.",
+                "Haskap sees that you are signed in; nothing else is needed."]
+    ask = f", then give {account.signin_asks[:1].lower() + account.signin_asks[1:]}" \
+        if account.signin_asks else ""
+    return [f"Press Sign in{ask}.",
+            (f"Answer {vendor}'s own questions in the box that opens (some show a link to "
+             "open, some ask for a code)."),
+            "Haskap sees that you are signed in; nothing else is needed."]
+
+
+# Returns: Why a run of ``entry`` cannot start for its own account, in plain words ("Sign in to
+#   Unity first."), or "" when it has none, it is optional, or the person is signed in.
+def blocker(entry) -> str:
+    m = entry.manifest
+    account = m.pack.account if m.pack is not None else None
+    if account is None or not account.required or signed_in(account, folder(m.id)):
+        return ""
+    return f"Sign in to {vendor_of(account)} first."
+
+
+# Returns: What an entry's card says of its own account, or None for one with none: {"name",
+#   "vendor", "signed_in", "required", "adds" (what signing in adds, for an optional one),
+#   "how" ("window" | "terminal"), "asks" (the question asked first, or ""), "steps",
+#   "can_sign_in" (it is installed, so its sign-in can run), "can_sign_out" (the vendor has a
+#   sign-out command), "updated_to"?, "updated_at"?}. No command, folder or path is said: the
+#   page has Sign in and Sign out buttons (harness.entries.vendor_signin_session).
 def card(entry) -> dict | None:
     m = entry.manifest
     account = m.pack.account if m.pack is not None else None
     if account is None:
         return None
-    from harness.entries import install
-
     where = folder(m.id)
-    try:
-        inst = install.installed(entry)
-    except Exception:  # noqa: BLE001 - not installed as pinned: no command to give yet
-        inst = None
+    inst = _installation(entry)
     if inst is not None and account.seed:
         # A self-updating program's own folder, there before the person's first sign-in.
         seed(account, ensure(m.id), inst)
     last = updates(m.id)[-1:] if account.version_files else []
-    return {"name": account.name, "signed_in": signed_in(account, where),
-            "signin": command(account, account.signin, where, inst) if inst else "",
-            "signout": (command(account, account.signout, where, inst)
-                        if inst and account.signout else ""),
-            "folder": str(where),
+    return {"name": account.name, "vendor": vendor_of(account),
+            "signed_in": signed_in(account, where), "required": account.required,
+            "adds": account.adds, "how": account.signin_how, "asks": account.signin_asks,
+            "steps": steps_of(account), "can_sign_in": inst is not None,
+            "can_sign_out": inst is not None and bool(account.signout),
             # The version a self-updating program updated itself to, as last recorded.
             **({"updated_to": last[0].get("version") or "", "updated_at": last[0].get("at")}
                if last else {})}
+
+
+# Returns: The vendor's own sign-in (``action`` "signin") or sign-out ("signout") of entry
+#   ``entry``'s account, before it is put in its sandbox: {"argv" (the command, each word one
+#   argument, "{account}", "{install}" and "{answer}" filled in after the words were split, so
+#   an answer is always one argument), "env" (the account's settings, then the settings the
+#   command names before itself, "HOME=..."), "how", "folder", "install"}.
+# Errors: ValueError when it has no own account, no such command, is not installed, or a
+#   required answer is missing or not one word of letters, digits and . _ - @.
+def launch(entry, action: str = "signin", answer: str = "") -> dict:
+    import re as _re
+
+    m = entry.manifest
+    account = m.pack.account if m.pack is not None else None
+    if account is None:
+        raise ValueError(f"{m.name} has no account of its own to sign in to")
+    template = account.signin if action == "signin" else account.signout \
+        if action == "signout" else ""
+    if not template:
+        raise ValueError(f"{vendor_of(account)} has no sign-out of its own: sign out in its "
+                         "own window" if action == "signout" else "no such action")
+    inst = _installation(entry)
+    if inst is None:
+        raise ValueError(f"Install {m.name} first; then you can sign in.")
+    answer = str(answer or "").strip()
+    if action == "signin" and account.signin_asks \
+            and not _re.fullmatch(r"[A-Za-z0-9._@-]{1,64}", answer):
+        raise ValueError(f"Give {account.signin_asks[:1].lower()}"
+                         f"{account.signin_asks[1:]}: letters, digits and . _ - @ only.")
+    where = ensure(m.id)
+    if account.seed:
+        seed(account, where, inst)
+    words = shlex.split(template)
+    settings = env(account, where, inst)
+    while words and _re.fullmatch(r"[A-Z][A-Z0-9_]*=.*", words[0]):
+        k, v = words.pop(0).split("=", 1)
+        settings[k] = v.replace("{account}", str(where)).replace("{install}", str(inst))
+    argv = [w.replace("{account}", str(where)).replace("{install}", str(inst))
+            .replace("{answer}", answer) for w in words]
+    return {"argv": argv, "env": settings, "how": account.signin_how, "folder": where,
+            "install": inst}

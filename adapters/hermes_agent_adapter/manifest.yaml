@@ -169,6 +169,16 @@ entry_points:
 # run only in its sealed .env: its messaging gateways' bots, Nous Portal's tool gateway and fal.ai
 # for its image generation.
 accounts: [telegram, discord, slack, nous-portal, fal]
+# Its bots are needed by its messaging gateway only (its service runs once any one of them is
+# connected: service_accounts), never by a run Haskap plans, so none is "required" for its main
+# work and none blocks a plan's Start; Nous Portal and fal.ai are optional extras, each billed to
+# the person's own account outside the spending limit (harness.entries.accounts).
+account_use:
+  telegram: {why: "Required for its messaging gateway: connect any one of Telegram, Discord or Slack."}
+  discord: {why: "Required for its messaging gateway: connect any one of Telegram, Discord or Slack."}
+  slack: {why: "Required for its messaging gateway: connect any one of Telegram, Discord or Slack."}
+  nous-portal: {why: "Its tools (web, images, speech, cloud browser) through your Nous Portal subscription."}
+  fal: {why: "Pictures made with your fal.ai account."}
 models:
   # A custom endpoint at Haskap's proxy on every connection: Chat Completions on all but an
   # Anthropic key, where it speaks Anthropic Messages (runner.py, api_mode). Its vision,

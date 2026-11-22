@@ -117,14 +117,18 @@ def test_the_program_is_each_platforms_own(monkeypatch, tmp_path):
     assert install.program(e, tmp_path) == tmp_path / "unity/Editor/Unity"
 
 
-def test_its_sign_in_is_unity_hubs_own_in_the_persons_terminal(tmp_path, monkeypatch):
+def test_its_sign_in_is_unity_hubs_own_window_and_is_required(tmp_path, monkeypatch):
     e = _entry()
     a = e.manifest.pack.account
     monkeypatch.setattr(install, "installed", lambda _e: tmp_path / "inst")
     card = accounts.card(e)
     where = accounts.folder("unity")
     assert card["name"] == "Unity account" and card["signed_in"] is False
-    assert card["signin"] == f"HOME={where}/home {tmp_path}/inst/hub/usr/lib/unityhub/unityhub"
+    assert card["required"] is True and card["how"] == "window"
+    assert accounts.blocker(e) == "Sign in to Unity first."
+    got = accounts.launch(e, "signin")
+    assert got["argv"] == [f"{tmp_path}/inst/hub/usr/lib/unityhub/unityhub"]
+    assert got["env"]["HOME"] == f"{where}/home"
     # Signed in when Unity's named-user licence is where Unity 6 keeps it on Linux
     # (~/.config/unity3d/Unity/licenses/, its activation FAQ); it is never read. A file of the
     # same name in the old place is not taken for it.

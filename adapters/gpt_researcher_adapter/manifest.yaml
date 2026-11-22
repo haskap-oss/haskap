@@ -106,6 +106,8 @@ network:
   gemini: true
 # Your ModelsLab account, for its "modelslab" pictures (harness.entries.accounts).
 accounts: [modelslab]
+account_use:
+  modelslab: {why: "Pictures in the report made with ModelsLab, when the task says images: modelslab."}
 sandbox:
   workspace: ro
 compute:

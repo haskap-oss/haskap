@@ -3,9 +3,11 @@
 #   connection a new conversation with Haskap runs on, the Proposed plan's start form (its
 #   catalog steps with their credit and whether each is installed, the workflow that runs it,
 #   the connections every step works on, what it works on, the spending limit, the approval
-#   mode) and Start, which runs the plan on the LangGraph host exactly as an entry started from
-#   its page runs (harness.ui.host_runs.launch: `harness host run`, the same controls, the same
-#   run page and decisions), and records the run on the conversation.
+#   mode, what must be done first: an install, a required sign-in with a vendor, an account a
+#   step's task needs, the person's own confirmation for a dual-use entry) and Start, the one
+#   way a page starts a run: it runs the plan on the LangGraph host
+#   (harness.ui.host_runs.launch: `harness host run`, the same controls, the same run page and
+#   decisions), and records the run on the conversation.
 # Used by: harness.ui.agents_routes (the paths below, after the owner's session and the
 #   same-site rule were checked); harness.ui.server (GET /api/planner's "catalog");
 #   harness/ui/page/plan.js and page/new_planner.js; tests/ui/test_plan_on_host.py.
@@ -20,8 +22,8 @@
 # the run starts (a fact out of date by then is left out); "don't use memory for this run"
 # gives none, and nothing is kept from that run.
 #
-# Where it runs and a second connection follow an entry's start form's rules
-# (harness.ui.host_runs.start): a machine is offered when every step's entry can run there
+# Where it runs and a second connection follow the rules of one entry's start
+# (harness.ui.host_runs.start_form): a machine is offered when every step's entry can run there
 # (`harness host run --machine`), and a second connection when a step's entry takes two, on
 # another connection than the first that every such step works on (`--second-model`).
 #
@@ -151,8 +153,14 @@ def _spread_of(s: dict, run_model: str = "") -> dict:
 #   "workflow" (the haskap-host/1 document, as it would run), "graph" (it drawn: harness.ui.
 #   plan_graph)}], "project", "max_usd",
 #   "max_usd_limit", "approval" (the mode
-#   in words), "blockers" (why it cannot start now), "install_blockers" ({entry: the place in
-#   blockers of the one saying its install}), "runs" (started from it, newest last)};
+#   in words), "blockers" (why it cannot start now: an install, a required sign-in with a
+#   vendor, an account a step needs), "install_blockers" ({entry: the place in blockers of the
+#   one saying its install}), "signins" and "signin_blockers" (the same for each required
+#   sign-in not done, with its sign-in card), "accounts_missing" (the accounts its steps need,
+#   not connected), "accounts_optional" (the optional ones not connected), "outside_limit"
+#   ({"rows", "words"}: the accounts in use that bill the person outside the limit),
+#   "confirm" (what the person confirms for a dual-use entry's run), "runs" (started from it,
+#   newest last)};
 #   (404 | 409, {"error"}) for no such conversation or no plan yet.
 def plan_form(state, cid: str) -> tuple[int, dict]:
     from harness.haskap_agents import conversation, planner
@@ -165,9 +173,14 @@ def plan_form(state, cid: str) -> tuple[int, dict]:
     task, plan = v.get("task"), v.get("plan") or []
     if not task or not plan:
         return 409, {"error": "Haskap has not proposed a plan yet."}
+    from harness.entries import vendor_signins
+
     good, bad = entries_routes._entries()
     steps, blockers, models, manifests = [], [], [], []
     installing: dict[str, int] = {}     # entry -> its install's place among the blockers
+    signing: dict[str, int] = {}        # entry -> its sign-in's place among the blockers
+    signins: list[dict] = []            # the required sign-ins not done, with Sign in
+    confirms: list[dict] = []           # what the person confirms for this run
     for s in plan:
         e = good.get(s["entry"])
         if e is None:
@@ -202,6 +215,17 @@ def plan_form(state, cid: str) -> tuple[int, dict]:
             # Catalog's: harness.entries.install_queue), with its progress or its error.
             installing[m.id] = len(blockers)
             blockers.append(install_blocker(m.name, card["install"], card["size"]))
+        why_signin = vendor_signins.blocker(e)
+        if why_signin and m.id not in signing:
+            # A required sign-in with its vendor (Unity, Steam, Burp Suite): Start waits, and
+            # the card offers Sign in with its steps (harness.entries.vendor_signin_session).
+            signing[m.id] = len(blockers)
+            blockers.append(why_signin)
+            signins.append({"entry": m.id, "name": m.name, **(card["signin"] or {})})
+        if m.risk.confirm and m.id not in {c["entry"] for c in confirms}:
+            # A dual-use entry: the person ticks this for the run; Start sends it.
+            confirms.append({"entry": m.id, "name": m.name,
+                             "text": " ".join(m.risk.confirm.split())})
         if card["needs_model"]:
             models.append((m, host_runs.connections_for(m)))
     needs_model = bool(models)
@@ -307,6 +331,28 @@ def plan_form(state, cid: str) -> tuple[int, dict]:
         said = library_inputs.refusal(workflows[-1]["library_refused"])
         if said:
             blockers.append(said)
+    # The accounts its steps need that are not connected: an entry's required ones, and those
+    # a step's own task needs (MoneyPrinterTurbo's "footage: pexels"): Start waits, each with
+    # Connect in place. The optional ones are listed on one quiet line.
+    needed = accounts_missing(s["entry"] for s in steps)
+    for n in needed:
+        blockers.append(f"Connect {', '.join(a['name'] for a in n['accounts'])} first: "
+                        f"{n['name']} needs it.")
+    for node in workflows[-1]["workflow"].get("nodes") or []:
+        e = good.get(str(node.get("entry") or "")) if node.get("type") == "entry" else None
+        if e is None:
+            continue
+        for x in task_accounts_missing(e, str(node.get("entry_point") or ""),
+                                       str(node.get("task") or "")):
+            if any(a["id"] == x["account"]["id"] for n in needed for a in n["accounts"]):
+                continue
+            blockers.append(x["words"])
+            needed.append({"entry": e.id, "name": e.manifest.name, "accounts": [x["account"]],
+                           "for": x["for"]})
+    taken = {a["id"] for n in needed for a in n["accounts"]}
+    optional = [{**o, "accounts": [a for a in o["accounts"] if a["id"] not in taken]}
+                for o in accounts_missing((s["entry"] for s in steps), required=False)]
+    optional = [o for o in optional if o["accounts"]]
     # Each workflow as its graph: every entry one card that opens into its own steps
     # (harness.ui.plan_graph).
     from harness.ui import plan_graph
@@ -343,14 +389,24 @@ def plan_form(state, cid: str) -> tuple[int, dict]:
                  # The Library items it is given ({..., "steps": the steps that take each,
                  # "taken"}), as harness.record.library_inputs.brief keeps them.
                  "library": library,
-                 # The accounts its steps' entries can use that are not connected, each with a
-                 # Connect in place (harness.entries.accounts).
-                 "accounts_missing": accounts_missing(s.get("entry") for s in steps)}
+                 # The accounts its steps need that are not connected (an entry's required
+                 # ones, and those a step's task needs), each with a Connect in place
+                 # (harness.entries.accounts); the optional ones not connected, for one quiet
+                 # line; and the accounts in use that bill the person outside the limit.
+                 "accounts_missing": needed, "accounts_optional": optional,
+                 "outside_limit": outside_limit(steps, needed),
+                 # The required sign-ins not done ({"entry", "name", ...its sign-in card}),
+                 # each with Sign in and its steps, and their places among the blockers.
+                 "signins": signins, "signin_blockers": signing,
+                 # What the person confirms for this run of a dual-use entry ([{"entry",
+                 # "name", "text"}]); Start sends {"confirmed": [entry ids]}.
+                 "confirm": confirms}
 
 
-# Returns: [{"entry", "name", "accounts": [account status]}] for each installed entry of
-#   ``entry_ids`` (once each) with accounts it can use that the person has not connected.
-def accounts_missing(entry_ids) -> list[dict]:
+# Returns: [{"entry", "name", "accounts": [account status (harness.entries.accounts.uses)]}]
+#   for each installed entry of ``entry_ids`` (once each) with accounts not connected: the
+#   ones it needs for its main work (``required``), else the optional ones.
+def accounts_missing(entry_ids, required: bool = True) -> list[dict]:
     from harness.entries import accounts, registry, setup
 
     out = []
@@ -358,10 +414,66 @@ def accounts_missing(entry_ids) -> list[dict]:
         e = registry.get(str(i))
         if e is None or not e.manifest.accounts or not setup._installed(e):
             continue
-        missing = [a for a in accounts.status(e.manifest.accounts) if not a["connected"]]
+        missing = [a for a in accounts.uses(e.manifest)
+                   if not a["connected"] and a["required"] == required]
         if missing:
             out.append({"entry": e.id, "name": e.manifest.name, "accounts": missing})
     return out
+
+
+# Returns: The accounts a run of entry ``e``'s entry point ``point`` on ``task`` needs that
+#   the person has not connected, as its adapter reads the task (its runner's
+#   accounts_needed(task) -> [(account id, what for)]: MoneyPrinterTurbo's "footage: pexels",
+#   Podcastfy's "voices: elevenlabs", GPT Researcher's "images: modelslab"): [{"account"
+#   (its status), "for", "words" (the blocker, in plain words)}]; [] when it needs none, its
+#   adapter says nothing of it, or the task cannot be read (its run then says why).
+def task_accounts_missing(e, point: str, task: str) -> list[dict]:
+    from harness.entries import accounts, setup
+
+    m = e.manifest
+    if not m.accounts:
+        return []
+    try:
+        fn = getattr(setup._adapter_module(e), "accounts_needed", None)
+        wanted = list(fn(task)) if fn is not None else []
+    except Exception:  # noqa: BLE001 - a task it cannot read: its run says why
+        wanted = []
+    status = {a["id"]: a for a in accounts.uses(m)}
+    out = []
+    for account_id, what in wanted:
+        a = status.get(account_id)
+        if a is None or a["connected"] or any(x["account"]["id"] == account_id for x in out):
+            continue
+        out.append({"account": a, "for": what,
+                    "words": f"Connect {a['name']} first: {m.name} needs it for {what}."})
+    return out
+
+
+# Returns: The accounts a plan's run would use that bill the person's own account, outside
+#   Haskap's spending limit: each connected billed account its steps' entries declare, and
+#   each billed account a step needs (``needed``): [{"entry", "name", "account",
+#   "account_name"}] once each, and "words" on the first ({"rows": [...], "words": "ElevenLabs
+#   is billed to your account, outside your spending limit."}).
+def outside_limit(steps: list[dict], needed: list[dict]) -> dict:
+    from harness.entries import accounts, registry
+
+    rows: list[dict] = []
+    want = {(n["entry"], a["id"]) for n in needed for a in n["accounts"]}
+    for eid in dict.fromkeys(s["entry"] for s in steps):
+        e = registry.get(eid)
+        if e is None:
+            continue
+        for a in accounts.uses(e.manifest):
+            if a["billed"] and (a["connected"] or (eid, a["id"]) in want) \
+                    and a["id"] not in {r["account"] for r in rows}:
+                rows.append({"entry": eid, "name": e.manifest.name, "account": a["id"],
+                             "account_name": a["name"]})
+    if not rows:
+        return {"rows": [], "words": ""}
+    names = [r["account_name"] for r in rows]
+    said = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+    words = f"{said} {'is' if len(names) == 1 else 'are'} {accounts.BILLED_WORDS}."
+    return {"rows": rows, "words": words[:1].upper() + words[1:]}
 
 
 # Returns: How a run of conversation view ``v``'s plan is set up, from Haskap's questions'
@@ -486,8 +598,9 @@ def compute_of_plan(manifests) -> list[dict]:
 # Inputs: body {"task_version" (the plan version the person read: another is refused, so a
 #   plan revised meanwhile never starts unseen), "workflow" ("plan", or "haskap": the one
 #   Haskap made itself for this version), "model" ("route/model"; none when no step calls a
-#   model), "works_on", "documents" (attachment ids), "max_usd", "request_id" (the same
-#   request again starts nothing new)}.
+#   model), "works_on", "documents" (attachment ids), "max_usd", "confirmed" (the entries
+#   whose confirmation the person ticked: every one the form asks, or it is refused),
+#   "request_id" (the same request again starts nothing new)}.
 # Returns: (202, {"run_id"}), or (400 | 404 | 409 | 422 | 500, {"error"}): nothing started then.
 # Side effects: Writes the workflow and copies the documents into the window's folder for the
 #   run (host_runs), starts `harness host run`, and records the run on the conversation.
@@ -507,6 +620,12 @@ def start(state, cid: str, body: dict) -> tuple[int, dict]:
                               "start again.", "kind": "stale"}
     if form["blockers"]:
         return 409, {"error": form["blockers"][0]}
+    # A dual-use entry's confirmation: the person's own tick for this run, never assumed.
+    ticked = body.get("confirmed") if isinstance(body.get("confirmed"), list) else []
+    unconfirmed = [c for c in form["confirm"] if c["entry"] not in ticked]
+    if unconfirmed:
+        return 409, {"error": f"Tick the confirmation for {unconfirmed[0]['name']} first: "
+                              f"{unconfirmed[0]['text']}", "kind": "confirm"}
     # What Haskap's questions set up (form["setup"]) unless the request says otherwise.
     setup = form["setup"]
     body = {"model": setup["model"], "second_model": setup["second_model"],
@@ -576,6 +695,9 @@ def start(state, cid: str, body: dict) -> tuple[int, dict]:
                        "workflow": which,
                        # Its run page's title (in the page's left gutter).
                        "title": str(((v or {}).get("task") or {}).get("title") or "")[:200]}}
+    if form["confirm"]:
+        # What the person confirmed for this run, in the words they were shown.
+        record["confirmed"] = {c["entry"]: c["text"] for c in form["confirm"]}
     repo = ""
     try:
         host_runs._write(ui / "started.json", {**record, "at": time.time(), "prepared": False})

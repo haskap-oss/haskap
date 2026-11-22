@@ -81,8 +81,10 @@ def test_an_uninstalled_entry_shows_no_setup_and_settings_no_row(journey, tmp_pa
             return {setup: !!s.querySelector('[data-part=entry-setup]'),
                     facts: [...s.querySelectorAll('[data-part=catalog-credit] dt')].map(d => d.textContent),
                     text: s.innerText}""")
-        assert not got["setup"] and got["facts"] == ["Pinned version", "Licence", "Made by", "Risk"], got
-        assert "Telegram" not in got["text"] and "Uninstall" not in got["text"], got
+        assert not got["setup"] and got["facts"] == ["Pinned version", "Licence", "Made by",
+                                                     "Runs on", "Risk", "Accounts"], got
+        # Its accounts are named before it is installed, the optional ones on one quiet line.
+        assert "Optional: Telegram bot" in got["text"] and "Uninstall" not in got["text"], got
         page.js("location.hash = '#settings/system';"
                 " await until(() => document.querySelector('[data-part=settings-card]'), 15000);"
                 " await new Promise(r => setTimeout(r, 800)); return 1")
@@ -189,7 +191,7 @@ def test_the_connect_in_place_opens_the_connect_pop_up(journey, tmp_path, monkey
             const missing = [{entry: 'hermes-agent', name: 'Hermes Agent', accounts: d.accounts.filter(a => a.id === 'discord')}];
             const box = entryAccountsInline(missing); box.id = 'inline-probe';
             document.querySelector('[data-part=settings-body]').prepend(box); return 1""")
-        assert "Hermes Agent can use your Discord bot" in page.js(
+        assert "Hermes Agent needs your Discord bot" in page.js(
             "return document.getElementById('inline-probe').innerText")
         page.js("""document.querySelector('#inline-probe [data-part=entry-account-inline-connect]').click();
             await until(() => document.querySelector('[data-part=entry-account-pop]'), 5000);

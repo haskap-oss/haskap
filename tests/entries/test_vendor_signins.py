@@ -3,8 +3,9 @@
 #   manifest pack.account; Impeccable's): its folder in Haskap's state folder, private, among
 #   the sandbox's secret paths; bound read-write into its host's jail with the engine's own
 #   settings pointed at it, and not on a machine; the vendor's own sign-in and sign-out commands
-#   given as words for the person's terminal (never run by Haskap); signed in or out read from
-#   the vendor's own marker only; the entry's card saying so; and a manifest's account checked.
+#   (launch, run by the Sign in button in a sandbox: test_vendor_signin_session.py), never shown
+#   as a command or path; signed in or out read from the vendor's own marker only; the entry's
+#   card saying so (an optional account says what it adds); and a manifest's account checked.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -43,19 +44,27 @@ def test_signed_in_is_read_from_the_vendors_marker_only(tmp_path):
     assert accounts.signed_in(a, tmp_path)
 
 
-def test_the_sign_in_command_is_the_vendors_own_for_the_persons_terminal(tmp_path,
-                                                                         monkeypatch):
+def test_the_sign_in_is_the_vendors_own_command_and_the_card_shows_no_path(tmp_path,
+                                                                           monkeypatch):
     inst = tmp_path / "inst"
     _standin_install(inst)
     monkeypatch.setattr(install, "installed", lambda e: inst)
     card = accounts.card(_impeccable())
     where = accounts.folder("impeccable")
     assert card["name"] == "Impeccable account" and card["signed_in"] is False
-    assert card["signin"] == (f"IMPECCABLE_HOME={where} IMPECCABLE_CREDENTIAL_STORE=file "
-                              f"{inst}/bin/impeccable login")
-    assert card["signout"].endswith("bin/impeccable logout")
+    # Optional: what signing in adds, never shown as missing; a Sign in button, no command.
+    assert card["required"] is False and "critiques and audits" in card["adds"]
+    assert card["how"] == "terminal" and card["can_sign_in"] and card["can_sign_out"]
+    assert not any(str(where) in str(v) or str(inst) in str(v) for v in card.values())
+    assert accounts.blocker(_impeccable()) == ""
+    got = accounts.launch(_impeccable(), "signin")
+    assert got["argv"] == [f"{inst}/bin/impeccable", "login"]
+    assert got["env"] == {"IMPECCABLE_HOME": str(where), "IMPECCABLE_CREDENTIAL_STORE": "file"}
+    assert accounts.launch(_impeccable(), "signout")["argv"][-1] == "logout"
     monkeypatch.setattr(install, "installed", lambda e: None)
-    assert accounts.card(_impeccable())["signin"] == ""
+    assert accounts.card(_impeccable())["can_sign_in"] is False
+    with pytest.raises(ValueError, match="Install"):
+        accounts.launch(_impeccable())
 
 
 def _req(tmp_path, monkeypatch):

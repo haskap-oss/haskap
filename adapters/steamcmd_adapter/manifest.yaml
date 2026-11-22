@@ -28,11 +28,14 @@
 # DEBUGGER setting starts it with, so it needs nothing of this computer's 32-bit libraries.
 #
 # Sign-in: SteamCMD signs in with the person's Steam account, Steam Guard included, only at its
-# own prompts. The person runs the sign-in command in their own terminal, with Haskap's folder
-# for this entry as its home (pack.account), and types their password and Steam Guard code
-# there; SteamCMD keeps its login token in that folder (its config/config.vdf), which every run
-# is given read-write. Haskap never runs the sign-in and never reads the token, only whether
-# SteamCMD's config file is there.
+# own prompts. The person presses Sign in on this entry's page (or on a plan's card that waits
+# for it) and gives their Steam account name; SteamCMD's own +login then runs in a sandbox of its
+# own with Haskap's folder for this entry as its home (pack.account), its prompts shown in a
+# guided box on the page where the person types their password and Steam Guard code
+# (harness.entries.vendor_signin_session: written to it, never kept). SteamCMD keeps its login
+# token in that folder (its config/config.vdf), which every run is given read-write. Haskap never
+# reads the token, only whether SteamCMD's config file is there; until it is, a plan that uses it
+# waits (pack.account.required: it uploads as the person's account).
 schema: 1
 id: steamcmd
 name: SteamCMD
@@ -107,8 +110,8 @@ pack:
       path: skills/workflows/steam-publish
       risk: R3
       note: >-
-        It uploads builds with your Steam account once you sign in to SteamCMD in this entry's
-        Setup; an upload to the default branch, or setting a build live, reaches your players.
+        It uploads builds with your Steam account once you sign in to Steam with this entry's
+        Sign in; an upload to the default branch, or setting a build live, reaches your players.
   brief: brief.md
   # The person's own Steam account: SteamCMD's own folder (seeded once from the pinned
   # bootstrapper, then updated by SteamCMD itself) and the folders it keeps under a home, all in
@@ -117,6 +120,10 @@ pack:
   # own DEBUGGER setting names it (not set on a Mac, which has no such loader).
   account:
     name: Steam account
+    vendor: Steam
+    required: true
+    signin_how: terminal
+    signin_asks: Your Steam account name
     home: [Steam, .steam]
     env:
       DEBUGGER: "{install}/i386/usr/lib/i386-linux-gnu/ld-linux.so.2 --library-path {account}/steamcmd/linux32:{install}/i386/usr/lib/i386-linux-gnu"
@@ -130,7 +137,7 @@ pack:
     version_files: [steamcmd/package/*.manifest, steamcmd/package/*.installed,
                     steamcmd/linux32/steamcmd, steamcmd/linux32/steamclient.so, steamcmd/steamcmd,
                     steamcmd/steamclient.dylib]
-    signin: "HOME={account}/home {account}/steamcmd/steamcmd.sh +login YOUR_STEAM_ACCOUNT_NAME +quit"
+    signin: "HOME={account}/home {account}/steamcmd/steamcmd.sh +login {answer} +quit"
     signout: "HOME={account}/home {account}/steamcmd/steamcmd.sh +logout +quit"
     state_file: steamcmd/config/config.vdf
     state_key: ""
