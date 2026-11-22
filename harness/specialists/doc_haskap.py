@@ -42,6 +42,8 @@ EFFECTS: dict[str, object] = {
     "setup run": (CONSEQUENTIAL, ("installs system packages (with sudo) and runtimes, and "
                                   "starts Haskap")),
     "setup status": (SAFE, "reads what is installed and set up, and whether Haskap is running"),
+    "setup check": (SAFE, ("checks this computer before anything is installed (installs nothing, "
+                           "never runs sudo)")),
     "setup link": (CONSEQUENTIAL, "issues a new setup link for the running Haskap"),
     "setup recover-owner": (CONSEQUENTIAL, ("issues an owner-recovery link for the running "
                                             "Haskap")),
@@ -112,7 +114,7 @@ EFFECTS: dict[str, object] = {
 
 # ./setup.sh's own commands (its "arguments" section); any other first word
 # goes to `setup run`.
-SETUP_COMMANDS = ("run", "status", "stop", "link", "recover-owner", "install")
+SETUP_COMMANDS = ("run", "status", "stop", "link", "recover-owner", "install", "check")
 
 # The project scripts its Makefile runs: (class, why), or {flag: ...} as above.
 SCRIPTS: dict[str, object] = {

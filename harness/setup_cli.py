@@ -75,6 +75,11 @@ def register(subparsers) -> None:
     s.add_argument("--json", action="store_true")
     s.set_defaults(func=cmd_status)
 
+    c = sub.add_parser("check", help="check this computer as ./setup.sh does before it installs "
+                                     "anything (installs nothing, never runs sudo)")
+    c.add_argument("--json", action="store_true")
+    c.set_defaults(func=cmd_check)
+
     k = sub.add_parser("link", help="print a new setup link for the running Haskap (first "
                                     "run: the owner's setup)")
     k.add_argument("--port", type=int, default=None)
@@ -225,7 +230,7 @@ def install_entries(names: list[str], *, size: str | None = None, progress=None)
 #   installs (the popular ones, unless --required-only: ``required_only``), and how to add the
 #   others (the Catalog's Install, Haskap's question, entry:<id>, entries:all with the space
 #   every one takes).
-def entries_note(required_only: bool = False) -> str:
+def entries_note(required_only: bool = False, size: str | None = None) -> str:
     from harness.entries import install as entry_install
     from harness.entries import registry, sizes, stars
 
@@ -244,6 +249,8 @@ def entries_note(required_only: bool = False) -> str:
     n = len(stars.defaults(listed))
     which = (f"With --required-only setup installs none of them (./setup.sh install "
              f"{ENTRIES_POPULAR} installs the {n} most popular)" if required_only else
+             f"{setup_sizes.NAMES[size]} installs {len(setup_sizes.entry_ids(size, listed))} "
+             "of them (by their GitHub stars)" if size else
              f"Setup installs the {n} most popular (by their GitHub stars)")
     return (f"Catalog entries: {have} of {len(listed)} installed. {which}; install the others "
             "from the Catalog (Install on its card), or say yes when Haskap asks to install one "
@@ -279,6 +286,16 @@ def cmd_install(args: argparse.Namespace) -> int:
     if entries:
         failed += install_entries(entries)
     return 1 if failed else 0
+
+
+# `harness setup check [--json]`: ./setup.sh's own checks of this computer (`./setup.sh check`,
+#   which needs nothing installed and is what the desktop app's first start runs), here for an
+#   installation that has Haskap's Python. Installs nothing; never runs sudo.
+# Returns: ./setup.sh check's exit status.
+def cmd_check(args: argparse.Namespace) -> int:
+    script = install.harness_root() / "setup.sh"
+    return subprocess.run(["/bin/bash", str(script), "check", *(["--json"] if args.json else [])],
+                          check=False).returncode
 
 
 # Prints the installed components, the owner sign-in steps and whether this
@@ -537,7 +554,7 @@ def _run(args: argparse.Namespace) -> int:
     _say("This computer:")
     _say(install.report(found))
     _say("")
-    _say(entries_note(required_only=bool(args.required_only)))
+    _say(entries_note(required_only=bool(args.required_only), size=size))
     if failed:
         _say("")
         _say(desktop_host.replace("Not installed: " + ", ".join(name for name, _ in failed)

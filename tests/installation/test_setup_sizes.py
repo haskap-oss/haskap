@@ -16,6 +16,7 @@ import argparse
 import json
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -114,7 +115,7 @@ def _run_size(tmp_path, monkeypatch, size, *, ready=(), desktop=False):
         return 0
 
     monkeypatch.setattr(setup_cli, "install_entries", fake_entries)
-    monkeypatch.setattr(setup_cli, "entries_note", lambda required_only=False: "")
+    monkeypatch.setattr(setup_cli, "entries_note", lambda required_only=False, size=None: "")
     where = tmp_path / "state" / setup_progress.PROGRESS
     monkeypatch.setattr(setup_progress, "path", lambda: where)
     monkeypatch.setattr(setup_progress, "SAMPLE_SECONDS", 0)
@@ -170,6 +171,20 @@ def test_the_size_option_takes_three_sizes_only():
     with pytest.raises(SystemExit):
         parser.parse_args(["setup", "run", "--size", "huge"])
     assert cli  # the CLI module still imports with the option
+
+
+# Checks that once installed, `harness setup check --json` gives ./setup.sh check's result.
+def test_harness_setup_check_runs_the_same_check():
+    out = subprocess.run([sys.executable, "-m", "harness.cli", "setup", "check", "--json"],
+                         cwd=ROOT, capture_output=True, text=True, timeout=60, check=False)
+    assert out.returncode == 0, out.stderr
+    assert [c["id"] for c in json.loads(out.stdout)["checks"]][0] == "system"
+
+
+# Checks what setup says of the entries after a size: the size and how many it installs.
+def test_the_entries_note_names_the_size():
+    said = setup_cli.entries_note(size="light")
+    assert "Light installs 10 of them" in said
 
 
 # ------------------------------------------------------------------ the progress file
