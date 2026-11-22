@@ -1,7 +1,7 @@
 // harness/ui/page/settings_kit.js
 // Purpose: The parts every Settings section is built from: a card (an optional heading and
 //   sub-line, then rows), a row (title and one line under it on the left, its control on the
-//   right), a switch, a status dot, a small tag, a fold (a row with a chevron that opens to show
+//   right), a switch, an On | Off choice that says its state in words (setOnOff), a status dot, a small tag, a fold (a row with a chevron that opens to show
 //   long content), a pop-up (the page's dialog, sheet(), with its title, a close button, Escape
 //   and focus handled) and the chevron itself (New agent's ⌄ drawn pointing right when closed and
 //   turned down when open). Also the one look of every <details> disclosure in the page: the
@@ -50,6 +50,17 @@ const SETTINGS_KIT_CSS = `
 /* A switch with no words beside it: its name is its aria-label (the row's title says it). */
 button.set-sw{min-height:34px;padding:0 2px;flex:none}
 button.set-sw .switch-label{display:none}
+/* On | Off in words (setOnOff): the app's segmented control; the one in force is tinted and
+   ringed in the accent, with a check before On, so it reads in every theme. */
+.set-seg{display:inline-flex;flex:none;padding:2px;border-radius:min(9px,var(--r-cap));background:var(--panel);box-shadow:inset 0 0 0 1px var(--line-soft)}
+.set-seg button{flex:none;min-height:30px;min-width:46px;margin:0;padding:0 11px;border:0;border-radius:min(7px,var(--r-cap));background:transparent;color:var(--dim);
+  font:inherit;font-size:13px;font-weight:500;cursor:pointer;white-space:nowrap;transition:none}
+.set-seg button:not([aria-pressed=true]):hover:not(:disabled){color:var(--ink);background:color-mix(in srgb,var(--ink) 6%,transparent)}
+.set-seg button[aria-pressed=true],.set-seg button[aria-pressed=true]:hover:not(:disabled){background:color-mix(in srgb,var(--accent) 18%,var(--raised));color:var(--ink);font-weight:600;box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--accent) 70%,transparent);cursor:default}
+.set-seg button[data-value=on][aria-pressed=true]::before{content:"✓ ";font-weight:700}
+.set-seg button:focus-visible{outline:2px solid var(--link);outline-offset:-2px}
+.set-seg[data-busy="1"]{opacity:.7}
+@media(forced-colors:active){.set-seg button[aria-pressed=true]{outline:2px solid Highlight}}
 /* A fold: a row whose chevron opens long content under it. */
 .set-fold-head{display:flex;align-items:center;justify-content:flex-end;gap:10px 12px;padding:13px 20px;flex-wrap:wrap;cursor:pointer;min-width:0}
 .set-fold-toggle{display:flex;align-items:center;gap:10px;flex:1 1 200px;min-width:0;border:0;background:none;padding:0;min-height:0;text-align:left;font:inherit;color:inherit;font-weight:400;cursor:pointer;justify-content:flex-start}
@@ -207,6 +218,38 @@ function setSwitch(on, label, onChange, id){
     b.disabled = false;
   };
   return b;
+}
+
+// An On | Off choice that says its state in words: two buttons in a group named `label`, the one
+// in force pressed (tinted and ringed in the theme's accent, as the app's other segmented
+// controls). Each button's title says what choosing it does ("Turn memory off for
+// demo-repository": opts.action(next) gives the words). onChange(next) saves the change and
+// resolves to true when it was kept; the choice goes back when it was not. opts: {id, part,
+// on: 'On', off: 'Off' (the words)}. Returns: the group, with .value() and .set(on).
+function setOnOff(on, label, onChange, opts){
+  const o = opts || {};
+  const g = el('div', 'set-seg'); g.setAttribute('role', 'group'); g.setAttribute('aria-label', label);
+  if (o.id) g.id = o.id; if (o.part) g.dataset.part = o.part;
+  let now = !!on;
+  const mk = (value, words) => {
+    const b = el('button', null, words); b.type = 'button'; b.dataset.value = value ? 'on' : 'off';
+    b.title = o.action ? o.action(value) : (value ? 'Turn on: ' : 'Turn off: ') + label;
+    b.onclick = async e => {
+      e.stopPropagation();
+      if (g.dataset.busy === '1' || value === now) return;
+      const was = now; set(value); g.dataset.busy = '1';
+      let kept = false; try { kept = await onChange(value); } catch (_) { kept = false; }
+      if (kept === false) set(was);
+      delete g.dataset.busy;
+    };
+    return b;
+  };
+  const yes = mk(true, o.on || 'On'), no = mk(false, o.off || 'Off');
+  const set = v => { now = !!v; g.dataset.on = now ? '1' : '0';
+    yes.setAttribute('aria-pressed', String(now)); no.setAttribute('aria-pressed', String(!now)); };
+  g.append(yes, no); set(now);
+  g.value = () => now; g.set = set;
+  return g;
 }
 
 // A fold: a row whose chevron button opens `body` under it. head holds the toggle's own words

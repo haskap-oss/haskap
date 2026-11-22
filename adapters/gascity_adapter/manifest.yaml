@@ -263,6 +263,7 @@ risk:
   tier: R1
   reasons:
     - Several agents change a copy of the working copy at once; only their merged change is written back, and every command they run passes Haskap's check.
+    - "Gas City's own programs (its supervisor, the scripts of its pinned pack, git, tmux) are not confined by Haskap, so a repository setting an agent wrote could make one of them run a command able to read the run's grant (valid only for this run, revoked when it ends)."
 tests:
   offline: [tests/entries/test_gascity_adapter.py]
   live: []

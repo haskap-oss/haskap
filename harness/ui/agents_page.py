@@ -1,8 +1,9 @@
 # harness/ui/agents_page.py
 # Purpose: What Agents and workflows shows that no other answer has: the agents that join
 #   conversations (each with its @ handle and its maker), for the composer's @ list; every agent
-#   and workflow as a card, each agent with its roster and its own Spread pill, and the general
-#   Spread models switch; Export all agents; and Export all workflows and Import a workflow,
+#   and workflow as a card, each agent with its roster and its own Spread models pill (both shown
+#   in its View agent), each workflow step with the agent it is when it is one; Export all
+#   agents; and Export all workflows and Import a workflow,
 #   whose imported workflows are kept in a small store of their own beside the custom agents'
 #   (<config dir>/imported-workflows, one JSON file each).
 # Used by: harness.ui.server (GET /api/agents/joiners, GET /api/agents/library, POST
@@ -185,11 +186,12 @@ YOU = "@you"
 #   model is chosen when it is invited), "own" (a custom agent, which Duplicate and Export work
 #   on), "deletable" (every agent but Haskap: Delete moves it to Trash, agent_trash), "roster"
 #   (its models in order, which View agent edits: _roster), "follows_default" (a built-in
-#   guest's list is its default, following what is connected), "spread" (its own Spread pill,
-#   default on)}. A deleted agent is not listed. "spread": {"general", "agents"} is the general
-#   Spread models switch (harness.haskap_agents.spread.state).
-#   workflow: {"id", "name", "by", "does", "model", "steps": [{"name", "does"}], "checks":
-#   [str], "delivers": [str], "graph"}.
+#   guest's list is its default, following what is connected), "spread" (its own Spread models
+#   pill, default on)}. A deleted agent is not listed. "spread": {"agents": {id: bool}} is every
+#   agent's pill (harness.haskap_agents.spread.state), which the page's button for all counts.
+#   workflow: {"id", "name", "by", "does", "model", "steps": [{"name", "does", "agent" (the id of
+#   the agent the step is, when it is one listed here, else "")}], "checks": [str],
+#   "delivers": [str], "graph"}.
 def library(state) -> dict:
     from harness.haskap_agents import spread
     from harness.runtime import agent_profiles
@@ -236,11 +238,13 @@ def library(state) -> dict:
             "joins": False, "handle": "", "profile": a.id, "own": True,
             "deletable": True, "roster": _roster(a.id), "follows_default": False,
             "spread": _pill(a.id)})
-    try:
-        switch = spread.state()
-    except Exception:  # noqa: BLE001 - unreadable settings: off for all, every pill on
-        switch = {"general": False, "agents": {}}
-    return {"agents": agents, "workflows": workflows(state, you), "spread": switch}
+    pills = {"agents": {a["id"]: a["spread"] for a in agents}}
+    ids = set(pills["agents"])
+    flows = workflows(state, you)
+    for w in flows:
+        for st in w.get("steps") or []:
+            st["agent"] = st.get("agent") if st.get("agent") in ids else ""
+    return {"agents": agents, "workflows": flows, "spread": pills}
 
 
 # Returns: The workflows of Haskap's plans, one per conversation that has a plan (its current
@@ -273,7 +277,8 @@ def workflows(state, you: str = "@you") -> list[dict]:
             "model": str((form.get("model") or {}).get("ref") if isinstance(form.get("model"),
                                                                              dict)
                          else form.get("model") or ""),
-            "steps": [{"name": str(s.get("name") or s.get("entry")), "does": str(s.get("does") or "")}
+            "steps": [{"name": str(s.get("name") or s.get("entry")), "does": str(s.get("does") or ""),
+                       "agent": str(s.get("agent") or "")}
                       for s in form.get("steps") or []],
             "checks": checks or list(DEFAULT_CHECKS),
             "delivers": [str(s.get("name") or s.get("entry")) + ": " + ", ".join(
@@ -372,7 +377,8 @@ def imported_cards(you: str = "@you") -> list[dict]:
             "id": str(rec.get("id")), "name": str(doc.get("name") or "A workflow"), "by": you,
             "does": str(doc.get("description") or ""), "model": "", "imported": True,
             "steps": [{"name": str(n.get("label") or n.get("entry") or n.get("agent") or n.get("id")),
-                       "does": str(n.get("task") or "")}
+                       "does": str(n.get("task") or ""),
+                       "agent": str(n.get("agent") or "") if n.get("type") == "agent" else ""}
                       for n in nodes if n.get("type") in ("entry", "agent", "extracted")],
             "checks": [str(n.get("label") or n.get("id")) for n in nodes if n.get("type") == "check"]
             or list(DEFAULT_CHECKS),

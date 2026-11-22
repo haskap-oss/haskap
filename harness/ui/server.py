@@ -34,7 +34,9 @@
 # the thread waiting for it (the loop runs, resumes, publishes, turns of Haskap and git drafts it started
 # went with the old system, M13 S4 and S5); keeps control of what it
 # started across restarts (harness.runtime.run_control: control records in the state
-# directory, control_reattached and run_orphaned appended to a run's audit log); and
+# directory, control_reattached and run_orphaned appended to a run's audit log); keeps
+# catalog entries' long-lived services running while what they need is there, unless the
+# person turned them off (harness.entries.services, ticked by the run-control loop); and
 # causes the writes a person asks for, each made by the module that owns it
 # (conversations and attachments, tickets, the GitHub token and clones, provider keys
 # and switches, agent profiles and settings, saved teams, remote access, execution
@@ -413,14 +415,25 @@ class UIState:
         # Runs control_scan every CONTROL_SCAN_SECONDS until stopped; an error is printed to
         # stderr and the next scan tries again.
         def loop() -> None:
-            from harness.entries import schedules
+            from harness.entries import schedules, services
 
             fired = time.monotonic()
+
+            # Catalog entries' long-lived services (a messaging gateway): started when what
+            # they need is there, started again when they stop, stopped when turned off.
+            def run_services() -> None:
+                try:
+                    services.tick(self)
+                except Exception as exc:  # noqa: BLE001 - the next scan tries again
+                    print(f"entry services: {type(exc).__name__}: {exc}", file=sys.stderr)
+
+            run_services()
             while not self._control_stop.wait(self.CONTROL_SCAN_SECONDS):
                 try:
                     self.control_scan()
                 except Exception as exc:  # noqa: BLE001 - the next scan tries again
                     print(f"run control: {type(exc).__name__}: {exc}", file=sys.stderr)
+                run_services()
                 if time.monotonic() - fired >= schedules.TICK_SECONDS:
                     # The scheduled jobs catalog entries keep, started as runs when due.
                     fired = time.monotonic()

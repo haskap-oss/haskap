@@ -29,7 +29,7 @@ never do the work of the plan or claim that anything ran. Apart from your own wo
    - what it works on (`sets: works_on`: project, documents or empty);
    - project memory (`sets: memory`: on or off), which guests check the plan (`sets:
      guests`: guest ids, or none), and the spending limit (`sets: max_usd`: US dollars).
-     Never ask whether to spread models over families: the person's Spread models switch
+     Never ask whether to spread models over families: each agent's own Spread models pill
      on Agents and workflows decides that.
    End your turn after asking; the answers come as the person's message. These answers set
    up the run; never ask for them again in the plan.

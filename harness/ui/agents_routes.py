@@ -84,11 +84,11 @@
 #                                           harness.haskap_agents.spread); {default: true} puts a
 #                                           built-in guest's back to its default; 200 {ok, roster,
 #                                           follows_default}, 400 {ok: false, error} in plain words
-# POST /api/agents/<agent id>/spread {on}   an agent's own Spread pill (default on); 200 {ok,
-#                                           on, spread}
-# POST /api/agents/spread {on}              the general Spread models switch, for every
-#                                           conversation (Spread is set only here and by each
-#                                           agent's pill); 200 {ok, spread: {general, agents}}
+# POST /api/agents/<agent id>/spread {on}   an agent's own Spread models pill (its View agent;
+#                                           default on); 200 {ok, on, spread: {agents}}
+# POST /api/agents/spread {on}              the button for all: every agent's pill on or off at
+#                                           once (there is no general setting of its own);
+#                                           200 {ok, spread: {agents}}
 # GET  /api/memory, POST /api/memory/..., POST /api/agents/c/<id>/memory   project memory
 #                                           (harness.ui.memory_routes)
 # GET  /api/composer/models, POST /api/composer/model, /api/composer/pin   the composer's
@@ -96,7 +96,8 @@
 # GET/POST /api/entry-accounts..., /api/entry-signin/<id>...   catalog entries' own accounts,
 #                                           and a pack's sign-in with its vendor
 #                                           (harness.ui.entry_accounts_routes)
-# GET  /api/entry-setup, /api/entry-memory, /api/entries/<id>/..., POST ...   an installed
+# GET  /api/entry-setup, /api/entry-memory, /api/entry-services, /api/entries/<id>/...,
+#      POST ...                             an installed
 #                                           entry's Setup (harness.ui.entry_setup_routes)
 
 from __future__ import annotations
@@ -672,23 +673,23 @@ def post(handler, path: str, body: dict) -> bool:
         handler._json(status, out)
         return True
     if path == "/api/agents/spread":
-        # The general Spread models switch at the top of Agents and workflows (page/myagents.js):
-        # {"on": bool}, the person's setting for every conversation.
+        # The button for all in Agents and workflows' toolbar (page/myagents.js): {"on": bool}
+        # sets every agent's own pill at once.
         from harness.haskap_agents import spread
 
         if not isinstance(body.get("on"), bool):
             handler._json(400, {"ok": False, "error": "Say whether Spread models is on."})
             return True
         try:
-            spread.set_general(body["on"])
+            got = spread.set_all(body["on"])
         except OSError:
             handler._json(500, {"ok": False, "error": "Your settings could not be saved."})
             return True
-        handler._json(200, {"ok": True, "spread": spread.state()})
+        handler._json(200, {"ok": True, "spread": got})
         return True
     m = re.match(r"^/api/agents/([A-Za-z0-9][A-Za-z0-9_.-]{0,80})/(roster|spread)$", path)
     if m and m.group(2) == "spread":
-        # An agent's own Spread pill on its card (page/myagents.js): {"on": bool}.
+        # An agent's own Spread models pill in its View agent (page/myagents.js): {"on": bool}.
         from harness.haskap_agents import spread
 
         if not isinstance(body.get("on"), bool):

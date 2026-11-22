@@ -344,6 +344,9 @@ class _Launch:
     # (StartHold: Claude Code itself, started as its jail starts) or the service its wrappers
     # ask before each Claude Code they start (Service: an orchestrator's jail), or None.
     signin: object = None
+    # On a machine: its login shell (LaunchPlan.login_shell, Haskap's confined shell, checked
+    # by _login_shell), which the machine names in a passwd of its own; "" otherwise.
+    login_shell: str = ""
 
     # Runs its stack's end jobs (exporting what was made into the run's outputs folder) and
     # tears the stack down. Returns: A line for each end job that failed.
@@ -477,7 +480,8 @@ class Broker:
     # Returns: The mounts that make ``login`` (a launch's LaunchPlan.login_shell) this user's
     #   login shell in its jail: Haskap's in-jail helpers read-only, and a passwd of the run's
     #   own (host_view.identity_files) naming it, bound over /etc/passwd.
-    #   Haskap's confined shell on a machine: none (its commands run unconfined there).
+    #   Haskap's confined shell on a machine: the helpers only; the passwd naming it is
+    #   written there, for the machine's own user (harness.entries.remote_agent).
     # Errors: Refused unless ``login`` is exactly Haskap's checked shell or its confined shell
     #   (adapters/_shared/host_agents.checked_shell_text, confined_shell_text), named "bash",
     #   in a folder the launch seals read-only, so nothing in the jail can change what it
@@ -506,11 +510,13 @@ class Broker:
                             host_agents.confined_shell_text())
         if not checked and not confined:
             raise Refused(f"{name}'s login shell {login} is not Haskap's checked shell")
+        helpers = shared.resolve()
         if remote:
             if confined:
-                # On a machine its commands run in its default login shell: not confined
-                # there (the run records which protection applied: _protections).
-                return []
+                # On a machine: the helpers (shipped there like any tree); the passwd naming
+                # the shell is the machine's to write, for its own user (_Launch.login_shell,
+                # harness.entries.remote_agent).
+                return [("--ro-bind", str(helpers), str(helpers))]
             raise Refused(f"{name}'s interactive Codex needs Haskap's checked shell as its "
                           "login shell, which Haskap gives only on this computer so far")
         # Beside the run's private /tmp; where that is the computer's own /tmp (a broker
@@ -523,7 +529,6 @@ class Broker:
         files = host_view.identity_files(
             beside / f"{self.private_tmp.name or 'tmp'}.login-{secrets.token_hex(4)}",
             shell=login)
-        helpers = shared.resolve()
         return [("--ro-bind", str(helpers), str(helpers)),
                 ("--ro-bind", str(files["passwd"]), "/etc/passwd")]
 
@@ -1023,7 +1028,7 @@ class Broker:
                        risk=self._tmp_path(risk) if risk else None, gpu=gpu,
                        made=tuple(made), memory_mb=memory_mb, tasks_max=tasks_max,
                        engine=engine, tunnels=tuple(tunnelled), stack=stack, gate=gate,
-                       signin=signin)
+                       signin=signin, login_shell=login if remote else "")
 
     # The kernel-level exec check for one launch (harness.runtime.execve_guard), not yet
     # started: it refuses for an entry whose risky_commands delivery is execve-audit and
@@ -1667,6 +1672,7 @@ class Broker:
                     _pack_manifest(req, self.base)),
                 display_pinned=_pinned_display(),
                 memory_mb=got.memory_mb, tasks_max=got.tasks_max,
+                login_shell=got.login_shell,
                 tunnels=(*((browser.socket,) if browser is not None else ()), *got.tunnels))
             if browser is not None:
                 browser.start()

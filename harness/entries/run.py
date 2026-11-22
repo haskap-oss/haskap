@@ -347,6 +347,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
     used = [connection, *(c.connection for c in more)] if calls_model else []
     ran = False
     account_env = None
+    ctx = None
     try:
         ctx = RunContext(
             entry=entry, entry_point=point, install_dir=installed, workspace=workspace,
@@ -635,6 +636,9 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         if not ran:
             with contextlib.suppress(Exception):
                 _grants_ended(revoked, (pack or entry).id, "failed", emit)
+            # Prepared but never launched: its clean-up still happens.
+            if ctx is not None:
+                _runner_ended(runner, ctx)
     try:
         memory = exited.get("memory") or {}
         if memory:
@@ -681,7 +685,9 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
     except BaseException:
         with contextlib.suppress(Exception):
             _grants_ended(revoked, (pack or entry).id, "failed", emit)
+        _runner_ended(runner, ctx)
         raise
+    _runner_ended(runner, ctx)
     _grants_ended(revoked, (pack or entry).id, ENDED.get(outcome.status, "failed"), emit)
     emit({"event": "adapter_finished", "entry_id": (pack or entry).id, "entry_point": point.id,
           "status": outcome.status, "detail": outcome.detail,
@@ -706,6 +712,16 @@ ENDED = {"completed": "finished", "stopped": "stopped", "failed": "failed"}
 #   ProxyState.revoke_grant said, its use) pairs) of entry ``entry_id``'s run, ended for
 #   ``why`` ("finished", "stopped" or "failed"), or "expired" for a grant whose keep-alive had
 #   lapsed before it was revoked.
+# Runs ``runner``'s optional clean-up (Runner.ended, harness.entries.contract) for ``ctx``, once
+#   the run is over however it ended. A clean-up that fails is ignored: it never changes how the
+#   run is recorded.
+def _runner_ended(runner, ctx) -> None:
+    ended = getattr(runner, "ended", None)
+    if callable(ended):
+        with contextlib.suppress(Exception):
+            ended(ctx)
+
+
 def _grants_ended(revoked: list[tuple[dict, str]], entry_id: str, why: str, emit) -> None:
     for r, use in revoked:
         emit({"event": "adapter_grant_revoked", "entry_id": entry_id,
@@ -1321,14 +1337,22 @@ def _launch_and_wait(request: dict, broker_path: str, proxy_state, grant_id: str
                 "event": "refused", "reason": "the entry broker did not start it"}
         prot = first.get("protections")
         if isinstance(prot, dict):
-            # Which protections kept the grant token from its commands, recorded with the run.
+            # Which protections kept the grant token from its commands, recorded with the run
+            # (on a machine, its own: harness.entries.remote_agent).
             abi = int(prot.get("landlock") or 0)
+            where = "the machine's" if first.get("machine") else "this computer's"
+            start = ("start environment by descriptor"
+                     if prot.get("start_env") == "descriptor"
+                     else "start environment inherited: the agent's environment is in its "
+                          "jail's start environment")
             emit({"event": "adapter_control", "control": "grant_isolation",
-                  "reason": ("start environment by descriptor; "
+                  "reason": (start + "; "
                              + (f"each command in a Landlock domain of its own (ABI {abi})"
-                                if abi else "this computer's kernel cannot confine commands "
+                                if abi else f"{where} kernel cannot confine commands "
                                             "with Landlock: a command could read the agent's "
-                                            "start environment")),
+                                            "start environment")
+                             + ("; on the machine" if first.get("machine") else "")),
+                  **({"machine": True} if first.get("machine") else {}),
                   "grant_id": grant_id})
         for ev in first.get("stack_events") or []:
             # Its skill pack's server stack: each step up, and the stack's memory limit.

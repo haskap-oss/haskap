@@ -11,7 +11,8 @@
 #   3. the town's settings put its wall-clock thresholds
 #      past the longest pause and turn its extra patrols (the Deacon, Boot) off; the rig's
 #      merge queue merges directly (the run's test command, checked by Haskap first, as its
-#      verifier when one is given); a pool of polecats is made and every role's folder is
+#      verifier when one is given, run through Haskap's tool shell: confined, without the
+#      run's grant); a pool of polecats is made and every role's folder is
 #      trusted by Claude Code first (trust); then Gas Town's daemon, the rig's Witness and
 #      Refinery (`gt rig boot`) and the Mayor are started, each a controlled Claude Code
 #      session in a tmux pane, and the task is given to the Mayor with `gt nudge mayor`: the
@@ -467,6 +468,17 @@ def quoted(text: str) -> str:
     return "\n".join("> " + ln for ln in text.strip().splitlines())
 
 
+# Returns: The shell command line that runs command line ``line`` through Haskap's tool shell
+#   (HASKAP_SHARED/tool_shell.py): by bash, in a Landlock domain of its own, without the
+#   variables HASKAP_CLIENT_ONLY names (the run's grant). Gas Town runs its merge queue's test
+#   command itself (`sh -c`, internal/refinery/engineer.go) on what its polecats wrote.
+def confined_line(line: str) -> str:
+    import shlex
+
+    shell = os.path.join(os.environ.get("HASKAP_SHARED", ""), "tool_shell.py")
+    return shlex.join(["/usr/bin/python3", "-I", shell, "-c", line])
+
+
 # Sets the town up for the "town" roles and starts it as Gas Town does: its thresholds past a
 # pause and its extra patrols off (town settings), the rig's merge queue (direct merges,
 # Gas Town's own judgement off, the run's test command when given, checked by Haskap first),
@@ -497,7 +509,9 @@ def town_start(town: Path, task: str, a) -> None:
         allowed, why = risk_client.ask(tests, str(town / RIG))
         if not allowed:
             raise RuntimeError(f"Haskap refused the test command: {why}")
-        mq.update(run_tests=True, test_command=tests)
+        # Run through Haskap's tool shell (confined_line): whichever process of Gas Town's
+        # runs it, it gets no grant and runs in a Landlock domain of its own.
+        mq.update(run_tests=True, test_command=confined_line(tests))
     else:
         mq.update(run_tests=False)
     rig["merge_queue"] = mq

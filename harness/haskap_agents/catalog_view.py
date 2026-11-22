@@ -3,7 +3,9 @@
 #   catalog, in plain data: the listed entries with where each works, one entry's page
 #   (credit, pinned version, entry points, skills), the extracted agents, whether each entry
 #   is installed on this computer (and its size when it is not), and the checks a proposed plan
-#   or workflow must pass (every step names a listed entry and one of its entry points).
+#   or workflow must pass (every step names a listed entry and one of its entry points a plan
+#   may use: never a long-lived service, a scheduled entry point or a setup step, which only
+#   Haskap starts, in the background).
 #   Read-only: nothing here installs, runs or changes anything.
 # Used by: harness.haskap_agents.tools (the MCP tools), harness.haskap_agents.conversation
 #   and harness.haskap_agents.groupchat, tests/haskap_agents.
@@ -20,12 +22,21 @@ def _port(p) -> str:
     return f"{p.name} ({p.kind}{'' if p.required else ', optional'})"
 
 
-# Returns: The entry points of manifest ``m`` as plain data.
+# Returns: The entry points of manifest ``m`` a plan may use as steps: never its long-lived
+#   service, its scheduled entry point or its setup step, which only Haskap starts, in the
+#   background (harness.entries.setup.background_point).
+def plannable(m) -> list:
+    from harness.entries import setup
+
+    return [ep for ep in m.entry_points if not setup.background_point(ep)]
+
+
+# Returns: The entry points of manifest ``m`` a plan may use, as plain data.
 def _entry_points(m) -> list[dict]:
     return [{"id": ep.id, "summary": ep.summary,
              "inputs": [_port(p) for p in ep.inputs],
              "outputs": [_port(p) for p in ep.outputs],
-             "acts_as_check": ep.check is not None} for ep in m.entry_points]
+             "acts_as_check": ep.check is not None} for ep in plannable(m)]
 
 
 # Returns: The address of upstream ``up``'s repository at its pinned tag or commit, where its
@@ -101,7 +112,7 @@ def listing(connection: str | None = None, base: Path | None = None) -> list[dic
                "summary": " ".join(m.summary.split()),
                "entry_points": [{"id": ep.id, "summary": ep.summary,
                                  **({"acts_as_check": True} if ep.check is not None else {})}
-                                for ep in m.entry_points]}
+                                for ep in plannable(m)]}
         lic = areas.facts(m)
         if lic["area"] != areas.MAIN:
             # Non-free, or needing a non-free entry: its licence line and what it allows
@@ -178,8 +189,11 @@ def step_refusal(entry_id: str, entry_point: str, base: Path | None = None) -> s
     if e is None:
         known = ", ".join(registry.entries(base))
         return f"there is no catalog entry {entry_id!r} (listed: {known})"
-    ids = [ep.id for ep in e.manifest.entry_points]
+    ids = [ep.id for ep in plannable(e.manifest)]
     if entry_point and entry_point not in ids:
+        if any(ep.id == entry_point for ep in e.manifest.entry_points):
+            return (f"{e.manifest.name}'s {entry_point!r} is not a step a plan can run: Haskap "
+                    f"runs it in the background itself (a plan can use: {', '.join(ids)})")
         return (f"{e.manifest.name} has no entry point {entry_point!r} "
                 f"(it has: {', '.join(ids)})")
     return ""
@@ -241,7 +255,7 @@ def check_plan(steps, connection: str | None = None,
             continue
         e = registry.get(eid, base)
         if not ep:
-            eps = [x.id for x in e.manifest.entry_points]
+            eps = [x.id for x in plannable(e.manifest)]
             if len(eps) != 1:
                 problems.append(f"step {n}: name one of {e.manifest.name}'s entry points "
                                 f"({', '.join(eps)})")

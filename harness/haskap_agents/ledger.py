@@ -363,7 +363,7 @@ def _plan(led: dict, ev: dict, at: float) -> bool:
                          for a in s.get("asked") or [] if isinstance(a, dict)],
                # Spread's pick and its reason, as the step records them (spread.assign_steps).
                "spread": bool(s.get("spread")), "model_why": str(s.get("model_why") or ""),
-               # Spread on, but kept out by its agent's own pill (spread.OFF_FOR_AGENT).
+               # Its agent's own Spread models pill is off (spread.OFF_FOR_AGENT).
                "spread_off": bool(s.get("spread_off")),
                "state": "planned", "spend_usd": None, "requests": None, "started": "",
                "ended": "", "minutes": None}

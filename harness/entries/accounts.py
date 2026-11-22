@@ -8,22 +8,28 @@
 #   (harness.runtime.sandbox.secret_paths). Nothing here logs or prints a value, and the page is
 #   never sent one back: status carries only whether each field is set and a masked tail.
 # Used by: harness.entries.manifest, harness.entries.broker, harness.entries.setup,
+#   harness.entries.services,
 #   harness.runtime.sandbox, harness.ui.entry_accounts_routes, harness.ui.entries_routes,
 #   harness.ui.plan_runs, tests/entries/test_entry_accounts.py, tests/entries/test_entry_setup.py.
 #
 # The API (all an adapter or another part of Haskap needs):
 #   ACCOUNTS: {id: Account} every account kind Haskap knows; add one here to offer it.
-#     Account(id, name, what, fields=(Field(env, label, secret, required),...), url, steps,
-#             billed): billed when its service bills the person's own account, outside
-#             Haskap's spending limit (BILLED_WORDS, said wherever it is shown).
+#     Account(id, name, what, fields=(Field(env, label, secret, required, allows),...), url,
+#     steps, billed); a field that ``allows`` names who may use it (a bot's allowed users);
+#     ``billed``: its use is billed to the person's own account, outside Haskap's spending
+#     limit (BILLED_WORDS, said wherever it is shown).
 #   EntryManifest.accounts (manifest `accounts: [id, ...]`): the kinds an entry can use; each must
 #     be in ACCOUNTS (harness.entries.manifest checks it). EntryManifest.account_use says which
 #     it needs for its main work (required, and for what) and what each optional one adds.
-#   status(ids=None) -> [{"id", "name", "what", "url", "steps", "billed", "connected",
-#     "fields": [{"env", "label", "secret", "required", "set", "masked"}], "entries": [names]}]
-#     for an entry's Setup and Connect pop-up (never a value); ``ids``: only those.
+#   status(ids=None) -> [{"id", "name", "what", "url", "steps", "billed", "connected", "needs_who" (set
+#     up but nobody allowed yet), "who" (who may use it, as saved),
+#     "fields": [{"env", "label", "secret", "required", "allows", "set", "masked"}],
+#     "entries": [names]}] for an entry's Setup and Connect pop-up (never a secret value);
+#     ``ids``: only those.
 #   uses(manifest) -> [status + {"required", "why"}]: how that entry uses each it declares.
 #   connected(account_id) -> bool: every required field saved.
+#   fingerprint(ids) -> str: a digest of what is saved for the connected ones (never a value),
+#     so a running service can be started again when its accounts change.
 #   save(account_id, values: {env: value}) -> None: saves the fields given (an empty value
 #     removes that field). Errors: ValueError for an unknown account or field.
 #   disconnect(account_id) -> bool: removes every saved field of it.
@@ -58,6 +64,10 @@ class Field:
     # A secret is masked in status; a plain setting (a user id, a channel) is shown as saved.
     secret: bool = True
     required: bool = True
+    # Who may use it (a bot's allowed users): a plain setting naming the people it answers. A
+    # bot whose other fields are saved but not this one is set up with nobody allowed, so it is
+    # not connected and nothing it serves runs (harness.entries.services says so).
+    allows: bool = False
 
 
 @dataclass(frozen=True)
@@ -71,8 +81,9 @@ class Account:
     url: str = ""
     steps: tuple[str, ...] = ()
     # Whether its service bills the person's own account for what an entry uses (a picture, a
-    # voice, cloud compute, an order), outside Haskap's spending limit: said on its row, in
-    # the entry's risk and beside a run's limit when the run uses it (BILLED_WORDS).
+    # voice, cloud compute, an order), outside Haskap's spending limit (Haskap's grant never
+    # pays for it): said on its row, in the entry's risk and beside a run's limit when the run
+    # uses it (BILLED_WORDS).
     billed: bool = False
 
 
@@ -85,36 +96,44 @@ ACCOUNTS: dict[str, Account] = {a.id: a for a in (
             "An agent answers you through your own Telegram bot.",
             (Field("TELEGRAM_BOT_TOKEN", "Bot token"),
              Field("TELEGRAM_ALLOWED_USERS", "Your Telegram user ID (who may talk to it)",
-                   secret=False)),
+                   secret=False, allows=True)),
             "https://core.telegram.org/bots#how-do-i-create-a-bot",
             ("Message @BotFather in Telegram and send /newbot.",
-             "Paste the token it gives you, and your own user ID (from @userinfobot).")),
+             "Paste the token it gives you.",
+             ("For who may talk to it: message @userinfobot in Telegram; it replies with your "
+              "numeric user ID. Several IDs go one after another with commas between."))),
     Account("discord", "Discord bot",
             "An agent answers you through your own Discord bot.",
             (Field("DISCORD_BOT_TOKEN", "Bot token"),
              Field("DISCORD_ALLOWED_USERS", "Your Discord user ID (who may talk to it)",
-                   secret=False)),
+                   secret=False, allows=True)),
             "https://discord.com/developers/applications",
             ("Create an application and a bot in the Discord developer portal.",
-             "Turn on the Message Content intent, invite the bot, and paste its token.")),
+             "Turn on the Message Content intent, invite the bot, and paste its token.",
+             ("For who may talk to it: in Discord, open User Settings, Advanced and turn on "
+              "Developer Mode; then right-click your name and choose Copy User ID. Several IDs "
+              "go one after another with commas between."))),
     Account("slack", "Slack app",
             "An agent answers you in Slack through your own Slack app.",
             (Field("SLACK_BOT_TOKEN", "Bot token (xoxb-...)"),
              Field("SLACK_APP_TOKEN", "App-level token (xapp-..., Socket Mode)"),
              Field("SLACK_ALLOWED_USERS", "Your Slack member ID (who may talk to it)",
-                   secret=False)),
+                   secret=False, allows=True)),
             "https://api.slack.com/apps",
             ("Create a Slack app with Socket Mode on, install it to your workspace.",
-             "Paste its bot token and its app-level token.")),
+             "Paste its bot token and its app-level token.",
+             ("For who may talk to it: in Slack, open your profile, choose the three dots and "
+              "Copy member ID (it starts with U). Several IDs go one after another with commas "
+              "between."))),
     Account("nous-portal", "Nous Portal",
             "Hermes Agent uses your Nous Portal subscription's tool gateway (web, images, "
             "speech, cloud browser).",
             (Field("NOUS_API_KEY", "Nous Portal API key"),),
-            "https://portal.nousresearch.com"),
+            "https://portal.nousresearch.com", billed=True),
     Account("fal", "fal.ai",
             "An agent generates images with your fal.ai account.",
             (Field("FAL_KEY", "fal.ai API key"),),
-            "https://fal.ai/dashboard/keys"),
+            "https://fal.ai/dashboard/keys", billed=True),
     Account("pexels", "Pexels",
             "A video maker finds free stock footage for your video on Pexels.",
             (Field("PEXELS_API_KEY", "Pexels API key"),),
@@ -390,12 +409,21 @@ def status(ids=None) -> list[dict]:
         if ids is not None and a.id not in ids:
             continue
         mine = saved.get(a.id, {})
+        allows = [f for f in a.fields if f.allows]
         out.append({
             "id": a.id, "name": a.name, "what": a.what, "url": a.url, "steps": list(a.steps),
             "billed": a.billed,
             "connected": all(mine.get(f.env) for f in a.fields if f.required),
+            # Set up but with nobody allowed yet: its other required fields saved, not who may
+            # use it.
+            "needs_who": bool(allows) and all(mine.get(f.env) for f in a.fields
+                                              if f.required and not f.allows)
+            and not all(mine.get(f.env) for f in allows),
+            # Who may use it, as saved (a plain setting, never a secret).
+            "who": [w.strip() for f in allows for w in str(mine.get(f.env) or "").split(",")
+                    if w.strip()],
             "fields": [{"env": f.env, "label": f.label, "secret": f.secret,
-                        "required": f.required, "set": bool(mine.get(f.env)),
+                        "required": f.required, "allows": f.allows, "set": bool(mine.get(f.env)),
                         "masked": (_masked(mine[f.env]) if f.secret else mine[f.env])
                         if mine.get(f.env) else ""} for f in a.fields],
             "entries": users.get(a.id, [])})
@@ -414,6 +442,23 @@ def _users() -> dict[str, list[str]]:
     except ValueError:
         pass
     return out
+
+
+# Returns: A digest of what is saved for those of ``ids`` that are connected (never a value: a
+#   sha256 over them), which changes when one is connected, changed or disconnected; a running
+#   service started with another digest is started again with the new set
+#   (harness.entries.services).
+def fingerprint(ids) -> str:
+    import hashlib
+
+    saved = _read()
+    doc = {}
+    for i in sorted(ids or ()):
+        a = ACCOUNTS.get(i)
+        mine = saved.get(i, {})
+        if a is not None and all(mine.get(f.env) for f in a.fields if f.required):
+            doc[i] = {f.env: mine[f.env] for f in a.fields if mine.get(f.env)}
+    return hashlib.sha256(json.dumps(doc, sort_keys=True).encode()).hexdigest()
 
 
 # Returns: {env: value} of the connected accounts ``manifest`` declares, for its run only.

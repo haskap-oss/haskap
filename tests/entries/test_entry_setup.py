@@ -3,11 +3,13 @@
 #   not installed (its stored data kept), its accounts, services, platforms and what its home holds
 #   once installed (memory and skill files, scheduled jobs, packages with their sha256, through
 #   the adapter's home_listing); the Settings row listing only installed entries with something to
-#   set up; Settings > Memory's entries' memory; a home file shown only from its memory or skill
-#   folders, never through a link or outside them; deleting what the home holds; Haskap firing a
-#   due scheduled job as a run of the entry's scheduled entry point, once per due time, with a
-#   connection the entry works on; the routes answering the same (404 when not installed); and its
-#   Python extras offered from its own lock, a request its lock lacks refused with why, and listed.
+#   set up (an optional account never counted as "to connect"); Settings > Memory's entries'
+#   memory, by kind with readable names; a home file shown only from its memory or skill folders,
+#   never through a link or outside them; deleting what the home holds; Haskap firing a due
+#   scheduled job as a background run of the entry's scheduled entry point, once per due time,
+#   with a connection the entry works on and its jobs' own spending limit; the routes answering
+#   the same (404 when not installed); and its Python extras offered from its own lock, a request
+#   its lock lacks refused with why, and one it pins installed by a setup step (never a run page).
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -67,12 +69,17 @@ def test_settings_lists_only_installed_entries_with_something_to_set_up(home):
     (row,) = setup.installed_with_setup()
     assert row["id"] == "hermes-agent"
     assert {"accounts", "services", "memory", "schedules", "packages"} <= set(row["parts"])
-    # Only the accounts it needs for its main work are counted as missing; the optional ones
-    # (each of its messaging bots) are listed apart, for one quiet line.
+    # Its bots and its billed extras are optional: none is "to connect"; they are listed apart,
+    # for one quiet line.
     assert row["missing"] == [] and "Telegram bot" in row["optional"]
+    assert "fal.ai" in row["optional"]
     (mem,) = setup.memories()
     assert mem["name"] == "Hermes Agent"
-    assert {f["path"] for f in mem["files"]} == {"memories/MEMORY.md", "skills/greet/SKILL.md"}
+    kinds = {g["kind"]: [i["name"] for i in g["items"]] for g in mem["groups"]}
+    assert kinds["skills"] == ["Greet"] and kinds["memory"] == ["Its notes"], kinds
+    assert [i["name"] for i in next(g for g in mem["groups"] if g["kind"] == "jobs")["items"]] \
+        == ["Morning summary", "Later", "Off"]
+    assert mem["summary"].startswith("1 skill, 1 memory file")
 
 
 def test_a_home_file_is_shown_only_from_its_memory_and_skills(home):
@@ -104,6 +111,8 @@ def test_a_due_job_starts_one_run_of_its_scheduled_entry_point(home, monkeypatch
     (i, body), = started
     assert body["entry_point"] == "cron" and body["model"] == "openai/gpt-4.1-mini"
     assert body["request_id"] == "schedule-hermes-agent-2026-01-01T08:00:00+00:00"
+    # In the background, on its jobs' own spending limit (never a person's start).
+    assert body["purpose"] == "scheduled" and body["max_usd"] == 5.0
     # No connection it works on: nothing starts, and it says why.
     monkeypatch.setattr(schedules, "_model_for", lambda state, i: "")
     assert schedules.tick(_State(), now)[0][2].startswith("no connection")
@@ -131,7 +140,10 @@ def test_the_setup_routes(home, monkeypatch):
     assert r.get(h, "/api/entries/goose/setup", {}) and h.out[0] == 404
     assert r.get(h, "/api/entry-memory", {}) and h.out[1]["entries"][0]["id"] == "hermes-agent"
     assert r.post(h, "/api/entries/hermes-agent/home/delete", {}) and h.out[0] == 400
-    assert r.post(h, "/api/entries/hermes-agent/services/solve/start", {}) and h.out[0] == 404
+    # Nothing on its page starts a run: no Start route, and only a service can be turned off.
+    assert not r.post(h, "/api/entries/hermes-agent/services/gateway/start", {})
+    assert r.post(h, "/api/entries/hermes-agent/services/solve", {"on": False})
+    assert h.out[0] == 404
     assert r.post(h, "/api/entries/hermes-agent/home/delete", {"confirm": True})
     assert h.out[1] == {"deleted": True}
 
@@ -162,7 +174,8 @@ def test_a_python_extra_is_offered_from_its_lock_and_a_refusal_says_why(home, mo
     monkeypatch.setattr(host_runs, "start", lambda state, i, body: (
         started.append((i, body)) or (202, {"run_id": "host-x"})))
     assert r.post(h, "/api/entries/hermes-agent/extras", {"request": "hermes-agent[silk]"})
-    assert h.out[0] == 202 and h.out[1]["run_id"] == "host-x" and "pilk" in h.out[1]["packages"]
+    assert h.out[0] == 202 and h.out[1]["job"] == "host-x" and "pilk" in h.out[1]["packages"]
     ((i, body),) = started
     assert i == "hermes-agent" and body["entry_point"] == "extras"
     assert body["task"] == "hermes-agent[silk]" and body["works_on"] == "nothing"
+    assert body["purpose"] == "setup"

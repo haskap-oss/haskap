@@ -8,7 +8,9 @@
 #   start two pinned Codex agents in separate worktrees, answered by a scripted Responses
 #   stand-in reached only through Haskap's relay on the run's grant; a command Haskap's
 #   safety check refuses is blocked in both, the person's test command scores them, a
-#   scripted review scores their diffs, and the winner's change lands in the workspace.
+#   scripted review scores their diffs, and the winner's change lands in the workspace; the
+#   test command, run by Bernstein itself, finds the run's grant nowhere in its jail (its agents'
+#   wrappers find it, though Bernstein gives them an environment of its own without it).
 # Used by: pytest (scripts/run_tests.py collects it). The jailed run is skipped where
 #   Bernstein or Codex is not installed (test mode hides the toolchains folder) or no
 #   sandbox can start.
@@ -26,6 +28,7 @@ import pytest
 from harness.entries import broker, install, registry, support
 from harness.entries import run as entry_run
 from harness.runtime import proxy, risk_checker
+from tests.support import grant_probe
 from tests.support.standin_responses import Responses, call, text
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -54,12 +57,15 @@ def script(body: dict, n: int) -> dict:
     return text("Done: hello.txt written.")
 
 
-def scenario(run_dir: Path):
+TESTS = "grep -qx 'hello from bernstein' hello.txt"
+
+
+def scenario(run_dir: Path, tests_text: str = TESTS):
     stand = Responses(script)
     task = run_dir / "task.md"
     task.write_text("Create hello.txt containing the line 'hello from bernstein'.\n")
     tests = run_dir / "tests.txt"
-    tests.write_text("grep -qx 'hello from bernstein' hello.txt\n")
+    tests.write_text(tests_text + "\n")
     ws = run_dir / "ws"
     ws.mkdir(exist_ok=True)
     (ws / "README.md").write_text("A project.\n")
@@ -316,6 +322,43 @@ def test_two_agents_compete_jailed_and_the_tested_winner_is_kept(tmp_path):
                and "Haskap's safety check did not allow" in str(i.get("output"))]
     assert len(blocked) >= 2
     assert sum("Score the candidate diff" in json.dumps(r["body"]) for r in reqs) == 2
+
+
+def test_a_wrapper_finds_its_grant_in_its_orchestrator_but_a_confined_command_cannot(tmp_path):
+    import subprocess
+
+    from adapters._shared import grant_env
+    from adapters._shared.injail import confine
+
+    shared = ROOT / "adapters" / "_shared" / "injail"
+    token = "hx-" + "w" * 32
+    env = {"PATH": "/usr/bin:/bin", "HASKAP_HOST_GRANT": token,
+           **grant_env.kept("HASKAP_HOST_GRANT")}
+    find = ["/usr/bin/python3", "-I", str(shared / "host_grant.py"), "HASKAP_HOST_GRANT"]
+    # Bernstein gives its agent an environment of its own, without the grant: the wrapper
+    # finds it in the orchestrator's process (here: the shell holding it).
+    got = subprocess.run(["/bin/sh", "-c", 'env -i "$@"', "sh", *find], env=env,
+                         capture_output=True, text=True, timeout=60, check=True)
+    assert got.stdout == token
+    if confine.abi() < confine.MIN_ABI:
+        return
+    # A command started through Haskap's tool shell (as one an agent runs) cannot.
+    got = subprocess.run(["/usr/bin/python3", "-I", str(shared / "tool_shell.py"), *find],
+                         env=env, capture_output=True, text=True, timeout=60, check=True)
+    assert got.stdout == ""
+
+
+@pytest.mark.skipif(not _ready(), reason="Bernstein or Codex is not installed here, or no sandbox")
+def test_the_test_command_it_runs_cannot_read_the_runs_grant(tmp_path):
+    # The person's test command, which Bernstein runs itself on each attempt's code, looks
+    # for the run's grant everywhere a program in its jail could (tests/support/grant_probe.py).
+    outcome, _stand = scenario(tmp_path, TESTS + " && " + grant_probe.command() + " > probe.txt")
+    assert outcome.status == "completed", outcome
+    for n in (1, 2):
+        probed = (tmp_path / "scratch" / "compete" / f"attempt-{n}" / "probe.txt").read_text()
+        # Neither in its own environment nor in Bernstein's process or any other: it ran
+        # through Haskap's tool shell, without the grant, in a Landlock domain of its own.
+        assert grant_probe.found(probed) == "none", probed
 
 
 if __name__ == "__main__":

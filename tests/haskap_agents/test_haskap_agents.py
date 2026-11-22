@@ -232,9 +232,10 @@ def test_answers_are_the_persons_message_and_set_up_the_run(tmp_path):
     setup = view["setup"]
     assert setup["model"] == CHATGPT and setup["max_usd"] == 12.0
     assert setup["memory"] is True and setup["notes"] == ["Which language? Python"]
-    # Spreading the models is the general switch on Agents and workflows (off here), not a
-    # question; a conversation saves no value of its own.
+    # Spreading the models is each agent's own pill on Agents and workflows (Haskap's off here),
+    # not a question; a conversation saves no value of its own.
     from harness.haskap_agents import spread
+    spread.set_takes_part("haskap", False)
     assert "spread_reviewers" not in setup and spread.is_on(view) is False
     assert planner.modifiers_of(view) == []
     assert planner.chips_of(view) == ["Project memory"]
@@ -500,7 +501,8 @@ def test_a_guest_runs_on_another_model_family_when_one_is_connected(tmp_path):
     g = view["guests"][0]
     assert g["id"] == "critic" and g["connection"] == CHATGPT and g["cross_family"]
     joined = view["messages"][-1]
-    assert (joined["who"], joined["text"]) == ("system", "Critic joined the conversation")
+    # The Critic's own Spread models pill is on by default, so its join line says Spread chose.
+    assert (joined["who"], joined["text"]) == ("system", "Critic joined · on GPT-6 Luna (spread)")
     assert joined["connection"] == CHATGPT and joined["cross_family"]
 
 
@@ -565,7 +567,13 @@ def test_the_explainer_runs_the_catalogs_explain_simply_skill(tmp_path):
     assert not [f.name for f in skills.iterdir() if "PLACEHOLDER" in f.read_text()]
 
 
-def test_a_mention_brings_a_guest_in_once_there_is_a_task(tmp_path):
+def test_a_mention_brings_a_guest_in_once_there_is_a_task(tmp_path, monkeypatch):
+    from harness.haskap_agents import spread
+
+    # Claude and ChatGPT connected, whatever this computer has installed or signed in to; the
+    # Critic's default list is empty, so it takes a connected family other than Haskap's.
+    monkeypatch.setattr(hosting, "connected_refs", lambda prefer="", paid=False: [CLAUDE, CHATGPT])
+    monkeypatch.setattr(spread, "default_options", lambda rts=None: [])
     op, _ = opener([[("text", "hi")]])
     cid = planner.start("x", CLAUDE, root=tmp_path, opener=op)["id"]
     with pytest.raises(conversation.AgentError, match="none yet"):
@@ -584,7 +592,9 @@ def test_a_mention_brings_a_guest_in_once_there_is_a_task(tmp_path):
         "verdict": "agree", "summary": "Fine."}), ("text", "ok")]])
     view = groupchat.post(cid2, "@Critic ok?", root=tmp_path / "two", opener=op2)
     said = [m["text"] for m in view["messages"] if m["who"] == "system"]
-    assert said == ["Critic joined the conversation"]
+    # Its Spread models pill is on by default: it joins on ChatGPT, away from Haskap's Claude.
+    assert said == [f"Critic joined · on {spread.name_of(CHATGPT)} (spread)"], said
+    assert view["guests"][0]["connection"] == CHATGPT
     assert view["cards"][0]["verdict"] == "agree"
     assert [g["id"] for g in view["guests"]] == ["critic"]
 

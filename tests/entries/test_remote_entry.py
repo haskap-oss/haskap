@@ -230,6 +230,84 @@ def test_an_entry_runs_on_a_saved_machine_through_the_tunnels(tmp_path, monkeypa
     assert runs == []
 
 
+# An entry whose launch names Haskap's confined shell as its login shell (as Codex's does) and
+# keeps its grant from its commands (HASKAP_CLIENT_ONLY); its program runs the grant probe
+# through its login shell (as Codex runs a command) and looks at its jail's pid 1 (bubblewrap)
+# itself.
+GUARDED_RUNNER = r'''
+from pathlib import Path
+from adapters._shared import grant_env, host_agents, model_env
+from harness.entries.contract import LaunchPlan, Outcome
+
+class _Runner:
+    def prepare(self, ctx):
+        shared = Path(ctx.entry.adapter_dir).parent / "_shared" / "injail"
+        shell = host_agents.safe_write_program(ctx.scratch / "confined-shell" / "bash",
+                                               host_agents.confined_shell_text(shared))
+        env = {**model_env.for_manifest(ctx), "OUT": str(ctx.outputs_dir),
+               "HOME": str(ctx.scratch)}
+        env.update(grant_env.kept(*[k for k, v in env.items() if v == ctx.proxy_token]))
+        return LaunchPlan(argv=("/usr/bin/python3", str(ctx.entry.source_dir / "echo_agent.py")),
+                          env=env, chdir=ctx.workspace,
+                          ro=(ctx.entry.source_dir, shared),
+                          rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch),
+                          sealed=(shell.parent,), login_shell=shell)
+
+    def interpret(self, ctx, returncode, outputs, problems):
+        if returncode == 0 and not problems:
+            return Outcome(status="completed", outputs=outputs)
+        return Outcome(status="failed", outputs=outputs, problems=problems,
+                       detail=f"exit {returncode}")
+
+RUNNER = _Runner()
+'''
+
+
+def _guarded_script() -> str:
+    from tests.support import grant_probe
+
+    return ("import os, pwd, re, subprocess\n"
+            "shell = pwd.getpwuid(os.getuid()).pw_shell\n"
+            f"probe = {grant_probe.command()!r}\n"
+            "got = subprocess.run([shell, '-c', probe], capture_output=True, text=True)\n"
+            "pid1 = open('/proc/1/environ', 'rb').read()\n"
+            "held = bool(re.search(rb'hx-[A-Za-z0-9_-]{32}', pid1))\n"
+            "open(os.path.join(os.environ['OUT'], 'report.md'), 'w').write(\n"
+            "    f'shell: {shell}\\n{got.stdout}{got.stderr}\\npid1 holds it: {held}\\n')\n")
+
+
+def test_on_a_machine_no_command_can_read_the_runs_grant(tmp_path, monkeypatch):
+    from adapters._shared import host_agents
+    from adapters._shared.injail import confine
+    from tests.support import grant_probe
+
+    if confine.abi() < confine.MIN_ABI:
+        pytest.skip("this kernel cannot confine a command with Landlock")
+    w, close = _world(tmp_path, monkeypatch, script=_guarded_script())
+    (w["co"] / "adapters" / "echo_agent_adapter" / "runner.py").write_text(GUARDED_RUNNER)
+    try:
+        events = []
+        outcome = _run(w, on_event=events.append)
+    finally:
+        close()
+    assert outcome.status == "completed", outcome
+    report = (w["run"] / "out" / "report.md").read_text()
+    # Its login shell there is Haskap's confined shell, named for the machine's own user.
+    shell = w["run"] / "scratch" / "confined-shell" / "bash"
+    assert f"shell: {shell}\n" in report, report
+    assert shell.read_text() == host_agents.confined_shell_text(
+        w["co"] / "adapters" / "_shared" / "injail")
+    # A command it runs finds the grant nowhere: not in its environment, nor in the program's
+    # or any other process's (each in a Landlock domain of its own).
+    assert grant_probe.found(report) == "none", report
+    # Bubblewrap there started without it: its environment reached the program by descriptor.
+    assert "pid1 holds it: False" in report, report
+    # And the run records which protections applied there.
+    (iso,) = [e for e in events if e.get("control") == "grant_isolation"]
+    assert iso.get("machine") is True and "descriptor" in iso["reason"]
+    assert f"ABI {confine.abi()}" in iso["reason"], iso
+
+
 def test_a_stop_ends_the_jail_on_the_machine(world):
     controls = entry_run.Controls()
     threading.Timer(2.0, controls.stop.set).start()

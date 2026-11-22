@@ -11,7 +11,8 @@
 # it whole: every tool of its CLI's own toolsets is offered; what it learns and keeps (its
 # memory, the skills it writes, its scheduled jobs, its session history and the packages it
 # installs on first use) persists across runs in the home Haskap keeps for it (sandbox.home);
-# its messaging gateways run as a long-lived service its page starts and stops (entry point
+# its messaging gateways run as a long-lived service Haskap keeps running while a bot is
+# connected with who may message it, until the person turns it off on its page (entry point
 # gateway); Haskap fires its scheduled jobs as runs of their own (entry point cron); its own
 # accounts (its bots, Nous Portal, fal.ai) are connected on its page; its computer use drives its
 # own virtual display with the pinned desktop driver.
@@ -135,10 +136,14 @@ entry_points:
     timeout_s: 3600
   - id: gateway
     summary: >-
-      Runs its messaging gateway as a long-lived service, answering you through the bots you
-      connected (Telegram, Discord, Slack) until you stop it.
+      Its messaging gateway: it answers you through the bots you connected (Telegram, Discord,
+      Slack). Haskap runs it on its own once a bot is connected and you chose who may message it.
     argv: [hermes, gateway, run]
     service: true
+    # It runs with the bots connected (each with who may message it), restarted when that set
+    # changes (harness.entries.services).
+    service_accounts: [telegram, discord, slack]
+    service_name: messaging gateway
     outputs:
       - {name: report, kind: report, required: false}
     timeout_s: 604800
@@ -164,6 +169,16 @@ entry_points:
 # run only in its sealed .env: its messaging gateways' bots, Nous Portal's tool gateway and fal.ai
 # for its image generation.
 accounts: [telegram, discord, slack, nous-portal, fal]
+# Its bots are needed by its messaging gateway only (its service runs once any one of them is
+# connected: service_accounts), never by a run Haskap plans, so none is "required" for its main
+# work and none blocks a plan's Start; Nous Portal and fal.ai are optional extras, each billed to
+# the person's own account outside the spending limit (harness.entries.accounts).
+account_use:
+  telegram: {why: "Required for its messaging gateway: connect any one of Telegram, Discord or Slack."}
+  discord: {why: "Required for its messaging gateway: connect any one of Telegram, Discord or Slack."}
+  slack: {why: "Required for its messaging gateway: connect any one of Telegram, Discord or Slack."}
+  nous-portal: {why: "Its tools (web, images, speech, cloud browser) through your Nous Portal subscription."}
+  fal: {why: "Pictures made with your fal.ai account."}
 models:
   # A custom endpoint at Haskap's proxy on every connection: Chat Completions on all but an
   # Anthropic key, where it speaks Anthropic Messages (runner.py, api_mode). Its vision,
@@ -226,7 +241,7 @@ risk:
     - Its computer use clicks and types in a virtual desktop of its own.
     - It can add Python packages to its home while it runs, but only those its own lock pins, each checked against the sha256 there; anything else is refused and listed in Setup.
     - It builds some extras from source, those its lock pins only that way, running their build code inside its sandbox.
-    - "Its terminal and code tools get an environment without its model grant (its own scrubbing), but they are not confined by Haskap: a command could read the grant from its process (valid only for this run, revoked when it ends)."
+    - "Its terminal commands, its code and its browser code run without its model grant, each in a Landlock domain of its own, so none can read the grant from its processes; on a computer whose kernel lacks Landlock they are not confined, and the run's record says so."
 tests:
   offline: [tests/entries/test_hermes_agent_adapter.py]
 # Its own steps, from Hermes Agent's agent loop (run_agent.py, agent/; its tools in tools/ and

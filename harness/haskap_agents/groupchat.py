@@ -18,9 +18,9 @@
 #   guest is a host agent given a skill from the catalog (the Critic: the Premortem pack's
 #   premortem skill; the Red team and the Assumption auditor: the Plan Critique pack's
 #   red-team-review and assumption-audit; the Explainer: the Explain Simply pack's
-#   explain-simply), run on the first available model of its roster, or with Spread models on
-#   for it (Agents and workflows: the general switch and its own pill), of a model family no one
-#   here uses yet (harness.haskap_agents.spread;
+#   explain-simply), run on the first available model of its roster, or with its own Spread
+#   models pill on (its View agent on Agents and workflows), of a model family no other agent
+#   here uses (harness.haskap_agents.spread;
 #   with no roster, on a connection of another model family than the planner's where one is
 #   connected, Haskap's cross-family rule). Each turn is a new session that sees only the task,
 #   its plan and the alternatives, the facts Haskap verified about the project (never the
