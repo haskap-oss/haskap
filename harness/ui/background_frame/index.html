@@ -15,11 +15,38 @@
 // session or the network, and never sees the pointer. The page posts the code once ({type: 'run',
 // kind: 'html' | 'js', code}); {type: 'pause', paused} holds requestAnimationFrame (a still frame
 // under reduced motion, a hidden tab, or Pause).
+// Haskap's brightness helper: every few seconds it sends the page how bright the frame is, as a
+// 12 by 8 grid of numbers (each cell's relative luminance and how much of it is covered, 0 to 1)
+// and nothing else, so the page can choose light or dark text over it. It reads the frame's own
+// background colour and its canvases, pictures and videos, just after an animation frame is drawn
+// (when a WebGL canvas can still be read); {known: false} when it cannot tell.
 (() => {
   'use strict';
-  let started = false, paused = false;
-  const queue = [], raf = window.requestAnimationFrame.bind(window);
-  window.requestAnimationFrame = fn => { if (!paused) return raf(fn); queue.push(fn); return 0; };
+  let started = false, paused = false, last = 0;
+  const queue = [], raf = window.requestAnimationFrame.bind(window), now = () => Date.now();
+  const W = 12, H = 8, lin = v => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+  const report = afterFrame => {
+    last = now(); let known = true;
+    try {
+      const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d');
+      const vw = innerWidth || 1, vh = innerHeight || 1;
+      for (const el of [document.documentElement, document.body]) { const bg = el ? getComputedStyle(el).backgroundColor : ''; if (bg) { x.fillStyle = bg; x.fillRect(0, 0, W, H); } }
+      for (const m of document.querySelectorAll('canvas, img, video')) {
+        const r = m.getBoundingClientRect(); if (r.width < 1 || r.height < 1 || r.right <= 0 || r.bottom <= 0 || r.left >= vw || r.top >= vh) continue;
+        const one = document.createElement('canvas'); one.width = W; one.height = H; const o = one.getContext('2d');
+        o.drawImage(m, r.left / vw * W, r.top / vh * H, r.width / vw * W, r.height / vh * H);
+        // A canvas read outside an animation frame may come back empty (WebGL): unknown.
+        if (!afterFrame && m.tagName === 'CANVAS' && !o.getImageData(0, 0, W, H).data.some((v, i) => i % 4 === 3 && v > 0)) known = false;
+        x.drawImage(one, 0, 0);
+      }
+      const d = x.getImageData(0, 0, W, H).data, cells = [];
+      for (let i = 0; i < d.length; i += 4) cells.push(Math.round((0.2126 * lin(d[i]) + 0.7152 * lin(d[i + 1]) + 0.0722 * lin(d[i + 2])) * 1000) / 1000, Math.round(d[i + 3] / 255 * 1000) / 1000);
+      parent.postMessage(known ? {type: 'background-brightness', known: true, cells} : {type: 'background-brightness', known: false}, '*');
+    } catch (_) { parent.postMessage({type: 'background-brightness', known: false}, '*'); }
+  };
+  const wrap = fn => t => { try { fn(t); } finally { if (started && now() - last >= 2500) report(true); } };
+  window.requestAnimationFrame = fn => { if (!paused) return raf(wrap(fn)); queue.push(fn); return 0; };
+  setInterval(() => { if (started && now() - last >= 3000) report(false); }, 1000);
   const run = (kind, code) => {
     const html = kind === 'js'
       ? '<!doctype html><meta charset="utf-8"><style>html,body{margin:0;width:100%;height:100%;overflow:hidden}</style><body><script>' + code.replace(/<\/script/gi, '<\\/script') + '<\/script>'
@@ -40,11 +67,12 @@
     const d = e.data || {};
     if (d.type === 'pause') {
       paused = !!d.paused;
-      if (!paused) for (const fn of queue.splice(0)) raf(fn);
+      if (!paused) for (const fn of queue.splice(0)) raf(wrap(fn));
       return;
     }
     if (d.type !== 'run' || started || typeof d.code !== 'string') return;
     started = true; run(d.kind === 'js' ? 'js' : 'html', d.code);
+    setTimeout(() => { if (now() - last >= 500) report(false); }, 500);
   });
   parent.postMessage({type: 'background-frame-ready'}, '*');
 })();

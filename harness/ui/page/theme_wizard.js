@@ -17,6 +17,12 @@
 //   its code in an editor with a live preview, a compile error said in plain words; "Duplicate
 //   and edit" copies a ready-made background or one of Yours. Nothing is refused for size: a
 //   large file or a heavy background is warned about.
+//   Readability: "Match text to the background" (on by default) gives each part of the preview
+//   (the sidebar, the conversation, the composer) the theme's light or dark look as a whole,
+//   whichever reads better over the background behind it, exactly as the page does
+//   (page/ambient_background.js applyTones); no colour is laid over the background. Off, the
+//   theme's colours stay as chosen and a plain warning says when text is hard to read. "Calmer
+//   behind the conversation" softly blurs the background behind the messages only.
 //   Nothing changes on the page until Save (or Use this background): the preview alone shows
 //   the draft. Code never runs in this page: shaders only through WebGL, code files only in the
 //   sealed frame (page/ambient_background.js).
@@ -144,8 +150,10 @@
   .tw-yours input[type=radio]{width:auto;margin:0;flex:none}
   .tw-yname{min-width:0;display:grid}.tw-yname b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;font-size:13px}
   .tw-yacts{display:flex;gap:2px;flex-wrap:wrap}
-  .tw-read{display:grid;gap:10px}
-  .tw-swrow{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:13px}
+  .tw-read{display:grid;gap:14px}
+  .tw-readopt{display:grid;gap:3px;min-width:0}
+  .tw-swrow{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:13px;font-weight:500}
+  .tw-readopt>.tw-note{max-width:60ch}
   .tw-confirm .sheet{width:min(440px,100%)}
   /* Describe a theme: Haskap's steps, folded when done, the theme's colours and the background's settings. */
   .tw-dsteps{list-style:none;margin:2px 0 0;padding:0;display:grid;gap:5px;font-size:13px}
@@ -170,7 +178,6 @@
   /* The preview: a small Haskap drawn with the draft's variables, set on .tw-preview alone. */
   .tw-preview{position:relative;height:330px;overflow:hidden;border:1px solid var(--line);border-radius:var(--r-card);background:var(--bg);color:var(--ink);font-family:var(--tw-body);font-style:var(--tw-body-style,normal);font-size:calc(var(--tw-size,14px) * .82);line-height:1.45;isolation:isolate}
   .tw-fx{position:absolute;inset:0;z-index:0;pointer-events:none}
-  .tw-fx-dim{position:absolute;inset:0;pointer-events:none;z-index:0}
   .tw-app{position:relative;z-index:1;display:grid;grid-template-columns:32% minmax(0,1fr);gap:var(--tw-gap,10px);padding:10px;height:100%}
   .tw-side{display:flex;flex-direction:column;gap:6px;padding:10px 8px;border-radius:var(--r-side);border:1px solid transparent;min-width:0;
     background:linear-gradient(135deg,var(--pearl-sheen),transparent 60%),var(--chrome);box-shadow:inset 0 1px 0 var(--pearl-glint),inset 0 -1px 0 var(--pearl-rim-shadow),4px 10px 22px var(--pearl-depth);backdrop-filter:blur(14px) saturate(1.4);-webkit-backdrop-filter:blur(14px) saturate(1.4)}
@@ -246,12 +253,12 @@
   // Returns: the theme colours a background draws with in draft's palette for scheme.
   function paletteFor(draft,scheme){const p=window.HaskapAppearance.paletteOf(draft.colors,scheme);return {bg:p.background,ink:p.ink,accent:p.accent,panel:p.panel};}
   // Draws background b behind the preview view (page/ambient_background.js preview). opts: theme()
-  // (the colours), still, onReady(result, preview).
+  // (the colours), still, onReady(result, preview), onSample() when code reports its brightness.
   // Returns: {stop(), setValues(v), setSource(src), sample(), view} or null with no background.
   function previewBackground(view,b,opts={}){
-    const B=window.HaskapBackdrop;view.dim.style.background='none';
+    const B=window.HaskapBackdrop;
     if(!B?.preview||!b||b.effect==='off')return null;
-    const fx=B.preview(view.fx,b,{theme:opts.theme,still:opts.still,scale:1,onReady:r=>{opts.onReady?.(r,fx);}});
+    const fx=B.preview(view.fx,b,{theme:opts.theme,still:opts.still,scale:1,onReady:r=>{opts.onReady?.(r,fx);},onSample:()=>opts.onSample?.()});
     return fx;
   }
   // A small Haskap as it is today: the sidebar (New conversation, the pages, projects with their
@@ -259,7 +266,7 @@
   // in its bubble with its name, a finished run) and the message box with its model and voice.
   function buildPreview(){
     const root=make('div','tw-preview');root.setAttribute('aria-hidden','true');root.dataset.part='theme-preview';
-    const fx=make('div','tw-fx'),dim=make('div','tw-fx-dim');fx.dataset.part='theme-preview-background';
+    const fx=make('div','tw-fx'),calm=make('div','haskap-calm');fx.dataset.part='theme-preview-background';calm.hidden=true;calm.dataset.part='theme-preview-calm';
     const app=make('div','tw-app'),side=make('div','tw-side'),brand=make('div','tw-brand'),logo=make('img');logo.alt='';logo.src='/assets/haskap.png';brand.append(logo,document.createTextNode('Haskap'));
     const nav=make('div','tw-nav');for(const w of ['Catalog','Agents and workflows','Library'])nav.append(make('span',null,w));
     side.append(brand,make('span','tw-new','+ New conversation'),nav,make('span','tw-proj','Projects'));
@@ -272,8 +279,8 @@
     const card=make('div','tw-card');card.dataset.part='theme-preview-card';card.append(make('b',null,'Run finished'),make('span','tw-chip','Passed'),make('span','tw-btn','Open'));
     const composer=make('div','tw-composer');composer.dataset.part='theme-preview-composer';
     composer.append(make('span','tw-ph','A new idea, a small fix, a big what if…'),make('span','tw-model','Model'),make('span','tw-send'));
-    main.append(bubble,reply,card,composer);app.append(side,main);root.append(fx,dim,app);
-    return {root,fx,dim};
+    main.append(bubble,reply,card,composer);app.append(side,main);root.append(fx,calm,app);
+    return {root,fx,calm};
   }
   // ---------------------------------------------------------------- controls
   function radioCards(name,legend,options,value,onPick,about){
@@ -309,7 +316,7 @@
     let draft={name:editing?base.name:'',colors:clone(base.colors),style:clone(base.style),text:clone(base.text),material:clone(base.material||{}),background:pickBg(clone(base.background||{effect:'off'}))};
     // Readability and drawing settings are the person's own, kept with the page's background.
     const now=B?.get?B.get():{};
-    let reading={auto:now.auto!==false,focus:now.focus!==false,veil:now.veil??30,scale:now.scale??.5,fps:now.fps??30};
+    let reading={match:now.match!==false,calm:now.calm===true,scale:now.scale??.5,fps:now.fps??30};
     if(only&&B?.get)draft.background=pickBg(now);
     // Describe a theme: what was asked, and what Haskap made of it (made: {model, fixed}).
     let described=opts.made?String(opts.made.described||''):'',made=null;
@@ -339,7 +346,7 @@
     const saveButton=make('button','primary',only?'Use this background':editing?'Save changes':'Save theme');saveButton.type='button';saveButton.id='tw-save';saveButton.onclick=()=>only?useBackground():save(false);
     pop.foot.append(cancel,gapNode,back,next,saveNew,saveButton);
     // Closing, saved or not: the preview's background is stopped.
-    function finish(){if(closed)return;closed=true;observer?.disconnect();fx?.stop();fx=null;}
+    function finish(){if(closed)return;closed=true;observer?.disconnect();clearInterval(toneLoop);clearTimeout(toneTimer);fx?.stop();fx=null;}
     function close(){finish();pop.close();}
     const observer=typeof MutationObserver==='function'?new MutationObserver(()=>{if(!pop.wrap.isConnected)finish();}):null;
     observer?.observe(document.body,{childList:true});
@@ -353,26 +360,35 @@
       const b=draft.background,liveHere=STEPS[step][0]==='background';
       const key=[b.effect,b.item,b.image,b.blur,b.dim,b.paused,liveHere,b.effect==='code'?codeVersion:''].join('|');
       if(key!==fxKey){fx?.stop();fxKey=key;heavyMs=0;fxError='';
-        fx=previewBackground(view,b,{theme:palette,still:!liveHere||b.paused,onReady:(r,own)=>{if(closed||own!==fx)return;fxError=r.ok?'':r.error;
+        fx=previewBackground(view,b,{theme:palette,still:!liveHere||b.paused,onSample:()=>paintTonesPreview(),onReady:(r,own)=>{if(closed||own!==fx)return;fxError=r.ok?'':r.error;
           if(r.ok&&own.view){const c=own.view;const cv=view.fx.querySelector('canvas');const area=Math.max(1,(cv?.width||1)*(cv?.height||1));
             const page=(window.innerWidth||1280)*(window.innerHeight||800)*Math.pow(Math.min(window.devicePixelRatio||1,2)*reading.scale,2);
             heavyMs=Math.round(c.measure(6)*page/area*10)/10;if(!liveHere||b.paused)c.still();}
-          paintHeavy();paintVeilPreview();}});}
+          paintHeavy();paintTonesPreview();}});}
       else{fx?.setValues(b.values||{});if(fx?.view&&!fx.view.running())fx.view.draw();}
-      paintVeilPreview();
+      paintTonesPreview();
     }
-    let veilTimer=0;
-    // The preview's veil, as the page's will be: from the background's own brightness when
-    // automatic (a sealed frame's code gets a strong one), else the person's.
-    function paintVeilPreview(){clearTimeout(veilTimer);veilTimer=setTimeout(()=>{if(closed)return;
-      const b=draft.background;if(!B?.veilFor||b.effect==='off'){view.dim.style.background='none';return;}
-      const pal=palette();let k=reading.veil/100;
-      if(reading.auto){const s=b.effect==='code'?null:fx?.sample?.();k=b.effect==='code'?.6:s?B.veilFor(s,pal.bg,pal.ink):0;}
-      const r=view.root.getBoundingClientRect(),m=view.root.querySelector('.tw-main')?.getBoundingClientRect();
-      const col=reading.focus&&m?[m.left-r.left,m.right-r.left]:null;
-      const [cr,cg,cb]=[1,3,5].map(i=>parseInt(pal.bg.slice(i,i+2),16)),c=a=>'rgba('+cr+','+cg+','+cb+','+Math.max(0,Math.min(.95,a)).toFixed(3)+')';
-      view.dim.dataset.veil=String(k);
-      view.dim.style.background=!k?'none':col?'linear-gradient(90deg,'+c(k*.3)+' 0,'+c(k*.3)+' '+Math.max(0,col[0]-30)+'px,'+c(Math.min(.95,k+.15))+' '+col[0]+'px,'+c(Math.min(.95,k+.15))+' '+col[1]+'px,'+c(k*.3)+' '+(col[1]+30)+'px)':c(k);},60);}
+    // Readability in the preview, as on the page: each part takes the theme's light or dark look
+    // as a whole, whichever reads better over the background behind it (a sealed frame's code by
+    // what its helper reports, the dark look when it cannot tell); the calm sits behind the
+    // messages. Looked at again every two seconds while the background moves.
+    let toneTimer=0,lastRead={contrast:Infinity,plain:Infinity};
+    const toneLoop=setInterval(()=>{if(!closed&&STEPS[step][0]==='background'&&draft.background.effect!=='off')paintTonesPreview();},2000);
+    function paintTonesPreview(){clearTimeout(toneTimer);toneTimer=setTimeout(()=>{if(closed||!B?.applyTones)return;
+      const b=draft.background,off=b.effect==='off',r=view.root.getBoundingClientRect();
+      const rel=n=>{const q=n.getBoundingClientRect();return {left:q.left-r.left,top:q.top-r.top,right:q.right-r.left,bottom:q.bottom-r.top};};
+      const full={light:A.paletteOf(draft.colors,'light'),dark:A.paletteOf(draft.colors,'dark')},look={colors:full,style:draft.style};
+      const areas=['.tw-side','.tw-main','.tw-composer'].map(q=>view.root.querySelector(q)).filter(Boolean).map(node=>({node,rect:rel(node)}));
+      lastRead=B.applyTones(areas,{samples:off?null:(fx?.sample?.()||null),w:r.width||1,h:r.height||1,base:palette().bg,inks:{light:full.light.ink,dark:full.dark.ink},scheme,
+        fallback:b.effect==='code'?'dark':'',match:reading.match&&!off,paint:(node,tone)=>{node.style.cssText=tone?A.schemeCSS(look,tone):'';}});
+      const main=view.root.querySelector('.tw-main'),comp=view.root.querySelector('.tw-composer');
+      if(reading.calm&&!off&&main){const m=rel(main),c=comp?rel(comp):null;B.placeCalm(view.calm,{left:m.left,right:m.right,top:m.top,bottom:c?c.top:m.bottom});}else view.calm.hidden=true;
+      paintReadWarn();},60);}
+    // The plain warning under Match text to the background, when it is off and text is hard to
+    // read over the background (a warning, never a limit).
+    function paintReadWarn(){const slot=controls.querySelector('#tw-read-warn');if(!slot)return;slot.replaceChildren();
+      const low=lastRead.plain;if(reading.match||draft.background.effect==='off'||!Number.isFinite(low)||low>=4.5)return;
+      slot.append(make('b',null,'!'),make('span',null,'Text is hard to read over parts of this background (about '+low.toFixed(1)+' to 1; 4.5 to 1 is the aim). Match text to the background fixes this.'));}
     // The warning that a background is heavy on this computer (never a refusal).
     function paintHeavy(){const slot=controls.querySelector('#tw-heavy');if(!slot)return;slot.replaceChildren();
       if(fxError){slot.append(make('b',null,'!'),make('span',null,'It does not draw here: '+fxError));return;}
@@ -515,7 +531,7 @@
       const src=ready?ready.source:rec?.source||'';
       const ps=B.params(src),pal=palette();
       const head=make('div','tw-dbg-head');head.append(make('b',null,'Background: '+effectName(b)),make('small',null,ps.length?'Move these to change it':'This one has no settings of its own'));box.append(head);
-      if(ps.length){const g=make('div','tw-settings');g.dataset.part='background-settings';b.values=b.values||{};g.append(...settingFields(ps,b.values,pal,()=>{fx?.setValues(b.values);paintVeilPreview();},'tw-set-'));box.append(g);}
+      if(ps.length){const g=make('div','tw-settings');g.dataset.part='background-settings';b.values=b.values||{};g.append(...settingFields(ps,b.values,pal,()=>{fx?.setValues(b.values);paintTonesPreview();},'tw-set-'));box.append(g);}
       const warn=make('p','tw-warn');warn.id='tw-heavy';warn.setAttribute('role','status');box.append(warn);
       const acts=make('div','tw-actions'),dup=make('button',null,'Duplicate and edit');dup.type='button';dup.id='tw-duplicate-edit';
       dup.onclick=()=>duplicateAndEdit(ready?{name:ready.name+' copy',kind:'shader',origin:'you',source:ready.source,values:b.values}:rec);acts.append(dup);box.append(acts);
@@ -658,16 +674,19 @@
         if(up){mine=mine.map(x=>x.id===up.id?up:x);if(draft.background.item===up.id)draft.background.name=up.name;render();say('Renamed to '+up.name+'.');}};
       i.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();yes.click();}};s.foot.append(no,yes);setTimeout(()=>{i.select();i.focus();},0);
     }
-    // Readability: kept automatically (on by default), stronger behind the conversation, or a
-    // veil of the person's own.
+    // Readability: Match text to the background (on by default) and Calmer behind the
+    // conversation, each with a line saying what it does; a plain warning when matching is off
+    // and text is hard to read; for code, how its brightness is known.
     function readability(){
       const fs=make('fieldset','tw-group');fs.dataset.part='background-readability';fs.append(make('legend',null,'Readability'));const box=make('div','tw-read');
-      const sw=(on,label,id,change)=>{const row=make('div','tw-swrow');row.append(make('span',null,label));
-        row.append(typeof setSwitch==='function'?setSwitch(on,label,next=>{change(next);return true;},id):(()=>{const b=make('button','switch set-sw',on?'On':'Off');b.type='button';b.id=id;b.setAttribute('role','switch');b.setAttribute('aria-checked',String(on));b.setAttribute('aria-label',label);b.onclick=()=>{const n=b.getAttribute('aria-checked')!=='true';b.setAttribute('aria-checked',String(n));b.textContent=n?'On':'Off';change(n);};return b;})());return row;};
-      box.append(sw(reading.auto,'Keep text readable automatically','tw-read-auto',n=>{reading.auto=n;render();controls.querySelector('#tw-read-auto')?.focus();}),
-        sw(reading.focus,'Stronger behind the conversation','tw-read-focus',n=>{reading.focus=n;paintVeilPreview();}));
-      if(!reading.auto)box.append(slider('Veil',0,95,1,reading.veil,'%',n=>{reading.veil=n;paintVeilPreview();},'tw-veil'));
-      box.append(make('p','tw-note',reading.auto?'Haskap sets the veil so text reads at 4.5 to 1 or better over whatever is moving.':'You set the veil.'));
+      const sw=(on,label,id,about,change)=>{const opt=make('div','tw-readopt'),row=make('div','tw-swrow');row.append(make('span',null,label));
+        row.append(typeof setSwitch==='function'?setSwitch(on,label,next=>{change(next);return true;},id):(()=>{const b=make('button','switch set-sw',on?'On':'Off');b.type='button';b.id=id;b.setAttribute('role','switch');b.setAttribute('aria-checked',String(on));b.setAttribute('aria-label',label);b.onclick=()=>{const n=b.getAttribute('aria-checked')!=='true';b.setAttribute('aria-checked',String(n));b.textContent=n?'On':'Off';change(n);};return b;})());
+        const note=make('p','tw-note',about);note.id=id+'-about';row.lastChild.setAttribute('aria-describedby',note.id);opt.append(row,note);return opt;};
+      const match=sw(reading.match,'Match text to the background','tw-read-match','Text turns light over dark parts of the background and dark over light parts. Each area takes on the theme’s whole dark or light look, so nothing sits on a white block.',
+        n=>{reading.match=n;paintTonesPreview();});
+      const warn=make('p','tw-warn');warn.id='tw-read-warn';warn.setAttribute('role','status');match.append(warn);
+      box.append(match,sw(reading.calm,'Calmer behind the conversation','tw-read-calm','Softly blurs and dims the background behind the messages only. The rest of the page stays vivid.',n=>{reading.calm=n;paintTonesPreview();}));
+      if(draft.background.effect==='code')box.append(make('p','tw-note','Code runs sealed off from the page. A small Haskap helper inside it reports only how bright it is; when it cannot tell, the areas take the dark look.'));
       fs.append(box);return fs;
     }
     // 6. Name and save.

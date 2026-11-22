@@ -19,10 +19,21 @@
 //   asks for reduced motion, and stays still while paused. It draws at a lower internal
 //   resolution and a capped frame rate by default (both adjustable); after it starts, its frame
 //   time is measured and a slow one is reported (state().heavy) for a warning, never refused.
-//   Readability: a veil of the page's colour is laid over the background. Kept automatic (the
-//   default), its strength comes from the background's sampled brightness, so text reads at
-//   4.5 to 1; "Stronger behind the conversation" makes it a soft column behind the conversation,
-//   the edges left vivid. With automatic off, the person sets it.
+//   Readability: nothing is ever laid over the background in the page's colour. With "Match text
+//   to the background" on (the default), Haskap reads the background's brightness behind each
+//   main area of the page (the sidebar, the top bar, the conversation, the composer, and a
+//   see-through pop-up) from a small grid of samples, and an area over a dark part takes on the
+//   theme's dark look all around (light text, dark panels, borders, buttons and fields: data-tone
+//   on the area, page/appearance_studio.js and index.html), an area over a light part the light
+//   look, whichever reads better (aiming at 4.5 to 1). An area keeps its look until the other
+//   reads clearly better, so a drifting animation does not make it flicker; the areas are looked
+//   at again every two seconds and on resize, the background sampled again every four. Pictures
+//   and videos are sampled as shown. Code runs where Haskap cannot read it: Haskap's helper in the
+//   sealed frame reports only brightness numbers (background_frame/index.html), and when it cannot
+//   tell, the areas take the dark look. With the switch off the theme's colours stay exactly as
+//   chosen and state().plain says how well its text reads, for a warning. "Calmer behind the
+//   conversation" softly blurs and dims the background behind the message column only, its
+//   edges feathered and the rest of the page left vivid.
 //
 //   Yours, pictures and videos are kept in this browser's IndexedDB; when that storage is
 //   unavailable nothing is kept and the page simply goes on without them.
@@ -234,16 +245,19 @@ void main(){
 
   // ---------------------------------------------------------------- preferences
   const defaults = () => ({version: 1, effect: 'off', paused: false, image: '', item: '', name: '', values: {}, dim: 30, blur: 0,
-    auto: true, focus: true, veil: 30, scale: 0.5, fps: 30});
+    match: true, calm: false, scale: 0.5, fps: 30});
   const copy = value => JSON.parse(JSON.stringify(value));
   // Returns: raw as preferences the page can use. A choice no longer offered (Bokeh, an animation
-  //   made of layers, Dot grid and the rest) loads as None, never an error.
+  //   made of layers, Dot grid and the rest) loads as None, never an error. The earlier veil's
+  //   settings are read without error: "Keep text readable automatically" (auto) becomes Match
+  //   text to the background; the veil and its column (veil, focus) are gone.
   function validate(raw){
     const out = defaults(); if (!raw || raw.version !== 1) return out;
     if (EFFECTS.includes(raw.effect)) out.effect = raw.effect;
     if (typeof raw.paused === 'boolean') out.paused = raw.paused;
-    for (const k of ['auto', 'focus']) if (typeof raw[k] === 'boolean') out[k] = raw[k];
-    for (const [k, min, max] of [['dim', 0, 80], ['blur', 0, 24], ['veil', 0, 95], ['scale', 0.25, 1]])
+    if (typeof raw.match === 'boolean') out.match = raw.match; else if (typeof raw.auto === 'boolean') out.match = raw.auto;
+    if (typeof raw.calm === 'boolean') out.calm = raw.calm;
+    for (const [k, min, max] of [['dim', 0, 80], ['blur', 0, 24], ['scale', 0.25, 1]])
       if (typeof raw[k] === 'number' && Number.isFinite(raw[k])) out[k] = Math.min(max, Math.max(min, raw[k]));
     if (typeof raw.fps === 'number' && Number.isFinite(raw.fps)) out.fps = [15, 30, 60].reduce((a, b) => Math.abs(b - raw.fps) < Math.abs(a - raw.fps) ? b : a);
     if (typeof raw.image === 'string' && IMG_KEY.test(raw.image)) out.image = raw.image;
@@ -457,11 +471,12 @@ void main(){
       for (let i = 0; i < frames; i++) { const a = performance.now(); draw(clock + i / 30); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); times.push(performance.now() - a); }
       times.sort((a, b) => a - b); return times[Math.floor(times.length / 2)] || 0;
     }
-    // Returns: a 12 by 8 grid of the pixels drawn now, as [r, g, b, a] from 0 to 1.
+    // Returns: a 12 by 8 grid of the pixels drawn now, as [r, g, b, a] from 0 to 1, the top row
+    //   first (as the page lies; the graphics card counts rows from the bottom).
     function sample(time){
       if (!program) return []; draw(time); const out = [], px = new Uint8Array(4);
       for (let j = 0; j < 8; j++) for (let i = 0; i < 12; i++) {
-        gl.readPixels(Math.floor((i + 0.5) / 12 * canvas.width), Math.floor((j + 0.5) / 8 * canvas.height), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+        gl.readPixels(Math.floor((i + 0.5) / 12 * canvas.width), Math.floor((7.5 - j) / 8 * canvas.height), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
         out.push([px[0] / 255, px[1] / 255, px[2] / 255, px[3] / 255]);
       }
       return out;
@@ -496,45 +511,118 @@ void main(){
   }
 
   // ---------------------------------------------------------------- readability
+  // No colour is ever laid over the background. Each area of the page takes on the theme's light
+  // or dark look as a whole, whichever reads better over what is behind it (see the header).
   const lumOf = rgb => { const v = rgb.map(x => x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
   const ratio = (a, b) => { const [hi, lo] = [lumOf(a), lumOf(b)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05); };
-  // Returns: the veil (0 to 0.95: how much of the page's colour covers the background) that makes
-  //   ink read at 4.5 to 1 over 95 in 100 of samples ([r, g, b, a] 0..1, drawn over bg).
-  function veilFor(samples, bg, ink){
-    const B = rgbOf(bg), I = rgbOf(ink);
-    const over = (s, k) => [0, 1, 2].map(i => { const c = B[i] + (s[i] - B[i]) * (s[3] ?? 1); return c + (B[i] - c) * k; });
-    const list = (samples || []).filter(s => Array.isArray(s) && s.length >= 3); if (!list.length) return 0;
-    for (let k = 0; k <= 0.95 + 1e-9; k += 0.05) {
-      const bad = list.filter(s => ratio(I, over(s, k)) < 4.5).length;
-      if (bad <= list.length * 0.05) return Math.round(k * 100) / 100;
-    }
-    return 0.95;
+  // How much better the other look must read before an area changes (the hysteresis).
+  const TONE_MARGIN = 1.15;
+  // Returns: sample s ([r, g, b, a] 0..1) as it shows over the colour B ([r, g, b]).
+  const over = (s, B) => [0, 1, 2].map(i => B[i] + (s[i] - B[i]) * (s[3] ?? 1));
+  // Returns: the samples of a 12 by 8 grid (top row first) that rect ({left, top, right, bottom},
+  //   in a box of width w and height h) covers: at least the nearest one; [] without a grid.
+  function cellsIn(samples, rect, w, h){
+    if (!Array.isArray(samples) || samples.length !== 96 || !rect) return [];
+    const col = x => Math.min(11, Math.max(0, Math.floor(x / w * 12))), row = y => Math.min(7, Math.max(0, Math.floor(y / h * 8)));
+    const out = [];
+    for (let j = row(rect.top); j <= row(Math.max(rect.top, rect.bottom - 1)); j++)
+      for (let i = col(rect.left); i <= col(Math.max(rect.left, rect.right - 1)); i++) out.push(samples[j * 12 + i]);
+    return out.filter(s => Array.isArray(s) && s.length >= 3 && s.every(Number.isFinite));
   }
-  // Returns: a 12 by 8 grid of pixels of an image or video now, or null when it cannot be read.
-  function sampleMedia(media){
+  // Returns: the contrast text in ink (hex) reaches over nine in ten of cells shown on base (hex):
+  //   the tenth lowest in a hundred, so a few specks do not decide. Infinity with no cells.
+  function lowContrast(cells, ink, base){
+    if (!cells || !cells.length) return Infinity;
+    const I = rgbOf(ink), B = rgbOf(base), r = cells.map(s => ratio(I, over(s, B))).sort((a, b) => a - b);
+    return r[Math.floor((r.length - 1) * 0.1)];
+  }
+  // Returns: 'light' or 'dark': the look whose text (inks: {light, dark}, hex) reads better over
+  //   cells shown on base. An area in look current keeps it unless the other reads clearly better.
+  function toneFor(cells, inks, base, current){
+    if (!cells || !cells.length) return current === 'dark' ? 'dark' : 'light';
+    const L = lowContrast(cells, inks.light, base), D = lowContrast(cells, inks.dark, base);
+    if (current === 'light') return D > L * TONE_MARGIN ? 'dark' : 'light';
+    if (current === 'dark') return L > D * TONE_MARGIN ? 'light' : 'dark';
+    return D > L ? 'dark' : 'light';
+  }
+  // Gives each of areas ([{node, rect}], rect in a box of width w and height h, an area before
+  // the areas inside it) the look that reads over what is behind it: data-tone="light" or "dark"
+  // when that is not the look it would have anyway, none when it is. opts: {samples (a 12 by 8
+  // grid, top row first, or null), w, h, base (the colour under the background, hex), inks
+  // ({light, dark}: each look's text colour), scheme (the page's look), fallback ('dark' when
+  // nothing can be read, as for code that reports nothing; '' keeps each area as it is), match
+  // (false: every area keeps the page's look), paint(node, tone or null) after a change}.
+  // Returns: {tones: each area's look, contrast: the lowest contrast its text reaches now, plain:
+  //   the lowest the page's own look would reach} (Infinity when nothing could be read).
+  function applyTones(areas, opts){
+    const out = {tones: [], contrast: Infinity, plain: Infinity}, inks = opts.inks;
+    for (const {node, rect} of areas || []) {
+      const up = node.parentElement && node.parentElement.closest ? node.parentElement.closest('[data-tone]') : null;
+      const inherited = (up && up.getAttribute('data-tone')) || opts.scheme, now = node.getAttribute('data-tone') || inherited;
+      const cells = opts.samples ? cellsIn(opts.samples, rect, opts.w, opts.h) : [];
+      const tone = opts.match === false ? inherited : cells.length ? toneFor(cells, inks, opts.base, now) : opts.fallback || now;
+      const want = tone === inherited ? null : tone;
+      if ((node.getAttribute('data-tone') || null) !== want) { if (want) node.setAttribute('data-tone', want); else node.removeAttribute('data-tone'); if (opts.paint) opts.paint(node, want); }
+      out.tones.push(tone);
+      if (cells.length) { out.contrast = Math.min(out.contrast, lowContrast(cells, inks[tone], opts.base)); out.plain = Math.min(out.plain, lowContrast(cells, inks[opts.scheme], opts.base)); }
+    }
+    return out;
+  }
+  // Returns: a 12 by 8 grid of pixels of an image or video now (top row first), as shown
+  //   covering a box of aspect (width / height) when given, or null when it cannot be read.
+  function sampleMedia(media, aspect){
     try {
       const c = document.createElement('canvas'); c.width = 12; c.height = 8; const x = c.getContext('2d'); if (!x) return null;
-      x.drawImage(media, 0, 0, 12, 8); const d = x.getImageData(0, 0, 12, 8).data, out = [];
+      const iw = media.videoWidth || media.naturalWidth || media.width || 0, ih = media.videoHeight || media.naturalHeight || media.height || 0;
+      if (aspect && iw && ih) {
+        let sx = 0, sy = 0, sw = iw, sh = ih;
+        if (iw / ih > aspect) { sw = ih * aspect; sx = (iw - sw) / 2; } else { sh = iw / aspect; sy = (ih - sh) / 2; }
+        x.drawImage(media, sx, sy, sw, sh, 0, 0, 12, 8);
+      } else x.drawImage(media, 0, 0, 12, 8);
+      const d = x.getImageData(0, 0, 12, 8).data, out = [];
       for (let i = 0; i < d.length; i += 4) out.push([d[i] / 255, d[i + 1] / 255, d[i + 2] / 255, d[i + 3] / 255]);
       return out;
     } catch (_) { return null; }
   }
-  // The veil a sealed frame's code is given: Haskap cannot see inside it, so it is strong.
-  const CODE_VEIL = 0.6;
-  // Paints veil node over a background: uniform, or (focus) a soft column behind the conversation
-  // (column, the column's left and right in px) with the edges left vivid.
-  function paintVeil(node, k, focus, column, bg){
-    const [r, g, b] = rgbOf(bg).map(x => Math.round(x * 255)), c = a => 'rgba(' + r + ',' + g + ',' + b + ',' + Math.max(0, Math.min(0.95, a)).toFixed(3) + ')';
-    if (!k) { node.style.background = 'none'; return; }
-    if (focus && column) {
-      const inner = Math.min(0.95, k + 0.15), edge = k * 0.3, [L, R] = column;
-      node.style.background = 'linear-gradient(90deg,' + c(edge) + ' 0,' + c(edge) + ' ' + Math.max(0, L - 90) + 'px,' + c(inner) + ' ' + L + 'px,' + c(inner) + ' ' + R + 'px,' + c(edge) + ' ' + (R + 90) + 'px,' + c(edge) + ' 100%)';
-    } else node.style.background = c(k);
+  // Returns: samples with a picture's Dim (k, 0 to 1: the colour bg laid over it as the person
+  //   asked) taken into account.
+  const dimmed = (samples, bg, k) => !samples || !k ? samples : samples.map(s => { const B = rgbOf(bg), c = over(s, B); return [0, 1, 2].map(i => c[i] + (B[i] - c[i]) * k).concat(1); });
+  // The sealed frame's brightness reports: Haskap's helper inside it sends a 12 by 8 grid of
+  // numbers (each cell's relative luminance and coverage, 0 to 1), never anything else. They only
+  // choose light or dark text; a report the person's code forges can do no more than that.
+  const reporters = typeof WeakMap === 'function' ? new WeakMap() : null;
+  const toChannel = l => l <= 0.0031308 ? 12.92 * l : 1.055 * l ** (1 / 2.4) - 0.055;
+  // Returns: the samples a report stands for (a grey of each cell's brightness), or null when the
+  //   frame could not tell; undefined for anything that is not a report.
+  function readReport(d){
+    if (!d || typeof d !== 'object' || d.type !== 'background-brightness') return undefined;
+    if (d.known !== true) return null;
+    const cells = d.cells; if (!Array.isArray(cells) || cells.length !== 192) return undefined;
+    const out = [];
+    for (let i = 0; i < 192; i += 2) { const l = cells[i], a = cells[i + 1];
+      if (typeof l !== 'number' || typeof a !== 'number' || !(l >= 0 && l <= 1) || !(a >= 0 && a <= 1)) return undefined;
+      const c = toChannel(l); out.push([c, c, c, a]); }
+    return out;
   }
-  function conversationColumn(){
-    const t = document.querySelector?.('#thread'), m = document.querySelector?.('.main');
-    const pick = [t, m].find(n => n && n.getBoundingClientRect && n.getBoundingClientRect().width > 40);
-    if (!pick) return null; const r = pick.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right)];
+  if (window.addEventListener) window.addEventListener('message', e => {
+    const fn = reporters && e && e.source ? reporters.get(e.source) : null; if (!fn) return;
+    const got = readReport(e.data); if (got !== undefined) fn(got);
+  });
+  // The calm behind the conversation: a soft blur and a little less colour and contrast of what
+  // is behind the message column, its edges feathered. Never a colour of its own.
+  const CALM_CSS = '.haskap-calm{position:absolute;z-index:0;pointer-events:none;'
+    + '-webkit-backdrop-filter:blur(16px) saturate(.75) contrast(.85);backdrop-filter:blur(16px) saturate(.75) contrast(.85);'
+    + '-webkit-mask-image:linear-gradient(90deg,transparent,#000 56px,#000 calc(100% - 56px),transparent),linear-gradient(transparent,#000 40px,#000 calc(100% - 40px),transparent);-webkit-mask-composite:source-in;'
+    + 'mask-image:linear-gradient(90deg,transparent,#000 56px,#000 calc(100% - 56px),transparent),linear-gradient(transparent,#000 40px,#000 calc(100% - 40px),transparent);mask-composite:intersect}'
+    + '.haskap-calm[hidden]{display:none}';
+  // Places calm node over rect ({left, top, right, bottom}), widened so its feathered edges fall
+  // outside the text; hidden with no rect.
+  function placeCalm(node, rect){
+    if (!rect || rect.right - rect.left < 40 || rect.bottom - rect.top < 40) { node.hidden = true; return; }
+    node.hidden = false;
+    const pad = 40, st = node.style;
+    st.left = Math.round(rect.left - pad) + 'px'; st.top = Math.round(rect.top) + 'px';
+    st.width = Math.round(rect.right - rect.left + pad * 2) + 'px'; st.height = Math.round(rect.bottom - rect.top) + 'px';
   }
 
   // ---------------------------------------------------------------- storage: pictures, videos, Yours
@@ -687,17 +775,23 @@ void main(){
   // ---------------------------------------------------------------- a background drawn in a box
   // Draws background b (preferences, or {effect, source, values, ...}) into host: the page's
   // previews (Settings, Describe a theme). opts: theme() for the colours, scale, fps, still
-  // (one frame), onReady({ok, error}).
-  // Returns: {stop(), setValues(v), setSource(src) → Promise, sample() → samples | null, view}.
+  // (one frame), onReady({ok, error}), onSample() when code in its sealed frame reports how
+  // bright it is.
+  // Returns: {stop(), setValues(v), setSource(src) → Promise, sample() → samples (12 by 8, top row
+  //   first, as shown) | null, view}.
   function preview(host, b, opts = {}){
     const box = document.createElement('div'); box.className = 'ab-preview'; box.style.cssText = 'position:absolute;inset:0;overflow:hidden;pointer-events:none';
     host.append(box);
-    const effect = b?.effect || 'off', kind = kindOf(effect); let view = null, url = '', media = null, stopped = false;
+    const effect = b?.effect || 'off', kind = kindOf(effect); let view = null, url = '', media = null, stopped = false, reported = null;
     const reduced = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const still = opts.still || b?.paused || reduced;
     const api = {view: null, stop(){ stopped = true; view?.dispose(); if (url) try { URL.revokeObjectURL(url); } catch (_) {} box.remove(); },
       setValues(v){ view?.setValues(v); }, async setSource(src){ if (!view) return {ok: false, error: ''}; const r = await view.setSource(src); if (r.ok && !still) view.start(); else if (r.ok) view.still(); return r; },
-      sample(){ if (view) return view.sample(); if (media) return sampleMedia(media); return null; }};
+      sample(){
+        if (view) return view.sample();
+        if (media) { const r = box.getBoundingClientRect ? box.getBoundingClientRect() : null, aspect = r && r.height ? r.width / r.height : 0;
+          const got = sampleMedia(media, aspect); return kind === 'image' ? dimmed(got, ((typeof opts.theme === 'function' && opts.theme()) || themeColors()).bg, (b.dim ?? 30) / 100) : got; }
+        return reported; }};
     if (kind === 'shader') {
       const canvas = document.createElement('canvas'); canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%'; box.append(canvas);
       view = api.view = shaderView(canvas, {theme: opts.theme, scale: opts.scale || 1, fps: opts.fps || 30, maxSide: opts.maxSide || 900});
@@ -718,18 +812,21 @@ void main(){
         opts.onReady?.({ok: true, error: ''});
       })();
     } else if (kind === 'code') {
-      (async () => { const rec = typeof b.source === 'string' ? {source: b.source, lang: b.lang} : await itemOf(b.item); if (stopped || !rec) return; sealedFrame(box, rec.lang === 'js' ? 'js' : 'html', rec.source, still); opts.onReady?.({ok: true, error: ''}); })();
+      (async () => { const rec = typeof b.source === 'string' ? {source: b.source, lang: b.lang} : await itemOf(b.item); if (stopped || !rec) return; sealedFrame(box, rec.lang === 'js' ? 'js' : 'html', rec.source, still, got => { if (stopped) return; reported = got; opts.onSample?.(); }); opts.onReady?.({ok: true, error: ''}); })();
     }
     return api;
   }
   // Puts code in a sealed frame inside host: sandbox allow-scripts (no same origin), the frame's
-  // own policy with no network, pointer-events none. Returns: the iframe.
-  function sealedFrame(host, lang, code, still){
+  // own policy with no network, pointer-events none. onReport(samples or null) gets its helper's
+  // brightness reports (numbers only). Returns: the iframe.
+  function sealedFrame(host, lang, code, still, onReport){
     const f = document.createElement('iframe'); f.setAttribute('sandbox', 'allow-scripts'); f.setAttribute('aria-hidden', 'true'); f.tabIndex = -1;
     f.setAttribute('referrerpolicy', 'no-referrer'); f.title = 'Background'; f.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;border:0;pointer-events:none;background:transparent';
     f.addEventListener('load', () => { try { f.contentWindow.postMessage({type: 'run', kind: lang === 'js' ? 'js' : 'html', code: String(code || '')}, '*');
       if (still) setTimeout(() => { try { f.contentWindow.postMessage({type: 'pause', paused: true}, '*'); } catch (_) {} }, 400); } catch (_) {} }, {once: true});
-    f.src = FRAME_URL; host.append(f); return f;
+    f.src = FRAME_URL; host.append(f);
+    if (onReport && reporters && f.contentWindow) reporters.set(f.contentWindow, onReport);
+    return f;
   }
 
   // ---------------------------------------------------------------- the page's background
@@ -742,7 +839,7 @@ void main(){
 .haskap-backdrop video,.haskap-backdrop img{object-fit:cover}
 .haskap-backdrop-picture canvas{transform:scale(var(--ab-zoom,1))}
 .haskap-backdrop-dim{position:absolute;inset:0;background:var(--bg);opacity:var(--ab-dim,0)}
-.haskap-backdrop-veil{position:absolute;inset:0;pointer-events:none}
+${CALM_CSS}
 @media(forced-colors:active){.haskap-backdrop{display:none!important}}
 @media(prefers-reduced-transparency:reduce){.haskap-backdrop:not([data-renderer=image]):not([data-renderer=video]){display:none!important}}
 `;
@@ -751,19 +848,25 @@ void main(){
     const canvas = part('canvas', 'haskap-backdrop-shader', 'shader'); canvas.setAttribute('aria-hidden', 'true');
     const picture = part('div', 'haskap-backdrop-picture', 'image'), photo = document.createElement('canvas'); photo.setAttribute('aria-hidden', 'true'); picture.append(photo);
     const video = part('div', 'haskap-backdrop-media', 'video'), code = part('div', 'haskap-backdrop-code', 'code');
-    const dim = part('div', 'haskap-backdrop-dim', 'image video'), veil = part('div', 'haskap-backdrop-veil');
-    layer.append(canvas, picture, video, code, dim, veil);
-    return {canvas, photo, video, code, veil};
+    const dim = part('div', 'haskap-backdrop-dim', 'image video'), calm = part('div', 'haskap-calm'); calm.hidden = true;
+    // Two marks the looks are read from: each look's text colour as the theme sets it.
+    const probes = {light: part('i', 'haskap-backdrop-probe'), dark: part('i', 'haskap-backdrop-probe')};
+    probes.light.setAttribute('data-tone', 'light'); probes.dark.setAttribute('data-tone', 'dark'); probes.light.hidden = probes.dark.hidden = true;
+    layer.append(canvas, picture, video, code, dim, calm, probes.light, probes.dark);
+    return {canvas, photo, video, code, calm, probes};
   }
   function mount(container = document.body){
     if (instance) instance.destroy();
     ensureCSS();
     const layer = document.createElement('div'); layer.className = 'haskap-backdrop'; layer.setAttribute('aria-hidden', 'true'); layer.setAttribute('inert', '');
-    const {canvas, photo, video, code, veil} = scene(layer); container.prepend(layer);
+    const {canvas, photo, video, code, calm, probes} = scene(layer); container.prepend(layer);
     const media = query => typeof window.matchMedia === 'function' ? window.matchMedia(query) : {matches: false};
     const reduced = media('(prefers-reduced-motion: reduce)'), transparency = media('(prefers-reduced-transparency: reduce)'), forced = media('(forced-colors: active)');
     let view = null, failed = false, failureReason = '', inView = true, destroyed = false, observer = null, state = rendererState(prefs), shown = '', error = '';
-    let frameMs = 0, heavy = false, veilNow = 0, samples = null, sampleTimer = 0, colors = themeColors();
+    let frameMs = 0, heavy = false, samples = null, sampleTimer = 0, toneTimer = 0, colors = themeColors();
+    // The areas' looks now (by the area's class), the lowest contrast text reaches, and what the
+    // page's own look would reach; what a sealed frame last reported; the areas given a look.
+    let tones = {}, contrastNow = Infinity, plainNow = Infinity, reported = null; const toned = new Set();
     // What is loaded: one's own shader or code (by item), a picture or video (by key).
     let src = {key: '', rec: null, loading: false}, file = {key: '', blob: null, image: null, loading: false, drawn: ''};
     let frame = null, mediaNode = null, mediaURL = '';
@@ -799,6 +902,7 @@ void main(){
       layer.style.setProperty('--ab-zoom', blur ? String(1 + Math.min(0.08, prefs.blur / 300)) : '1');
       samples = sampleMedia(photo);
     }
+    const aspect = () => (window.innerWidth || 1) / (window.innerHeight || 1);
     // The video or GIF: played muted and looped, blurred as asked; still when it should not move.
     function paintVideo(animate){
       if (!file.blob) return;
@@ -807,8 +911,8 @@ void main(){
         video.replaceChildren(); if (mediaURL) URL.revokeObjectURL(mediaURL); mediaURL = URL.createObjectURL(file.blob);
         const asImage = playsAsImage(file.blob.type);
         mediaNode = document.createElement(asImage ? 'img' : 'video'); mediaNode.dataset.key = sig; mediaNode.alt = '';
-        if (!asImage) { mediaNode.muted = true; mediaNode.loop = true; mediaNode.playsInline = true; mediaNode.addEventListener('loadeddata', () => { samples = sampleMedia(mediaNode); scheduleVeil(); }); }
-        else mediaNode.addEventListener('load', () => { samples = sampleMedia(mediaNode); scheduleVeil(); });
+        if (!asImage) { mediaNode.muted = true; mediaNode.loop = true; mediaNode.playsInline = true; mediaNode.addEventListener('loadeddata', () => { samples = sampleMedia(mediaNode, aspect()); paintTones(); }); }
+        else mediaNode.addEventListener('load', () => { samples = sampleMedia(mediaNode, aspect()); paintTones(); });
         mediaNode.src = mediaURL; video.append(mediaNode);
       }
       mediaNode.style.filter = prefs.blur ? 'blur(' + prefs.blur + 'px)' : 'none'; mediaNode.style.transform = prefs.blur ? 'scale(1.06)' : 'none';
@@ -826,23 +930,55 @@ void main(){
     function paintCode(animate){
       if (!src.rec) return;
       const sig = src.rec.id + ':' + src.rec.size;
-      if (!frame || frame.dataset.sig !== sig) { code.replaceChildren(); frame = sealedFrame(code, src.rec.lang, src.rec.source, !animate); frame.dataset.sig = sig; }
+      if (!frame || frame.dataset.sig !== sig) { code.replaceChildren(); reported = null; const mine = frame = sealedFrame(code, src.rec.lang, src.rec.source, !animate, got => { if (frame !== mine) return; reported = got; paintTones(); }); frame.dataset.sig = sig; }
       else try { frame.contentWindow.postMessage({type: 'pause', paused: !animate}, '*'); } catch (_) {}
     }
-    function dropCode(){ if (frame) { code.replaceChildren(); frame = null; } }
-    // The veil: from the samples when automatic, else the person's own; laid out on resize.
-    let veilTimer = 0;
-    function scheduleVeil(){ if (!veilTimer) veilTimer = setTimeout(() => { veilTimer = 0; paintVeilNow(); }, 30); }
-    function paintVeilNow(){
+    function dropCode(){ if (frame) { code.replaceChildren(); frame = null; } reported = null; }
+    // The page's main areas: the sidebar, each part of the main column (the top bar, the
+    // conversation, the composer...) and a pop-up that is see-through, so sits over the background.
+    function pageAreas(w, h){
+      if (typeof document.querySelectorAll !== 'function') return [];
+      const all = sel => { try { return [...document.querySelectorAll(sel)]; } catch (_) { return []; } };
+      const seeThrough = n => { try { const m = getComputedStyle(n).backgroundColor.match(/rgba\([^)]*,\s*([\d.]+)\)/); return !!m && Number(m[1]) < 0.85; } catch (_) { return false; } };
+      return [...all('.app > .side'), ...all('.app > .main > *'), ...all('.modal > .sheet').filter(seeThrough)]
+        .map(node => ({node, rect: node.getBoundingClientRect()}))
+        .filter(({rect: r}) => r.width > 0 && r.height > 0 && r.right > 0 && r.bottom > 0 && r.left < w && r.top < h);
+    }
+    // Returns: each look's text colour ({light, dark}) as the theme sets it.
+    function lookInks(){
+      const out = {light: '#222A29', dark: '#ECEFF1'};
+      try { for (const t of ['light', 'dark']) out[t] = cssColor(getComputedStyle(probes[t]).getPropertyValue('--ink'), out[t]); } catch (_) {}
+      return out;
+    }
+    const pageScheme = () => { try { const m = window.HaskapAppearance?.mode?.(); if (m === 'light' || m === 'dark') return m; } catch (_) {} return lumOf(rgbOf(colors.bg)) < 0.2 ? 'dark' : 'light'; };
+    // What the areas are looked at against: the samples as shown (a picture dimmed as asked),
+    // or what a sealed frame reported.
+    function behind(){
+      if (state.renderer === 'code') return reported;
+      return state.renderer === 'image' ? dimmed(samples, colors.bg, prefs.dim / 100) : samples;
+    }
+    function clearTones(){ for (const n of toned) { try { n.removeAttribute('data-tone'); } catch (_) {} } toned.clear(); tones = {}; contrastNow = plainNow = Infinity; }
+    // Gives each area its look and places the calm behind the conversation.
+    function paintTones(){
       if (destroyed) return;
-      if (!state.visible) { veilNow = 0; paintVeil(veil, 0, false, null, colors.bg); return; }
-      const auto = prefs.auto ? (state.renderer === 'code' ? CODE_VEIL : samples ? veilFor(samples, colors.bg, colors.ink) : 0) : prefs.veil / 100;
-      veilNow = auto; paintVeil(veil, auto, prefs.focus, prefs.focus ? conversationColumn() : null, colors.bg);
+      if (!state.visible) { clearTones(); calm.hidden = true; return; }
+      const w = window.innerWidth || 1, h = window.innerHeight || 1, areas = pageAreas(w, h);
+      const got = applyTones(areas, {samples: behind(), w, h, base: colors.bg, inks: lookInks(), scheme: pageScheme(),
+        fallback: state.renderer === 'code' ? 'dark' : '', match: prefs.match, paint: node => toned.add(node)});
+      // An area no longer shown (a page that hides the composer, say) gives up its look.
+      const now = new Set(areas.map(a => a.node));
+      for (const n of [...toned]) if (!now.has(n)) { try { n.removeAttribute('data-tone'); } catch (_) {} toned.delete(n); }
+      tones = {}; areas.forEach((a, i) => { tones[String(a.node.classList?.[0] || a.node.id || 'area')] = got.tones[i]; });
+      contrastNow = got.contrast; plainNow = got.plain;
+      if (!prefs.calm) { calm.hidden = true; return; }
+      const thread = document.querySelector?.('#thread'), chat = document.querySelector?.('.app > .main > .chat');
+      const t = thread && thread.getBoundingClientRect ? thread.getBoundingClientRect() : null, c = chat && chat.getBoundingClientRect ? chat.getBoundingClientRect() : null;
+      placeCalm(calm, c ? {left: t && t.width > 40 ? t.left : c.left, right: t && t.width > 40 ? t.right : c.right, top: c.top, bottom: c.bottom} : null);
     }
     function measureAndSample(){
       if (!view || destroyed || !state.visible) return;
       if (!frameMs) { frameMs = Math.round(view.measure(6) * 10) / 10; heavy = frameMs > 14; }
-      samples = view.sample(view.time()); paintVeilNow();
+      samples = view.sample(view.time()); paintTones();
     }
     function refresh(){
       if (destroyed) return;
@@ -872,10 +1008,14 @@ void main(){
       if (state.visible && state.renderer === 'code') paintCode(state.animate); else if (state.renderer !== 'code') dropCode(); else if (frame) try { frame.contentWindow.postMessage({type: 'pause', paused: true}, '*'); } catch (_) {}
       if (state.renderer === 'off' || state.renderer === 'code') samples = null;
       if (sampleTimer) { clearInterval(sampleTimer); sampleTimer = 0; }
-      if (state.animate && state.renderer === 'shader') sampleTimer = setInterval(measureAndSample, 5000);
-      if (state.animate && state.renderer === 'video') sampleTimer = setInterval(() => { if (mediaNode) { samples = sampleMedia(mediaNode); paintVeilNow(); } }, 5000);
+      if (toneTimer) { clearInterval(toneTimer); toneTimer = 0; }
+      // The background is sampled again every four seconds while it moves; the areas are looked
+      // at every two (the page's parts come and go), both cheap: a 12 by 8 grid.
+      if (state.animate && state.renderer === 'shader') sampleTimer = setInterval(measureAndSample, 4000);
+      if (state.animate && state.renderer === 'video') sampleTimer = setInterval(() => { if (mediaNode) { samples = sampleMedia(mediaNode, aspect()); paintTones(); } }, 4000);
+      if (state.visible) toneTimer = setInterval(paintTones, 2000);
       layer.dataset.fallback = kindOf(prefs.effect) === 'shader' && failed ? failureReason : '';
-      paintVeilNow();
+      paintTones();
     }
     const onResize = () => refresh();
     const bindings = [];
@@ -889,8 +1029,12 @@ void main(){
       // traps it offscreen and prevents later activation.
       observer.observe(container);
     }
-    const api = {refresh, destroy(){ if (destroyed) return; destroyed = true; release(); dropVideo(); dropCode(); if (sampleTimer) clearInterval(sampleTimer); bindings.forEach(fn => fn()); if (observer) observer.disconnect(); layer.remove(); if (instance === api) instance = null; },
-      state: () => ({...state, picture: !!file.image, media: !!file.blob, source: !!src.rec, loading: file.loading || src.loading, frameMs, heavy, veil: veilNow, error, fallback: layer.dataset.fallback || ''}),
+    const round = n => Number.isFinite(n) ? Math.round(n * 100) / 100 : null;
+    const api = {refresh, destroy(){ if (destroyed) return; destroyed = true; release(); dropVideo(); dropCode(); clearTones(); if (sampleTimer) clearInterval(sampleTimer); if (toneTimer) clearInterval(toneTimer); bindings.forEach(fn => fn()); if (observer) observer.disconnect(); layer.remove(); if (instance === api) instance = null; },
+      // tones: each area's look by its class; contrast: the lowest contrast text reaches over the
+      // background now; plain: what the theme's own look would reach (null: nothing read yet).
+      state: () => ({...state, picture: !!file.image, media: !!file.blob, source: !!src.rec, loading: file.loading || src.loading, frameMs, heavy, error, fallback: layer.dataset.fallback || '',
+        tones: {...tones}, contrast: round(contrastNow), plain: round(plainNow), reported: !!reported, calm: !calm.hidden}),
       forget(key){ if (file.key === key) { file = {key: '', blob: null, image: null, loading: false, drawn: ''}; dropVideo(); refresh(); } },
       forgetItem(id){ if (src.key === id) { src = {key: '', rec: null, loading: false}; shown = ''; dropCode(); refresh(); } }};
     instance = api; refresh(); loadNoise().then(() => { if (!destroyed && kindOf(prefs.effect) === 'shader') { shown = ''; refresh(); } }); return api;
@@ -899,7 +1043,8 @@ void main(){
   function ensureCSS(){ if (!document.getElementById('haskap-backdrop-css')) { const style = document.createElement('style'); style.id = 'haskap-backdrop-css'; style.textContent = css; document.head.append(style); } }
   window.HaskapBackdrop = Object.freeze({get: () => copy(prefs), apply, reset, validate, rendererState, mount, subscribe, images: Object.freeze(images), yours: Object.freeze(yours), prepareImage, fileKind,
     effects: () => [...EFFECTS], ready: () => Object.entries(READY).map(([id, r]) => ({id, ...r})), readySource: id => READY[id]?.source || '', params, colorOf, themeColors, themeKeys: () => [...THEME_KEYS],
-    plainError, prepare, shaderView, testRender, preview, sealedFrame, veilFor, loadNoise, cleanValues,
+    plainError, prepare, shaderView, testRender, preview, sealedFrame, loadNoise, cleanValues,
+    cellsIn, lowContrast, toneFor, applyTones, readReport, placeCalm, contrast: (a, b) => ratio(rgbOf(cssColor(a, '#000000')), rgbOf(cssColor(b, '#FFFFFF'))),
     state: () => instance ? instance.state() : null, limits: Object.freeze({side: LIMIT_SIDE, bytes: LIMIT_BYTES, types: [...TYPES], video: [...VIDEO_TYPES], warn: {...WARN}})});
   // The module is assembled after the body. Mount once at startup so a saved background appears
   // on Home without opening Settings; None (the default) draws nothing.

@@ -8,7 +8,8 @@
 #   sliders and colour pickers, live; Every setting edits its code with a live preview and plain
 #   compile errors; Duplicate and edit; the three uploads (a picture, a video or GIF warned about
 #   when large, code in the sealed frame that cannot reach Haskap's page or the network); Yours
-#   with Rename, Duplicate, Export, Import and Delete (which asks first); Readability; a background
+#   with Rename, Duplicate, Export, Import and Delete (which asks first); Readability (each area of
+#   the page in the theme's light or dark look as a whole over the background, no veil); a background
 #   is idle (no pointer makes it draw); reduced motion gives a still frame and a hidden tab stops
 #   it; an old saved Bokeh or layered animation loads as None; blocked storage leaves the page
 #   working. Describe a theme, on the provider stand-in, makes the theme and its background (a
@@ -576,8 +577,9 @@ def test_the_three_uploads(served, tmp_path):
         _shot(page, "upload-code")
         page.click("#tw-save")
         _wait_closed(page)
-        on_page = page.js("""const f = await until(() => document.querySelector('.haskap-backdrop-code iframe'), 15000);
-            return {renderer: document.querySelector('.haskap-backdrop').dataset.renderer, sandbox: f.getAttribute('sandbox'), pointer: getComputedStyle(f).pointerEvents, veil: HaskapBackdrop.state().veil}""")
+        on_page = page.js("""let f = await until(() => document.querySelector('.haskap-backdrop-code iframe'), 15000);
+            await until(() => HaskapBackdrop.state().reported, 15000); await new Promise(r => setTimeout(r, 300)); const s = HaskapBackdrop.state(); f = document.querySelector(".haskap-backdrop-code iframe");
+            return {renderer: document.querySelector('.haskap-backdrop').dataset.renderer, sandbox: f.getAttribute('sandbox'), pointer: getComputedStyle(f).pointerEvents, reported: s.reported, chat: s.tones.chat}""")
         # A .glsl file is a shader; code written here runs in the sealed frame too.
         page.click("#as-change-background")
         page.js("await until(() => document.getElementById('tw-effect-code')); return 1")
@@ -600,7 +602,10 @@ def test_the_three_uploads(served, tmp_path):
     assert video["status"].startswith("Video ready") and video["muted"] and video["loop"] and video["blur"], video
     assert frame == {"sandbox": "allow-scripts", "src": "/background-frame/index.html", "pointer": "none"}, frame
     assert probe["ran"] and probe["page"] is False and probe["net"] is False and probe["cookie"] in ("", "blocked"), probe
-    assert on_page["renderer"] == "code" and on_page["sandbox"] == "allow-scripts" and on_page["pointer"] == "none" and on_page["veil"] == 0.6, on_page
+    assert on_page["renderer"] == "code" and on_page["sandbox"] == "allow-scripts" and on_page["pointer"] == "none", on_page
+    # The sealed frame's helper reported how bright it is (numbers only): a mostly clear canvas
+    # over the light page reads as light.
+    assert on_page["reported"] is True and on_page["chat"] == "light", on_page
     assert glsl == {"settings": ["u_ring", "u_speed"], "canvas": True}, glsl
     assert written == "code"
     assert sorted((r["name"], r["kind"], r["origin"]) for r in mine) == [
@@ -678,39 +683,103 @@ def test_yours_rename_delete_export_and_import(served, tmp_path):
     assert reloaded == ["off", 2], reloaded
 
 
-# Readability: kept automatically (on by default), the veil set from the background's own
-# brightness so text reads at 4.5 to 1, a soft column behind the conversation with the edges left
-# vivid; with automatic off, the person sets it with a slider. Both are the page's switches.
-def test_readability(served, tmp_path):
-    page = _open(served, tmp_path)
+# The page's areas, each with its look (data-tone) and colours, the root's colours, the background
+# module's state, and anything in the background layer that paints a colour (a veil or wash).
+AREAS = """(() => { const out = {};
+  for (const [k, q] of [['side', '.app > .side'], ['hdr', '.app > .main > .hdr'], ['chat', '.app > .main > .chat'], ['composer', '.app > .main > .composer']]) {
+    const n = document.querySelector(q), cs = getComputedStyle(n); out[k] = {tone: n.getAttribute('data-tone'), ink: cs.getPropertyValue('--ink').trim(), raised: cs.getPropertyValue('--raised').trim(),
+      line: cs.getPropertyValue('--line').trim(), color: cs.color, scheme: cs.colorScheme}; }
+  const r = getComputedStyle(document.documentElement); out.root = {ink: r.getPropertyValue('--ink').trim(), raised: r.getPropertyValue('--raised').trim()};
+  out.state = HaskapBackdrop.state(); out.veil = !!document.querySelector('.haskap-backdrop-veil');
+  out.wash = [...document.querySelector('.haskap-backdrop').children].filter(n => { const cs = getComputedStyle(n);
+    return n.className !== 'haskap-backdrop-dim' && cs.display !== 'none' && (cs.backgroundColor !== 'rgba(0, 0, 0, 0)' || cs.backgroundImage !== 'none'); }).map(n => n.className);
+  return out; })()"""
+
+
+# Readability, with no veil: Match text to the background (on by default) gives each area of the
+# page (the sidebar, the top bar, the conversation, the composer) the theme's dark look all round
+# over a dark background (data-tone and its colours: light text, dark panels) and the light look
+# over a light one, in a light or a dark page; nothing paints the page's colour over the
+# background. The pop-up's preview does the same. Off, the theme's colours stay exactly as chosen
+# and a plain warning says when text is hard to read. Calmer behind the conversation blurs behind
+# the messages only, with no colour of its own.
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_readability_matches_text_to_the_background(served, tmp_path, scheme):
+    page = _open(served, tmp_path, scheme=scheme)
     try:
-        page.js("HaskapBackdrop.apply({effect: 'northern'}); await until(() => HaskapBackdrop.state().frameMs > 0, 15000); await new Promise(r => setTimeout(r, 400)); return 1", timeout=60)
-        dark = page.js("""const v = document.querySelector('.haskap-backdrop-veil'); return {veil: HaskapBackdrop.state().veil, bg: v.style.background}""")
-        _shot(page, "readability-auto-column")
-        page.js("HaskapBackdrop.apply({effect: 'aurora'}); await new Promise(r => setTimeout(r, 1200)); return 1")
-        light = page.js("return HaskapBackdrop.state().veil")
+        # Northern lights: a night sky, dark behind every area.
+        page.js("HaskapBackdrop.apply({effect: 'northern'}); await until(() => HaskapBackdrop.state().frameMs > 0 && HaskapBackdrop.state().contrast !== null, 20000);"
+                " await new Promise(r => setTimeout(r, 300)); return 1", timeout=60)
+        night = page.js("return " + AREAS)
+        _shot(page, f"readability-dark-background-{scheme}")
+        # Clouds: a light sky behind every area.
+        page.js("HaskapBackdrop.apply({effect: 'clouds'}); await until(() => HaskapBackdrop.state().tones.chat === 'light', 20000); await new Promise(r => setTimeout(r, 300)); return 1", timeout=60)
+        day = page.js("return " + AREAS)
+        _shot(page, f"readability-light-background-{scheme}")
+        page.js("HaskapBackdrop.apply({effect: 'northern'}); await until(() => HaskapBackdrop.state().tones.chat === 'dark', 20000); return 1", timeout=60)
         _background_popup(page)
-        switches = page.js("""return [...document.querySelectorAll('[data-part=background-readability] [role=switch]')].map(s => [s.getAttribute('aria-label'), s.getAttribute('aria-checked'), s.classList.contains('set-sw'), s.closest('.tw-swrow').firstChild.textContent])""")
-        no_slider = page.js("return !document.getElementById('tw-veil')")
-        page.click("#tw-read-auto")
-        page.js("await until(() => document.getElementById('tw-veil')); return 1")
-        page.js(SET % (json.dumps("tw-veil"), "20"))
-        page.click("#tw-read-focus")
-        _shot(page, "readability-own-veil")
+        switches = page.js("""return [...document.querySelectorAll('[data-part=background-readability] [role=switch]')].map(s => [s.getAttribute('aria-label'), s.getAttribute('aria-checked'), s.classList.contains('set-sw'),
+            s.closest('.tw-swrow').firstChild.textContent, document.getElementById(s.getAttribute('aria-describedby')).textContent])""")
+        old_copy = page.js("""const t = document.querySelector('[data-part=background-readability]').textContent; return [/veil/i.test(t), !!document.getElementById('tw-veil'), !!document.getElementById('tw-read-auto')]""")
+        preview = page.js("""await new Promise(r => setTimeout(r, 600));
+            return ['.tw-side', '.tw-main'].map(q => document.querySelector('.tw-preview ' + q).getAttribute('data-tone') || '')""")
+        page.click("#tw-read-match")
+        warned = page.js("await new Promise(r => setTimeout(r, 400)); const w = document.querySelector('#tw-read-warn'); if (getComputedStyle(document.documentElement).colorScheme !== 'dark' && !matchMedia('(prefers-color-scheme: dark)').matches) await until(() => w.textContent, 15000); return w.textContent")
+        page.click("#tw-read-calm")
+        _shot(page, f"readability-switches-{scheme}")
         page.click("#tw-save")
         _wait_closed(page)
-        own = page.js("""await new Promise(r => setTimeout(r, 300)); const b = HaskapBackdrop.get(), v = document.querySelector('.haskap-backdrop-veil');
-            return {auto: b.auto, focus: b.focus, veil: b.veil, state: HaskapBackdrop.state().veil, bg: v.style.background}""")
+        off = page.js("""await new Promise(r => setTimeout(r, 2500)); const b = HaskapBackdrop.get(), c = document.querySelector('.haskap-calm'), cs = getComputedStyle(c);
+            return {match: b.match, calm: b.calm, areas: """ + AREAS + """, calm_node: {hidden: c.hidden, filter: cs.backdropFilter || cs.webkitBackdropFilter, width: c.getBoundingClientRect().width, bg: cs.backgroundColor}}""")
+        _shot(page, f"readability-off-calm-{scheme}")
         assert page.errors == [], page.errors
     finally:
         page.close()
-    assert dark["veil"] >= 0.5 and "linear-gradient" in dark["bg"], dark
-    assert light < dark["veil"], (light, dark)
-    assert switches == [["Keep text readable automatically", "true", True, "Keep text readable automatically"],
-                        ["Stronger behind the conversation", "true", True, "Stronger behind the conversation"]], switches
-    assert no_slider
-    assert own["auto"] is False and own["focus"] is False and own["veil"] == 20 and own["state"] == 0.2, own
-    assert own["bg"].startswith("rgba(") and own["bg"].endswith(", 0.2)") and "gradient" not in own["bg"], own
+    expect_night = None if scheme == "dark" else "dark"
+    for k in ("side", "hdr", "chat", "composer"):
+        assert night[k]["tone"] == expect_night and night[k]["ink"].upper() == "#ECEFF1" and night[k]["raised"].upper() == "#24272B" and (night[k]["tone"] is None or night[k]["scheme"] == "dark"), (k, night[k])
+        assert _lum(night[k]["color"]) > 0.45, (k, night[k])
+        assert day[k]["tone"] == ("light" if scheme == "dark" else None) and day[k]["ink"].upper() == "#222A29" and day[k]["raised"].upper() == "#FBFCFB", (k, day[k])
+        assert _lum(day[k]["color"]) < 0.15, (k, day[k])
+    # Over the night sky the matched look reads at 4.5 to 1 or better. Clouds' sky is a mid tone:
+    # the better look is chosen, and it reads better than the other would.
+    assert night["state"]["contrast"] >= 4.5 and day["state"]["contrast"] >= 4.0, (night["state"], day["state"])
+    if scheme == "dark":
+        assert day["state"]["contrast"] > day["state"]["plain"], day["state"]
+    assert night["state"]["tones"]["chat"] == "dark" and day["state"]["tones"]["chat"] == "light"
+    assert not night["veil"] and night["wash"] == [] and not day["veil"] and day["wash"] == [], (night["wash"], day["wash"])
+    assert switches == [["Match text to the background", "true", True, "Match text to the background",
+                         "Text turns light over dark parts of the background and dark over light parts. Each area takes on the theme’s whole dark or light look, so nothing sits on a white block."],
+                        ["Calmer behind the conversation", "false", True, "Calmer behind the conversation",
+                         "Softly blurs and dims the background behind the messages only. The rest of the page stays vivid."]], switches
+    assert old_copy == [False, False, False], old_copy
+    assert preview == (["dark", "dark"] if scheme == "light" else ["", ""]), preview
+    if scheme == "dark":
+        assert warned == "", warned
+    else:
+        assert warned.startswith("!Text is hard to read over parts of this background (about ") and "4.5 to 1 is the aim" in warned, warned
+    assert off["match"] is False and off["calm"] is True, off
+    root = off["areas"]["root"]
+    for k in ("side", "hdr", "chat", "composer"):
+        a = off["areas"][k]
+        assert a["tone"] is None and a["ink"] == root["ink"] and a["raised"] == root["raised"], (k, a, root)
+    if scheme == "light":
+        assert off["areas"]["state"]["plain"] < 4.5, off["areas"]["state"]
+    assert off["calm_node"]["hidden"] is False and "blur" in off["calm_node"]["filter"] and off["calm_node"]["width"] > 200, off["calm_node"]
+    assert off["calm_node"]["bg"] == "rgba(0, 0, 0, 0)", off["calm_node"]
+
+
+# Old saved readability settings (the veil, automatic off, the column) load without error: the
+# veil is ignored and automatic off becomes Match off.
+def test_old_veil_settings_load(served, tmp_path):
+    before = "localStorage.setItem('haskap_backdrop_v1', JSON.stringify({version: 1, effect: 'aurora', auto: false, focus: true, veil: 60}));"
+    page = _open(served, tmp_path, before=before)
+    try:
+        got = page.js("await new Promise(r => setTimeout(r, 400)); const b = HaskapBackdrop.get(); return {effect: b.effect, match: b.match, calm: b.calm, veil: 'veil' in b, el: !!document.querySelector('.haskap-backdrop-veil')}")
+        assert page.errors == [], page.errors
+    finally:
+        page.close()
+    assert got == {"effect": "aurora", "match": False, "calm": False, "veil": False, "el": False}, got
 
 
 # A background is idle: it never follows the mouse, a click, a touch or the wheel. Held still

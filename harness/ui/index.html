@@ -21,8 +21,11 @@
    material depth. Geist for text and Instrument Serif for display, bundled
    locally (assets/fonts, SIL OFL); code and diffs stay monospaced. */
 /* .light-theme-vars: the light values on an element whatever the page's
-   theme (the graph's PNG export is always light, page/graph.js). */
-:root,.light-theme-vars{
+   theme (the graph's PNG export is always light, page/graph.js). An area of
+   the page given data-tone takes that look's values whatever the page's
+   theme: Match text to the background (page/ambient_background.js) puts an
+   area over a dark part of the background in the dark look, all around. */
+:root,.light-theme-vars,[data-tone="light"]{
   --bg:#F3F4F3; --panel:#E9ECEB; --raised:#FBFCFB; --side:#F1F3F2;
   --ink:#222A29; --dim:#58615F; --faint:#626C69;
   --line:#D6DCD9; --line-soft:#E2E6E3;
@@ -48,13 +51,6 @@
   --shadow-sm:0 3px 10px rgba(32,49,41,.04);
   --shadow-md:0 14px 38px rgba(37,52,44,.055);
   --shadow-lg:0 24px 70px rgba(32,49,41,.13);
-  --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
-  /* Corners. Every rounded corner in the page reads one of these, and a corner written as a
-     length is min(that length, --r-cap): a theme's corner style (page/appearance_studio.js)
-     sets them, so Sharp is 0 everywhere, Slight at most 4px, Rounded as here, and Pill makes
-     buttons, fields, chips and the composer fully round. */
-  --r-card:14px; --r-pill:999px; --r-box:12px; --r-ctl:9px; --r-cap:9999px;
-  --r-btn:var(--r-ctl); --r-input:var(--r-box); --r-composer:19px; --r-side:19px; --r-sheet:26px; --r-dot:50%;
   --round:#2f5fb3; --round-bg:rgba(47,95,179,.07);
   /* The berry blues of the logo: the loading arcs (UI_LOADING_CSS). */
   --berry:#5E63AE; --berry-light:#94AAD6;
@@ -65,6 +61,16 @@
   --pearl-depth:rgba(39,68,53,.10);
   --pearl-glass:rgba(255,255,255,.50);
   --pearl-glint:rgba(255,255,255,.95);
+}
+/* What is the same in light and dark (so an area in the other look keeps it). */
+:root{
+  --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
+  /* Corners. Every rounded corner in the page reads one of these, and a corner written as a
+     length is min(that length, --r-cap): a theme's corner style (page/appearance_studio.js)
+     sets them, so Sharp is 0 everywhere, Slight at most 4px, Rounded as here, and Pill makes
+     buttons, fields, chips and the composer fully round. */
+  --r-card:14px; --r-pill:999px; --r-box:12px; --r-ctl:9px; --r-cap:9999px;
+  --r-btn:var(--r-ctl); --r-input:var(--r-box); --r-composer:19px; --r-side:19px; --r-sheet:26px; --r-dot:50%;
 }
 @media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){
   --bg:#141618; --panel:#202326; --raised:#24272B; --side:#1C1F22;
@@ -95,7 +101,7 @@
   --pearl-glass:rgba(35,39,44,.62);
   --pearl-glint:rgba(229,235,241,.25);
 }}
-:root[data-theme="dark"]{
+:root[data-theme="dark"],[data-tone="dark"]{
   --bg:#141618; --panel:#202326; --raised:#24272B; --side:#1C1F22;
   --ink:#ECEFF1; --dim:#BEC4C9; --faint:#ADB5BC;
   --line:#464D54; --line-soft:#333A41;
@@ -124,6 +130,9 @@
   --pearl-glass:rgba(35,39,44,.62);
   --pearl-glint:rgba(229,235,241,.25);
 }
+/* An area in a look of its own takes that look's text color and form controls. */
+[data-tone]{color:var(--ink)}
+[data-tone="dark"]{color-scheme:dark} [data-tone="light"]{color-scheme:light}
 *{box-sizing:border-box}
 html,body{height:100%}
 body{margin:0;background:var(--bg);color:var(--ink);
@@ -484,6 +493,8 @@ summary:hover{color:var(--ink)}
    control stays distinct from the opaque composer surface. */
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .composer .send{--send-frame:var(--accent)}}
 :root[data-theme="dark"] .composer .send{--send-frame:var(--accent)}
+.composer[data-tone="dark"] .send,[data-tone="dark"] .composer .send{--send-frame:var(--accent)}
+.composer[data-tone="light"] .send,[data-tone="light"] .composer .send{--send-frame:initial}
 .composer .send{border-color:var(--send-frame,var(--accent-fill))}
 .composer .send:hover:not(:disabled){border-color:var(--send-frame,var(--accent-hover))}
 @keyframes stop-breathe{0%,100%{transform:scale(1)}50%{transform:scale(.8)}}
