@@ -2682,9 +2682,6 @@ function billedWord(kind, name){
   if (meta.demo) return name + (kind === 'subscription' ? '' : ' API') + ' (simulated)';
   return kind === 'subscription' ? 'Uses your ' + planWord(name) : 'Billed through ' + name + ' API';
 }
-// Goes to another page of the app by its address (sets location.hash), keeping the work view the
-// person was on (workView) so Back returns to it.
-function goHash(anchor){ if (!PAGE_KINDS.includes(view.kind)) workView = view; location.hash = anchor; }
 
 // ------------------------------------------------------------------ theme
 // Three states, because "follow the system" is a real preference and not the

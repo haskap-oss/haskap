@@ -43,11 +43,9 @@ const NEWPLAN_CSS = `
 .np-ink-pic{display:block;max-width:100%;max-height:260px;border-radius:min(10px,var(--r-cap));border:1px solid var(--line-soft)}
 .np-deck-md{white-space:pre-wrap;font-size:12.5px;max-height:220px;overflow:auto;background:var(--code);color:var(--code-ink);border-radius:min(8px,var(--r-cap));padding:8px}
 .np-shared-card{background:var(--panel);border:1px solid var(--line-soft);border-radius:min(10px,var(--r-cap));padding:8px 10px;font-size:13px;color:var(--dim)}
-.np-q,.np-task,.np-guests{border:1px solid var(--line);border-radius:var(--r-card);padding:12px;display:grid;gap:8px;background:var(--raised)}
-.np-q h3,.np-task h3,.np-guests h3{margin:0;font-size:15px}
+.np-q,.np-task{border:1px solid var(--line);border-radius:var(--r-card);padding:12px;display:grid;gap:8px;background:var(--raised)}
+.np-q h3,.np-task h3{margin:0;font-size:15px}
 .np-opt{display:grid;text-align:left;gap:2px;padding:8px 10px}.np-opt small{color:var(--dim)}
-.np-card{border:1px solid var(--line-soft);border-radius:var(--r-box);padding:8px 10px;display:grid;gap:4px}
-.np-card[data-verdict=agree]{border-color:var(--st-completed)}.np-card[data-verdict=disagree]{border-color:var(--st-failed)}
 .np-box{display:grid;gap:6px}.np-box textarea{width:100%;min-height:60px}
 .np-problem{color:var(--st-failed)}
 .np-agent{border:1px solid var(--line);border-radius:var(--r-card);padding:12px;display:grid;gap:8px;background:var(--raised)}
@@ -417,42 +415,6 @@ function npTask(v){
     sec.append(el('b', null, 'Plan'), ol);
   }
   for (const a of v.alternatives || []) sec.append(el('p', 'dim', 'Alternative: ' + a.summary + (a.tradeoff ? ' (' + a.tradeoff + ')' : '')));
-  return sec;
-}
-
-// Guests: the roster (invite with a chosen connection, or dismiss), Haskap's suggestions,
-// and every verdict card (verdict, summary, points, where it ran, whether of another family).
-function npGuests(cid, v, conns, refresh){
-  const sec = el('section', 'np-guests'); sec.dataset.part = 'np-guests';
-  sec.append(el('h3', null, 'Guests'), el('p', 'dim', 'Invite a guest, then mention it with @ and its name (or type /invite Critic). A guest reads the task fresh, on the first model of its own list that’s available (with its Spread models pill on, one of a family no other agent here uses), and only its verdict reaches Haskap.'));
-  for (const s of v.suggestions || []) sec.append(el('p', null, 'Haskap suggests the ' + s.name + ': ' + s.why));
-  for (const g of v.roster || []) {
-    const row = el('div', 'np-row'); row.dataset.guest = g.id;
-    row.append(el('b', null, g.name), el('span', 'dim', g.does));
-    if (g.invited) {
-      const where = g.guest || {}; row.append(el('span', 'dim', 'on ' + (where.connection || '') + (where.cross_family ? ', another family' : ', Haskap’s family')));
-      const d = el('button', 'ghost small', 'Dismiss'); d.type = 'button'; d.dataset.part = 'np-dismiss';
-      d.onclick = async () => { d.disabled = true; const r = await post('/api/agents/c/' + cid + '/dismiss', {guest: g.id}).catch(e => reachError(e)); if (r.error) row.append(el('span', 'np-problem', r.error)); refresh(); };
-      row.append(d);
-    } else {
-      const sel = el('select'); sel.setAttribute('aria-label', 'Connection for the ' + g.name);
-      const auto = el('option', null, 'Another family if connected'); auto.value = ''; sel.append(auto);
-      for (const c of conns || []) { const o = el('option', null, c); o.value = c; sel.append(o); }
-      const i = el('button', 'ghost small', 'Invite'); i.type = 'button'; i.dataset.part = 'np-invite';
-      i.onclick = async () => { i.disabled = true; const r = await post('/api/agents/c/' + cid + '/invite', {guest: g.id, connection: sel.value}).catch(e => reachError(e)); if (r.error) row.append(el('span', 'np-problem', r.error)); refresh(); };
-      row.append(sel, i);
-    }
-    sec.append(row);
-  }
-  for (const c of v.cards || []) {
-    const d = el('div', 'np-card'); d.dataset.part = 'np-verdict'; d.dataset.verdict = c.verdict;
-    d.append(el('b', null, c.name + ': ' + (c.failed ? 'could not answer' : c.verdict)), el('span', null, c.summary || ''));
-    if ((c.points || []).length) { const ul = el('ul'); for (const p of c.points) ul.append(el('li', null, p)); d.append(ul); }
-    d.append(el('span', 'dim', 'On ' + (c.connection || '') + (c.cross_family ? ' (another model family)' : ' (Haskap’s own family)')));
-    if (c.failed && !c.retried && !v.speaking) d.append(npGuestRetry(cid, c, refresh));
-    else if (c.retried) d.append(el('span', 'dim', 'Asked again below.'));
-    sec.append(d);
-  }
   return sec;
 }
 
