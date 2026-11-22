@@ -174,3 +174,23 @@ def test_the_view_says_steps_rounds_and_who_asks(ui, ready):  # noqa: F811
     got = host_runs.asking_of(d)
     assert [(x["id"], x["asker"], x["step_n"], x["step_name"]) for x in got] == [
         (q["id"], "gitleaks", 2, "tests")]
+
+
+# A guest agent whose skill cannot be used here (its pinned source not fetched, say) makes its
+# proposal a refusal with that reason (a ValueError, which answer() records), not an error that
+# ends the request unanswered (the page then said only "Could not reach Haskap").
+def test_a_guest_whose_skill_cannot_be_used_is_refused_with_why(tmp_path, monkeypatch):
+    import pytest
+
+    from harness.haskap_agents import groupchat
+    from harness.haskap_agents.conversation import AgentError
+
+    d = _two_steps(tmp_path, "host-20261121-100000-cccccc")
+
+    def unusable(g):
+        raise AgentError(f"the {g.name}'s skill cannot be used: its source is not fetched yet")
+
+    monkeypatch.setattr(groupchat, "instructions", unusable)
+    rec = {"id": "prop-0000abcd", "kind": "agent", "agent": "critic", "after": "s1-gitleaks"}
+    with pytest.raises(ValueError, match="skill cannot be used: its source is not fetched yet"):
+        run_changes._apply(d, rec)
