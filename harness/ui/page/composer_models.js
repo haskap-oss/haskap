@@ -212,10 +212,16 @@
   const loading = new Map();
   // Conversations whose last read failed ('' is the home).
   const failed = new Set();
+  // How many times the picker wrote what it read or chose for each conversation: a quick read
+  // (load) that started before one of those writes does not overwrite it with an older list.
+  const wrote = new Map();
+  const wroteNow = cid => wrote.set(cid, (wrote.get(cid) || 0) + 1);
   function load(cid) {
     cid = cid || '';
     if (!loading.has(cid)) {
-      loading.set(cid, call(q(cid, {cached: '1'})).then(v => { if (v && !v.error && v.plans) { seen.set(cid, v); failed.delete(cid); } else failed.add(cid); })
+      const at = wrote.get(cid) || 0;
+      loading.set(cid, call(q(cid, {cached: '1'})).then(v => { if ((wrote.get(cid) || 0) !== at) return;
+        if (v && !v.error && v.plans) { seen.set(cid, v); failed.delete(cid); } else failed.add(cid); })
         .catch(() => { failed.add(cid); }).finally(() => {
           loading.delete(cid);
           // Drawn again only with what was read (a failed read leaves the label as it was).
@@ -331,7 +337,7 @@
       // last ones read here, "as of" their time, or a plain line with Try again; never the raw error.
       if (!v || v.error || !Array.isArray(v.plans)) { failedRead = true; draw(seen.get(cid) || null); return; }
       failedRead = false; live = true;
-      seen.set(cid, Object.assign({}, v));
+      wroteNow(cid); seen.set(cid, Object.assign({}, v));
       draw(v);
       const bx = document.getElementById('box'); if (bx && bx.haskapComposer) bx.haskapComposer.refresh();
     }
@@ -358,7 +364,7 @@
       if (!cid) homeEffort = effort || '';
       const sec = (v.plans || []).find(p => p.route === row.route) || {};
       v.current = Object.assign({}, r.current, {plan: sec.name || '', plan_short: sec.short || ''}, cid ? {} : {effort: effort || ''});
-      seen.set(cid, v);
+      wroteNow(cid); seen.set(cid, v);
       if (typeof o.onChange === 'function') o.onChange(v.current);
       const b = document.getElementById('box'); if (b && b.haskapComposer) b.haskapComposer.refresh();
       draw(v);

@@ -699,6 +699,13 @@ def test_one_plan_and_effort(plan, tmp_path, width, height):
         zephyr = got["rows"][2]
         assert zephyr["model"] == "anthropic/claude-zephyr-9" and not zephyr["off"], got
         assert [r["id"] for r in got["rows"] if r["on"]] == ["haiku"], got
+        # Until Claude Code's own list is read (here, by opening the picker: this world skips the
+        # read a sign-in makes), the chip names the model from Haskap's pinned list ("Claude
+        # Haiku 5.5"); it then takes the client's name. Read it once that read is in.
+        got["chip"], got["chipTitle"] = page.js(
+            "const c = await until(() => { const b = document.querySelector('#box [data-part=composer-model]');"
+            " return b && b.textContent === 'Haiku 5.5' && b; }, 15000).catch(() => document.querySelector('#box [data-part=composer-model]'));"
+            " return [c.textContent, c.title]")
         assert got["chip"] == "Haiku 5.5" and got["chipTitle"] == "Claude Ultra · claude-haiku-5-5", got
         # Haiku takes no effort from Claude Code: no Effort control.
         assert got["effort"] is None, got
