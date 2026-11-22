@@ -550,7 +550,7 @@ def node_install(names: Iterable[str]) -> tuple[str, list[str]]:
 # `pnpm install --frozen-lockfile` runs in, with its `workspace:` packages linked.
 # pnpm_install refuses, in words and before anything runs, what would install
 # something other than what the lockfile and the packages' package.json files
-# declare, or reach outside the root (behaviour of pnpm 10.34.7, exercised by
+# declare, or reach outside the root (behaviour of pnpm 10.34.9, exercised by
 # tests/execution/test_pnpm_workspace.py):
 #
 # * hoisting (nodeLinker hoisted or pnp, shamefullyHoist, publicHoistPattern): one

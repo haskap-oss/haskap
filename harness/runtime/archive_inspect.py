@@ -78,7 +78,7 @@ def _is_link(info: zipfile.ZipInfo) -> bool:
 def _date(info: zipfile.ZipInfo) -> str:
     try:
         # A ZIP's own local time, as recorded: no zone is stored to convert.
-        return datetime(*info.date_time).isoformat(timespec="seconds")  # noqa: DTZ001
+        return datetime(*info.date_time).isoformat(timespec="seconds")
     except (TypeError, ValueError):
         return ""
 

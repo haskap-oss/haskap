@@ -53,47 +53,47 @@
 # hashes there (--require-hashes). uv checks the Python it downloads against
 # the digests built into it.
 #
-# The browser is Google Chrome, driven by Playwright 1.63 (a Python package in
+# The browser is Google Chrome, driven by Playwright 1.65 (a Python package in
 # requirements.lock); see browser: below.
 uv:
-  version: "0.12.23"            # released 2026-10-03
-  url: https://github.com/astral-sh/uv/releases/download/0.12.23/uv-x86_64-unknown-linux-gnu.tar.gz
-  sha256: 9167d72b3319674b6303c4cbe071854bba13ebdf3d76b1a7cbdc175471fb66d6
+  version: "0.13.9"             # released 2026-11-17
+  url: https://github.com/astral-sh/uv/releases/download/0.13.9/uv-x86_64-unknown-linux-gnu.tar.gz
+  sha256: a7fbaff2b9a271d85c1bdb540941090fd1ce011797b4abeb48e4dcd39c2471d5
   binary: uv-x86_64-unknown-linux-gnu/uv
-  checked: "2026-10-08"          # against the release's uv-x86_64-unknown-linux-gnu.tar.gz.sha256
+  checked: "2026-11-22"          # against the release's uv-x86_64-unknown-linux-gnu.tar.gz.sha256
   aarch64:
-    url: https://github.com/astral-sh/uv/releases/download/0.12.23/uv-aarch64-unknown-linux-gnu.tar.gz
-    sha256: 6524bd338177ed50d035d39354e12545e993bbeba2ecbddf0480c5b3a81d313f
+    url: https://github.com/astral-sh/uv/releases/download/0.13.9/uv-aarch64-unknown-linux-gnu.tar.gz
+    sha256: 0797542018e541a9288855df555c8077eed06f7a47d206362030480e8ecc9f3d
     binary: uv-aarch64-unknown-linux-gnu/uv
-    checked: "2026-10-26"        # against the release's uv-aarch64-unknown-linux-gnu.tar.gz.sha256
+    checked: "2026-11-22"        # against the release's uv-aarch64-unknown-linux-gnu.tar.gz.sha256
   darwin-arm64:
-    url: https://github.com/astral-sh/uv/releases/download/0.12.23/uv-aarch64-apple-darwin.tar.gz
-    sha256: 50487ae565ccd96e499056b4674d438f4c53170202617b4c759defe0c6a1b544
+    url: https://github.com/astral-sh/uv/releases/download/0.13.9/uv-aarch64-apple-darwin.tar.gz
+    sha256: 5aeca67f2283f75235de40d0bd9c0a5bbc5fce23b6d48b3bf9fa1b2db08382ca
     binary: uv-aarch64-apple-darwin/uv
-    checked: "2026-11-02"        # against the release's uv-aarch64-apple-darwin.tar.gz.sha256
+    checked: "2026-11-22"        # against the release's uv-aarch64-apple-darwin.tar.gz.sha256
   darwin-x64:
-    url: https://github.com/astral-sh/uv/releases/download/0.12.23/uv-x86_64-apple-darwin.tar.gz
-    sha256: 960da44cb4b73685206ddd250b19e0a117fa41095710c1038f081f5cb613efb4
+    url: https://github.com/astral-sh/uv/releases/download/0.13.9/uv-x86_64-apple-darwin.tar.gz
+    sha256: 617a3211261b0fc739562f0071aa34e9739797c510208ede8e2977c30903d041
     binary: uv-x86_64-apple-darwin/uv
-    checked: "2026-11-02"        # against the release's uv-x86_64-apple-darwin.tar.gz.sha256
+    checked: "2026-11-22"        # against the release's uv-x86_64-apple-darwin.tar.gz.sha256
 node:
-  version: "24.21.0"            # LTS "Krypton", released 2026-09-07, npm 11.19.0
-  npm: "11.19.0"
-  url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-x64.tar.xz
-  sha256: fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6
-  checked: "2026-10-04"          # against https://nodejs.org/dist/v24.21.0/SHASUMS256.txt
+  version: "24.22.3"            # LTS "Krypton", released 2026-11-10, npm 11.19.1
+  npm: "11.19.1"
+  url: https://nodejs.org/dist/v24.22.3/node-v24.22.3-linux-x64.tar.xz
+  sha256: 4f2b175a6d53a5c617a80dba2676238a0688cef28c6da4eba35c7d844e66fcfb
+  checked: "2026-11-22"          # against https://nodejs.org/dist/v24.22.3/SHASUMS256.txt
   aarch64:
-    url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-arm64.tar.xz
-    sha256: 6ad1325edbdb5649c379b75a237147a666c95d4f9ae8d340fef2d1575d289ad2
-    checked: "2026-10-26"        # against https://nodejs.org/dist/v24.21.0/SHASUMS256.txt
+    url: https://nodejs.org/dist/v24.22.3/node-v24.22.3-linux-arm64.tar.xz
+    sha256: 6e51a2ada00f0011cc266f65d98922b403d7ad88f809ca2aa615a5fe1ce6e86c
+    checked: "2026-11-22"        # against https://nodejs.org/dist/v24.22.3/SHASUMS256.txt
   darwin-arm64:
-    url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-darwin-arm64.tar.xz
-    sha256: 6239d4cf92d864487ec8cd3615038f7b67e7f58b77b21cd2f09ea9fbd68065fe
-    checked: "2026-11-02"        # against https://nodejs.org/dist/v24.21.0/SHASUMS256.txt
+    url: https://nodejs.org/dist/v24.22.3/node-v24.22.3-darwin-arm64.tar.xz
+    sha256: 1d64136c8a43d648d1b3bad10797a4c995b1ca032d2bde8799de43b37f058fe5
+    checked: "2026-11-22"        # against https://nodejs.org/dist/v24.22.3/SHASUMS256.txt
   darwin-x64:
-    url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-darwin-x64.tar.xz
-    sha256: 0ae5a24c24bb7d015cd816c5036b3f90f2945aa872fcf54e58da054753b3a299
-    checked: "2026-11-02"        # against https://nodejs.org/dist/v24.21.0/SHASUMS256.txt
+    url: https://nodejs.org/dist/v24.22.3/node-v24.22.3-darwin-x64.tar.xz
+    sha256: 4daeec962855c1a6e66cda398a25037319dc1bbd4a0939188b3547afbbfb6490
+    checked: "2026-11-22"        # against https://nodejs.org/dist/v24.22.3/SHASUMS256.txt
 codex:
   version: "0.171.0"            # released 2026-11-20
   url: https://registry.npmjs.org/@openai/codex/-/codex-0.171.0-linux-x64.tgz
@@ -173,16 +173,16 @@ claude_code:
 # versions it installs with --frozen-lockfile, as tried with this pnpm
 # (tests/execution/test_pnpm_toolchain.py); any other is refused, in words.
 pnpm:
-  version: "10.34.7"
+  version: "10.34.9"
   package: "pnpm"
-  url: https://registry.npmjs.org/pnpm/-/pnpm-10.34.7.tgz
-  sha512: "upirxYVTmTM3W1lx9LxtbHOhtLftxKh559EC/lQj0eAjCdZ8YKEfBJVQk6luUhrZw7E4zdZUylvlY/N4s65IvQ=="
-  shasum: 54f237ad700cd54e4f0bd1b1a916fdba40101ef5
-  sha256: c729f6538e005d234889910466fd1c4c44affb0b28ea86d93fcf88aa1aefa694
+  url: https://registry.npmjs.org/pnpm/-/pnpm-10.34.9.tgz
+  sha512: "9JtajqD97bRLs8DB1ldQkqU8KVDZW3rRXfEfF5dId6LeOgHAfpNOmyjOcW5RwJqUlixzBtCb4uHksYqMh2L9Mg=="
+  shasum: 635d2375c8abb4549d357a84e66404c1755ace43
+  sha256: 7e8a946108e7baab119e51d27c24d6178b46545422643dbc91e34e2f1ee32e0f
   binary: package/bin/pnpm.cjs
   command: pnpm
   lockfiles: ["9.0"]
-  checked: "2026-10-16"          # sha512 and shasum against the registry's dist (pnpm/latest-10)
+  checked: "2026-11-22"          # sha512 and shasum against the registry's dist (pnpm/latest-10)
 # Google Chrome for the browser roles: the current google-chrome-stable from
 # Google's apt repository, taken only after the repository's signed index
 # verifies against Google's Linux package signing key, whose fingerprint is
@@ -632,16 +632,16 @@ writing:
       app: cmake-4.4.4-macos-universal/CMake.app
       checked: "2026-11-03"
   mermaid:
-    version: "12.0.0"
-    url: https://registry.npmjs.org/@mermaid-js/mermaid-cli/-/mermaid-cli-12.0.0.tgz
-    sha256: b5b43bc60c2e6bc87f7d12ab3e6e78883c799213ea5b015363fecdd5e6363c84
+    version: "12.2.0"
+    url: https://registry.npmjs.org/@mermaid-js/mermaid-cli/-/mermaid-cli-12.2.0.tgz
+    sha256: 5aea6d89f3c54cfdff969430e1bcdc0212459806d74fd450d4a36d3144869a3b
     licence: MIT
     lockfile: config/writing/mermaid/package-lock.json
-    lockfile_sha256: a0f48ab282fd5e8df49548969e50a37b13f622c5385696572b34bdf4837f5566
-    puppeteer_version: "25.10.0"
-    puppeteer_sha256: 43a6eee31582e2aecab646a7ea40de67843166c3bcc61176d7de6f26c5c82030
+    lockfile_sha256: 9ee50b8ce7007f8396af41e26bf4f0c24fc563a3d6db4af3d5e46648ec5b044c
+    puppeteer_version: "25.18.1"
+    puppeteer_sha256: f6d24ed52b9d95424d44afbf29c1ce0fd9c2e4b3e5cd23fff57f6512a45e5be5
     # macOS uses this same package and lockfile on every machine: the tarball is platform-neutral,
-    # npm ci checks every dependency against the lockfile's sha512 (checked 2026-11-02), and its
+    # npm ci checks every dependency against the lockfile's sha512 (checked 2026-11-22), and its
     # install scripts (Puppeteer's browser download) are off; the browser is the verified Chrome.
   checked: "2026-11-01"          # official source/package digests; tool/template licences in THIRD_PARTY_NOTICES.md
 # git for Haskap's own git calls (harness/runtime/host_git.py), built only where this

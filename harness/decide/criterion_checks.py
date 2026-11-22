@@ -400,9 +400,9 @@ def _defines(src: str, path: str, name: str, params: list[str] | None) -> tuple[
             targets = n.targets if isinstance(n, ast.Assign) else [n.target]
             if any(isinstance(x, ast.Name) and x.id == name for t in targets for x in ast.walk(t)):
                 other = True
-        elif isinstance(n, ast.Import | ast.ImportFrom):
-            if any((a.asname or a.name.split(".")[0]) == name or a.name == "*" for a in n.names):
-                other = True
+        elif isinstance(n, ast.Import | ast.ImportFrom) and any(
+                (a.asname or a.name.split(".")[0]) == name or a.name == "*" for a in n.names):
+            other = True
     if not defs:
         if other or lazy:
             return "inconclusive", f"{path} binds {name} other than by def or class"

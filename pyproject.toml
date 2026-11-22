@@ -19,21 +19,21 @@ dependencies = [
     # Pinned to upstream's tested matrix. Installing the SDK packages
     # individually otherwise resolves a newer litellm than upstream tests
     # against (see system_upstream/openhands-sdk/pyproject.toml constraint-dependencies).
-    "litellm==1.93.0",
+    "litellm==1.110.2",
     # Pinned to the exact versions in requirements.lock: the proven, tested
     # matrix. `make lock` stays on these until a pin is deliberately bumped.
-    "pydantic==2.13.4",
-    "pyyaml==6.0.3",
+    "pydantic==2.13.5",
+    "pyyaml==6.0.4",
     # Attachments: the text layer of an attached PDF. OCR of pages without one
     # uses the system's `pdftoppm` and `tesseract` when they are installed.
-    "pypdf==6.16.1",
+    "pypdf==7.1.1",
     # Sign in with ChatGPT: the ID token is checked against OpenAI's keys.
     # Arrives with the SDK today; declared because the sign-in imports it.
-    "pyjwt[crypto]==2.13.0",
+    "pyjwt[crypto]==2.15.1",
     # Attached and inspected images: their size, orientation and conversion
     # (harness.decide.attach_worker, harness.specialists.inspection). Arrives
     # with the SDK today; declared because Haskap imports it.
-    "pillow==12.3.0",
+    "pillow==13.0.0",
     # The host runtime for composed and re-hosted workflows (harness.host): LangGraph
     # (MIT) and its checkpoint interface, which Haskap's file checkpointer implements in
     # the run folder. Pinned to releases at least two weeks old when added.
@@ -47,19 +47,26 @@ dependencies = [
     # Haskap keeps in SQLite. Its pinned source is system_upstream/langmem (0.0.30). Its model
     # calls go through the conversation's own connection; it is given no provider of its own.
     "langmem==0.0.30",
+    # Held below the newest release because the pinned OpenHands SDK
+    # (system_upstream/openhands-sdk) does not run on it yet; raise each when the SDK's
+    # pin moves to a commit that supports the next release.
+    # agent-client-protocol 1.0 removed acp.helpers (openhands.sdk.agent.acp_agent).
+    "agent-client-protocol==0.12.1",
+    # fastapi 0.155 refuses unknown Query() keywords; the agent server passes lte=.
+    "fastapi==0.154.0",
 ]
 
 [project.optional-dependencies]
 # websockets: the browser tests drive headless Chrome over the DevTools protocol.
 # Pinned to the versions in requirements.lock (the proven, tested matrix).
-dev = ["pytest==9.1.1", "ruff==0.16.3", "websockets==16.1.1"]
+dev = ["pytest==9.2.0", "ruff==0.17.6", "websockets==16.1.1"]
 # The browser roles (browser acceptance, visual inspector, simulated user)
 # drive the installed Google Chrome through Playwright; no browser download.
-browser = ["playwright==1.63.0"]
+browser = ["playwright==1.65.2"]
 # What builds Haskap and the pinned OpenHands packages in place (their
 # build-system requires), so ./setup.sh installs them from the hashed lock and
 # builds without fetching anything unchecked (--no-build-isolation).
-build = ["editables==0.6", "hatchling==1.32.4", "setuptools==84.0.0", "wheel==0.48.0"]
+build = ["editables==0.6", "hatchling==1.33.0", "setuptools==84.2.1", "wheel==0.48.0"]
 
 [project.scripts]
 harness = "harness.cli:main"

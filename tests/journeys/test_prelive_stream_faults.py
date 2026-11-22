@@ -265,9 +265,9 @@ def test_an_undocumented_event_between_sound_ones_changes_nothing(api, tmp_path,
     assert run.charged() == pytest.approx(row["calculated_usd"], abs=1e-6)
 
 
-# A whole answer without its usage stays counted at its reservation; Kimi's answer is
-# taken once (its request streams and asks for usage), while Anthropic's client rejects
-# it and the second request's answer is taken.
+# A whole answer without its usage stays counted at its reservation, and is taken once:
+# Kimi's request streams and asks for usage; Anthropic's client (litellm 1.110) takes an
+# answer without usage as it is, where earlier releases rejected it and sent again.
 @pytest.mark.parametrize("route", ["anthropic", "kimi"])
 def test_an_answer_without_the_usage_it_was_asked_for_stays_counted_at_its_reservation(
         route, api, tmp_path, config):
@@ -275,7 +275,7 @@ def test_an_answer_without_the_usage_it_was_asked_for_stays_counted_at_its_reser
     run = ApiRole(tmp_path, config, route)
     assert run.error is None and run.answer == "A1"
     posts = _posts(api, route)
-    assert len(posts) == (1 if route == "kimi" else 2)
+    assert len(posts) == 1
     first = run.rows()[0]
     assert first["usage_unknown"] is True and first["usage"] == {}
     assert first["reserved_usd"] > 0

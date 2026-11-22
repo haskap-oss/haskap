@@ -965,6 +965,23 @@ def _set_output_limit(provider: str, doc: dict, limit: int) -> None:
     wire.set_output_limit(provider, doc, limit)
 
 
+# A request body without the top-level fields `names` (a provider's undocumented ones,
+# Adapter.undocumented_fields), re-encoded only when one was there.
+# Returns: the body unchanged when it is not a JSON object or holds none of them.
+def _without_fields(body: bytes, names: tuple[str, ...]) -> bytes:
+    if not any(f'"{n}"'.encode() in body for n in names):
+        return body
+    try:
+        doc = json.loads(body)
+    except (ValueError, TypeError):
+        return body
+    if not isinstance(doc, dict) or not any(n in doc for n in names):
+        return body
+    for n in names:
+        doc.pop(n, None)
+    return json.dumps(doc).encode("utf-8")
+
+
 # Decides whether a request asks for a streamed answer and adjusts its body.
 # Inputs: ask_usage is False for a provider that reports stream usage unasked;
 #   tool_stream is True for a provider that documents tool_stream (Z.ai).
@@ -1827,6 +1844,8 @@ class _Handler(BaseHTTPRequestHandler):
             protocol, self.path = wire.OPENAI_CHAT, "/chat/completions"
         if protocol == wire.OPENAI_RESPONSES:
             body = _documented_tool_outputs(body)
+        if a.undocumented_fields:
+            body = _without_fields(body, a.undocumented_fields)
         stream, body = _stream_request(protocol, body, not a.reports_stream_usage, a.tool_stream)
         call.call_id = grant.call_id
         call.request_id = "req-" + secrets.token_hex(6)

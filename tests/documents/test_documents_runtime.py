@@ -31,7 +31,7 @@ def test_the_installed_readers_are_the_pinned_permissive_ones(readers):
     pins = (ROOT / runtime.declared()["readers"]).read_text()
     pinned = dict(re.findall(r"^([\w-]+)==([\d.]+) \\\n\s+--hash=sha256:[0-9a-f]{64}$", pins,
                              re.MULTILINE))
-    assert pinned == {"pypdf": "6.16.1", "openpyxl": "3.1.5", "et-xmlfile": "2.0.0"}
+    assert pinned == {"pypdf": "7.1.1", "openpyxl": "3.1.5", "et-xmlfile": "2.0.0"}
     assert readers.versions == pinned
     assert install.scan(readers.home) == []
     kinds = {p.suffix for p in readers.readers.rglob("*") if p.is_file()}
@@ -53,7 +53,7 @@ def test_the_scan_enforces_the_declared_policy_and_pure_python_readers(readers, 
     (weak / "METADATA").write_text("Metadata-Version: 2.4\nName: weak\nVersion: 1.0\n"
                                    "License-Expression: LGPL-2.1-or-later\n")
     (weak / "LICENSE").write_text("GNU LESSER GENERAL PUBLIC LICENSE\n")
-    (site / "pypdf-6.16.1.dist-info" / "COPYING").write_text(
+    (site / "pypdf-7.1.1.dist-info" / "COPYING").write_text(
         "GNU GENERAL PUBLIC LICENSE\nVersion 3, 29 June 2007\n")
     (site / "_speedups.cpython-312-x86_64-linux-gnu.so").write_bytes(b"\x7fELF")
     (site / "Lato.ttf").write_bytes(b"\0")
@@ -95,7 +95,7 @@ def test_the_installer_refuses_a_tree_outside_the_policy_and_installs_a_clean_on
 
     dirty = tmp_path / "dirty"
     shutil.copytree(clean, dirty)
-    (dirty / "pypdf-6.16.1.dist-info" / "COPYING").write_text("GNU AFFERO GENERAL PUBLIC LICENSE")
+    (dirty / "pypdf-7.1.1.dist-info" / "COPYING").write_text("GNU AFFERO GENERAL PUBLIC LICENSE")
     monkeypatch.setattr(toolchains, "uv", lambda: _fake_uv(tmp_path, dirty))
     with pytest.raises(InstallError, match="declared licence policy"):
         install.install_documents()
@@ -106,7 +106,7 @@ def test_the_installer_refuses_a_tree_outside_the_policy_and_installs_a_clean_on
 
     monkeypatch.setattr(toolchains, "uv", lambda: _fake_uv(tmp_path, clean))
     said = install.install_documents()
-    assert "pypdf 6.16.1, openpyxl 3.1.5" in said and "licence scan clean" in said
+    assert "pypdf 7.1.1, openpyxl 3.1.5" in said and "licence scan clean" in said
     found = runtime.find()
     assert found is not None and found.home == runtime.home_dir()
     assert next(c for c in setup.components() if c.id == "documents").state == "ready"

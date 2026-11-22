@@ -126,6 +126,11 @@ class Adapter:
     # the client library waits the time the provider asked for before it
     # sends the request again (Z.ai's 1302 and 1305 are answered with it).
     forwards_retry_after: bool = False
+    # Request fields the client library sends that the provider does not document,
+    # removed before the request is forwarded, so it stays inside the provider's
+    # documented API: Z.ai documents no ``prompt_cache_key`` (the OpenHands SDK sets
+    # one on every call, and litellm 1.110 passes it on to OpenAI-compatible APIs).
+    undocumented_fields: tuple[str, ...] = ()
     notes: tuple[str, ...] = field(default_factory=tuple)
     # The provider's separately-run platforms, the default (international)
     # first; empty for a provider with one. ``base_url`` and ``check_url``
@@ -371,6 +376,7 @@ _ADAPTERS: tuple[Adapter, ...] = (
         env="ZAI_API_KEY", key_prefix=0, client_prefix="openai",
         no_model_list="Z.ai", reports_stream_usage=True,
         output_limit_field="max_tokens", tool_stream=True, forwards_retry_after=True,
+        undocumented_fields=("prompt_cache_key",),
         notes=(GLM_API_NOTE,),
         regions=ZAI_API_REGIONS),
     Adapter(
