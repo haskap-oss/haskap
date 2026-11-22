@@ -293,6 +293,6 @@ test('the .deb depends on the system packages setup.sh needs, and suggests Incus
   const need=setup.match(/^NEED_PKGS=\(([^)]*)\)/m)[1].split(/\s+/).filter(Boolean);
   // tar and coreutils are Essential in Debian: always installed, never declared.
   for(const pkg of [...need.filter(p=>!['tar','coreutils'].includes(p)),'ca-certificates'])assert(deb.depends.includes(pkg),pkg);
-  assert(deb.depends.includes('xdg-utils'));assert.deepEqual(deb.suggests,['incus']);assert(!deb.depends.some(d=>/incus/.test(d)));
+  assert(deb.depends.includes('xdg-utils'));assert.deepEqual(deb.fpm,['--deb-suggests=incus']);assert(!('suggests' in deb));assert(!deb.depends.some(d=>/incus/.test(d)));
   assert(require('../package.json').build.files.includes('setup_flow.cjs'));
 });

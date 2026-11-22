@@ -104,8 +104,8 @@
         "bubblewrap",
         "gpgv"
       ],
-      "suggests": [
-        "incus"
+      "fpm": [
+        "--deb-suggests=incus"
       ]
     },
     "mac": {
