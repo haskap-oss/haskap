@@ -42,10 +42,50 @@ _spec.loader.exec_module(launcher)
 
 StagingError = macos_staging.StagingError
 venvs = macos_staging.venvs
-BASE = os.path.realpath(sys.base_prefix)
+
+
+def _interpreter_facts(python: str) -> dict | None:
+    """{"python", "base", "prefix", "stdlib", "version"} of an interpreter, None if it cannot say.
+
+    "base" is the real path of the interpreter a venv made with it runs on.
+    """
+    code = ("import json, os, sys, sysconfig, ensurepip, venv; print(json.dumps({"
+            "'base': os.path.realpath(getattr(sys, '_base_executable', '') or sys.executable), "
+            "'prefix': os.path.realpath(sys.base_prefix), "
+            "'stdlib': os.path.realpath(sysconfig.get_path('stdlib')), "
+            "'version': '%d.%d' % sys.version_info[:2]}))")
+    try:
+        out = subprocess.run([python, "-I", "-c", code], capture_output=True, text=True,
+                             timeout=30, check=True, env={"PATH": "/usr/bin:/bin"})
+        return {"python": python, **json.loads(out.stdout)}
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+
+
+def _venv_python() -> dict | None:
+    """The interpreter the relocated venvs are made with, or None when this host has none.
+
+    A worker slot runs a venv's base interpreter in place only when another user can
+    reach it (macos_venv.plan; a uv-managed Python in a private home is refused, which
+    Refusal checks). This interpreter when it qualifies, else the system's python3
+    (with venv and ensurepip, for the venv's own pip).
+    """
+    from harness.runtime import macos_venv
+
+    for python in (sys.executable, "/usr/bin/python3", "/usr/local/bin/python3"):
+        facts = _interpreter_facts(python)
+        if facts and macos_venv.world_reachable(facts["base"]) \
+                and macos_venv.world_reachable(facts["stdlib"]):
+            return facts
+    return None
+
+
+VENV_PYTHON = _venv_python()
+PYTHON = VENV_PYTHON["python"] if VENV_PYTHON else sys.executable
+BASE = VENV_PYTHON["prefix"] if VENV_PYTHON else os.path.realpath(sys.base_prefix)
 SYSTEM = [BASE, "/usr", "/bin", "/System"]
 PACKAGE = "haskapvenvprobe"
-VERSION = "%d.%d" % sys.version_info[:2]
+VERSION = VENV_PYTHON["version"] if VENV_PYTHON else "%d.%d" % sys.version_info[:2]
 
 
 def make_wheel(folder: Path) -> Path:
@@ -73,7 +113,7 @@ def make_wheel(folder: Path) -> Path:
 
 
 def make_venv(path: Path, *, pip=False) -> Path:
-    args = [sys.executable, "-m", "venv"] + ([] if pip else ["--without-pip"]) + [str(path)]
+    args = [PYTHON, "-m", "venv"] + ([] if pip else ["--without-pip"]) + [str(path)]
     subprocess.run(args, check=True, capture_output=True)
     return path
 
@@ -134,6 +174,10 @@ class VenvFixture(unittest.TestCase):
             env=dict(env or {}), cwd=str(cwd or self.proj), run_root=str(self.run_root))
 
 
+@unittest.skipIf(VENV_PYTHON is None,
+                 "no Python whose venvs a worker slot may run: this one's base interpreter is "
+                 "only in a private home (a uv-managed Python) and there is no system python3 "
+                 "with venv and ensurepip")
 class Relocation(VenvFixture):
     def test_a_venv_is_relocated_read_only_and_runs_with_its_package(self):
         job, argv, writes, reads, _h, _p, env, _cwd = self.prepare(
@@ -153,7 +197,7 @@ class Relocation(VenvFixture):
         self.assertTrue((staged_proj / "main.py").is_file())
         self.assertFalse(os.path.lexists(staged_proj / ".venv"))
         cfg = (copy / "pyvenv.cfg").read_text()
-        self.assertIn("home = %s" % os.path.dirname(os.path.realpath(sys.executable)), cfg)
+        self.assertIn("home = %s" % os.path.dirname(os.path.realpath(PYTHON)), cfg)
         self.assertNotIn(str(self.venv), cfg)
         out = subprocess.run(argv, capture_output=True, text=True, env={"PATH": "/usr/bin"})
         self.assertEqual(out.returncode, 0, out.stderr)
