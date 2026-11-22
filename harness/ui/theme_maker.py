@@ -9,9 +9,12 @@
 #   (harness/ui/page/00_font_catalog.js), and a background: one of the ready-made ones by name, or
 #   one written for the description as a WebGL fragment shader (text) in the theme's colours,
 #   its settings named in tagged comment lines. The shader is checked here as text only (its
-#   size, characters, a main function, no texture, no mouse, no directive); it is compiled and
-#   test-rendered by the page on the person's graphics card (page/theme_wizard.js), which sends a
-#   compile error back here (/api/appearance/describe/fix) for the model to fix, up to 3 times.
+#   characters, a main function, no texture, no mouse, no directive; never its length); it is
+#   compiled and test-rendered by the page on the person's graphics card (page/theme_wizard.js),
+#   which sends a compile error back here (/api/appearance/describe/fix) for the model to fix, up
+#   to 3 times, and a shader that works but is unusually long or heavy back to be made lighter
+#   (reason "long" or "heavy"), up to 2 times. Nothing is refused for its length: a request is
+#   read up to MAX_REQUEST bytes, a bound for the server's own performance only.
 #   A shader never runs anywhere but WebGL: no JavaScript from a model is ever evaluated.
 #   Anything else is refused; a color pair that is hard to read is fixed (moved toward black or
 #   white until it reads at 4.5 to 1) and said.
@@ -28,6 +31,9 @@
 #   502 {"error", "model"}          the request failed (the limit, the connection)
 # POST /api/appearance/describe/fix {description, shader, error, only?}
 #   200 {"background": {name, source}, "model"}; 400, 409, 422 and 502 as above.
+# POST /api/appearance/describe/fix {description, shader, reason: "heavy" | "long", ms?, only?}
+#   the optimize pass: the shader works but is too heavy (ms: its frame time) or too long; the
+#   answer is a lighter, shorter shader with the same look, in the same object as a fix.
 
 from __future__ import annotations
 
@@ -50,11 +56,19 @@ EFFECTS = ("off", "aurora", "silk", "tide", "fog", "clouds", "northern")
 REQUIRED = {"name", "light", "dark", "material", "corners", "borders", "shadows", "density",
             "body_font", "heading_font", "heading_weight", "background"}
 HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
-# A shader the model writes: at most this many characters (a request's body holds 64 KiB) and
-# its name at most this long.
-MAX_SHADER, MAX_NAME = 30000, 40
+# A background's name: at most this long. A shader has no length limit; the page asks for one
+# over LONG_SHADER characters to be made shorter (the optimize pass), and keeps it either way.
+MAX_NAME, LONG_SHADER = 40, 30000
+# The largest describe request the server reads (harness.ui.server reads it for these routes in
+# place of its usual 64 KiB): a bound for the server's performance, never a refusal of a shader.
+MAX_REQUEST = 1024 * 1024
+# Why the page asks for a working shader to be made lighter (the optimize pass).
+OPTIMIZE = ("heavy", "long")
 # What one theme may spend, at most (and never more than a planning conversation may).
 THEME_USD = 0.25
+# The request length THEME_USD covers; a longer one (a long shader sent to be revised, fixed or
+# made lighter) may spend more in proportion (_ask).
+THEME_CHARS = 20000
 TIMEOUT = 120.0
 # The longest answer asked for: a theme and its shader.
 ANSWER_TOKENS = 6000
@@ -172,16 +186,14 @@ def background_instructions() -> str:
         "Do not name or imitate any company or product.")
 
 
-# Returns: ``text`` as a background shader the page may compile: stripped, at most MAX_SHADER
-#   characters, plain characters only (tabs and new lines allowed), with a main function and no
-#   directive, texture or mouse.
+# Returns: ``text`` as a background shader the page may compile: stripped, plain characters only
+#   (tabs and new lines allowed), with a main function and no directive, texture or mouse. Its
+#   length is never refused.
 # Errors: ThemeError naming the first thing that is not allowed.
 def shader_text(text) -> str:
     if not isinstance(text, str) or not text.strip():
         raise ThemeError("its background shader was not text")
     src = text.strip("\n\r ")
-    if len(src) > MAX_SHADER:
-        raise ThemeError(f"its background shader was longer than {MAX_SHADER} characters")
     if any((ord(ch) < 32 and ch not in "\t\n\r") or ord(ch) == 127 for ch in src):
         raise ThemeError("its background shader held control characters")
     code = re.sub(r"//[^\n]*|/\*.*?\*/", "", src, flags=re.DOTALL)
@@ -402,7 +414,10 @@ def _ask(state, user: str, system: str, *, post=None) -> tuple[int, dict]:
         return 409, {"error": f"{why} Connect a model in Settings, Models, and Haskap can make "
                               "themes for you.", "models": True}
     run_id = "theme-" + secrets.token_hex(6)
-    ledger = Ledger(run_usd_ceiling=min(THEME_USD, gateway.planning_usd()))
+    # A request carrying a long shader may spend more, in proportion to its length (a shader is
+    # never refused for it), but never more than a planning conversation may.
+    ceiling = max(THEME_USD, THEME_USD * len(user) / THEME_CHARS)
+    ledger = Ledger(run_usd_ceiling=min(ceiling, gateway.planning_usd()))
     call_id = f"{run_id}-ask"
     try:
         with proxy.egress(runs_root=_root(state), run_id=run_id, ledger=ledger) as p:
@@ -431,8 +446,7 @@ def _words(text, limit: int) -> str:
 
 # Returns: ``source`` (the background's code now) quoted for the model, or "".
 def _current(source) -> str:
-    src = source if isinstance(source, str) else ""
-    src = src[:MAX_SHADER].strip()
+    src = source.strip() if isinstance(source, str) else ""
     return f"\n\nIts background's current shader (revise it; keep what was not asked to change):\n```glsl\n{src}\n```" if src else ""
 
 
@@ -469,19 +483,30 @@ def make(state, description, *, shader: str = "", only: str = "", post=None) -> 
 
 
 # Asks Haskap's model to fix ``shader`` (written for ``description``), which the person's
-# graphics card refused with ``error`` (or whose test frames showed a problem).
+# graphics card refused with ``error`` (or whose test frames showed a problem). With ``reason``
+# "heavy" or "long" it is the optimize pass instead: the shader works but takes ``ms``
+# milliseconds a frame on this page, or is long, and the model rewrites it lighter and shorter
+# with the same look. A shader's length is never refused.
 # Returns: (status, body) as the endpoint answers (the module's header).
-def fix(state, description, shader, error, *, post=None) -> tuple[int, dict]:
+def fix(state, description, shader, error, *, reason: str = "", ms=0, post=None) -> tuple[int, dict]:
     words = _words(description, MAX_DESCRIPTION)
     src = shader.strip() if isinstance(shader, str) else ""
     why = str(error or "").strip()[:MAX_ERROR]
-    if not src or not why:
+    reason = reason if reason in OPTIMIZE else ""
+    if not src or not (why or reason):
         return 400, {"error": "A fix needs the shader and what went wrong with it."}
-    if len(src) > MAX_SHADER:
-        return 400, {"error": f"The shader is longer than {MAX_SHADER} characters."}
-    user = (f"This background shader, written for: {words or 'a background'}, does not work on "
-            f"the graphics card. What went wrong:\n{why}\n\nThe shader:\n```glsl\n{src}\n```\n"
-            "Answer with the whole shader fixed, in the same JSON object.")
+    if reason:
+        ms = float(ms) if isinstance(ms, (int, float)) and not isinstance(ms, bool) and 0 < ms < 1e5 else 0.0
+        cost = f"{len(src)} characters" + (f", {ms:g} ms per frame" if ms else "")
+        user = (f"This background shader, written for: {words or 'a background'}, works but is too "
+                f"{reason} ({cost}). Rewrite it lighter and shorter, keeping the same look: fewer "
+                "noise layers and loop steps, nothing computed that does not change the picture, "
+                f"the same settings.\n\nThe shader:\n```glsl\n{src}\n```\n"
+                "Answer with the whole shader, in the same JSON object.")
+    else:
+        user = (f"This background shader, written for: {words or 'a background'}, does not work on "
+                f"the graphics card. What went wrong:\n{why}\n\nThe shader:\n```glsl\n{src}\n```\n"
+                "Answer with the whole shader fixed, in the same JSON object.")
     status, got = _ask(state, user, background_instructions(), post=post)
     if status:
         return status, got
@@ -503,7 +528,8 @@ def post(handler, path: str, body) -> bool:
     only = "background" if body.get("only") == "background" else ""
     shader = body.get("shader") if isinstance(body.get("shader"), str) else ""
     if path.endswith("/fix"):
-        handler._json(*fix(handler.state, body.get("description"), shader, body.get("error")))
+        handler._json(*fix(handler.state, body.get("description"), shader, body.get("error"),
+                           reason=str(body.get("reason") or ""), ms=body.get("ms") or 0))
     else:
         handler._json(*make(handler.state, body.get("description"), shader=shader, only=only))
     return True

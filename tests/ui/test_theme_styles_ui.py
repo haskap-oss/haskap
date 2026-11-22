@@ -1120,6 +1120,9 @@ def test_describe_a_theme_on_the_stand_in_model(served, tmp_path, monkeypatch):
     srv.script = lambda provider, body, n: {"text": answers[min(n, len(answers) - 1)]}
     page = _open(served, tmp_path)
     try:
+        # The optimize pass is checked on its own (below): here a shader is never heavy, whatever
+        # the software renderer's speed.
+        page.js("HaskapThemeWizard.lighten.heavyMs = 1e9; return 1")
         _look(page)
         page.click("#as-create-theme")
         manual = page.js("await until(() => document.querySelector('[data-part=theme-wizard]')); return !document.getElementById('tw-describe')")
@@ -1237,6 +1240,7 @@ def test_describe_one_makes_a_background_alone(served, tmp_path, monkeypatch):
     srv.script = lambda provider, body, n: {"text": json.dumps({"name": "Ink in water", "shader": SHADER})}
     page = _open(served, tmp_path)
     try:
+        page.js("HaskapThemeWizard.lighten.heavyMs = 1e9; return 1")
         _background_popup(page)
         page.click("#tw-describe-background")
         page.js("await until(() => document.querySelector('[data-part=theme-describe-pop][data-only=background]') && document.activeElement?.id === 'tw-describe'); return 1")
@@ -1263,6 +1267,111 @@ def test_describe_one_makes_a_background_alone(served, tmp_path, monkeypatch):
     assert used == ["shader", "Ink in water", "shader"], used
     assert srv.posts[0]["body"]["system"] == theme_maker.background_instructions()
     assert srv.posts[0]["body"]["messages"][0]["content"][0]["text"] == "Make a background for: ink slowly spreading in water"
+
+
+# The steps of Describe one's latest reply: [state, words, small print] of each.
+STEPS = """return [...document.querySelectorAll('[data-part=theme-describe-made]:last-of-type [data-part=describe-steps] li')].map(li => [li.dataset.s, li.querySelector('span').firstChild.textContent, li.querySelector('small')?.textContent || ''])"""
+
+
+# The optimize pass, never a refusal: a shader over 30,000 characters is written, checked, and sent
+# back to be made shorter with the same look. A rewrite that is worse (longer) is discarded and
+# the working one kept; a better one (shorter, still compiling and rendering cleanly) is kept.
+# While it runs the step says "Making it lighter…", never a model's name. The server reads a
+# request larger than its usual 64 KiB for these routes.
+def test_describe_one_makes_a_long_shader_shorter(served, tmp_path, monkeypatch):
+    from tests.ui.test_theme_maker import MODEL, SHADER
+
+    srv = _stand_in(monkeypatch)
+    long = SHADER + "\n// " + "padding " * 4500           # about 36,000 characters, still a working shader
+    worse = long + "\n// " + "more padding " * 2000
+    asked = []
+
+    def script(provider, body, n):
+        text = body["messages"][0]["content"][0]["text"]
+        asked.append(text)
+        if text.startswith("Make a background for"):
+            return {"text": json.dumps({"name": "Ink in water", "shader": long})}
+        tries = sum(1 for t in asked if "works but is too" in t)
+        return {"text": json.dumps({"name": "Ink in water", "shader": worse if tries == 1 else SHADER})}
+
+    srv.script = script
+    page = _open(served, tmp_path)
+    try:
+        page.js("HaskapThemeWizard.lighten.heavyMs = 1e9; return 1")
+        _background_popup(page)
+        page.click("#tw-describe-background")
+        page.js("await until(() => document.activeElement?.id === 'tw-describe'); return 1")
+        page.type("ink slowly spreading in water")
+        page.click("#tw-make")
+        working = page.js("""const li = await until(() => [...document.querySelectorAll('[data-part=describe-steps] li')].find(l => l.dataset.s === 'run' && /lighter/.test(l.textContent)), 60000);
+            return li.textContent""", timeout=90)
+        page.js("await until(() => document.querySelector('[data-part=describe-fold]'), 60000); return 1", timeout=90)
+        steps = page.js(STEPS)
+        _shot(page, "describe-made-shorter")
+        page.click("#tw-use-made")
+        kept = page.js("""await until(() => !document.querySelector('[data-part=theme-describe-pop]') && document.querySelector('[data-part=background-yours] input:checked'), 15000);
+            const y = await HaskapBackdrop.yours.list(); return {n: y.length, size: y[0].source.length}""")
+        # A request larger than 64 KiB reaches the route (its own bound is 1 MB).
+        big = page.js("""const r = await post('/api/appearance/describe/fix', {description: 'x', shader: 'void main(){ gl_FragColor = vec4(1.0); }\\n// ' + 'p'.repeat(200000), reason: 'long'});
+            return {background: !!r.background, error: r.error || ''}""", timeout=60)
+        assert page.errors == [], page.errors
+    finally:
+        page.close()
+        srv.shutdown()
+    assert working == "Making it lighter…", working
+    states = [s[0] for s in steps]
+    assert states[-2:] == ["fix", "ok"] and steps[-2][1] == "Kept the version that works" and steps[-2][2] == "The rewrite was not lighter or shorter.", steps
+    assert steps[-1][1] == "Made it lighter" and "characters, was" in steps[-1][2], steps
+    assert all(MODEL not in " ".join(s) and "claude" not in " ".join(s).lower() for s in steps), steps
+    optimize = [t for t in asked if "works but is too" in t and "written for: ink" in t]
+    assert len(optimize) == 2 and all(t.startswith("This background shader, written for: ink slowly spreading in water, works but is too long (") for t in optimize), optimize
+    assert all("Rewrite it lighter and shorter, keeping the same look" in t for t in optimize)
+    assert f"({len(long.strip())} characters, " in optimize[0] and " ms per frame)" in optimize[0], optimize[0][:200]
+    assert kept == {"n": 1, "size": len(SHADER.strip())}, kept
+    assert big == {"background": True, "error": ""}, big
+
+
+# A heavy shader (here every shader counts as heavy) is sent back to be made lighter, with its
+# frame time; when no rewrite is lighter or shorter after 2 tries, the working one is kept anyway
+# (never refused, however long) with the plain warning, and can be used.
+def test_describe_one_keeps_a_heavy_shader_with_a_warning(served, tmp_path, monkeypatch):
+    from tests.ui.test_theme_maker import SHADER
+
+    srv = _stand_in(monkeypatch)
+    long = SHADER + "\n// " + "padding " * 4500
+    asked = []
+
+    def script(provider, body, n):
+        asked.append(body["messages"][0]["content"][0]["text"])
+        return {"text": json.dumps({"name": "Ink in water", "shader": long})}
+
+    srv.script = script
+    page = _open(served, tmp_path)
+    try:
+        page.js("HaskapThemeWizard.lighten.heavyMs = 0; return 1")
+        _background_popup(page)
+        page.click("#tw-describe-background")
+        page.js("await until(() => document.activeElement?.id === 'tw-describe'); return 1")
+        page.type("ink slowly spreading in water")
+        page.click("#tw-make")
+        page.js("await until(() => document.querySelector('[data-part=describe-fold]'), 60000); return 1", timeout=90)
+        steps = page.js(STEPS)
+        warning = page.js("return document.querySelector('[data-part=describe-weight-warning]')?.textContent || ''")
+        usable = page.js("return !document.getElementById('tw-use-made').disabled")
+        _shot(page, "describe-kept-heavy")
+        page.click("#tw-use-made")
+        kept = page.js("""await until(() => !document.querySelector('[data-part=theme-describe-pop]') && document.querySelector('[data-part=background-yours] input:checked'), 15000);
+            return (await HaskapBackdrop.yours.list())[0].source.length""")
+        assert page.errors == [], page.errors
+    finally:
+        page.close()
+        srv.shutdown()
+    lighten = [s for s in steps if s[1] == "Kept the version that works"]
+    assert len(lighten) == 2, steps
+    optimize = [t for t in asked if "works but is too" in t]
+    assert len(optimize) == 2 and all("works but is too heavy (" in t and " ms per frame)" in t for t in optimize), optimize
+    assert warning == "!This background is heavy on this computer; on battery it may drain faster. A lower drawing resolution or frame rate makes it lighter.", warning
+    assert usable and kept == len(long.strip()), kept
 
 
 # The Catalog's All · Agents · Skill packs: in every theme, light and dark, the chosen one stands

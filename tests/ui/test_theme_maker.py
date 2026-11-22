@@ -184,7 +184,6 @@ MAIN = "void main(){ gl_FragColor = vec4(u_accent, 1.0); }"
     ({"name": "x", "shader": "void main(){ gl_FragColor = vec4(iMouse.x); }"}, "reacted to the mouse"),
     ({"name": "x", "shader": "float snoise(vec3 p){ return 0.0; }\n" + MAIN}, "defined snoise"),
     ({"name": "x", "shader": MAIN + "\u0007"}, "control characters"),
-    ({"name": "x", "shader": MAIN + "\n//" + "x" * 30000}, "longer than 30000 characters"),
 ])
 def test_a_shader_that_is_not_plain_text_is_refused(world, background, why):
     world.answers.append(json.dumps({**GOOD, "background": background}))
@@ -250,6 +249,57 @@ def test_the_fix_route_sends_the_error_and_takes_the_fixed_shader(world):
     assert theme_maker.post(h, "/api/appearance/other", {}) is False
     theme_maker.post(h, "/api/appearance/describe", ["x"])
     assert h.sent[0] == 400
+
+
+# Nothing is refused for its length: a shader of 100,000 characters is a background, in a theme,
+# in Describe one and in a fix, and a follow-up sends the whole current shader.
+def test_a_long_shader_is_never_refused(world):
+    long = SHADER + "\n// " + "x" * 100_000
+    world.answers.append(json.dumps({**GOOD, "background": {"name": "Leaves", "shader": long}}))
+    status, got = theme_maker.make(world.state, "anything")
+    assert status == 200 and got["theme"]["background"]["source"] == long.strip(), (status, got)
+    world.answers.append(json.dumps({"name": "Leaves", "shader": long}))
+    status, got = theme_maker.make(world.state, "slower", only="background", shader=long)
+    assert status == 200 and got["background"]["source"] == long.strip(), (status, got)
+    assert long.strip() in world.srv.posts[-1]["body"]["messages"][0]["content"][0]["text"]
+    status, got = theme_maker.fix(world.state, "x", long, "Line 3: an error")
+    assert status == 200, got
+    assert theme_maker.MAX_REQUEST >= 1_000_000 and not hasattr(theme_maker, "MAX_SHADER")
+
+
+# The optimize pass: the page sends a working shader that is too heavy (with its frame time) or
+# too long; the model is asked to rewrite it lighter and shorter with the same look, and answers
+# in the same object, checked the same way. A reason it does not know is no reason.
+def test_the_fix_route_makes_a_heavy_or_long_shader_lighter(world):
+    lighter = SHADER.replace("i < 40.0", "i < 20.0")
+    world.answers.append(json.dumps({"name": "Falling leaves", "shader": lighter}))
+
+    class Handler:
+        state = world.state
+        sent = None
+
+        def _json(self, status, body):
+            self.sent = (status, body)
+
+    h = Handler()
+    theme_maker.post(h, "/api/appearance/describe/fix", {"description": "cozy autumn library", "shader": SHADER, "reason": "heavy", "ms": 23.4})
+    status, got = h.sent
+    assert status == 200 and got["background"] == {"name": "Falling leaves", "source": lighter}, got
+    body = world.srv.posts[-1]["body"]
+    assert body["system"] == theme_maker.background_instructions()
+    text = body["messages"][0]["content"][0]["text"]
+    assert text.startswith(f"This background shader, written for: cozy autumn library, works but is too heavy ({len(SHADER)} characters, 23.4 ms per frame). "
+                           "Rewrite it lighter and shorter, keeping the same look"), text
+    assert SHADER in text and "Answer with the whole shader, in the same JSON object." in text
+    theme_maker.post(h, "/api/appearance/describe/fix", {"description": "x", "shader": SHADER, "reason": "long"})
+    text = world.srv.posts[-1]["body"]["messages"][0]["content"][0]["text"]
+    assert f"works but is too long ({len(SHADER)} characters)." in text, text
+    # A frame time that is not a sensible number is left out; an unknown reason with no error is nothing to do.
+    theme_maker.post(h, "/api/appearance/describe/fix", {"description": "x", "shader": SHADER, "reason": "heavy", "ms": "slow"})
+    assert f"too heavy ({len(SHADER)} characters)." in world.srv.posts[-1]["body"]["messages"][0]["content"][0]["text"]
+    n = len(world.srv.posts)
+    theme_maker.post(h, "/api/appearance/describe/fix", {"description": "x", "shader": SHADER, "reason": "prettier"})
+    assert h.sent[0] == 400 and len(world.srv.posts) == n
 
 
 # The instructions give the model what a shader is given, its rules and a reference set of

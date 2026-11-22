@@ -3,7 +3,8 @@
 //   it, all by hand, with no model. "Describe a theme" is a small pop-up of its own
 //   (openDescribe): Haskap's own model makes a theme and a background of its own from what you
 //   write (harness.ui.theme_maker), the background is checked on this computer's graphics card
-//   (compiled, fixed by the model when it does not compile, up to 3 tries, and test-rendered), you
+//   (compiled, fixed by the model when it does not compile, up to 3 tries, test-rendered, and
+//   made lighter when it is unusually long or heavy, up to 2 tries, never refused), you
 //   send more to change it, and Save theme keeps both or Adjust it opens them here. Six pages, Back
 //   and Next inside the pop-up, a step list showing where you are, and a live preview of a small
 //   Haskap (sidebar, a chat message, a card, the composer) drawn in the theme being made, its
@@ -743,6 +744,10 @@
     setTimeout(()=>{if(!closed)(controls.querySelector('input:checked')||controls.querySelector('h4'))?.focus();},0);
     return {close,step:i=>go(i),draft:()=>clone(draft),reading:()=>clone(reading),save,node:sheetNode,preview:()=>fx,heavy:()=>heavyMs};
   }
+  // When Describe a theme makes a working shader lighter: over this many characters, or slower
+  // than this many milliseconds a frame as the page would draw it (the background page's heavy
+  // warning). The browser tests set them, so the pass runs, or not, whatever the computer.
+  const LIGHTEN={long:30000,heavyMs:14};
   // ---------------------------------------------------------------- settings of a shader
   const fmt=n=>Math.abs(n)>=10?String(Math.round(n)):String(Math.round(n*100)/100);
   // Returns: a field for each of a shader's settings ps (page/ambient_background.js params): a
@@ -768,7 +773,9 @@
   // and the background's settings. Send more to change it: the words sent here go with each
   // request, and the background's current code, so it is revised rather than made again. Save
   // theme keeps both (the background also in Yours) and applies them; Adjust it opens them in
-  // Create a theme. opts.only 'background': Describe one, a background alone; Use it keeps it in
+  // Create a theme. A working shader that is unusually long or heavy is sent back once or twice to
+  // be made lighter with the same look (lighten); one still long or heavy is kept, with a plain
+  // warning. opts.only 'background': Describe one, a background alone; Use it keeps it in
   // Yours and gives it to opts.onUse(record) (or applies it).
   // Returns: {close, send(text)}.
   function openDescribe(opts={}){
@@ -800,6 +807,11 @@
     const gap=make('span','tw-foot-gap');pop.foot.append(cancel,gap);if(!only)pop.foot.append(adjust);pop.foot.append(keep);
     // made: {theme, fixed, described, bg: {name, source} or null, values}.
     let asks=[],made=null,making=false,closed=false,live=null;
+    // A shader over LIGHTEN.long characters, or slower than LIGHTEN.heavyMs a frame as the page would draw it
+    // (pageMs: a test-render's time at 640 by 400 scaled to this window at the drawing resolution
+    // in use, as the background page measures it), is sent to be made lighter.
+    const pageMs=ms=>{const scale=B.get?.().scale??.5,px=(window.innerWidth||1280)*(window.innerHeight||800)*Math.pow(Math.min(window.devicePixelRatio||1,2)*scale,2);return Math.round((ms||0)*px/(640*400)*10)/10;};
+    const fps=ms=>Math.max(1,Math.min(60,Math.round(1000/Math.max(ms,1))));
     const close=()=>{if(closed)return;closed=true;live?.stop();live=null;if(comp){comp.endVoice?.();comp.destroy?.();}pop.close();};
     cancel.onclick=close;
     // One message, drawn like a conversation with Haskap (page/new_planner.js np-msg): Haskap's in its
@@ -821,7 +833,8 @@
     function stepper(body){const ul=make('ul','tw-dsteps');ul.dataset.part='describe-steps';body.append(ul);
       return {ul,step(text){const li=make('li');li.dataset.s='run';const sp=make('span',null,text);li.append(make('i'),sp);ul.append(li);scroll();return li;},
         done(li,s,text,small){li.dataset.s=s;const sp=li.querySelector('span');sp.textContent=text;if(small)sp.append(make('small',null,small));scroll();}};}
-    // Compiles and test-renders bg's shader, sending an error back to be fixed (up to 3 tries).
+    // Compiles and test-renders bg's shader, sending an error back to be fixed (up to 3 tries),
+    // then makes a working one that is unusually long or heavy lighter (lighten).
     // Returns: {name, source, fixes, ms} or null when it could not be made to work.
     async function check(bg,steps,description){
       let source=bg.source,name=bg.name,fixes=0;
@@ -831,7 +844,7 @@
         const problem=!t.compiled?t.error:!t.ok?'It compiles, but '+t.error.charAt(0).toLowerCase()+t.error.slice(1):'';
         if(!problem){steps.done(li,'ok','It compiles');const li2=steps.step('Test-rendering a few frames…');
           steps.done(li2,'ok','Test-rendered 3 frames','Moving, not blank, about '+Math.max(1,Math.min(60,Math.round(1000/Math.max(t.ms,1))))+' frames a second here');
-          return {name,source,fixes,ms:t.ms};}
+          return lighten({name,source,fixes,ms:t.ms},steps,description);}
         if(fixes>=3){steps.done(li,'bad',only?'It still did not work after 3 tries':'Its background still did not work after 3 tries, so the theme has none',problem.split('\n')[0]);return null;}
         steps.done(li,'run',(t.compiled?'The test frames showed a problem':'Your graphics card found an error')+'; fixing it…',problem.split('\n')[0]+' (try '+(fixes+1)+' of 3)');
         let r;try{r=await post('/api/appearance/describe/fix',{description,shader:source,error:problem,only:only?'background':''});}catch(_){r=null;}
@@ -840,6 +853,38 @@
         fixes++;steps.done(li,'fix',(t.compiled?'The test frames showed a problem':'Your graphics card found an error')+' and I fixed it',problem.split('\n')[0]+' (try '+fixes+' of 3)');
         source=r.background.source;name=r.background.name||name;
       }
+    }
+    // The optimize pass: a working shader over LIGHTEN.long characters, or heavy on this page (its frame
+    // time as the page would draw it, the measure the background page warns at), goes back to be
+    // rewritten lighter and shorter with the same look, up to 2 tries. The lighter one is kept
+    // only when it still compiles, renders cleanly and is lighter or shorter; otherwise the one
+    // that works stays. Nothing is refused: one still long or heavy is kept, with a warning.
+    // Returns: cur, or the lighter shader ({name, source, fixes, ms}); null when closed.
+    async function lighten(cur,steps,description){
+      for(let tries=0;tries<2;tries++){
+        const long=cur.source.length>LIGHTEN.long,heavy=pageMs(cur.ms)>LIGHTEN.heavyMs;if(!long&&!heavy)return cur;
+        const li=steps.step('Making it lighter…');
+        let r;try{r=await post('/api/appearance/describe/fix',{description,shader:cur.source,reason:heavy?'heavy':'long',ms:pageMs(cur.ms),only:only?'background':''});}catch(_){r=null;}
+        if(closed)return null;
+        if(!r||!r.background||typeof r.background.source!=='string'){steps.done(li,'fix','Kept the version that works',(r&&r.error)||'The request to make it lighter failed.');return cur;}
+        const src=r.background.source,t=await B.testRender(src);if(closed)return null;
+        // Lighter: clearly faster (a frame time is never exact) and not much longer; shorter: not
+        // clearly slower. The same shader again is neither.
+        const lighter=t.ms<cur.ms*.8,shorter=src.length<cur.source.length;
+        if(t.ok&&src.trim()!==cur.source.trim()&&(lighter&&src.length<=cur.source.length*1.2||shorter&&t.ms<=cur.ms*1.5)){
+          steps.done(li,'ok','Made it lighter',(shorter?src.length.toLocaleString()+' characters, was '+cur.source.length.toLocaleString():'')+(shorter&&lighter?'; ':'')+(lighter?'about '+fps(t.ms)+' frames a second here, was '+fps(cur.ms):''));
+          cur={name:r.background.name||cur.name,source:src,fixes:cur.fixes,ms:t.ms};}
+        else steps.done(li,'fix','Kept the version that works',t.ok?'The rewrite was not lighter or shorter.':'The rewrite did not render cleanly: '+String(t.error||'').split('\n')[0]);
+      }
+      return cur;
+    }
+    // A plain warning (never a refusal) for a shader still long or heavy after lighten.
+    function weightWarning(cur){
+      const long=cur.source.length>LIGHTEN.long,heavy=pageMs(cur.ms)>LIGHTEN.heavyMs;if(!long&&!heavy)return null;
+      const p=make('p','tw-warn');p.dataset.part='describe-weight-warning';
+      p.append(make('b',null,'!'),make('span',null,heavy?'This background is heavy on this computer; on battery it may drain faster. A lower drawing resolution or frame rate makes it lighter.'
+        :'This background’s code is long ('+cur.source.length.toLocaleString()+' characters); it may take a moment longer to start. It works as it is.'));
+      return p;
     }
     async function send(text){
       const next=String(text??input.value).trim();if(making||closed)return;
@@ -873,6 +918,7 @@
         :(revising?'Done: the background is revised. The preview shows it now.':'Here is “'+(t.name||'Your theme')+'”'+(made.bg?', with a background of its own, “'+bgName+'”.':made.ready?', with the '+effectName({effect:made.ready})+' background.':bgIn?'. I could not get its background to work, so it has none.':'.')
           +(made.fixed.length?' I made '+made.fixed.length+' colour'+(made.fixed.length>1?'s':'')+' easier to read.':''));
       b.append(make('div',null,words_));
+      const weight=checked?weightWarning(checked):null;if(weight)b.append(weight);
       const look=t?{name:t.name,colors:t.colors,style:{...A.defaults().style,...t.style},text:t.text||{},material:{}}:A.currentLook();
       if(t){const p=A.paletteOf(t.colors,A.mode()),sw=make('div','tw-dswatches');sw.append(...[p.background,p.panel,p.accent,p.ink,p.dim].map(c=>{const s=make('span');s.style.background=c;return s;}),document.createTextNode('Theme colours'));b.append(sw);}
       const view=buildPreview();paintPreview(view,look,A.mode());b.append(view.root);
@@ -911,5 +957,5 @@
     setTimeout(()=>input.focus(),0);
     return {close,send};
   }
-  window.HaskapThemeWizard=Object.freeze({open,openBackground:()=>open({only:'background'}),openDescribe});
+  window.HaskapThemeWizard=Object.freeze({open,openBackground:()=>open({only:'background'}),openDescribe,lighten:LIGHTEN});
 })();

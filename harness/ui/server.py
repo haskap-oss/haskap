@@ -3522,11 +3522,11 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(payload)
 
-    # Returns the request's JSON object, or {} when there is none, it is over MAX_BODY, or
-    # it is not a JSON object.
-    def _body(self) -> dict:
+    # Returns the request's JSON object, or {} when there is none, it is over ``limit`` bytes
+    # (MAX_BODY unless a route reads more), or it is not a JSON object.
+    def _body(self, limit: int = MAX_BODY) -> dict:
         length = int(self.headers.get("Content-Length") or 0)
-        if length <= 0 or length > MAX_BODY:
+        if length <= 0 or length > limit:
             return {}
         try:
             obj = json.loads(self.rfile.read(length))
@@ -4325,7 +4325,14 @@ class Handler(BaseHTTPRequestHandler):
 
             return self._json(*custom_routes.answer(
                 self.state, "POST", path, custom_routes.read_body(self.headers, self.rfile)))
-        body = self._body()
+        if path.startswith("/api/appearance/describe"):
+            # Describe a theme carries a background's whole shader, never refused for its
+            # length: read up to the module's own bound (harness.ui.theme_maker.MAX_REQUEST).
+            from harness.ui import theme_maker
+
+            body = self._body(theme_maker.MAX_REQUEST)
+        else:
+            body = self._body()
 
         # Trash, restore, permanent deletion, Pin and the conversation settings; a write to a
         # conversation in Trash refused; a conversation's explicit actions recorded as its
