@@ -218,7 +218,14 @@ async function localModelsPanel(box, msg, onWay){
         parts.push(el('p', 'lm-note', d.server_words), serverLine());
       } else parts.push(el('p', 'lm-note', 'Install a runtime first; its models are listed here then.'));
     }
+    // Drawn again in place: focus inside stays on the same control (or the pop-up), so the
+    // keyboard keeps working (Escape still closes the pop-up).
+    const had = box.contains(document.activeElement) ? (document.activeElement.id || '') : null;
     box.replaceChildren(...parts);
+    if (had !== null && !box.contains(document.activeElement)) {
+      const back = (had && document.getElementById(had)) || box.closest('[role=dialog]');
+      if (back && back.focus) back.focus({preventScroll: true});
+    }
     onWay(d.way);
   };
   paint(); poll();

@@ -4523,9 +4523,17 @@ function localActions(r, row, msg, redraw){
     if (way === lastWay) return;
     lastWay = way;
     const mine = way === 'own';
+    // Focus in what is about to be hidden (the pop-up first focuses the server's address) moves
+    // to the way in force, so the keyboard keeps working: Escape still closes the pop-up.
+    const lost = [...own, form].some(n => n.contains(document.activeElement));
     own.forEach(n => { n.hidden = !mine; });
     // A connected server's form waits behind Change; otherwise it is shown for "own".
     form.hidden = !mine || !!(r.connected && !managed);
+    const gone = document.activeElement === document.body || [...own, form].some(n => n.hidden && n.contains(document.activeElement));
+    if (lost && gone) {
+      const to = document.querySelector('#local-way [aria-pressed=true]') || panel.closest('[role=dialog]');
+      if (to && to.focus) to.focus({preventScroll: true});
+    }
   };
   if (typeof localModelsPanel === 'function') localModelsPanel(panel, msg, onWay).catch(() => null);
   return {form, pre};
