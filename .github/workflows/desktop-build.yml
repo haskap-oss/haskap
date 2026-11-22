@@ -62,7 +62,7 @@ jobs:
           python-version: '3.12'
       - uses: actions/setup-node@v5
         with:
-          node-version: '24'
+          node-version: '26'
           cache: npm
           cache-dependency-path: desktop/electron/package-lock.json
       - run: npm ci

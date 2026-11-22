@@ -24,7 +24,7 @@ from harness.paths import env, harness_root
 DECLARED = "config/toolchains.yaml"
 
 # The machines the pins cover, (system, machine) to the platform tag of its toolchain
-# directories' names (the publishers' own: node-v24-linux-arm64, claude-code-darwin-arm64).
+# directories' names (the publishers' own: node-v26-linux-arm64, claude-code-darwin-arm64).
 PLATFORMS = {("Linux", "x86_64"): "linux-x64", ("Linux", "aarch64"): "linux-arm64",
              ("Darwin", "aarch64"): "darwin-arm64", ("Darwin", "x86_64"): "darwin-x64"}
 

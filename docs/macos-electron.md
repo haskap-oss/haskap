@@ -139,7 +139,7 @@ record's, and built from a copy of it so the pinned tree is never written to).
 `config/toolchains.yaml` has `darwin-arm64:` and `darwin-x64:` blocks for uv,
 Node, Codex and Claude Code. `harness.runtime.toolchains.declared()` resolves
 them on macOS as it resolves `aarch64:` on ARM64 Linux. Directories are named by
-the publisher's platform tag (`node-v24.22.3-darwin-arm64`,
+the publisher's platform tag (`node-v26.13.1-darwin-arm64`,
 `claude-code-2.1.328-darwin-arm64`, `uv-0.13.9-aarch64-darwin`). On macOS, a
 declaration with per-machine blocks but none for this Mac is refused before any
 download, so a Linux artifact is never used on a Mac. Each Mac pin was checked
