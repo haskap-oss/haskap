@@ -23,15 +23,11 @@
 
 const ENTRY_RUN_CSS = `
 .er-page{display:grid;gap:16px;width:100%}.er-page h2{margin:0}
-.er-state{display:grid;gap:8px}.er-state p{margin:0}.er-why{margin:0;padding-left:18px;font-size:13.5px}
+.er-state{display:grid;gap:8px}.er-state p{margin:0}
 .er-explained{font-size:13.5px;border-left:2px solid var(--accent);padding-left:8px}
-.er-crumbs{display:flex;align-items:center;gap:8px;font-size:13.5px;color:var(--dim);margin:0 0 -8px}
-.er-crumbs a{color:var(--dim);text-decoration:none}.er-crumbs a:hover{color:var(--ink);text-decoration:underline}
-.er-crumbs [aria-current]{color:var(--ink);font-weight:500}
 /* The run's title under the breadcrumb, the status card close under it (the mockup's run page). */
 .er-page .er-title{margin:12px 0 -12px;font-size:22px;line-height:1.4;font-weight:650;overflow-wrap:anywhere}
 .er-page .er-title:empty{display:none}
-.er-said{margin:0;font-size:13px}.er-said:empty{display:none}
 .er-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .er-events{list-style:none;margin:0;padding:0;display:grid;gap:4px;font-size:13px}.er-events li{display:flex;gap:10px}.er-events time{color:var(--dim);flex:none;font-variant-numeric:tabular-nums}
 .er-events li span{overflow-wrap:anywhere;min-width:0}
@@ -43,8 +39,7 @@ const ENTRY_RUN_CSS = `
 .er-checklist ul{margin:0;padding-left:18px;font-size:13px;overflow-wrap:anywhere}.er-check-status{font-size:12px}
 .er-checklist>li[data-status=passed] .er-check-status{color:var(--st-completed)}.er-checklist>li:not([data-status=passed]) .er-check-status{color:var(--st-failed)}
 .er-output{max-height:300px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;margin:0;padding:10px;background:var(--panel);border-radius:var(--r-box);font-size:12px}
-.er-status{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;font-size:14px}.er-status-facts{color:var(--dim);overflow-wrap:anywhere;min-width:0}
-.er-status-acts{display:inline-flex;gap:6px;margin-left:auto}
+.er-status{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;font-size:14px}
 .er-dot{width:9px;height:9px;border-radius:min(50%,var(--r-cap));flex:none;background:var(--pend)}
 .er-dot[data-state=working]{background:var(--link);animation:erPulse 1.6s ease-in-out infinite}.er-dot[data-state=waiting]{background:var(--st-warning)}
 .er-dot[data-state=completed]{background:var(--st-completed)}.er-dot[data-state=failed]{background:var(--st-failed)}
@@ -89,12 +84,7 @@ const ENTRY_RUN_CSS = `
 .er-diff-file > .er-diff-more,.er-diff-file > .er-diff-said{margin:0;padding:8px 12px;font-size:13px}
 .er-diff-file > .er-diff-more{display:flex;gap:8px;align-items:center;border-top:1px solid var(--line-soft)}
 .er-panel{display:grid;gap:10px;min-width:0}
-.er-chat{display:grid;gap:12px;padding:4px 2px}.er-msg{display:grid;gap:6px}
-.er-row{display:flex;gap:10px;align-items:flex-start}.er-row > .er-msg{flex:0 1 auto;max-width:min(680px,88%);min-width:0;overflow-wrap:anywhere}
-.er-row[data-kind=person]{justify-content:flex-end}
-.er-row[data-kind=person] > .er-msg{background:var(--bubble-me);border-color:transparent;border-radius:min(16px,var(--r-cap)) min(16px,var(--r-cap)) min(4px,var(--r-cap)) min(16px,var(--r-cap))}
-.er-row[data-kind=haskap] > .er-msg{background:var(--raised);border:1px solid var(--line);border-style:solid;color:var(--ink);font-size:inherit;border-radius:min(4px,var(--r-cap)) min(16px,var(--r-cap)) min(16px,var(--r-cap)) min(16px,var(--r-cap))}
-.er-decide{display:grid;gap:8px}.er-decide textarea{min-height:0;width:100%;box-sizing:border-box;font:inherit;font-size:13.5px}
+.er-chat{display:grid;gap:12px;padding:4px 2px}
 .er-note{display:grid;gap:2px;margin-top:8px;padding:8px 10px;border-left:2px solid var(--accent);background:var(--accent-soft);border-radius:0 min(8px,var(--r-cap)) min(8px,var(--r-cap)) 0;font-size:13px;overflow-wrap:anywhere}
 .er-note b{font-size:13.5px}.er-note > span{color:var(--dim)}.er-note .er-actions{margin-top:6px;gap:6px}
 /* A run's own page: its chat box at the foot, the question panel just above it. */

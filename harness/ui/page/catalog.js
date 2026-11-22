@@ -66,7 +66,6 @@ const CATALOG_CSS = `
 .cat-facts details summary{cursor:pointer;color:var(--ink)}
 .cat-facts details .mono{display:block;margin-top:3px;color:var(--dim)}
 /* An account's line in View workflow and Setup: billed outside the limit, in plain words. */
-.cat-billed{color:var(--dim);font-size:13px}
 .cat-meta{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:var(--dim)}
 /* A card for an entry not installed here, greyed by the theme's own tokens (never opacity on the
    card, which would dim Install too): the page's ground under it, a notch below a card's raised

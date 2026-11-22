@@ -100,15 +100,9 @@ details>summary:not(:has(svg)):not(.no-chev):not(.er-dd>summary)::before{content
   transition:transform .18s ease}
 details[open]>summary:not(:has(svg)):not(.no-chev):not(.er-dd>summary)::before{transform:rotate(90deg)}
 @media(prefers-reduced-motion:reduce){details>summary::before{transition:none}}
-.dfile2>summary.dfile-head::before{margin-right:0;align-self:center;color:var(--faint)}
 .proj-toggle>.ui-chev{width:12px;height:12px}
 @media(forced-colors:active){details>summary:not(:has(svg)):not(.no-chev):not(.er-dd>summary)::before{background:CanvasText}}
 /* A list in a fold: one line each, with its state on the right. */
-.set-lines{list-style:none;margin:0;padding:0;border:1px solid var(--line-soft);border-radius:min(12px,var(--r-cap));overflow:hidden}
-.set-lines>li{display:flex;justify-content:space-between;align-items:baseline;gap:4px 12px;padding:7px 12px;border-top:1px solid var(--line-soft);flex-wrap:wrap;min-width:0}
-.set-lines>li:first-child{border-top:0}
-.set-kv{display:flex;justify-content:space-between;align-items:center;gap:6px 12px;flex-wrap:wrap;color:var(--dim)}
-.set-kv b{color:var(--ink);font-weight:500}
 .set-ask{display:flex;justify-content:space-between;align-items:center;gap:8px 12px;flex-wrap:wrap;border:1px solid var(--line);background:var(--panel);border-radius:min(12px,var(--r-cap));padding:10px 12px}
 .set-ask b{font-weight:600}
 /* A pop-up: the page's dialog with its title and a close button in one row. */

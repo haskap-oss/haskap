@@ -23,7 +23,6 @@ const MEMORY_CSS = `
 .mem-doc{font-size:14px;line-height:1.6}
 .mem-doc h3{font-size:20px;margin:0 0 8px}.mem-doc h4{font-size:15px;margin:16px 0 6px}
 .mem-doc code{font-family:var(--mono);font-size:12.5px;background:var(--panel);padding:1px 5px;border-radius:min(5px,var(--r-cap))}
-.mm-page{display:grid;gap:0}
 .mm-off-note{margin:0 20px 16px;padding:10px 14px;border-radius:var(--r-box);background:var(--panel);font-size:13.5px;color:var(--ink)}
 .mm-dim .mm-item-t,.mm-dim .mm-pn,.mm-dim .mm-rem,.mm-dim>.set-row .set-t{color:var(--dim)}
 .mm-list{list-style:none;margin:0;padding:0}
