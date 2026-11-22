@@ -25,8 +25,8 @@ TEAM = "EQHXZ8M8AV"
 GOOD = {
     "codesign --verify": (0, ""),
     "codesign -dvv": (0, f"Identifier=com.google.Chrome\nTeamIdentifier={TEAM}\n"),
-    "spctl": (0, "accepted\nsource=Notarized Developer ID\n"
-                 f"origin=Developer ID Application: Google LLC ({TEAM})\n"),
+    "spctl": (0, ("accepted\nsource=Notarized Developer ID\n"
+                 f"origin=Developer ID Application: Google LLC ({TEAM})\n")),
 }
 
 

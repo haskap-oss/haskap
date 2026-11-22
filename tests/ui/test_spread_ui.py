@@ -123,8 +123,8 @@ def test_the_pills_spread_a_conversation_and_the_quiet_line(six, tmp_path, monke
         astra = spread.name_of(CHATGPT)
         rev = page.js(f"return (await api('/api/agents/c/{cid}')).guests[1]")
         assert notices[-3:] == [f"Critic joined · on {astra} (spread)", "Reviewer joined the conversation",
-                                f"Reviewer is on {spread.name_of(rev['connection'])}: every model family on its "
-                                "list is in use, so it takes the one fewest others use"], notices
+                                (f"Reviewer is on {spread.name_of(rev['connection'])}: every model family on its "
+                                "list is in use, so it takes the one fewest others use")], notices
         style = page.js("""const n = [...document.querySelectorAll('[data-part=np-notice]')];
             return n.map(x => x.className + '|' + x.getAttribute('role'))""")
         assert len(set(style)) == 1 and style[0] == "np-notice|status", style

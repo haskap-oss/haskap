@@ -146,8 +146,8 @@ def test_export_keeps_skills_and_an_import_never_gains_an_uninstalled_packs_skil
     assert got["ok"], got
     assert got["agent"]["skills"] == [{"entry": "plan-critique", "skill": "red-team-review"}]
     assert got["left_out"] == [
-        "Left out the skill premortem from premortem: Premortem is not installed here. Install it "
-        "from the Catalog first.",
+        ("Left out the skill premortem from premortem: Premortem is not installed here. Install it "
+        "from the Catalog first."),
         "Left out the skill x from no-such-pack: 'no-such-pack' is not in this catalog."]
     b = custom.import_agent(doc)
     assert [(s.entry, s.skill) for s in b.skills] == [("plan-critique", "red-team-review")]

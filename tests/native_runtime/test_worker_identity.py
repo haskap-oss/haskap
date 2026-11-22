@@ -389,8 +389,8 @@ class SameUserProtocolEndToEnd(unittest.TestCase):
         service = macos_exec.Service(private, readable=[work], writable=[work], worker=self.lease)
         self.addCleanup(service.close)
         request = {"key": service.key, "action": "run",
-                   "argv": ["/bin/sh", "-c", "cat input.txt; echo written > out.txt; "
-                            "cat /etc/master.passwd 2>/dev/null || echo denied"],
+                   "argv": ["/bin/sh", "-c", ("cat input.txt; echo written > out.txt; "
+                            "cat /etc/master.passwd 2>/dev/null || echo denied")],
                    "cwd": str(work), "writable": [str(work)], "readable": [], "hidden": [],
                    "protected": [], "net": "none", "proxy": "", "indexes": [], "app": [],
                    "env": {"PATH": "/usr/bin:/bin"}}

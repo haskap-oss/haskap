@@ -50,16 +50,16 @@ _CLAUDE_VERSION = "2.1.316"   # harness.subscription.native_claude.SUPPORTED_VER
 _CODEX_VERSION = "0.160.1"    # harness.subscription.native_codex.VERSION (a test keeps them equal)
 INSTALL = {
     "claude-code": ("install-official-cli",
-                    f"Install Claude Code {_CLAUDE_VERSION} (Anthropic's published build) in "
+                    (f"Install Claude Code {_CLAUDE_VERSION} (Anthropic's published build) in "
                     f"{TOOLS_PAGE}, or with Anthropic's own installer, and sign in to it (claude "
-                    "auth login), then check again in Settings > Models."),
+                    "auth login), then check again in Settings > Models.")),
     "codex": ("install-official-cli",
-              f"Install Codex {_CODEX_VERSION} in {TOOLS_PAGE} (Apple silicon), or the official "
+              (f"Install Codex {_CODEX_VERSION} in {TOOLS_PAGE} (Apple silicon), or the official "
               "Codex CLI for macOS, and sign in to it (codex login), then check again in "
-              "Settings > Models."),
+              "Settings > Models.")),
     "kimi-code": ("app-install",
-                  f"Install the pinned Kimi Code CLI in {TOOLS_PAGE} (Haskap's toolchains "
-                  "folder)."),
+                  (f"Install the pinned Kimi Code CLI in {TOOLS_PAGE} (Haskap's toolchains "
+                  "folder).")),
 }
 
 
@@ -84,35 +84,35 @@ _KIMI = INSTALL["kimi-code"][1]
 WORDING: list[tuple[str, str]] = [
     # The setup link (harness.ui.setup_routes.REFUSED, harness.access.setup).
     (r"Open the setup link that \./setup\.sh printed on the computer that runs Haskap\.",
-     "Start Haskap from the Mac app (Backend > Start / reconnect): it opens the setup page "
-     "with its link."),
+     ("Start Haskap from the Mac app (Backend > Start / reconnect): it opens the setup page "
+     "with its link.")),
     (r"On the computer that runs Haskap, run \./setup\.sh again for a new link\.",
      _cap(NEW_SETUP_LINK) + "."),
-    (r"Setup works only in a browser on the computer that runs Haskap, or through an SSH "
-     r"tunnel to it\.", "Setup works only in the Haskap app on this Mac."),
+    ((r"Setup works only in a browser on the computer that runs Haskap, or through an SSH "
+     r"tunnel to it\."), "Setup works only in the Haskap app on this Mac."),
     (r"There is no owner to recover: run \./setup\.sh to set Haskap up\.",
-     "There is no owner to recover: in the Haskap app, choose Backend > Start / reconnect "
-     "to set Haskap up."),
+     ("There is no owner to recover: in the Haskap app, choose Backend > Start / reconnect "
+     "to set Haskap up.")),
     (r"To set a new password \(or recover access\), run \./setup\.sh recover-owner\.",
      _cap(NO_RECOVERY) + "."),
-    (r"The mail settings are repaired on the computer that runs Haskap: \./setup\.sh "
-     r"recover-owner\.", "The mail settings are repaired through owner recovery, which is "
-     "not available in the Mac app yet (your data and settings are kept)."),
-    (r"Haskap did not answer\. On this computer, \./setup\.sh status says whether it is "
-     r"running\.", "Haskap did not answer. In the Haskap app, choose Backend > Start / "
-     "reconnect."),
+    ((r"The mail settings are repaired on the computer that runs Haskap: \./setup\.sh "
+     r"recover-owner\."), ("The mail settings are repaired through owner recovery, which is "
+     "not available in the Mac app yet (your data and settings are kept).")),
+    ((r"Haskap did not answer\. On this computer, \./setup\.sh status says whether it is "
+     r"running\."), ("Haskap did not answer. In the Haskap app, choose Backend > Start / "
+     "reconnect.")),
     # Runtimes with no macOS sandbox path (harness.specialists.browser; the Kimi Code
     # CLI's Linux-only message, kept for a Linux answer shown on a Mac).
-    (r"Bubblewrap \(bwrap\) is not installed, so the Kimi Code CLI cannot be kept in a "
-     r"sandbox of its own\.", _KIMI),
+    ((r"Bubblewrap \(bwrap\) is not installed, so the Kimi Code CLI cannot be kept in a "
+     r"sandbox of its own\."), _KIMI),
     (r"bubblewrap is not installed, and a browser session needs it",
      "browser roles are not available in the Mac app yet: they have no macOS sandbox"),
     # Help (harness/ui/index.html HELP): the Claude sign-in is the official CLI's own.
-    (r"\*\*Sign-in, in a terminal\.\*\* Anthropic does not let other apps offer Claude "
-     r"sign-in\.[^\n]*", "**Sign-in on the Mac.** Anthropic does not let other apps offer "
+    ((r"\*\*Sign-in, in a terminal\.\*\* Anthropic does not let other apps offer Claude "
+     r"sign-in\.[^\n]*"), ("**Sign-in on the Mac.** Anthropic does not let other apps offer "
      "Claude sign-in. Sign in to the official Claude Code for macOS yourself (`claude auth "
      "login` in Terminal), then choose Check connection under Mac accounts in Model "
-     "providers. Haskap never sees your password, the code or the token."),
+     "providers. Haskap never sees your password, the code or the token.")),
     (r"Run the `\./setup\.sh install …` command the card shows\.",
      f"Do what the card says; the Mac app installs its runtimes in {TOOLS_PAGE}."),
     (r"The execution computer is off or off the network\.",
@@ -122,14 +122,14 @@ WORDING: list[tuple[str, str]] = [
      f"Not installed: {IN_APP_INSTALL}."),
     (r" on this computer\. Run \./setup\.sh\.",
      f" in the Mac app: {IN_APP_INSTALL}."),
-    (r"There is one owner: `\./setup\.sh` on the execution computer sets it up, and "
-     r"`\./setup\.sh recover-owner` there resets a forgotten password\.",
-     "There is one owner: the Haskap app's setup page sets it up the first time you choose "
+    ((r"There is one owner: `\./setup\.sh` on the execution computer sets it up, and "
+     r"`\./setup\.sh recover-owner` there resets a forgotten password\."),
+     ("There is one owner: the Haskap app's setup page sets it up the first time you choose "
      "Backend > Start / reconnect. Resetting a forgotten password (owner recovery) is not "
-     "available in the Mac app yet."),
+     "available in the Mac app yet.")),
     (r"No owner is set up yet: \./setup\.sh opens the owner's setup in the browser\.",
-     "No owner is set up yet: choose Backend > Start / reconnect in the Haskap app to open "
-     "the owner's setup."),
+     ("No owner is set up yet: choose Backend > Start / reconnect in the Haskap app to open "
+     "the owner's setup.")),
     # Install commands, with the words that lead into them.
     (r"Install it with `?\./setup\.sh install claude-code`?\.", _CLAUDE),
     (r"Install it with `?\./setup\.sh install codex`?\.", _CODEX),
@@ -145,15 +145,15 @@ WORDING: list[tuple[str, str]] = [
     (r"`?\./setup\.sh install claude-code`?", _CLAUDE),
     (r"`?\./setup\.sh install codex`?", _CODEX),
     (r"`?\./setup\.sh install kimi-code`?", _KIMI),
-    (r"(?:in the Haskap checkout, )?run `?\./setup\.sh install (?:cad|documents|writing|node)`? "
-     r"to repair (?:it|them)", f"install them again in {TOOLS_PAGE}"),
+    ((r"(?:in the Haskap checkout, )?run `?\./setup\.sh install (?:cad|documents|writing|node)`? "
+     r"to repair (?:it|them)"), f"install them again in {TOOLS_PAGE}"),
     (r"In the Haskap checkout: `?\./setup\.sh install (?:cad|documents|writing|node)`?",
      f"Install it in {TOOLS_PAGE}"),
     (r"`?\./setup\.sh install (?:cad|documents|writing|node)`? installs (?:it|them) again\.?",
      f"Install it again in {TOOLS_PAGE}."),
     (r"`?\./setup\.sh install (?:cad|documents|writing|node)`?", f"Install in {TOOLS_PAGE}"),
-    (r"in the Haskap checkout, run `?\./setup\.sh`?(?: again)? to repair (?:it|them|the "
-     r"installation)", f"install it again in {TOOLS_PAGE}"),
+    ((r"in the Haskap checkout, run `?\./setup\.sh`?(?: again)? to repair (?:it|them|the "
+     r"installation)"), f"install it again in {TOOLS_PAGE}"),
     (r"which `?\./setup\.sh`? installs\b", f"which the Mac app installs in {TOOLS_PAGE}"),
     (r"[Rr]un `?\./setup\.sh`?(?: again)? to repair (?:it|them|the installation)",
      f"install it again in {TOOLS_PAGE}"),
@@ -170,8 +170,8 @@ WORDING: list[tuple[str, str]] = [
     (r"Run `?\./setup\.sh`?\.", "Choose Backend > Start / reconnect in the Haskap app."),
     (r"`?\./setup\.sh`?", "the Haskap app (Backend > Start / reconnect)"),
     # Linux package commands mean nothing on a Mac.
-    (r" ?\((?:On )?(?:Ubuntu|Ubuntu or Debian|Debian or Ubuntu): sudo apt(?:-get)? install "
-     r"[a-z0-9 .-]+\)", ""),
+    ((r" ?\((?:On )?(?:Ubuntu|Ubuntu or Debian|Debian or Ubuntu): sudo apt(?:-get)? install "
+     r"[a-z0-9 .-]+\)"), ""),
     # Where things run.
     (r"in a terminal on the execution computer", "in Terminal on this Mac"),
     (r"on the computer that runs Haskap", "in the Haskap app on this Mac"),
@@ -186,14 +186,14 @@ WORDING: list[tuple[str, str]] = [
     # What enforces a restriction (harness.catalog.enforcement): the native port's
     # Seatbelt broker, or nothing at all where no macOS path exists.
     (r"bubblewrap --unshare-net and a fresh browser profile \(harness\.specialists\.browser\)",
-     "not available in the Mac app: browser roles have no macOS sandbox yet, so they do not "
-     "run"),
+     ("not available in the Mac app: browser roles have no macOS sandbox yet, so they do not "
+     "run")),
     (r"bubblewrap --unshare-net \(harness\.specialists\.browser\)",
-     "not available in the Mac app: browser roles have no macOS sandbox yet, so they do not "
-     "run"),
+     ("not available in the Mac app: browser roles have no macOS sandbox yet, so they do not "
+     "run")),
     (r"the app-scoped terminal mode: a confined shell[\s\S]*",
-     "not available in the Mac app: the sealed network namespace this mode needs exists only "
-     "on Linux, so the mode is refused"),
+     ("not available in the Mac app: the sealed network namespace this mode needs exists only "
+     "on Linux, so the mode is refused")),
     (r"Landlock and bubblewrap", "the macOS sandbox (Seatbelt)"),
     (r"Landlock read rules", "Seatbelt read rules"),
     (r"Landlock writes only", "Seatbelt writes only"),

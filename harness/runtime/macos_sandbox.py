@@ -147,26 +147,26 @@ def doctor() -> tuple[bool, list[tuple[str, str, str, str]]]:
                        "agent execution stays blocked"))
     else:
         checks.append(("ok", "same-user controls",
-                       f"{len(same_user)}/{len(same_user)} file, secret, protected-input, "
-                       "signal, process-group, network and process-information controls hold"))
+                       (f"{len(same_user)}/{len(same_user)} file, secret, protected-input, "
+                       "signal, process-group, network and process-information controls hold")))
     installed = helper_installed()
     install_problems = macos_worker.installation_problems() if installed else []
     leaked = [k for k in macos_seatbelt.ARGUMENT_CONTROLS if observed.get(k) is True]
     if leaked:
         if installed and not install_problems and ready:
             checks.append(("warn", "process arguments and environment",
-                           "readable by any same-user process (KERN_PROCARGS2); agent tools "
-                           "run as a worker UID instead",
+                           ("readable by any same-user process (KERN_PROCARGS2); agent tools "
+                           "run as a worker UID instead"),
                            "closed for agent runs by the optional worker identity helper"))
         else:
             checks.append(("missing", "process arguments and environment",
-                           "readable by any same-user process (KERN_PROCARGS2) despite the "
-                           "policy's process-information rules",
+                           ("readable by any same-user process (KERN_PROCARGS2) despite the "
+                           "policy's process-information rules"),
                            "native agent runs stay off; nothing to install"))
     elif all(observed.get(k) is False for k in macos_seatbelt.ARGUMENT_CONTROLS):
         checks.append(("ok", "process arguments and environment",
-                       "other processes' arguments and environment are unreadable "
-                       "(KERN_PROCARGS2/KERN_PROCARGS)"))
+                       ("other processes' arguments and environment are unreadable "
+                       "(KERN_PROCARGS2/KERN_PROCARGS)")))
     else:
         checks.append(("missing", "process arguments and environment",
                        "not observed", "agent execution stays blocked"))
@@ -204,16 +204,16 @@ def _helper_rows(checks, install_problems, same_user_failed) -> None:
                            "agent execution stays blocked"))
         else:
             checks.append(("ok", "worker UID controls",
-                           f"{len(worker_expected)}/{len(worker_expected)} hold as UID {uid}, "
-                           "against an owner fixture and another slot's fixture"))
+                           (f"{len(worker_expected)}/{len(worker_expected)} hold as UID {uid}, "
+                           "against an owner fixture and another slot's fixture")))
     if not macos_worker.STAGED_WORKSPACES:
         checks.append(("missing", "workspace staging",
-                       "workflow candidates, snapshots and checks are not yet staged into "
-                       "worker run roots", "not available in this build"))
+                       ("workflow candidates, snapshots and checks are not yet staged into "
+                       "worker run roots"), "not available in this build"))
     else:
         checks.append(("ok", "workspace staging",
-                       "each run's trees are staged into its worker run root; results "
-                       "return validated through review and approval"))
+                       ("each run's trees are staged into its worker run root; results "
+                       "return validated through review and approval")))
 
 
 def verify() -> list[str]:

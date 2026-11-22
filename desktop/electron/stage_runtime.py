@@ -377,9 +377,9 @@ def stage_python(destination: Path = RUNTIME_DEFAULT, tag: str | None = None, so
             _prune_unused(destination / 'python' / 'lib')
             # The checks below run with -B so they leave no bytecode of their own behind.
             probe = subprocess.run([str(python), '-I', '-B', '-c',
-                                    'import importlib,json,sys\n'
+                                    ('import importlib,json,sys\n'
                                     f'for m in {IMPORTS!r}: importlib.import_module(m)\n'
-                                    'print(json.dumps(list(sys.version_info[:3])))'],
+                                    'print(json.dumps(list(sys.version_info[:3])))')],
                                    env=env, cwd=work, capture_output=True, text=True, timeout=300)
             if probe.returncode != 0:
                 detail = (probe.stderr.strip().splitlines() or ['no detail'])[-1]

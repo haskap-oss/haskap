@@ -224,9 +224,9 @@ def probe() -> tuple[str, list[str]]:
     LAST_CONTROLS.update(got)
     if code or got != {**macos_seatbelt.EXPECTED_CONTROLS, **EXPECTED_CONTROLS} or not intact:
         return "", [PROBE_PROBLEM]
-    return ("macOS Seatbelt Kimi Code CLI policy: every tool control holds, plus a loopback "
+    return (("macOS Seatbelt Kimi Code CLI policy: every tool control holds, plus a loopback "
             "listener made by Haskap, no bind on any address, and Kimi's hosts only through "
-            "the gate", [])
+            "the gate"), [])
 
 
 # ------------------------------------------------------------------ readiness

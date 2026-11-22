@@ -29,14 +29,14 @@ def _backend_messages() -> list[str]:
     return [*setup_routes.REFUSED.values(), cad_runtime.MISSING, doc_runtime.MISSING,
             cad_viewer.NEEDS_CAD, *connections.INSTALL.values(),
             "There is no owner to recover: run ./setup.sh to set Haskap up.",
-            "Setup is complete: the owner signs in with their email address and password. To set "
-            "a new password (or recover access), run ./setup.sh recover-owner.",
-            "The mail settings are repaired on the computer that runs Haskap: ./setup.sh "
-            "recover-owner.",
+            ("Setup is complete: the owner signs in with their email address and password. To set "
+            "a new password (or recover access), run ./setup.sh recover-owner."),
+            ("The mail settings are repaired on the computer that runs Haskap: ./setup.sh "
+            "recover-owner."),
             "Kimi sign-in needs the Kimi Code CLI on this computer; run ./setup.sh install kimi-code.",
             "The GLM Coding Plan needs Claude Code on this computer; run ./setup.sh install claude-code.",
-            "the Claude subscription needs Claude Code 2.1.311 on the execution computer. Run "
-            "./setup.sh install claude-code there",
+            ("the Claude subscription needs Claude Code 2.1.311 on the execution computer. Run "
+            "./setup.sh install claude-code there"),
             "the Codex runtime is not installed: run `./setup.sh install codex`",
             "CAD tools: broken (why). ./setup.sh install cad installs them again.",
             "./setup.sh install documents",
@@ -46,8 +46,8 @@ def _backend_messages() -> list[str]:
             "The owner has no password: run ./setup.sh recover-owner.",
             "uv is not installed: ./setup.sh installs it",
             "Run commands needs bubblewrap on this computer. Run ./setup.sh.",
-            "Bubblewrap (bwrap) is not installed, so the Kimi Code CLI cannot be kept in a sandbox "
-            "of its own.",
+            ("Bubblewrap (bwrap) is not installed, so the Kimi Code CLI cannot be kept in a sandbox "
+            "of its own."),
             "bubblewrap is not installed, and a browser session needs it",
             "Haskap did not answer. On this computer, ./setup.sh status says whether it is running."]
 
@@ -189,8 +189,8 @@ def test_compute_and_execution_computer_say_this_mac():
                         "Only This Mac has editable per-run limits."),
                        ("System checks are available on the execution computer only.",
                         "System checks are available on this Mac only."),
-                       ("Installation checks verify the files, dependencies and sandbox on the "
-                        "execution computer.",
+                       (("Installation checks verify the files, dependencies and sandbox on the "
+                        "execution computer."),
                         "Installation checks verify the files, dependencies and sandbox on this Mac.")]:
         assert platform_text.mac_text(text) == want
     out = platform_text.localize({"name": "This PC", "label": "This PC", "id": "local"})

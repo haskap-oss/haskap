@@ -109,8 +109,8 @@ def _stub(monkeypatch, replies):
 
 
 GOOD = {"codesign -dvv": (0, "Identifier=com.google.Chrome\nTeamIdentifier=EQHXZ8M8AV\n"),
-        "spctl": (0, "x: accepted\nsource=Notarized Developer ID\n"
-                     "origin=Developer ID Application: Google LLC (EQHXZ8M8AV)\n")}
+        "spctl": (0, ("x: accepted\nsource=Notarized Developer ID\n"
+                     "origin=Developer ID Application: Google LLC (EQHXZ8M8AV)\n"))}
 
 
 # Checks that a signature by the pinned team, accepted as notarized, passes for an app and a

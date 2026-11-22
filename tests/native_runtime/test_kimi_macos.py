@@ -311,8 +311,8 @@ class Card(unittest.TestCase):
             return accounts._kimi_code_route(a, {}, None)
 
     def test_not_ready_is_unsupported_with_the_readiness_reason(self):
-        r = self.route((False, "The Mac's native workflow sandbox is NOT READY, so Kimi Code "
-                               "is not started: x."))
+        r = self.route((False, ("The Mac's native workflow sandbox is NOT READY, so Kimi Code "
+                               "is not started: x.")))
         self.assertEqual(r.state, "unsupported")
         self.assertIn("NOT READY", r.reason)
 

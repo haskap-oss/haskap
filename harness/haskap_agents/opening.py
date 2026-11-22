@@ -86,12 +86,12 @@ _GROUP_WORDS = {
     "code": "security review", "dependencies": "dependency checks", "apps": "app security",
     "docs": "docs review", "pages": "page review"}
 # Requests that need no pack, for when the installed ones are too few.
-_PLAIN_AGENT = (("Review my changes", "Make an agent that reviews my changes before I share them "
-                 "and lists what to fix."),
-                ("Write the changelog", "Make an agent that writes the changelog from my "
-                 "commits."),
-                ("Explain my code", "Make an agent that explains a part of my code in plain "
-                 "words."))
+_PLAIN_AGENT = (("Review my changes", ("Make an agent that reviews my changes before I share them "
+                 "and lists what to fix.")),
+                ("Write the changelog", ("Make an agent that writes the changelog from my "
+                 "commits.")),
+                ("Explain my code", ("Make an agent that explains a part of my code in plain "
+                 "words.")))
 
 
 # Returns: The signals of the repository at ``root`` (a set of words such as "code", "web",

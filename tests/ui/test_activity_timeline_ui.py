@@ -89,8 +89,8 @@ TURN = [
     ("call", "workspace_run", {"command": "echo 'No module named matplotlib' >&2; exit 1"}),
     ("call", "workspace_run", {"command": "pip install matplotlib"}),
     ("wait", "end"),
-    ("text", "Chrome’s Energy Saver caps the laptop at 30 fps; the numbers are in "
-             "notes/findings.md."),
+    ("text", ("Chrome’s Energy Saver caps the laptop at 30 fps; the numbers are in "
+             "notes/findings.md.")),
 ]
 
 LIVE = """const tl = document.querySelector('[data-part=np-timeline][data-state=working]');

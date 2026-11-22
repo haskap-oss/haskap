@@ -153,10 +153,10 @@ class ProcessVisibility(unittest.TestCase):
         policy = macos_seatbelt.profile([work])
         commands = [
             [sys.executable, "-I", "-S", "-c",
-             "import subprocess,os;print(subprocess.run(['/bin/echo','kid'],capture_output=True,"
-             "text=True).stdout.strip(),os.cpu_count()>0,os.uname().sysname)"],
-            ["/bin/sh", "-c", "git init -q repo && cd repo && git -c user.email=a@b -c user.name=a "
-             "commit -q --allow-empty -m x && git log --oneline | wc -l"],
+             ("import subprocess,os;print(subprocess.run(['/bin/echo','kid'],capture_output=True,"
+             "text=True).stdout.strip(),os.cpu_count()>0,os.uname().sysname)")],
+            ["/bin/sh", "-c", ("git init -q repo && cd repo && git -c user.email=a@b -c user.name=a "
+             "commit -q --allow-empty -m x && git log --oneline | wc -l")],
             ["/bin/sh", "-c", "sleep 0.1 & wait; echo waited"],
         ]
         if shutil.which("clang", path="/usr/bin"):
@@ -167,8 +167,8 @@ class ProcessVisibility(unittest.TestCase):
             grants = [str(Path(node).resolve().parents[1])]
             grants += [p for p in ("/opt/homebrew/etc",) if os.path.isdir(p)]
             policy = macos_seatbelt.profile([work], readable=grants)
-            commands.append([node, "-e", "console.log(require('child_process').execSync('echo nodekid')"
-                                         ".toString().trim(), require('os').cpus().length>0)"])
+            commands.append([node, "-e", ("console.log(require('child_process').execSync('echo nodekid')"
+                                         ".toString().trim(), require('os').cpus().length>0)")])
         for argv in commands:
             done = subprocess.run([macos_seatbelt.SANDBOX_EXEC, "-p", policy, *argv], cwd=work,
                                   capture_output=True, text=True, timeout=120,

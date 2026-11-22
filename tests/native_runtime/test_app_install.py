@@ -87,9 +87,9 @@ class NativeClaudeInstall(_Env):
     def test_installs_the_published_bytes_into_the_data_folder_and_find_accepts_them(self):
         line, seen = self.run_install(FAKE_CLAUDE)
         dest = self.tc / "native-claude" / native_claude.SUPPORTED_VERSION / "claude"
-        self.assertEqual(seen, [f"https://downloads.claude.ai/claude-code-releases/"
+        self.assertEqual(seen, [(f"https://downloads.claude.ai/claude-code-releases/"
                                 f"{native_claude.SUPPORTED_VERSION}/"
-                                f"{native_claude._DOWNLOAD_PLATFORM[platform.machine()]}/claude"])
+                                f"{native_claude._DOWNLOAD_PLATFORM[platform.machine()]}/claude")])
         self.assertIn("installed at", line)
         self.assertEqual(dest.read_bytes(), FAKE_CLAUDE)
         self.assertEqual(dest.stat().st_mode & 0o777, 0o755)
