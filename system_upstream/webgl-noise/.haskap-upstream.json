@@ -1,0 +1,12 @@
+{
+  "repo": "https://github.com/stegu/webgl-noise",
+  "commit": "22434e04d7753f7e949e8d724ab3da2864c17a0f",
+  "tag": "",
+  "licence": "MIT",
+  "imported": "2026-11-22",
+  "tree_sha256": "7083c8a7e1e62469fc67d1b7c7ae0d0bed539b3f10c70bc0bd1a4950be50fd2a",
+  "paths": [
+    "LICENSE",
+    "src"
+  ]
+}

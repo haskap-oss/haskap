@@ -124,7 +124,9 @@ ASSET_FILES = {p.relative_to(ASSETS).as_posix(): p for p in ASSETS.rglob("*")
 # viewer of a glTF result (harness.ui.model_frame, /model3d-frame/, sandboxed by its own policy),
 # the PDF viewer of a PDF result (harness.ui.pdf_view, /pdf-frame/, sandboxed by its own policy)
 # and a run's web or game build (harness.ui.result_view, /result-frame/, sandboxed by its own
-# policy). Audio and video results play from blobs the page fetched itself (media-src blob:).
+# policy), and the sealed frame a background of the person's own code runs in
+# (harness.ui.background_frame, /background-frame/, sandboxed by its own policy). Audio and
+# video results, and a background video, play from blobs the page holds itself (media-src blob:).
 PAGE_POLICY = ("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
                "font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; "
                "frame-src 'self'; media-src blob:; "
@@ -3766,6 +3768,28 @@ class Handler(BaseHTTPRequestHandler):
             # Its opaque origin loads these module scripts as cross-origin requests.
             self.send_header("Access-Control-Allow-Origin", "*")
             self.send_header("Content-Security-Policy", model_frame.policy())
+            self.end_headers()
+            self.wfile.write(found[0])
+            return None
+
+        if path.startswith("/background-frame/"):
+            # The page's background: the sealed frame a background of the person's own code runs
+            # in (no data, sandboxed by its own policy: an opaque origin, no network, embeddable
+            # by this server's page only) and the noise functions pinned by sha256 that every
+            # background shader is given (harness.ui.background_frame).
+            from harness.ui import background_frame
+
+            found = background_frame.frame_file(path[len("/background-frame/"):])
+            if found is None:
+                return self._json(404, {"error": "no such file"})
+            self.send_response(200)
+            self.send_header("Content-Type", found[1])
+            self.send_header("Content-Length", str(len(found[0])))
+            self.send_header("X-Frame-Options", "SAMEORIGIN")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("Content-Security-Policy", background_frame.POLICY)
             self.end_headers()
             self.wfile.write(found[0])
             return None

@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' data: blob:; style-src 'unsafe-inline' data: blob:; img-src data: blob:; media-src data: blob:; font-src data:; worker-src blob:; base-uri 'none'; form-action 'none'">
+<title>Background</title>
+<style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent}</style>
+</head>
+<body>
+<script>
+// harness/ui/background_frame/index.html: the sealed frame a background of the person's own code
+// (an .html or .js file) runs in (page/ambient_background.js). It is served sandboxed (an opaque
+// origin, scripts only, no network: harness.ui.background_frame.POLICY) and embedded with
+// sandbox="allow-scripts" and pointer-events none, so the code never reaches Haskap's page, the
+// session or the network, and never sees the pointer. The page posts the code once ({type: 'run',
+// kind: 'html' | 'js', code}); {type: 'pause', paused} holds requestAnimationFrame (a still frame
+// under reduced motion, a hidden tab, or Pause).
+(() => {
+  'use strict';
+  let started = false, paused = false;
+  const queue = [], raf = window.requestAnimationFrame.bind(window);
+  window.requestAnimationFrame = fn => { if (!paused) return raf(fn); queue.push(fn); return 0; };
+  const run = (kind, code) => {
+    const html = kind === 'js'
+      ? '<!doctype html><meta charset="utf-8"><style>html,body{margin:0;width:100%;height:100%;overflow:hidden}</style><body><script>' + code.replace(/<\/script/gi, '<\\/script') + '<\/script>'
+      : code;
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    document.head.replaceChildren(...[...doc.head.childNodes].map(n => document.importNode(n, true)));
+    for (const a of doc.body.attributes) document.body.setAttribute(a.name, a.value);
+    document.body.replaceChildren(...[...doc.body.childNodes].map(n => document.importNode(n, true)));
+    // Scripts brought in this way do not run: each is made again, in order, so it does.
+    for (const old of [...document.querySelectorAll('script')]) {
+      const s = document.createElement('script');
+      for (const a of old.attributes) s.setAttribute(a.name, a.value);
+      s.textContent = old.textContent; old.replaceWith(s);
+    }
+  };
+  addEventListener('message', e => {
+    if (e.source !== parent) return;
+    const d = e.data || {};
+    if (d.type === 'pause') {
+      paused = !!d.paused;
+      if (!paused) for (const fn of queue.splice(0)) raf(fn);
+      return;
+    }
+    if (d.type !== 'run' || started || typeof d.code !== 'string') return;
+    started = true; run(d.kind === 'js' ? 'js' : 'html', d.code);
+  });
+  parent.postMessage({type: 'background-frame-ready'}, '*');
+})();
+</script>
+</body>
+</html>

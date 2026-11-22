@@ -89,14 +89,16 @@
     return out;
   }
   function cleanStyle(src){const out={};for(const key of Object.keys(STYLE_DEFAULT))out[key]=Object.hasOwn(CHOICES[key],src?.[key])?src[key]:STYLE_DEFAULT[key];return out;}
-  // A theme's background, as the background module keeps it (page/ambient_background.js): an
-  // animation of one's own comes as its checked spec (custom), never as code or CSS.
+  // A theme's background, as the background module keeps it (page/ambient_background.js): a
+  // ready-made one by name with its settings, or one of the person's own by its item in Yours
+  // (a shader's code is never kept in the theme). A removed one (Bokeh, an animation made of
+  // layers) loads as None.
   function cleanBackground(src){
     const B=window.HaskapBackdrop;
     if(!src||typeof src!=='object')return {effect:'off'};
-    if(B?.validate){const v=B.validate({...src,version:1});const out={};for(const key of ['effect','colors','intensity','speed','paused','image','dim','blur','custom'])if(v[key]!==undefined)out[key]=v[key];return out;}
-    // Without the background module: a name it offers, else None (a removed one loads as None).
-    return {effect:['aurora','silk','tide','bokeh'].includes(src.effect)?src.effect:'off'};
+    if(B?.validate){const v=B.validate({...src,version:1});const out={};for(const key of ['effect','paused','image','item','name','values','dim','blur'])if(v[key]!==undefined)out[key]=v[key];return out;}
+    // Without the background module: a name it offers, else None.
+    return {effect:['aurora','silk','tide','fog','clouds','northern'].includes(src.effect)?src.effect:'off'};
   }
   // One theme record (built-in, saved or the wizard's draft), checked as strictly as the live
   // preferences; a broken entry is dropped, never repaired into live values.
@@ -520,7 +522,7 @@
     if(v)prefs.colors=variantColors(BUILTINS[id],v.id);
     const label=t.label+(v&&v.id!=='base'?' · '+v.name:'');
     persist(label+' theme applied.');
-    try{window.HaskapBackdrop?.apply?.({effect:'off',...(t.background||{})});}catch(_){}
+    try{window.HaskapBackdrop?.apply?.({effect:'off',image:'',item:'',name:'',values:{},...(t.background||{})});}catch(_){}
     if(!quiet)announce(label+' theme applied.');
     return true;
   }
@@ -533,18 +535,19 @@
     if(at>=0)prefs.savedThemes[at]=theme;else prefs.savedThemes=[...prefs.savedThemes,theme].slice(-24);
     persist(theme.name+' theme saved.');choose(theme.id,true);changedThemes();return theme.id;
   }
-  // Deletes the person's theme id (its background picture too); the theme in use goes back to
+  // Deletes the person's theme id (its own background picture too, never one kept in Yours, an
+  // img-y- key); the theme in use goes back to
   // Opal · Pearl. Returns: true when it was deleted.
   function deleteTheme(id){const theme=savedOf(id);if(!theme)return false;
     prefs.savedThemes=prefs.savedThemes.filter(x=>x.id!==id);
-    if(theme.background?.image)try{window.HaskapBackdrop?.images?.remove(theme.background.image);}catch(_){}
+    if(theme.background?.image&&!theme.background.image.startsWith('img-y-'))try{window.HaskapBackdrop?.images?.remove(theme.background.image);}catch(_){}
     if(prefs.theme===id)choose('pearl',true);
     persist(theme.name+' theme deleted.');announce(theme.name+' theme deleted.');changedThemes();return true;}
   // Copies theme id (built-in or saved) as a new theme of the person's own, not applied.
   // Returns: the copy's id, or ''.
   async function duplicateTheme(id){const t=resolve(id);if(!t||prefs.savedThemes.length>=24)return '';
     const copy={...clone(t),id:newThemeId(),name:(t.label+' copy').slice(0,40)};
-    if(copy.background?.image){const key='img-'+copy.id.slice(3);try{if(await window.HaskapBackdrop?.images?.copy(copy.background.image,key))copy.background.image=key;else copy.background={effect:'off'};}catch(_){copy.background={effect:'off'};}}
+    if(copy.background?.image&&!copy.background.image.startsWith('img-y-')){const key='img-'+copy.id.slice(3);try{if(await window.HaskapBackdrop?.images?.copy(copy.background.image,key))copy.background.image=key;else copy.background={effect:'off'};}catch(_){copy.background={effect:'off'};}}
     const theme=cleanTheme(copy);if(!theme)return '';
     prefs.savedThemes=[...prefs.savedThemes,theme];persist(theme.name+' saved.');announce(theme.name+' saved.');changedThemes();return theme.id;}
   // The themes, in order: built-in, then the person's own.
@@ -584,9 +587,9 @@
   }
   function field(label){const wrap=make('label','as-field');wrap.append(make('span',null,label));return wrap;}
   function range(label,key,value,suffix){const wrap=field(label),head=wrap.firstChild,out=make('output','as-value',prefs.material[key]===undefined?'Default':value+suffix),input=make('input');head.append(out);input.type='range';input.min=LIMITS[key][0];input.max=LIMITS[key][1];input.step=2;input.value=value;input.setAttribute('aria-label',label);input.oninput=()=>{const n=Number(input.value);prefs.material[key]=n;out.textContent=n+suffix;input.setAttribute('aria-valuetext',n+suffix);persist();};wrap.append(input);return wrap;}
-  const BACKGROUND_NAMES={off:'None',aurora:'Aurora',silk:'Silk',tide:'Tide',bokeh:'Bokeh',custom:'Your own animation',image:'Your picture'};
-  // The name Settings shows for background b: an animation of one's own by the name it was given.
-  const backgroundName=b=>b?.effect==='custom'&&b.custom?.name?b.custom.name:(BACKGROUND_NAMES[b?.effect]||'None');
+  const BACKGROUND_NAMES={off:'None',aurora:'Aurora',silk:'Silk',tide:'Tide',fog:'Fog',clouds:'Clouds',northern:'Northern lights',shader:'Your shader',code:'Your code',video:'Your video',image:'Your picture'};
+  // The name Settings shows for background b: one of the person's own by the name it was given.
+  const backgroundName=b=>['shader','code','video','image'].includes(b?.effect)&&b.name?b.name:(BACKGROUND_NAMES[b?.effect]||'None');
   // Settings, Voice and look: every theme as a tile (built-in first, then the person's own with
   // Edit, Duplicate and Delete under each), Create a theme, the background, the sidebar's width
   // and Reset appearance. Choosing a tile applies that theme at once, on this browser.
@@ -637,7 +640,11 @@
     const bg=make('div','as-row as-background-row'),bgText=make('div','as-grow'),bgName=make('span');bgText.append(make('b',null,'Background'),bgName);
     const bgButton=make('button',null,'Change background');bgButton.type='button';bgButton.id='as-change-background';bgButton.setAttribute('aria-haspopup','dialog');bgButton.onclick=()=>wizard()?.openBackground();
     bg.append(bgText,bgButton);host.append(bg);
-    const paintBackground=()=>{const b=window.HaskapBackdrop?.get?.();bgName.textContent=b?backgroundName(b)+(b.effect!=='off'&&b.paused?' (paused)':''):'None';};
+    // A background that is heavy on this computer is said (never refused).
+    const bgWarn=make('p','set-d');bgWarn.style.margin='2px 0 0';bgWarn.id='as-background-heavy';bgWarn.hidden=true;bgText.append(bgWarn);
+    const paintBackground=()=>{const b=window.HaskapBackdrop?.get?.();bgName.textContent=b?backgroundName(b)+(b.effect!=='off'&&b.paused?' (paused)':''):'None';
+      const st=window.HaskapBackdrop?.state?.();bgWarn.hidden=!(st&&st.heavy&&b&&b.effect!=='off');bgWarn.textContent='This background is heavy on this computer; on battery it may drain faster.';};
+    setTimeout(paintBackground,1500);
     paintBackground();if(window.HaskapBackdrop?.subscribe){const off=window.HaskapBackdrop.subscribe(()=>{if(host&&!host.isConnected){off();return;}paintBackground();});}
     const layout=make('div','as-row');layout.append(range('Sidebar width','sidebarWidth',prefs.material.sidebarWidth??246,' px'));host.append(layout);
     function updateTheme(){const vt=BUILTINS[prefs.theme],vv=vt&&vt.variants.find(x=>x.id===prefs.variant);currentTheme.textContent='In use: '+labelOf_(prefs.theme)+(vv&&vv.id!=='base'?' · '+vv.name:'');for(const d of dots)d.setAttribute('aria-pressed',String(d.dataset.theme===prefs.theme&&d.dataset.variant===prefs.variant));for(const item of tiles)item.button.setAttribute('aria-pressed',String(prefs.theme===item.id));copy.textContent=BUILTINS[prefs.theme]?'Change a copy of this theme':savedOf(prefs.theme)?'Edit this theme':'Save this look as a theme';}
