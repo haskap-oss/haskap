@@ -595,11 +595,19 @@ def pid() -> int:
     except (OSError, ValueError):
         return 0
     try:
-        out = subprocess.run(["/bin/ps", "-o", "comm=", "-p", str(n)], capture_output=True,
+        # Reaped first when it is an ended child of this process (a zombie still answers kill).
+        if os.waitpid(n, os.WNOHANG)[0] == n:
+            return 0
+    except ChildProcessError:
+        pass
+    except OSError:
+        return 0
+    try:
+        out = subprocess.run(["/bin/ps", "-o", "stat=,comm=", "-p", str(n)], capture_output=True,
                              text=True, timeout=10, check=False, env=subprocess_env()).stdout
     except (OSError, subprocess.TimeoutExpired):
         return n
-    return n if "vfkit" in out else 0
+    return n if "vfkit" in out and not out.strip().startswith("Z") else 0
 
 
 # Makes the VM (nothing is started): the runner installed, the image downloaded and checked,

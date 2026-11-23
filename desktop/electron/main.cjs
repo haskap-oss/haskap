@@ -217,7 +217,7 @@ if(!app.requestSingleInstanceLock())app.quit();else{
 // A signal quits the normal way; if the app is still alive a few seconds later (a quit that waits on something that never answers, as when the screen is locked), the backend is stopped, bounded, and the app exits.
   let signalTimer=null;const onSignal=()=>{app.quit();armQuitWatchdog();};
   // Any quit (a signal through Node, or Chromium's own SIGTERM shutdown, which reaches only before-quit) arms the same bounded fallback.
-  app.on('before-quit',()=>armQuitWatchdog());
+  app.on('before-quit',()=>{if(backend==='native-macos')armQuitWatchdog();});
   function armQuitWatchdog(){if(signalTimer)return;const force=()=>app.exit(0);signalTimer=setTimeout(()=>{if(backend!=='native-macos'){force();return;}let stop;try{stop=Promise.race([Promise.resolve(runtime.stopLocal()),new Promise(resolve=>setTimeout(resolve,3000))]);}catch{force();return;}stop.then(force,force);},Number(process.env.HASKAP_QUIT_GRACE_MS)||5000);if(typeof signalTimer.unref==='function')signalTimer.unref();}
   if(typeof process.on==='function')for(const sig of ['SIGTERM','SIGINT','SIGHUP'])process.on(sig,onSignal);
   app.on('activate',()=>{if(!workspace&&!startup)createStartup();else(workspace||startup).show();});app.on('window-all-closed',()=>{if(process.platform!=='darwin')app.quit();});

@@ -66,7 +66,8 @@ def plan_from(data: dict):
               agent_jails=jails, browser_uploads=paths(data.get("browser_uploads")),
               offered_skills=Path(data["offered_skills"]) if data.get("offered_skills") else None,
               login_shell=Path(data["login_shell"]) if data.get("login_shell") else None,
-              hosts=tuple(data.get("hosts") or ()))
+              hosts=tuple(data.get("hosts") or ()),
+              mac_grants=tuple(data.get("mac_grants") or ()))
     return LaunchPlan(**kw)
 
 

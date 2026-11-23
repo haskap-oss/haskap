@@ -196,6 +196,7 @@ def test_covered_places_are_denied(place):
 # as an empty folder, as on Linux (Codex lists its agents folder and stops on a refusal).
 def test_a_covered_place_not_there_reads_empty_and_cannot_be_written(place):
     hidden = place.work / "home" / "agents"
+    hidden.parent.mkdir()
     layout = jail.JailSpec(chdir=place.work, mounts=(
         jail.rw(place.work), ("--tmpfs", str(hidden)), ("--remount-ro", str(hidden))))
     j = build(place, layout)

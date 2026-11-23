@@ -170,7 +170,12 @@ def new_mark():
         path = os.path.join(MARK_DIR, name)
         try:
             if name != os.path.basename(MARK_PROBE) and os.lstat(path).st_mtime < old:
-                os.unlink(path)
+                # Never the mark of a launch still running (a service that lasts for days).
+                from harness.runtime import macos_process
+
+                left = name[len(os.path.basename(MARK_PREFIX)):]
+                if _MARK.fullmatch(left) and not macos_process.jail_members(left):
+                    os.unlink(path)
         except OSError:
             pass
     return mark
