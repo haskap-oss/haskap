@@ -142,8 +142,13 @@ def _dummy() -> str:
 # Returns: True only when the password hashes to the stored digest (compared
 #   with hmac.compare_digest). False for an empty or over-long password or an
 #   unparsable stored hash; those cases still compute one hash at this
-#   version's parameters, so they take about as long as a real check.
+#   version's parameters, so they take about as long as a real check. Also False
+#   (never an error) for a password that is not UTF-8 text.
 def verify(password: str, stored: str) -> bool:
+    try:
+        password.encode("utf-8")
+    except UnicodeEncodeError:      # a lone surrogate: no password can be this
+        password = ""
     parsed = _parse(stored)
     if parsed is None or not password or len(password) > MAX_LENGTH:
         _scrypt(password[:MAX_LENGTH] if password else "x", b"\0" * SALT_BYTES, LOG_N, R, P)
