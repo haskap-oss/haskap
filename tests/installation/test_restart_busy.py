@@ -11,10 +11,13 @@ from __future__ import annotations
 
 import contextlib
 import os
+import shutil
 import signal
 import subprocess
 import sys
 import time
+
+import pytest
 
 from harness import install
 from harness.runtime import run_control
@@ -39,7 +42,19 @@ def _record_helper(ui_pid: int, child: int) -> None:
 
 # The idle Kimi Code server does not make the UI busy, but any other live child (a run or a
 #   conversation turn) does.
-def test_busy_ignores_the_idle_kimi_server_but_counts_a_real_child():
+@pytest.fixture(params=["proc", "ps"])
+def process_table(request, monkeypatch):
+    # Linux reads /proc; where there is none (macOS) ps -A is read instead.
+    if request.param == "ps":
+        if shutil.which("ps") is None:
+            pytest.skip("no ps here")
+        real = os.path.isdir
+        monkeypatch.setattr(install.os.path, "isdir",
+                            lambda p: False if str(p) == "/proc/self" else real(p))
+    return request.param
+
+
+def test_busy_ignores_the_idle_kimi_server_but_counts_a_real_child(process_table):
     parent = subprocess.Popen([sys.executable, "-c", PARENT], stdout=subprocess.PIPE, text=True,
                               start_new_session=True)
     helper = other = 0
