@@ -131,20 +131,49 @@ def inherited_listener_rules(port):
 # dropped or changed by the process it confines. So each marked policy denies reading
 # MARK_PROBE and allows reading MARK_PREFIX + its mark (32 random hex digits); the trusted side
 # asks the kernel (sandbox_check) which processes of this user answer both that way
-# (harness.runtime.macos_process.jail_members, which names the same paths). Both are under
-# /private/var/empty, root's own empty folder, so neither rule opens anything.
-MARK_PREFIX = "/private/var/empty/haskap-jail-"
+# (harness.runtime.macos_process.jail_members, which names the same paths). sandbox_check
+# answers "denied" for a path that does not exist (measured on macOS 27), so both are real,
+# empty files of this user's own (MARK_DIR, 0700, made by new_mark), named by their resolved
+# path; each grant opens one empty file and nothing else.
+def _mark_dir():
+    import pwd
+
+    home = pwd.getpwuid(os.getuid()).pw_dir
+    return os.path.realpath(os.path.join(home, "Library", "Caches", "org.haskap.jail-marks"))
+
+
+MARK_DIR = _mark_dir()
+MARK_PREFIX = MARK_DIR + "/jail-"
 MARK_PROBE = MARK_PREFIX + "probe"
+# Marks older than this are removed when a new one is made (a launch lasts far less).
+MARK_KEEP_SECONDS = 7 * 24 * 3600
 _MARK = re.compile(r"[0-9a-f]{32}")
 _MARKED = re.compile(r'\(allow file-read-data \(literal "' + re.escape(MARK_PREFIX)
                      + r'([0-9a-f]{32})"\)\)')
 
 
 # Returns: A new mark for one policy (``mark_rules``).
+# The mark's file and MARK_PROBE are made (empty, this user's only) before it is returned.
+# Errors: OSError when they cannot be made.
 def new_mark():
     import secrets
+    import time
 
-    return secrets.token_hex(16)
+    os.makedirs(MARK_DIR, mode=0o700, exist_ok=True)
+    os.chmod(MARK_DIR, 0o700)
+    mark = secrets.token_hex(16)
+    for path in (MARK_PROBE, MARK_PREFIX + mark):
+        if not os.path.isfile(path):
+            os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600))
+    old = time.time() - MARK_KEEP_SECONDS
+    for name in os.listdir(MARK_DIR):
+        path = os.path.join(MARK_DIR, name)
+        try:
+            if name != os.path.basename(MARK_PROBE) and os.lstat(path).st_mtime < old:
+                os.unlink(path)
+        except OSError:
+            pass
+    return mark
 
 
 # Returns: The rules that mark a policy ``mark`` (``new_mark``): MARK_PROBE denied, its own path

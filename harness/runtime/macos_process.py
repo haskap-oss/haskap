@@ -249,12 +249,11 @@ def send(pid: int, start: str, sig: int) -> bool:
 
 # A launch's Seatbelt mark (harness.runtime.macos_seatbelt.mark_rules): its policy denies
 # reading MARK_PROBE, as every policy built here does, and allows reading one path no other
-# policy names, ``mark_path(mark)``. Both are under /private/var/empty, which is root's, empty
-# and never created in, so neither grant opens anything. A policy cannot be dropped or changed
+# policy names, ``mark_path(mark)``. Both are real empty files of this user's
+# (macos_seatbelt.MARK_DIR): sandbox_check answers "denied" for a path that does not exist. A policy cannot be dropped or changed
 # by the process it confines and is inherited by everything it starts, whatever group or
 # session that moves to, so the mark finds every process of the launch, from outside.
-MARK_PREFIX = "/private/var/empty/haskap-jail-"
-MARK_PROBE = MARK_PREFIX + "probe"
+from harness.runtime.macos_seatbelt import MARK_PREFIX, MARK_PROBE  # noqa: E402
 MARK_OPERATION = "file-read-data"
 _MARK = re.compile(r"[0-9a-f]{32}")
 # sandbox.h: SANDBOX_FILTER_PATH; the library's own SANDBOX_CHECK_NO_REPORT (so a check
