@@ -1,6 +1,6 @@
 # tests/support/procs.py
 # Purpose: Lists the processes a test started, read from /proc.
-# Used by: tests/delegation/test_delegation_stop.py, tests/execution/test_launch_contract.py,
+# Used by: tests/conftest.py (codex_runtimes), tests/delegation/test_delegation_stop.py, tests/execution/test_launch_contract.py,
 #   tests/subscriptions/test_claude_runtime.py, tests/support/claude_fixture.py,
 #   tests/support/run_diag.py and 12 other test modules.
 # For the checks that what a test started has ended. They count only this process's
@@ -68,6 +68,22 @@ def _zombie(pid: int) -> bool:
         return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] == "Z"
     except (OSError, IndexError):
         return False
+
+
+# Lists the Codex app-servers below this process (the confined runtime's bwrap processes and
+# the runtime itself: every process whose arguments name a codex binary and ``app-server``).
+# Returns: pid to (start time in clock ticks since boot, argv); zombies left out.
+def codex_runtimes() -> dict[int, tuple[int, list[str]]]:
+    out = {}
+    for pid, argv in started_here().items():
+        if "app-server" not in argv or not any(os.path.basename(a) == "codex" for a in argv):
+            continue
+        try:
+            start = int(Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[19])
+        except (OSError, IndexError, ValueError):
+            continue
+        out[pid] = (start, argv)
+    return out
 
 
 # Lists this process's descendants and, with `holding`, every process whose arguments name
