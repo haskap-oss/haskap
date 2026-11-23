@@ -47,8 +47,11 @@ def _setup(tmp_path, monkeypatch, connected):
 
     _entry(monkeypatch, "writer", "anthropic-messages",
            {"api_key": "proxy", "claude_sub": "native", "chatgpt_sub": "rehost"})
+    # An agent whose manifest marks API keys unsupported (only its own plan): on the run's
+    # Anthropic key it cannot run at all, so its step moves to a model it can use. (Every
+    # pairing a manifest declares runs as declared: Haskap's proxy translates the protocol.)
     coder = _entry(monkeypatch, "coder", "openai-responses",
-                   {"api_key": "proxy", "chatgpt_sub": "native"})
+                   {"api_key": "unsupported", "chatgpt_sub": "native"})
     monkeypatch.setattr(hosting, "connected_refs", lambda *a, **k: list(connected))
     w = World(tmp_path, monkeypatch)
     w.script = {"writer": _done, "coder": _done}
