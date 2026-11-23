@@ -2,8 +2,14 @@
   "name": "haskap-promptfoo-entry",
   "private": true,
   "dependencies": {
-    "promptfoo": "0.125.1",
+    "promptfoo": "0.125.1"
+  },
+  "optionalDependencies": {
     "@libsql/linux-x64-gnu": "0.5.29",
-    "@esbuild/linux-x64": "0.28.2"
+    "@libsql/darwin-arm64": "0.5.29",
+    "@libsql/darwin-x64": "0.5.29",
+    "@esbuild/linux-x64": "0.28.2",
+    "@esbuild/darwin-arm64": "0.28.2",
+    "@esbuild/darwin-x64": "0.28.2"
   }
 }
