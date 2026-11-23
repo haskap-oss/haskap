@@ -539,10 +539,15 @@ def mentioned(doc: dict, text: str) -> list[dict]:
     found = []
     for x in doc.get("guests") or []:
         names = {x["name"], x["id"]} | ({x["handle"]} if x.get("handle") else set())
-        hits = [m.start() for n in names for m in re.finditer(
-            r"(?<![\w@])@" + re.escape(n) + r"\b", text, re.IGNORECASE)]
+        # Not followed by a word character or a dash: "@reviewer-2" names the guest
+        # "reviewer-2", not "reviewer" (the same edge _uninvited_saved uses).
+        hits = [(m.start(), m.end()) for n in names if n for m in re.finditer(
+            r"(?<![\w@])@" + re.escape(n) + r"(?![\w-])", text, re.IGNORECASE)]
         if hits:
             found.append((min(hits), x))
+    # A longer name at the same place wins ("@Reviewer 2" is "Reviewer 2", not "Reviewer").
+    found = [(h, x) for h, x in found
+             if not any(h2[0] == h[0] and h2[1] > h[1] and x2 is not x for h2, x2 in found)]
     return [x for _, x in sorted(found, key=lambda t: t[0])]
 
 

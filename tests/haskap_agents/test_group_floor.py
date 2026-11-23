@@ -459,3 +459,20 @@ def test_a_saved_agent_with_mention_off_is_refused_and_max_guests_holds(tmp_path
     groupchat.invite(cid, "critic", available=BOTH, root=tmp_path)
     with pytest.raises(AgentError, match="at most 1 guests"):
         groupchat.post(cid, "@Login Auditor and you?", root=tmp_path, opener=op)
+
+
+# "@reviewer-2" names the guest "reviewer-2" only, not "reviewer" as well, and "@Reviewer 2" the
+# longer name; a name before "," or "." still counts, and an address is not a mention.
+def test_a_mention_names_the_longest_guest_it_spells():
+    doc = {"guests": [{"id": "a1", "name": "Checker", "handle": "checker"},
+                      {"id": "a2", "name": "Checker 2", "handle": "checker-2"}]}
+
+    def ids(text):
+        return [x["id"] for x in groupchat.mentioned(doc, text)]
+
+    assert ids("@checker-2 look") == ["a2"]
+    assert ids("@Checker 2 look") == ["a2"]
+    assert ids("@checker, look") == ["a1"]
+    assert ids("@checker and @checker-2") == ["a1", "a2"]
+    assert ids("write to me@checker.com") == []
+    assert ids("@checker-x look") == []
