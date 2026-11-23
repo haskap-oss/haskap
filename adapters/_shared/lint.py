@@ -40,8 +40,13 @@ def sarif_log(driver: dict, results: list[dict]) -> dict:
 # Returns: ``uri`` as a path relative to ``workspace`` (a file:// address, an absolute path or
 #   a ./ path made so); other addresses unchanged.
 def relative(uri: str, workspace: Path) -> str:
+    from urllib.parse import unquote
+
     root = str(Path(workspace).resolve()).rstrip("/") + "/"
-    uri = uri.removeprefix("file://").removeprefix(root)
+    # A file:// URI is percent-encoded (a space is %20); a bare path is taken as it is.
+    if uri.startswith("file://"):
+        uri = unquote(uri.removeprefix("file://"))
+    uri = uri.removeprefix(root)
     return uri.removeprefix("./")
 
 

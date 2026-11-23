@@ -461,3 +461,13 @@ def test_typos_on_a_clean_repository_completes_with_no_findings(mode, tmp_path):
     outcome, out = _check(mode, "typos", ws, tmp_path)
     assert outcome.status == "completed", outcome
     assert _results(out) == [] and "(none)" in outcome.detail
+
+
+def test_a_file_uri_with_a_space_is_made_relative_and_decoded(tmp_path):
+    from adapters._shared import lint
+
+    ws = tmp_path / "my repo"
+    ws.mkdir()
+    root = str(ws.resolve()).replace(" ", "%20")
+    assert lint.relative(f"file://{root}/a%20b.sh", ws) == "a b.sh"
+    assert lint.relative(f"{ws.resolve()}/c.sh", ws) == "c.sh"
