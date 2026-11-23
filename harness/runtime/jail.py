@@ -258,6 +258,9 @@ def argv(layout: JailSpec, inner: Sequence[str], *, missing: Exception) -> list[
         from harness.runtime import env_exec
 
         cmd += ("--ro-bind", layout.env_exec or env_exec.__file__, ENV_EXEC_INSIDE)
+    if layout.root is None:
+        # No network of its own: no name lookups through the host's resolver either.
+        cmd += host_view.resolver_hidden(cmd)
     run = started(layout, inner)
     if layout.root_ro:
         # Last: bwrap makes the mount points of everything above on the root first.

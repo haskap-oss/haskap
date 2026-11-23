@@ -143,10 +143,12 @@ def main() -> int:
                                + __import__("shlex").quote(str(installed / "venv/pyvenv.cfg")))
             home = (cfg.stdout or "").strip().splitlines()
             interpreter = [str(Path(home[0]).parent)] if cfg.returncode == 0 and home else []
-            plan = {"argv": [str(python), "-I", str(work / "probe.py"), 
+            plan = {"argv": [str(python), "-I", str(work / "probe.py"),
                              # In hex, as base.PROBE reads them.
                              "/home/haskap".encode().hex(),
-                             "/home/haskap/haskap-data".encode().hex()],
+                             # A guest folder with something in it that the jail is given
+                             # nothing under: its login keys' folder.
+                             "/home/haskap/.ssh".encode().hex()],
                     "env": {"HTTPS_PROXY": f"http://127.0.0.1:{broker.PROXY_PORT}",
                             "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"},
                     "chdir": str(work), "ro": [str(installed), *interpreter],
@@ -181,14 +183,27 @@ def main() -> int:
             print(f"entry run: {took} s; probe: " + json.dumps(probe))
             good &= base._report("the entry started in the VM's sandbox", bool(probe),
                                  str(ended.get("output"))[-400:])
-            good &= base._report("the guest's own home is not readable from the jail",
+            good &= base._report("the guest's own files are not readable from the jail",
                                  str(probe.get("documents")).startswith("refused:"),
                                  str(probe.get("documents")))
             good &= base._report("no internet in the jail",
                                  str(probe.get("internet")).startswith("refused:"),
                                  str(probe.get("internet")))
-            good &= base._report("its way out reaches the Mac's relay",
-                                 "200" in str(probe.get("way_out")), str(probe.get("way_out")))
+            good &= base._report("no name lookups in the jail",
+                                 str(probe.get("dns")).startswith("refused:"),
+                                 str(probe.get("dns"))[:200])
+            # The broker gives no way out at all to an entry that calls no model and reaches
+            # no host of its own, whatever socket the run names.
+            offline = (entry.manifest.models.protocol == "none"
+                       and not broker._hosts(entry.manifest) and not broker._web(entry.manifest))
+            if offline:
+                good &= base._report("an entry with no network gets no way out",
+                                     str(probe.get("way_out")).startswith("refused:"),
+                                     str(probe.get("way_out")))
+            else:
+                good &= base._report("its way out reaches the Mac's relay",
+                                     "200" in str(probe.get("way_out")),
+                                     str(probe.get("way_out")))
             good &= base._report("what it wrote came back", not lost, lost)
             execs = outputs / "execs.jsonl"
             seen = execs.read_text(encoding="utf-8").count("\n") if execs.is_file() else 0

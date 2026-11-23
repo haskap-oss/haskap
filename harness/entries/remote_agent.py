@@ -366,7 +366,17 @@ def _command(req: dict) -> list:
         # own user in a passwd of the run's own, over the one this machine's view binds.
         files = host_view.identity_files(Path(str(login["prefix"])), shell=str(login["shell"]))
         extra += ["--ro-bind", str(files["passwd"]), "/etc/passwd"]
-    cmd = [bwrap, *argv[1:at], *extra, *argv[at:]]
+    # The resolver hidden as this machine's own view has it (home's folders may differ).
+    rest, i = [], at
+    while i < len(argv):
+        if argv[i] == "--tmpfs" and i + 1 < len(argv) and argv[i + 1] in host_view.RESOLVER:
+            i += 2
+            continue
+        rest.append(argv[i])
+        i += 1
+    cut = rest.index("--chdir") if "--chdir" in rest else len(rest)
+    cmd = [bwrap, *argv[1:at], *extra, *rest[:cut]]
+    cmd += [*host_view.resolver_hidden(cmd), *rest[cut:]]
     # The same minimal checks home made (harness.runtime.confine_check.jailed).
     opts = cmd[:cmd.index("--")]
     for flag in ("--unshare-pid", "--unshare-ipc", "--die-with-parent"):
