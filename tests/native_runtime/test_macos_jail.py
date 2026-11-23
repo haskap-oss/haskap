@@ -8,7 +8,9 @@
 from __future__ import annotations
 
 import os
+import shutil
 import socket
+import tempfile
 import threading
 import types
 from pathlib import Path
@@ -22,13 +24,16 @@ from harness.runtime import jail, macos_jail
 def place(tmp_path):
     home = tmp_path / "home"
     home.mkdir()
-    inst, work, runtmp = tmp_path / "inst", tmp_path / "work", tmp_path / "ptmp"
-    for d in (inst, work, runtmp):
+    inst, work = tmp_path / "inst", tmp_path / "work"
+    for d in (inst, work):
         d.mkdir()
+    # Sockets go here: short, as a Unix socket's path is at most 104 bytes on macOS.
+    runtmp = Path(tempfile.mkdtemp(prefix="hjt-", dir="/tmp"))
     scratch = tmp_path / "scratch"
     scratch.mkdir()
-    return types.SimpleNamespace(home=str(home), inst=inst, work=work, runtmp=runtmp,
+    yield types.SimpleNamespace(home=str(home), inst=inst, work=work, runtmp=runtmp,
                                  scratch=str(scratch))
+    shutil.rmtree(runtmp, ignore_errors=True)
 
 
 def build(place, layout, inner=("/bin/true",), **kw):
@@ -335,7 +340,8 @@ def test_live_on_this_mac(tmp_path):
     outside = tmp_path / "outside"
     outside.mkdir()
     (outside / "secret").write_text("no")
-    sock = tmp_path / "p.sock"
+    short = Path(tempfile.mkdtemp(prefix="hjt-", dir="/tmp"))
+    sock = short / "p.sock"
     srv = _unix_server(sock)
     fw = jail.Forward(socket=sock, forwarder=Path("/f"), port=macos_jail.WANTED_PORT,
                       python="/p")
@@ -352,7 +358,7 @@ t("read_inst", lambda: open(sys.argv[1] + "/f").read())
 t("write_inst", lambda: open(sys.argv[1] + "/g", "w").write("x"))
 t("write_work", lambda: open("out", "w").write("x"))
 t("read_outside", lambda: open(sys.argv[2] + "/secret").read())
-t("list_home", lambda: os.listdir(sys.argv[3]))
+t("list_home", lambda: os.listdir(sys.argv[3]) or 1/0)  # Seatbelt may list it empty
 t("write_tmpdir", lambda: open(os.environ["TMPDIR"] + "/x", "w").write("x"))
 t("internet", lambda: socket.create_connection(("1.1.1.1", 443), timeout=3).close())
 t("dns", lambda: socket.getaddrinfo("example.com", 443))
@@ -382,3 +388,4 @@ print(json.dumps(r))
     finally:
         j.close()
         srv.close()
+        shutil.rmtree(short, ignore_errors=True)
