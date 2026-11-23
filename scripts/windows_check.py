@@ -52,8 +52,11 @@ def main() -> int:
                                            os.path.expanduser("~")])
         try:
             made.write_plan(None)
+            # The launcher needs only Windows' own names; nothing of this shell's environment.
+            env = {k: os.environ[k] for k in ("SystemRoot", "windir", "LOCALAPPDATA", "TEMP",
+                                               "TMP") if k in os.environ}
             got = subprocess.run(made.argv, capture_output=True, text=True, timeout=120,
-                                 check=False)
+                                 check=False, env=env)
             out = got.stdout + got.stderr
             good = (got.returncode == 0 and "granted: hello" in out
                     and "real home hidden" in out)

@@ -337,6 +337,13 @@ REVIEWED = {
     ("harness/haskap_agents/workspace_driver.py", "run"),
     # validate() returns the request's env passed through confine.untrusted_environment.
     ("harness/runtime/macos_exec.py", "handle"),
+    # popen() starts Haskap's Windows launcher with the broker's own START_ENV (no token) plus
+    # only Windows' system names (SystemRoot, windir, SystemDrive, LOCALAPPDATA, TEMP, TMP) and a
+    # PATH of Haskap's interpreter folder and System32; the program's environment goes by handle.
+    ("harness/runtime/windows_jail.py", "popen"),
+    # main() of the Windows check starts the launcher with only Windows' system names
+    # (SystemRoot, windir, LOCALAPPDATA, TEMP, TMP) from the person's own shell.
+    ("scripts/windows_check.py", "main"),
     # _launch_owner() spawns validate()'s argv/env/cwd unchanged behind the probe
     # wrapper; that env already passed through confine.untrusted_environment.
     ("harness/runtime/macos_exec.py", "_launch_owner"),
