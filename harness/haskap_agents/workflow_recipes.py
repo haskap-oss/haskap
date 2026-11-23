@@ -29,6 +29,7 @@ import re
 
 from harness.haskap_agents import catalog_view, tools
 from harness.haskap_agents.conversation import AgentError, _now
+from harness.haskap_agents.quoted import own_words
 from harness.record import saved_workflows as store
 
 _STR = {"type": "string"}
@@ -358,6 +359,8 @@ def save_by_request(conv, a: dict) -> tuple[str, bool]:
     with conv.mu:
         said = next((m.get("text") or "" for m in reversed(conv.doc.get("messages") or [])
                      if m.get("who") == "person"), "")
+        # A run's output quoted in it (Fix it and try again) is not the person's words.
+        said = own_words(said)
         prop = conv.doc.get("recipe") or {}
     if not _SAVE_WORDS.search(said):
         return ("Not saved: only the person saves a workflow, with Save workflow or by asking "
