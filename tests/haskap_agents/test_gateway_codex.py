@@ -61,7 +61,10 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setitem(proxy_mod.UPSTREAM, "openrouter", chat.base + "/api/v1")
     from harness.providers import local_models
 
+    # The local model's connection is set up (the person's own server, at the stand-in), so the
+    # proxy's prepare() finds it ready: not a setup another test happened to leave behind.
     monkeypatch.setattr(local_models, "base_url", lambda *a, **k: chat.base + "/v1")
+    monkeypatch.setattr(local_models, "prepare", lambda *a, **k: "")
     p = proxy_mod.Proxy(dict(KEYS), log_path=tmp_path / "proxy" / "proxy.jsonl",
                         run_id="gateway-codex-test").start()
     try:

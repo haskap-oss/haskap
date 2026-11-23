@@ -111,6 +111,7 @@ def _jailed(tmp_path: Path, script: str, timeout: int = 900) -> subprocess.Compl
                               capture_output=True, text=True, timeout=timeout, check=False)
     finally:
         relay.close()
+        b.stop()          # the pack's container daemon, started for this launch, ends too
 
 
 FILES = {

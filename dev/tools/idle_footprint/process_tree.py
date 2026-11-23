@@ -60,6 +60,11 @@ def measure(roots: list[int], seconds: float, interval: float = 1) -> dict:
                           for key in ("Pss", "Private_Clean", "Private_Dirty")}
                 pss += values["Pss"]
                 uss += values["Private_Clean"] + values["Private_Dirty"]
+            except (FileNotFoundError, ProcessLookupError):
+                # A descendant that exited after the table was read: short-lived, left out
+                # (see "limitations"). A root that went is caught at the next sample.
+                if pid in identities:
+                    raise ValueError(f"Cannot read memory for selected PID {pid}") from None
             except (OSError, ValueError):
                 raise ValueError(f"Cannot read memory for selected PID {pid}") from None
         memory.append((pss / 1024, uss / 1024))

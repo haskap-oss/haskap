@@ -417,6 +417,9 @@ class Broker:
         self._procs: set[subprocess.Popen] = set()
         # The virtual displays of entries still running (harness.runtime.display).
         self._displays: set = set()
+        # The launches command() built for a caller that runs the jail itself (tests, checks):
+        # what they started (a container daemon, a stack) is torn down by stop().
+        self._commanded: list = []
         self._lock = threading.Lock()
 
     # Listens on the broker's socket (owner-only), made in a private 0700 folder beside it
@@ -436,7 +439,7 @@ class Broker:
         threading.Thread(target=self._accept, daemon=True, name="entry-broker").start()
         return self
 
-    # Stops accepting and stops every entry still running.
+    # Stops accepting, stops every entry still running, and tears down what command() started.
     def stop(self) -> None:
         self._closed.set()
         if self._srv is not None:
@@ -452,6 +455,10 @@ class Broker:
             screens = list(self._displays)
         for d in screens:
             self._close_display(d)
+        with self._lock:
+            built, self._commanded = self._commanded, []
+        for launch in built:
+            launch.unmake()
         with contextlib.suppress(FileNotFoundError):
             self.path.unlink()
 
@@ -542,6 +549,8 @@ class Broker:
     def command(self, req: dict, *, display=None, browser=None
                 ) -> tuple[list[str], dict[str, str], dict[str, str]]:
         got = self._launch(req, display=display, browser=browser)
+        with self._lock:
+            self._commanded.append(got)
         return got.cmd(), got.env, got.tokens
 
     # Returns: The checked launch of ``req`` (command's checks); ``remote`` for a run on a
