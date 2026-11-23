@@ -1517,6 +1517,22 @@ def licence_question(entry_id: str, alternative: str = "") -> tuple[dict | None,
     return {"question": text, "sets": "licence", "entry": m.id, "options": opts}, ""
 
 
+# Returns: The entries a plan step uses whose licences can limit it: its entry, and for a step that
+#   is one of the person's saved agents, the skill packs that agent carries at the version the
+#   step pinned (a pack's licence binds the work its skills do).
+def _licence_entries(steps) -> list[str]:
+    from harness.host import saved_agents
+
+    out = []
+    for st in steps or []:
+        out.append(str(st.get("entry") or ""))
+        ref = st.get("saved_agent") or {}
+        if ref.get("id"):
+            a = saved_agents.at_version(str(ref["id"]), int(ref.get("version") or 0))
+            out.extend(str(k.entry) for k in (a.skills if a is not None else ()))
+    return list(dict.fromkeys(e for e in out if e))
+
+
 # Returns: Why the plan ``steps`` of conversation ``doc`` may not be used as it is: for each
 #   entry it names whose licence limits its use, that the person has not been asked (with the
 #   question to ask), or that they said the work is outside that limit. [] when none.
@@ -1525,7 +1541,7 @@ def licence_problems(doc: dict, steps: list[dict]) -> list[str]:
 
     answers = (doc.get("setup") or {}).get("licence_use") or {}
     out = []
-    for eid in dict.fromkeys(str(s.get("entry") or "") for s in steps):
+    for eid in _licence_entries(steps):
         m = _manifest(eid)
         if m is None or not areas.question(m):
             continue
@@ -1554,7 +1570,7 @@ def licence_blockers(v: dict) -> list[str]:
 
     answers = (v.get("setup") or {}).get("licence_use") or {}
     out = []
-    for eid in dict.fromkeys(str(s.get("entry") or "") for s in v.get("plan") or []):
+    for eid in _licence_entries(v.get("plan") or []):
         m = _manifest(eid)
         if m is None or not areas.question(m):
             continue

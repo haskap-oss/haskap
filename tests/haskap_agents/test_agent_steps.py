@@ -233,3 +233,24 @@ def test_start_checks_the_agent_again_and_the_graph_says_it_is_missing(tmp_path,
     agent_trash.restore(mine.id)
     status, f = plan_runs.plan_form(SimpleNamespace(), v["id"])
     assert card(f)["line"] == "Your agent" and not any(said in b for b in f["blockers"])
+
+
+# A step that is one of the person's saved agents carries its skill packs' licences: a skill from
+# a non-commercial pack (What-If Oracle, CC BY-NC-SA) makes the plan ask the licence question
+# before it may use the step, as an entry of that licence would, at the version the step pinned.
+def test_a_saved_agent_steps_skill_packs_are_asked_about(monkeypatch):
+    from types import SimpleNamespace
+
+    carried = SimpleNamespace(skills=(custom.SkillRef(entry="what-if-oracle", skill="what-if-oracle"),))
+    seen = []
+    monkeypatch.setattr(saved_agents, "at_version",
+                        lambda aid, version: seen.append((aid, version)) or carried)
+    steps = [{"entry": "claude-code", "does": "plans",
+              "saved_agent": {"id": "ca-1", "version": 3, "name": "Planner"}}]
+    [why] = planner.licence_problems({}, steps)
+    assert "what-if-oracle" in why and "ask the person first" in why, why
+    assert seen == [("ca-1", 3)]
+    said = {"setup": {"licence_use": {"what-if-oracle": {"answer": "non-commercial",
+                                                          "label": "Yes"}}}}
+    assert planner.licence_problems(said, steps) == []
+    assert planner.licence_blockers({"plan": steps})
