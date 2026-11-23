@@ -308,11 +308,26 @@ def windows_readiness() -> str:
     if os.environ.get("HASKAP_NATIVE_DESKTOP") == "1" \
             and os.environ.get("HASKAP_NATIVE_WORKFLOWS") == "1":
         return ""
+    import time
+
     ok, why = _windows_available()
+    if not ok:
+        # A pass is kept for good; a failure for a minute, so trying again (Fix it and try
+        # again) checks again without every catalog listing re-running the sandbox's checks.
+        now = time.monotonic()
+        if now - _WINDOWS_FAILED_AT.setdefault("at", now) > WINDOWS_RECHECK_SECONDS:
+            _windows_available.cache_clear()
+            _WINDOWS_FAILED_AT["at"] = now
+            ok, why = _windows_available()
     if ok:
+        _WINDOWS_FAILED_AT.clear()
         return ""
     return ("runs only behind the verified Windows sandbox, and its checks did not pass: "
             + (why or "no result"))
+
+
+WINDOWS_RECHECK_SECONDS = 60
+_WINDOWS_FAILED_AT: dict[str, float] = {}
 
 
 @functools.cache

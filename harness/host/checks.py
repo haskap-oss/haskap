@@ -209,6 +209,27 @@ def _strings(v, cap: int = 50) -> tuple[str, ...]:
     return tuple(str(x)[:2000] for x in (v if isinstance(v, list) else [])[:cap])
 
 
+# Returns: The test command the change itself sets up when the run was given none (a project
+#   that had no tests before, such as a new JavaScript game): its package.json test script, a Go
+#   or Rust suite, pytest's own configuration, or Node's built-in runner when it adds
+#   *.test.js / *.test.mjs files; "" when it sets up none (the check then says so).
+def tests_of_change(tree: Path) -> str:
+    from harness.decide.environment import detect_test_command
+
+    tree = Path(tree)
+    try:
+        found = detect_test_command(tree, "")
+    except Exception:  # noqa: BLE001 - a tree that cannot be read: its test files below
+        found = {}
+    if found.get("source") == "detected" and found.get("command"):
+        return str(found["command"])
+    skip = {"node_modules", ".git"}
+    for pattern in ("*.test.mjs", "*.test.js", "*.test.cjs"):
+        for f in tree.rglob(pattern):
+            if not skip & set(f.relative_to(tree).parts):
+                return "node --test"
+    return ""
+
 # Runs Haskap's candidate checks of the change the run's copy holds for check node `node`.
 # Inputs: results are the run's node results (whose shared nodes are the change's authors);
 #   review(model, role, task, cand) runs one reviewing turn and returns (verdict document
@@ -248,7 +269,7 @@ def run_checks(run, node, visit: int, results: dict,
     frozen, tree = Path(cand["frozen"]), Path(cand["files"])
     diff = git_ops.diff_between(frozen, cand["base"], cand["commit"])
     (Path(cand["folder"]) / "change.patch").write_text(diff.patch, encoding="utf-8")
-    command = node.tests or run.tests
+    command = node.tests or run.tests or tests_of_change(tree)
     by = authors(results)
     builder = next(iter(by.values()), run.model)
     if command:

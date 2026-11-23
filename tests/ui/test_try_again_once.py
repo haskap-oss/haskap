@@ -1,0 +1,111 @@
+# tests/ui/test_try_again_once.py
+# Purpose: Checks that Fix it and try again pressed several times starts one new round for the
+#   run, and says so, instead of a round per press.
+# Used by: pytest (scripts/run_tests.py collects it).
+# relaunch is a stand-in that records the round it would start; nothing is launched.
+
+from __future__ import annotations
+
+import json
+import threading
+import time
+from types import SimpleNamespace
+
+from harness.ui import host_runs, run_finish
+
+OLD = "host-20261123-111256-9f66f3"
+
+
+def test_presses_start_one_round(tmp_path, monkeypatch):
+    state = SimpleNamespace(host_runs_root=str(tmp_path))
+    (tmp_path / OLD).mkdir()
+    started = []
+
+    def relaunch(state_, rid, **_kw):
+        new = f"host-20261123-1115{len(started):02d}-aaaaaa"
+        ui = tmp_path / host_runs.UI_DIR / new
+        ui.mkdir(parents=True)
+        (ui / "started.json").write_text(json.dumps({"again_of": rid, "at": time.time(),
+                                                     "prepared": True}))
+        started.append(new)
+        return 202, {"run_id": new}
+
+    monkeypatch.setattr(run_finish, "relaunch", relaunch)
+    monkeypatch.setattr(host_runs, "view", lambda st, rid: (200, {"state": "starting"}))
+    outs = []
+    threads = [threading.Thread(target=lambda: outs.append(
+        run_finish.act(state, OLD, {"action": "rerun"}))) for _ in range(3)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(10)
+    assert len(started) == 1
+    assert {o[1]["run_id"] for o in outs} == {started[0]}
+    assert all(o[0] == 202 and o[1]["words"] for o in outs)
+    assert sum(1 for o in outs if o[1].get("repeated")) == 2
+
+
+def test_a_round_that_ended_can_be_tried_again(tmp_path, monkeypatch):
+    state = SimpleNamespace(host_runs_root=str(tmp_path))
+    ui = tmp_path / host_runs.UI_DIR / "host-20261123-111501-974926"
+    ui.mkdir(parents=True)
+    (ui / "started.json").write_text(json.dumps({"again_of": OLD, "at": time.time() - 600,
+                                                 "prepared": True}))
+    monkeypatch.setattr(host_runs, "view", lambda st, rid: (200, {"state": "ended"}))
+    assert run_finish.live_again(state, OLD) == ""
+
+
+def test_a_failure_carries_known_causes():
+    from harness.ui import fix_hints
+
+    f = {"reason": "Codex CLI cannot run this: Codex speaks OpenAI's Responses API, which this "
+                   "connection's model does not.", "detail": ""}
+    assert any("OpenAI" in h for h in fix_hints.hints(f))
+    osv = {"reason": "", "detail": "tls: failed to verify certificate: x509: OSStatus -26276"}
+    assert any("certificate" in h for h in fix_hints.hints(osv))
+    assert fix_hints.hints({"reason": "fine", "detail": ""}) == []
+
+
+def test_no_test_command_is_named():
+    from harness.ui import fix_hints
+
+    f = {"reason": "", "detail": "required_check:tests: failed — the test command did not run "
+         "the suite: no test command was given (the check's tests, or the run's --test-command)"}
+    got = fix_hints.hints(f)
+    assert len([h for h in got if "test command" in h]) == 1 and "npm test" in got[0]
+
+
+def test_a_round_that_failed_to_start_does_not_block_the_next_press(tmp_path, monkeypatch):
+    state = SimpleNamespace(host_runs_root=str(tmp_path))
+    (tmp_path / OLD).mkdir()
+    calls = []
+
+    def launch(st, new, record, **_kw):
+        ui = tmp_path / host_runs.UI_DIR / new
+        host_runs._write(ui / "started.json", {**record, "at": time.time(), "prepared": True})
+        calls.append(new)
+        return (500, {"error": "no"}) if len(calls) == 1 else (202, {"run_id": new})
+
+    monkeypatch.setattr(host_runs, "launch", launch)
+    monkeypatch.setattr(run_finish, "_folder", lambda st, rid: tmp_path / OLD)
+    monkeypatch.setattr(run_finish, "_ui", lambda st, rid: tmp_path / host_runs.UI_DIR / rid)
+    (tmp_path / host_runs.UI_DIR / OLD).mkdir(parents=True)
+    (tmp_path / host_runs.UI_DIR / OLD / "started.json").write_text('{"entry": "x"}')
+    (tmp_path / OLD / "host").mkdir()
+    (tmp_path / OLD / "host" / "workflow.json").write_text('{"nodes": []}')
+    monkeypatch.setattr(host_runs, "view", lambda st, rid: (200, {"state": "not_started"}))
+    assert run_finish.act(state, OLD, {"action": "rerun"})[0] == 500
+    code, out = run_finish.act(state, OLD, {"action": "rerun"})
+    assert code == 202 and not out.get("repeated") and len(calls) == 2
+
+
+def test_fix_request_does_not_answer_an_open_question(tmp_path):
+    from harness.haskap_agents import planner
+
+    conv = planner.Planner.new("claude-code/x", tmp_path, request="r", questions=[
+        {"n": 1, "question": "Which?", "answer": None}], task=None, plan=[], alternatives=[],
+        runs=[])
+    conv.person_says("The run failed. Fix it.", answers=False)
+    assert conv.doc["questions"][-1]["answer"] is None
+    conv.person_says("Option A")
+    assert conv.doc["questions"][-1]["answer"] == "Option A"

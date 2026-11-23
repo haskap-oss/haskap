@@ -56,6 +56,10 @@ def script_dirs() -> list[str]:
 #   Under a test (harness.paths.test_mode), HASKAP_TEST_MODE=1 is set, from an
 #   explicit base too, so the child refuses the person's own data as well.
 # Errors: ValueError for a grant name that credential_names() does not list.
+# Where Homebrew keeps the programs it installs on a Mac (Apple silicon, then Intel).
+MAC_TOOL_DIRS = ("/opt/homebrew/bin", "/usr/local/bin")
+
+
 def subprocess_env(
     base: dict[str, str] | None = None, *, cwd: Path | str | None = None,
     harness_tools: bool = True, grant: dict[str, str] | None = None,
@@ -86,7 +90,12 @@ def subprocess_env(
         local = Path(cwd) / ".venv" / "bin"
         if local.is_dir() and str(local) not in front:
             front = [str(local), *front]
-    env["PATH"] = os.pathsep.join([*front, *existing])
+    # A Mac app is started with only the system's PATH (/usr/bin:/bin:/usr/sbin:/sbin), not the
+    # person's shell's: the toolchains Homebrew installs (node, go, cargo) are found after the
+    # system's own, as a Terminal finds them.
+    later = [d for d in MAC_TOOL_DIRS if sys.platform == "darwin" and d not in existing
+             and d not in front and os.path.isdir(d)]
+    env["PATH"] = os.pathsep.join([*front, *existing, *later])
     for name, value in (grant or {}).items():
         if name not in credential_names():
             raise ValueError(f"{name} is not a known credential name; set it in the "

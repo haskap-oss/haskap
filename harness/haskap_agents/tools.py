@@ -234,6 +234,12 @@ PLAN_STEP = _obj({"entry": {**_STR, "description": "The catalog entry (a skill p
                             "this step; left out for a step done by saved_agent"},
                   "entry_point": _STR, "does": _STR,
                   "saved_agent": SAVED_AGENT,
+                  "model": {**_STR, "description": (
+                      "The connection and model this step runs on (route/model, one of the "
+                      "connected models): set it when the person asks for a model for this "
+                      "step, or when the step's agent needs another provider's model than the "
+                      "run's (Codex an OpenAI one, Claude Code a Claude one); leave it out "
+                      "for the run's model")},
                   "agent": {**_STR, "description": "An agent extracted from the entry (its "
                             "id from list_agents) that does this step"},
                   "uses": {"type": "array", "items": {"type": "integer"},
@@ -307,8 +313,11 @@ SURVEY_SCHEMA = _obj({
         "question": _STR,
         "sets": {"type": "string", "enum": list(SETS),
                  "description": ("What its answer sets: model (the connection and model, "
-                                 "value route/model), second_model (a second connection for a "
-                                 "step whose entry takes two, route/model, or none), machine (where it runs: \"local\" or a "
+                                 "value route/model), second_model (a second connection, "
+                                 "route/model, or none: for a step whose entry takes two, "
+                                 "and for a step whose agent cannot use the first model, "
+                                 "which then runs on this one: Codex needs an OpenAI model, "
+                                 "Claude Code a Claude one), machine (where it runs: \"local\" or a "
                                  "machine's id), works_on (project, documents, empty), memory "
                                  "(\"on\" or \"off\"), guests (guest ids, comma-separated, or "
                                  "\"none\"), max_usd (a "

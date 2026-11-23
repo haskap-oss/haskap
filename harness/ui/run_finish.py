@@ -509,7 +509,8 @@ def plan_limit_of(folder: Path, v: dict) -> dict | None:
 
 
 # Returns: Why a run that ended without finishing stopped, for its card: {"step" (the step that
-#   failed, by name), "node", "reason" (plain), "title"}, or None.
+#   failed, by name), "node", "reason" (plain), "title", "detail" (the step's own words, for
+#   Fix it and try again), "model", "hints" (harness.ui.fix_hints)}, or None.
 def failure_of(folder: Path, v: dict) -> dict | None:
     if v.get("state") != "ended" or v.get("outcome") == "completed":
         return None
@@ -528,8 +529,23 @@ def failure_of(folder: Path, v: dict) -> dict | None:
     reason = re.sub(r"^step \S+ (failed|stopped|blocked): ", "", reason)
     title = (f"{_cap(name)} failed" if name and name != "Haskap's checks"
              else "Haskap's checks did not pass" if name else "It stopped before it finished")
-    return {"step": name, "node": node, "reason": _cap(reason.rstrip(".")) + "." if reason
-            else "", "title": title}
+    # What Fix it and try again gives Haskap to find a fix from: the failed step's whole detail
+    # (its tool's last words) and the run's model.
+    from harness.ui import fix_hints
+
+    detail = str((bad or {}).get("detail") or v.get("detail") or "")
+    # Haskap's checks: each check that did not pass, in its own words (which check, and why).
+    checks = [f"{r.get('check') or 'check'} at {r.get('node') or 'its step'}: {r.get('detail')}"
+              for r in _audit(folder) if r.get("event") == "host_result_check"
+              and r.get("detail") and r.get("status") in ("failed", "blocked", "not_reviewed")]
+    if checks:
+        detail = (detail + "\n" if detail else "") + "\n".join(checks[-6:])
+    detail = detail[-2000:]
+    out = {"step": name, "node": node, "reason": _cap(reason.rstrip(".")) + "." if reason
+           else "", "title": title, "detail": detail, "model": str(v.get("model") or "")}
+    # Known causes and their usual fixes (harness.ui.fix_hints), for Haskap's proposal.
+    out["hints"] = fix_hints.hints(out)
+    return out
 
 
 # Returns: The quiet notes of a step sent back and fixed: [{"at", "text", "tone"}] for each
@@ -1008,6 +1024,7 @@ def relaunch(state, rid: str, *, note: str = "", node: str = "", model: str = ""
         elif works in ("project", "empty"):
             repo = str(settings_.get("repo") or "")
     except OSError as exc:
+        _failed_start(ui)
         return 500, {"error": f"The round could not be prepared: {type(exc).__name__}."}
     compute = str(record.get("compute") or "local")
     extra: tuple[str, ...] = ()
@@ -1021,6 +1038,8 @@ def relaunch(state, rid: str, *, note: str = "", node: str = "", model: str = ""
         machine="" if compute in ("", "local", "this_pc") else compute,
         search=record.get("search") is not False, modifiers=record.get("modifiers") or None,
         test_command=str(record.get("test_command") or ""), extra=extra)
+    if code != 202:
+        _failed_start(ui)    # so the next press starts a round, not "already being tried"
     plan = record.get("plan") if isinstance(record.get("plan"), dict) else None
     if code == 202 and plan and plan.get("conversation"):
         with contextlib.suppress(Exception):    # the round runs even when it is not recorded
@@ -1181,6 +1200,43 @@ def schedule(state, rid: str, at) -> tuple[int, dict]:
     return 200, {"ok": True, "scheduled": sch}
 
 
+# Marks the round whose folder is ``ui`` as one that never started (live_again passes over it).
+def _failed_start(ui: Path) -> None:
+    rec = _read(ui / "started.json")
+    if isinstance(rec, dict):
+        with contextlib.suppress(OSError):
+            from harness.ui import host_runs
+
+            host_runs._write(ui / "started.json", {**rec, "failed": True})
+
+
+# Returns: The id of a round started again from run ``rid`` (its started.json's again_of) that is
+#   still starting or under way (running, waiting, paused; or its process not yet seen, for its
+#   first minute), or "".
+def live_again(state, rid: str) -> str:
+    from harness.ui import host_runs
+
+    base = host_runs.root_of(state) / host_runs.UI_DIR
+    try:
+        dirs = sorted((d for d in base.iterdir() if d.is_dir() and not d.is_symlink()),
+                      key=lambda d: d.name, reverse=True)
+    except OSError:
+        return ""
+    for d in dirs[:200]:
+        rec = _read(d / "started.json")
+        if not isinstance(rec, dict) or rec.get("again_of") != rid or rec.get("failed"):
+            continue
+        if rec.get("prepared") is False and _now() - float(rec.get("at") or 0) < 60:
+            return d.name
+        code, v = host_runs.view(state, d.name)
+        st = v.get("state") if code == 200 else ""
+        if st in ("starting", "running", "waiting", "paused"):
+            return d.name
+        if st == "not_started" and _now() - float(rec.get("at") or 0) < 60:
+            return d.name
+    return ""
+
+
 # The card's presses (POST /api/entry-runs/<id>/finish {"action", ...}).
 # Returns: (status, body).
 def act(state, rid: str, body) -> tuple[int, dict]:
@@ -1200,7 +1256,17 @@ def act(state, rid: str, body) -> tuple[int, dict]:
         return 200, {"ok": True, "words": "Left as it is."}
     if action == "rerun":
         note = str(body.get("note") or "")[:MAX_FIX_NOTE]
-        return relaunch(state, rid, note=note, node=str(body.get("node") or ""))
+        with _run_lock(rid):
+            # Fix it and try again pressed twice (or on two pages): the round already started
+            # for this run, never a second one beside it.
+            again = live_again(state, rid)
+            if again:
+                return 202, {"run_id": again, "repeated": True,
+                             "words": "It is already being tried again."}
+            code, out = relaunch(state, rid, note=note, node=str(body.get("node") or ""))
+        if code == 202:
+            out = {**out, "words": out.get("words") or "Trying it again as a new round."}
+        return code, out
     if action == "schedule":
         return schedule(state, rid, body.get("at"))
     if action == "switch":

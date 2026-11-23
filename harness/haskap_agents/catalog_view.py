@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import threading
 from pathlib import Path
 
 from harness.entries import areas, registry, support, tiers
@@ -437,6 +438,8 @@ def workflow_problems(wf, base: Path | None = None) -> list[str]:
 
 # Entries whose source was checked as the pinned commit in this process.
 _CHECKED: set[str] = set()
+# One fetch of a missing pinned source at a time (``_fetch_missing``).
+_FETCHING = threading.Lock()
 
 
 # A skill that cannot be given: ``kind`` is "unlisted" (no such listed skill pack), "source"
@@ -480,6 +483,29 @@ def skill_problem(entry_id, skill, *, installed: bool = True, base: Path | None 
     return ""
 
 
+# A skill pack whose pinned source is not fetched on this computer yet (a new installation,
+# the native Mac app's fresh data folder, or the folder cleared) is fetched when a skill of it
+# is first needed, the way an install fetches it (harness.entries.upstream.restore_from: the
+# pinned commit, kept only when its tree hash is the pinned one). A source that is present but
+# not the pinned one is never replaced here.
+# Returns: True when the source was missing and is fetched now; False when it was not missing.
+# Errors: SkillUnavailable("source") when it is missing and cannot be fetched (offline, say).
+def _fetch_missing(e) -> bool:
+    from harness.entries import upstream
+
+    with _FETCHING:
+        if not upstream.missing_source(e.source_dir):
+            return False
+        try:
+            upstream.restore_from(e.source_dir)
+        except Exception as exc:  # noqa: BLE001 - any failure is said, never a silent fallback
+            raise SkillUnavailable("source", (
+                f"{e.manifest.name}'s pinned source is not on this computer yet and could not be "
+                f"fetched ({str(exc)[:300]}). Connect to the internet and try again, or install "
+                f"{e.manifest.name} from the Catalog.")) from None
+    return True
+
+
 # Returns: ``skill``'s SKILL.md of skill pack ``entry_id``, unmodified at its pinned commit (the
 #   entry's source checked once per process).
 # Errors: SkillUnavailable.
@@ -489,6 +515,8 @@ def skill_text(entry_id: str, skill: str, base: Path | None = None) -> str:
         raise SkillUnavailable("unlisted", f"{entry_id} is not a listed skill pack")
     if entry_id not in _CHECKED:
         why = e.source_refusal()
+        if why and _fetch_missing(e):
+            why = e.source_refusal()
         if why:
             raise SkillUnavailable("source", why)
         _CHECKED.add(entry_id)

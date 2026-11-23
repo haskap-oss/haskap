@@ -198,6 +198,15 @@ def release_mark(mark):
 #   com.openai.codex preference domain, nothing more (the same text as
 #   harness.subscription.native_codex.PREFERENCES_POLICY). What Codex runs inherits them.
 NAMED_GRANTS = {
+    # Certificate checks through Security.framework (Go's crypto/x509 on macOS, which ignores
+    # SSL_CERT_FILE; native-tls) for a jail that has a way out: the trust evaluation daemons only.
+    # Measured on macOS 27 with OSV-Scanner 2.7.0 under a deny-default policy: trustd alone
+    # fails (x509 OSStatus -26276), trustd with trustd.agent verifies. com.apple.SecurityServer
+    # (securityd, which serves keychain items over IPC) is never granted: see
+    # harness.subscription.native_codex's certificate notes.
+    "tls-trust": '''
+(allow mach-lookup (global-name "com.apple.trustd") (global-name "com.apple.trustd.agent"))
+''',
     "codex-preferences": '''
 (allow mach-lookup (global-name "com.apple.system.opendirectoryd.libinfo"))
 (allow user-preference-read (preference-domain "com.openai.codex"))
@@ -310,6 +319,10 @@ def default_readable():
         "/opt/homebrew/lib",
         "/opt/homebrew/bin",
         "/opt/homebrew/share",
+        # Homebrew's OpenSSL and CA configuration (node, curl and python read it at start: a
+        # program that cannot read it aborts); configuration only, no keys.
+        "/opt/homebrew/etc/openssl@3",
+        "/opt/homebrew/etc/ca-certificates",
         sys.prefix,
         sys.base_prefix,
         str(HERE.parent),

@@ -38,5 +38,7 @@
 - A beta test with outside users. The guide is [docs/beta-testing.md](docs/beta-testing.md) and
   the issue forms are in `.github/ISSUE_TEMPLATE/`; testers still need inviting.
 - Run `tests/entries/test_routes_every_entry.py` (every model-calling entry on every connection,
-  offline) on a machine with every entry installed. On 2026-11-23 a fresh container could
-  install 24 of 91 entries (its network blocked the rest); all 411 cells that ran passed.
+  offline) on a machine with every entry installed. On 2026-11-23 a fresh Ubuntu 25.10
+  container installed 75 of 98 entries and every cell that ran passed. The rest download from
+  hosts that container could not reach (the TeX mirror, Blender, Unity, .NET, Hugging Face,
+  Launchpad, LibreOffice, DuckDB's extensions, Google Chrome).
