@@ -64,6 +64,19 @@ def is_root_commit(repo: Path, ref: str = "HEAD") -> bool:
     return _git(Path(repo), "rev-parse", f"{ref}^").returncode != 0
 
 
+# Returns a new, git-initialised project in root named from objective: slug_for(objective), or
+# the first of slug-2, slug-3, ... that is not taken, so it is never an existing project.
+# Side effects and errors: as ensure.
+def fresh(*, objective: str, root: Path) -> Path:
+    root = Path(root).expanduser()
+    base = slug_for(objective)
+    name, n = base, 1
+    while (root / name).exists():
+        n += 1
+        name = f"{base}-{n}"
+    return ensure(objective=objective, root=root, name=name)
+
+
 # Returns a git repository with at least one commit, creating it when needed.
 # Inputs: root is the projects folder (~ expanded); name overrides slug_for(objective).
 # Returns: The repository path, root / (name or slug_for(objective)).

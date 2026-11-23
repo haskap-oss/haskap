@@ -93,10 +93,22 @@ RUNNER_ERROR_CODES: frozenset[int] = frozenset({2, 3, 4, 126, 127})
 # Says why an exit code means the runner failed rather than ran: did the command get far
 #   enough for its output to describe a repository at all.
 # Inputs: code is the exit status; a negative code is a signal.
-# Returns: The reason for a signal or a RUNNER_ERROR_CODES code, else None.
-def runner_error(code: int) -> str | None:
+# Returns: The reason for a signal or a RUNNER_ERROR_CODES code, else None. With `command`,
+#   exit 127 names the program ("npm is not installed on this computer, or not on the run's
+#   PATH"): the first word of the command after any VAR=value.
+def runner_error(code: int, command: str = "") -> str | None:
     if code < 0:
         return f"the command was killed by signal {-code}"
+    if code == 127 and command:
+        import shlex
+
+        try:
+            words = [w for w in shlex.split(command) if "=" not in w.split("/")[0]]
+        except ValueError:
+            words = []
+        if words:
+            return (f"{words[0].rsplit('/', 1)[-1]} is not installed on this computer, "
+                    "or not on the run's PATH")
     if code in RUNNER_ERROR_CODES:
         return CANNOT_RUN_CODES[code]
     return None

@@ -82,7 +82,7 @@ def _run_once(command: str, cwd: Path, timeout: int) -> _Ran:
     full = proc.stdout + proc.stderr
     tail = full.strip().splitlines()[-SUMMARY_LINES:]
     return _Ran(proc.returncode == 0, "\n".join(tail), failing_test_ids(full),
-                collected_nothing(proc.returncode, full), runner_error(proc.returncode) or "",
+                collected_nothing(proc.returncode, full), runner_error(proc.returncode, command) or "",
                 exit_code=proc.returncode, output=bounded(full, LOG_CHARS)[0])
 
 

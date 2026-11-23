@@ -142,7 +142,7 @@ def test_the_start_form_names_the_plans_entries_and_controls(ui, world):  # noqa
     assert f["steps"][0]["code"] and not f["steps"][1]["code"] and f["steps"][1]["needs_model"] is False
     assert f["needs_model"] and f["model"] == CLAUDE
     assert [(c["ref"], c["works"]) for c in f["connections"]] == [(CLAUDE, True), ("chatgpt/gpt-5.6", False)]
-    assert [o["id"] for o in f["works_on"]] == ["project"] and f["works_on"][0]["available"]
+    assert [o["id"] for o in f["works_on"]] == ["project", "empty"] and f["works_on"][0]["available"]
     # The workflow that runs the plan is shown with it: its steps in order, Haskap's checks,
     # the person's decision.
     [shown] = f["workflows"]
@@ -216,6 +216,37 @@ def test_start_runs_the_plan_on_the_host(ui, world):  # noqa: F811
     assert "test_command" not in started
 
 
+# Starting the same plan again (another request id, or two requests at once) starts no second
+# run while the first one has not ended: the start returns that run.
+def test_starting_the_same_plan_twice_starts_one_run(ui, world):  # noqa: F811
+    import threading
+
+    cid = _planned(ui, world)
+    body = {"task_version": 1, "workflow": "plan", "model": CLAUDE, "works_on": "project",
+            "max_usd": "2"}
+    status, first = call(ui, "POST", f"/api/agents/c/{cid}/start", {**body, "request_id": "a"})
+    assert status == 202, first
+    again = call(ui, "POST", f"/api/agents/c/{cid}/start", {**body, "request_id": "b"})
+    assert again == (202, {"run_id": first["run_id"], "repeated": True})
+    assert len(world["started"]) == 1
+    # A fresh plan version, two threads at once with different request ids.
+    cid2 = _planned(ui, world)
+    got: list = []
+    gate = threading.Barrier(2)
+
+    def go(n):
+        gate.wait()
+        got.append(plan_runs.start(world["state"], cid2, {**body, "request_id": f"t{n}"}))
+
+    threads = [threading.Thread(target=go, args=(n,)) for n in range(2)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    assert [c for c, _ in got] == [202, 202], got
+    assert len({o["run_id"] for _, o in got}) == 1
+    assert len(world["started"]) == 2    # one for each conversation
+    assert len(call(ui, "GET", f"/api/agents/c/{cid2}")[1]["runs"]) == 1
+
+
 # Start gives the run the test command the project has, as `harness run --test-command` was
 # given it: the runner its files name, else the one chosen with it; the host reads it as the
 # run's tests (what Haskap's checks run), and a "tests must pass" modifier that names its own
@@ -241,6 +272,8 @@ def test_start_gives_the_run_the_projects_test_command(ui, world, monkeypatch): 
     # The command chosen with the project (the project picker's), when it is this window's.
     monkeypatch.setattr(state, "target_override", world["project"])
     monkeypatch.setattr(state, "test_command_override", "make check -- --fast")
+    # (The first run counted as ended, so this start is a new run.)
+    monkeypatch.setattr(plan_runs, "_live_run_of_plan", lambda *a: "")
     status, out = call(ui, "POST", f"/api/agents/c/{cid}/start", {**body, "request_id": "t-2"})
     assert status == 202, out
     argv = world["started"][-1]
@@ -313,6 +346,43 @@ def test_the_answers_set_up_the_run_and_its_modifiers(ui, world):  # noqa: F811
         {"kind": "spread_reviewers", "settings": {"models": []}}]
     wf = json.loads(Path(argv[argv.index("run") + 1]).read_text())
     assert "modifiers" not in json.dumps(wf)
+
+
+# "New empty project" in the setup answers makes a new git project of Haskap's and runs there,
+# never in the conversation's own project.
+def test_new_empty_project_runs_in_a_fresh_project_not_the_conversations(ui, world, monkeypatch, tmp_path):  # noqa: F811
+    import subprocess
+
+    state = world["state"]
+    projects = tmp_path / "haskap-projects"
+    monkeypatch.setattr(type(state.config), "resolved_project_root", property(lambda self: projects))
+    survey = {"questions": [{"question": "Where should it work?", "sets": "works_on", "options": [
+        {"label": "Your project", "value": "project"},
+        {"label": "New empty project", "value": "empty"}]}]}
+    world["script"]([[("call", "ask_questions", survey), ("text", "Questions.")],
+                     [("call", "propose_task", TASK), ("text", "Proposed.")]])
+    status, r = call(ui, "POST", "/api/agents/planner",
+                     {"request": "Fix my login bug", "connection": CLAUDE, "request_id": "rq-empty"})
+    cid = r["id"]
+    _until(ui, f"/api/agents/c/{cid}", lambda v: v.get("surveys") and not v["speaking"])
+    assert call(ui, "POST", f"/api/agents/c/{cid}/survey", {"answers": [{"choice": 1}]})[0] == 202
+    _until(ui, f"/api/agents/c/{cid}", lambda v: v.get("task") and not v["speaking"])
+    form = call(ui, "GET", f"/api/agents/c/{cid}/plan")[1]
+    assert form["setup"]["works_on"] == "empty" and "works_on" in form["setup"]["from_answers"]
+    status, out = call(ui, "POST", f"/api/agents/c/{cid}/start",
+                       {"task_version": 1, "model": CLAUDE, "request_id": "start-empty"})
+    assert status == 202, out
+    repo = Path(_arg(world["started"][-1], "--repo"))
+    assert repo != world["project"] and repo.parent == projects and repo.is_dir()
+    assert (repo / ".git").exists() and not any(world["project"].iterdir())
+    files = subprocess.run(["git", "-C", str(repo), "ls-files"], capture_output=True, text=True, check=False).stdout
+    assert "README.md" in files and "snake" not in files
+    # Started again while that run has not ended: the same run, and no other new project.
+    before = len(world["started"])
+    status, out = call(ui, "POST", f"/api/agents/c/{cid}/start",
+                       {"task_version": 1, "model": CLAUDE, "request_id": "start-empty-2"})
+    assert status == 202, out
+    assert len(world["started"]) == before
 
 
 # Refusals start nothing: a plan revised since it was read, a connection a step cannot use, a

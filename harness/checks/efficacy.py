@@ -39,6 +39,7 @@ from harness.checks.exit_codes import (
     CANNOT_RUN_CODES,
     GENUINE_FAILURE_CODES,
     collected_nothing,
+    runner_error,
 )
 from harness.runtime import anchored, host_git, untrusted
 
@@ -217,6 +218,13 @@ def _failing_ids(output: str) -> frozenset[str]:
     if not ids:
         ids |= {m.group(1).strip() for m in _TAP_FAILED.finditer(output)}
     return frozenset(ids)
+
+
+# Returns: Why an exit code means the command could not run: the program named for exit 127
+#   ("npm is not installed on this computer, or not on the run's PATH"), else the
+#   CANNOT_RUN_CODES reason, else `other`.
+def _cannot_run(code: int, command: str, other: str) -> str:
+    return (runner_error(code, command) if code == 127 else None) or _CANNOT_RUN_CODES.get(code, other)
 
 
 # Runs the test command confined (untrusted, kind TESTS) in `cwd`.
@@ -537,7 +545,7 @@ def check(
                 base_has_no_suite=True,
             )
         if base_code != 0 and base_code not in _GENUINE_FAILURE_CODES:
-            detail = _CANNOT_RUN_CODES.get(base_code, f"exited {base_code}")
+            detail = _cannot_run(base_code, test_command, f"exited {base_code}")
             return EfficacyResult(
                 outcome="could_not_run",
                 reason=f"could not establish a baseline: {detail}",
@@ -614,11 +622,11 @@ def check(
                     "did not pass on the candidate ("
                     + ("its tests failed" if cand_code in _GENUINE_FAILURE_CODES
                        else cand_output if cand_code < 0
-                       else _CANNOT_RUN_CODES.get(cand_code, f"exited {cand_code}")) + ")"),
+                       else _cannot_run(cand_code, test_command, f"exited {cand_code}")) + ")"),
             reverted_files=tuple(reverted), output=tail,
         )
     if code not in _GENUINE_FAILURE_CODES:
-        detail = _CANNOT_RUN_CODES.get(code, f"the test command exited {code}")
+        detail = _cannot_run(code, test_command, f"the test command exited {code}")
         return EfficacyResult(
             outcome="could_not_run", reason=f"could not verify: {detail}",
             reverted_files=tuple(f for f in source if f not in new_source), output=tail,
