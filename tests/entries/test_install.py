@@ -224,3 +224,19 @@ def test_a_removed_data_file_is_not_installed_until_it_is_fetched_again(entry_wi
     assert install.installed(entry) is None
     install.install(entry, index_url=url, data_url=served.url)
     assert (install.installed(entry) / "assets" / "font.ttf").read_bytes() == FONT
+
+
+def test_uv_reaches_the_network_as_this_computer_does_and_carries_no_credential(monkeypatch):
+    # Behind a TLS-inspecting proxy the system trusts, uv must trust it too: the proxy and CA
+    # settings pass, uv reads the system's certificate store, and nothing else does.
+    monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.1:3128")
+    monkeypatch.setenv("SSL_CERT_FILE", "/etc/ssl/certs/ca-certificates.crt")
+    monkeypatch.setenv("NO_PROXY", "localhost")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-fixture-never-real")
+    monkeypatch.setenv("SOMETHING_ELSE", "x")
+    env = install._uv_network_env()
+    assert env["UV_SYSTEM_CERTS"] == "1"
+    assert env["HTTPS_PROXY"] == "http://127.0.0.1:3128"
+    assert env["SSL_CERT_FILE"] == "/etc/ssl/certs/ca-certificates.crt"
+    assert env["NO_PROXY"] == "localhost"
+    assert "OPENAI_API_KEY" not in env and "SOMETHING_ELSE" not in env

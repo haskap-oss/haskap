@@ -31,6 +31,7 @@
 
 from __future__ import annotations
 
+import errno
 import fcntl
 import hashlib
 import json
@@ -50,6 +51,7 @@ from contextlib import contextmanager
 from pathlib import Path, PurePosixPath
 
 from harness.entries.registry import Entry
+from harness.entries.upstream import move_dir
 from harness.runtime import mirror, toolchains
 from harness.runtime.run_env import subprocess_env
 from harness.runtime.toolchain_install import INSTALLERS, InstallError, npm_ci, npm_run
@@ -319,7 +321,7 @@ def _replace(entry: Entry, work: Path, dest: Path) -> None:
         if installed(entry) == dest:
             return
         shutil.rmtree(dest, ignore_errors=True)
-        work.rename(dest)
+        move_dir(work, dest)
 
 
 # Holds ``entry``'s installation lock: an flock on .lock-<id> in the entries folder, beside
@@ -564,6 +566,20 @@ def _pip_venv(entry: Entry, *, index_url: str = "", data_url: str = "") -> str:
                                        if entry.manifest.install.data else "") + ")")
 
 
+# What uv needs from this computer to reach the network as other downloads here do: the
+# proxy and CA settings in the environment, and the system's certificate store (UV_SYSTEM_CERTS),
+# so a TLS-inspecting proxy the system trusts is trusted by uv too. Every wheel is still checked
+# against its lockfile hash. No credential or other variable passes.
+# Returns: The variables to add to uv's environment.
+def _uv_network_env() -> dict[str, str]:
+    env = {"UV_SYSTEM_CERTS": "1"}
+    for name in ("SSL_CERT_FILE", "SSL_CERT_DIR", "HTTPS_PROXY", "https_proxy", "HTTP_PROXY",
+                 "http_proxy", "NO_PROXY", "no_proxy"):
+        if os.environ.get(name):
+            env[name] = os.environ[name]
+    return env
+
+
 # Builds ``entry``'s Python environment at ``work``/venv with the pinned ``uv``: its
 # lockfile's wheels only, each checked against its hash, then (source_use "package") the
 # upstream source built from a copy. ``tmp`` holds uv's cache and that copy.
@@ -575,7 +591,7 @@ def _venv_into(entry: Entry, uv, work: Path, tmp: Path, index_url: str = "") -> 
     # instead of downloading one; its cache and configuration do not apply.
     base = {"PATH": "/usr/bin:/bin", "HOME": str(Path.home()),
             "UV_CACHE_DIR": str(tmp / "uv-cache"),
-            "UV_NO_CONFIG": "1", "UV_PYTHON_DOWNLOADS": "never"}
+            "UV_NO_CONFIG": "1", "UV_PYTHON_DOWNLOADS": "never", **_uv_network_env()}
 
     def uv_run(*args: str) -> None:
         proc = subprocess.run([str(uv), *args],
@@ -624,7 +640,7 @@ def _environments_into(entry: Entry, uv, work: Path, tmp: Path, index_url: str =
 
     base = {"PATH": "/usr/bin:/bin", "HOME": str(Path.home()),
             "UV_CACHE_DIR": str(tmp / "uv-cache"),
-            "UV_NO_CONFIG": "1", "UV_PYTHON_DOWNLOADS": "never"}
+            "UV_NO_CONFIG": "1", "UV_PYTHON_DOWNLOADS": "never", **_uv_network_env()}
     index = ["--index-url", index_url] if index_url else []
 
     def uv_run(name: str, *args: str) -> None:
@@ -1568,7 +1584,14 @@ def uninstall(entry: Entry) -> Path | None:
             if src == real or real in src.parents or src in real.parents:
                 _refuse(f"refused: {folder} holds {name}'s pinned source, which is never removed")
         aside = folder.with_name(f".removing-{entry.id}-{os.urandom(4).hex()}")
-        folder.rename(aside)
+        try:
+            folder.rename(aside)
+        except OSError as exc:
+            # A folder that cannot be renamed in place (overlayfs, as in a container image,
+            # answers EXDEV) is removed where it is.
+            if exc.errno != errno.EXDEV:
+                raise
+            aside = folder
         _remove_tree(aside)
         _prune_data(entry, folder.parent)
     return folder
