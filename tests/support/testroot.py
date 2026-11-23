@@ -128,9 +128,13 @@ def _head(pid: int) -> str:
 # ---------------------------------------------------------------------- roots
 
 
-# Where roots are made: $HASKAP_TEST_TMP, else the temp directory.
+# Where roots are made: $HASKAP_TEST_TMP, else the temp directory; on macOS /tmp, since its
+# per-user $TMPDIR (/var/folders/..../T) leaves too little of the 103 bytes a Unix socket's
+# path may have for the sockets the tests make.
 def base_dir() -> Path:
-    return Path(os.environ.get(ENV_BASE) or tempfile.gettempdir())
+    if os.environ.get(ENV_BASE):
+        return Path(os.environ[ENV_BASE])
+    return Path("/tmp") if sys.platform == "darwin" else Path(tempfile.gettempdir())
 
 
 # Writes `data` as JSON to `path` atomically (a temp file, then rename).

@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import shutil
+import sys
 from pathlib import Path
 
 import pytest
@@ -63,6 +64,8 @@ def test_codex_jail_argv_golden_workdir_inside_home(host, tmp_path):
 
 # Kimi Code: empty home, the read-only paths, Haskap's Kimi directory writable and HOME
 # set inside it, then the sockets.
+@pytest.mark.skipif(sys.platform == "darwin",
+                    reason="a bubblewrap golden; Kimi Code on a Mac has its own jail (kimi_macos)")
 def test_kimi_jail_argv_golden(host, tmp_path, monkeypatch):
     from harness.subscription import kimi_server
 

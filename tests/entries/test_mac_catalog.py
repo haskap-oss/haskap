@@ -299,7 +299,14 @@ def test_the_mac_app_offers_catalog_runs_with_its_workflows():
                            / "runtime"))
     import launcher
 
-    assert launcher.workflow_capabilities()["catalog_entries"] is False   # not a Mac
+    offered = launcher.workflow_capabilities()["catalog_entries"]
+    if sys.platform != "darwin":
+        assert offered is False   # not a Mac
+    else:
+        # On a Mac: exactly when the Seatbelt readiness controls pass.
+        from harness.runtime import macos_sandbox
+
+        assert offered is macos_sandbox.available()[0]
 
 
 def test_mac_wording_for_older_linux_only_refusals():
