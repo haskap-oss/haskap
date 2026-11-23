@@ -1,0 +1,22 @@
+# tests/host/test_tests_of_change.py
+# Purpose: Checks that Haskap's checks of a change find the tests the change itself sets up when
+#   the run was given no test command (harness.host.checks.tests_of_change): a new JavaScript
+#   project's node:test files run with Node's own runner; a tree with no tests gives "".
+# Used by: pytest. Offline.
+
+from __future__ import annotations
+
+from harness.host import checks
+
+
+def test_a_new_js_project_with_test_files_is_tested_with_node(tmp_path):
+    (tmp_path / "game-logic.test.mjs").write_text("import test from 'node:test';\n")
+    (tmp_path / "node_modules" / "x").mkdir(parents=True)
+    assert checks.tests_of_change(tmp_path) == "node --test"
+
+
+def test_test_files_only_under_node_modules_do_not_count(tmp_path):
+    (tmp_path / "node_modules" / "dep").mkdir(parents=True)
+    (tmp_path / "node_modules" / "dep" / "a.test.js").write_text("")
+    (tmp_path / "index.html").write_text("<p>hi</p>")
+    assert checks.tests_of_change(tmp_path) == ""

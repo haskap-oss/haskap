@@ -295,6 +295,56 @@ def step_machines(raw, steps: list[dict]) -> list[str]:
     return problems
 
 
+# Puts on each checked step of ``steps`` the model its raw step pins ("model": route/model), so
+#   that step runs on it whatever the run's model and Spread models pick; each checked now: it
+#   must be connected, and the step's agent must be able to use it (harness.host.step_model).
+# Returns: The problems found, with the models that would work instead.
+def step_models(raw, steps: list[dict], connected: list[str] | None = None) -> list[str]:
+    raw = raw if isinstance(raw, list) else []
+    asked = {n: str(s.get("model") or "").strip() for n, s in enumerate(raw, 1)
+             if isinstance(s, dict) and str(s.get("model") or "").strip()}
+    if not asked:
+        return []
+    if connected is None:
+        try:
+            from harness.haskap_agents import hosting
+
+            connected = hosting.connected_refs(paid=True)
+        except Exception:  # noqa: BLE001 - connections that cannot be read: none known
+            connected = []
+    problems = []
+    for s in steps:
+        want = asked.get(s["n"])
+        if not want:
+            continue
+        works = [r for r in connected if _entry_speaks(s, r)]
+        if want not in connected:
+            problems.append(f"step {s['n']}: {want} is not one of the connected models; the "
+                            "ones this step can use are: " + (", ".join(works) or "none"))
+        elif not _entry_speaks(s, want):
+            problems.append(f"step {s['n']} ({s['entry']}) cannot use {want}; the connected "
+                            "models it can use are: " + (", ".join(works) or "none (say "
+                            "which connection would make it work)"))
+        else:
+            s["model"] = want
+            s.pop("spread", None)
+            s.pop("model_why", None)
+    return problems
+
+
+# Returns: Whether plan step ``s``'s entry can use ``ref`` (True when its entry is not known
+#   here: the run says so if it cannot).
+def _entry_speaks(s: dict, ref: str) -> bool:
+    try:
+        from harness.entries import registry
+        from harness.host import step_model
+
+        e = registry.get(str(s.get("entry") or ""))
+        return e is None or step_model.speaks(e.manifest, ref)
+    except Exception:  # noqa: BLE001 - unknown: let the run say
+        return True
+
+
 class Planner(Conversation):
     KIND, SKILL, AGENT = "planner", "task_planner.md", "planner"
 
@@ -735,6 +785,7 @@ class Planner(Conversation):
         problems += self._step_memory(a.get("plan"), steps)
         problems += standing.on_steps(self, a.get("plan"), steps)
         problems += step_machines(a.get("plan"), steps)
+        problems += step_models(a.get("plan"), steps)
         with self.mu:
             problems += licence_problems(self.doc, steps)
             problems += install_problems(self.doc, steps)
@@ -1955,7 +2006,10 @@ def setup_of(doc: dict) -> dict:
 #   it needs), on that step's node of workflow ``wf`` (the plan's own steps in order when None;
 #   for Haskap's own workflow, the node that runs the same entry; none when there is no such
 #   node, so the step runs on this PC).
-def modifiers_of(doc: dict, wf: dict | None = None) -> list[dict]:
+#   ``run_model`` the model the person chose for the run: a step Spread placed on a model of
+#   that model's family runs on the person's model instead (the person's choice wins). A step
+#   whose model the plan pinned (step_models) runs on it.
+def modifiers_of(doc: dict, wf: dict | None = None, run_model: str = "") -> list[dict]:
     from harness.haskap_agents import spread
 
     out = []
@@ -1980,7 +2034,14 @@ def modifiers_of(doc: dict, wf: dict | None = None) -> list[dict]:
             node = node_of(st)
             if node:
                 out.append({"kind": "model", "step": node, "settings": {"model": st["model"]}})
-        elif on and st.get("spread") and st.get("model"):
+        elif on and st.get("spread") and st.get("model") and not (
+                run_model and spread.family(run_model)
+                and spread.family(str(st["model"])) == spread.family(run_model)):
+            node = node_of(st)
+            if node:
+                out.append({"kind": "model", "step": node, "settings": {"model": st["model"]}})
+        elif st.get("model") and not st.get("spread"):
+            # A model the plan pinned for this step (step_models).
             node = node_of(st)
             if node:
                 out.append({"kind": "model", "step": node, "settings": {"model": st["model"]}})

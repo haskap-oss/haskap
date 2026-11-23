@@ -576,20 +576,20 @@ def test_the_explainer_runs_the_catalogs_explain_simply_skill(tmp_path):
     assert not [f.name for f in skills.iterdir() if "PLACEHOLDER" in f.read_text()]
 
 
-def test_a_mention_brings_a_guest_in_once_there_is_a_task(tmp_path, monkeypatch):
+def test_a_mention_brings_a_guest_in_before_and_after_there_is_a_task(tmp_path, monkeypatch):
     from harness.haskap_agents import spread
 
     # Claude and ChatGPT connected, whatever this computer has installed or signed in to; the
     # Critic's default list is empty, so it takes a connected family other than Haskap's.
     monkeypatch.setattr(hosting, "connected_refs", lambda prefer="", paid=False: [CLAUDE, CHATGPT])
     monkeypatch.setattr(spread, "default_options", lambda rts=None: [])
-    op, _ = opener([[("text", "hi")]])
+    op, made = opener([[("text", "hi")], [("text", "noted")]], [[("call", "give_verdict", {
+        "verdict": "concerns", "summary": "Risky."}), ("text", "risky")]])
     cid = planner.start("x", CLAUDE, root=tmp_path, opener=op)["id"]
-    with pytest.raises(conversation.AgentError, match="none yet"):
-        groupchat.post(cid, "@Critic hello", root=tmp_path, opener=op)
-    groupchat.invite(cid, "critic", available=[CLAUDE], root=tmp_path)
-    with pytest.raises(conversation.AgentError, match="none yet"):
-        groupchat.mention(cid, "@Critic hello", root=tmp_path, opener=op)
+    # Before a plan, @Critic still joins and answers from the request and what was said.
+    view = groupchat.post(cid, "@Critic hello", root=tmp_path, opener=op)
+    assert [g["id"] for g in view["guests"]] == ["critic"]
+    assert view["cards"][0]["verdict"] == "concerns"
     view = groupchat.post(cid, "/dismiss critic", root=tmp_path)
     assert view["guests"] == []
     assert (view["messages"][-1]["who"], view["messages"][-1]["text"]) == (
@@ -793,3 +793,30 @@ def test_kimi_code_sessions_keep_the_model_prefix_and_need_the_sign_in(monkeypat
     assert seen["model"] == "gpt-6-luna"
     monkeypatch.setattr(hosting, "_kimi_via", lambda: "key")
     assert "membership key" in hosting.refusal("kimi-code/kimi-for-coding")
+
+
+def test_a_first_message_that_mentions_an_agent_brings_it_in(tmp_path, monkeypatch):
+    from harness.haskap_agents import spread
+
+    monkeypatch.setattr(hosting, "connected_refs", lambda prefer="", paid=False: [CLAUDE, CHATGPT])
+    monkeypatch.setattr(spread, "default_options", lambda rts=None: [])
+    op, made = opener([[("text", "general answer")], [("text", "noted")]],
+                      [[("call", "give_verdict", {
+                          "verdict": "concerns", "summary": "Contrast."}),
+                        ("text", "contrast")]])
+    conv = planner.create("@critic biggest risk of a dark mode toggle?", CLAUDE, root=tmp_path)
+    view = groupchat.first_mentions(conv.id, planner.first_turn(conv, op), root=tmp_path,
+                                    opener=op)
+    assert [g["id"] for g in view["guests"]] == ["critic"]
+    assert view["cards"][0]["verdict"] == "concerns"
+    # The person's message is kept once, and the Critic read the request and Haskap's answer.
+    people = [m for m in view["messages"] if m["who"] == "person"]
+    assert len(people) == 1
+    assert "general answer" in made[1].texts[0]
+
+
+def test_a_first_message_without_a_mention_is_left_as_it_is(tmp_path):
+    op, _ = opener([[("text", "hi")]])
+    conv = planner.create("make a snake game", CLAUDE, root=tmp_path)
+    v = planner.first_turn(conv, op)
+    assert groupchat.first_mentions(conv.id, v, root=tmp_path, opener=op) is v

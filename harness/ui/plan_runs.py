@@ -845,7 +845,8 @@ def _start(state, cid: str, body: dict) -> tuple[int, dict]:
     # The modifiers Haskap attached from the answers and the plan (harness.host.modifiers: a
     # step the plan places on a machine goes on that step's node of the workflow that runs),
     # with the run only.
-    record["modifiers"] = planner.modifiers_of(v, wf)
+    record["modifiers"] = planner.modifiers_of(
+        v, wf, run_model=model if model != host_runs.NO_MODEL else "")
     # The project's own test command, for Haskap's checks of a change to it (a "tests must
     # pass" modifier's own command, when it names one, is the one the run uses:
     # harness.host.modifiers.apply_to_run).

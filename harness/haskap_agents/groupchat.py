@@ -581,7 +581,11 @@ def brief(doc: dict, text: str, gid: str = "", label: str = "", conv=None) -> st
         # Haskap invited it before proposing a plan: it sees the request and Haskap's questions.
         seen = {"request": doc.get("request", ""), "questions": [
             {"question": q["question"], "options": [o["label"] for o in q["options"]]}
-            for s in doc.get("surveys") or [] for q in s.get("questions") or []]}
+            for s in doc.get("surveys") or [] for q in s.get("questions") or []],
+            # What the person and Haskap said so far, the most recent part.
+            "said": [{"who": m.get("who"), "text": str(m.get("text") or "")[:1500]}
+                     for m in (doc.get("messages") or [])[-6:]
+                     if m.get("who") in ("person", "planner", "haskap")]}
     facts = ""
     project = (doc.get("project") or {}).get("path") if isinstance(doc.get("project"), dict) \
         else ""
@@ -969,20 +973,15 @@ def _turns(cid: str, plan: list[tuple[str, str]], text: str, opener, *,
 # Inputs: (from post) ``epoch`` the person's message, ``carried`` the agents its sending stopped or
 #   left waiting, ``recorded`` the message is already in the chat, ``spoken`` it was said aloud.
 # Returns: The view.
-# Errors: AgentError when no task is proposed yet; Busy while someone speaks.
+#   ``said`` the person's message already in the chat that this is (a conversation's first).
+# Errors: AgentError when no invited guest is named; Busy while someone speaks.
 def mention(cid: str, text: str, *, root: Path | None = None, opener=None,
             epoch: int | None = None, carried=(), recorded: bool = False,
-            spoken: bool = False) -> dict:
+            spoken: bool = False, said: dict | None = None) -> dict:
     conv = _load_conv(Planner, cid, root)
     text = str(text or "").strip()
-    # The Researcher and the person's saved agents answer before there is a plan too; the
-    # critics read the plan.
-    early = ("researcher", AGENT_KIND)
-    only_research = all((getattr(find(n), "kind", "") or AGENT_KIND) in early
-                        for n in _uninvited(conv.doc, text)) and all(
-        _kind(x) in early for x in mentioned(conv.doc, text))
-    if not conv.doc.get("task") and not only_research:
-        raise AgentError("guests read the task and its plan; there is none yet")
+    # Any agent answers before there is a plan too: it reads the request and what was said so
+    # far (brief), and the plan once there is one.
     for name in _uninvited(conv.doc, text):
         invite(cid, name, root=root)
     conv = _load_conv(Planner, cid, root)
@@ -998,7 +997,8 @@ def mention(cid: str, text: str, *, root: Path | None = None, opener=None,
         raise Busy("Someone is speaking in this conversation; wait for them to finish.")
     try:
         conv = _load_conv(Planner, cid, root)
-        msg = (conv.doc["messages"][-1] if recorded and conv.doc["messages"] else
+        msg = (said if said is not None else
+               conv.doc["messages"][-1] if recorded and conv.doc["messages"] else
                conv.add("person", text, to=named, **({"spoken": True} if spoken else {})))
         key = f"msg:{msg.get('at')}"
         back = [a for a in carried if a not in named and _row(conv.doc, a)]
@@ -1022,6 +1022,19 @@ def mention(cid: str, text: str, *, root: Path | None = None, opener=None,
                and getattr(GUESTS.get(str(c.get("guest"))), "kind", AGENT_KIND)
                not in ("researcher", AGENT_KIND)]
     return reply_to_guests(cid, critics, root=root, opener=opener)
+
+
+# A conversation's first message @mentions agents ("@critic is this a good idea?"): after
+#   Haskap's first turn (``view``), each named agent joins and answers it, as a mention later in
+#   the chat does.
+# Returns: The view (``view`` itself when the request names no agent).
+def first_mentions(cid: str, view: dict, *, root: Path | None = None, opener=None) -> dict:
+    conv = _load_conv(Planner, cid, root)
+    text = str(conv.doc.get("request") or "").strip()
+    if not text or not (mentioned(conv.doc, text) or _uninvited(conv.doc, text)):
+        return view
+    first = next((m for m in conv.doc.get("messages") or [] if m.get("who") == "person"), None)
+    return mention(cid, text, root=root, opener=opener, said=first)
 
 
 # Haskap replies to the guests ``names`` who just gave their verdicts, before it revises the

@@ -234,6 +234,12 @@ PLAN_STEP = _obj({"entry": {**_STR, "description": "The catalog entry (a skill p
                             "this step; left out for a step done by saved_agent"},
                   "entry_point": _STR, "does": _STR,
                   "saved_agent": SAVED_AGENT,
+                  "model": {**_STR, "description": (
+                      "The connection and model this step runs on (route/model, one of the "
+                      "connected models): set it when the person asks for a model for this "
+                      "step, or when the step's agent needs another provider's model than the "
+                      "run's (Codex an OpenAI one, Claude Code a Claude one); leave it out "
+                      "for the run's model")},
                   "agent": {**_STR, "description": "An agent extracted from the entry (its "
                             "id from list_agents) that does this step"},
                   "uses": {"type": "array", "items": {"type": "integer"},

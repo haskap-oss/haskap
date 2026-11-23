@@ -486,8 +486,12 @@ def _step_works(step: dict, ref: str) -> bool:
         e = registry.get(str(step.get("entry") or ""))
         if e is None or entries_routes._protocol(e.manifest) == "none":
             return False
-        return not support.refusal(e.manifest,
-                                   support.connection_of(providers.split(ref)[0]))
+        from harness.host import step_model
+
+        # Its entry supports that connection, and speaks that model's protocol (Codex needs an
+        # OpenAI model).
+        return not support.refusal(e.manifest, support.connection_of(
+            providers.split(ref)[0])) and step_model.speaks(e.manifest, ref)
     except Exception:  # noqa: BLE001 - unknown: not placed there
         return False
 

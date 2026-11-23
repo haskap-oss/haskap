@@ -48,8 +48,13 @@ def _common(f: dict) -> list[str]:
     t = _text(f)
     out = []
     if re.search(r"Responses API, which this connection's model does not", t):
-        out.append("The Codex step needs an OpenAI (ChatGPT) model: run that step on a ChatGPT "
-                   "connection, or use Claude Code for it when the plan runs on Claude.")
+        openai = _connected_openai()
+        out.append("Codex can only use OpenAI models. "
+                   + (f"Run that step on {', '.join(openai[:3])} (connected), or use Claude "
+                      "Code for it to keep a Claude model."
+                      if openai else
+                      "Connect a ChatGPT plan or an OpenAI API key (Settings > Models), or "
+                      "use Claude Code for that step to keep a Claude model."))
     if re.search(r"exited with status 127|command not found|No such file or directory", t):
         out.append("A program the step runs is missing: install it (Settings > System > Tools, "
                    "or the entry's install), or change the plan's test or build command.")
@@ -82,3 +87,21 @@ if sys.platform == "win32":
     from harness.entries import windows_remedies
 
     register(windows_remedies.hints)
+
+
+# Returns: The connected models that speak OpenAI's Responses API (what Codex needs), by name;
+#   [] when none is or the connections cannot be read.
+def _connected_openai() -> list[str]:
+    try:
+        from harness import providers
+        from harness.haskap_agents import hosting
+        from harness.ui import step_details
+
+        out = []
+        for ref in hosting.connected_refs(paid=True):
+            a = providers.adapter_of(ref)
+            if a is not None and a.protocol_for("/responses"):
+                out.append(step_details.model_name(ref))
+        return list(dict.fromkeys(out))
+    except Exception:  # noqa: BLE001 - connections that cannot be read: none named
+        return []

@@ -264,3 +264,25 @@ def test_the_pinned_claude_code_uses_its_grant_and_its_commands_get_the_routes(t
     # (its command ran in a Landlock domain of its own: injail/tool_shell.py).
     assert grant_probe.found(Path(f"{out}.probe").read_text()) == "none"
     assert any("env | grep" in c for c in _Allow.asked)
+
+
+def test_on_a_mac_the_pinned_claude_codes_own_folder_is_bound_read_only(tmp_path, monkeypatch):
+    # The native Mac app keeps the pinned Claude Code under the person's home, which the jail
+    # hides; its own version folder is bound read-only so the program can be started.
+    from adapters.claude_code_adapter import runner
+    from harness.subscription import claude_code as cc
+
+    folder = tmp_path / "toolchains" / "native-claude" / "2.1.316"
+    folder.mkdir(parents=True)
+    (folder / "claude").touch()
+    monkeypatch.setattr(cc, "installed", lambda: {"binary": folder / "claude", "home": tmp_path,
+                                                  "native_macos": True})
+    monkeypatch.setattr(cc, "binary_refusal", lambda found: "")
+    from harness.entries import packs
+
+    monkeypatch.setattr(packs, "skills", lambda pack: ())
+    ctx = dataclasses.replace(_ctx(tmp_path, "claude-code", "api_key", "anthropic/claude-x"),
+                              proxy_token=HOST, skills=(), pack=None)
+    assert folder in runner.RUNNER.prepare(ctx).ro
+    monkeypatch.setattr(cc, "installed", lambda: {"binary": folder / "claude", "home": tmp_path})
+    assert folder not in runner.RUNNER.prepare(ctx).ro

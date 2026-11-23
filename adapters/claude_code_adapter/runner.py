@@ -303,8 +303,12 @@ class _Runner:
                                               "ANTHROPIC_DEFAULT_OPUS_MODEL")})
         # The plugin folder naming the skills offered is read-only to it, so it cannot add a
         # skill (or a hook, a command, an agent) to it while it runs.
+        # On a Mac the pinned Claude Code is Haskap's own copy under the person's home
+        # (backend-data/toolchains/native-claude/<version>), which the jail otherwise hides:
+        # its own version folder, read-only, at its own path, so the program can be started.
+        own = (Path(found["binary"]).parent,) if found.get("native_macos") else ()
         return LaunchPlan(argv=tuple(argv), env=env, chdir=ctx.workspace,
-                          ro=(ctx.install_dir, shared, *pack_ro), rw=tuple(rw),
+                          ro=(ctx.install_dir, shared, *own, *pack_ro), rw=tuple(rw),
                           sealed=((ctx.scratch / PACK_PLUGIN,
                                    *((ctx.scratch / PACK_PLUGINS,) if made is not None else ()))
                                   if ctx.skills else ()),
