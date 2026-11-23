@@ -498,6 +498,25 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict,
         # visit of this one, keep the model the person chose.
         chosen = _moved["model"]
     route, model = (chosen.split("/", 1)[0], chosen) if chosen else (run.route, run.model)
+    if not chosen:
+        # A plan that mixes models: a step whose agent cannot use the run's model (Codex on a
+        # Claude key, say) runs on the run's other model, or another connected one, that it
+        # can (harness.host.step_model); said in the run's Chat. None: the step runs as given
+        # and its entry says why it cannot.
+        from harness.host import step_model
+
+        if not step_model.speaks(m, model):
+            alt = step_model.alternative(m, pool=[run.second_model, *run.reviewers])
+            if alt:
+                from harness.host import refusals
+
+                said = (f"{m.name} cannot use {refusals.model_name(model)}, so this step runs "
+                        f"on {refusals.model_name(alt)}.")
+                run.record(events.HostStepMoved(node=node.id, visit=visit, entry=entry_id,
+                                                from_model=model, to_model=alt,
+                                                reason=f"{m.name} cannot use {model}",
+                                                how="model", words=said))
+                route, model = alt.split("/", 1)[0], alt
     limit = (mods.of(run, "time_limit", node.id) or {}).get("seconds")
     cap = mods.of(run, "spending_cap", node.id)
     stops = tuple(s for s in [(mods.of(run, "checkpoint", node.id) or {}).get("after_own")] if s)
