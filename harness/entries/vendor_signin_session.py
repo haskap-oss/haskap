@@ -23,6 +23,7 @@ import os
 import re
 import signal
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -109,11 +110,19 @@ def display_binds() -> tuple[list[tuple[str, ...]], dict[str, str], str]:
 # Returns: (the command that runs ``entry``'s sign-in or sign-out in its sandbox, the
 #   environment bubblewrap is started with, [(a path it may print, the words said instead)]).
 # Errors: ValueError, in the person's words, when it cannot be run (vendor_signins.launch's
-#   reasons, no screen for a window, no bubblewrap).
+#   reasons, no screen for a window, no bubblewrap, macOS).
 def jailed(entry, action: str = "signin", answer: str = "") -> tuple[list[str], dict, list]:
     from harness.entries import vendor_signins
     from harness.runtime import jail
 
+    if sys.platform == "darwin":
+        # Its sandbox is bubblewrap's (with the network its vendor needs, and a window on X11
+        # or Wayland); macOS's jail (harness.runtime.macos_jail) gives a jail no network but
+        # Haskap's own way out, and no window, so it is refused, never run outside one.
+        raise ValueError(f"Signing in to {vendor_signins.vendor_of(entry.manifest.pack.account)} "
+                         "from Haskap is not available on macOS yet: its sign-in needs its own "
+                         "network and window inside a sandbox, which Haskap gives only on Linux. "
+                         "It was not started.")
     got = vendor_signins.launch(entry, action, answer)
     where, inst = Path(got["folder"]), Path(got["install"])
     mounts: list[tuple[str, ...]] = [jail.ro(inst), jail.rw(where)]
