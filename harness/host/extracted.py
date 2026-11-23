@@ -443,9 +443,20 @@ class Runner:
     # Errors: ValueError when the pinned binary is not installed.
     def _responses(self, ctx, plan) -> dict:
         from adapters._shared import model_env
+        from harness.entries import install
         from harness.runtime import toolchains
+        from harness.subscription import native_codex
 
         declared = self.agent.meta.get("settings") or {}
+        if "apply_patch_program" in declared and native_codex.enabled():
+            # Its spec was extracted from, and checked against, the pinned Codex's own
+            # apply_patch and code-mode host; the Mac's verified Codex is another version,
+            # installed as its one executable.
+            pinned = install.declared_version("codex")
+            raise ValueError(
+                f"this extracted agent applies patches and runs code mode with the pinned Codex "
+                f"{pinned}'s own programs, which are not on this Mac (Haskap runs the verified "
+                f"native Codex {native_codex.VERSION} here, without them)")
         found = toolchains.codex() if "apply_patch_program" in declared else {}
         if found is None:
             raise ValueError("the pinned Codex is not installed")

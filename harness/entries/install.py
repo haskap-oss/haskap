@@ -71,6 +71,32 @@ BINARIES = {
 _DECLARED = {"codex": "codex", "kimi-code": "kimi_code", "claude-code": "claude_code"}
 
 
+# Returns: The installed copy of pinned binary ``toolchain`` ({"home", "binary", "version"}), or
+#   None. In the native Mac app with its workflows on, Codex is the publisher-verified native
+#   Codex (harness.subscription.native_codex), the one Haskap's own ChatGPT workflows run there;
+#   everywhere else the toolchain's own (BINARIES).
+def binary_found(toolchain: str) -> dict | None:
+    if toolchain == "codex":
+        from harness.subscription import native_codex
+
+        if native_codex.enabled():
+            return native_codex.installed()
+    return BINARIES[toolchain]()
+
+
+# Returns: Why ``entry`` is not installed as pinned, in the words a run's refusal gives.
+def not_installed(entry: Entry) -> str:
+    m = entry.manifest.install
+    if m.method == "binary" and m.toolchain == "codex":
+        from harness.subscription import native_codex
+
+        if native_codex.enabled():
+            return (f"{entry.manifest.name} runs on this Mac as the verified native Codex "
+                    f"{native_codex.VERSION}, which is not installed: choose Install for it "
+                    "in Settings > System > Tools on this Mac")
+    return f"{entry.manifest.name} is not installed as pinned"
+
+
 # Returns: The version config/toolchains.yaml pins for binary ``toolchain``, or "".
 def declared_version(toolchain: str) -> str:
     return str((toolchains.declared().get(_DECLARED.get(toolchain, "")) or {})
@@ -307,7 +333,7 @@ def installed(entry: Entry) -> Path | None:
             return None
         return entry.source_dir
     if m.method == "binary":
-        found = BINARIES[m.toolchain]()
+        found = binary_found(m.toolchain)
         return Path(found["home"]) if found else None
     if m.method == "release" and platform_key() not in m.release:
         return None

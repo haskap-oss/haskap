@@ -294,7 +294,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         _restore_missing_source(entry)
         installed = install.installed(entry)
     if installed is None:
-        raise EntryRefused(f"{m.name} is not installed as pinned")
+        raise EntryRefused(install.not_installed(entry))
     runner = runner or load_runner(entry)
     if capabilities is not None and not getattr(runner, "narrows_to_capabilities", False):
         # Its tools cannot be narrowed to the agent's capabilities: it never runs one.

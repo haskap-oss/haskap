@@ -711,7 +711,7 @@ class Broker:
             raise Refused(f"no catalog entry {req.get('entry')!r}")
         installed = install.installed(entry)
         if installed is None:
-            raise Refused(f"{entry.manifest.name} is not installed as pinned")
+            raise Refused(install.not_installed(entry))
         plan = req.get("plan") or {}
         argv = [str(a) for a in plan.get("argv") or []]
         if not argv:
@@ -2278,7 +2278,13 @@ def _codex_client_mounts(pack, base: Path | None, env: dict,
     from harness.entries import packs
     from harness.paths import harness_root
     from harness.runtime import toolchains
+    from harness.subscription import native_codex
 
+    if native_codex.enabled():
+        # Its wrapper (nested_codex.py) and the hook it gives the nested Codex run on
+        # /usr/bin/python3, which on a Mac may be the Command Line Tools' installer stub.
+        raise Refused(f"{pack.manifest.name}'s scripts start a nested Codex, which Haskap "
+                      "does not give on macOS yet")
     found = toolchains.codex()
     if found is None:
         raise Refused(f"{pack.manifest.name}'s scripts run the pinned Codex, which is not "
