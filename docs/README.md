@@ -52,6 +52,14 @@ defined in the [glossary](glossary.md).
   limits, the sandbox, runs and the commands from a terminal.
 - [Remote access](remote.md): the SSH tunnel, the HTTPS gateway and SSH hosts.
 
+## Testing
+
+- [Beta testing](beta-testing.md): who the beta is for, what to install, the
+  tasks to try, and how to report what happened.
+- [Live testing](live-testing.md): the runbook for a live end-to-end check on
+  each connection, with the commands, what passing looks like, and the matrix
+  cells each run confirms.
+
 ## One authoritative section per subject
 
 Other pages link to these sections and do not restate them.
