@@ -256,6 +256,25 @@ def test_windows_platform_names_and_default_platforms():
     assert not set(manifest.WINDOWS_PLATFORMS) & set(manifest.DEFAULT_PLATFORMS)
 
 
+def test_an_entry_on_every_default_platform_declares_no_platform_limit():
+    # Windows is never assumed, so an entry that names no platform (DEFAULT_PLATFORMS) must
+    # not gain an "Only on Linux and macOS" limit on its page (Linux shows what it did).
+    from harness.entries import manifest, registry, support
+
+    def limited(m) -> bool:
+        return any(x["what"] == "Where it runs" for x in support.declared(m))
+
+    every = [e.manifest for e in registry.entries().values()
+             if tuple(e.manifest.platforms) == manifest.DEFAULT_PLATFORMS]
+    assert every
+    assert not [m.name for m in every if limited(m)]
+    linux_only = next(m for m in every)
+    one = types.SimpleNamespace(**{k: getattr(linux_only, k) for k in ("kind", "models",
+                                                                         "entry_points", "name")},
+                                platforms=("linux-x64",))
+    assert limited(one)
+
+
 def test_every_need_is_refused_on_windows_with_its_reason(monkeypatch):
     import sys
 
