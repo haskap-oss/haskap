@@ -1516,6 +1516,12 @@ def _route_refusal(route: str) -> str:
     if why := route_policy.reason(route, "runtime"):
         return why
     if route == "chatgpt":
+        from harness.subscription import native_codex
+
+        if native_codex.enabled():
+            return "" if native_codex.installed() is not None else (
+                f"the verified native Codex {native_codex.VERSION} runtime is not installed "
+                "on this Mac")
         from harness.runtime import toolchains
 
         return "" if toolchains.codex() is not None else (
