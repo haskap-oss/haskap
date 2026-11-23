@@ -676,9 +676,9 @@ and set Incus up later."
 	if [ ! -S /var/lib/incus/unix.socket.user ]; then
 		sudo systemctl enable --now incus-user.socket >/dev/null 2>&1 || true
 	fi
-	if ! id -nG "$USER" | tr ' ' '\n' | grep -qx incus; then
+	if ! id -nG "${USER:-$(id -un)}" | tr ' ' '\n' | grep -qx incus; then
 		say "  Giving you your own Incus project (the incus group)"
-		sudo usermod -aG incus "$USER" ||
+		sudo usermod -aG incus "${USER:-$(id -un)}" ||
 			fail "You could not be added to the incus group (above). Run ./setup.sh again."
 		INCUS_GROUP_NEW=1
 	fi
@@ -795,7 +795,7 @@ say ""
 # Joined the incus group just now, or earlier in a session that started before: this
 # session does not have it yet, so Haskap starts in it through sg (no signing out). A
 # Haskap already running without it is restarted once it is idle, so it has it too.
-if id -nG "$USER" 2>/dev/null | tr ' ' '\n' | grep -qx incus &&
+if id -nG "${USER:-$(id -un)}" 2>/dev/null | tr ' ' '\n' | grep -qx incus &&
 	! id -nG | tr ' ' '\n' | grep -qx incus && command -v sg >/dev/null 2>&1; then
 	[ "$INCUS_GROUP_NEW" = 0 ] || has_arg --restart || ARGS+=(--restart)
 	exec sg incus -c "$(printf '%q ' "$PY" -m harness.cli setup run "${ARGS[@]}")"
