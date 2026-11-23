@@ -131,9 +131,11 @@ def test_the_api_changes_the_one_list(ui):  # noqa: F811
                        {"system": True, "sound": True, "tray": True, "quiet": {"on": True, "to": "07:15"}})
     assert status == 200 and got["ok"] and got["settings"]["quiet"]["to"] == "07:15"
     assert call(ui, "GET", "/api/notifications")[1]["settings"]["tray"] is True
-    assert call(ui, "GET", "/api/notifications")[1]["settings"]["tone"] == "chime"
-    status, got = call(ui, "POST", "/api/notifications/settings", {"tone": "marimba"})
-    assert status == 200 and got["settings"]["tone"] == "marimba" and store.settings()["sound"] is True
+    assert call(ui, "GET", "/api/notifications")[1]["settings"]["tone"] == "soft-ping"
+    status, got = call(ui, "POST", "/api/notifications/settings", {"tone": "wooden-tick"})
+    assert status == 200 and got["settings"]["tone"] == "wooden-tick" and store.settings()["sound"] is True
+    # The old tones are gone: one saved before reads as the default.
+    assert call(ui, "POST", "/api/notifications/settings", {"tone": "marimba"})[0] == 400
     store.record("done", "Run finished")
     status, v = call(ui, "POST", "/api/notifications/read", {"all": True})
     assert status == 200 and v["unread"] == 0

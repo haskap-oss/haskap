@@ -480,18 +480,19 @@ async function notifAlert(items){
   }
 }
 let notifAudio = null;
-// The sounds a notification may play: Haskap's own, drawn here with WebAudio (no sound file, so
-// nothing to license or download). Each note: [frequency, start s, length s, wave, loudness,
-// overtones (each [multiple, loudness])?, glide to (frequency)?]. The keys are the server's TONES
-// (harness.runtime.notifications).
+// The decoded sounds, by key (each file fetched once, from this server's own assets).
+const notifBuffers = {};
+// The sounds a notification may play: Haskap's own, in harness/ui/assets/sounds/<key>.mp3,
+// fetched from this server and played through WebAudio. The keys are the server's TONES
+// (harness.runtime.notifications): [key, name, what it sounds like].
 const NOTIF_TONES = [
-  ['chime', 'Chime', 'Two quick rising notes', [[660, 0, 0.22, 'sine', 0.18], [880, 0.14, 0.24, 'sine', 0.18]]],
-  ['bell', 'Bell', 'One clear note that rings on', [[880, 0, 1.1, 'sine', 0.16, [[2, 0.35], [3, 0.12]]]]],
-  ['marimba', 'Marimba', 'Two soft wooden notes', [[523.25, 0, 0.28, 'triangle', 0.22, [[4, 0.08]]], [783.99, 0.12, 0.32, 'triangle', 0.2, [[4, 0.08]]]]],
-  ['pop', 'Pop', 'A short, light pop', [[1100, 0, 0.09, 'triangle', 0.24, null, 520]]],
-  ['rise', 'Rise', 'Three notes going up', [[523.25, 0, 0.16, 'sine', 0.15], [659.25, 0.1, 0.16, 'sine', 0.15], [783.99, 0.2, 0.3, 'sine', 0.16]]],
-  ['soft', 'Soft', 'One low, gentle note', [[440, 0, 0.7, 'sine', 0.12, [[2, 0.15]]]]]];
-// Returns: the tone called key, or Chime.
+  ['soft-ping', 'Soft ping', 'One soft, short ping'],
+  ['double-chime', 'Double chime', 'Two bright chimes'],
+  ['rising-sparkle', 'Rising sparkle', 'A quick sparkle going up'],
+  ['wooden-tick', 'Wooden tick', 'A dry wooden tick'],
+  ['friendly-bloop', 'Friendly bloop', 'A round, friendly bloop'],
+  ['glass-triad', 'Glass triad', 'Three glassy notes']];
+// Returns: the tone called key, or Soft ping.
 function notifTone(key){ return NOTIF_TONES.find(t => t[0] === key) || NOTIF_TONES[0]; }
 // Plays tone key (the chosen one when none is given). A browser plays it only after the page
 // was used: otherwise it is silent.
@@ -499,20 +500,12 @@ function notifSound(key){
   try {
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
     notifAudio = notifAudio || new AC();
-    const ctx = notifAudio, notes = notifTone(key || (NOTIF.settings || {}).tone)[3];
-    const play = () => {
-      const t0 = ctx.currentTime + 0.01;
-      for (const [f, at, len, wave, loud, over, glide] of notes) {
-        const g = ctx.createGain(); g.connect(ctx.destination);
-        g.gain.setValueAtTime(0.0001, t0 + at); g.gain.exponentialRampToValueAtTime(loud, t0 + at + Math.min(0.02, len / 4));
-        g.gain.exponentialRampToValueAtTime(0.0001, t0 + at + len);
-        for (const [mult, part] of [[1, 1], ...(over || [])]) {
-          const o = ctx.createOscillator(), og = ctx.createGain(); o.type = wave; o.frequency.setValueAtTime(f * mult, t0 + at);
-          if (glide) o.frequency.exponentialRampToValueAtTime(glide * mult, t0 + at + len);
-          og.gain.value = part; o.connect(og).connect(g); o.start(t0 + at); o.stop(t0 + at + len + 0.03);
-        }
-      }
-    };
+    const ctx = notifAudio, name = notifTone(key || (NOTIF.settings || {}).tone)[0];
+    const buffer = notifBuffers[name] || (notifBuffers[name] = fetch('/assets/sounds/' + name + '.mp3')
+      .then(r => { if (!r.ok) throw new Error(String(r.status)); return r.arrayBuffer(); })
+      .then(b => new Promise((ok, bad) => ctx.decodeAudioData(b, ok, bad)))
+      .catch(e => { delete notifBuffers[name]; throw e; }));
+    const play = () => buffer.then(b => { const src = ctx.createBufferSource(); src.buffer = b; src.connect(ctx.destination); src.start(); }).catch(() => {});
     if (ctx.state === 'suspended') ctx.resume().then(play, () => {}); else play();
   } catch (_) { /* no sound here */ }
 }
@@ -600,10 +593,10 @@ async function drawNotificationSettings(page){
   for (const [key, name, sub] of NOTIF_TONES) {
     const row = el('div', 'notif-tone'); row.dataset.tone = key;
     const lab = el('label'); const r = el('input'); r.type = 'radio'; r.name = 'notif-tone'; r.value = key; r.id = 'notif-tone-' + key;
-    r.checked = (s.tone || 'chime') === key;
+    r.checked = (s.tone || 'soft-ping') === key;
     r.onchange = async () => { if (!r.checked) return; notifSound(key);
       const ok = await save({tone: key}, name + ' is the notification sound.');
-      if (!ok) { const was = tones.querySelector('#notif-tone-' + (s.tone || 'chime')); if (was) was.checked = true; } };
+      if (!ok) { const was = tones.querySelector('#notif-tone-' + (s.tone || 'soft-ping')); if (was) was.checked = true; } };
     const words = el('span', 'notif-tone-words'); words.append(el('b', null, name), el('small', null, sub));
     lab.append(r, words);
     const play = el('button', 'small', 'Play'); play.type = 'button'; play.dataset.play = key; play.setAttribute('aria-label', 'Play ' + name);

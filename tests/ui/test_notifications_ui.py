@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pytest
 
@@ -23,6 +24,8 @@ from tests.support import signin
 from tests.support.browser import CHROME, Page
 from tests.support.shots import shots_folder
 from tests.ui.test_catalog_and_results import ui  # noqa: F401 - the fixture
+
+ROOT = Path(__file__).resolve().parents[2]
 
 pytestmark = [pytest.mark.browser, pytest.mark.skipif(CHROME is None, reason="no headless Chrome here")]
 
@@ -256,23 +259,27 @@ def test_settings_notifications(ui, tmp_path):  # noqa: F811
         assert s["sound"] is True and s["quiet"] == {"on": True, "from": "21:30", "to": "08:00"}, s
         assert page.js("const b = document.getElementById('notif-sound'); return getComputedStyle(b, '::after').content") == '"On"'
         # The sound: six of Haskap's own, each with Play (heard whether the sound is on or off); choosing one saves it.
-        page.js("""window.played = []; const AC = function(){ this.state = 'running'; this.currentTime = 0; this.destination = {};
-            const node = () => ({connect(n){ return n; }, start(){}, stop(){}, gain: {value: 1, setValueAtTime(){}, exponentialRampToValueAtTime(){}},
-              frequency: {setValueAtTime(f){ window.played.push(f); }, exponentialRampToValueAtTime(){}}, type: ''});
-            this.createGain = node; this.createOscillator = node; }; window.AudioContext = AC; notifAudio = null; return 1""")
+        # Each is its file from this server (assets/sounds/<tone>.mp3), decoded and played; a
+        # stand-in AudioContext records the size of what it played.
+        page.js("""window.played = []; const AC = function(){ this.state = 'running'; this.destination = {};
+            this.decodeAudioData = (b, ok) => ok({bytes: b.byteLength});
+            this.createBufferSource = () => ({buffer: null, connect(n){ return n; }, start(){ window.played.push(this.buffer.bytes); }}); };
+            window.AudioContext = AC; notifAudio = null; return 1""")
+        sizes = {p.stem: p.stat().st_size for p in (ROOT / "harness" / "ui" / "assets" / "sounds").glob("*.mp3")}
         tones = page.js("return [...document.querySelectorAll('[data-part=notif-tones] .notif-tone')].map(r => [r.dataset.tone, r.querySelector('input').checked, r.querySelector('button').innerText])")
-        assert [t[0] for t in tones] == ["chime", "bell", "marimba", "pop", "rise", "soft"] and tones[0][1] is True, tones
-        assert all(t[2] == "Play" for t in tones), tones
-        page.click("[data-play=bell]")
-        page.js("await until(() => /Playing Bell/.test(document.getElementById('notif-status').innerText)); return 1")
-        assert page.js("return window.played.includes(880)") is True
-        assert store.settings()["tone"] == "chime"
-        page.click("#notif-tone-rise")
-        page.js("await until(() => /Rise is the notification sound/.test(document.getElementById('notif-status').innerText)); return 1")
-        assert store.settings()["tone"] == "rise"
+        assert [t[0] for t in tones] == ["soft-ping", "double-chime", "rising-sparkle", "wooden-tick",
+                                         "friendly-bloop", "glass-triad"] and tones[0][1] is True, tones
+        assert set(sizes) == {t[0] for t in tones} and all(t[2] == "Play" for t in tones), (sizes, tones)
+        page.click("[data-play=double-chime]")
+        page.js("await until(() => /Playing Double chime/.test(document.getElementById('notif-status').innerText) && window.played.length); return 1")
+        assert page.js("return window.played") == [sizes["double-chime"]]
+        assert store.settings()["tone"] == "soft-ping"
+        page.click("#notif-tone-glass-triad")
+        page.js("await until(() => /Glass triad is the notification sound/.test(document.getElementById('notif-status').innerText)); return 1")
+        assert store.settings()["tone"] == "glass-triad"
         _shot(page, "settings-sounds")
-        page.js("window.played = []; notifSound(); return 1")
-        assert page.js("return window.played.slice(0, 3)") == [523.25, 659.25, 783.99]
+        page.js("window.played = []; notifSound(); await until(() => window.played.length); return 1")
+        assert page.js("return window.played") == [sizes["glass-triad"]]
         # Clear the list asks first: Keep it keeps; Clear clears what finished, not what needs you.
         need = store.record("approval", "Approval needed", key="k1", action="Review")
         store.record("done", "Run finished")

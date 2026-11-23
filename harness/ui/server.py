@@ -109,12 +109,13 @@ def page_bytes(demo: str = "") -> bytes:
     at = html.rfind(b"</body>")
     return asset_version.versioned(html[:at] + extra + html[at:] if at >= 0 else html + extra,
                                    ASSET_FILES)
-# The brand assets and the bundled font, served by name from this fixed table:
+# The brand assets, the bundled font and the notification sounds (assets/sounds/), served by
+# name from this fixed table:
 # nothing in a request is joined into a path.
 ASSETS = HERE / "assets"
 _ASSET_TYPES = {".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon",
                 ".woff2": "font/woff2", ".webmanifest": "application/manifest+json",
-                ".txt": "text/plain; charset=utf-8"}
+                ".txt": "text/plain; charset=utf-8", ".mp3": "audio/mpeg"}
 ASSET_FILES = {p.relative_to(ASSETS).as_posix(): p for p in ASSETS.rglob("*")
                if p.is_file() and p.suffix in _ASSET_TYPES} if ASSETS.is_dir() else {}
 # The page may load only from this server: its own inline script and styles,

@@ -35,12 +35,14 @@ KEEP = 50
 # Each event's kind: what needs the person stays until it is done; what is done goes.
 EVENTS = {"approval": "needs", "question": "needs", "failed": "needs", "done": "done"}
 MAX_TEXT = 300
-# The sounds a notification may play (drawn by the page itself: page/notifications.js NOTIF_TONES).
-TONES = ("chime", "bell", "marimba", "pop", "rise", "soft")
+# The sounds a notification may play: harness/ui/assets/sounds/<tone>.mp3, played by the page
+# (page/notifications.js NOTIF_TONES).
+TONES = ("soft-ping", "double-chime", "rising-sparkle", "wooden-tick", "friendly-bloop",
+         "glass-triad")
 _TIME = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 DEFAULT_SETTINGS = {"system": False,
                     "kinds": {"approval": True, "question": True, "failed": True, "done": False},
-                    "sound": False, "tone": "chime",
+                    "sound": False, "tone": "soft-ping",
                     "quiet": {"on": False, "from": "22:00", "to": "08:00"},
                     "tray": False}
 
@@ -270,7 +272,7 @@ def settings() -> dict:
         if doc["tone"] in TONES:
             out["tone"] = doc["tone"]
         else:
-            problems.append("the saved sound could not be read, so Chime is used")
+            problems.append("the saved sound could not be read, so Soft ping is used")
     kinds = doc.get("kinds") if isinstance(doc.get("kinds"), dict) else {}
     for k in out["kinds"]:
         if k in kinds:
