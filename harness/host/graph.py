@@ -1293,6 +1293,21 @@ def choose(wf: hw.HostWorkflow, nid: str, outcome: str, taken: dict):
     return None, ("external_blocker", f"no edge leads on from {nid} when it ends {outcome}")
 
 
+# Returns: Whether the step itself failed (it did not do its work) and the edge taken from it
+#   names no outcome (so it is taken after anything) and leads on to a completed end: a
+#   failure the workflow does not handle must not end the run as completed.
+def _unhandled_failure(wf: hw.HostWorkflow, node, result: dict, target: str) -> bool:
+    if node.type == "end" or result.get("status") != "failed":
+        return False
+    outcome = str(result.get("outcome"))
+    if any(outcome in e.when for e in wf.edges_from(node.id)):
+        return False
+    if target == hw.END:
+        return True
+    to = next((n for n in wf.nodes if n.id == target), None)
+    return to is not None and to.type == "end" and to.outcome == "completed"
+
+
 # Returns: The LangGraph node function of a host node: bound checks, its action, its edge,
 #   its host_step event, and the state update.
 def _node_fn(run: HostRun, journal, node):
@@ -1320,6 +1335,10 @@ def _node_fn(run: HostRun, journal, node):
             target, key = choose(wf, node.id, str(result.get("outcome")), taken)
             if target is None:
                 halt = {"kind": key[0], "detail": key[1]}
+            elif _unhandled_failure(wf, node, result, target):
+                halt = {"kind": "external_blocker",
+                        "detail": f"{node.id} failed and the workflow goes on from it as if it "
+                                  f"had not: {str(result.get('detail') or 'no reason given')[:1000]}"}
             else:
                 taken[key] = int(taken.get(key, 0)) + 1
                 nxt = target
