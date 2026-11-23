@@ -109,7 +109,8 @@
         "ca-certificates",
         "iproute2",
         "bubblewrap",
-        "gpgv"
+        "gpgv",
+        "libatomic1"
       ],
       "fpm": [
         "--deb-suggests=incus"
