@@ -73,7 +73,7 @@ test('a non-zero exit after the terminal opened is a sign-in that did not comple
 });
 test('a terminal that fails to open removes its folder',async()=>{
  const tmp=scratch();try{
-  await assert.rejects(signin.openTerminal({platform:'darwin',backend:'native-macos',tmpdir:tmp,macBinary:async()=>'/x/claude',spawnFn:fakeSpawn([],{error:Error('The terminal could not be opened (ENOENT).')})}),/could not be opened/);
+  await assert.rejects(signin.openTerminal({platform:'darwin',backend:'native-macos',tmpdir:tmp,macBinary:async()=>'/x/claude',spawnFn:fakeSpawn([],{code:1})}),/could not be opened/);
   assert.deepEqual(fs.readdirSync(tmp),[]);
  }finally{fs.rmSync(tmp,{recursive:true,force:true});}
 });
