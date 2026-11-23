@@ -1181,6 +1181,33 @@ def schedule(state, rid: str, at) -> tuple[int, dict]:
     return 200, {"ok": True, "scheduled": sch}
 
 
+# Returns: The id of a round started again from run ``rid`` (its started.json's again_of) that is
+#   still starting or under way (running, waiting, paused; or its process not yet seen, for its
+#   first minute), or "".
+def live_again(state, rid: str) -> str:
+    from harness.ui import host_runs
+
+    base = host_runs.root_of(state) / host_runs.UI_DIR
+    try:
+        dirs = sorted((d for d in base.iterdir() if d.is_dir() and not d.is_symlink()),
+                      key=lambda d: d.name, reverse=True)
+    except OSError:
+        return ""
+    for d in dirs[:200]:
+        rec = _read(d / "started.json")
+        if not isinstance(rec, dict) or rec.get("again_of") != rid:
+            continue
+        if rec.get("prepared") is False and _now() - float(rec.get("at") or 0) < 60:
+            return d.name
+        code, v = host_runs.view(state, d.name)
+        st = v.get("state") if code == 200 else ""
+        if st in ("starting", "running", "waiting", "paused"):
+            return d.name
+        if st == "not_started" and _now() - float(rec.get("at") or 0) < 60:
+            return d.name
+    return ""
+
+
 # The card's presses (POST /api/entry-runs/<id>/finish {"action", ...}).
 # Returns: (status, body).
 def act(state, rid: str, body) -> tuple[int, dict]:
@@ -1200,7 +1227,17 @@ def act(state, rid: str, body) -> tuple[int, dict]:
         return 200, {"ok": True, "words": "Left as it is."}
     if action == "rerun":
         note = str(body.get("note") or "")[:MAX_FIX_NOTE]
-        return relaunch(state, rid, note=note, node=str(body.get("node") or ""))
+        with _run_lock(rid):
+            # Fix it and try again pressed twice (or on two pages): the round already started
+            # for this run, never a second one beside it.
+            again = live_again(state, rid)
+            if again:
+                return 202, {"run_id": again, "repeated": True,
+                             "words": "It is already being tried again."}
+            code, out = relaunch(state, rid, note=note, node=str(body.get("node") or ""))
+        if code == 202:
+            out = {**out, "words": out.get("words") or "Trying it again as a new round."}
+        return code, out
     if action == "schedule":
         return schedule(state, rid, body.get("at"))
     if action == "switch":
