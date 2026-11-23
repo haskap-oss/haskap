@@ -1,0 +1,83 @@
+name: Beta feedback
+description: Tell us how a task went, what was hard, or what you would change.
+title: "[beta] "
+labels: ["beta"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for testing Haskap. Do not paste API keys, subscription tokens, your
+        Haskap password, emailed codes, setup links or session ids. Read
+        [docs/beta-testing.md](https://github.com/haskap-oss/haskap/blob/main/docs/beta-testing.md)
+        first.
+  - type: dropdown
+    id: task
+    attributes:
+      label: Which task from the beta guide
+      options:
+        - "1. Check the install"
+        - "2. Demo without keys"
+        - "3. Check the sandbox"
+        - "4. Connect one model"
+        - "5. Small change in a throwaway repository"
+        - "6. Question from your own documents"
+        - "7. Make your own agent"
+        - "8. Save a plan as a workflow"
+        - "9. Check a blocked command"
+        - "Not one of the tasks"
+    validations:
+      required: true
+  - type: dropdown
+    id: worked
+    attributes:
+      label: How did it go
+      options:
+        - It worked as described
+        - It worked, with problems
+        - It did not work
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: What happened, what was hard, what was unclear
+    validations:
+      required: true
+  - type: dropdown
+    id: again
+    attributes:
+      label: Would you use this again
+      options:
+        - "Yes"
+        - "Maybe"
+        - "No"
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Linux distribution and version
+      placeholder: "for example Ubuntu 26.04"
+    validations:
+      required: true
+  - type: input
+    id: kernel
+    attributes:
+      label: Kernel (output of uname -r)
+    validations:
+      required: true
+  - type: textarea
+    id: setup_check
+    attributes:
+      label: Output of ./setup.sh check
+      description: Run it in the Haskap checkout. Read the output first and remove anything you do not want public.
+      render: text
+    validations:
+      required: true
+  - type: checkboxes
+    id: secrets
+    attributes:
+      label: Before you submit
+      options:
+        - label: I have read this issue and removed any keys, tokens, passwords, codes, setup links and session ids.
+          required: true

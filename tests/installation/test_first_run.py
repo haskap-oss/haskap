@@ -32,3 +32,12 @@ def test_make_setup_is_setup_sh():
     for target in ("setup:",):
         body = makefile[makefile.index("\n" + target):].split("\n\n", 1)[0]
         assert "./setup.sh" in body and "uv pip install" not in body, target
+
+
+# Checks that setup.sh never reads $USER bare: it is unset under su, cron and
+# `docker exec`, and `set -u` then stops the script before it starts Haskap.
+def test_setup_sh_does_not_need_the_user_variable():
+    import re
+
+    text = (ROOT / "setup.sh").read_text()
+    assert not re.search(r'\$USER\b|\$\{USER\}', text)
