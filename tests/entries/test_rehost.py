@@ -58,6 +58,8 @@ class FakeSession:
                 self.results.append(r["result"])
             elif step[0] == "fail":
                 return {"status": "failed", "failure": {"kind": step[1], "detail": "limit"}}
+            elif step[0] == "fail_detail":
+                return {"status": "failed", "failure": {"kind": "other", "detail": step[1]}}
             else:
                 return {"status": "completed", "text": step[1],
                         "usage": {"inputTokens": 10, "outputTokens": 3}}
@@ -317,3 +319,26 @@ def test_closing_an_open_turn_returns_its_tokens_and_revoke_records_them():
     row = s.calls[-1]
     assert row.route == "/rehost/turn-end" and row.usage["prompt"] == 10
     assert row.billing == "subscription" and row.provider == "claude-code"
+
+
+def test_a_model_named_as_a_reference_reaches_the_plan_by_its_own_id():
+    # Codex on the Claude plan names the run's model as listed ("anthropic/claude-sonnet-5-5"):
+    # the plan's runtime is asked for its own id.
+    made = []
+
+    def opener(**kw):
+        made.append(kw)
+        return FakeSession((("text", "ok"),), kw["tools_socket"]), {}
+
+    conv = rehost.Conversation("claude_sub", "anthropic/claude-sonnet-5-5", open_session=opener)
+    conv.answer(_req(SYSTEM, TASK))
+    assert made[0]["model"] == "claude-sonnet-5-5"
+    assert rehost.bare_model("claude-code/claude-sonnet-5-5") == "claude-sonnet-5-5"
+
+
+def test_a_model_the_plan_does_not_have_is_not_retried():
+    conv, _ = _conv(("fail_detail", "There's an issue with the selected model "
+                     "(anthropic/x). It may not exist or you may not have access to it."))
+    with pytest.raises(rehost.RehostError) as got:
+        conv.answer(_req(SYSTEM, TASK))
+    assert got.value.status == 400

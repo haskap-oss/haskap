@@ -286,3 +286,25 @@ def test_on_a_mac_the_pinned_claude_codes_own_folder_is_bound_read_only(tmp_path
     assert folder in runner.RUNNER.prepare(ctx).ro
     monkeypatch.setattr(cc, "installed", lambda: {"binary": folder / "claude", "home": tmp_path})
     assert folder not in runner.RUNNER.prepare(ctx).ro
+
+
+def test_on_the_claude_plan_it_is_given_the_plans_own_model_id(tmp_path, monkeypatch):
+    from adapters.claude_code_adapter import runner
+    from harness.entries import packs
+    from harness.subscription import claude_code as cc
+    from harness.subscription import claude_runtime
+
+    binary = tmp_path / "claude"
+    binary.touch()
+    monkeypatch.setattr(cc, "installed", lambda: {"binary": binary, "home": tmp_path})
+    monkeypatch.setattr(cc, "binary_refusal", lambda found: "")
+    monkeypatch.setattr(cc, "auth_status", lambda: {
+        "loggedIn": True, "authMethod": cc.SUBSCRIPTION_METHOD})
+    monkeypatch.setattr(claude_runtime, "credit_billed", lambda _m: False)
+    monkeypatch.setattr(cc, "config_dir", lambda: tmp_path / "cc-config")
+    monkeypatch.setattr(packs, "skills", lambda pack: ())
+    ctx = dataclasses.replace(_ctx(tmp_path, "claude-code", "claude_sub",
+                                   "claude-code/anthropic/claude-haiku-5-5"),
+                              proxy_token=HOST, skills=(), pack=None)
+    argv = list(runner.RUNNER.prepare(ctx).argv)
+    assert argv[argv.index("--model") + 1] == "claude-haiku-5-5"
