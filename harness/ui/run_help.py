@@ -155,6 +155,8 @@ def explain(state, run_id: str, body) -> tuple[int, dict]:
     argv = host_runs._host_argv(state, "explain", run_id, "--level", level)
     try:
         host_runs._spawn(state, run_id, argv, "explain")
+    except host_runs.AlreadyRunning:
+        return 409, {"error": "Haskap is still acting on this run; ask again in a moment."}
     except OSError as exc:
         return 500, {"error": f"It could not be asked: {exc}"}
     return 202, {"words": "Asking for an explanation…"}

@@ -102,7 +102,14 @@ MAX_EVENTS = 300
 _PROCS: dict[str, tuple[subprocess.Popen, str]] = {}
 # Start requests already answered: request id -> run id.
 _REQUESTS: dict[str, str] = {}
+# (run id, kind) of processes being started right now (between _spawn's check and _PROCS).
+_STARTING: set[tuple[str, str]] = set()
 _LOCK = threading.Lock()
+
+
+# Raised by _spawn when run_id already has a live process of this window.
+class AlreadyRunning(RuntimeError):
+    pass
 
 
 # ------------------------------------------------------------------ places
@@ -518,7 +525,35 @@ def copy_documents(state, att_ids: list[str], dest: Path) -> list[str]:
 # Starts argv for run_id with its output (stdout and stderr) appended to the run's output
 # file in this window's folder, in a session of its own, and keeps it in _PROCS as kind.
 # Returns: The process.
+# A second Start, Resume or Decide of a run that arrives while the same action's process still
+# runs (a double click, a duplicate POST) starts nothing: AlreadyRunning. Explain is never held.
+# Errors: AlreadyRunning.
 def _spawn(state, run_id: str, argv: list[str], kind: str) -> subprocess.Popen:
+    guarded = kind in _ONCE
+    with _LOCK:
+        if guarded and ((run_id, kind) in _STARTING or _alive(run_id, kind)):
+            raise AlreadyRunning(run_id)
+        _STARTING.add((run_id, kind))
+    try:
+        return _spawn_new(state, run_id, argv, kind)
+    finally:
+        with _LOCK:
+            _STARTING.discard((run_id, kind))
+
+
+# Actions of which a run has at most one process at a time (_spawn).
+_ONCE = frozenset({"start", "resume", "decide"})
+
+
+# Returns: True when run_id's kept process is of this kind (any kind when None) and still runs.
+#   Called with _LOCK held.
+def _alive(run_id: str, kind: str | None = None) -> bool:
+    held = _PROCS.get(run_id)
+    return held is not None and (kind is None or held[1] == kind) and held[0].poll() is None
+
+
+# Starts the process for _spawn.
+def _spawn_new(state, run_id: str, argv: list[str], kind: str) -> subprocess.Popen:
     from harness.runtime import child_reaper
     from harness.runtime.run_env import subprocess_env
 
@@ -550,6 +585,8 @@ def _host_argv(state, *args: str) -> list[str]:
 def _busy(run_id: str) -> bool:
     with _LOCK:
         got = _PROCS.get(run_id)
+        if any(r == run_id for r, _ in _STARTING):
+            return True
     return got is not None and got[0].poll() is None
 
 
@@ -743,6 +780,16 @@ def launch(state, run_id: str, record: dict, *, model: str, usd: float, goal: st
                       # A follow-up round's start and the pull request it fixes
                       # (harness.ui.run_finish).
                       *extra)
+    # The same request twice at once (a double click, a duplicate POST) starts one run: the
+    # request id is claimed for this run before anything starts.
+    request_id = str(record.get("request_id") or "")
+    with _LOCK:
+        if request_id and _REQUESTS.get(request_id, run_id) != run_id:
+            return 202, {"run_id": _REQUESTS[request_id], "repeated": True}
+        if request_id:
+            if len(_REQUESTS) > 512:
+                _REQUESTS.clear()
+            _REQUESTS[request_id] = run_id
     _write(ui / "started.json", {**record, "at": time.time(), "prepared": True})
     from harness.ui import run_help
 
@@ -750,15 +797,15 @@ def launch(state, run_id: str, record: dict, *, model: str, usd: float, goal: st
     run_help.remember(state, ui, model, second)
     try:
         proc = _spawn(state, run_id, argv, "start")
+    except AlreadyRunning:
+        return 202, {"run_id": run_id, "repeated": True}
     except OSError as exc:
+        if request_id:
+            with _LOCK:
+                if _REQUESTS.get(request_id) == run_id:
+                    del _REQUESTS[request_id]
         return 500, {"error": f"The run could not be started: {exc}"}
     _write(ui / "started.json", {**_read(ui / "started.json"), "pid": proc.pid})
-    request_id = str(record.get("request_id") or "")
-    with _LOCK:
-        if request_id:
-            if len(_REQUESTS) > 512:
-                _REQUESTS.clear()
-            _REQUESTS[request_id] = run_id
     return 202, {"run_id": run_id}
 
 
@@ -1504,6 +1551,10 @@ def decide(state, run_id: str, body: dict) -> tuple[int, dict]:
         return 400, {"error": "Say what to change."}
     if not v["can"]["decide"]:
         return 409, {"error": "This run is not waiting for your decision now."}
+    with _LOCK:
+        again = ("decide" in {k for r, k in _STARTING if r == run_id}) or _alive(run_id, "decide")
+    if again:
+        return 409, {"error": "Haskap is still acting on your last choice for this run."}
     _decided(state, run_id, decision, note)
     if decision == "approve":
         # Approve on the run's last decision opens its pull request once the change is on its
@@ -1511,8 +1562,11 @@ def decide(state, run_id: str, body: dict) -> tuple[int, dict]:
         from harness.ui import run_finish
 
         run_finish.approved(state, run_id, v)
-    _spawn(state, run_id, _host_argv(state, "resume", run_id, "--decision", decision,
-                                     "--note", note), "decide")
+    try:
+        _spawn(state, run_id, _host_argv(state, "resume", run_id, "--decision", decision,
+                                         "--note", note), "decide")
+    except AlreadyRunning:
+        return 409, {"error": "Haskap is still acting on your last choice for this run."}
     return 202, {"ok": True}
 
 
@@ -1614,7 +1668,10 @@ def resume(state, run_id: str, body: dict) -> tuple[int, dict]:
         if where is None or not where["startable"]:
             return 400, {"error": (where or {}).get("why") or "Choose where it runs."}
         extra += ["--machine", chosen if where["kind"] == "machine" else "local"]
-    _spawn(state, run_id, _host_argv(state, "resume", run_id, *extra), "resume")
+    try:
+        _spawn(state, run_id, _host_argv(state, "resume", run_id, *extra), "resume")
+    except AlreadyRunning:
+        return 409, {"error": "Haskap is already resuming this run."}
     return 202, {"ok": True}
 
 
@@ -1716,7 +1773,9 @@ def publish_step(state, run_id: str, body: dict) -> tuple[int, dict]:
     folder = run_dir(state, run_id)
     if folder is None:
         return 404, {"error": "There is no such run."}
-    if _busy(run_id):
+    with _LOCK:
+        again = ("decide" in {k for r, k in _STARTING if r == run_id}) or _alive(run_id, "decide")
+    if again:
         return 409, {"error": "Haskap is still acting on your last choice for this run."}
     try:
         client = state._client()

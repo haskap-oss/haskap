@@ -248,8 +248,10 @@ def run(args: list[str], *, cwd: Path, writable: list[Path], readable: list[Path
                 if time.monotonic() > deadline:
                     stopped = "wall"
                     break
+                # Blocks until it ends or this long (the cancel and output events are
+                # looked at between): 4 wake-ups a second, where 20 cost a core's share.
                 try:
-                    proc.wait(timeout=0.05)
+                    proc.wait(timeout=min(0.25, max(0.01, deadline - time.monotonic())))
                 except subprocess.TimeoutExpired:
                     pass
         finally:
