@@ -4,8 +4,9 @@
 #   goes to it when Haskap's model is on a plan; its card is one document: the goal, the
 #   catalog entries with their credit, the workflow and its graph, one line of how it runs from
 #   Haskap's questions, Start run, and no form, Adjust plan or estimate; Start run keeps the
-#   conversation, the run on the LangGraph host living in it), and the card of a conversation
-#   started with today's Task Planner (below).
+#   conversation, the run on the LangGraph host living in it), a licence answer remembered for
+#   the project said on one quiet line with Forget (light and dark, desktop and 390 wide), and
+#   the card of a conversation started with today's Task Planner (below).
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # The plan flow: the planner's client is the fake host sessions of tests/haskap_agents in place of
@@ -200,3 +201,79 @@ def test_a_plan_from_the_conversation_box_runs_on_the_host(world, tmp_path, monk
     assert run["hash"].startswith("#planner/planner-") and run["strip"], run
     assert "Started host-" in record and "Open the run" in record
     assert opened.endswith("/workflow"), opened
+
+
+# ---- A licence answer remembered for the project
+
+# A plan whose licence check an answer remembered for the conversation's project satisfies (What-If
+# Oracle, free for non-commercial use only) says so on one quiet line, "Non-commercial use of
+# What-If Oracle confirmed for thesis.", with Forget; Start does not wait for the licence. Forget
+# forgets it (the project's memory), and the card then waits for Haskap to ask again. Desktop and
+# 390 wide, light and dark, nothing wider than the page.
+def test_a_remembered_licence_answer_is_shown_with_forget(world, tmp_path, monkeypatch):
+    from harness.entries import install
+    from harness.haskap_agents import licence_memory, planner
+    from harness.ui import host_runs
+    from tests.haskap_agents.test_haskap_agents import CLAUDE as REF
+    from tests.haskap_agents.test_haskap_agents import TASK, opener
+    from tests.support.browser import Page
+
+    monkeypatch.setattr(install, "installed", lambda entry: tmp_path)
+    monkeypatch.setattr(host_runs, "connections_for", lambda m: [
+        {"ref": REF, "route": "claude-code", "route_name": "Claude", "model": "claude-haiku-5-5",
+         "connection": "claude_sub", "connection_name": "Claude plan", "works": True, "why": ""}])
+    project = tmp_path / "thesis"
+    project.mkdir()
+    proj = {"path": str(project), "name": "thesis"}
+    licence_memory.remember(str(project), "what-if-oracle", "non-commercial",
+                            "Yes, and remember for thesis")
+    plan = {**TASK, "plan": [{"entry": "what-if-oracle", "does": "imagine what could go wrong"}],
+            "alternatives": []}
+    op, made = opener([[("call", "propose_task", plan), ("text", "Here is a plan.")]])
+    conv = planner.create("Stress-test my thesis plan", REF, project=proj)
+    v = planner.first_turn(conv, op)
+    assert not made[0].results[0]["isError"] and v["task"]["version"] == 1, made[0].results
+    line = "[data-part=plan-licence-remembered][data-entry=what-if-oracle]"
+    seen = f"""const c = document.getElementById('plan-card'), l = c.querySelector('{line}');
+      const b = document.getElementById('plan-blocked');
+      return {{line: l ? l.innerText : '', forget: !!(l && l.querySelector('[data-part=plan-licence-forget]')),
+              blocked: b.hidden ? '' : b.innerText, wide: document.documentElement.scrollWidth, win: innerWidth}}"""
+    page = Page(tmp_path / "chrome-licence", width=1440, height=900)
+    try:
+        signin.open_signed_in(page, world, f"/#planner/{v['id']}")
+        page.js(f"await until(() => document.querySelector('#plan-card {line}'), 60000);"
+                " await new Promise(r => setTimeout(r, 500)); return 1", timeout=90)
+        got = page.js(seen)
+        assert got["line"] == "Non-commercial use of What-If Oracle confirmed for thesis. Forget", got
+        assert got["forget"] and "licence" not in got["blocked"].lower(), got
+        for scheme in ("light", "dark"):
+            page.call("Emulation.setEmulatedMedia",
+                      features=[{"name": "prefers-color-scheme", "value": scheme}])
+            for size, (w, h) in SIZES.items():
+                page.size(w, h)
+                page.js(f"document.querySelector('#plan-card {line}').scrollIntoView({{block: 'center'}});"
+                        " await new Promise(r => setTimeout(r, 300)); return 1")
+                at = page.js(seen)
+                assert at["line"].startswith("Non-commercial use of What-If Oracle"), (size, scheme, at)
+                assert at["wide"] <= at["win"] + 1, (size, scheme, at)
+                if SHOTS.name:
+                    page.shot(SHOTS / f"licence-remembered-{size}-{scheme}.png")
+        page.call("Emulation.setEmulatedMedia",
+                  features=[{"name": "prefers-color-scheme", "value": "light"}])
+        page.size(1440, 900)
+        # Forget: the project's answer is forgotten, the line goes and Start waits for Haskap to ask.
+        page.click(f"#plan-card {line} [data-part=plan-licence-forget]")
+        page.js("await until(() => document.querySelector('#plan-card #plan-start')"
+                f" && !document.querySelector('#plan-card {line}'), 30000); return 1")
+        after = page.js(seen)
+        assert after["line"] == "" and "Haskap has not asked whether this work is within it" \
+            in after["blocked"], after
+        assert page.js("return document.getElementById('plan-start').disabled")
+        assert licence_memory.remembered(str(project), "what-if-oracle") is None
+        if SHOTS.name:
+            page.js("document.getElementById('plan-blocked').scrollIntoView({block: 'center'});"
+                    " return 1")
+            page.shot(SHOTS / "licence-forgotten-desktop-light.png")
+        assert not page.errors, page.errors
+    finally:
+        page.close()

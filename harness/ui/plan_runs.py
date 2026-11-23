@@ -33,6 +33,11 @@
 #                                        memory (false: don't use memory for this run),
 #                                        request_id}
 #                                                               starts its run (202 {run_id})
+# POST /api/agents/c/<planner id>/licence-forget {entry}
+#                         the plan card's Forget on "Non-commercial use of <entry> confirmed for
+#                         <project>": forgets the licence answer remembered for the project
+#                         (harness.haskap_agents.licence_memory); Start then waits for Haskap to
+#                         ask again (200 {"ok", "licence_remembered"})
 
 from __future__ import annotations
 
@@ -42,7 +47,7 @@ import time
 from harness.record import library_inputs
 from harness.ui import host_runs
 
-_PLAN = re.compile(r"^/api/agents/c/(planner-[0-9a-f]{16})/(plan|start)$")
+_PLAN = re.compile(r"^/api/agents/c/(planner-[0-9a-f]{16})/(plan|start|licence-forget)$")
 
 
 # Returns: Which connection a new conversation with Haskap runs on: {"connection" (a
@@ -285,6 +290,11 @@ def plan_form(state, cid: str) -> tuple[int, dict]:
     # An entry whose licence limits its use (free for non-commercial use only) starts only
     # once the person said the work is within it (harness.haskap_agents.planner).
     blockers += planner.licence_blockers(v)
+    # The entries whose licence check an answer remembered for the project satisfies: one quiet
+    # line each, with Forget (licence_forget).
+    remembered = v.get("licence_remembered")
+    if remembered is None:
+        remembered = planner.licence_remembered(v)
     if v.get("speaking"):
         blockers.append("Haskap is still answering: wait for it to finish.")
     if manifests and not any(c["startable"] for c in compute):
@@ -421,6 +431,9 @@ def plan_form(state, cid: str) -> tuple[int, dict]:
                  "works_on": works_on, "workflows": workflows, "project": project,
                  "max_usd": host_runs.DEFAULT_USD, "max_usd_limit": host_runs.MAX_USD,
                  "approval": approval, "blockers": blockers,
+                 # The licence answers remembered for the project that this plan relies on
+                 # ([{"entry", "name", "project", "path", "label", "answer"}]), each with Forget.
+                 "licence_remembered": remembered,
                  "install_blockers": installing, "runs": v.get("runs") or [],
                  "memory": memory_of_plan(v),
                  # The Library items it is given ({..., "steps": the steps that take each,
@@ -818,10 +831,32 @@ def get(handler, path: str, query: dict) -> bool:
     return True
 
 
+# Returns: (status, POST /api/agents/c/<id>/licence-forget {entry}): forgets the licence answer
+#   about ``entry`` remembered for the project of conversation ``cid`` (and this conversation's
+#   own answer when it was the one remembered): 200 {"ok": True, "licence_remembered"}; 404 for
+#   no such conversation; 400 when there is nothing to forget.
+def licence_forget(cid: str, body: dict) -> tuple[int, dict]:
+    from harness.haskap_agents import conversation, planner
+
+    entry = str((body or {}).get("entry") or "").strip() if isinstance(body, dict) else ""
+    if not entry:
+        return 400, {"error": "Name the entry whose remembered answer to forget."}
+    try:
+        v = planner.forget_licence(cid, entry)
+    except conversation.AgentError as exc:
+        missing = "cannot be read" in str(exc) or "is not a" in str(exc)
+        return (404, {"error": "There is no such conversation with Haskap."}) if missing \
+            else (400, {"error": str(exc)[:1].upper() + str(exc)[1:] + "."})
+    return 200, {"ok": True, "licence_remembered": v.get("licence_remembered") or []}
+
+
 # Answers the POSTs this module owns (body already parsed). Returns: True when it answered.
 def post(handler, path: str, body: dict) -> bool:
     m = _PLAN.match(path)
-    if not m or m.group(2) != "start":
+    if not m or m.group(2) == "plan":
         return False
+    if m.group(2) == "licence-forget":
+        handler._json(*licence_forget(m.group(1), body))
+        return True
     handler._json(*start(handler.state, m.group(1), body))
     return True
