@@ -281,6 +281,13 @@ def _keeps_digits(group: str, before: str, after: str, *, errorish: bool, own_li
     return len(digits) == 4 and 1900 <= int(digits) <= 2100 and not (tail and _CODE_WORD.match(tail.group(1)))
 
 
+# What Redactor.text made of the strings it has seen: (known values, rules, string) ->
+# (result, counts it added). Bounded; strings longer than _MEMO_MAX_CHARS are not kept.
+_TEXT_MEMO: dict = {}
+_MEMO_ENTRIES = 4096
+_MEMO_MAX_CHARS = 256
+
+
 # Replaces secrets in text and in nested records. `counts` maps each rule's name to how
 # many values it replaced, so a report can state what was removed (never the values).
 # Known values are compiled once into one longest-first alternation.
@@ -291,6 +298,8 @@ class Redactor:
                         key=len, reverse=True)
         self._known = re.compile("|".join(re.escape(v) for v in values)) if values else None
         self._shapes = _shape_rules()
+        self._scope = (self._known.pattern if self._known is not None else "", id(_RULES),
+                       hash(self._shapes))
         self.counts: Counter[str] = Counter()
 
     # ------------------------------------------------------------- text
@@ -301,6 +310,28 @@ class Redactor:
     def text(self, s: str) -> str:
         if not s:
             return s
+        if len(s) > _MEMO_MAX_CHARS:
+            return self._text(s)
+        # The same titles and keys go through on every poll of a list: what a string came
+        # to, and what it added to the counts, is kept for the same known values and rules.
+        key = (self._scope, s)
+        hit = _TEXT_MEMO.get(key)
+        if hit is None:
+            held, self.counts = self.counts, Counter()
+            try:
+                out = self._text(s)
+                delta = self.counts
+            finally:
+                self.counts = held
+            if len(_TEXT_MEMO) >= _MEMO_ENTRIES:
+                _TEXT_MEMO.clear()
+            _TEXT_MEMO[key] = hit = (out, delta)
+        for name, n in hit[1].items():
+            self.counts[name] += n
+        return hit[0]
+
+    # Returns: text() without the memo.
+    def _text(self, s: str) -> str:
         out = s
         if self._known is not None:
             out, n = self._known.subn("[redacted known secret]", out)

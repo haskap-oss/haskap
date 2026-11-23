@@ -719,6 +719,12 @@ def catalog() -> Catalog:
     return cat
 
 
+# Returns: This thread's pinned() memo (a dict a computation inside the block may keep
+#   its own answers in, gone with the block), or None outside one.
+def pin_memo() -> dict | None:
+    return getattr(_PINNED, "memo", None)
+
+
 # This thread's pinned() block: {"hit": ((snapshot, installed), Catalog)} or {} once
 # entered; no attribute outside one.
 _PINNED = threading.local()

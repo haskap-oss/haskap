@@ -89,19 +89,33 @@ def resolve(decl, tag: str):
 # names, on macOS its "darwin-arm64:" or "darwin-x64:" mapping; every machine's mapping is
 # then removed.
 # Returns: The resolved mapping, or {} when the file cannot be read, is not valid YAML, is empty
-# or is not a mapping. The file is read again on every call; only parsing identical
-# contents is cached. Each caller owns its result, including nested declarations.
+# or is not a mapping. The file is read again when it changes (its size and times); only parsing
+# identical contents is cached. Each caller owns its result, including nested declarations.
 def declared() -> dict:
     import yaml
 
+    path = harness_root() / DECLARED
     try:
-        doc = deepcopy(_parsed((harness_root() / DECLARED).read_text(encoding="utf-8")))
+        st = path.stat()
+        # Resolved again only when the file changed (it is asked for on every poll of the
+        # pickers), then handed out as a copy.
+        stamp = (str(path), st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns, platform_tag())
+        hit = _DECLARED.get("hit")
+        if hit is not None and hit[0] == stamp:
+            return deepcopy(hit[1])
+        doc = deepcopy(_parsed(path.read_text(encoding="utf-8")))
     except (OSError, ValueError, yaml.YAMLError):
         return {}
     if not isinstance(doc, dict):
         return {}
     tag = platform_tag()
-    return {key: resolve(decl, tag) for key, decl in doc.items()}
+    out = {key: resolve(decl, tag) for key, decl in doc.items()}
+    _DECLARED["hit"] = (stamp, out)
+    return deepcopy(out)
+
+
+# declared()'s last answer, with what it was read from.
+_DECLARED: dict = {}
 
 
 @lru_cache(maxsize=1)

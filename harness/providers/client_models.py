@@ -128,11 +128,10 @@ def _path() -> Path:
 #   parsed again only when the file changed (availability asks for every model it checks).
 def _read() -> dict:
     tok = token()
-    if tok is not None and _PARSED.get("token") == tok:
+    if "doc" in _PARSED and _PARSED.get("token") == tok:
         return _PARSED["doc"]
     doc = _parse()
-    if tok is not None:
-        _PARSED.update(token=tok, doc=doc)
+    _PARSED.update(token=tok, doc=doc)          # (a missing file is one state too)
     return doc
 
 
@@ -570,13 +569,15 @@ def _list_priced(route_id: str, ref: str) -> bool:
     return False
 
 
-# Returns: A value that changes when the cache file does (its size and time), or None without one.
+# Returns: A value that changes when the cache file (its place, size and time) does, its place
+#   alone when there is none.
 def token():
+    path = _path()
     try:
-        st = os.stat(_path())
+        st = os.stat(path)
+        return (str(path), st.st_ino, st.st_size, st.st_mtime_ns)
     except OSError:
-        return None
-    return (st.st_ino, st.st_size, st.st_mtime_ns)
+        return (str(path), None)    # missing: one state too, of this place
 
 
 # Returns: What the catalogue adds for listed models: {ref: record} for each model a client
@@ -593,7 +594,7 @@ def additions() -> dict:
 
     out: dict = {}
     yaml_models = _yaml_models()
-    if tok is not None:
+    if tok[-1] is not None:
         for rid, entry in _read()["routes"].items():
             a = providers.adapter(rid)
             if not isinstance(entry, dict) or a is None:

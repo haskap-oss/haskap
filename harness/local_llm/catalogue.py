@@ -121,9 +121,19 @@ class Runtime:
 
 
 # Returns: The section of config/toolchains.yaml ({} when none).
+#   Inside a catalogue pin (harness.catalog.pinned) it is read once for the block, which only
+#   reads it (the pickers ask for it for every model they check).
 def declared() -> dict:
+    from harness.catalog import pin_memo
+
+    memo = pin_memo()
+    if memo is not None and "local_llm_declared" in memo:
+        return memo["local_llm_declared"]
     d = toolchains.declared().get(SECTION)
-    return d if isinstance(d, dict) else {}
+    d = d if isinstance(d, dict) else {}
+    if memo is not None:
+        memo["local_llm_declared"] = d
+    return d
 
 
 # Returns: The minutes a server may sit unused before Haskap stops it.
