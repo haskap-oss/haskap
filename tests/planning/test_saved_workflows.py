@@ -6,7 +6,11 @@
 #   person's Library items; the saved ones listed newest first, then the imported ones; found by
 #   id or name; counted as used once a conversation; and a plan saved as a workflow from its card
 #   (workflow_recipes.save_plan): its steps, its goal left out of the steps' tasks, its inputs from
-#   the plan's answers and the repository, no model called, the plan's version read.
+#   the plan's answers and the repository, no model called, the plan's version read. Rename
+#   (checked as a new name, never another's, only the name changes), Delete to Trash, Restore
+#   (never renaming) and Delete permanently of a saved or imported workflow, store and routes;
+#   Haskap is not shown a deleted one and is told plainly it was deleted; a plan made from one
+#   keeps its copy, and its view says the workflow was deleted.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -122,3 +126,159 @@ def test_a_plan_saved_as_a_workflow_keeps_its_steps_and_asks_for_its_answers(tmp
     # Saved again, it is a second workflow with a name of its own.
     again = workflow_recipes.save_plan(v["id"], 1, "plan", v["workflow"], [], root=tmp_path)
     assert again["name"] == "Fix the login bug 2"
+
+
+# ---------------------------------------------------------------- Rename, Delete and Trash
+
+# Rename changes only the name (on its document too), checked as a new one's is, and never one
+# another workflow has; an imported workflow is renamed the same way.
+def test_rename_checks_the_name_like_a_new_one_and_changes_only_it():
+    rec = sw.save(OWN, name="First one", description="Loops until clean.",
+                  inputs=[{"name": "What to fix", "hint": "the bug"}])
+    sw.save(OWN, name="Second one")
+    imp = sw.add_imported(planner.checked({**OWN, "name": "Imported one"})[0])
+    got = sw.rename(rec["id"], "  Renamed   one ")
+    assert got["name"] == "Renamed one" and got["workflow"]["name"] == "Renamed one"
+    after = sw.get(rec["id"])
+    assert {k: v for k, v in after.items() if k not in ("name", "workflow")} == \
+        {k: v for k, v in rec.items() if k not in ("name", "workflow")}
+    assert {k: v for k, v in after["workflow"].items() if k != "name"} == \
+        {k: v for k, v in rec["workflow"].items() if k != "name"}
+    for bad, word in (("x", "2 to 60"), ("a" * 61, "2 to 60"), ("two\nlines", "one line"),
+                      ("second ONE", "another workflow is named")):
+        with pytest.raises(sw.SavedWorkflowError) as exc:
+            sw.rename(rec["id"], bad)
+        assert any(word in p for p in exc.value.problems), (bad, exc.value.problems)
+    assert sw.get(rec["id"])["name"] == "Renamed one", "nothing is written for a refused name"
+    assert sw.rename(rec["id"], "renamed ONE")["name"] == "renamed ONE", "its own name, recased"
+    assert sw.rename(imp["id"], "Imported, renamed")["workflow"]["name"] == "Imported, renamed"
+    assert sw.find("Imported, renamed")["id"] == imp["id"] and sw.find("Imported one") is None
+    with pytest.raises(sw.SavedWorkflowError, match="no such workflow"):
+        sw.rename("ws-0000000000", "Anything")
+
+
+# Delete moves a saved or imported workflow to Trash: nothing lists or finds it there, and it
+# keeps everything; Restore brings it back as it was (refused, never renamed, when its name was
+# taken meanwhile); Delete permanently removes it.
+def test_delete_moves_to_trash_restore_brings_back_and_purge_removes():
+    rec = sw.save(OWN, name="Scan until clean")
+    imp = sw.add_imported(planner.checked({**OWN, "name": "Imported scan"})[0])
+    sw.mark_used(rec["id"], "planner-0000000000000001")
+    rec = sw.get(rec["id"])
+    item = sw.trash(rec["id"])
+    assert item["id"] == rec["id"] and item["kind"] == "saved" and item["name"] == "Scan until clean"
+    assert sw.get(rec["id"]) is None and sw.find("Scan until clean") is None
+    assert [r["id"] for r in sw.every()] == [imp["id"]]
+    assert sw.in_trash("scan   UNTIL clean")["id"] == rec["id"] and sw.in_trash(rec["id"])
+    sw.mark_used(rec["id"], "planner-0000000000000002")  # left alone while it is in Trash
+    with pytest.raises(sw.SavedWorkflowError, match="no such workflow"):
+        sw.trash(rec["id"])
+    sw.trash(imp["id"])
+    assert [(x["id"], x["kind"]) for x in sw.trashed()] == [(imp["id"], "imported"),
+                                                           (rec["id"], "saved")]
+    assert sw.every() == []
+    sw.restore(rec["id"])
+    assert sw.get(rec["id"]) == rec, "back as it was"
+    # Its name taken meanwhile: said, and it stays in Trash.
+    sw.save(OWN, name="Imported scan")
+    with pytest.raises(sw.SavedWorkflowError, match="another workflow is named Imported scan"):
+        sw.restore(imp["id"])
+    assert [x["id"] for x in sw.trashed()] == [imp["id"]]
+    sw.purge(imp["id"])
+    assert sw.trashed() == [] and sw.get(imp["id"]) is None and sw.in_trash(imp["id"]) is None
+    for do in (sw.restore, sw.purge):
+        with pytest.raises(sw.SavedWorkflowError, match="not in Trash"):
+            do(imp["id"])
+
+
+class _Handler:
+    def __init__(self):
+        self.sent = []
+
+    def _json(self, status, body):
+        self.sent.append((status, body))
+
+
+# The routes: Rename's refusal in plain sentences; Delete, Trash's list, Restore and Delete
+# permanently (which asks for confirmation); an unknown id is 404; other paths are not theirs.
+def test_the_manage_routes():
+    from harness.ui import saved_workflow_routes as routes
+
+    rec = sw.save(OWN, name="Scan until clean")
+
+    def post(action, body=None, wid=rec["id"]):
+        h = _Handler()
+        assert routes.post(h, f"/api/agents/workflows/{wid}/{action}", body or {})
+        return h.sent[0]
+
+    def trash_list():
+        h = _Handler()
+        assert routes.get(h, "/api/agents/workflows/trash", {})
+        return h.sent[0]
+
+    status, out = post("rename", {"name": "x"})
+    assert status == 409 and out == {"ok": False,
+                                     "error": "The name is one line of 2 to 60 characters."}
+    assert post("rename", {"name": "Scan, renamed"}) == (
+        200, {"ok": True, "workflow": {"id": rec["id"], "name": "Scan, renamed"}})
+    assert post("rename", {"name": "Anything"}, wid="ws-0000000000")[0] == 404
+    status, out = post("trash")
+    assert status == 200 and out["item"]["name"] == "Scan, renamed"
+    assert trash_list() == (200, {"items": [out["item"]]})
+    status, out = post("purge")
+    assert status == 400 and "confirmation" in out["error"] and sw.trashed()
+    assert post("restore")[0] == 200 and sw.get(rec["id"])["name"] == "Scan, renamed"
+    status, out = post("restore")
+    assert status == 409 and out["error"] == "It is not in Trash."
+    post("trash")
+    assert post("purge", {"confirm": True})[0] == 200 and trash_list() == (200, {"items": []})
+    h = _Handler()
+    assert not routes.post(h, "/api/agents/workflows/nothing/trash", {})
+    assert not routes.get(h, "/api/agents/workflows/elsewhere", {}) and not h.sent
+
+
+# Haskap's tools: a deleted workflow is not listed, and using or reading it by its name or id
+# says plainly that the person deleted it and that it is in Trash; once deleted permanently,
+# that there is none.
+def test_haskap_is_told_a_deleted_workflow_was_deleted():
+    rec = sw.save(OWN, name="Scan until clean")
+    assert [r["name"] for r in workflow_recipes.listing()] == ["Scan until clean"]
+    sw.trash(rec["id"])
+    assert workflow_recipes.listing() == []
+    for key in ("Scan until clean", rec["id"]):
+        said, err = workflow_recipes.read_one({"id": key})
+        assert err and "deleted the workflow Scan until clean" in said and "Trash" in said, said
+        _a, use, problems = workflow_recipes.taking({"title": "x", "from_workflow": {"id": key}})
+        assert use is None and "deleted the workflow Scan until clean" in problems[0], problems
+    sw.purge(rec["id"])
+    said, err = workflow_recipes.read_one({"id": "Scan until clean"})
+    assert err and "There is no saved workflow" in said and "deleted permanently" in said
+
+
+# A plan made from a saved workflow is left alone when that workflow is deleted: the
+# conversation's record keeps its copy, and its view says the workflow was deleted (in Trash,
+# then deleted permanently); renamed, the plan keeps the name it had.
+def test_a_plan_from_a_deleted_workflow_keeps_its_copy_and_says_so(tmp_path):
+    from tests.haskap_agents.test_workflow_recipes import USE
+
+    rec = sw.save(OWN, name="Scan until clean", steps=workflow_recipes.steps_of(OWN), shape="own",
+                  inputs=[{"name": "What to fix", "hint": "the bug"}])
+    op, _made = opener([[("call", "propose_task", {**USE, "from_workflow": {
+        "id": rec["id"], "inputs": {"What to fix": "the login bug"}}}), ("text", "ok")]])
+    v = planner.start("Use Scan until clean on my login bug", CLAUDE, root=tmp_path, opener=op)
+    want = {"id": rec["id"], "name": "Scan until clean", "inputs": v["from_workflow"]["inputs"]}
+    assert v["from_workflow"] == want, v.get("error")
+    plan, workflow = v["plan"], v["workflow"]
+    sw.rename(rec["id"], "Renamed scan")
+    assert planner.get(v["id"], root=tmp_path)["from_workflow"] == want
+    sw.trash(rec["id"])
+    got = planner.get(v["id"], root=tmp_path)
+    assert got["from_workflow"] == {**want, "deleted": True, "in_trash": True}
+    assert got["plan"] == plan and got["workflow"] == workflow
+    assert got["workflow_notes"] == "From your workflow Scan until clean."
+    sw.purge(rec["id"])
+    got = planner.get(v["id"], root=tmp_path)
+    assert got["from_workflow"] == {**want, "deleted": True, "in_trash": False}
+    assert got["plan"] == plan and got["workflow"] == workflow
+    raw = planner._load(planner.Planner, v["id"], tmp_path).doc["from_workflow"]
+    assert raw == want, "the record itself is never changed"

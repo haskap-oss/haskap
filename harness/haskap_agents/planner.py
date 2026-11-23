@@ -295,6 +295,21 @@ def step_machines(raw, steps: list[dict]) -> list[str]:
 class Planner(Conversation):
     KIND, SKILL, AGENT = "planner", "task_planner.md", "planner"
 
+    # Returns: The conversation's view (Conversation.view), its "from_workflow" (the saved
+    #   workflow the plan came from) with "deleted" when the person deleted that workflow since,
+    #   and "in_trash" while it waits there. The plan keeps its own copy, as it was.
+    def view(self) -> dict:
+        out = super().view()
+        fw = out.get("from_workflow")
+        if isinstance(fw, dict):
+            with contextlib.suppress(Exception):
+                from harness.record import saved_workflows
+
+                fid = str(fw.get("id") or "")
+                if saved_workflows.get(fid) is None:
+                    fw.update(deleted=True, in_trash=saved_workflows.in_trash(fid) is not None)
+        return out
+
     def specs(self) -> list[tools.Spec]:
         out = tools.planner_tools(self, self.connection_kind())
         out.append(tools.agent_tool(self.propose_agent))

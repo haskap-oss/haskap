@@ -3,17 +3,21 @@
 #   (haskap-host/1, harness.host.workflow), each with its name, one-line description, its steps
 #   (a plan's steps, as Haskap's planner proposes them), the inputs it asks for each time it is
 #   used (a name, a short hint and an optional default), where it was saved from (a
-#   conversation's proposed workflow or its plan) and the conversations that used it; and the
-#   imported workflows' store beside it (Import a workflow on the Workflows tab). Every workflow
+#   conversation's proposed workflow or its plan) and the conversations that used it; the
+#   imported workflows' store beside it (Import a workflow on the Workflows tab); and Rename,
+#   Delete (to Trash), Restore and Delete permanently of either kind. Every workflow
 #   kept here passed Haskap's own check of a plan's workflow (harness.haskap_agents.planner.
 #   checked: its shape, its bounds and its catalog names) and holds nothing a run sets (a step's
 #   model, machine, tests, reviewers' models, the person's Library items) or a project's notes.
 # Used by: harness.haskap_agents.workflow_recipes (propose, save and use a saved workflow),
-#   harness.ui.agents_page (the Workflows tab, Export all workflows, Import a workflow),
-#   harness.ui.saved_workflow_routes, tests/planning/test_saved_workflows.py.
+#   harness.ui.agents_page (the Workflows tab, Export all workflows, Import a workflow, the
+#   workflows Trash's Delete permanently of an agent names), harness.ui.saved_workflow_routes
+#   (Rename, Delete, Trash), harness.haskap_agents.planner (a plan from a deleted workflow says
+#   so), tests/planning/test_saved_workflows.py.
 #
 # Records: <config dir>/saved-workflows/ws-<10 hex>.json and <config dir>/imported-workflows/
-# wi-<10 hex>.json, each 0600 and written atomically (harness.runtime.private_json), one writer
+# wi-<10 hex>.json (a deleted one in <config dir>/workflow-trash/ until it is restored or
+# deleted permanently), each 0600 and written atomically (harness.runtime.private_json), one writer
 # at a time. A file that cannot be read is left out. Nothing here runs a workflow: a saved
 # workflow runs only as a plan Haskap proposes from it, through the plan's own Start, approval
 # and controls (harness.ui.plan_runs).
@@ -29,6 +33,7 @@ from pathlib import Path
 SCHEMA = 1
 DIR_NAME = "saved-workflows"
 IMPORTED_DIR = "imported-workflows"
+TRASH_DIR = "workflow-trash"
 LOCK_NAME = "saved-workflows.lock"
 ID_RE = re.compile(r"ws-[0-9a-f]{10}")
 IMPORTED_RE = re.compile(r"wi-[0-9a-f]{10}")
@@ -325,3 +330,138 @@ def mark_used(wid: str, cid: str) -> None:
             return
         rec["used_in"] = [*(rec.get("used_in") or []), str(cid)][-200:]
         _write(path / f"{wid}.json", rec)
+
+
+# ---------------------------------------------------------------- Rename, Delete and Trash
+# A workflow is renamed and deleted as an agent of the person's is (harness.catalog.agent_trash):
+# Delete moves its file to <config dir>/workflow-trash/<id>.json (the same file, with when it was
+# deleted), so nothing lists or uses it there; Restore moves it back; Delete permanently removes
+# it. A plan made from it is left alone: its conversation's record keeps its own copy.
+
+# Returns: The folder a saved or imported workflow ``wid`` is kept in, or None for no such id.
+def _home(wid: str) -> Path | None:
+    wid = str(wid or "")
+    return _dir() if ID_RE.fullmatch(wid) else _imported_dir() \
+        if IMPORTED_RE.fullmatch(wid) else None
+
+
+# Returns: The folder a deleted workflow waits in (not created).
+def trash_dir() -> Path:
+    from harness.runtime import private_json
+
+    return private_json.config_dir() / TRASH_DIR
+
+
+# Returns: Record ``rec``'s name: a saved workflow's own, an imported one's document's.
+def _name_of(rec: dict) -> str:
+    return _line(rec.get("name") or (rec.get("workflow") or {}).get("name") or "A workflow")
+
+
+# Returns: Trash's item for deleted record ``rec``: {"id", "kind": "saved" | "imported", "name",
+#   "trashed_at"}.
+def _item(rec: dict) -> dict:
+    wid = str(rec.get("id") or "")
+    return {"id": wid, "kind": "saved" if ID_RE.fullmatch(wid) else "imported",
+            "name": _name_of(rec), "trashed_at": rec.get("trashed_at")}
+
+
+# Returns: The id of the workflow listed (every) whose name is ``name`` (case and spacing
+#   ignored), other than ``wid``; "" when none is.
+def _named(name: str, wid: str = "") -> str:
+    want = _line(name).lower()
+    return next((r["id"] for r in every() if r["id"] != wid and _line(r["name"]).lower() == want),
+                "")
+
+
+# Renames workflow ``wid`` (saved or imported) to ``name``, checked as a new one's is
+#   (check_meta), and never a name another listed workflow has. Only its name changes (on its
+#   document too); a plan made from it keeps the name it had.
+# Returns: The record.  Errors: SavedWorkflowError in plain words; nothing is written then.
+def rename(wid: str, name: str) -> dict:
+    from harness.runtime import private_json
+
+    problems = check_meta(name, "")
+    if problems:
+        raise SavedWorkflowError(problems)
+    name = _line(name)
+    home = _home(wid)
+    with private_json.locked(LOCK_NAME):
+        rec = _read(home / f"{wid}.json") if home else None
+        if rec is None:
+            raise SavedWorkflowError(["there is no such workflow"])
+        if _named(name, wid):
+            raise SavedWorkflowError([f"another workflow is named {name}: choose another name"])
+        rec["workflow"] = {**rec["workflow"], "name": name}
+        if ID_RE.fullmatch(wid):
+            rec["name"] = name
+        _write(home / f"{wid}.json", rec)
+    return rec
+
+
+# Moves workflow ``wid`` (saved or imported) to Trash.  Returns: its Trash item (_item).
+# Errors: SavedWorkflowError when there is no such workflow.
+def trash(wid: str) -> dict:
+    from harness.runtime import private_json
+
+    home = _home(wid)
+    with private_json.locked(LOCK_NAME):
+        rec = _read(home / f"{wid}.json") if home else None
+        if rec is None:
+            raise SavedWorkflowError(["there is no such workflow"])
+        rec["trashed_at"] = time.time()
+        _write(trash_dir() / f"{wid}.json", rec)
+        (home / f"{wid}.json").unlink(missing_ok=True)
+    return _item(rec)
+
+
+# Brings workflow ``wid`` back from Trash, as it was.  Returns: its Trash item.
+# Errors: SavedWorkflowError when it is not in Trash, or when another workflow took its name
+#   meanwhile (renamed first: it is never renamed here).
+def restore(wid: str) -> dict:
+    from harness.runtime import private_json
+
+    home = _home(wid)
+    with private_json.locked(LOCK_NAME):
+        rec = _read(trash_dir() / f"{wid}.json") if home else None
+        if rec is None:
+            raise SavedWorkflowError(["it is not in Trash"])
+        if _named(_name_of(rec)):
+            raise SavedWorkflowError([(f"another workflow is named {_name_of(rec)} now: rename "
+                                       "that one first, then restore this one")])
+        item = _item(rec)
+        rec.pop("trashed_at", None)
+        _write(home / f"{wid}.json", rec)
+        (trash_dir() / f"{wid}.json").unlink(missing_ok=True)
+    return item
+
+
+# Deletes workflow ``wid`` from Trash for good.  Returns: its Trash item.
+# Errors: SavedWorkflowError when it is not in Trash.
+def purge(wid: str) -> dict:
+    from harness.runtime import private_json
+
+    with private_json.locked(LOCK_NAME):
+        rec = _read(trash_dir() / f"{wid}.json") if _home(wid) else None
+        if rec is None:
+            raise SavedWorkflowError(["it is not in Trash"])
+        (trash_dir() / f"{wid}.json").unlink(missing_ok=True)
+    return _item(rec)
+
+
+# Returns: Trash's workflows, newest first (_item each); a file that cannot be read is left out.
+def trashed() -> list[dict]:
+    d = trash_dir()
+    rows = [_item(r) for r in (_read(p) for p in (sorted(d.glob("w[si]-*.json"))
+                                                  if d.is_dir() else []))
+            if r is not None and _home(str(r.get("id") or ""))]
+    return sorted(rows, key=lambda r: -float(r.get("trashed_at") or 0))
+
+
+# Returns: The Trash item of the deleted workflow ``key`` names (its id, else its name, case and
+#   spacing ignored), or None when none in Trash does.
+def in_trash(key: str) -> dict | None:
+    key = str(key or "").strip()
+    rows = trashed()
+    want = _line(key).lower()
+    return next((r for r in rows if r["id"] == key), None) \
+        or next((r for r in rows if _line(r["name"]).lower() == want), None)
