@@ -94,8 +94,8 @@
   "medium": {
    "name": "Medium",
    "default": true,
-   "bytes": 41337870223,
-   "needs_bytes": 44082207631,
+   "bytes": 42555729807,
+   "needs_bytes": 45300067215,
    "unknown_entries": 3,
    "parts": [
     {
@@ -120,8 +120,8 @@
     },
     {
      "id": "entries",
-     "name": "Catalog entries (51)",
-     "bytes": 36999399311
+     "name": "Catalog entries (52)",
+     "bytes": 38217258895
     }
    ],
    "components": [
@@ -208,6 +208,11 @@
     {
      "id": "motion-canvas",
      "name": "Motion Canvas",
+     "area": "main"
+    },
+    {
+     "id": "hyperframes",
+     "name": "HyperFrames",
      "area": "main"
     },
     {
