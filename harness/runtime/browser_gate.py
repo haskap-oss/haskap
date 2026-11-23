@@ -16,7 +16,9 @@
 # Used by: harness.runtime.browser_relay (one gate per browser it starts), tests/entries.
 #
 # The browser's jail has a network namespace of its own with nothing in it but the forwarder
-# to this socket, so a request the browser makes without its proxy reaches nothing. The gate
+# to this socket, so a request the browser makes without its proxy reaches nothing. On macOS
+# the gate listens on a loopback TCP port instead (``loopback``), the one network endpoint the
+# browser's Seatbelt policy allows (no DNS, no other address or port). The gate
 # is held (``held``, zai_gate.Gate's) while its entry is paused: new connections wait unsent.
 
 from __future__ import annotations
@@ -90,13 +92,16 @@ def _loopback(host: str) -> bool:
 # hold and stop).
 class BrowserGate(zai_gate.Gate):
 
-    def __init__(self, *, local: bool | None = None, parent=None) -> None:
+    # ``loopback``: listen on 127.0.0.1 (macOS, where the browser's Seatbelt policy allows
+    #   it only this one loopback endpoint: harness.runtime.browser_relay).
+    def __init__(self, *, local: bool | None = None, parent=None,
+                 loopback: bool = False) -> None:
         if local is None:
             from harness.paths import local_only
 
             local = local_only()
         self.local = bool(local)
-        super().__init__((), parent=parent)
+        super().__init__((), parent=parent, loopback=loopback)
 
     # Serves one client: reads its request head, then tunnels an allowed CONNECT, sends an
     # allowed plain request on, or refuses with 403. Socket errors close the client.

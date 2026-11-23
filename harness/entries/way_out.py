@@ -14,6 +14,12 @@
 #   event.
 # Used by: harness.entries.run (the way out of an entry with network.hosts), tests/entries.
 #
+# On macOS the same gate listens on a loopback TCP port (``loopback``), the one endpoint the
+# entry's Seatbelt policy allows (net "registries"): the entry reaches its hosts through its
+# proxy variables, as every Linux jail without network.web does. The public-web mode and
+# interception need Linux's transparent network namespace and are refused on a Mac
+# (harness.entries.needs.network_problem).
+#
 # Every connection to one of the entry's own hosts, allowed or refused, is also recorded in
 # the run's hosts.jsonl (``record``: when, the host and port, whether it was let through and
 # why not), so each run's use of its declared hosts is counted and shown (hosts_reached). A
@@ -57,7 +63,10 @@ RECORD = "hosts.jsonl"
 # None). Serves from construction until ``close`` (zai_gate.Gate's socket, record and stop).
 class HostsGate(zai_gate.Gate):
 
-    # Inputs: ``hosts`` the entry's own hosts; ``relay_port`` the model proxy's port, or
+    # Inputs: ``loopback`` listens on 127.0.0.1 (``url``) instead of a Unix socket: macOS,
+    #   where the entry's Seatbelt policy allows its jail exactly this one loopback endpoint
+    #   and the entry reaches it through its proxy variables (no network namespace there, so
+    #   no transparent way out: needs.network_problem); ``hosts`` the entry's own hosts; ``relay_port`` the model proxy's port, or
     #   None for no proxy (a plan reached through its gate); ``plan_hosts`` and ``admit``
     #   the plan's hosts and its switch; ``target`` the person's confirmed target app as
     #   (host, port), or None; ``resolve`` and ``parent`` as zai_gate.Gate's.
@@ -66,7 +75,8 @@ class HostsGate(zai_gate.Gate):
                  plan_hosts: tuple[str, ...] = (), admit=None, resolve=None,
                  parent=None, record: Path | None = None, entry_id: str = "",
                  web: bool = False, web_limit: int = 0, local: bool | None = None,
-                 on_limit=None, target: tuple[str, int] | None = None) -> None:
+                 on_limit=None, target: tuple[str, int] | None = None,
+                 loopback: bool = False) -> None:
         self.relay_port = relay_port
         if local is None:
             from harness.paths import local_only
@@ -85,7 +95,7 @@ class HostsGate(zai_gate.Gate):
         # port, private/local addresses allowed.
         self.target_app = ((target[0].lower(), int(target[1])) if target else None)
         super().__init__(tuple(self.entry_hosts | self.plan_hosts), resolve=resolve,
-                         parent=parent)
+                         parent=parent, loopback=loopback)
 
     # Notes a target (zai_gate.Gate's ``seen``) and, for one of the entry's own hosts, adds it
     # to the run's record.

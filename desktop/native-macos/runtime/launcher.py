@@ -47,6 +47,7 @@ def workflow_capabilities() -> dict:
     """
     result = {"agent_execution": False, "conversation_only": True,
               "confinement_verified": False, "execution_reason": EXECUTION_REASON,
+              "catalog_entries": False,
               "unsupported": ["browser", "open-terminal-network"]}
     if sys.platform != "darwin" or os.environ.get("HASKAP_NATIVE_WORKFLOWS", "1") != "1":
         return result
@@ -59,8 +60,10 @@ def workflow_capabilities() -> dict:
         # the handshake; refusal is enough to prevent enabling the UI.
         return result
     if ready is True:
+        # Catalog entries run behind the same verified controls (harness.entries.support
+        # .mac_readiness reads this decision), each still filtered by its support refusal.
         result.update(agent_execution=True, conversation_only=False,
-                      confinement_verified=True, execution_reason="")
+                      confinement_verified=True, execution_reason="", catalog_entries=True)
     elif reason:
         result["execution_reason"] = refusal_reason(str(reason))
     return result

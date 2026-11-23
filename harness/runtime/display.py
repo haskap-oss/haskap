@@ -10,6 +10,9 @@
 #   harness.entries.needs (whether the need is available here; installing the server),
 #   tests/entries.
 #
+# macOS has no X server (Xvfb comes only with XQuartz, whose installer needs an administrator):
+# there ``problem`` and ``install`` refuse with harness.entries.needs.MAC_REFUSALS["display"].
+#
 # Only the entry's jail is given the socket: the server listens on no TCP port and on no
 # abstract socket (which any process on the host's network namespace could reach), and
 # its own jail has a network namespace of its own. Rootless throughout.
@@ -130,6 +133,12 @@ def server() -> Server | None:
 
 # Returns: Why a virtual display cannot be given here, or "" when it can.
 def problem() -> str:
+    import sys
+
+    if sys.platform == "darwin":
+        from harness.entries.needs import MAC_REFUSALS
+
+        return MAC_REFUSALS["display"]
     if not shutil.which("bwrap"):
         return "needs a virtual display, and bubblewrap (bwrap) is not installed to run it"
     if server() is not None:
@@ -150,6 +159,12 @@ def problem() -> str:
 #   sha256 is not the pinned one (nothing unpacked), or the unpacked server lacks a
 #   library this system does not have (nothing kept); OSError.
 def install(*, fetch=None) -> str:
+    import sys
+
+    if sys.platform == "darwin":
+        from harness.entries.needs import MAC_REFUSALS
+
+        raise DisplayError("this entry " + MAC_REFUSALS["display"])
     found = server()
     if found is not None:
         return f"Xvfb ({found.version}) is already installed: {found.binary}"
