@@ -871,6 +871,9 @@ def event_words(r: dict, calls_model: bool = True) -> str:
         if c == "browser_approval":
             return (f"Its browser was stopped before {_ACTION_WORDS.get(str(r.get('action')), 'an action')}"
                     f" on {str(r.get('url') or '')[:300]}; it waits for your approval.")
+        if c == "model_cache" and r.get("reason"):
+            # Its model cache: what was checked, deleted and recorded, already in words.
+            return str(r.get("reason"))[:800]
         if c == "pause" and r.get("reason"):
             # Held for a reason of its own (a question waiting for your answer).
             return f"Held inside the entry: {str(r.get('reason'))[:300]}."

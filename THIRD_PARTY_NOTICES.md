@@ -905,9 +905,11 @@ Each pack is kept unmodified in catalog_upstream/<id>, in full or in part as its
   histolab 0.7.0, Apache-2.0; OpenSlide from the openslide-bin wheel, LGPL-2.1; openslide-python
   1.3.1, LGPL-2.1, built from its source archive at install) on python-build-standalone's
   CPython 3.10.22. Its model's weights (https://huggingface.co/ratschlab/DeepSpotM, CC BY-NC-SA
-  4.0, gated by its authors) are never installed, carried or mirrored by Haskap: each run
+  4.0, gated by its authors) are never installed, carried or mirrored by Haskap: its first run
   downloads them with the person's own approved Hugging Face token, at revision
-  48be27af436a50e5c74175680ac2b7b2596a506b.
+  48be27af436a50e5c74175680ac2b7b2596a506b, and Haskap keeps that copy only on the person's
+  computer, in the entry's own model cache (removed when it is uninstalled or cleared), for
+  their later runs.
 * **Rowan** (rowan; the rowan skill of https://github.com/K-Dense-AI/scientific-agent-skills,
   commit 2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5, by Rowan Scientific Corporation, in K-Dense
   Inc.'s collection): "Proprietary (API key required)", as its SKILL.md declares, used under

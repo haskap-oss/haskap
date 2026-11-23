@@ -1434,8 +1434,9 @@ def _remove_tree(path: Path) -> None:
     shutil.rmtree(path, onexc=again)
 
 
-# Uninstalls ``entry`` (Uninstall on its card): removes its installations, every pin of it,
-# from its folder under toolchains/entries/ (install_dir's parent, named by its id), then each
+# Uninstalls ``entry`` (Uninstall on its card): removes its installations, every pin of it, and
+# the model cache it keeps between runs beside them (harness.entries.entry_cache), from its
+# folder under toolchains/entries/ (install_dir's parent, named by its id), then each
 # of its pinned data files the shared data store beside it keeps that no installation links
 # any more and no other listed entry pins. The folder is first renamed aside, so a half-removed
 # installation is never taken for one. Never its pinned source (catalog_upstream/,

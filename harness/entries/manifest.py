@@ -1819,6 +1819,67 @@ class Usage(_Strict):
         return self
 
 
+# What a model cache may hold (Cache.holds): the Hugging Face Hub's cache (its
+# models--<org>--<name>/ folders of blobs and snapshots), pointed at by HF_HUB_CACHE (and the
+# older HUGGINGFACE_HUB_CACHE) in the run (harness.entries.entry_cache).
+CACHE_HOLDS = ("huggingface-hub",)
+# The variables the cache sets in its run, which no pack.env may set itself.
+CACHE_ENV = ("HF_HUB_CACHE", "HUGGINGFACE_HUB_CACHE")
+# The hosts a cache of each kind is filled from: an entry that keeps one reaches at least one.
+CACHE_SOURCES = {"huggingface-hub": "huggingface.co"}
+# A Hugging Face repository id: <owner>/<name>.
+_HF_REPO = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,95}/[A-Za-z0-9][A-Za-z0-9._-]{0,95}$")
+
+
+# One pinned revision a model cache keeps: a Hugging Face repository (a model's or a dataset's)
+# at an immutable commit. Only files of these revisions stay in the cache between runs.
+class CacheRevision(_Strict):
+    repo: str
+    revision: str
+    kind: Literal["model", "dataset"] = "model"
+
+    @field_validator("repo")
+    @classmethod
+    def _repo(cls, v: str) -> str:
+        if not _HF_REPO.match(v) or ".." in v:
+            raise ValueError(f"cache.revisions repo {v!r} is not a Hugging Face repository id "
+                             "(owner/name)")
+        return v
+
+    @field_validator("revision")
+    @classmethod
+    def _revision(cls, v: str) -> str:
+        if not _COMMIT.match(v):
+            raise ValueError(f"cache.revisions revision {v!r} is not an immutable commit "
+                             "(40 lower-case hex characters)")
+        return v
+
+
+# A model cache the entry keeps between its runs (harness.entries.entry_cache): files its run
+# downloads itself that Haskap cannot pin by sha256 beforehand (gated weights whose hash only an
+# approved account sees), kept in a folder of the entry's own under Haskap's data root, bound
+# read-write into its jail at one fixed place (the only writable place it adds), checked
+# against the sha256 Haskap recorded after the first download before every later run, and
+# removed with its installation. ``holds`` is what it is (CACHE_HOLDS), ``what`` says in words
+# what it keeps ("DeepSpot-M's weights"), ``revisions`` the pinned revisions it may keep:
+# anything else written there is removed after each run.
+class Cache(_Strict):
+    holds: Literal["huggingface-hub"]
+    what: str
+    revisions: tuple[CacheRevision, ...]
+
+    @model_validator(mode="after")
+    def _named(self) -> Cache:
+        if not self.what.strip():
+            raise ValueError("cache.what says in words what it keeps")
+        if not self.revisions:
+            raise ValueError("cache.revisions names the pinned revisions it keeps")
+        keys = [(r.kind, r.repo.lower()) for r in self.revisions]
+        if len(set(keys)) != len(keys):
+            raise ValueError("cache.revisions names each repository once")
+        return self
+
+
 class EntryManifest(_Strict):
     schema_: int = Field(alias="schema")
     id: str
@@ -1867,6 +1928,8 @@ class EntryManifest(_Strict):
     notices: tuple[str, ...] = ()
     network: Network = Network()
     sandbox: Sandbox = Sandbox()
+    # The model cache it keeps between its runs (Cache), or None for none.
+    cache: Cache | None = None
     compute: Compute = Compute()
     controls: dict[str, str]
     risk: Risk = Risk()
@@ -2099,8 +2162,30 @@ class EntryManifest(_Strict):
                 and len(self.agents) < 2:
             raise ValueError("only an orchestrator with two host agents (agents) takes a "
                              "second connection (models.max_connections)")
+        self._cache_coherent()
         self._pack_coherent()
         return self
+
+    # A model cache is kept beside an installation of the entry's own (so Uninstall removes it
+    # with it), is filled from a host the entry reaches, and is the only place its run's cache
+    # variables point to.
+    def _cache_coherent(self) -> None:
+        if self.cache is None:
+            return
+        from harness.entries.install import REMOVABLE
+
+        if self.install.method not in REMOVABLE:
+            raise ValueError("a model cache (cache) is kept beside an installation of the "
+                             "entry's own, removed with it (install.method "
+                             f"{', '.join(REMOVABLE)})")
+        source = CACHE_SOURCES[self.cache.holds]
+        if source not in self.network.hosts and self.network.web != "public":
+            raise ValueError(f"a {self.cache.holds} cache is filled from {source}, which its "
+                             "network.hosts must name")
+        env = dict(self.pack.env) if self.pack is not None else {}
+        clash = sorted(k for k in CACHE_ENV if k in env)
+        if clash:
+            raise ValueError(f"pack.env sets {', '.join(clash)}, which its model cache sets")
 
     # A skill pack has its hosts' model routes and install, a source of its own, entry
     # points that each use a host's, and a risk tier no lower than its riskiest skill's; any

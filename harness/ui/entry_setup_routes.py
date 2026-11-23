@@ -39,6 +39,9 @@
 #      it is installed too, as GET .../setup is for such an entry): 200 {"licence": status}, or
 #      400 {"error"} for another text (harness.entries.licence_accept)
 # POST /api/entries/<id>/home/delete {confirm: true}       deletes everything its home holds
+# POST /api/entries/<id>/cache/clear {confirm: true}       empties the model cache it keeps
+#      between runs (harness.entries.entry_cache): 200 {"cache": its view after, with "freed"},
+#      409 {"error"} while a run of it uses it
 # POST /api/entries/<id>/extras {request, model?}  checks a Python extra against its own lock,
 #      then Haskap runs its extras step, which installs it in its jail (202 {"job", "packages",
 #      "source"}, or 400 {"error": why it was refused})
@@ -48,7 +51,7 @@ from __future__ import annotations
 import re
 
 _ENTRY = re.compile(r"^/api/entries/([a-z0-9][a-z0-9-]{1,62})/(setup|home-file|kept-item|"
-                    r"kept/forget|home/delete|extras|licence/accept|schedule-limit|"
+                    r"kept/forget|home/delete|cache/clear|extras|licence/accept|schedule-limit|"
                     r"extras/([A-Za-z0-9][A-Za-z0-9_.-]{0,127})|"
                     r"services/([a-z0-9][a-z0-9-]{0,40})(/activity)?|"
                     r"jobs/([A-Za-z0-9][A-Za-z0-9_.:-]{0,127}))$")
@@ -209,7 +212,18 @@ def post(handler, path: str, body: dict) -> bool:
             return True
         handler._json(200, {"licence": got})
         return True
-    running = part in ("home/delete", "kept/forget") and _any_running(handler.state, e.id)
+    running = part in ("home/delete", "kept/forget", "cache/clear") \
+        and _any_running(handler.state, e.id)
+    if part == "cache/clear":
+        # Its model cache emptied (harness.entries.entry_cache), never while a run of it uses it.
+        if body.get("confirm") is not True:
+            handler._json(400, {"error": "Confirm clearing its model cache."})
+            return True
+        try:
+            handler._json(200, {"cache": setup.clear_cache(e, running=running)})
+        except ValueError as exc:
+            handler._json(409, {"error": _sentence(exc)})
+        return True
     if part == "home/delete":
         if body.get("confirm") is not True:
             handler._json(400, {"error": "Confirm deleting what it keeps."})
