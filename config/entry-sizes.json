@@ -309,6 +309,15 @@
    "pin": "a32f24407364",
    "source": 155648
   },
+  "hyperframes": {
+   "basis": "measured",
+   "bytes": 1217859584,
+   "images": 0,
+   "install": 857366528,
+   "measured": "2026-11-23",
+   "pin": "a4d96cdb312e-2e56acfc7d78",
+   "source": 360493056
+  },
   "impeccable": {
    "basis": "unknown",
    "bytes": null,
