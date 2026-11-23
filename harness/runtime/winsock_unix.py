@@ -1,0 +1,249 @@
+# harness/runtime/winsock_unix.py
+# Purpose: AF_UNIX stream sockets on Windows, where CPython has no socket.AF_UNIX. The sockets
+#   are made, bound, connected and put to listen through ws2_32 by ctypes (Windows 10 1803+ has
+#   the kernel side), then handed to Python as ordinary ``socket.socket`` objects, so send,
+#   recv, makefile, settimeout, close and accept work as on any other socket. On Linux and
+#   macOS ``unix_listen`` / ``unix_connect`` use the normal socket.AF_UNIX.
+# Used by: harness.runtime.windows_jail / windows_launch (the way out of the jail is a Unix
+#   socket file), harness.runtime.windows_sandbox (readiness probe),
+#   tests/native_runtime/test_winsock_unix.py.
+#
+# The paths are UTF-8 in struct sockaddr_un (sun_path is 108 bytes, so at most 107 bytes of
+# path and a closing NUL): a longer one is refused with a message naming the limit, never cut.
+# ``accept()`` on the listener returns a usable Python socket: CPython wraps the accepted
+# handle with the listener's family and type and hands back the raw address bytes.
+from __future__ import annotations
+
+import ctypes
+import os
+import select
+import socket
+import stat
+import sys
+
+AF_UNIX = 1
+MAX_PATH_BYTES = 107
+_SUN_PATH_BYTES = 108
+_WSA_FLAG_OVERLAPPED = 0x01
+_WSA_FLAG_NO_HANDLE_INHERIT = 0x80
+_FIONBIO = 0x8004667E
+_WSAEWOULDBLOCK = 10035
+_SOL_SOCKET = 0xFFFF
+_SO_ERROR = 0x1007
+_FILE_ATTRIBUTE_REPARSE_POINT = 0x400
+_IS_WINDOWS = sys.platform == "win32"
+
+
+class SockaddrUn(ctypes.Structure):
+    _fields_ = [("sun_family", ctypes.c_ushort), ("sun_path", ctypes.c_char * _SUN_PATH_BYTES)]
+
+
+_state: dict[str, object] = {}
+
+
+# Returns: the ws2_32 library with argtypes set, WSAStartup done once.
+# Errors: OSError from WSAStartup or the library not loading.
+def _ws2():
+    lib = _state.get("lib")
+    if lib is not None:
+        return lib
+    from ctypes import wintypes
+
+    lib = ctypes.WinDLL("ws2_32", use_last_error=True)
+    sock_t = ctypes.c_size_t
+    lib.WSAStartup.argtypes = [wintypes.WORD, ctypes.c_void_p]
+    lib.WSAStartup.restype = ctypes.c_int
+    lib.WSASocketW.argtypes = [
+        ctypes.c_int,
+        ctypes.c_int,
+        ctypes.c_int,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+        wintypes.DWORD,
+    ]
+    lib.WSASocketW.restype = sock_t
+    lib.bind.argtypes = [sock_t, ctypes.c_void_p, ctypes.c_int]
+    lib.bind.restype = ctypes.c_int
+    lib.connect.argtypes = [sock_t, ctypes.c_void_p, ctypes.c_int]
+    lib.connect.restype = ctypes.c_int
+    lib.listen.argtypes = [sock_t, ctypes.c_int]
+    lib.listen.restype = ctypes.c_int
+    lib.closesocket.argtypes = [sock_t]
+    lib.closesocket.restype = ctypes.c_int
+    lib.ioctlsocket.argtypes = [sock_t, ctypes.c_long, ctypes.POINTER(ctypes.c_ulong)]
+    lib.ioctlsocket.restype = ctypes.c_int
+    lib.getsockopt.argtypes = [
+        sock_t,
+        ctypes.c_int,
+        ctypes.c_int,
+        ctypes.c_void_p,
+        ctypes.POINTER(ctypes.c_int),
+    ]
+    lib.getsockopt.restype = ctypes.c_int
+    data = ctypes.create_string_buffer(512)
+    code = lib.WSAStartup(0x0202, data)
+    if code != 0:
+        raise OSError(code, "WSAStartup failed")
+    _state["lib"] = lib
+    return lib
+
+
+# Returns: True when this process can make AF_UNIX stream sockets (always on Linux/macOS; on
+#   Windows when ws2_32 loads and the system accepts an AF_UNIX socket, i.e. 10 1803+).
+# Errors: none (False on any failure).
+def available() -> bool:
+    if not _IS_WINDOWS:
+        return hasattr(socket, "AF_UNIX")
+    try:
+        lib = _ws2()
+        handle = _new_handle(lib)
+    except OSError:
+        return False
+    lib.closesocket(handle)
+    return True
+
+
+# Returns: the path as sockaddr_un bytes' struct.
+# Errors: OSError (ENAMETOOLONG) naming the 107-byte limit; ValueError for an empty path or NUL.
+def _sockaddr(path: str) -> SockaddrUn:
+    raw = os.fspath(path).encode("utf-8")
+    if not raw or b"\0" in raw:
+        raise ValueError("a Unix socket path must be non-empty and hold no NUL")
+    if len(raw) > MAX_PATH_BYTES:
+        raise OSError(
+            36,
+            f"Unix socket path is {len(raw)} bytes; Windows allows at most {MAX_PATH_BYTES} "
+            f"bytes (sockaddr_un.sun_path is {_SUN_PATH_BYTES}): {path}",
+        )
+    addr = SockaddrUn()
+    addr.sun_family = AF_UNIX
+    addr.sun_path = raw
+    return addr
+
+
+# Returns: a new overlapped, non-inheritable AF_UNIX stream SOCKET handle (an int).
+# Errors: OSError from WSASocketW (e.g. this Windows has no AF_UNIX).
+def _new_handle(lib) -> int:
+    handle = lib.WSASocketW(
+        AF_UNIX,
+        socket.SOCK_STREAM,
+        0,
+        None,
+        0,
+        _WSA_FLAG_OVERLAPPED | _WSA_FLAG_NO_HANDLE_INHERIT,
+    )
+    if handle == ctypes.c_size_t(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    return handle
+
+
+# Returns: True when the path is a socket file we could have made (a socket on POSIX, a
+#   reparse point on Windows, which is how an AF_UNIX socket file shows up); never a regular
+#   file, a directory or a symlink.
+# Errors: none.
+def _is_socket_file(path: str) -> bool:
+    try:
+        info = os.lstat(path)
+    except OSError:
+        return False
+    if stat.S_ISSOCK(info.st_mode):
+        return True
+    if not _IS_WINDOWS or stat.S_ISDIR(info.st_mode):
+        return False
+    attrs = getattr(info, "st_file_attributes", 0)
+    return bool(attrs & _FILE_ATTRIBUTE_REPARSE_POINT) and not stat.S_ISLNK(info.st_mode)
+
+
+# Returns: a listening Python socket.socket (family 1, SOCK_STREAM) bound to the path. A stale
+#   socket file at the path (and only a socket file) is removed first.
+# Errors: OSError (path too long, path held by a non-socket file, bind/listen refused);
+#   NotImplementedError off Windows.
+def listen(path: str, backlog: int = 64) -> socket.socket:
+    if not _IS_WINDOWS:
+        raise NotImplementedError("winsock_unix.listen is for Windows; use unix_listen")
+    addr = _sockaddr(path)
+    lib = _ws2()
+    if os.path.lexists(path):
+        if not _is_socket_file(path):
+            raise OSError(17, f"{path} exists and is not a socket file; not replacing it")
+        os.unlink(path)
+    handle = _new_handle(lib)
+    try:
+        if lib.bind(handle, ctypes.byref(addr), ctypes.sizeof(addr)) != 0:
+            raise ctypes.WinError(ctypes.get_last_error())
+        if lib.listen(handle, backlog) != 0:
+            raise ctypes.WinError(ctypes.get_last_error())
+        return socket.socket(family=AF_UNIX, type=socket.SOCK_STREAM, proto=0, fileno=handle)
+    except BaseException:
+        lib.closesocket(handle)
+        raise
+
+
+# Returns: a connected, blocking-with-timeout Python socket.socket (family 1) to the path;
+#   timeout is applied to the connect and then kept as the socket's timeout.
+# Errors: OSError (path too long, refused, no such file, timed out); NotImplementedError off
+#   Windows.
+def connect(path: str, timeout: float | None = None) -> socket.socket:
+    if not _IS_WINDOWS:
+        raise NotImplementedError("winsock_unix.connect is for Windows; use unix_connect")
+    addr = _sockaddr(path)
+    lib = _ws2()
+    handle = _new_handle(lib)
+    try:
+        flag = ctypes.c_ulong(1 if timeout is not None else 0)
+        lib.ioctlsocket(handle, _FIONBIO, ctypes.byref(flag))
+        if lib.connect(handle, ctypes.byref(addr), ctypes.sizeof(addr)) != 0:
+            code = ctypes.get_last_error()
+            if code != _WSAEWOULDBLOCK:
+                raise ctypes.WinError(code)
+            _, writable, failed = select.select([], [handle], [handle], timeout)
+            if not writable and not failed:
+                raise TimeoutError(f"connecting to {path} timed out after {timeout}s")
+            err = ctypes.c_int(0)
+            size = ctypes.c_int(ctypes.sizeof(err))
+            lib.getsockopt(handle, _SOL_SOCKET, _SO_ERROR, ctypes.byref(err), ctypes.byref(size))
+            if err.value != 0:
+                raise OSError(err.value, f"could not connect to {path}")
+        flag = ctypes.c_ulong(0)
+        lib.ioctlsocket(handle, _FIONBIO, ctypes.byref(flag))
+        sock = socket.socket(family=AF_UNIX, type=socket.SOCK_STREAM, proto=0, fileno=handle)
+    except BaseException:
+        lib.closesocket(handle)
+        raise
+    sock.settimeout(timeout)
+    return sock
+
+
+# Returns: a listening AF_UNIX socket at the path on any platform (a stale socket file is
+#   removed first; anything else at the path is an error).
+# Errors: OSError as listen / bind.
+def unix_listen(path: str, backlog: int = 64) -> socket.socket:
+    if _IS_WINDOWS:
+        return listen(path, backlog)
+    if os.path.lexists(path):
+        if not _is_socket_file(path):
+            raise OSError(17, f"{path} exists and is not a socket file; not replacing it")
+        os.unlink(path)
+    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        sock.bind(path)
+        sock.listen(backlog)
+    except BaseException:
+        sock.close()
+        raise
+    return sock
+
+
+# Returns: a connected AF_UNIX socket to the path on any platform.
+# Errors: OSError as connect.
+def unix_connect(path: str, timeout: float | None = None) -> socket.socket:
+    if _IS_WINDOWS:
+        return connect(path, timeout)
+    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        sock.settimeout(timeout)
+        sock.connect(path)
+    except BaseException:
+        sock.close()
+        raise
+    return sock

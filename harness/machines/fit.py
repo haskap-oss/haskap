@@ -129,7 +129,7 @@ def step_needs(m, inf: dict | None = None, connection: str = "") -> dict:
             "gpu_memory_mb": int(inf["gpu_memory_gb"] * 1024) if inf.get("gpu_memory_gb")
             and gpu != "none" else None,
             "disk_mb": int(inf["disk_gb"] * 1024) if inf.get("disk_gb") else None,
-            "platforms": () if set(mf.PLATFORMS) <= set(platforms) else platforms,
+            "platforms": () if set(mf.DEFAULT_PLATFORMS) <= set(platforms) else platforms,
             "exception": _exception(m, connection), "inferred": inf}
 
 

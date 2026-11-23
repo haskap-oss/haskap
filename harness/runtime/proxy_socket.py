@@ -20,7 +20,7 @@ import threading
 from collections.abc import Iterator
 from pathlib import Path
 
-from harness.runtime import socket_path
+from harness.runtime import sock_compat, socket_path
 
 # The longest Unix socket path this computer accepts (sun_path, minus its final NUL): 107 on
 # Linux, 103 on macOS (harness.runtime.socket_path).
@@ -62,13 +62,7 @@ class Relay:
     # Listens on the socket and starts accepting on a daemon thread.
     # Errors: OSError when the socket cannot be made.
     def start(self) -> Relay:
-        srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        old = os.umask(0o177)
-        try:
-            srv.bind(str(self.path))
-        finally:
-            os.umask(old)
-        srv.listen(64)
+        srv = sock_compat.listen_private(str(self.path), 64)
         self._srv = srv
         threading.Thread(target=self._accept, daemon=True,
                          name=f"proxy-socket:{self.path.name}").start()

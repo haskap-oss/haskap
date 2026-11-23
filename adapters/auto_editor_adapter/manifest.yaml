@@ -53,7 +53,17 @@ install:
       unpack: file
       to: auto-editor
       size: 28467752
+    # Windows (x64 only): its .exe of the same release, sha256 as computed from the download
+    # (no checksums file).
+    windows-x64:
+      url: https://github.com/WyattBlue/auto-editor/releases/download/31.9.0/auto-editor-windows-x86_64.exe
+      sha256: 9621511892a92189abe19ac911e34b5e6caf4243259cbd4d18f29c7bef067774
+      unpack: file
+      to: auto-editor.exe
+      size: 45897392
   program: auto-editor
+  programs:
+    windows-x64: auto-editor.exe
 entry_points:
   - id: cut-silence
     summary: >-

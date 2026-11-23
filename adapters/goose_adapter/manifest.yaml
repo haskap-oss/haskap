@@ -54,7 +54,18 @@ install:
       sha256: 0cbc48b9cc8b5d104dba736186de7275dcab7fc360aab07163ea9eee03314362
       unpack: tar.gz
       size: 58968074
+    # Windows (x64 only; the project publishes no Arm build): its zip of the same release,
+    # sha256 as computed from the download (no checksums file), one top folder
+    # (goose-package/) holding goose.exe.
+    windows-x64:
+      url: https://github.com/aaif-goose/goose/releases/download/v1.59.1/goose-x86_64-pc-windows-msvc.zip
+      sha256: 3c26b77088f2c3f035f06f1a2bb066664c4e8a98394b42a50a8505702f216452
+      unpack: zip
+      strip: 1
+      size: 53261277
   program: goose
+  programs:
+    windows-x64: goose.exe
 entry_points:
   - id: solve
     summary: Makes the change the task asks for in the working copy.

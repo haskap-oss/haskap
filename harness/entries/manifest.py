@@ -142,7 +142,14 @@ class Source(_Strict):
 
 # The computers a release is pinned for: operating system and processor
 # (harness.entries.install.platform_key).
-PLATFORMS = ("linux-x64", "linux-arm64", "darwin-x64", "darwin-arm64")
+PLATFORMS = ("linux-x64", "linux-arm64", "darwin-x64", "darwin-arm64", "windows-x64",
+             "windows-arm64")
+# Windows is never assumed: an entry runs there only when it says so (a release pinned for
+# Windows, its install.extra or compute.platforms naming it), as its tools, wheels and packages
+# must exist for Windows and its adapter must have been run there.
+WINDOWS_PLATFORMS = ("windows-x64", "windows-arm64")
+# The computers an entry installed the same way everywhere runs on when it names none.
+DEFAULT_PLATFORMS = tuple(p for p in PLATFORMS if p not in WINDOWS_PLATFORMS)
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 # What install.build_env may never set (with any LD_, NPM_, NODE_ or DYLD_ name): where the
 # build's programs, packages and settings come from, and Haskap's own offline switches.
@@ -2026,8 +2033,8 @@ class EntryManifest(_Strict):
                 raise ValueError(f"compute.platforms {extra} have no release build")
         return self
 
-    # Returns: The platforms it runs on: compute.platforms, else a release's builds, else
-    #   every platform.
+    # Returns: The platforms it runs on: compute.platforms, else a release's builds, else its
+    #   install.extra's, else every platform but Windows (DEFAULT_PLATFORMS).
     @property
     def platforms(self) -> tuple[str, ...]:
         if self.compute.platforms:
@@ -2036,7 +2043,7 @@ class EntryManifest(_Strict):
             return tuple(p for p in PLATFORMS if p in self.install.release)
         if self.install.extra:
             return tuple(p for p in PLATFORMS if p in self.install.extra)
-        return PLATFORMS
+        return DEFAULT_PLATFORMS
 
     # Returns: The exception for ``connection`` on ``compute``, or None.
     def exception(self, connection: str, compute: str) -> SupportException | None:

@@ -67,9 +67,9 @@ def test_every_skill_but_the_named_few_is_offered():
 
 def test_each_engine_is_pinned_for_every_computer_its_vendor_publishes_for():
     m = _pack().manifest
-    assert set(m.install.release) == set(manifest.PLATFORMS)
+    assert set(m.install.release) == set(manifest.DEFAULT_PLATFORMS)
     assert set(m.pack.tools) >= TOOLS
-    for plat in manifest.PLATFORMS:
+    for plat in manifest.DEFAULT_PLATFORMS:
         names = {d.url.rsplit("/", 1)[1] for d in (m.install.release[plat],
                                                   *m.install.extra[plat])}
         for part in ("Godot_v4.7.2-stable", "_mono_", "dotnet-sdk-9.0.319", "rustc-1.99.1",

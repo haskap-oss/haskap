@@ -117,7 +117,8 @@ _CONNECTION_NAMES = {
     "copilot_sub": "a GitHub Copilot plan",
 }
 _PLATFORM_NAMES = {"linux-x64": "Linux x86-64", "linux-arm64": "Linux ARM64",
-                   "darwin-x64": "macOS on Intel", "darwin-arm64": "macOS on Apple silicon"}
+                   "darwin-x64": "macOS on Intel", "darwin-arm64": "macOS on Apple silicon",
+                   "windows-x64": "Windows on x64", "windows-arm64": "Windows on Arm"}
 
 
 # Returns: ``connection`` in the person's words ("a local model").
@@ -137,14 +138,15 @@ def platforms_name(platforms) -> str:
 
     given = list(dict.fromkeys(platforms))
     out: list[str] = []
-    for family, name in (("linux-", "Linux"), ("darwin-", "macOS")):
+    for family, name in (("linux-", "Linux"), ("darwin-", "macOS"), ("windows-", "Windows")):
         every = [p for p in PLATFORMS if p.startswith(family)]
         mine = [p for p in given if p.startswith(family)]
         if mine and set(mine) == set(every):
             out.append(name)
         else:
             out += [platform_name(p) for p in mine]
-    out += [platform_name(p) for p in given if not p.startswith(("linux-", "darwin-"))]
+    out += [platform_name(p) for p in given
+            if not p.startswith(("linux-", "darwin-", "windows-"))]
     return " and ".join(out) if len(out) < 3 else ", ".join(out[:-1]) + " and " + out[-1]
 
 
@@ -234,6 +236,10 @@ def here_refusal(m: EntryManifest, connection: str, compute: str = "local") -> s
         why = _mac_refusal(m)
         if why:
             return why
+    if sys.platform == "win32":
+        why = _windows_refusal(m)
+        if why:
+            return why
     # Each sandbox need (and the GPU when required), as this computer can give it
     # (harness.entries.needs): a missing piece is named, never hidden. A machine's
     # own devices are checked when a run is placed there (harness.entries.remote).
@@ -250,6 +256,8 @@ def here_refusal(m: EntryManifest, connection: str, compute: str = "local") -> s
             or (m.pack is not None and m.pack.exec_check)):
         if sys.platform == "darwin":
             return f"{m.name} {MAC_EXEC_CHECK}"
+        if sys.platform == "win32":
+            return f"{m.name} {WINDOWS_EXEC_CHECK}"
         if not _exec_check_here():
             return (f"{m.name} checks every command at exec, which needs Linux seccomp user "
                     "notification, and this computer's kernel does not offer it")
@@ -257,6 +265,66 @@ def here_refusal(m: EntryManifest, connection: str, compute: str = "local") -> s
         why = mac_readiness()
         if why:
             return f"{m.name} {why}"
+    if sys.platform == "win32":
+        why = windows_readiness()
+        if why:
+            return f"{m.name} {why}"
+    return ""
+
+
+# Why an entry whose commands are each checked at exec stays refused on Windows: there is no
+# way for an ordinary user's program to stop each process creation of another and ask about it
+# first (a kernel driver's process-creation callback needs an administrator and a signed
+# driver; a job object reports a new process only after it started).
+WINDOWS_EXEC_CHECK = ("checks every command before it runs, which needs Linux seccomp user "
+                      "notification; Windows has no equivalent Haskap can use without an "
+                      "administrator (only a signed kernel driver can stop a program before it "
+                      "starts, and a job object reports it after)")
+
+
+# Returns: Why catalog entries do not run on this Windows PC now ("" when they do): the native
+#   sandbox's readiness, the real controls of harness.runtime.windows_sandbox.available() (an
+#   AppContainer that cannot read what it was not given, write what it may only read, or reach
+#   any network; its way out working; its job ending every process it started), run once per
+#   process. In the Windows app the launcher ran them at startup and recorded its decision
+#   (HASKAP_NATIVE_WORKFLOWS "1" only after every control passed). "0" is the owner's off
+#   switch.
+def windows_readiness() -> str:
+    import os
+
+    if os.environ.get("HASKAP_NATIVE_WORKFLOWS") == "0":
+        return ("runs only behind the verified Windows sandbox, and it is switched off "
+                "(HASKAP_NATIVE_WORKFLOWS=0)")
+    if os.environ.get("HASKAP_NATIVE_DESKTOP") == "1" \
+            and os.environ.get("HASKAP_NATIVE_WORKFLOWS") == "1":
+        return ""
+    ok, why = _windows_available()
+    if ok:
+        return ""
+    return ("runs only behind the verified Windows sandbox, and its checks did not pass: "
+            + (why or "no result"))
+
+
+@functools.cache
+def _windows_available() -> tuple[bool, str]:
+    from harness.runtime import windows_sandbox
+
+    try:
+        return windows_sandbox.available()
+    except Exception as exc:  # noqa: BLE001 - a check that cannot be made is a no
+        return False, f"the sandbox check could not run ({type(exc).__name__})"
+
+
+# Returns: Why this PC cannot keep ``m`` in a sandbox at all (harness.runtime.windows_jail), or
+#   "": no AppContainer. What its jail would need that Windows has no form for follows in
+#   here_refusal (needs.windows_problem, needs.network_problem, WINDOWS_EXEC_CHECK), then the
+#   sandbox's readiness (windows_readiness).
+def _windows_refusal(m: EntryManifest) -> str:
+    from harness.runtime import windows_jail
+
+    why = windows_jail.problem()
+    if why:
+        return f"{m.name} cannot be kept in a sandbox here: {why}"
     return ""
 
 

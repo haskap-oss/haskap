@@ -22,12 +22,15 @@
 from __future__ import annotations
 
 import glob
-import grp
 import os
-import pwd
 import shutil
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
+
+if sys.platform != "win32":
+    import grp
+    import pwd
 
 # Set (to the reason, or 1) to bind the host's whole root read-only again.
 WHOLE_ROOT_ENV = "HASKAP_SANDBOX_WHOLE_ROOT"

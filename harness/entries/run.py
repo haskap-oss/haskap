@@ -34,7 +34,6 @@ import contextlib
 import importlib.util
 import json
 import os
-import socket
 import threading
 import time
 from collections.abc import Callable
@@ -43,7 +42,7 @@ from pathlib import Path
 from adapters._shared import outputs as collect_outputs
 from harness.entries import broker, proxy_grant_ttl, registry, risk_service, support
 from harness.entries.contract import Connection, Outcome, RunContext, Runner
-from harness.runtime import execve_guard, proxy_socket
+from harness.runtime import execve_guard, file_lock, proxy_socket, winsock_unix
 
 # How often the grant is kept alive while the entry runs.
 HEARTBEAT = 30.0
@@ -838,7 +837,7 @@ def _write_accounts_env(m, plan, scratch: Path) -> Path | None:
         raise EntryRefused(f"a saved key of {m.name}'s accounts is not one line; connect it "
                            "again on its page")
     target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+    fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | file_lock.NOFOLLOW, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as fh:
         fh.write("".join(f"{k}={v}\n" for k, v in sorted(keys.items())))
     return target
@@ -1362,8 +1361,7 @@ def _launch_and_wait(request: dict, broker_path: str, proxy_state, grant_id: str
                      controls: Controls, timeout_s: int, emit, also=None,
                      hold=None, browser: _BrowserRun | None = None,
                      stop_when=None, tick=None, asking=None) -> dict:
-    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-        s.connect(broker_path)
+    with winsock_unix.unix_connect(broker_path) as s:
         f = s.makefile("rwb", buffering=0)
         f.write(json.dumps(request).encode() + b"\n")
         first = json.loads(f.readline() or b"{}")

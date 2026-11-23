@@ -24,7 +24,6 @@
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import hashlib
 import json
 import os
@@ -32,6 +31,8 @@ import re
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from harness.runtime import file_lock
 
 
 # Raised when another live run already holds the task's claim.
@@ -65,7 +66,7 @@ class Claim:
         while self._fd:
             fd = self._fd.pop()
             with contextlib.suppress(OSError):
-                fcntl.flock(fd, fcntl.LOCK_UN)
+                file_lock.flock(fd, file_lock.UN)
             with contextlib.suppress(OSError):
                 os.close(fd)
 
@@ -136,12 +137,13 @@ def _task_of_run(runs_root: Path, run_id: str) -> str:
 def _earlier_claim(root: Path, ticket_id: str, identity: str) -> dict | None:
     path = _claim_path(root, ticket_id)
     try:
-        fd = os.open(path, os.O_RDWR | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK)
+        fd = os.open(path, os.O_RDWR | file_lock.NOFOLLOW | file_lock.CLOEXEC
+                     | file_lock.NONBLOCK)
     except OSError:
         return None                      # none, or not a file a claim was ever taken on
     try:
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            file_lock.flock(fd, file_lock.EX)
         except BlockingIOError:
             holder = _read(path) or {}
             task = _task_of_run(root.parent, str(holder.get("run_id") or ""))
@@ -186,12 +188,12 @@ def claim_ticket(*, root: Path, ticket_id: str, run_id: str, identity: str = "")
                      _release=lambda: record_scope.release_ticket(ticket_id, identity))
     root.mkdir(parents=True, exist_ok=True)
     path = _claim_path(root, ticket_id, identity)
-    fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o644)
+    fd = os.open(path, os.O_RDWR | os.O_CREAT | file_lock.NOFOLLOW | file_lock.CLOEXEC, 0o644)
     # Until the Claim holds fd, every way out closes it, which also lets the lock go.
     handed = False
     try:
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            file_lock.flock(fd, file_lock.EX)
         except BlockingIOError:
             holder = _read(path) or {}
             raise TicketClaimed(

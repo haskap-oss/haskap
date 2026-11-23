@@ -31,3 +31,20 @@ test('Mac doctor reports the real probe and status reports the verified state, n
  await assert.rejects(r.launch('/source','build',{platform:'darwin',backend:'native-macos',backendHost:host,runDoctor}),/unavailable/);
  assert.deepEqual(calls,[['doctor','/source','/fixture/python']]);
 });
+
+test('native-windows is opt-in on win32 only; Docker stays the Windows default',()=>{
+ assert.equal(r.backendFor('win32'),'docker');assert.equal(r.backendFor('win32','native-windows'),'native-windows');
+ for(const platform of ['linux','darwin'])assert.throws(()=>r.backendFor(platform,'native-windows'),/Unsupported/);
+ assert.throws(()=>r.backendFor('win32','native-macos'));assert.throws(()=>r.backendFor('win32','native'));
+ assert.throws(()=>r.commandFor('C:\\src','run',{platform:'win32',backend:'native-windows'}),/managed local API/);
+});
+test('native-windows launches through the local backend host, never a shell',async()=>{
+ const calls=[];const host={python:null,start:async(root,home)=>{calls.push(['start',root,home]);return 'http://127.0.0.1:8765/';},stop:async()=>calls.push(['stop']),status:()=>'runtime: native Windows process'};
+ const runDoctor=async(root,o)=>{calls.push(['doctor',o.platform]);return 'NOT READY';};
+ assert.equal(await r.launch('C:\\src','run',{platform:'win32',backend:'native-windows',backendHost:host,dataHome:'C:\\d'}),'http://127.0.0.1:8765/');
+ await r.launch('C:\\src','doctor',{platform:'win32',backend:'native-windows',backendHost:host,runDoctor});
+ await r.launch('C:\\src','stop',{platform:'win32',backend:'native-windows',backendHost:host});
+ assert.deepEqual(calls,[['start','C:\\src','C:\\d'],['doctor','win32'],['stop']]);
+ await assert.rejects(r.launch('C:\\src','build',{platform:'win32',backend:'native-windows',backendHost:host}),/unavailable/);
+ await assert.rejects(r.launch('/src','run',{platform:'linux',backend:'native-windows',backendHost:host}),/Unsupported/);
+});

@@ -40,8 +40,8 @@ def _pack() -> registry.Entry:
 
 def test_its_tools_are_pinned_for_every_computer_their_projects_publish_for():
     m = _pack().manifest
-    assert set(m.install.release) == set(manifest.PLATFORMS)
-    for plat in manifest.PLATFORMS:
+    assert set(m.install.release) == set(manifest.DEFAULT_PLATFORMS)
+    for plat in manifest.DEFAULT_PLATFORMS:
         names = [d.url.rsplit("/", 1)[1] for d in (m.install.release[plat],
                                                   *m.install.extra[plat])]
         for part in EVERYWHERE:

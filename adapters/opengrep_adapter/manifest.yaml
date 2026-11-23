@@ -48,7 +48,16 @@ install:
       sha256: a17c1881bb40e3214266a7a291cf4f2ae3bc56c1715628b5712d2ec816bc3e2d
       unpack: file
       to: opengrep
+    # Windows (x64 only; the project publishes no Arm build): its .exe of the same release,
+    # sha256 as computed from the download (no checksums file; see the signature note above).
+    windows-x64:
+      url: https://github.com/opengrep/opengrep/releases/download/v1.33.1/opengrep_windows_x86.exe
+      sha256: 132e606e071bdd3928286fddc893198a6106a90820d46e21197e0ace1a23e0c1
+      unpack: file
+      to: opengrep.exe
   program: opengrep
+  programs:
+    windows-x64: opengrep.exe
 entry_points:
   - id: scan
     summary: Matches the working copy against the bundled security rules.
