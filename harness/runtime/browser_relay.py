@@ -388,7 +388,10 @@ class BrowserService:
         self.on_event = on_event or (lambda _e: None)
         self.launch = uuid.uuid4().hex[:12]
         self.record = Record(record, entry_id=entry_id, launch=self.launch)
-        self.dir = Path(tempfile.mkdtemp(prefix="haskap-browser-", dir=str(parent or "/tmp")))
+        # Its real path: a Seatbelt policy names real paths, and Chrome resolves its profile
+        # (macOS's /tmp is a link to /private/tmp).
+        self.dir = Path(os.path.realpath(tempfile.mkdtemp(prefix="haskap-browser-",
+                                                          dir=str(parent or "/tmp"))))
         os.chmod(self.dir, 0o700)
         self.socket = self.dir / "cdp.sock"
         self.endpoint = uuid.uuid4().hex
@@ -533,9 +536,13 @@ class BrowserService:
         to_r, self._to = os.pipe()
         self._from, from_w = os.pipe()
         try:
+            argv = self.mac_argv()
+            tmp = str(self.mac_scratch())
+            # A fixed environment (mac_env): nothing of this process's is inherited.
             self.proc = subprocess.Popen(
-                self.mac_argv(), stdin=to_r, stdout=from_w, stderr=subprocess.PIPE,
-                env={"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"}, start_new_session=True,
+                argv, stdin=to_r, stdout=from_w, stderr=subprocess.PIPE,
+                env={"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "HOME": tmp, "TMPDIR": tmp,
+                     "TMP": tmp, "TEMP": tmp}, cwd=tmp, start_new_session=True,
                 preexec_fn=no_core.off)  # noqa: PLW1509 - see no_core
         finally:
             os.close(to_r)
@@ -556,6 +563,23 @@ class BrowserService:
         self._setup()
         self._serve()
 
+    # Returns: macOS: the browser's own temporary folder (made), its HOME, TMPDIR and working
+    #   directory, as the Mac's other Chrome tools have theirs (Mermaid's Puppeteer, the CAD
+    #   viewer: confine.environment and cwd in their scratch folder). A working directory outside
+    #   every grant makes the shell fail getcwd ("cannot access parent directories").
+    def mac_scratch(self) -> Path:
+        scratch = self.dir / "t"
+        scratch.mkdir(mode=0o700, exist_ok=True)
+        return scratch
+
+    # Returns: macOS: the environment the browser's supervisor is started with: PATH and LANG,
+    #   and HOME, TMPDIR, TMP and TEMP in its own temporary folder (confine.environment); the
+    #   supervisor passes only these on (confine.untrusted_environment).
+    def mac_env(self) -> dict[str, str]:
+        tmp = str(self.mac_scratch())
+        return {"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "HOME": tmp, "TMPDIR": tmp,
+                "TMP": tmp, "TEMP": tmp}
+
     # Returns: macOS: the browser's confined command (macos_seatbelt.command, run directly by
     #   this unconfined supervisor): deny default with the Chrome grants, writable only its
     #   private folder (profile and MAC_CHROMIUM_TMPDIR) and the downloads folder, readable the
@@ -568,9 +592,12 @@ class BrowserService:
         if not apps:
             raise BrowserError("the browser relay needs Google Chrome on this Mac, one that "
                                "passes its signature checks")
-        scratch = self.dir / "t"
-        scratch.mkdir(mode=0o700, exist_ok=True)
+        scratch = self.mac_scratch()
         profile = self.dir / "profile"
+        # Made before Chrome starts: Chrome resolves --user-data-dir to an absolute real path
+        # and, when it cannot, falls back to its default user data folder under HOME, which no
+        # grant covers ("Failed to get the path for 1001", chrome::DIR_USER_DATA).
+        profile.mkdir(mode=0o700, exist_ok=True)
         inner = ["/usr/bin/env", f"MAC_CHROMIUM_TMPDIR={scratch}", "/bin/sh", "-c",
                  'exec "$0" "$@" 3<&0 4>&1 </dev/null >/dev/null', str(self.browser),
                  *mac_flags(profile, self.gate_url)]
