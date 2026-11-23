@@ -56,7 +56,10 @@ reach hosts of its own gets exactly the hosts its manifest names, through one
 allow-list way out (`harness/entries/way_out.py`); everything else is refused
 and recorded. A login, payment or purchase that an entry's browser is about to
 make stops the entry until you answer it, whatever the approval mode
-(`harness/entries/browser_approval.py`). See [entries.md](entries.md).
+(`harness/entries/browser_approval.py`). The request's body is read as its
+Content-Type says, and a body that cannot be read counts as a login. An approval
+covers the same kind of action to the same origin for 30 seconds. See
+[entries.md](entries.md).
 
 **Network access is a named permission.** Each process Haskap starts on code it
 does not trust gets one network permission, decided by what the process is.
