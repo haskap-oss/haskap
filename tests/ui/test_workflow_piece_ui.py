@@ -125,7 +125,9 @@ def test_the_workflow_piece_draws_the_plans_graph_and_saves(here, tmp_path, size
                     save: !!p.querySelector('[data-part=np-workflow-save]'),
                     said: [...document.querySelectorAll('.np-msg[data-who=haskap]')].map(m => m.innerText)}""")
         _shot(page, f"piece-saved-{size}.png")
-        page.js("""document.querySelector('#plan-card [data-part=plan-save-workflow-button]').click();
+        # Saving the piece refreshes the conversation, and the plan card fills again: wait for it.
+        page.js("""await until(() => document.querySelector('#plan-card [data-part=plan-save-workflow-button]'), 20000);
+            document.querySelector('#plan-card [data-part=plan-save-workflow-button]').click();
             await until(() => document.querySelector('#plan-card [data-part=workflow-saved]'), 20000); return 1""")
         card_saved = page.js("""const s = document.querySelector('#plan-card [data-part=plan-save-workflow]');
             s.scrollIntoView({block: 'center'}); return s.innerText.trim()""")
