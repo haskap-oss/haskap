@@ -550,14 +550,15 @@ _OVERRIDES = {
 
 
 # Returns: The sh lines that rebuild "$@" without ``host``'s _OVERRIDES and the valued
-#   ``more`` and lone ``more_alone`` (each valued option with its value, written apart or as
-#   --opt=value).
+#   ``more`` and lone ``more_alone`` (each valued option with its value, written apart, as
+#   --opt=value, or attached to its short form: -cvalue).
 def _drop_overrides(host: str, more: tuple[str, ...] = (),
                     more_alone: tuple[str, ...] = ()) -> list[str]:
     valued, alone = _OVERRIDES[host]
     valued, alone = (*valued, *more), (*alone, *more_alone)
     joined = "|".join(valued)
-    eq = "|".join(f"{v}=*" for v in valued)
+    eq = "|".join([*(f"{v}=*" for v in valued),
+                   *(f"{v}?*" for v in valued if len(v) == 2 and v[1] != "-")])
     return ["skip=0",
             'for a do shift; if [ "$skip" = 1 ]; then skip=0; continue; fi',
             (f'  case "$a" in {joined}) skip=1; continue;; '

@@ -1549,7 +1549,8 @@ class Broker:
                 send({"event": "refused", "reason": str(exc)})
                 return
             os.close(env_r)
-            _write_env(env_w, {**subprocess_env(asked, harness_tools=False), **tokens, **bus})
+            # The bus is systemd-run's alone (memory_limit.BUS_VARS): never the program's.
+            _write_env(env_w, {**subprocess_env(asked, harness_tools=False), **tokens})
             if guard is not None:
                 try:
                     guard.start()
