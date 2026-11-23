@@ -319,6 +319,10 @@ def default_readable():
         "/opt/homebrew/lib",
         "/opt/homebrew/bin",
         "/opt/homebrew/share",
+        # Homebrew's OpenSSL and CA configuration (node, curl and python read it at start: a
+        # program that cannot read it aborts); configuration only, no keys.
+        "/opt/homebrew/etc/openssl@3",
+        "/opt/homebrew/etc/ca-certificates",
         sys.prefix,
         sys.base_prefix,
         str(HERE.parent),
