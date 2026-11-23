@@ -137,11 +137,17 @@ def main() -> int:
             vm.places = [work, outputs]
             vm.push(vm.places)
             python = installed / "venv" / "bin" / "python"
+            # Its python links to the interpreter it was made from, which the jail reads
+            # too, as an adapter's plan names it (install.interpreter_root, in the guest).
+            cfg = local_vm.run("sed -n 's/^home *= *//p' "
+                               + __import__("shlex").quote(str(installed / "venv/pyvenv.cfg")))
+            home = (cfg.stdout or "").strip().splitlines()
+            interpreter = [str(Path(home[0]).parent)] if cfg.returncode == 0 and home else []
             plan = {"argv": [str(python), "-I", str(work / "probe.py"), "/home/haskap",
                              "/home/haskap/haskap-data"],
                     "env": {"HTTPS_PROXY": f"http://127.0.0.1:{broker.PROXY_PORT}",
                             "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"},
-                    "chdir": str(work), "ro": [str(installed)],
+                    "chdir": str(work), "ro": [str(installed), *interpreter],
                     "rw": [str(work), str(outputs)]}
             request = {"op": "launch", "entry": entry.id, "proxy_socket": "/tmp/relay.sock",
                        "plan": plan, "exec_record": str(outputs / "execs.jsonl")}
@@ -184,6 +190,7 @@ def main() -> int:
             good &= base._report("what it wrote came back", not lost, lost)
             execs = outputs / "execs.jsonl"
             seen = execs.read_text(encoding="utf-8").count("\n") if execs.is_file() else 0
+            print(f"exec check: {seen} exec(s) recorded")
             good &= base._report("the exec check saw its commands", seen > 0,
                                  f"{seen} exec(s) recorded")
         if running:
