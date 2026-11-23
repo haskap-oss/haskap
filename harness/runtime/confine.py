@@ -528,7 +528,8 @@ def _net_module():
 #   --parent PID,
 #   --hide DIR and --read DIR (repeatable), --from-env (adds HASKAP_CONFINE_WRITE,
 #   HASKAP_CONFINE_HIDE and HASKAP_CONFINE_READ, split on os.pathsep, and the network from
-#   HASKAP_CONFINE_NET: "none", "registries=URL", "open", "open=INDEX,..." or "loopback").
+#   HASKAP_CONFINE_NET: "none", "registries=URL", "public=URL", "open", "open=INDEX,...",
+#   "loopback" or "app=TARGETS").
 # Returns: 126 without running the command for an unknown flag or network, a missing
 #   command, a --parent that is no longer this process's parent, Landlock below MIN_ABI,
 #   a refused restrict step, a failed self_check, or no network named; through
@@ -547,7 +548,6 @@ def main(argv: list[str]) -> int:
     network = True
     registries = ""
     open_net = False
-    local_open = False
     loopback = False
     indexes: list[str] = []
     app_targets: list[str] = []
@@ -587,8 +587,9 @@ def main(argv: list[str]) -> int:
                 if separator:
                     indexes += [x for x in extra.split(",") if x]
             elif net.startswith("public="):
+                # An Open-downloads terminal (terminal_net.confine_env(OPEN)): the
+                # public proxy, as registry-only, Unix datagrams refused as there.
                 registries, separator, extra = net.partition("=")[2].partition("|")
-                local_open = True
                 if separator:
                     indexes += [x for x in extra.split(",") if x]
             elif net == "open" or net.startswith("open="):
@@ -661,7 +662,7 @@ def main(argv: list[str]) -> int:
     only_loopback = network and loopback and not registries and not open_net and not app
     code = net_mod.run(command_argv, env, proxy=registries if network and registries
                        else None, writable=resolved, scoped=abi() >= 6,
-                       open_=network and open_net and not registries, local_open=local_open,
+                       open_=network and open_net and not registries,
                        indexes=indexes if network else [], app=app, parent=parent,
                        loopback=only_loopback)
     if code < 0:
