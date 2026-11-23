@@ -87,6 +87,13 @@ reason shown.
 An entry that does not list macOS in its platforms is not offered on the Mac. The app
 names the platforms the entry runs on.
 
+**Codex CLI** (the `codex` entry) runs on the Mac as the verified native Codex that
+ChatGPT workflows use, in the same sandbox. Install it in **Settings > System > Tools**.
+Its commands run without a terminal and without a login shell. These are refused on the
+Mac, with the reason shown: a skill pack whose scripts start a nested Codex, an extracted
+Codex agent, and Haskap's agents through Codex on a connection that goes through Haskap's
+proxy.
+
 ## Checks
 
 The app runs the sandbox checks when it starts. You can run them again from the app
