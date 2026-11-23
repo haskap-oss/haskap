@@ -107,6 +107,8 @@ sandbox:
 compute:
   local: true
   machine: true
+  # No macOS Intel wheels: RDKit publishes macOS wheels for Apple silicon only.
+  platforms: [linux-x64, linux-arm64, darwin-arm64]
   gpu: none
   memory_mb: 2048
 # Delivered by its host's adapter, exactly as the host delivers them (checked by

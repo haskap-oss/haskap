@@ -140,9 +140,10 @@ def test_its_manifest_upstream_copy_lockfile_and_support():
     m = e.manifest
     assert (m.upstream.tag, m.upstream.licence, m.upstream.commit[:8]) == ("1.0.5", "MIT",
                                                                            "e717df18")
-    # Its browser is Haskap's pinned relay browser, on every platform.
+    # Its browser is Haskap's pinned relay browser, on every platform it runs on: every one
+    # but macOS on Intel, which cryptography publishes no wheel for.
     assert m.sandbox.needs == ("browser",) and m.sandbox.browser == ""
-    assert m.platforms == ("linux-x64", "linux-arm64", "darwin-x64", "darwin-arm64")
+    assert m.platforms == ("linux-x64", "linux-arm64", "darwin-arm64")
     assert m.controls["risky_commands"] == "execve-audit" and m.risk.tier == "R2"
     # Every connection and compute: the browser stays on this computer with its relay, and a
     # run on a machine reaches it through the tunnel home.

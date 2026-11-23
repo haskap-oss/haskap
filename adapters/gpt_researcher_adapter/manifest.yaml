@@ -113,6 +113,10 @@ sandbox:
 compute:
   local: true
   machine: true
+  # Linux only: the three dependencies published as source alone (install.source_builds)
+  # are built in the install's jail, which is Linux's; and cryptography, llvmlite, numba,
+  # onnxruntime and PyMuPDF publish no macOS Intel wheels.
+  platforms: [linux-x64, linux-arm64]
   gpu: none
   memory_mb: 2048
 controls:
