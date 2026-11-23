@@ -52,7 +52,7 @@ class Request:
 def read(body: bytes) -> Request:
     try:
         doc = json.loads(body or b"{}")
-    except ValueError as exc:
+    except (ValueError, RecursionError) as exc:
         raise TTSError("a speech request is not JSON") from exc
     if not isinstance(doc, dict) or not isinstance(doc.get("input"), dict):
         raise TTSError("a speech request names its input")

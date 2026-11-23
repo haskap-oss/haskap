@@ -105,7 +105,12 @@ def plan(req, raw: bytes, content_type: str, model: str) -> Plan:
                 fields[name] = (part.get_payload(decode=True) or b"").decode("utf-8", "replace")
         prompt, size = fields.get("prompt", ""), fields.get("size", "")
     else:
-        doc = json.loads(raw or b"{}")
+        try:
+            doc = json.loads(raw or b"{}")
+        except (ValueError, RecursionError) as exc:
+            raise ImageError("an image request is not JSON") from exc
+        if not isinstance(doc, dict):
+            raise ImageError("an image request is not a JSON object")
         if doc.get("mask"):
             raise ImageError("a mask is not something OpenRouter's picture models take; an "
                              "OpenAI API key makes masked edits")
@@ -199,7 +204,7 @@ class Native:
 def read_native(raw: bytes) -> Native:
     try:
         doc = json.loads(raw or b"{}")
-    except ValueError as exc:
+    except (ValueError, RecursionError) as exc:
         raise ImageError("an image request is not JSON") from exc
     if not isinstance(doc, dict):
         raise ImageError("an image request is not a JSON object")

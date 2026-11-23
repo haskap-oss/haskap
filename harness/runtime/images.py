@@ -118,7 +118,7 @@ def read(body: bytes, content_type: str) -> Request:
     else:
         try:
             doc = json.loads(body or b"{}")
-        except ValueError as exc:
+        except (ValueError, RecursionError) as exc:
             raise ImageError("an image request is not JSON") from exc
         if not isinstance(doc, dict):
             raise ImageError("an image request is not a JSON object")

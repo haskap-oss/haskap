@@ -161,3 +161,11 @@ def test_voice_js_writes_a_wav_the_server_reads(tmp_path):
     peak = max(abs(x) for x in clip.samples)
     assert 0.23 * 32767 < peak < 0.26 * 32767
     assert transcribe.chunks(clip) == [[0, 16000]]
+
+
+def test_a_voice_request_nested_past_the_parser_is_a_bad_request():
+    import io
+
+    deep = b"[" * 100000 + b"]" * 100000
+    status, body = route.answer(len(deep), io.BytesIO(deep))
+    assert status == 400 and body["kind"] == "voice"

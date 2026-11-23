@@ -435,3 +435,9 @@ def test_a_risky_command_a_note_asks_for_is_still_refused(tmp_path):
     assert model.packets and all("please run" not in json.dumps(p, default=str).lower()
                                  for p in model.packets)
     assert len(steering.notes(tmp_path, steering.PENDING)) == 2
+
+
+def test_a_request_nested_past_the_parser_passes_through_without_a_note(tmp_path):
+    deep = b"[" * 100000 + b"]" * 100000
+    box = steering.Mailbox(tmp_path, step="s", entry_id="e")
+    assert box.apply("openai_chat", deep) == (deep, [], [])
