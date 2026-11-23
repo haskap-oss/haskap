@@ -61,14 +61,6 @@ def _card(page) -> str:
     return page.js(f"await until(() => {CARD}, 15000); return ({CARD} || {{}}).innerText || ''")
 
 
-# Reloads the page and waits for the new document: a script run right after location.reload()
-#   can still run in the old document, before the navigation starts, and read its stale card.
-def _reload(page) -> None:
-    page.js("window.__beforeReload = true; location.reload(); return 1")
-    page.js("await until(() => !window.__beforeReload && document.readyState === 'complete', 30000);"
-            " return 1")
-
-
 # Whether Claude is not connected as the page shows it: a line in Connect another, and no row in
 # Connected (a Connect pop-up does not say "Not connected": it goes without saying there).
 def _not_connected(page) -> bool:
@@ -263,7 +255,7 @@ def test_cancel_expiry_a_refused_code_and_an_ended_sign_in_are_said_plainly(
 
         claude.sign_in()
         si.update_account(state="expired")
-        _reload(page)
+        page.reload()
         page.js("await until(() => document.getElementById('warn-claude-code'), 30000); return 1")
         text = _card(page)
         assert "Unavailable" in text and "Claude ended the sign-in" in text
@@ -273,7 +265,7 @@ def test_cancel_expiry_a_refused_code_and_an_ended_sign_in_are_said_plainly(
 
         si.update_account(state="connected", extra_usage={"status": "rejected", "in_use": False,
                                                           "at": time.time()})
-        _reload(page)
+        page.reload()
         # Usage credits: one Warning on the card, with no link in it (Manage
         # usage and Help are elsewhere on the card); nothing to acknowledge.
         credits = page.js("""const w = await until(() => document.getElementById('warning-claude-code'), 30000);
@@ -290,7 +282,7 @@ def test_cancel_expiry_a_refused_code_and_an_ended_sign_in_are_said_plainly(
         assert si.disconnect()["removed"]
         settings = cc.config_dir() / "settings.json"
         settings.write_text(json.dumps({"apiKeyHelper": "echo sk-ant-api03-standin"}))
-        _reload(page)
+        page.reload()
         page.js("await until(() => document.getElementById('warn-claude-code'), 30000); return 1")
         text = _card(page)
         assert "Unavailable" in text and "not a Claude account" in text
@@ -303,7 +295,7 @@ def test_cancel_expiry_a_refused_code_and_an_ended_sign_in_are_said_plainly(
         assert "Claude Code is still signed in with an API key helper" in _card(page)
         assert str(cc.config_dir()) in _card(page)
         settings.unlink()
-        _reload(page)
+        page.reload()
         # The listing may first give Claude Code's last reading (the helper, so a row in
         # Connected); the row asks Claude Code again and Claude goes back to Connect another,
         # whose Connect pop-up offers Sign in with Claude with no warning.

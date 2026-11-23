@@ -298,7 +298,7 @@ def test_the_catalog_filter_keeps_groups_and_star_order(world, tmp_path):
                     if agents["kinds"][i] == "skill-pack"], agents
         # Remembered by this browser: a reload opens on it.
         page.click("[data-part=catalog-filter] [data-filter=packs]")
-        page.js("location.reload(); return 1")
+        page.reload()
         page.js("await until(() => document.querySelector('[data-part=catalog-filter] [aria-pressed=true]'), 30000); return 1")
         assert page.js(read)["pressed"] == "packs"
         # Storage closed to the page: All, and the control still filters.

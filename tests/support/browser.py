@@ -48,6 +48,11 @@ _UNTIL = ("const until = async (f, ms = 15000) => { const t = Date.now(); let er
           " || document.body).innerText.slice(0, 1500);"
           " throw new Error('timed out: ' + f + (err ? '\\n--- last error: ' + err : '') + '\\n--- on screen:\\n' + shown); };")
 
+# What DevTools answers to a Runtime.evaluate whose document was replaced while it ran, or
+# before the new document's context is there (Page.js runs it again).
+_REPLACED = ("Inspected target navigated or closed", "Execution context was destroyed",
+             "Cannot find default execution context", "Cannot find context with specified id")
+
 
 # Page.click's aim: waits until the element `sel` names can take a click, at most `ms`, looking it up
 # again each frame (one the page has drawn again is measured where it now is). Ready: on the page,
@@ -198,14 +203,35 @@ class Page:
     def goto(self, url: str) -> None:
         self.call("Page.navigate", url=url)
 
-    # Runs `body` as an async function in the page and returns its value.
-    # Errors: AssertionError when the script throws (its exception details in the message).
+    # Runs `body` as an async function in the page and returns its value. When the document it
+    # runs in is replaced before it finishes (a reload or navigation lands while it waits), it is
+    # run again in the document that replaced it: a wait started just before a navigation then
+    # waits in the new page, instead of ending with no value as though it had passed.
+    # Errors: AssertionError when the script throws (its exception details in the message), or
+    #   when DevTools refuses it (the tab closed, or no new document within `timeout`).
     def js(self, body: str, timeout: float = 120):
-        r = self.call("Runtime.evaluate", timeout=timeout, awaitPromise=True, returnByValue=True,
-                      expression="(async () => { " + _UNTIL + body + " })()")
+        deadline = time.monotonic() + timeout
+        while True:
+            r = self.call("Runtime.evaluate", timeout=timeout, awaitPromise=True,
+                          returnByValue=True, expression="(async () => { " + _UNTIL + body + " })()")
+            refused = (r.get("error") or {}).get("message", "")
+            if not refused:
+                break
+            assert any(m in refused for m in _REPLACED) and time.monotonic() < deadline, (
+                f"the page could not run the script: {refused}")
+            time.sleep(0.05)
         res = r.get("result") or {}
         assert "exceptionDetails" not in res, json.dumps(res.get("exceptionDetails"))[:800]
         return (res.get("result") or {}).get("value")
+
+    # Reloads the page and waits until the document that replaces it has loaded (every inline
+    # page script run). A script sent right after location.reload() can still run in the old
+    # document, or in the new one while it is still being read; the old one is marked, and the
+    # wait is for a complete document without the mark.
+    def reload(self, timeout: float = 60) -> None:
+        self.js("window.__haskapOldDocument = true; location.reload(); return 1")
+        self.js("await until(() => !window.__haskapOldDocument && document.readyState === 'complete',"
+                f" {int(timeout * 1000)}); return 1", timeout=timeout + 30)
 
     # Sets the viewport (a width under 500 is emulated as mobile).
     def size(self, width: int, height: int) -> None:

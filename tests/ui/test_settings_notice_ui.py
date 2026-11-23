@@ -51,7 +51,8 @@ def test_the_settings_pages_name_damaged_values_and_an_environment_override(
         assert not page.js("return !!document.getElementById('ws-limit') || !!document.getElementById('web-search-settings')")
         # Saved again, the cap is in force and the notice goes.
         assert kc.save(20)["ok"]
-        page.js("location.hash = '#settings/models'; await new Promise(r => setTimeout(r, 50)); location.reload(); return 1")
+        page.js("location.hash = '#settings/models'; await new Promise(r => setTimeout(r, 50)); return 1")
+        page.reload()
         page.js("await until(() => document.getElementById('key-cap-usd')?.value === '20', 30000); return 1", timeout=60)
         assert "could not be used" not in page.js("return document.getElementById('key-cap').innerText")
     finally:

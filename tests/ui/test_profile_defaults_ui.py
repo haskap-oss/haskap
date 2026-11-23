@@ -443,7 +443,7 @@ def test_after_a_new_connection_the_filled_profiles_are_said_once(world, tmp_pat
                 break
             time.sleep(0.1)
         assert pd.notice() == "", "the line was not marked shown"
-        page.js("location.reload(); return 1")
+        page.reload()
         page.js("await until(() => document.querySelector('#defaults-apply:not([disabled])'), 30000);"
                 " await new Promise(r => setTimeout(r, 1500)); return 1")
         assert page.js("const n = document.getElementById('defaults-notice'); return !n || n.hidden") is True
