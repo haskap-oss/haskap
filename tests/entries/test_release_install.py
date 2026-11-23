@@ -4,7 +4,8 @@
 #   pin, marked with what it holds, its program executable and never run; a download whose
 #   sha256 differs, an archive holding a path or a link that leads out, a program missing
 #   from the download, a platform it is not pinned for and an edited upstream copy are each
-#   refused with nothing installed. Also checks the manifest's release fields.
+#   refused with nothing installed; a zip's chain of links never carries a member out, the
+#   marker is never written through a link. Also checks the manifest's release fields.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # No real release is downloaded: a local stand-in serves the files at their URL paths
@@ -165,6 +166,57 @@ def test_a_zip_keeps_a_link_that_stays_inside_as_a_mac_app_carries_it(world):
     assert (link / "Versions" / "Current").is_symlink()
     assert os.readlink(link / "Versions" / "Current") == "A"
     assert (link / "lib").read_text() == "lib\n"
+
+
+def _inside(root, p) -> bool:
+    real, root = os.path.realpath(p), os.path.realpath(root)
+    return real == root or real.startswith(root + os.sep)
+
+
+def test_a_chain_of_zip_links_never_carries_a_member_out(tmp_path):
+    archive = zip_bytes({"tool-1.0/tool": (PROGRAM, 0o100755),
+                         "tool-1.0/a/readme": (b"hi\n", 0o100644),
+                         "tool-1.0/a/b": (b"..", 0o120777),
+                         "tool-1.0/a/b/c": (b"..", 0o120777),
+                         "tool-1.0/a/b/c/planted": (b"readme", 0o120777)})
+    up = tmp_path / "up"
+    dest = up / "dest"
+    dest.mkdir(parents=True)
+    zp = tmp_path / "x.zip"
+    zp.write_bytes(archive)
+    with pytest.raises(InstallError, match="leads out of it|carries out of it"):
+        install._unzip(zp, dest, strip=1)
+    assert sorted(p.name for p in up.iterdir()) == ["dest"]
+    assert all(_inside(dest, p) for p in dest.rglob("*"))
+
+
+def test_a_zip_never_makes_the_marker_land_outside_the_installation(world, tmp_path):
+    entry = world["write"](_release(_sha(world["archive"]), _sha(DATA)))
+    work = tmp_path / "entries_id" / "tmpXYZ" / "env"
+    work.mkdir(parents=True)
+    victim = tmp_path / "entries_id" / "victim"
+    victim.write_text("ORIGINAL\n")
+    zp = tmp_path / "rel.zip"
+    zp.write_bytes(zip_bytes({"bin/tool": (PROGRAM, 0o100755), "a/b": (b"..", 0o120777),
+                              "a/b/c": (b"..", 0o120777), "a/b/c/d": (b"..", 0o120777),
+                              install.MARKER: (b"a/b/c/d/victim", 0o120777)}))
+    with pytest.raises(InstallError):
+        install._unzip(zp, work)
+        install._write_marker(entry, work, {})
+    assert victim.read_text() == "ORIGINAL\n"
+
+
+def test_the_marker_is_never_written_through_a_link(world, tmp_path):
+    entry = world["write"](_release(_sha(world["archive"]), _sha(DATA)))
+    work = tmp_path / "work"
+    work.mkdir()
+    victim = tmp_path / "victim"
+    victim.write_text("ORIGINAL\n")
+    (work / install.MARKER).symlink_to(victim)
+    with pytest.raises(InstallError, match="is a link"):
+        install._write_marker(entry, work, {})
+    install._note_source(work, "mirror")
+    assert victim.read_text() == "ORIGINAL\n"
 
 
 def test_a_zip_release_keeps_its_executable_bits(world):
