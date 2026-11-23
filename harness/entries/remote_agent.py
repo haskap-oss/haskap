@@ -366,7 +366,21 @@ def _command(req: dict) -> list:
         # own user in a passwd of the run's own, over the one this machine's view binds.
         files = host_view.identity_files(Path(str(login["prefix"])), shell=str(login["shell"]))
         extra += ["--ro-bind", str(files["passwd"]), "/etc/passwd"]
-    cmd = [bwrap, *argv[1:at], *extra, *argv[at:]]
+    # The resolver hidden as this machine's own view has it (home's folders may differ): home's
+    # covers are taken out of the jail's options (never its command, after "--") and this
+    # machine's put back, for a jail with no network of its own or a transparent way out.
+    end = argv.index("--", at)
+    opts, i = [], at
+    while i < end:
+        if argv[i] == "--tmpfs" and i + 1 < end and argv[i + 1] in host_view.RESOLVER:
+            i += 2
+            continue
+        opts.append(argv[i])
+        i += 1
+    cut = opts.index("--chdir") if "--chdir" in opts else len(opts)
+    cmd = [bwrap, *argv[1:at], *extra, *opts[:cut]]
+    hide = (["--unshare-net"] if req.get("netjail") else []) + cmd
+    cmd += [*host_view.resolver_hidden(hide), *opts[cut:], *argv[end:]]
     # The same minimal checks home made (harness.runtime.confine_check.jailed).
     opts = cmd[:cmd.index("--")]
     for flag in ("--unshare-pid", "--unshare-ipc", "--die-with-parent"):

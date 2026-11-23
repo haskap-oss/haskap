@@ -114,7 +114,7 @@ def test_what_this_computer_lacks_is_not_a_gap(monkeypatch):
 def test_another_platform_is_this_computers_lack_and_said_on_the_page(monkeypatch):
     from harness.entries import install
 
-    m = _manifest("promptfoo")
+    m = _manifest("vane")
     assert m.platforms == ("linux-x64",)
     monkeypatch.setattr(install, "platform_key", lambda: "linux-arm64")
     why = support.refusal(m, "api_key", "local")

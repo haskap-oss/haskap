@@ -136,9 +136,9 @@ def test_hosts_are_supported_and_reported_per_host(probes):
     assert support.refusal(_manifest(network={"hosts": ["api.osv.dev"]}), "api_key") == ""
 
 
-def test_needs_are_refused_off_linux(monkeypatch):
-    monkeypatch.setattr(needs.sys, "platform", "darwin")
-    assert "only on Linux" in needs.problem("container")
+def test_needs_are_refused_off_linux_and_macos(monkeypatch):
+    monkeypatch.setattr(needs.sys, "platform", "win32")
+    assert "only on Linux and macOS" in needs.problem("container")
 
 
 # ---------------------------------------------------------------------------------------

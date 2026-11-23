@@ -317,7 +317,12 @@ def _fetch_from(repo: str, commit: str, work: Path, keep: tuple[str, ...] = (),
 def missing_source(root: Path) -> bool:
     root = Path(root)
     return (root / RECORD).is_file() and not [
-        p for p in root.iterdir() if p.name != RECORD]
+        p for p in root.iterdir() if p.name not in (RECORD, *SHIPPED_BESIDE_RECORD)]
+
+
+# Files Haskap's own checkout keeps beside a record (Codex's pnpm lockfile, which its npm
+# install reads), so a folder holding only these still holds no fetched source.
+SHIPPED_BESIDE_RECORD = ("pnpm-lock.yaml",)
 
 
 # Moves the folder ``src`` to ``dst`` (which must not exist): a rename where the filesystem

@@ -8,6 +8,10 @@
 # Used by: harness.subscription.codex_runtime, claude_code and kimi_server (their
 #   jail_argv); harness.entries.broker (catalog entries).
 #
+# On macOS there is no bubblewrap: ``argv`` builds the same jail as a deny-by-default Seatbelt
+# policy instead (harness.runtime.macos_jail, which refuses what macOS has no form for). The
+# Linux command line below is untouched by that, argument for argument.
+#
 # The order of the arguments is the caller's: ``mounts`` are added in the order given,
 # after the empty home, so a jail built here is argument for argument the one its caller
 # built by hand before (tests/entries/test_jail_goldens.py pins them).
@@ -16,6 +20,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import sys
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -197,6 +202,8 @@ class JailSpec:
     env_fd: int | None = None
     env_python: str = "/usr/bin/python3"
     env_exec: str = ""
+    # macOS only: named extra Seatbelt grants (macos_seatbelt.NAMED_GRANTS); bubblewrap has none.
+    mac_grants: tuple[str, ...] = ()
 
 
 # Where env_exec is bound in a jail without a way out (JailSpec.env_fd).
@@ -218,10 +225,19 @@ def started(layout: JailSpec, inner: Sequence[str]) -> list[str]:
 
 
 # Returns: ``inner`` inside the jail ``layout`` describes, checked by
-#   ``confine_check.jailed``.
-# Errors: ``missing`` (raised as given) when bwrap is not installed, so nothing ever runs
-#   unconfined; through ``jailed``.
+#   ``confine_check.jailed``; on macOS the same jail as a Seatbelt policy started by
+#   sandbox-exec (harness.runtime.macos_jail.argv, checked by macos_jail.checked), never a
+#   bubblewrap command line that Mac could not run.
+# Errors: ``missing`` (raised as given) when bwrap is not installed (on macOS: when this Mac
+#   cannot sandbox at all), so nothing ever runs unconfined; through ``jailed``;
+#   macos_jail.Unsupported for what the Mac's sandbox has no form for.
 def argv(layout: JailSpec, inner: Sequence[str], *, missing: Exception) -> list[str]:
+    if sys.platform == "darwin":
+        # The caller that needs the jail's private folders, its rewritten environment or its
+        # way-out relay builds it itself (macos_jail.build): harness.entries.broker does.
+        from harness.runtime import macos_jail
+
+        return macos_jail.argv(layout, inner, missing=missing)
     bwrap = shutil.which("bwrap")
     if not bwrap:
         raise missing
@@ -242,6 +258,9 @@ def argv(layout: JailSpec, inner: Sequence[str], *, missing: Exception) -> list[
         from harness.runtime import env_exec
 
         cmd += ("--ro-bind", layout.env_exec or env_exec.__file__, ENV_EXEC_INSIDE)
+    if layout.root is None:
+        # No network of its own: no name lookups through the host's resolver either.
+        cmd += host_view.resolver_hidden(cmd)
     run = started(layout, inner)
     if layout.root_ro:
         # Last: bwrap makes the mount points of everything above on the root first.

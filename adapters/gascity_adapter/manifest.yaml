@@ -50,6 +50,9 @@ upstream:
 source:
   path: catalog_upstream/gascity
 install:
+  # Linux only so far: Gas City, beads and Dolt all publish macOS builds of this version (their
+  # checksums files cover them), but the city needs flock, and tmux, jq and lsof are pinned here
+  # as Ubuntu packages, so a Mac would have to bring all four itself.
   method: release
   release:
     linux-x64:

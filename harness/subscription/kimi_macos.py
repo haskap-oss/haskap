@@ -218,7 +218,8 @@ def probe() -> tuple[str, list[str]]:
         echo.close()
     if ran is None:
         LAST_CONTROLS.clear()
-        return "", [PROBE_PROBLEM + " (they did not run)"]
+        why = macos_seatbelt.LAST_FAILURE
+        return "", [PROBE_PROBLEM + " (they did not run" + (f": {why[0]}" if why else "") + ")"]
     code, got, intact = ran
     LAST_CONTROLS.clear()
     LAST_CONTROLS.update(got)

@@ -28,6 +28,7 @@ import re
 import shlex
 import shutil
 import subprocess
+import sys
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -162,6 +163,11 @@ def build_into(venv: Path, archives: list[Archive], sources: Path, *, uv: Path,
     from harness.runtime import sandbox
     from harness.runtime.run_env import subprocess_env
 
+    if sys.platform == "darwin" and any(not a.is_wheel for a in archives):
+        # Its sandbox is bubblewrap's alone; on macOS a build is refused, never run outside one
+        # (harness.entries.install.mac_refusal says so before anything is downloaded).
+        raise BuildError("a build from source runs only in bubblewrap's sandbox on Linux; on "
+                         "macOS it is not built unconfined")
     # The build tools only when something is built (a wheel is installed as it is).
     homes = tool_homes() if any(not a.is_wheel for a in archives) else {}
     build = Path(tempfile.mkdtemp(prefix="build-", dir=tmp))

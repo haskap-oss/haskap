@@ -46,6 +46,7 @@ install:
       unpack: file
       to: auto-editor
       size: 32011208
+    # 31.9.0 publishes a Mac build for Apple silicon only; there is no Intel one to pin.
     darwin-arm64:
       url: https://github.com/WyattBlue/auto-editor/releases/download/31.9.0/auto-editor-macos-arm64
       sha256: 84823f8132a40d1ad072cfaabe432d2a35d1ad022421d7436c51a24bac9e86a5

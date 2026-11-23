@@ -251,7 +251,11 @@ class PinnedHelp:
                     found = ([str(t["binary"])], f"Claude Code {t.get('version', '')}") if t \
                         else None
                 elif prog == "codex":
-                    t = toolchains.codex()
+                    from harness.subscription import native_codex
+
+                    # The native Mac app's verified Codex there.
+                    t = native_codex.installed() if native_codex.enabled() \
+                        else toolchains.codex()
                     found = ([str(t["binary"])], f"Codex {t.get('version', '')}") if t else None
                 else:
                     t = toolchains.kimi_code()

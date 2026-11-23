@@ -99,6 +99,10 @@ sandbox:
 compute:
   local: true
   machine: true
+  # Its pinned Node and better-sqlite3 binding (install.data, placed after npm ci) are Linux x86-64
+  # builds: it runs only there. A Mac needs its own binding placed after the packages, which
+  # the installer does not do for install.extra yet.
+  platforms: [linux-x64]
   gpu: none
   memory_mb: 1536
 controls:

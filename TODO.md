@@ -2,7 +2,10 @@
 
 ## Native macOS support
 
-- Run catalog entries natively on macOS, with a macOS sandbox in place of Linux's.
+- [x] Run catalog entries natively on macOS, in a Seatbelt jail in place of Linux's sandbox
+  (harness/runtime/macos_jail.py). Documented in docs/macos.md.
+- [x] Add a macOS form for what is refused there today (docs/macos.md, "What does not run on a Mac").
+- [ ] Optional Linux VM on macOS for the entries the Mac sandbox cannot run. Another agent is building it.
 - Add macOS pins where entries and local model runtimes only list Linux today.
 
 ## Native Windows support

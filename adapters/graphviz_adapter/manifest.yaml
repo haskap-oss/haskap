@@ -29,6 +29,10 @@ source:
   # are left out.
   path: catalog_upstream/graphviz
 install:
+  # Linux only so far: the project does publish a macOS build for this release (its GitLab
+  # package registry's Darwin_24.6.0_graphviz-16.1.1-arm64.pkg and .zip, each with its own
+  # .sha256), but dot is laid out and finds its plugins and libraries differently there than in
+  # this .deb (usr/bin/dot beside usr/lib through $ORIGIN), so a Mac needs more than a pin.
   method: release
   release:
     # The Graphviz project's own build for Ubuntu 26.04 (amd64), made by its release

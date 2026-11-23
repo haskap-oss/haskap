@@ -187,6 +187,9 @@ class RiskService:
 @contextlib.contextmanager
 def serve(checker: risk_checker.RiskChecker, *, agent: str, goal: str = "",
           parent: Path | None = None, notes=None) -> Iterator[Path]:
+    from harness.runtime import socket_path
+
+    socket_path.check_mac_in(parent, "hr-", "risk.sock")
     with tempfile.TemporaryDirectory(prefix="hr-", dir=parent) as d:
         os.chmod(d, 0o700)
         svc = RiskService(Path(d) / "risk.sock", checker, agent=agent, goal=goal,

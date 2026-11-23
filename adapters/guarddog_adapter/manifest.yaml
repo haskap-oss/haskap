@@ -97,6 +97,9 @@ sandbox:
 compute:
   local: true
   machine: true
+  # No macOS Intel wheels: cryptography publishes macOS wheels for Apple silicon only, and
+  # yara-python's Apple silicon wheel needs macOS 14 or newer.
+  platforms: [linux-x64, linux-arm64, darwin-arm64]
   gpu: none
   memory_mb: 2048
 controls:

@@ -73,9 +73,13 @@ DATA_HOME_ENV = "HASKAP_DATA_HOME"
 
 
 # Returns: harness_root() when it holds setup.sh and pyproject.toml (a
-#   checkout ./setup.sh installed from), else None.
+#   checkout ./setup.sh installed from), else None. A copy inside an app bundle (a
+#   folder named *.app above it, as the Mac app ships one) is never a checkout: data
+#   written there would break the bundle's code signature.
 def checkout_root() -> Path | None:
     root = harness_root()
+    if any(p.suffix == ".app" for p in root.parents):
+        return None
     if (root / "setup.sh").is_file() and (root / "pyproject.toml").is_file():
         return root
     return None

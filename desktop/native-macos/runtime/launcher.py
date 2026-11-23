@@ -47,6 +47,7 @@ def workflow_capabilities() -> dict:
     """
     result = {"agent_execution": False, "conversation_only": True,
               "confinement_verified": False, "execution_reason": EXECUTION_REASON,
+              "catalog_entries": False,
               "unsupported": ["browser", "open-terminal-network"]}
     if sys.platform != "darwin" or os.environ.get("HASKAP_NATIVE_WORKFLOWS", "1") != "1":
         return result
@@ -59,8 +60,10 @@ def workflow_capabilities() -> dict:
         # the handshake; refusal is enough to prevent enabling the UI.
         return result
     if ready is True:
+        # Catalog entries run behind the same verified controls (harness.entries.support
+        # .mac_readiness reads this decision), each still filtered by its support refusal.
         result.update(agent_execution=True, conversation_only=False,
-                      confinement_verified=True, execution_reason="")
+                      confinement_verified=True, execution_reason="", catalog_entries=True)
     elif reason:
         result["execution_reason"] = refusal_reason(str(reason))
     return result
@@ -147,6 +150,9 @@ def native_environment(data: Path, base: dict[str, str]) -> dict[str, str]:
         result.pop(name, None)
     result["HASKAP_HOME"] = str(data)
     result["HASKAP_NATIVE_DESKTOP"] = "1"
+    # Catalog entries' pinned sources are fetched into the data folder, never into the app
+    # bundle (an added file breaks its code signature): harness.entries.registry.
+    result["HASKAP_UPSTREAM_ROOT"] = str(data / "upstream")
     result["LITELLM_LOCAL_MODEL_COST_MAP"] = "True"
     result["OPENHANDS_SUPPRESS_BANNER"] = "1"
     return result
@@ -256,6 +262,24 @@ def serve(source: Path, data: Path, port: int, output) -> int:
 MARKS = {"ok": "[ok]  ", "warn": "[!!]  ", "missing": "[--]  "}
 
 
+def chatgpt_connection_check() -> tuple[str, str, str, str]:
+    """The ChatGPT plan's connection row: one TLS handshake inside Codex's own policy.
+
+    ``native_codex.tls_control`` (fresh; nothing but the handshake is sent). A
+    warning, never a blocking item: it decides ChatGPT turns, not agent isolation.
+    """
+    name = "ChatGPT plan connection"
+    try:
+        from harness.subscription import native_codex
+
+        why = native_codex.tls_control(fresh=True)
+    except Exception as exc:  # noqa: BLE001 - report the failure type only
+        why = f"the connection check failed ({type(exc).__name__})"
+    if not why:
+        return ("ok", name, "a secure connection to chatgpt.com works inside Codex's sandbox", "")
+    return ("warn", name, why, "ChatGPT turns would fail to connect; run scripts/macos_tls_probe.py")
+
+
 def doctor(source: Path, output) -> int:
     """Run the real native isolation probes and print a READINESS report.
 
@@ -274,6 +298,8 @@ def doctor(source: Path, output) -> int:
         print(f"NATIVE ISOLATION CHECK FAILED ({type(exc).__name__}); agent execution stays blocked",
               file=output)
         return 2
+    if sys.platform == "darwin":
+        checks = [*checks, chatgpt_connection_check()]
     print("READINESS", file=output)
     for status, name, detail, *action in checks:
         print(f"  {MARKS[status]}{name:<34} {detail}", file=output)

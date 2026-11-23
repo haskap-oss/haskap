@@ -125,6 +125,9 @@ class Launcher:
                  ) -> None:
         self.specs, self.base, self.broker_path = specs, base, broker_path
         self.emit = emit or (lambda _e: None)
+        from harness.runtime import socket_path
+
+        socket_path.check_mac_in(parent, "ha-", "agents.sock")
         self._dir = tempfile.mkdtemp(prefix="ha-", dir=parent)
         os.chmod(self._dir, 0o700)
         self.path = Path(self._dir) / "agents.sock"

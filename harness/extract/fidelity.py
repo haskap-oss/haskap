@@ -489,7 +489,15 @@ def run_wire_case(cfg: ExtractionConfig, suite: WireSuite, doc: dict, case: Wire
                   in_jail: bool = False, agent=None) -> CaseReport:
     from harness.extract import responses_agent, responses_standin, wire
     from harness.runtime import toolchains
+    from harness.subscription import native_codex
 
+    if native_codex.enabled():
+        # A wire case compares the extracted agent with the pinned Codex it was extracted
+        # from; the Mac's verified native Codex is another version.
+        raise ValueError(f"wire fidelity cases check against the pinned Codex "
+                         f"{toolchains.declared().get('codex', {}).get('version', '')}, and this "
+                         f"Mac runs the verified native Codex {native_codex.VERSION}: run them "
+                         "on Linux")
     refusal = wire.Refusal(**suite.refuse)
     base = Path(root) / case.id
     o = wire.run_original(cfg.entry.id, suite.entry_point, f"{suite.provider}/{case.model}",

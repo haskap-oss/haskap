@@ -103,3 +103,42 @@ class MacProcessTests(unittest.TestCase):
             finally:
                 proc.terminate()
                 proc.wait()
+
+
+# On a Mac: a child posix_spawned with SETSID out of a marked policy, whose parent then exits,
+# is found by the mark (and nothing unconfined is), and the sweep ends it.
+@unittest.skipUnless(sys.platform == "darwin", "Darwin sandbox_check")
+class MarkSweepTests(unittest.TestCase):
+    def test_escaped_child_is_found_and_swept(self):
+        from harness.runtime import macos_process as mp
+        from harness.runtime import macos_seatbelt
+
+        mark = macos_seatbelt.new_mark()
+        with tempfile.TemporaryDirectory(prefix="hx-mark-", dir="/tmp") as folder:
+            folder = os.path.realpath(folder)
+            pidfile = Path(folder) / "child.pid"
+            policy = macos_seatbelt.profile([folder], mark=mark)
+            code = ("import os,sys;p=os.posix_spawn('/bin/sleep',['sleep','60'],{},"
+                    "setsid=True);open(sys.argv[1],'w').write(str(p));os._exit(0)")
+            subprocess.run([macos_seatbelt.SANDBOX_EXEC, "-p", policy, sys.executable, "-I",
+                            "-S", "-c", code, str(pidfile)], check=True, timeout=30)
+            child = int(pidfile.read_text())
+            try:
+                row = mp.stat(child)
+                self.assertTrue(row and row["state"] != "Z", "the escaped child is running")
+                self.assertNotEqual(row["pgrp"], os.getpgrp())
+                self.assertIn(child, mp.jail_members(mark))
+                self.assertNotIn(os.getpid(), mp.jail_members(mark))
+                self.assertEqual(mp.jail_members(macos_seatbelt.new_mark()), {})
+                self.assertEqual(mp.sweep(mark), [])
+                deadline = time.monotonic() + 5
+                while (r := mp.stat(child)) and r["state"] != "Z" and \
+                        time.monotonic() < deadline:
+                    time.sleep(0.05)
+                r = mp.stat(child)
+                self.assertTrue(r is None or r["state"] == "Z", "the sweep ended it")
+            finally:
+                try:
+                    os.kill(child, signal.SIGKILL)
+                except OSError:
+                    pass

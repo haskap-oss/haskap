@@ -196,6 +196,14 @@ WORDING: list[tuple[str, str]] = [
     (r"the app-scoped terminal mode: a confined shell[\s\S]*",
      ("not available in the Mac app: the sealed network namespace this mode needs exists only "
      "on Linux, so the mode is refused")),
+    # Catalog entries (harness.entries.support, needs): the Mac runs them behind Seatbelt
+    # now; an older answer's Linux-only wording says what the Mac does instead.
+    (r"which Haskap gives only on Linux so far",
+     "which the Mac app cannot give (it needs Linux)"),
+    ((r"checks every command at exec, which needs Linux seccomp user notification, and this "
+      r"computer's kernel does not offer it"),
+     ("checks every command before it runs, which needs Linux seccomp user notification; "
+      "macOS has no equivalent Haskap can use without root")),
     (r"Landlock and bubblewrap", "the macOS sandbox (Seatbelt)"),
     (r"Landlock read rules", "Seatbelt read rules"),
     (r"Landlock writes only", "Seatbelt writes only"),
@@ -217,7 +225,8 @@ def localize(value):
     if isinstance(value, str):
         return mac_text(value) if ("setup.sh" in value or "computer" in value or "PC" in value
                                    or "bubblewrap" in value or "Landlock" in value
-                                   or "apt" in value or "app-scoped" in value) else value
+                                   or "apt" in value or "app-scoped" in value
+                                   or "Linux so far" in value) else value
     if isinstance(value, dict):
         return {k: localize(v) for k, v in value.items()}
     if isinstance(value, (list, tuple)):

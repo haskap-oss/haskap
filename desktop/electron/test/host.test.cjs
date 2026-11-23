@@ -4,16 +4,16 @@ const test=require('node:test'),assert=require('node:assert/strict'),fs=require(
 function installedProfile(){const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'haskap-host-'));fs.writeFileSync(path.join(dir,'install-choice.json'),JSON.stringify({size:'medium',state:'installed',installed:'medium'}));return dir;}
 async function hostFixture(launch=async()=> 'http://127.0.0.1:8765/#setup=private',{profile=null,platform=process.platform,backend='docker',signinOpen=async()=>({}),removalPreflight=async()=>{},removalLaunch=null}={}){
  profile=profile||(backend==='native'?installedProfile():'/tmp/haskap-policy-test');
- const windows=[],handlers=new Map(),launches=[],messages=[],scripts=[],clicks=[],openedExternally=[],removalCalls=[],ui={authenticated:true,modal:false,loaded:true};let menu,stopCalls=0,quits=0;
+ const windows=[],handlers=new Map(),launches=[],messages=[],scripts=[],clicks=[],openedExternally=[],removalCalls=[],ui={authenticated:true,modal:false,loaded:true};let stopLocalImpl=async()=>{},menu,stopCalls=0,quits=0,exits=[];const signals=new Map();
   const removalStub={CONFIRM_ALL:'REMOVE HASKAP DATA',preflight:removalPreflight,request:options=>({mode:options.mode,requested:true}),prepare:()=>({directory:'/tmp/haskap-remove-x',specPath:'/tmp/haskap-remove-x/request.json',argv:['python3','-I','/tmp/haskap-remove-x/uninstall.py','--from-app','/tmp/haskap-remove-x/request.json']}),launch:prepared=>{if(removalLaunch)return removalLaunch(prepared);removalCalls.push(prepared);return{unref(){}};}};
  const controls=Object.fromEntries(['#newchat','#nav-settings','#brand-home'].map(selector=>[selector,{disabled:false,getAttribute:()=>null,closest:()=>null,click:()=>clicks.push(selector)}]));
  const document={querySelector:selector=>selector==='.app'?(ui.loaded?{inert:!ui.authenticated,hasAttribute:()=>false}:null):selector==='.modal'?(ui.modal?{}:null):controls[selector]||null};
  class Window extends EventEmitter{constructor(options){super();this.options=options;this.webContents=new EventEmitter();this.webContents.mainFrame={url:'haskap://startup/index.html'};this.webContents.session={setPermissionRequestHandler(){},setPermissionCheckHandler(){},webRequest:{onBeforeRequest(){}},on(){}};this.webContents.send=(channel,value)=>messages.push({channel,...value});this.webContents.getURL=()=>this.url||'';this.webContents.executeJavaScript=async script=>{scripts.push(script);return vm.runInNewContext(script,{document});};this.webContents.setWindowOpenHandler=fn=>{this._openHandler=fn;};windows.push(this);}isDestroyed(){return false;}loadURL(url){this.url=url;return Promise.resolve();}show(){}focus(){}close(){this.emit('closed');}}
-  const app=new EventEmitter();Object.assign(app,{isPackaged:false,setPath(name,value){this.paths??={};this.paths[name]=value;},getPath:()=>profile,requestSingleInstanceLock:()=>true,whenReady:()=>Promise.resolve(),quit(){quits++;}});
+  const app=new EventEmitter();Object.assign(app,{isPackaged:false,setPath(name,value){this.paths??={};this.paths[name]=value;},getPath:()=>profile,requestSingleInstanceLock:()=>true,whenReady:()=>Promise.resolve(),quit(){quits++;},exit(code){exits.push(code);}});
  const electron={app,BrowserWindow:Window,Menu:{buildFromTemplate:x=>x,setApplicationMenu:value=>{menu=value;}},dialog:{showMessageBox:async()=>({response:0})},ipcMain:{handle:(name,fn)=>handlers.set(name,fn)},protocol:{registerSchemesAsPrivileged(){},handle(){}},shell:{openExternal:async url=>{openedExternally.push(url);throw Error('No external link should open');}}};
- const runtime={backendFor:()=>backend,stopLocal:async()=>{stopCalls++;},prepareRoot:()=>'/packaged/source',launch:async(root,action,options)=>{launches.push({root,action});return launch(root,action,options);}};
- const main=path.join(__dirname,'../main.cjs');const context={require:name=>name==='electron'?electron:name==='./runtime.cjs'?runtime:name==='./policy.cjs'?require('../policy.cjs'):name==='./removal.cjs'?removalStub:name==='./legacy.cjs'?{offerRemoval:async()=>'skipped'}:name==='./setup_flow.cjs'?require('../setup_flow.cjs'):name==='./signin.cjs'?{...require('../signin.cjs'),openTerminal:signinOpen}:require(name),__dirname:path.dirname(main),process:{platform,env:process.env,resourcesPath:process.resourcesPath,execPath:process.execPath,pid:1234},setTimeout,URL,Response,console};vm.runInNewContext(fs.readFileSync(main,'utf8'),context,{filename:'main.cjs'});await Promise.resolve();await Promise.resolve();
- return{windows,handlers,launches,messages,scripts,clicks,ui,app,openedExternally,removalCalls,get stopCalls(){return stopCalls;},get quits(){return quits;},get menu(){return menu;},start:()=>handlers.get('haskap:start')({sender:windows[0].webContents,senderFrame:windows[0].webContents.mainFrame})};
+ const runtime={backendFor:()=>backend,stopLocal:()=>{stopCalls++;return stopLocalImpl();},prepareRoot:()=>'/packaged/source',launch:async(root,action,options)=>{launches.push({root,action});return launch(root,action,options);}};
+ const main=path.join(__dirname,'../main.cjs');const context={require:name=>name==='electron'?electron:name==='./runtime.cjs'?runtime:name==='./policy.cjs'?require('../policy.cjs'):name==='./removal.cjs'?removalStub:name==='./legacy.cjs'?{offerRemoval:async()=>'skipped'}:name==='./setup_flow.cjs'?require('../setup_flow.cjs'):name==='./signin.cjs'?{...require('../signin.cjs'),openTerminal:signinOpen}:require(name),__dirname:path.dirname(main),process:{platform,on:(sig,fn)=>signals.set(sig,fn),env:{...process.env,HASKAP_QUIT_GRACE_MS:'20'},resourcesPath:process.resourcesPath,execPath:process.execPath,pid:1234},setTimeout,URL,Response,console};vm.runInNewContext(fs.readFileSync(main,'utf8'),context,{filename:'main.cjs'});await Promise.resolve();await Promise.resolve();
+ return{setStop:fn=>{stopLocalImpl=fn;},signals,exits,windows,handlers,launches,messages,scripts,clicks,ui,app,openedExternally,removalCalls,get stopCalls(){return stopCalls;},get quits(){return quits;},get menu(){return menu;},start:()=>handlers.get('haskap:start')({sender:windows[0].webContents,senderFrame:windows[0].webContents.mainFrame})};
 }
 test('opening app creates startup only; explicit trusted Start creates isolated workspace',async()=>{
  const host=await hostFixture(),{windows,launches,handlers}=host;
@@ -196,6 +196,19 @@ test('renaming preserves the existing profile on all platforms',async()=>{
   }
 });
 
+test('a signal quits normally, and exits for good when the quit never completes (Mac, screen locked)',async()=>{
+ const host=await hostFixture(undefined,{platform:'darwin',backend:'native-macos'});
+ host.setStop(()=>new Promise(()=>{}));
+ for(const sig of ['SIGTERM','SIGINT','SIGHUP'])assert.equal(typeof host.signals.get(sig),'function');
+ host.signals.get('SIGTERM')();assert.equal(host.quits,1);assert.deepEqual(host.exits,[]);
+ await new Promise(resolve=>setTimeout(resolve,3200));
+ assert.equal(host.stopCalls,1);assert.deepEqual(host.exits,[0]);
+});
+test('a signal while the quit path works leaves the exit to it until the grace ends',async()=>{
+ const host=await hostFixture(undefined,{platform:'darwin',backend:'native-macos'});
+ host.signals.get('SIGINT')();assert.equal(host.quits,1);assert.deepEqual(host.exits,[]);
+ await new Promise(resolve=>setTimeout(resolve,100));assert.deepEqual(host.exits,[0]);
+});
 test('every page action needs the workspace page on the backend origin: a foreign frame or the startup window cannot reach removal or the browser',async()=>{
   const host=await hostFixture(undefined,{platform:'linux'});
   const tick=()=>new Promise(resolve=>setImmediate(resolve));

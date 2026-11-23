@@ -414,7 +414,8 @@ def pin(route: str, model: str, on: bool) -> list[dict]:
 #   client asked; ``refresh``: asked again, only ``route`` when given), and the starred models.
 #   With ``profile`` (an agent's id): its lists, judged for that agent, and its primary as the
 #   model in use. {"current": {route, model, effort, name, plan, plan_short}, "plans":
-#   [section], "pins": [{route, model}], "several": more than one section}.
+#   [section], "pins": [{route, model}], "several": more than one section, "note" (only on
+#   a backup of Haskap's list: why, ``_fallback``)}.
 def models(route: str = "", cid: str = "", refresh: bool = False, cached: bool = False,
            profile: str = "") -> dict:
     from concurrent.futures import ThreadPoolExecutor
@@ -445,7 +446,35 @@ def models(route: str = "", cid: str = "", refresh: bool = False, cached: bool =
     by = {p["route"]: p for p in plans}
     if cur in by:
         current = {**current, "plan": by[cur]["name"], "plan_short": by[cur]["short"]}
-    return {"current": current, "plans": plans, "pins": pins(), "several": len(plans) > 1}
+    note = _fallback(rts, current, cid) if profile == PROFILE else ""
+    return {"current": current, "plans": plans, "pins": pins(), "several": len(plans) > 1,
+            **({"note": note} if note else {})}
+
+
+# Returns: Why Haskap's conversation answers on a backup of its saved list, in one plain line
+#   (availability.fallback_note: "Claude isn't connected, so this uses GPT-6.1 Sol."), or "":
+#   on the home whenever the first model of the list can't be used now; in conversation
+#   ``cid`` only while it is on that backup. Never chooses anything.
+def _fallback(rts, current: dict, cid: str) -> str:
+    from harness.providers import availability
+    from harness.runtime import agent_profiles as ap
+
+    try:
+        cfg = ap.get(PROFILE)
+        chain = cfg.chain() if cfg else []
+        if not chain:
+            return ""
+        st = availability.agent_status(PROFILE, chain, availability.Context("planner", None),
+                                       rts=rts)
+    except Exception:  # noqa: BLE001 - a note, never a reason the picker cannot open
+        return ""
+    if not st["available"] or not st["index"]:
+        return ""
+    if cid and (str(current.get("route") or ""),
+                providers.split(str(current.get("model") or ""))[1]) != (
+                    st["route"], providers.split(str(st["model"] or ""))[1]):
+        return ""
+    return st["fallback_note"]
 
 
 # Returns: (status, POST /api/composer/model's answer).

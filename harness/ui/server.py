@@ -4893,6 +4893,11 @@ class _UIServer(ThreadingHTTPServer):
             state.stop_turns()
         if state is not None and hasattr(state, "stop_control"):
             state.stop_control()
+        if sys.platform == "darwin":
+            # This Mac's Linux VM stops with the app (it starts again when a step needs it).
+            from harness.machines import local_vm
+
+            local_vm.stop_on_quit()
 
     # Stops serving, then releases the runs.
     def shutdown(self) -> None:

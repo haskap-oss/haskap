@@ -86,6 +86,57 @@ A step is placed on a machine by the run's `--machine`, a workflow node's `machi
 "Machine for a step" modifier. "This PC" with Incus installed here (and you in the `incus`
 group) is a machine too.
 
+## This Mac's Linux VM
+
+The Mac app runs catalog entries natively, in a macOS sandbox. What macOS cannot hold natively
+runs in a small Linux VM on the Mac instead: an entry that needs a virtual display, Linux
+containers, every command checked before it runs, the public web or interception through
+Haskap's checks, or that is built only for Linux. **Settings → Machines** shows the VM with
+**Set up the Linux VM…**; until it is set up, such an entry says so instead of running.
+
+| Project | Pin | Licence | How Haskap uses it |
+| --- | --- | --- | --- |
+| [vfkit](https://github.com/crc-org/vfkit) | the release's own `vfkit` file by size and sha256 (`config/toolchains.yaml` `vfkit:`); its code signature must carry Apple's virtualization entitlement | Apache-2.0 | Run as its own program, as you; it starts the VM on Apple's Virtualization.framework (never QEMU, nothing emulated) |
+| Debian 13 | the dated `genericcloud` image for the Mac's own architecture by size and sha256, its sha512 from Debian's `SHA512SUMS` recorded (`mac_vm_image:`) | Debian's | The guest; its first boot is set up by cloud-init |
+
+The pins are written by `scripts/macos_vm_pin.py`, which downloads each file and checks it
+against its publisher's digest first. A Mac whose pin is missing cannot set the VM up, and says
+so.
+
+* **No password, nothing installed on the Mac.** The VM runs as you. Setting it up downloads
+  the runner and Debian (a few hundred MB, after you confirm), then installs Haskap's Linux
+  tools inside the VM (`./setup.sh --required-only` there, without sudo).
+* **Light.** It is never started when the app starts, only when a step needs it. It stops by
+  itself five minutes after its last step and when you quit Haskap; the guest also powers
+  itself off after 15 minutes with no connection. Its memory and CPU cores are yours to set in
+  **Settings → Machines**: by default a quarter of the Mac's memory (2 to 8 GB) and half its
+  performance cores (1 to 4), at most half the memory and all the performance cores; a change
+  applies the next time it starts. Its disk is one sparse file that takes space only as it is
+  used.
+* **Reached only by Haskap.** Its SSH server listens on no network address: Haskap reaches it
+  over the VM's own socket (a Unix socket in Haskap's folder), with a key made for this VM and
+  kept in Haskap's settings (never `~/.ssh`, never your SSH agent). The guest's host key is
+  made on the Mac and given to it at first boot, so it is pinned before the VM ever runs. No
+  folder of the Mac is shared with the guest.
+* **A step there.** The run stays on the Mac: its model requests are admitted and charged
+  there, the command check and your answers are the Mac's, and its outputs are checked on the
+  Mac. In the guest, Haskap's own Linux code installs the entry as pinned (the first run),
+  has its adapter prepare it, and starts it through Haskap's entry broker in the same
+  bubblewrap sandbox as on a Linux PC. The run's working copy, outputs and scratch folders
+  are shipped to the same paths in the guest and brought back, each checked by digest; each
+  of the run's service sockets is forwarded home over the one SSH session, so the guest holds
+  only the run's grant.
+* **Not there:** an entry built only for x86-64 Linux on an Apple Silicon Mac (nothing is
+  emulated), an entry that requires a GPU, a plan's own sign-in in the sandbox (it never
+  leaves the Mac: use another connection), an orchestrator whose agents each run in a jail of
+  their own, and a live preview.
+
+The VM is not a machine in the list above and uses no Incus: the VM itself is this Mac's
+Linux, and Haskap's sandbox inside it is the same as on a Linux PC. `harness machines vm
+status|set-up|start|stop|remove|settings` does the same in a terminal, and
+`scripts/macos_vm_smoke.py` checks it on a real Mac and prints its timings and the VM
+process's CPU and memory.
+
 ## Removing a machine
 
 Remove forgets its Incus remote, its pinned keys and its record. Its Incus still trusts Haskap's
