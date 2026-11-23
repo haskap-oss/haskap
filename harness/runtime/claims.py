@@ -153,6 +153,9 @@ def _earlier_claim(root: Path, ticket_id: str, identity: str) -> dict | None:
         with contextlib.suppress(OSError):
             if os.path.samestat(os.fstat(fd), os.lstat(path)):
                 path.unlink()
+        # Let it go before closing: Windows expects a locked byte unlocked first.
+        with contextlib.suppress(OSError):
+            file_lock.flock(fd, file_lock.UN)
         return None
     finally:
         os.close(fd)
@@ -225,4 +228,6 @@ def claim_ticket(*, root: Path, ticket_id: str, run_id: str, identity: str = "")
         return claim
     finally:
         if not handed:
+            with contextlib.suppress(OSError):
+                file_lock.flock(fd, file_lock.UN)
             os.close(fd)
