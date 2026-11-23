@@ -151,9 +151,9 @@ def mac_problem(need: str) -> str:
 # variables name (the way out on loopback, harness.runtime.macos_jail.LoopbackRelay), which a
 # program may ignore.
 MAC_NETWORK = {
-    "web": ("reads public web pages through a transparent way out that catches every "
-            "connection its tools make, which needs a Linux network namespace; macOS has none, "
-            "and a way out its tools could go around is not given"),
+    "web": ("reads public web pages itself, which needs a Linux network namespace to send "
+            "every connection its tools make through Haskap's checks; macOS has none, and a way "
+            "out its tools could go around is not given"),
     "intercept": ("has Haskap stand in for model hosts its tools hard-code, which needs a "
                   "Linux network namespace to send their connections to Haskap; macOS has none"),
 }

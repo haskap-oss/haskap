@@ -312,8 +312,13 @@ def test_support_names_what_a_mac_cannot_give(monkeypatch):
                                 models=None, pack=None)
     plain = types.SimpleNamespace(name="Plain", network=types.SimpleNamespace(web="none"),
                                   models=types.SimpleNamespace(intercept=()), pack=None)
-    assert "network namespace" in support._mac_refusal(web)
-    assert support._mac_refusal(plain) == ""
+    from harness.entries import needs
+
+    # The sandbox itself is _mac_refusal's; what its network would need, needs.network_problem.
+    assert support._mac_refusal(web) == "" and support._mac_refusal(plain) == ""
+    monkeypatch.setattr(needs.sys, "platform", "darwin")
+    assert "network namespace" in needs.network_problem(web)
+    assert needs.network_problem(plain) == ""
     monkeypatch.setattr(macos_jail, "problem", lambda: "no sandbox-exec")
     assert "no sandbox-exec" in support._mac_refusal(plain)
 
