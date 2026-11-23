@@ -64,3 +64,12 @@ def test_a_failure_carries_known_causes():
     osv = {"reason": "", "detail": "tls: failed to verify certificate: x509: OSStatus -26276"}
     assert any("certificate" in h for h in fix_hints.hints(osv))
     assert fix_hints.hints({"reason": "fine", "detail": ""}) == []
+
+
+def test_no_test_command_is_named():
+    from harness.ui import fix_hints
+
+    f = {"reason": "", "detail": "required_check:tests: failed — the test command did not run "
+         "the suite: no test command was given (the check's tests, or the run's --test-command)"}
+    got = fix_hints.hints(f)
+    assert len([h for h in got if "test command" in h]) == 1 and "npm test" in got[0]
