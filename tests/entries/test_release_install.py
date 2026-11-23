@@ -5,7 +5,7 @@
 #   sha256 differs, an archive holding a path or a link that leads out, a program missing
 #   from the download, a platform it is not pinned for and an edited upstream copy are each
 #   refused with nothing installed; a zip's chain of links never carries a member out, the
-#   marker is never written through a link. Also checks the manifest's release fields.
+#   marker and the program's mode are never written through a link. Also checks the manifest's release fields.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # No real release is downloaded: a local stand-in serves the files at their URL paths
@@ -217,6 +217,19 @@ def test_the_marker_is_never_written_through_a_link(world, tmp_path):
         install._write_marker(entry, work, {})
     install._note_source(work, "mirror")
     assert victim.read_text() == "ORIGINAL\n"
+
+
+def test_a_program_is_never_made_executable_through_a_link_leading_out(world, tmp_path):
+    work = tmp_path / "work"
+    work.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "tool").write_text("x")
+    (outside / "tool").chmod(0o600)
+    (work / "bin").symlink_to(outside)
+    with pytest.raises(InstallError, match="leads out"):
+        install._chmod_inside(work, work / "bin" / "tool", 0o755)
+    assert (outside / "tool").stat().st_mode & 0o777 == 0o600
 
 
 def test_a_zip_release_keeps_its_executable_bits(world):

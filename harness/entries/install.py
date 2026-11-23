@@ -1295,6 +1295,20 @@ def _open_new(path: Path):
                              0o644), "wb")
 
 
+# Sets the mode of file ``path`` in installation folder ``work`` to ``mode``, never through a
+# link: neither ``path`` itself nor a folder on its way that leads out of ``work``.
+# Errors: InstallError when one would be followed out; OSError when ``path`` is a link.
+def _chmod_inside(work: Path, path: Path, mode: int) -> None:
+    if not _inside(work.resolve(), path.parent):
+        _refuse(f"refused: {path.relative_to(work)} is reached through a link that leads out of "
+                "its installation")
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    try:
+        os.fchmod(fd, mode)
+    finally:
+        os.close(fd)
+
+
 # Returns: Whether archive member ``name`` is one of ``only`` or inside one (every member
 #   when ``only`` is empty).
 def _wanted(name: str, only: tuple[str, ...]) -> bool:
@@ -1359,7 +1373,7 @@ def _release(entry: Entry, *, index_url: str = "") -> str:
         if not prog.is_file() or prog.is_symlink():
             _refuse(f"refused: {entry.manifest.name}'s download holds no "
                     f"{prog.relative_to(work)}")
-        prog.chmod(0o755)
+        _chmod_inside(work, prog, 0o755)
         # Each program it gives its host as a pack tool too: a helper published as a bare
         # program (VHS's ttyd) is kept as a plain file, which could not be run.
         pack = entry.manifest.pack
