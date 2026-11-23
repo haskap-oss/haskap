@@ -369,7 +369,7 @@ print(json.dumps(r))
                                   str(outside.resolve()), home, "PORT"])
     try:
         argv = [a if a != "PORT" else str(j.relay.port) for a in j.argv]
-        out = subprocess.run(argv, capture_output=True, text=True, timeout=60,
+        out = subprocess.run(argv, capture_output=True, text=True, timeout=60, check=False,
                              env=j.rewrite_env({"PATH": "/usr/bin:/bin"}))
         assert out.returncode == 0, out.stderr
         import json
