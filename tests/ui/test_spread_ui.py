@@ -5,7 +5,8 @@
 #   workflows); with their pills on, a conversation's guests spread (the join line when Spread
 #   picked, and the quiet system line when every family on a guest's list is in use); a roster
 #   edited in View agent (Add a model from the picker, the listed ones dimmed, reorder by arrows
-#   and by drag, remove), saved at once. Screenshots of the composer, the roster editor and the
+#   and by drag, remove), saved at once, its Model line the latest save's even when an earlier
+#   save's library read answers late. Screenshots of the composer, the roster editor and the
 #   system line at 1280 and 390, light and dark (HASKAP_TEST_SHOTS).
 # Used by: pytest browser runs, one file at a time; no model or provider is contacted (the clients'
 #   lists and Haskap's sessions are stand-ins: tests/ui/test_model_picker.py's worlds).
@@ -152,7 +153,8 @@ return {rows: [...s.querySelectorAll('[data-part=agent-roster-row]')].map(r => r
 
 def _wait_rows(page, n):
     page.js(f"await until(() => document.querySelectorAll('.modal.aw-doc [data-part=agent-roster-row]').length === {n}"
-            " && /Saved/.test((document.querySelector('[data-part=agent-roster-said]') || {}).innerText || ''), 15000); return 1")
+            " && /Saved/.test((document.querySelector('[data-part=agent-roster-said]') || {}).innerText || '')"
+            " && document.querySelector('.modal.aw-doc [data-part=agent-roster][data-state=saved]'), 15000); return 1")
 
 
 def _add(page, route, mid, before=None):
@@ -232,6 +234,60 @@ def test_a_roster_is_edited_in_view_agent(six, tmp_path, width, height):  # noqa
         # The card's model line follows the roster.
         line = page.js("return document.querySelector('.modal.aw-doc [data-part=agent-model-line]').innerText")
         assert spread.name_of(CHATGPT) in line, line
+        assert not page.errors, page.errors
+    finally:
+        page.close()
+
+
+# Holds the answers to the page's reads of the agents library made by a roster save: each read is
+# sent at once, and its answer (window.__arrived counts those come) is given to the page only when
+# its window.__held entry (in order) is called; window.__read counts the answers the page has read.
+HOLD_LIBRARY = """const real = window.fetch; window.__held = []; window.__arrived = 0; window.__read = 0;
+window.fetch = (u, o) => {
+  if (!String(u).includes('/api/agents/library') || !/\\bsave\\b/.test(new Error().stack)) return real(u, o);
+  const got = real(u, o).then(r => { window.__arrived++;
+    const json = r.json.bind(r); r.json = async () => { const v = await json(); window.__read++; return v; }; return r; });
+  return new Promise(ok => window.__held.push(() => ok(got)));
+};
+return 1"""
+
+
+# Two saves whose library reads answer in the reverse order: the Model line is the latest save's,
+# never the earlier one's answered late, and the roster says "saved" only once the latest save's
+# line is drawn.
+def test_a_late_answer_never_draws_an_older_model_line(six, tmp_path):  # noqa: F811
+    spread.save_roster("critic", [ROW["claude"], ROW["chatgpt"]])
+    page = Page(tmp_path / "chrome", width=1280, height=900)
+    try:
+        signin.open_signed_in(page, six, "/#agent-profiles")
+        page.js("await until(() => document.querySelector('#agent-card-critic [data-part=view-agent]'), 30000); return 1")
+        page.click("#agent-card-critic [data-part=view-agent]")
+        assert page.js(ROSTER)["rows"] == [CLAUDE, CHATGPT]
+        page.js(HOLD_LIBRARY)
+        # Astra up to first (its library read answered but the answer held), then Astra removed
+        # (held too).
+        page.click(f".modal.aw-doc [data-part=agent-roster-row][data-ref='{CHATGPT}'] [data-part=agent-roster-up]")
+        page.js(f"await until(() => document.querySelector('.modal.aw-doc [data-part=agent-roster-row]').dataset.ref === '{CHATGPT}'"
+                " && window.__arrived === 1, 15000); return 1")
+        page.click(f".modal.aw-doc [data-part=agent-roster-row][data-ref='{CHATGPT}'] [data-part=agent-roster-remove]")
+        page.js("await until(() => document.querySelectorAll('.modal.aw-doc [data-part=agent-roster-row]').length === 1"
+                " && window.__arrived === 2, 15000); return 1")
+        assert ap.guest_roster("critic") == [ROW["claude"]]
+        sec = ".modal.aw-doc [data-part=agent-roster]"
+        assert page.js(f"return document.querySelector('{sec}').dataset.state") == "saving"
+        # The latest save's read answers first: its line is drawn and the roster is saved.
+        line = page.js(f"""window.__held[1]();
+            await until(() => document.querySelector("{sec}[data-state=saved]"), 15000);
+            return document.querySelector('.modal.aw-doc [data-part=agent-model-line]').innerText""")
+        assert spread.name_of(CLAUDE) in line and "more" not in line, line
+        # The earlier save's read answers late: taken, and the line stays the latest save's. (The
+        # page takes the answer in the microtasks after its body is read; a zero timeout runs after
+        # them.)
+        line = page.js("""window.__held[0](); await until(() => window.__read === 2, 15000);
+            await new Promise(r => setTimeout(r, 0));
+            return document.querySelector('.modal.aw-doc [data-part=agent-model-line]').innerText""")
+        assert spread.name_of(CLAUDE) in line and "more" not in line, line
+        assert page.js(f"return document.querySelector('{sec}').dataset.state") == "saved"
         assert not page.errors, page.errors
     finally:
         page.close()

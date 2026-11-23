@@ -410,17 +410,40 @@ def _ui_leak_guard_module():
 # Autouse, module scope: closes the conversations with Haskap's own agent that the module left
 #   open in this process (harness.haskap_agents.conversation._LIVE: each holds its session and
 #   its tool server's socket and accept thread), so a worker that runs many modules does not
-#   keep every one of them to its end.
+#   keep every one of them to its end. Then no Codex app-server the module started may still run
+#   (tests.support.procs.codex_runtimes): one that does is stopped and fails the module, so it
+#   is said where it was left, never counted by a later module's check of what it started.
 @pytest.fixture(autouse=True, scope="module")
 def _live_conversations_closed():
+    from tests.support import procs
+
+    before = procs.codex_runtimes()
     yield
     import contextlib
+    import signal
     import sys
+    import time
+
+    from tests.support import testroot
 
     conversation = sys.modules.get("harness.haskap_agents.conversation")
     for conv in list(getattr(conversation, "_LIVE", {}).values()):
         with contextlib.suppress(Exception):
             conv.close()
+    left = {pid: got for pid, got in procs.codex_runtimes().items()
+            if before.get(pid, (None,))[0] != got[0]}
+    if not left:
+        return
+    for pid, (start, _argv) in left.items():
+        testroot.signal_verified(pid, start, signal.SIGKILL, group=True)
+    # Each is killed through a pidfd; its sandbox's own process ends with its parent's death
+    # signal, which the kernel delivers after the kill: waited for, as switchgate.kill_tree does.
+    deadline = time.monotonic() + 10
+    while (set(left) & set(procs.codex_runtimes())) and time.monotonic() < deadline:
+        time.sleep(0.01)
+    pytest.fail("a Codex runtime this module started still ran after it ended (stopped now): "
+                + "; ".join(f"{pid} {' '.join(argv)[:300]}" for pid, (_s, argv) in left.items()),
+                pytrace=False)
 
 
 # Autouse, per test: sets a git author and committer identity, so commits do not depend on
