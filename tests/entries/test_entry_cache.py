@@ -26,6 +26,7 @@ import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import ClassVar
 
 import pytest
 import yaml
@@ -140,8 +141,8 @@ def test_its_folder_is_beside_its_installations_private_and_removed_by_uninstall
 # ------------------------------------------------------------------ a stand-in hub
 
 class _Hub(BaseHTTPRequestHandler):
-    gets: list[str] = []
-    files = dict(FILES)
+    gets: ClassVar[list[str]] = []
+    files: ClassVar[dict] = dict(FILES)
 
     def _answer(self, body_too: bool) -> None:
         name = self.path.split("?")[0].rsplit("/", 1)[-1]
@@ -622,11 +623,11 @@ def test_a_jailed_agent_downloads_once_keeps_it_and_downloads_a_changed_file_aga
     # Its cache's record and folder on this computer are not in its jail.
     assert set(got["reach"].values()) == {"FileNotFoundError"}, got["reach"]
     assert [e["reason"] for e in said] == [
-        "Its model cache (Its stand-in weights) is empty: this run downloads them, and Haskap "
-        "keeps them for later runs.",
-        "Haskap recorded the sha256 of 2 files it downloaded into its model cache (config.json "
-        "and model.safetensors, under 1 MB), checked before each later run. 3 things outside "
-        "its pinned revisions were removed from its cache."], said
+        ("Its model cache (Its stand-in weights) is empty: this run downloads them, and Haskap "
+         "keeps them for later runs."),
+        ("Haskap recorded the sha256 of 2 files it downloaded into its model cache (config.json "
+         "and model.safetensors, under 1 MB), checked before each later run. 3 things outside "
+         "its pinned revisions were removed from its cache.")], said
     snap = files / "models--stand--weights" / "snapshots" / STAND_REV
     assert sorted(p.name for p in snap.iterdir()) == ["config.json", "model.safetensors"]
     assert sorted(p.name for p in files.iterdir()) == ["models--stand--weights"]
