@@ -799,31 +799,51 @@ def _idle_helpers(ui_pid: int) -> set[int]:
 
 # Returns: True when the UI process has a child that is not a zombie and is not
 # one of its idle service helpers (a run or a conversation's turn is under way),
-# or when /proc cannot be read. The Kimi Code server is a direct child that lingers up
+# or when neither /proc nor ps can be read. The Kimi Code server is a direct child that lingers up
 # to IDLE_SECONDS (harness.subscription.kimi_server) after a sign-in or usage
 # read with nothing else running; it is not a run or a conversation, so it does
-# not make the UI busy. Read from /proc, not ps: a minimal Debian has no procps.
+# not make the UI busy. Read from /proc on Linux (a minimal Debian has no procps), with
+# `ps -A` (BSD and procps both take it) where there is no /proc, as on macOS.
 def busy(pid: int) -> bool:
-    try:
-        entries = os.listdir("/proc")
-    except OSError:
+    children = _children(pid)
+    if children is None:
         return True
     helpers = _idle_helpers(pid)
-    for name in entries:
-        if not name.isdigit():
-            continue
+    return any(child not in helpers for child in children)
+
+
+# Returns: The pids of ``pid``'s children that are not zombies, or None when they cannot be read.
+def _children(pid: int) -> list[int] | None:
+    rows: list[tuple[str, str, str]] = []
+    if os.path.isdir("/proc/self"):
         try:
-            with open(f"/proc/{name}/stat", encoding="utf-8", errors="replace") as f:
-                stat = f.read()
+            names = [n for n in os.listdir("/proc") if n.isdigit()]
         except OSError:
-            continue   # ended while listing
-        # "pid (comm) state ppid ...": comm may hold spaces or parentheses.
-        fields = stat.rpartition(")")[2].split()
-        if len(fields) < 2 or fields[1] != str(pid) or fields[0] in ("Z", "X"):
-            continue
-        if int(name) not in helpers:
-            return True
-    return False
+            return None
+        for name in names:
+            try:
+                with open(f"/proc/{name}/stat", encoding="utf-8", errors="replace") as f:
+                    stat = f.read()
+            except OSError:
+                continue   # ended while listing
+            # "pid (comm) state ppid ...": comm may hold spaces or parentheses.
+            fields = stat.rpartition(")")[2].split()
+            if len(fields) >= 2:
+                rows.append((name, fields[1], fields[0]))
+    else:
+        try:
+            proc = subprocess.run(["ps", "-A", "-o", "pid=,ppid=,stat="], capture_output=True,
+                                  text=True, timeout=5, check=False, env=subprocess_env())
+        except (OSError, subprocess.SubprocessError):
+            return None
+        if proc.returncode != 0:
+            return None
+        for line in proc.stdout.splitlines():
+            parts = line.split()
+            if len(parts) >= 3:
+                rows.append((parts[0], parts[1], parts[2]))
+    return [int(p) for p, ppid, state in rows
+            if ppid == str(pid) and not state.startswith(("Z", "X")) and p.isdigit()]
 
 
 # Returns: preferred when nothing listens there, else the first free port in
