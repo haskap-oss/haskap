@@ -261,6 +261,25 @@ def test_progress_counts_the_items_own_folders_and_says_finishing(tmp_path):
     assert "finishing" not in setup_progress.read(tmp_path / "p.json")["parts"][0]
 
 
+# Checks that a catalog entry at its ceiling with others still to come does not make its part
+# say "finishing": the part's bytes still have the rest to go.
+def test_an_entry_with_others_to_come_is_not_finishing(tmp_path):
+    root = tmp_path / "toolchains"
+    (root / "entries").mkdir(parents=True)
+    prog = setup_progress.Progress("light", [{"id": "entries", "name": "Entries", "bytes": 1000}],
+                                   where=tmp_path / "p.json", free=lambda: None, sample=0,
+                                   root=lambda: root)
+    prog.begin_item("entries", 100)
+    one = root / "entries" / "one"
+    one.mkdir()
+    (one / "a").write_bytes(b"x" * 200)
+    prog.sample_once()
+    (one / "b").write_bytes(b"x" * 50)
+    prog.sample_once()
+    part = setup_progress.read(tmp_path / "p.json")["parts"][0]
+    assert part["done_bytes"] == 95 and not part["finishing"], part
+
+
 # Checks that a failed entry counts nothing and is told in its part's "failed".
 def test_a_failed_entry_counts_nothing(tmp_path):
     prog = setup_progress.Progress("light", [{"id": "entries", "name": "Entries", "bytes": 10}],

@@ -72,7 +72,7 @@ def test_agents_and_workflows(world, tmp_path, monkeypatch, width, height):  # n
         assert got["tabs"][0].startswith("Agents (") and got["tabs"][1] == "Workflows (1)"
         assert got["main"] == "New agent" and not got["spread"] and not got["tools"]
         # The page is the sidebar's: no way back above its heading; its lead says how one is made.
-        assert not got["back"] and got["lead"].startswith("Agents and workflows from Haskap OSS"), got
+        assert not got["back"] and got["lead"].startswith("Haskap’s own agents, the ones you made, and the workflows you saved."), got
         assert got["split"] <= 37, got["split"]
         assert got["names"][0] == "Haskap" and "Critic" in got["names"]
         assert all(b.startswith("By @") for b in got["by"]) and got["overflow"] <= 1

@@ -175,7 +175,7 @@ def test_use_it_on_an_installed_pack(world, tmp_path):
         # GitHub connected and a repository chosen: no start steps under the opening.
         assert not w["steps"], w
         assert not w["heading"] and not w["cards"] and w["text"].startswith(
-            "I'm Haskap. A workflow chains catalog entries and skills into steps you can run again. "
+            "I'm Haskap. A workflow is a set of steps you can run again. Each step is a project from the catalog, a skill pack, or one of your own agents. "
             "I'll build it around Premortem"), w
         assert all("Premortem" in x for x in w["ideas"]) and "Workflows tab" in w["hint"], w
         assert not page.errors, page.errors
@@ -248,7 +248,7 @@ def test_new_agent_and_new_workflow_open_with_haskaps_message(world, tmp_path):
         # GitHub connected and a repository chosen: no start steps under the opening.
         assert not w["steps"], w
         assert not w["heading"] and not w["cards"] and w["text"].startswith(
-            "I'm Haskap. A workflow chains catalog entries and skills into steps you can run again."), w
+            "I'm Haskap. A workflow is a set of steps you can run again. Each step is a project from the catalog, a skill pack, or one of your own agents."), w
         assert len(w["ideas"]) == 3 and w["placeholder"].startswith("Describe the workflow you want"), w
         assert not [r for r in w["reqs"] if r[0] == "POST"] and world["made"] == [], w["reqs"]
         _reply(page, w["ideas"][0])

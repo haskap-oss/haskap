@@ -717,8 +717,8 @@ async function renderCatalog(entryId, tab){
   $('#title').textContent = 'Catalog';
   const page = el('div', 'cat-page'); page.dataset.part = 'catalog';
   page.append(el('h2', null, 'Catalog'),
-    el('p', 'cat-lead', 'Popular open-source projects, each run unmodified with the same controls: its own sandbox, '
-      + 'your connections and limits, Haskap’s command check, checks on what it made, and your approval.'));
+    el('p', 'cat-lead', 'Popular open-source projects, run exactly as their authors made them. Every one runs in its own '
+      + 'sandbox, on your connections and within your spending limit, and nothing it makes is kept until you approve it.'));
   $('#thread').append(page);
   let data;
   try { data = await catalogLoad(); } catch (e) { if (e.message !== 'locked') page.append(el('div', 'problem', 'Could not load the catalog: ' + e.message)); return; }

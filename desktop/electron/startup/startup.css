@@ -123,6 +123,11 @@ pre{max-height:260px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;f
 progress{-webkit-appearance:none;appearance:none;width:100%;border:0;border-radius:999px;overflow:hidden;background:var(--line-soft);accent-color:var(--berry)}
 progress::-webkit-progress-bar{background:var(--line-soft);border-radius:999px}
 progress::-webkit-progress-value{background:var(--berry);border-radius:999px}
+/* A part finishing (no number to show): a berry band sweeping across, so it reads as working. */
+progress:indeterminate{background:linear-gradient(90deg,transparent 0%,var(--berry) 50%,transparent 100%) no-repeat,var(--line-soft);background-size:40% 100%,100% 100%;animation:part-sweep 1.4s ease-in-out infinite}
+progress:indeterminate::-webkit-progress-bar{background:transparent}
+@keyframes part-sweep{0%{background-position:-40% 0,0 0}100%{background-position:140% 0,0 0}}
+@media (prefers-reduced-motion:reduce){progress:indeterminate{animation:none;background:var(--berry-tint)}}
 .overall{height:8px;margin:4px 0 6px}
 .overall-said{color:var(--dim);font-size:13px;margin:0 0 14px}
 .parts{list-style:none;margin:0 0 4px;padding:0;border:1px solid var(--line-soft);border-radius:12px;overflow:hidden}

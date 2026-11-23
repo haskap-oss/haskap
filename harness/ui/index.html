@@ -4961,7 +4961,7 @@ async function renderProfilesPage(){
   $('#thread').classList.add('wide');
   const page = el('div', 'page libpage aprofiles'); page.id = 'profiles-page'; page.dataset.part = 'library-page';
   const h = el('h2', null, 'Agents and workflows'); h.id = 'profiles-heading'; h.tabIndex = -1;
-  page.append(h, el('p', 'lead', 'Agents and workflows from Haskap OSS and the ones you made. Each new one is made with Haskap: it finds what the agent needs, proposes it, and your guests can critique it before you approve.'));
+  page.append(h, el('p', 'lead', 'Haskap’s own agents, the ones you made, and the workflows you saved. To make a new one, describe it to Haskap: it shows you the agent or workflow, and nothing is kept until you save it. Your agents can be @mentioned in any conversation or used as a step in a workflow.'));
   $('#thread').append(page);
   plannerAt = 0;       // an agent's model may change here: the composer asks again
   const loading = uiLoading(page, uiLogoLoader());

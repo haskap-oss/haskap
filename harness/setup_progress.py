@@ -17,8 +17,9 @@
 # size; the one being installed counts the bytes of the folders it has made in the install
 # root since it started (its own staging and install folders, so other programs' disk writes
 # never count), or, when it has made none there yet, how much free disk space it has taken.
-# Either way never more than 95% of its size until it finishes; a part at that ceiling that is
-# still writing is marked "finishing", so the app says so instead of showing a still number.
+# Either way never more than 95% of its size until it finishes; a part whose last item is at
+# that ceiling and still writing is marked "finishing", so the app says so instead of showing
+# a still number.
 # Nothing advances on a timer of its own.
 
 from __future__ import annotations
@@ -254,8 +255,11 @@ class Progress:
                 return
             p = self._part(item["part"])
             cap = int(item["bytes"] * CEILING)
-            # At the ceiling and still writing: finishing, not stuck.
-            p["finishing"] = taken >= cap and item["last"] is not None and taken != item["last"]
+            # At the ceiling and still writing: finishing, not stuck; only for the part's last
+            # item (a catalog entry with others still to come keeps the part's bytes moving).
+            last = item["base"] + item["bytes"] >= p["bytes"] * CEILING
+            p["finishing"] = (last and taken >= cap and item["last"] is not None
+                              and taken != item["last"])
             item["last"] = taken
             p["done_bytes"] = item["base"] + min(taken, cap)
         self.write()
