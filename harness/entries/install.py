@@ -364,6 +364,51 @@ def _entry_lock(entry: Entry):
         os.close(fd)
 
 
+# A staging folder (tmp*) in ``parent`` (the entry's own folder), held by an flock on its .live
+# file while an install works in it, removed when the block ends. The staging folders earlier
+# installs of this entry left (killed by SIGKILL or a restart, never cleaned) are removed
+# first, under the entry's lock: only a folder whose .live lock is free (its owner is gone), or
+# a folder with no .live that is over an hour old. Another entry's folders are never touched.
+# Returns: The staging folder's path (a str).
+@contextmanager
+def _staging(entry: Entry, parent: Path):
+    import time
+
+    parent.mkdir(parents=True, exist_ok=True)
+    with _entry_lock(entry):
+        for d in parent.glob("tmp*"):
+            if d.is_symlink() or not d.is_dir():
+                continue
+            try:
+                fd = os.open(d / ".live", os.O_RDWR | os.O_NOFOLLOW)
+            except FileNotFoundError:
+                try:
+                    stale = time.time() - d.stat().st_mtime > 3600
+                except OSError:
+                    stale = False
+                if stale:
+                    shutil.rmtree(d, ignore_errors=True)
+                continue
+            except OSError:
+                continue
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                continue    # its install is still working
+            else:
+                shutil.rmtree(d, ignore_errors=True)
+            finally:
+                os.close(fd)
+        tmp = tempfile.mkdtemp(dir=parent)
+        live = os.open(Path(tmp) / ".live", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+        fcntl.flock(live, fcntl.LOCK_EX)
+    try:
+        yield tmp
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+        os.close(live)
+
+
 # Returns: The installation of ``entry`` as pinned (its folder), or None when it is not
 #   installed or what is there was installed for another pin.
 def installed(entry: Entry) -> Path | None:
@@ -579,7 +624,7 @@ def _pip_venv(entry: Entry, *, index_url: str = "", data_url: str = "") -> str:
         _refuse("refused: the pinned uv is not installed (./setup.sh installs it)")
     dest = install_dir(entry)
     dest.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
+    with _staging(entry, dest.parent) as tmp:
         work = Path(tmp) / "env"
         _venv_into(entry, uv, work, Path(tmp), index_url)
         _environments_into(entry, uv, work, Path(tmp), index_url, data_url)
@@ -819,7 +864,7 @@ def _npm_ci(entry: Entry, *, index_url: str = "", data_url: str = "") -> str:
     dest = install_dir(entry)
     dest.parent.mkdir(parents=True, exist_ok=True)
     lock = entry.adapter_dir / m.lockfile
-    with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
+    with _staging(entry, dest.parent) as tmp:
         work = Path(tmp) / "env"
         fetched: dict[str, str] = {}
         if m.build:
