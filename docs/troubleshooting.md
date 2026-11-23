@@ -17,7 +17,7 @@ Two commands give a first overview, on the execution computer, in the checkout:
 |---|---|
 | "Unknown option: ... ./setup.sh --help lists the options. Nothing was changed." | `./setup.sh` refuses an option it does not know before it installs anything. `-y` and `--yes` do not exist. Run `./setup.sh --help`. |
 | "--port needs a port number" | Give a number, for example `./setup.sh --port 8800`. |
-| "Haskap runs on Linux only" or "Haskap runs on x86_64 Linux only" | Haskap supports Linux on x86-64, and ARM64 (aarch64) unverified; macOS and Windows are not supported ([capabilities.md](capabilities.md#unsupported)). |
+| "Haskap runs on Linux only" or "Haskap runs on x86_64 or aarch64 Linux only" | Haskap supports Linux on x86-64, and ARM64 (aarch64) unverified; macOS and Windows are not supported ([capabilities.md](capabilities.md#unsupported)). |
 | "Run ./setup.sh as your own user, not as root" | Run it without `sudo`. It asks for sudo itself, only to install system packages. |
 | "Haskap's sandbox needs Landlock ABI 6" | The kernel is older than Linux 6.12. Use a newer kernel. Setup names one way each for Ubuntu 24.04 (the hardware-enablement kernel, `linux-generic-hwe-24.04`) and Debian 12 (a bookworm-backports kernel, or Debian 13); neither was verified. |
 | "Install these with your system's package manager" | Setup installs system packages itself only on Debian and Ubuntu. Install the packages it names, then run `./setup.sh` again. |
@@ -30,7 +30,7 @@ Two commands give a first overview, on the execution computer, in the checkout:
 | "config/toolchains.yaml has no complete uv pin" | The checkout is damaged. `git status` shows what changed. |
 | "Installing the Python packages failed" or "Installing Haskap into .venv failed" | The error above says why. Every package is checked against its hash in `requirements.lock`. Run `./setup.sh` again: what was downloaded is kept. |
 | "Haskap cannot run on this computer yet", then a list | A required part is missing: Linux on x86-64 or ARM64, git, a working bubblewrap sandbox or Landlock ABI 6. Each line marked `!!` or `--` says what to do. |
-| "git: Too old (2.43.0); Haskap builds its own git" or "refused: building git ... failed" | The computer's git is older than 2.45.1, so setup builds git for Haskap from its checked source. The build needs `gcc`, `libc6-dev`, `make`, `libcurl4-gnutls-dev` and `zlib1g-dev`, which setup installs with apt. Run `./setup.sh` again; the error above says what failed. |
+| "Too old (2.43.0); Haskap builds its own git 2.53.0 from its checked source" or "refused: building git ... failed" | The computer's git is older than 2.45.1, so setup builds git for Haskap from its checked source. The build needs `gcc`, `libc6-dev`, `make`, `libcurl4-gnutls-dev` and `zlib1g-dev`, which setup installs with apt. Run `./setup.sh` again; the error above says what failed. |
 | "Haskap is not installed in ... yet" | `./setup.sh status`, `stop`, `link`, `recover-owner` and `install` need a finished installation. Run `./setup.sh` first. |
 | "Port N is in use by another program" | You gave `--port N` and another program holds it. Stop that program, or choose another port. Without `--port`, setup chooses a free port between 8765 and 8799 itself. |
 | "No free port between 8765 and 8799" | Free a port in that range, or pass `--port N`. |
@@ -60,7 +60,7 @@ Haskap keeps everything it owns in the data folder: `haskap-data/` in the checko
 * **"HASKAP_HOME names ..., which is empty, and this checkout's data is in ...".** `HASKAP_HOME` names a new folder while the checkout's own folder holds the data. Unset `HASKAP_HOME`.
 * **The checkout was moved.** At the next start, Haskap records the earlier path, repairs the git worktrees of the working copies, projects and clones at the new place, and renames the Claude Code session folders that are named after the earlier path. Records keep the earlier path and are read through it. Run `./setup.sh` once after the move, so that the Python environment is installed for the new path.
 * **"... is in another Haskap installation's data (...), not this one's".** A run's records were copied from another installation and name its places. Haskap does not read them: the task or working copy shows as unavailable, and a resume that needs it is refused.
-* **"This run's working copy is in use: Run 2 of "..." is working in it".** Each repository has one working copy that runs reuse. A run that starts while another run works there gets a copy of its own beside it. A paused run whose copy another run uses now continues in a new folder, made from its verified snapshot. When no snapshot was kept, continue the run when the other run has finished.
+* **"... is working in ...; this run continues once that run has finished".** The holder is a run's id or "another run". Each repository has one working copy that runs reuse. A run that starts while another run works there gets a copy of its own beside it. A paused run whose copy another run uses now continues in a new folder, made from its verified snapshot. When no snapshot was kept, continue the run when the other run has finished.
 
 ## The setup link
 
@@ -91,13 +91,13 @@ Haskap keeps everything it owns in the data folder: `haskap-data/` in the checko
 | A model or connection shows Unavailable; the reason is beside it | [providers.md](providers.md#availability) |
 | "Not included in your plan.", or the plan tier is not known | Click **Refresh** on the connection's card ([providers.md](providers.md#usage-and-plan-tier)) |
 | A usage card says "not reported" or shows a stale reading | [providers.md](providers.md#usage-and-plan-tier) |
-| The provider refused a key or ended a sign-in; "Paused: a connection needs its credentials" | Update the credentials on the connection's card, then click **Resume** ([providers.md](providers.md#availability)) |
+| The provider refused a key or ended a sign-in ("the credentials were refused") | Update the credentials on the connection's card, then click **Resume** ([providers.md](providers.md#availability)) |
 | A runtime is missing or needs an update | Run the command the card shows, for example `./setup.sh install claude-code` |
 | A model is refused for a role (for example "... needs image input"), or a connection is refused by its provider's terms | [providers.md](providers.md#provider-restrictions) |
 | "... is at its usage limit; no reset time was given; retry when you are ready." | Click **Try again** when you are ready ([billing-and-limits.md](billing-and-limits.md#plan-limit-pauses)) |
 | A run paused at a subscription's usage limit | [billing-and-limits.md](billing-and-limits.md#plan-limit-pauses) |
 | A run cannot use a paid API connection, or paused at its API spending limit | [billing-and-limits.md](billing-and-limits.md#api-spending-limit) |
-| "Paused: this run used its request limit", "this run's request limit ... had no room for another turn" or "Paused: an agent used all its requests" | [billing-and-limits.md](billing-and-limits.md#request-limits) |
+| "Paused: this run used its request limit", "this run's request limit ... had no room for another turn" or "... used all 40 requests on ... without finishing" | [billing-and-limits.md](billing-and-limits.md#request-limits) |
 | "Paused: a request is too large for its model", or the task's token limit was reached | [billing-and-limits.md](billing-and-limits.md#token-limits) |
 | Start says an agent has no model | Choose its model with **Change** in its **View agent** on **Agents and workflows** ([agents.md](agents.md#agent-profiles)) |
 | A run paused or stopped because no backup is left | [agents.md](agents.md#backups) |
