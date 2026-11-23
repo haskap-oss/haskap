@@ -15,6 +15,7 @@ import json
 import urllib.request
 
 from harness.runtime import notifications as store
+from harness.runtime import private_json
 from harness.ui import notifications_routes as watch
 from tests.ui.test_catalog_and_results import call, ui  # noqa: F401 - the fixture
 
@@ -134,8 +135,12 @@ def test_the_api_changes_the_one_list(ui):  # noqa: F811
     assert call(ui, "GET", "/api/notifications")[1]["settings"]["tone"] == "soft-ping"
     status, got = call(ui, "POST", "/api/notifications/settings", {"tone": "wooden-tick"})
     assert status == 200 and got["settings"]["tone"] == "wooden-tick" and store.settings()["sound"] is True
-    # The old tones are gone: one saved before reads as the default.
+    # The old tones are gone: choosing one is refused, and one saved before reads as the default,
+    # quietly (no problem said).
     assert call(ui, "POST", "/api/notifications/settings", {"tone": "marimba"})[0] == 400
+    private_json.write_json(store._path(store.SETTINGS_NAME), {**store._load(store.SETTINGS_NAME), "tone": "chime"})
+    s = store.settings()
+    assert s["tone"] == "soft-ping" and not s.get("problems"), s
     store.record("done", "Run finished")
     status, v = call(ui, "POST", "/api/notifications/read", {"all": True})
     assert status == 200 and v["unread"] == 0

@@ -544,7 +544,9 @@ async function drawNotificationSettings(page){
     said.textContent = words; return true;
   };
   const card = setCard(desk ? 'When Haskap’s window isn’t showing' : 'When Haskap’s tab isn’t showing', null, 'notif-away-card');
-  if ((s.problems || []).length) card.append(el('p', 'problem', s.problems.join('. ') + '.'));
+  // A saved value that could not be used: said as a note (Retry cannot mend what was saved; the
+  // next change saves good values over it).
+  if ((s.problems || []).length) card.append(el('p', 'notice', sentence(s.problems.join('. ') + '.')));
   // 1. The browser's (the system's) notifications.
   const sw = setSwitch(!!s.system, sysName, async on => {
     if (on && !desk) {

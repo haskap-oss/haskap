@@ -39,6 +39,9 @@ MAX_TEXT = 300
 # (page/notifications.js NOTIF_TONES).
 TONES = ("soft-ping", "double-chime", "rising-sparkle", "wooden-tick", "friendly-bloop",
          "glass-triad")
+# The sounds drawn in code before the recordings: one saved earlier reads as the default, quietly
+# (the person chose a sound that no longer exists; nothing is wrong with what was saved).
+OLD_TONES = ("chime", "bell", "marimba", "pop", "rise", "soft")
 _TIME = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 DEFAULT_SETTINGS = {"system": False,
                     "kinds": {"approval": True, "question": True, "failed": True, "done": False},
@@ -271,7 +274,7 @@ def settings() -> dict:
     if "tone" in doc:
         if doc["tone"] in TONES:
             out["tone"] = doc["tone"]
-        else:
+        elif doc["tone"] not in OLD_TONES:
             problems.append("the saved sound could not be read, so Soft ping is used")
     kinds = doc.get("kinds") if isinstance(doc.get("kinds"), dict) else {}
     for k in out["kinds"]:
