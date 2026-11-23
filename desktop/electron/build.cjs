@@ -40,12 +40,26 @@ function windowsRuntimeFlags(target,arch,hostArch=process.arch){
   if(target!=='windows')return[];
   return['--windows-runtime','win32-'+arch,...(arch===hostArch?[]:['--no-run-check'])];
 }
+// The desktop icons (build/icon.png, the Linux package and window icon; build/icon.icns;
+// desktop/windows/icon.ico) and the startup page's logo (startup/assets/haskap-oss.svg) are
+// made from the one logo art, harness/ui/assets/haskap-oss.svg, by Haskap's own code
+// (python -m harness.ui.brand desktop) in the checkout's .venv, which ./setup.sh makes; they
+// are written before electron-builder runs and are not kept in the repository.
+function brandPython(root=path.resolve(__dirname,'..','..'),platform=process.platform){
+  const python=platform==='win32'?path.join(root,'.venv','Scripts','python.exe'):path.join(root,'.venv','bin','python');
+  if(!fs.existsSync(python))throw Error('The desktop icons are made from harness/ui/assets/haskap-oss.svg by Haskap\'s Python environment, and '+python+' is missing. Run ./setup.sh in '+root+' first (it makes .venv with the logo renderer), then build again.');
+  return python;
+}
+function brandIcons(){const root=path.resolve(__dirname,'..','..');const result=spawnSync(brandPython(root),['-m','harness.ui.brand','desktop'],{cwd:root,stdio:'inherit',shell:false});if(result.error)throw result.error;if(result.status!==0)throw Error('Making the desktop icons from harness/ui/assets/haskap-oss.svg failed (above). Run ./setup.sh again, then build again.');}
 function main(){
+ if(process.argv[2]==='brand'){brandIcons();return;}
  const {target,arch}=options();
+ brandIcons();
  const py=findPython();const staged=path.join(__dirname,'staged');if(fs.existsSync(staged))fs.rmSync(staged,{recursive:true,force:true});
  const tag=['stage','pack','macos'].includes(target)?macRuntimeTag():null;
  run(py.command,[...py.prefix,'-I',path.join(__dirname,'stage_runtime.py'),...(tag?['--runtime',tag]:[]),...windowsRuntimeFlags(target,arch)]);
  if(target!=='stage'){const packageFile=require.resolve('electron-builder/package.json');const metadata=JSON.parse(fs.readFileSync(packageFile,'utf8'));const binary=path.resolve(path.dirname(packageFile),typeof metadata.bin==='string'?metadata.bin:metadata.bin['electron-builder']);const output=process.env.HASKAP_ELECTRON_OUTPUT?['--config.directories.output='+path.resolve(process.env.HASKAP_ELECTRON_OUTPUT)]:[];const config=[];if(target==='windows'){fs.writeFileSync(path.join(__dirname,'windows-builder.json'),JSON.stringify(windowsBuildConfig(),null,1)+'\n');config.push('--config','windows-builder.json');}config.push(...releaseFlags(target));run(process.execPath,[binary,...builderFlags(target,process.platform,arch),...config,...output,'--publish','never']);}
 }
-if(require.main===module)main();
-module.exports={options,macRuntimeTag,builderFlags,windowsBuildConfig,releaseFlags,windowsRuntimeFlags};
+// A refusal (a foreign OS, a missing .venv for the icons) is said plainly, without a stack.
+if(require.main===module){try{main();}catch(error){console.error(error.message);process.exit(1);}}
+module.exports={brandPython,brandIcons,options,macRuntimeTag,builderFlags,windowsBuildConfig,releaseFlags,windowsRuntimeFlags};

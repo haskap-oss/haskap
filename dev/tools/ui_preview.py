@@ -90,7 +90,10 @@ def page_bytes(ui: Path = UI) -> bytes:
     module = importlib.util.module_from_spec(spec)
     assert spec.loader is not None
     spec.loader.exec_module(module)
-    return module.versioned(page, asset_files(ui))
+    # The logo's rasters are rendered from its SVG, versioned by its digest (harness.ui.brand).
+    from harness.ui import brand
+
+    return module.versioned(page, asset_files(ui), dict.fromkeys(brand.DERIVED, brand.digest()))
 
 
 def workflows() -> list[dict]:
@@ -221,6 +224,10 @@ def export_preview(destination: Path) -> Path:
         target = destination.parent / "assets" / name
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source, target)
+    from harness.ui import brand
+
+    for name in brand.DERIVED:
+        (destination.parent / "assets" / name).write_bytes(brand.asset(name))
     endpoints = ["/api/auth/status", "/api/setup/status", "/api/meta", "/api/github", "/api/planner",
                  "/api/runs", "/api/sessions", "/api/conversations", "/api/conversation-settings",
                  "/api/conversation-settings/preview", "/api/trash", "/api/providers", "/api/library",
@@ -348,6 +355,11 @@ class PreviewHandler(BaseHTTPRequestHandler):
         if found:
             content_type = mimetypes.guess_type(found.name)[0] or "application/octet-stream"
             self._send(200, found.read_bytes(), content_type)
+            return
+        from harness.ui import brand
+
+        if (parsed.path.startswith("/assets/") or parsed.path == "/favicon.ico") and name in brand.DERIVED:
+            self._send(200, brand.asset(name), mimetypes.guess_type(name)[0] or "image/png")
             return
         self._send(404, b"Not found", "text/plain")
 

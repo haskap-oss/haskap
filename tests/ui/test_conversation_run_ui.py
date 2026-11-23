@@ -105,7 +105,7 @@ def test_a_plan_started_in_a_conversation_stays_in_it(journey, tmp_path, monkeyp
         assert got["notes"][:2] == ["✓ gitleaks finished · 1 s", "✓ Haskap’s checks passed"], got["notes"]
         assert got["dividers"] == ["Run started"], got["dividers"]
         assert "is done. Everything passed." in got["card"] and "Approve" in got["card"], got["card"]
-        assert "haskap.png" in got["logo"], got["logo"]
+        assert "haskap-oss.svg" in got["logo"], got["logo"]
         assert not page.js("return !!document.querySelector('.er-av') || /(^|\\n)H(\\n|$)/.test(document.getElementById('thread').innerText)")
         # Workflow beside the chat: the chat stays in view, to its left.
         page.js("document.querySelector('[data-part=run-strip] [data-panel=workflow]').click();"

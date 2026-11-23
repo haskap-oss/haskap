@@ -3,17 +3,16 @@
 #   table, the page's policy refuses anything from elsewhere, a real browser loading the
 #   page asks nothing of another origin, and every icon is made from the one logo.
 # Used by: pytest (scripts/run_tests.py collects it).
-# The page's assets are the logo, favicons, app icons and the bundled Geist font. Every
-#   image is assets/haskap.png at the top of the repository (the purple berry with its green
-#   stem), cropped and scaled whole by dev/tools/brand/build_assets.py: transparent, in the
-#   logo's proportions and colours, with nothing behind it. The UI serves one 512 px logo,
-#   never the 4096 px original, and no other drawing of it (no seasonal logo, no old symbol).
+# The page's assets are the logo, favicons, app icons and the bundled Geist font. The one
+#   image kept is the logo art, harness/ui/assets/haskap-oss.svg (the purple berry with its
+#   green stem); every favicon and icon is rendered from it in memory (harness.ui.brand),
+#   transparent, with nothing behind it. No other drawing of it is served (no seasonal logo,
+#   no old symbol).
 
 from __future__ import annotations
 
 import base64
 import hashlib
-import importlib.util
 import io
 import re
 import urllib.error
@@ -22,28 +21,20 @@ from pathlib import Path
 
 import pytest
 
-from harness.ui import server
+from harness.ui import brand, server
 from tests.support.browser import CHROME
 from tests.support.shots import shots_folder
 
 ROOT = Path(__file__).resolve().parents[2]
 PAGE = ROOT / "harness" / "ui" / "index.html"
 ASSETS = ROOT / "harness" / "ui" / "assets"
-SOURCE = ROOT / "assets" / "haskap.png"
+SOURCE = ASSETS / "haskap-oss.svg"
 # The approved logo, byte for byte: nothing here may redraw or replace it.
-LOGO_SHA256 = "3384082835568465dde99a633e148ccb4959d828a32e980251f800298d7139ab"
+LOGO_SHA256 = "c4ff2c1eb0fde08c96579215e67d138340b507b68c042782c8a965d3b9cb8b26"
 SHOTS = shots_folder("ui-brand")
 # The logos Haskap no longer has: none may be served or kept anywhere in the repository.
 OLD = {"logo.png", "logo-default.png", "logo-christmas.png", "logo-halloween.png",
        "haskap-symbol.png", "favicon.svg"}
-
-
-# Returns: dev/tools/brand/build_assets.py loaded as a module.
-def _build():
-    spec = importlib.util.spec_from_file_location("build_assets", ROOT / "dev" / "tools" / "brand" / "build_assets.py")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
 
 
 # Returns: the image in data converted to RGBA (Pillow).
@@ -75,7 +66,8 @@ def _referenced() -> set[str]:
 #   an image, font or manifest content type.
 def test_every_asset_the_page_names_is_served_with_its_type(ui):
     refs = _referenced()
-    assert {"/favicon.ico", "/assets/favicon-48.png", "/assets/haskap.png",
+    assert {"/favicon.ico", "/assets/favicon-48.png", "/assets/haskap-oss.svg",
+            "/assets/apple-touch-icon.png", "/assets/icon-192.png", "/assets/icon-512.png",
             "/assets/fonts/Geist-Variable.woff2", "/assets/fonts/InstrumentSerif-Italic.woff2", "/assets/site.webmanifest"} <= refs
     for ref in sorted(refs):
         status, headers, body = _fetch(ui["base"] + ref)
@@ -122,71 +114,41 @@ def test_the_served_page_manifest_and_favicon_name_the_product_haskap(ui):
     _status, _headers, body = _fetch(ui["base"] + "/assets/site.webmanifest")
     manifest = json.loads(body)
     assert (manifest["name"], manifest["short_name"]) == ("Haskap", "Haskap")
-    assert re.search(r'--mark:url\("/assets/haskap\.png\?v=[0-9a-f]{12}"\)', html)
+    assert re.search(r'--mark:url\("/assets/haskap-oss\.svg\?v=[0-9a-f]{12}"\)', html)
     assert not re.search(r"haskap[ _-]?mcp", html + json.dumps(manifest), re.IGNORECASE)
     assert not re.search(r"christmas|halloween|logo-default|haskap-symbol", html, re.IGNORECASE)
 
 
-# Checks that the source logo has the approved hash, every committed image of the UI and the
-#   desktop app is exactly what build_assets makes from it (no other image beside them, and no
-#   old logo left anywhere in the repository), the served logo is 512 px and small, and
-#   favicon.ico holds the 16, 32 and 48 pixel PNGs.
+# Checks that the logo art has the approved hash and is the only image the UI keeps (every
+#   raster is rendered from it, harness.ui.brand; no old logo left anywhere in the repository),
+#   and that favicon.ico holds the 16, 32 and 48 pixel renderings.
 def test_every_icon_is_made_from_the_one_logo():
-    assert hashlib.sha256(SOURCE.read_bytes()).hexdigest() == LOGO_SHA256
-    assert _build().SOURCE == SOURCE
-    made = _build().icons(SOURCE)
-    images = {p.name for p in ASSETS.rglob("*") if p.suffix in (".png", ".ico", ".svg")}
-    # No other drawing of the logo: no tracing, lockup, seasonal logo or export beside it.
-    assert images == set(made), images ^ set(made)
-    for name, data in made.items():
-        assert _rgba((ASSETS / name).read_bytes()).tobytes() == _rgba(data).tobytes(), name
-    for name, data in _build().desktop_icons(SOURCE).items():
-        kept = (ROOT / "desktop" / name).read_bytes()
-        if name.endswith(".png"):
-            assert _rgba(kept).tobytes() == _rgba(data).tobytes(), name
-        else:
-            assert kept == data, name
-    logo = _rgba((ASSETS / "haskap.png").read_bytes())
-    assert logo.size == (512, 512) and (ASSETS / "haskap.png").stat().st_size < 150_000
-    # No old logo is kept anywhere Haskap's own files are.
-    left = [str(f.relative_to(ROOT)) for d in ("assets", "harness", "desktop", "docs", "dev")
-            for f in (ROOT / d).rglob("*") if f.name in OLD and "node_modules" not in f.parts]
-    assert left == [], left
     from PIL import Image
 
-    ico = Image.open(ASSETS / "favicon.ico")
+    assert hashlib.sha256(SOURCE.read_bytes()).hexdigest() == LOGO_SHA256
+    assert brand.SVG == SOURCE
+    images = {p.name for p in ASSETS.rglob("*") if p.suffix in (".png", ".ico", ".svg", ".icns")}
+    # No other drawing of the logo: no tracing, lockup, seasonal logo or stored raster beside it.
+    assert images == {"haskap-oss.svg"}, images
+    left = [str(f.relative_to(ROOT)) for d in ("assets", "harness", "desktop", "docs", "dev")
+            for f in (ROOT / d).rglob("*") if f.name in OLD | {"haskap.png"} and "node_modules" not in f.parts]
+    assert left == [], left
+    ico = Image.open(io.BytesIO(brand.ico()))
     assert sorted(ico.info["sizes"]) == [(16, 16), (32, 32), (48, 48)]
     for size in (16, 32, 48):
         ico.size = (size, size)
-        assert ico.convert("RGBA").tobytes() == _rgba((ASSETS / f"favicon-{size}.png").read_bytes()).tobytes()
+        assert ico.convert("RGBA").tobytes() == _rgba(brand.png(size)).tobytes()
 
 
-# Checks that every PNG icon has transparent corners, the logo's aspect ratio, and only the
-#   logo's own colours where it shows: as much of its box covered as the logo covers (no tile,
-#   square or disc behind it) and its purple berry and green stem both there.
-def test_the_icons_are_transparent_in_the_logo_s_proportions_with_nothing_behind():
-    from PIL import Image
-
-    src = Image.open(SOURCE).convert("RGBA")
-    box = src.getchannel("A").point(lambda a: 255 if a > 8 else 0).getbbox()
-    ratio = (box[2] - box[0]) / (box[3] - box[1])
-    crop = src.crop(box).getchannel("A")
-    cover = sum(1 for v in crop.resize((256, 256)).get_flattened_data() if v > 128) / 256 ** 2
-    icons = {p.name: Image.open(p).convert("RGBA") for p in ASSETS.glob("*.png")}
-    icons["desktop icon.png"] = Image.open(ROOT / "desktop/electron/build/icon.png").convert("RGBA")
-    for name, im in icons.items():
+# Checks that every derived PNG icon has transparent corners and the logo's own colours: its
+#   purple berry (blue above red and green) and its green stem.
+def test_the_icons_are_transparent_with_the_logo_s_colours():
+    for name, size in brand.PNGS.items():
+        im = _rgba(brand.png(size))
         w, h = im.size
+        assert (w, h) == (size, size), name
         assert all(im.getpixel(c)[3] == 0 for c in ((0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1))), name
-        a = im.getchannel("A")
-        b = a.point(lambda v: 255 if v > 128 else 0).getbbox()
-        # Whole pixels at 16 px round the symbol's sides by up to one each.
-        assert abs((b[2] - b[0]) / (b[3] - b[1]) - ratio) <= 1.5 / min(b[2] - b[0], b[3] - b[1]) + 0.01, name
-        # Nothing behind it: the symbol's box is covered as much as the logo covers its own.
-        inner = a.crop(b)
-        shown = sum(1 for v in inner.get_flattened_data() if v > 128) / (inner.width * inner.height)
-        assert abs(shown - cover) <= 0.08, (name, shown, cover)
-        if min(w, h) >= 48:
-            # Its colours: the purple berry (blue above red and green) and the green stem.
+        if size >= 48:
             solid = [p for p in im.get_flattened_data() if p[3] > 200]
             assert sum(1 for p in solid if p[2] > p[0] + 20 and p[2] > p[1]) > len(solid) / 2, name
             assert any(p[1] > p[0] + 15 and p[1] > p[2] + 15 for p in solid), name
@@ -229,7 +191,7 @@ def test_a_browser_loading_the_page_asks_nothing_of_any_other_origin(ui, tmp_pat
     loaded, family, title, hidden, brand, _, mark_image, welcome = out
     assert loaded and family.lstrip('"').startswith("Geist"), family
     assert title == "Haskap" and brand == "Haskap" and hidden == "true"
-    assert "/assets/haskap.png?v=" in mark_image and "/assets/haskap.png?v=" in welcome, out
+    assert "/assets/haskap-oss.svg?v=" in mark_image and "/assets/haskap-oss.svg?v=" in welcome, out
     assert any("/assets/favicon" in f or f.endswith("/favicon.ico") or "favicon.ico?v=" in f
                for f in fav), fav
     assert any(r.split("?v=")[0].endswith("/assets/fonts/Geist-Variable.woff2") for r in requests), requests
@@ -237,7 +199,7 @@ def test_a_browser_loading_the_page_asks_nothing_of_any_other_origin(ui, tmp_pat
 
 
 # Checks in headless Chrome, on Chrome's light and dark tab-strip colours with the colour
-#   scheme emulated (not a real tab strip), that the favicon (the logo's own PNG, the same in
+#   scheme emulated (not a real tab strip), that the favicon (the logo rendered, the same in
 #   either scheme) has contrast of at least 3 on every strip, at 16 and 32 pixels.
 # Side effects: Saves enlarged screenshots to the shots folder when one is set.
 @browser
@@ -257,7 +219,7 @@ def test_the_favicon_reads_on_light_and_dark_tab_strips(tmp_path):
         return (hi + 0.05) / (lo + 0.05)
 
     strips = {"light": ["#FFFFFF", "#DEE1E6"], "dark": ["#202124", "#35363A"]}
-    pngs = {s: base64.b64encode((ASSETS / f"favicon-{s}.png").read_bytes()).decode() for s in (16, 32)}
+    pngs = {s: base64.b64encode(brand.png(s)).decode() for s in (16, 32)}
     page = Page(tmp_path / "chrome", width=600, height=200)
     found = {}
     try:

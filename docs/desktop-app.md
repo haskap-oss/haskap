@@ -56,6 +56,8 @@ npm run dist:linux -- x64
 npm run dist:macos
 ```
 
+Before anything else, `build.cjs` makes the app's icons from the one logo art, `harness/ui/assets/haskap-oss.svg`: `build/icon.png` (512 px, the Linux package and window icon), `build/icon.icns`, `desktop/windows/icon.ico` and the startup page's `startup/assets/haskap-oss.svg`, with Haskap's own code (`python -m harness.ui.brand desktop`) in the checkout's `.venv`, so run `./setup.sh` first; none of them is kept in the repository (`npm start` makes them too, and `node build.cjs brand` makes only them).
+
 `build.cjs` refuses a foreign-OS installer target. It stages current canonical source through the same source-only collector and desktop overlay as the Mac app, with credentials, data directories, Git history, dependencies and generated outputs excluded. It creates a source fingerprint and never starts an engine or app. Rebuilding replaces only generated `desktop/electron/staged/`; it never deletes user data.
 
 Outputs are in `desktop/electron/dist/`. Windows builds produce an NSIS `.exe` with an icon and shortcuts; Linux builds produce `.AppImage`/`.deb`; Windows/Linux artifacts carry their architecture in the file name, one architecture per build, and CI builds each on a native x64 and arm64 runner; optional Mac builds produce `.dmg`/`.zip`. Icons derive from Haskap's existing `harness/ui/assets/icon-512.png`, not a replacement logo. Linux package installation installs its desktop entry. An AppImage must be marked executable and launched by the user; desktop integration depends on the user's environment.

@@ -7,7 +7,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Haskap</title>
-<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="icon" href="/assets/haskap-oss.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
 <link rel="icon" href="/assets/favicon-48.png" type="image/png" sizes="48x48">
 <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
 <link rel="manifest" href="/assets/site.webmanifest">
@@ -36,7 +37,7 @@
   --accent-soft:rgba(53,75,67,.07); --accent-ring:rgba(53,75,67,.16);
   --chrome:rgba(255,255,255,.40); --chrome-line:rgba(255,255,255,.85);
   --blush:#EBEFEB; --hero-accent:#354B43; --sage:#E1E9E2;
-  --mark:url("/assets/haskap.png"); --mark-bg:transparent; --mark-pad:0;
+  --mark:url("/assets/haskap-oss.svg"); --mark-bg:transparent; --mark-pad:0;
   /* Operational status, apart from the brand: each --st-* is text at 4.5:1
      or more on --bg, --panel, --raised and --side, and is always shown with
      its glyph and word (page/status.js). Running is teal and a retry or
@@ -5785,7 +5786,7 @@ const WHO = {human: 'You', spec: 'Haskap', system: 'Haskap'};
 // theme shows the same logo.
 // Returns the URL.
 function brandLogoUrl(){
-  return '/assets/haskap.png';
+  return '/assets/haskap-oss.svg';
 }
 // Haskap's avatar (Haskap and every workflow agent): the logo on a paper disc (the disc is CSS;
 // the image is transparent). Its text names the product, since the agent's own name is written

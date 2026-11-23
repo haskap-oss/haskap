@@ -5,7 +5,7 @@ function backendURL(raw){
   if(typeof raw!=='string'||!/^http:\/\/127\.0\.0\.1:\d+\//.test(raw))return null;
   try{const url=new URL(raw);if(url.protocol!=='http:'||url.hostname!=='127.0.0.1'||url.username||url.password||Number(url.port)<1024||Number(url.port)>65535)return null;return url;}catch{return null;}
 }
-const STARTUP_TYPES=Object.freeze({'/index.html':'text/html','/startup.css':'text/css','/startup.js':'text/javascript','/remove.html':'text/html','/remove.js':'text/javascript','/assets/haskap.png':'image/png','/assets/fonts/Geist-Variable.woff2':'font/woff2','/assets/fonts/InstrumentSerif-Italic.woff2':'font/woff2'});
+const STARTUP_TYPES=Object.freeze({'/index.html':'text/html','/startup.css':'text/css','/startup.js':'text/javascript','/remove.html':'text/html','/remove.js':'text/javascript','/assets/haskap-oss.svg':'image/svg+xml','/assets/fonts/Geist-Variable.woff2':'font/woff2','/assets/fonts/InstrumentSerif-Italic.woff2':'font/woff2'});
 function startupContentType(raw){try{const url=new URL(raw);return url.protocol==='haskap:'&&url.host==='startup'&&!url.username&&!url.password&&!url.search&&!url.hash&&Object.hasOwn(STARTUP_TYPES,url.pathname)?STARTUP_TYPES[url.pathname]:null;}catch{return null;}}
 function startupURL(raw){return startupContentType(raw)!==null;}
 function backendNavigation(raw,origin){const url=backendURL(raw);return Boolean(url&&url.origin===origin);}

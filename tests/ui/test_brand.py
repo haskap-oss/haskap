@@ -4,8 +4,9 @@
 # Used by: pytest (scripts/run_tests.py collects it); imported by
 #   tests/ui/test_status_colours.py (_purple, _rgb, contrast).
 #
-# The served logo is the 512 px haskap.png that dev/tools/brand/build_assets.py makes from
-# assets/haskap.png (the purple berry), never the 4096 px original. Every asset the page names carries
+# The served logo is the logo art itself, haskap-oss.svg (the purple berry); every favicon
+# and icon is rendered from it in memory (harness.ui.brand) and carries the SVG's digest as its
+# version. Every asset the page names carries
 # its version (harness.ui.asset_version), so a replaced file gets a new URL: the current
 # versioned URL is cached as immutable, any other is revalidated (ETag, 304).
 # In Chrome, light and dark: the primary button, links, focus rings and the graph's
@@ -27,7 +28,7 @@ from pathlib import Path
 
 import pytest
 
-from harness.ui import asset_version
+from harness.ui import asset_version, brand
 from tests.support import signin
 from tests.support.browser import CHROME, Page
 from tests.support.shots import shots_folder
@@ -38,7 +39,7 @@ pytestmark = [pytest.mark.browser,
 SHOTS = shots_folder("brand")
 ROOT = Path(__file__).resolve().parents[2]
 ASSETS = ROOT / "harness" / "ui" / "assets"
-LOGO = ASSETS / "haskap.png"
+LOGO = ASSETS / "haskap-oss.svg"
 BRAND = (82, 107, 152)
 
 
@@ -105,28 +106,29 @@ def _purple(c) -> bool:
     return 250 <= h * 360 <= 320 and s > 0.25 and 0.08 < l < 0.95 and max(c[:3]) - min(c[:3]) > 30
 
 
-# The logo is served byte for byte at 512 px and the old logos are not served at all; each
+# The logo art is served byte for byte as SVG and the old logos are not served at all; each
 # asset the page names carries its digest version, is immutable at that URL, and is revalidated
 # (no-cache, ETag, 304) without it or with a stale version.
 def test_the_new_logo_is_served_whole_and_every_asset_by_version(served):
-    from PIL import Image
-
     base = served["base"]
-    status, _headers, body = _get(base + "/assets/haskap.png")
+    status, headers, body = _get(base + "/assets/haskap-oss.svg")
     assert status == 200 and body == LOGO.read_bytes()
-    assert Image.open(io.BytesIO(body)).size == (512, 512)
+    assert headers["Content-Type"] == "image/svg+xml"
     for old in ("logo.png", "logo-default.png", "logo-christmas.png", "logo-halloween.png",
-                "haskap-symbol.png", "favicon.svg"):
+                "haskap-symbol.png", "favicon.svg", "haskap.png"):
         assert _get(base + "/assets/" + old)[0] == 404, old
     # The page names each asset by its version, the first 12 hex digits of its SHA-256.
     page = _get(base + "/")[2].decode()
     refs = set(re.findall(r'(/(?:assets/[\w./-]+|favicon\.ico))(\?v=(\w+))?', page))
     assert refs and all(v for _, _, v in refs), refs
     for path, _, v in refs:
-        file = ASSETS / ("favicon.ico" if path == "/favicon.ico" else path[len("/assets/"):])
-        assert v == hashlib.sha256(file.read_bytes()).hexdigest()[:12], path
+        name = "favicon.ico" if path == "/favicon.ico" else path[len("/assets/"):]
+        # A derived raster is versioned by the SVG it is rendered from.
+        data = brand.asset(name) if name in brand.DERIVED else (ASSETS / name).read_bytes()
+        source = LOGO.read_bytes() if name in brand.DERIVED else data
+        assert v == hashlib.sha256(source).hexdigest()[:12], path
         s, h, b = _get(base + path + "?v=" + v)
-        assert s == 200 and b == file.read_bytes() and "immutable" in h["Cache-Control"], (path, h["Cache-Control"])
+        assert s == 200 and b == data and "immutable" in h["Cache-Control"], (path, h["Cache-Control"])
         # Unversioned (the browser's own /favicon.ico, the manifest's icons):
         # asked again every time, and 304 while unchanged.
         s, h, b = _get(base + path)
@@ -136,7 +138,15 @@ def test_the_new_logo_is_served_whole_and_every_asset_by_version(served):
         # An old page's version is not trusted to be the current file.
         s, h, _ = _get(base + path + "?v=000000000000")
         assert s == 200 and h["Cache-Control"] == "no-cache", path
-    assert any(p == "/assets/haskap.png" for p, _, _ in refs)
+    assert {"/assets/haskap-oss.svg", "/favicon.ico", "/assets/favicon-48.png",
+            "/assets/apple-touch-icon.png"} <= {p for p, _, _ in refs}
+    # The manifest's icons, derived and unversioned there: PNGs of their size.
+    from PIL import Image
+
+    for size in (192, 512):
+        s, h, b = _get(base + f"/assets/icon-{size}.png")
+        assert s == 200 and h["Content-Type"] == "image/png" and h["ETag"] == f'"{brand.digest()}"'
+        assert Image.open(io.BytesIO(b)).size == (size, size)
 
 
 # asset_version.versioned gives a replaced file a new version in every reference form

@@ -36,6 +36,11 @@ dependencies = [
     # (harness.decide.attach_worker, harness.specialists.inspection). Arrives
     # with the SDK today; declared because Haskap imports it.
     "pillow==13.0.0",
+    # The logo: harness/ui/assets/haskap-oss.svg is the only logo art, and every raster of it
+    # (favicons, app icons, the desktop app's icon) is rendered from it in memory
+    # (harness.ui.brand). resvg-py (MIT) is resvg's Python binding (resvg: MIT OR Apache-2.0),
+    # a self-contained abi3 wheel with no system library. Released 2026-08-24.
+    "resvg-py==0.5.0",
     # The host runtime for composed and re-hosted workflows (harness.host): LangGraph
     # (MIT) and its checkpoint interface, which Haskap's file checkpointer implements in
     # the run folder. Pinned to releases at least two weeks old when added.

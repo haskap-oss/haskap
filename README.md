@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/haskap.png" alt="Haskap logo" width="112">
+  <img src="assets/haskap-oss.png" alt="Haskap logo" width="112">
 </p>
 
 <h1 align="center">Haskap</h1>

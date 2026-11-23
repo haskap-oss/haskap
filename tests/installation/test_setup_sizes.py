@@ -346,8 +346,11 @@ def test_check_json_works_before_anything_is_installed(tmp_path):
     assert out.returncode == 0, out.stderr
     data = json.loads(out.stdout)
     assert [c["id"] for c in data["checks"]] == ["system", "sandbox", "packages", "chrome",
-                                                 "memory", "disk", "incus"]
-    incus = data["checks"][-1]
+                                                 "memory", "disk", "incus", "logo"]
+    incus = data["checks"][-2]
+    # The logo renderer (resvg-py, in .venv) is not checked before .venv exists: said, optional.
+    logo = data["checks"][-1]
+    assert (logo["state"], logo["required"], logo["value"]) == ("warn", False, "not installed yet")
     assert incus["required"] is False and incus["state"] in ("ok", "warn")
     if incus["state"] == "warn":
         assert "sudo apt install incus" in incus["detail"] and "Optional" in incus["detail"]

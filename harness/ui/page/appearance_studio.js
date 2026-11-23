@@ -22,7 +22,7 @@
   }
   // Haskap's one logo, by its whole URL so the server versions it (harness.ui.asset_version):
   // every theme shows it (the theme tiles' small previews too).
-  const LOGO='/assets/haskap.png';
+  const LOGO='/assets/haskap-oss.svg';
   const LIMITS = {fontSize:[13,20], lineHeight:[1.4,1.9], displaySize:[40,80], opacity:[20,95], blur:[0,32], radius:[8,28], sidebarWidth:[220,340]};
   // What can be hidden. The sidebar and the message box never can: without them there is no way
   // to reach a conversation or write one.

@@ -1,15 +1,18 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+const {madeIcons}=require('./brand_icons.cjs');
 test('startup shows the same logo as the UI and bundles canonical UI fonts',()=>{
   const root=path.resolve(__dirname,'../../..'),startup=path.join(__dirname,'../startup');
-  // The same 512 px logo the UI serves (dev/tools/brand/build_assets.py makes both from assets/haskap.png).
-  const logo=fs.readFileSync(path.join(startup,'assets/haskap.png'));
-  assert.deepEqual(logo,fs.readFileSync(path.join(root,'harness/ui/assets/haskap.png')));
-  assert.equal(logo.readUInt32BE(16),512);assert.equal(logo.readUInt32BE(20),512);
-  assert(!fs.existsSync(path.join(startup,'assets/logo.png')),'no old logo is left beside it');
+  // The UI's own logo art, haskap-oss.svg, byte for byte: the build copies it from
+  // harness/ui/assets (python -m harness.ui.brand desktop), and a copy already made is the same.
+  const svg=fs.readFileSync(path.join(root,'harness/ui/assets/haskap-oss.svg'));
+  assert.deepEqual(fs.readFileSync(path.join(madeIcons().electron,'startup/assets/haskap-oss.svg')),svg);
+  const kept=path.join(startup,'assets/haskap-oss.svg');
+  if(fs.existsSync(kept))assert.deepEqual(fs.readFileSync(kept),svg,'the startup logo made by the last build is the UI\'s');
+  for(const old of ['logo.png','haskap.png'])assert(!fs.existsSync(path.join(startup,'assets',old)),'no old logo is left beside it: '+old);
   for(const name of ['Geist-Variable.woff2','InstrumentSerif-Italic.woff2'])assert.deepEqual(fs.readFileSync(path.join(startup,'assets/fonts',name)),fs.readFileSync(path.join(root,'harness/ui/assets/fonts',name)));
   const html=fs.readFileSync(path.join(startup,'index.html'),'utf8'),css=fs.readFileSync(path.join(startup,'startup.css'),'utf8');
-  assert.match(html,/<img class="brand-mark" src="assets\/haskap.png"/);
+  assert.match(html,/<img class="brand-mark" src="assets\/haskap-oss.svg"/);
   assert.match(html,/font-src 'self'/);
   // The logo is drawn as the UI's: nothing added to it (no glow, mask or filter on its own rules).
   const marks=css.match(/[^}]*\.brand-mark[^{]*\{[^}]*\}/g)||[];assert(marks.length,'the logo has its rules');

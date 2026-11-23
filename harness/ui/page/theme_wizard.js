@@ -273,14 +273,14 @@
   function buildPreview(){
     const root=make('div','tw-preview');root.setAttribute('aria-hidden','true');root.dataset.part='theme-preview';
     const fx=make('div','tw-fx'),calm=make('div','haskap-calm');fx.dataset.part='theme-preview-background';calm.hidden=true;calm.dataset.part='theme-preview-calm';
-    const app=make('div','tw-app'),side=make('div','tw-side'),brand=make('div','tw-brand'),logo=make('img');logo.alt='';logo.src='/assets/haskap.png';brand.append(logo,document.createTextNode('Haskap'));
+    const app=make('div','tw-app'),side=make('div','tw-side'),brand=make('div','tw-brand'),logo=make('img');logo.alt='';logo.src='/assets/haskap-oss.svg';brand.append(logo,document.createTextNode('Haskap'));
     const nav=make('div','tw-nav');for(const w of ['Catalog','Agents and workflows','Library'])nav.append(make('span',null,w));
     side.append(brand,make('span','tw-new','+ New conversation'),nav,make('span','tw-proj','Projects'));
     for(const [w,mark,on] of [['Tidy the README','tw-mk-open',true],['Fix the login bug','tw-mk-run',false],['Add dark mode','tw-mk-done',false]]){
       const c=make('span','tw-conv'+(on?' on':''));c.append(make('i',mark),make('span',null,w));side.append(c);}
     const foot=make('span','tw-foot');for(const k of ['bell','help','gear'])foot.append(make('i','tw-ic tw-ic-'+k));side.append(foot);
     const main=make('div','tw-main'),bubble=make('div','tw-bubble','Can you tidy up the README?');
-    const reply=make('div','tw-reply'),av=make('span','tw-av'),avl=make('img');avl.alt='';avl.src='/assets/haskap.png';av.append(avl);
+    const reply=make('div','tw-reply'),av=make('span','tw-av'),avl=make('img');avl.alt='';avl.src='/assets/haskap-oss.svg';av.append(avl);
     const said=make('div','tw-said');said.append(make('span','tw-who','Haskap'),make('span',null,'Done. I fixed two broken links and the install steps.'));reply.append(av,said);
     const card=make('div','tw-card');card.dataset.part='theme-preview-card';card.append(make('b',null,'Run finished'),make('span','tw-chip','Passed'),make('span','tw-btn','Open'));
     const composer=make('div','tw-composer');composer.dataset.part='theme-preview-composer';
