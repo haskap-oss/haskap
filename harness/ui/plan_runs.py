@@ -324,6 +324,10 @@ def plan_form(state, cid: str) -> tuple[int, dict]:
                          "available": project is not None,
                          "why": "" if project else "Choose a project first (the project picker "
                                                    "at the top)."})
+    if code:
+        works_on.append({"id": "empty", "name": "New empty project", "available": True, "why": "",
+                         "text": "A new empty project of its own; your other projects are "
+                                 "never touched."})
     if not code:
         works_on.append({"id": "nothing", "name": "Nothing else", "available": True, "why": "",
                          "text": "Only the task: each step works in a folder of its own."})
@@ -549,7 +553,9 @@ def _chosen(v: dict, working: list[str], default_model: str, compute: list[dict]
             where, used = hit["id"], [*used, "machine"]
     ok = [o for o in works_on if o["available"]]
     works = next((o["id"] for o in ok if o["id"] == "project"), ok[0]["id"] if ok else "")
-    w = {"empty": "nothing"}.get(s.get("works_on") or "", s.get("works_on") or "")
+    w = s.get("works_on") or ""
+    if w == "empty" and not any(o["id"] == "empty" for o in ok):
+        w = "nothing"          # a plan that writes no code has no project to make
     if any(o["id"] == w for o in ok):
         works, used = w, [*used, "works_on"]
     usd = host_runs.DEFAULT_USD
@@ -586,6 +592,7 @@ def _setup_line(chosen: dict, connections: list[dict], compute: list[dict],
     if works is not None:
         parts.append({"project": "works on a copy of your project",
                       "documents": "works on documents you attach",
+                      "empty": "works in a new empty project",
                       "nothing": "works only on the task"}.get(works["id"], works["name"]))
     parts.append(f"up to ${chosen['max_usd']:.2f}")
     return " · ".join(parts) + (" · from your answers" if chosen["from_answers"] else "")
@@ -756,6 +763,12 @@ def start(state, cid: str, body: dict) -> tuple[int, dict]:
             repo = str(ui / "documents")
         elif works == "project":
             repo = form["project"]["path"]
+        elif works == "empty":
+            # Never the conversation's own project: a new project of Haskap's, made now.
+            from harness.runtime import greenfield
+
+            repo = str(greenfield.fresh(objective=form["title"] or form["goal"],
+                                        root=state.config.resolved_project_root))
         if which == "plan":
             wf = workflow_of_plan(v["task"], v["plan"], shared=bool(repo), memory=mem,
                                   code=bool(repo) and any(s["code"] for s in form["steps"]))

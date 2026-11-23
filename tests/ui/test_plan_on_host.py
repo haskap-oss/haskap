@@ -142,7 +142,7 @@ def test_the_start_form_names_the_plans_entries_and_controls(ui, world):  # noqa
     assert f["steps"][0]["code"] and not f["steps"][1]["code"] and f["steps"][1]["needs_model"] is False
     assert f["needs_model"] and f["model"] == CLAUDE
     assert [(c["ref"], c["works"]) for c in f["connections"]] == [(CLAUDE, True), ("chatgpt/gpt-5.6", False)]
-    assert [o["id"] for o in f["works_on"]] == ["project"] and f["works_on"][0]["available"]
+    assert [o["id"] for o in f["works_on"]] == ["project", "empty"] and f["works_on"][0]["available"]
     # The workflow that runs the plan is shown with it: its steps in order, Haskap's checks,
     # the person's decision.
     [shown] = f["workflows"]
@@ -313,6 +313,42 @@ def test_the_answers_set_up_the_run_and_its_modifiers(ui, world):  # noqa: F811
         {"kind": "spread_reviewers", "settings": {"models": []}}]
     wf = json.loads(Path(argv[argv.index("run") + 1]).read_text())
     assert "modifiers" not in json.dumps(wf)
+
+
+# "New empty project" in the setup answers makes a new git project of Haskap's and runs there,
+# never in the conversation's own project.
+def test_new_empty_project_runs_in_a_fresh_project_not_the_conversations(ui, world, monkeypatch, tmp_path):  # noqa: F811
+    import subprocess
+
+    state = world["state"]
+    projects = tmp_path / "haskap-projects"
+    monkeypatch.setattr(type(state.config), "resolved_project_root", property(lambda self: projects))
+    survey = {"questions": [{"question": "Where should it work?", "sets": "works_on", "options": [
+        {"label": "Your project", "value": "project"},
+        {"label": "New empty project", "value": "empty"}]}]}
+    world["script"]([[("call", "ask_questions", survey), ("text", "Questions.")],
+                     [("call", "propose_task", TASK), ("text", "Proposed.")]])
+    status, r = call(ui, "POST", "/api/agents/planner",
+                     {"request": "Fix my login bug", "connection": CLAUDE, "request_id": "rq-empty"})
+    cid = r["id"]
+    _until(ui, f"/api/agents/c/{cid}", lambda v: v.get("surveys") and not v["speaking"])
+    assert call(ui, "POST", f"/api/agents/c/{cid}/survey", {"answers": [{"choice": 1}]})[0] == 202
+    _until(ui, f"/api/agents/c/{cid}", lambda v: v.get("task") and not v["speaking"])
+    form = call(ui, "GET", f"/api/agents/c/{cid}/plan")[1]
+    assert form["setup"]["works_on"] == "empty" and "works_on" in form["setup"]["from_answers"]
+    status, out = call(ui, "POST", f"/api/agents/c/{cid}/start",
+                       {"task_version": 1, "model": CLAUDE, "request_id": "start-empty"})
+    assert status == 202, out
+    repo = Path(_arg(world["started"][-1], "--repo"))
+    assert repo != world["project"] and repo.parent == projects and repo.is_dir()
+    assert (repo / ".git").exists() and not any(world["project"].iterdir())
+    files = subprocess.run(["git", "-C", str(repo), "ls-files"], capture_output=True, text=True, check=False).stdout
+    assert "README.md" in files and "snake" not in files
+    # A second run is a project of its own again.
+    status, out = call(ui, "POST", f"/api/agents/c/{cid}/start",
+                       {"task_version": 1, "model": CLAUDE, "request_id": "start-empty-2"})
+    assert status == 202, out
+    assert Path(_arg(world["started"][-1], "--repo")) not in (repo, world["project"])
 
 
 # Refusals start nothing: a plan revised since it was read, a connection a step cannot use, a
