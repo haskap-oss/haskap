@@ -115,9 +115,15 @@ details[open]>summary:not(:has(svg)):not(.no-chev):not(.er-dd>summary)::before{t
 .set-x svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}
 .modal.set-pop .sheet>.body{padding:8px 22px 18px;gap:14px;font-size:13.5px}
 .modal.set-pop .sheet>.foot2:empty{display:none}
-.set-facts{display:grid;gap:6px;border:1px solid var(--line-soft);border-radius:min(12px,var(--r-cap));padding:12px 14px;background:var(--panel);font-size:13px;margin:0}
-.set-facts>div{display:flex;justify-content:space-between;gap:6px 14px;flex-wrap:wrap}
-.set-facts dt{color:var(--dim);margin:0}.set-facts dd{margin:0;text-align:right;overflow-wrap:anywhere;min-width:0}
+/* Facts as a CV's rows, as View details draws an agent: the name in a left column, its words
+   beside it, a thin rule between rows. */
+.set-facts{display:grid;grid-template-columns:minmax(96px,max-content) minmax(0,1fr);column-gap:0;margin:4px 0;font-size:13.5px;border-block:1px solid var(--line-soft)}
+.set-facts>div{display:contents}
+.set-facts dt,.set-facts dd{margin:0;padding:9px 0;border-top:1px solid var(--line-soft)}
+.set-facts>div:first-child>dt,.set-facts>div:first-child>dd{border-top:0}
+.set-facts dt{color:var(--dim);font-weight:500;padding-right:18px}
+.set-facts dd{text-align:left;overflow-wrap:anywhere;min-width:0}
+@media (max-width:480px){.set-facts{grid-template-columns:minmax(0,1fr)}.set-facts dd{border-top:0;padding-top:0}}
 .set-steps{margin:0;padding-left:20px;display:grid;gap:6px}
 .set-choice{display:flex;gap:8px;flex-wrap:wrap;border:0;margin:0;padding:0}
 .set-choice legend{font-size:13px;font-weight:500;padding:0;margin-bottom:6px}
