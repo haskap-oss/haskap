@@ -531,11 +531,20 @@ function hostPlanStarted(r){
 
 // The line under the card's title when the plan came from a saved workflow of the person's
 // (v.from_workflow: {id, name, inputs}): "From your workflow <name>", the name a link that opens it
-// on the Workflows tab (page/myagents.js awOpenWorkflow). Returns the element, or null.
+// on the Workflows tab (page/myagents.js awOpenWorkflow). Once that workflow is deleted
+// (fw.deleted; fw.in_trash while it waits in Trash) the name is plain text and the line says so:
+// the plan keeps its own copy. Returns the element, or null.
 function hostPlanFromWorkflow(v){
   const fw = v && v.from_workflow;
   if (!fw || !fw.name) return null;
   const p = el('p', 'dim plan-from'); p.dataset.part = 'plan-from-workflow';
+  if (fw.deleted) {
+    p.dataset.deleted = fw.in_trash ? 'trash' : 'gone';
+    p.append('From your workflow ', el('span', 'plan-from-name', fw.name), '. '
+      + (fw.in_trash ? 'That workflow was deleted and is in Trash. ' : 'That workflow was deleted. ')
+      + 'This plan keeps its own copy.');
+    return p;
+  }
   const a = el('a', null, fw.name); a.href = '#agent-profiles'; a.dataset.part = 'plan-from-workflow-open';
   a.onclick = e => { e.preventDefault(); if (typeof awOpenWorkflow === 'function') awOpenWorkflow(fw.id); else open('profiles'); };
   p.append('From your workflow ', a);

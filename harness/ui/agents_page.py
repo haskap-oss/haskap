@@ -61,15 +61,31 @@ def _saved_joiners(taken: set[str]) -> list[dict]:
             and not groupchat.builtin_name(a.name.lower())]
 
 
+# Returns: Trash's agent ``item``, an agent of the person's with "used_in": the names of the
+#   saved and imported workflows with a step it does (harness.record.saved_workflows.users_of),
+#   which its Delete permanently names first: deleting it is allowed (as Delete is), and those
+#   workflows cannot get it back. A built-in guest's item is as it is.
+def _with_users(item: dict) -> dict:
+    if item.get("kind") != "custom":
+        return item
+    from harness.record import saved_workflows
+
+    try:
+        users = saved_workflows.users_of(str(item.get("id") or ""))
+    except Exception:  # noqa: BLE001 - the warning is a convenience
+        users = []
+    return {**item, "used_in": users}
+
+
 # Answers Delete, Trash and Restore of an agent (harness.catalog.agent_trash): GET
-#   /api/agents/trash {"items"}; POST /api/agents/<id>/trash, /restore and /purge {confirm:
+#   /api/agents/trash {"items"} (an agent of the person's with "used_in", _with_users); POST /api/agents/<id>/trash, /restore and /purge {confirm:
 #   true} {"ok", "item"} or 409 {"ok": False, "error"} in plain words.
 # Returns: (status, answer).
 def trash_answer(action: str, aid: str = "", body: dict | None = None) -> tuple[int, dict]:
     from harness.catalog import agent_trash
 
     if action == "list":
-        return 200, {"items": agent_trash.items()}
+        return 200, {"items": [_with_users(x) for x in agent_trash.items()]}
     do = {"trash": agent_trash.trash, "restore": agent_trash.restore,
           "purge": agent_trash.purge}.get(action)
     if do is None:

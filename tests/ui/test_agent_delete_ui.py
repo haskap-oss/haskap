@@ -3,7 +3,8 @@
 #   Haskap has Delete (its card's ⋯, as a conversation's row has it, and View agent's footer);
 #   it asks first ("Delete this agent?"), moves the agent to Trash and offers Undo; Trash
 #   (Settings, System, Trash) lists it under Agents with Restore (and Delete permanently for an
-#   agent of the person's). A deleted guest leaves the cards and the composer's @ list, and
+#   agent of the person's, whose dialog first names the saved workflows that use it and says they
+#   cannot get it back). A deleted guest leaves the cards and the composer's @ list, and
 #   comes back with Restore. Screenshots of the dialog and Trash (HASKAP_TEST_SHOTS).
 # Used by: pytest browser runs; no model or provider is contacted.
 
@@ -122,11 +123,22 @@ def test_a_guest_is_deleted_undone_and_restored_from_trash(world, tmp_path, widt
 
 
 # An agent of the person's: deleted from View agent, it waits in Trash with its models; Restore
-# brings it back; deleted again, Delete permanently (asked first) removes it.
-def test_an_agent_of_the_person_s_is_restored_then_deleted_permanently(world, tmp_path):  # noqa: F811
+# brings it back; deleted again, Delete permanently (asked first) removes it. A saved workflow
+# with a step it does is named in both dialogs; Delete permanently says that workflow cannot get
+# it back, and is still allowed.
+def test_an_agent_of_the_person_s_is_restored_then_deleted_permanently(world, tmp_path,  # noqa: F811
+                                                                       monkeypatch):
+    from harness.haskap_agents import catalog_view, planner, workflow_recipes
+    from harness.record import saved_workflows
     from tests.planning.test_custom_agents import EXPERIMENTER
 
+    monkeypatch.setattr(planner, "install_problems", lambda doc, steps: [])
     mine = custom.create({**EXPERIMENTER, "name": "Experiment runner"})
+    steps, why = catalog_view.check_plan([{"saved_agent": "Experiment runner",
+                                           "does": "runs the experiment"}])
+    assert not why, why
+    saved_workflows.save(workflow_recipes.workflow_of_steps("Nightly experiment", "", steps),
+                         name="Nightly experiment", steps=workflow_recipes.plan_steps(steps))
     page = Page(tmp_path / "chrome", width=1280, height=900)
     try:
         signin.open_signed_in(page, world, "/#agent-profiles")
@@ -140,6 +152,7 @@ def test_an_agent_of_the_person_s_is_restored_then_deleted_permanently(world, tm
             page.click("#agent-delete")
             text = page.js("return (await until(() => document.querySelector('[data-part=agent-delete-dialog]'), 5000)).innerText")
             assert "until you delete it permanently there" in text and "Its saved models are kept with it" in text, text
+            assert "The workflow “Nightly experiment” uses it." in text, text
             page.click("#agent-delete-confirm")
             page.js(f"await until(() => !document.getElementById('agent-card-{mine.id}'), 10000); return 1")
             assert custom.get(mine.id) is None
@@ -153,11 +166,19 @@ def test_an_agent_of_the_person_s_is_restored_then_deleted_permanently(world, tm
                 assert custom.get(mine.id).name == "Experiment runner"
         page.click("[data-part=trash-agent-purge]")
         purge = page.js("""const d = await until(() => document.querySelector('[data-part=agent-purge-dialog]'), 5000);
-            return d.innerText""")
-        assert "“Experiment runner” and its saved models are deleted. You cannot undo this." in purge
+            return {text: d.innerText, used: (d.querySelector('[data-part=agent-purge-used-in]') || {}).innerText || '',
+                    buttons: [...d.querySelectorAll('.foot2 button')].map(b => b.innerText)}""")
+        assert "“Experiment runner” and its saved models are deleted. You cannot undo this." in purge["text"]
+        assert purge["used"] == ("The workflow “Nightly experiment” uses it. Once it is deleted "
+                                 "permanently, that workflow cannot get it back: its step stays "
+                                 "missing until you make the agent again and ask Haskap to use "
+                                 "it, or change the workflow."), purge
+        assert purge["buttons"] == ["Cancel", "Delete permanently"], purge
+        _shot(page, "purge-warns.png")
         page.click("#agent-purge-confirm")
         page.js("await until(() => !document.querySelector('[data-part=trash-agents]'), 10000); return 1")
         assert agent_trash.items() == [] and custom.get(mine.id) is None
+        assert saved_workflows.users_of(mine.id) == ["Nightly experiment"], "the workflow stays"
         assert not page.errors, page.errors
     finally:
         page.close()

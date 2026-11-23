@@ -3,14 +3,23 @@
 #   workflow_recipes): the graph of the workflow Haskap proposed, drawn as a plan's workflow is
 #   (harness.ui.plan_graph); its Save workflow; and Save as workflow on the Proposed plan card,
 #   which saves the plan's workflow (the one the card shows) as a workflow of the person's, its
-#   inputs from the plan's answers, no model called.
+#   inputs from the plan's answers, no model called; and Rename, Delete (to Trash), Restore and
+#   Delete permanently of a saved or imported workflow on the Workflows tab (harness.record.
+#   saved_workflows), as an agent's are.
 # Used by: harness.ui.agents_routes (its GET and POST chains), page/new_planner.js
-#   (npWorkflowPiece), page/plan.js (hostPlanSaveWorkflow).
+#   (npWorkflowPiece), page/plan.js (hostPlanSaveWorkflow), page/myagents.js (awRenameWorkflow,
+#   awDeleteWorkflow), page/trash.js (Trash's workflows).
 #
 # GET  /api/agents/c/<id>/workflow-piece                 {"version", "graph"} of the proposal
 # POST /api/agents/c/<id>/save-workflow {version}        the conversation's view, once saved
 # POST /api/agents/c/<id>/save-plan-workflow {task_version, workflow: "plan" | "haskap"}
 #                                                       {"ok", "saved": {"id", "name"}}
+# GET  /api/agents/workflows/trash                       {"items"}: Trash's workflows
+# POST /api/agents/workflows/<id>/rename {name}          {"ok", "workflow": {"id", "name"}}
+# POST /api/agents/workflows/<id>/trash | restore        {"ok", "item"}
+# POST /api/agents/workflows/<id>/purge {confirm: true}  {"ok", "item"}
+#   A refusal is 409 (400 for purge without confirm, 404 for no such workflow) {"ok": False,
+#   "error"} in plain words.
 # Nothing here starts a run: a saved workflow runs only as a plan Haskap proposes from it.
 
 from __future__ import annotations
@@ -19,6 +28,8 @@ import re
 
 _PIECE = re.compile(r"^/api/agents/c/(planner-[0-9a-f]{16})/"
                     r"(workflow-piece|save-workflow|save-plan-workflow)$")
+_MANAGE = re.compile(r"^/api/agents/workflows/(w[si]-[0-9a-f]{10})/(rename|trash|restore|purge)$")
+_TRASH = "/api/agents/workflows/trash"
 
 
 # Returns: (status, answer) for an AgentError ``exc``: 404 for no such conversation, else 409.
@@ -77,8 +88,36 @@ def save_plan(state, cid: str, body: dict) -> tuple[int, dict]:
     return 200, {"ok": True, "saved": {"id": rec["id"], "name": rec["name"]}}
 
 
+# Returns: ``problems`` (saved_workflows.SavedWorkflowError's) as sentences: "The name is ...".
+def _sentences(problems: list[str]) -> str:
+    return " ".join(p[:1].upper() + p[1:] + ("" if p.endswith(".") else ".") for p in problems)
+
+
+# Rename, Delete (to Trash), Restore or Delete permanently (``action``) of workflow ``wid`` with
+#   request ``body``. Returns: (status, answer).
+def manage(action: str, wid: str, body: dict) -> tuple[int, dict]:
+    from harness.record import saved_workflows as store
+
+    if action == "purge" and body.get("confirm") is not True:
+        return 400, {"ok": False, "error": "Deleting permanently needs your confirmation."}
+    try:
+        if action == "rename":
+            rec = store.rename(wid, str(body.get("name") or ""))
+            return 200, {"ok": True, "workflow": {"id": rec["id"], "name": store._name_of(rec)}}
+        do = {"trash": store.trash, "restore": store.restore, "purge": store.purge}[action]
+        return 200, {"ok": True, "item": do(wid)}
+    except store.SavedWorkflowError as exc:
+        missing = exc.problems == ["there is no such workflow"]
+        return (404 if missing else 409), {"ok": False, "error": _sentences(exc.problems)}
+
+
 # Answers the GETs this module owns. Returns: True when it answered.
 def get(handler, path: str, query: dict) -> bool:
+    if path == _TRASH:
+        from harness.record import saved_workflows
+
+        handler._json(200, {"items": saved_workflows.trashed()})
+        return True
     m = _PIECE.match(path)
     if not m or m.group(2) != "workflow-piece":
         return False
@@ -90,11 +129,15 @@ def get(handler, path: str, query: dict) -> bool:
 def post(handler, path: str, body: dict) -> bool:
     from harness.haskap_agents import conversation, workflow_recipes
 
+    body = body if isinstance(body, dict) else {}
+    mm = _MANAGE.match(path)
+    if mm:
+        handler._json(*manage(mm.group(2), mm.group(1), body))
+        return True
     m = _PIECE.match(path)
     if not m or m.group(2) == "workflow-piece":
         return False
     cid, action = m.groups()
-    body = body if isinstance(body, dict) else {}
     if action == "save-plan-workflow":
         handler._json(*save_plan(handler.state, cid, body))
         return True

@@ -98,7 +98,8 @@ def specs(conv) -> list[tools.Spec]:
         tools.Spec("list_saved_workflows", (
             "List the person's saved and imported workflows: id, name, description, the inputs "
             "each asks for each time (name, hint, default), its steps and how often it was "
-            "used. Use one on a task with propose_task's from_workflow."),
+            "used. Use one on a task with propose_task's from_workflow. A workflow the person "
+            "deleted is not listed."),
             tools._obj({}), lambda _a: (json.dumps(listing(), indent=1), False)),
         tools.Spec("read_saved_workflow", (
             "Read one saved or imported workflow by its id or name: everything list_saved_"
@@ -133,11 +134,24 @@ def _agent_said(ref) -> dict:
     return out
 
 
+# Returns: What Haskap is told when no listed workflow is named ``key`` (its id or name): that
+#   the person deleted it, when one in Trash is (harness.record.saved_workflows.in_trash), else
+#   that there is none.
+def not_found(key) -> str:
+    gone = store.in_trash(str(key or ""))
+    if gone is not None:
+        return (f"The person deleted the workflow {gone['name']}: it is in Trash, so it cannot be "
+                "read or used. Tell them plainly that it was deleted, and that they can restore "
+                "it from Trash (Settings, System, Trash) to use it again.")
+    return (f"There is no saved workflow {key!r} (it may have been deleted permanently); call "
+            "list_saved_workflows.")
+
+
 # read_saved_workflow. Returns: (what Haskap is told, is_error).
 def read_one(a: dict) -> tuple[str, bool]:
     r = store.find(str(a.get("id") or ""))
     if r is None:
-        return (f"There is no saved workflow {a.get('id')!r}; call list_saved_workflows."), True
+        return not_found(a.get("id")), True
     return json.dumps({k: r[k] for k in ("id", "name", "description", "kind", "inputs", "checks",
                                          "delivers", "shape", "used", "workflow")}
                       | {"steps": r["steps"] or steps_of(r["workflow"])}, indent=1), False
@@ -377,7 +391,7 @@ def taking(a: dict) -> tuple[dict, dict | None, list[str]]:
                           "from_workflow)")]
     rec = store.find(str(fw["id"]))
     if rec is None:
-        return a, None, [f"there is no saved workflow {fw['id']!r}: call list_saved_workflows"]
+        return a, None, [not_found(fw["id"])]
     gone = missing_agents(rec)
     if gone:
         # A step's saved agent was deleted (or that version is gone, or it is turned off): said

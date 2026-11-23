@@ -5,8 +5,10 @@
 #   "removed" record only (its code and catalog entry unchanged), left out of the @ list, the
 #   cards, a conversation's roster and every invitation (the page's, a typed /invite or
 #   @mention, Haskap's invite_guest and a survey's answer) until it is restored. Haskap itself
-#   is refused. A saved workflow that names a deleted agent says so and does not crash; one
-#   that uses it keeps it in Trash. list_agents never lists either kind.
+#   is refused. A saved workflow that names a deleted agent says so and does not crash; one of
+#   the earlier Designer's that uses it keeps it in Trash, while a saved workflow of the
+#   person's is named in Trash's list (its Delete permanently warns) and does not stop it.
+#   list_agents never lists either kind.
 # Used by: pytest.
 
 from __future__ import annotations
@@ -153,3 +155,31 @@ def test_a_workflow_naming_a_deleted_agent_says_so(team):  # noqa: F811
     with pytest.raises(agent_trash.TrashRefused, match="Independent implementation"):
         agent_trash.purge(judge)
     assert [x["id"] for x in agent_trash.items()] == [judge]
+
+
+# A saved workflow of the person's with a step the agent does does not stop Delete permanently,
+# as it does not stop Delete: Trash's list names it ("used_in", which the dialog says first),
+# and once the agent is gone for good the workflow says its step is missing.
+def test_purge_names_the_saved_workflows_that_use_the_agent_and_is_allowed(monkeypatch):
+    from harness.haskap_agents import catalog_view, workflow_recipes
+    from harness.record import saved_workflows
+
+    monkeypatch.setattr(planner, "install_problems", lambda doc, steps: [])
+    a = custom.create({"name": "Secret Spotter", "description": "Finds secrets.",
+                       "purpose": "Reports every hard-coded secret.",
+                       "capabilities": ["read_files"]})
+    steps, why = catalog_view.check_plan([{"saved_agent": "Secret Spotter",
+                                           "does": "reviews the change for secrets"}])
+    assert not why, why
+    saved_workflows.save(workflow_recipes.workflow_of_steps("Secret review", "", steps),
+                         name="Secret review", steps=workflow_recipes.plan_steps(steps))
+    agent_trash.trash("critic")
+    agent_trash.trash(a.id)
+    items = {x["id"]: x for x in agents_page.trash_answer("list")[1]["items"]}
+    assert items[a.id]["used_in"] == ["Secret review"]
+    assert "used_in" not in items["critic"], "a built-in guest is never deleted permanently"
+    status, out = agents_page.trash_answer("purge", a.id, {"confirm": True})
+    assert status == 200 and out["ok"], out
+    assert custom.get(a.id) is None and a.id not in [x["id"] for x in agent_trash.items()]
+    [card] = agents_page.workflows(None)
+    assert "was deleted" in card["steps"][0]["missing"], card["steps"]

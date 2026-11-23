@@ -146,7 +146,7 @@ async function customImportFile(file, trigger){
 //   to its project), Model (with Change, but for a guest), Made by and Joins; its models in order
 //   with its Spread models pill; a quiet footer with Duplicate and Export for an agent of the
 //   person's, and Delete); a workflow's View workflow (its steps in order, Haskap's checks, what
-//   it delivers) and View graph (a wide pop-up, drawn by page/graph.js); at the top right the
+//   it delivers, and a quiet footer with Rename and Delete, as its card's ⋯ has them) and View graph (a wide pop-up, drawn by page/graph.js); at the top right the
 //   Spread models button for all, then one split button: New agent ▾ (New workflow ▾ on the
 //   Workflows tab), whose ▾ holds Import an agent, Export all agents, Apply recommended setup and
 //   Restore previous models (on the Workflows tab: Import a workflow and Export all workflows,
@@ -216,7 +216,7 @@ const AW_CSS = `
 .aw-agent .aw-change[aria-expanded=true]{text-decoration-thickness:2px}
 .aw-agent .aw-change:focus-visible{outline:2px solid var(--link);outline-offset:2px;border-radius:min(4px,var(--r-cap))}
 .aw-maker{color:var(--link)}
-.aw-agent .aw-acts2 .aw-del{margin-left:auto}
+.aw-acts2 .aw-del{margin-left:auto}
 /* View agent's roster: its models in order, each with a grip, Move up, Move down and Remove. */
 .aw-roster{display:grid;gap:8px;margin-top:18px;padding-top:12px;border-top:1px solid var(--line-soft)}
 .aw-roster h4{margin:0;font-size:14px;font-weight:600;color:var(--ink)}
@@ -1111,6 +1111,83 @@ function awViewWorkflow(w){
   s.body.append(awRow('Its steps, in order', w.steps.length ? awList(w.steps.map(step), true) : el('p', 'dim', 'No steps.')));
   s.body.append(awRow('Haskap’s checks', awList(w.checks)));
   s.body.append(awRow('What it delivers', awList(w.delivers)));
+  // A quiet footer, as View agent's: Rename and Delete, for a saved or an imported workflow.
+  const acts = el('div', 'aw-acts2'); acts.dataset.part = 'workflow-actions';
+  const ren = el('button', 'ghost small', 'Rename'); ren.type = 'button'; ren.id = 'workflow-rename';
+  ren.setAttribute('aria-label', 'Rename ' + w.name);
+  ren.onclick = () => awRenameWorkflow(w, name => { const h = s.wrap.querySelector('.aw-pop-head h3'); if (h) h.textContent = name;
+    ren.setAttribute('aria-label', 'Rename ' + name); del.setAttribute('aria-label', 'Delete ' + name); });
+  const del = el('button', 'ghost small danger aw-del', 'Delete'); del.type = 'button'; del.id = 'workflow-delete';
+  del.setAttribute('aria-label', 'Delete ' + w.name); del.onclick = () => awDeleteWorkflow(w, s.close);
+  acts.append(ren, del); s.body.append(acts);
+}
+
+// Rename for workflow w (saved or imported), as a conversation or a project is renamed
+// (page/projects.js projAsk): a pop-up with its name, Cancel and Save. The name is checked as a new
+// workflow's is, and never one another workflow has (POST /api/agents/workflows/<id>/rename); a
+// refusal stays in the pop-up. Only its name changes: a plan made from it keeps the name it had.
+// Then the page is drawn again, `then(name)` is called and a Saved line says so.
+function awRenameWorkflow(w, then){
+  const {wrap, body, foot, close} = sheet('Rename workflow', 'rename-sheet');
+  wrap.dataset.part = 'workflow-rename-dialog';
+  const inp = el('input'); inp.type = 'text'; inp.value = w.name || ''; inp.maxLength = 60; inp.id = 'workflow-rename-input';
+  const lab = el('label', 'field-label', 'Name'); lab.htmlFor = inp.id;
+  const why = el('p', 'problem'); why.id = 'workflow-rename-why'; why.setAttribute('role', 'alert');
+  body.append(lab, inp, el('p', 'dim', 'Plans already made from it keep the name they had.'), why);
+  const cancel = el('button', null, 'Cancel'); cancel.type = 'button'; cancel.id = 'workflow-rename-cancel'; cancel.onclick = close;
+  const save = el('button', 'primary', 'Save'); save.type = 'button'; save.id = 'workflow-rename-save';
+  const go = async () => {
+    const name = inp.value.replace(/\s+/g, ' ').trim();
+    if (name === (w.name || '').replace(/\s+/g, ' ').trim()) { close(); return; }
+    save.disabled = true; cancel.disabled = true;
+    const r = await customSend('/api/agents/workflows/' + encodeURIComponent(w.id) + '/rename', 'POST', {name});
+    save.disabled = false; cancel.disabled = false;
+    if (!r || !r.ok) { why.textContent = customWhy(r) || 'Not renamed. Try again.'; inp.focus(); return; }
+    w.name = r.workflow.name; close();
+    if (typeof then === 'function') then(w.name);
+    notifySaved('Workflow renamed: ' + w.name + '.', {part: 'workflow-rename-toast'});
+    if (view.kind === 'profiles') render();
+  };
+  save.onclick = go; inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); go(); } };
+  foot.append(cancel, save);
+  setTimeout(() => { inp.focus(); inp.select(); }, 0);
+}
+
+// Delete for workflow w (saved or imported), as an agent is deleted (awDeleteAgent): it asks first
+// ("Delete this workflow?", what happens, Cancel and Delete), then moves it to Trash (POST
+// /api/agents/workflows/<id>/trash, harness.record.saved_workflows), closes `then` (View
+// workflow, when open), draws the page again and offers Undo in a Saved line. While it is in Trash
+// Haskap neither lists nor uses it; a plan already made from it keeps its own copy.
+function awDeleteWorkflow(w, then){
+  const {wrap, body, foot, close} = sheet('Delete this workflow?', 'delete-sheet');
+  wrap.dataset.part = 'workflow-delete-dialog';
+  body.append(el('p', 'del-why', '“' + w.name + '” moves to Trash. You can restore it from Trash until you delete it permanently there.'),
+    el('p', 'del-why dim', 'While it is in Trash, Haskap does not list or use it. '
+      + (w.used ? (w.used === 1 ? 'The plan made from it keeps its own copy and is not changed.'
+        : 'The ' + w.used + ' plans made from it keep their own copy and are not changed.')
+        : 'Nothing else changes.')));
+  const why = el('p', 'problem'); why.id = 'workflow-delete-why'; why.setAttribute('role', 'alert'); body.append(why);
+  const cancel = el('button', null, 'Cancel'); cancel.type = 'button'; cancel.id = 'workflow-delete-cancel'; cancel.onclick = close;
+  const del = el('button', 'primary danger', 'Delete'); del.type = 'button'; del.id = 'workflow-delete-confirm';
+  del.onclick = async () => {
+    del.disabled = true; cancel.disabled = true; del.textContent = 'Deleting…';
+    const r = await customSend('/api/agents/workflows/' + encodeURIComponent(w.id) + '/trash', 'POST', {});
+    if (!r || !r.ok) { del.disabled = false; cancel.disabled = false; del.textContent = 'Delete'; why.textContent = customWhy(r) || 'Not deleted. Try again.'; return; }
+    close(); if (typeof then === 'function') then();
+    if (typeof loadAgentTrash === 'function') loadAgentTrash();
+    awWorkflowUndoToast(w); if (view.kind === 'profiles') render();
+  };
+  foot.append(cancel, del);
+  setTimeout(() => cancel.focus(), 0);
+}
+// The Saved line after a workflow is deleted: "Moved to Trash: <name>." with Undo (POST
+// /api/agents/workflows/<id>/restore), as awUndoToast says it for an agent.
+function awWorkflowUndoToast(w){
+  notifySaved('Moved to Trash: ' + w.name + '.', {part: 'trash-toast', announce: 'Moved to Trash: ' + w.name + '. Undo is available.',
+    undo: {id: 'workflow-trash-undo', onClick: async () => {
+      const r = await customSend('/api/agents/workflows/' + encodeURIComponent(w.id) + '/restore', 'POST', {});
+      if (typeof loadAgentTrash === 'function') loadAgentTrash();
+      customNote(r && r.ok ? 'Restored.' : (customWhy(r) || 'Not restored.')); if (view.kind === 'profiles') render(); }}});
 }
 
 // View graph: workflow w's graph in a wide pop-up.
@@ -1144,6 +1221,16 @@ function awCard(x, kind, opts){
     more.onclick = e => { e.preventDefault(); e.stopPropagation();
       openConvMenu(more, {id: x.id, label: x.name, items: [{id: 'agent-menu-delete', label: 'Delete agent', danger: true,
         run: () => awDeleteAgent(x)}]}); };
+    c.append(more);
+  }
+  // A workflow's ⋯ on the Workflows tab, as an agent's: Rename workflow and Delete workflow.
+  if (kind === 'workflow' && (x.saved || x.imported) && typeof openConvMenu === 'function') {
+    const more = el('button', 'aw-card-more', '⋯'); more.type = 'button'; more.dataset.part = 'workflow-card-more';
+    more.setAttribute('aria-label', 'More for ' + x.name); more.setAttribute('aria-haspopup', 'menu'); more.title = 'More actions';
+    more.onclick = e => { e.preventDefault(); e.stopPropagation();
+      openConvMenu(more, {id: x.id, label: x.name, items: [
+        {id: 'workflow-menu-rename', label: 'Rename workflow', run: () => awRenameWorkflow(x)},
+        {id: 'workflow-menu-delete', label: 'Delete workflow', danger: true, run: () => awDeleteWorkflow(x)}]}); };
     c.append(more);
   }
   const acts = el('div', 'aw-acts');
