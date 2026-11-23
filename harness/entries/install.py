@@ -31,6 +31,7 @@
 
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import json
 import os
@@ -309,6 +310,32 @@ def _marker_write(folder: Path, text: str) -> None:
         out.write(text.encode())
 
 
+# Puts ``entry``'s new installation ``work`` in place at ``dest`` (its install_dir), holding
+# the entry's lock (_entry_lock), so two processes installing it never remove and rename over
+# each other. When ``dest`` already holds it as pinned (another process installed it while
+# this one was working), that one is kept and ``work`` is left to its temporary folder.
+def _replace(entry: Entry, work: Path, dest: Path) -> None:
+    with _entry_lock(entry):
+        if installed(entry) == dest:
+            return
+        shutil.rmtree(dest, ignore_errors=True)
+        work.rename(dest)
+
+
+# Holds ``entry``'s installation lock: an flock on .lock-<id> in the entries folder, beside
+# its own folder (which an uninstall renames aside), released when the block ends.
+@contextmanager
+def _entry_lock(entry: Entry):
+    lock = install_dir(entry).parent.parent / f".lock-{entry.id}"
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(lock, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
 # Returns: The installation of ``entry`` as pinned (its folder), or None when it is not
 #   installed or what is there was installed for another pin.
 def installed(entry: Entry) -> Path | None:
@@ -531,8 +558,7 @@ def _pip_venv(entry: Entry, *, index_url: str = "", data_url: str = "") -> str:
             _say("Installing its Node packages")
             _adapter_node_packages(entry, work, Path(tmp))
         _write_marker(entry, work, fetched)
-        shutil.rmtree(dest, ignore_errors=True)
-        work.rename(dest)
+        _replace(entry, work, dest)
     return (f"{entry.manifest.name} installed at {dest} (every dependency checked against "
             "the lockfile's hashes" + (", every data file against its sha256"
                                        if entry.manifest.install.data else "") + ")")
@@ -764,8 +790,7 @@ def _npm_ci(entry: Entry, *, index_url: str = "", data_url: str = "") -> str:
                         + (proc.stderr.strip().splitlines() or ["no detail"])[-1][:300])
             _fetch_data(entry, work, Path(tmp), data_url, fetched)
         _write_marker(entry, work, fetched)
-        shutil.rmtree(dest, ignore_errors=True)
-        work.rename(dest)
+        _replace(entry, work, dest)
     built = (f", then built by {', '.join('npm run ' + s for s in m.build)}"
              if m.build else "")
     return (f"{entry.manifest.name} installed at {dest} (every package checked against the "
@@ -1400,8 +1425,7 @@ def _release(entry: Entry, *, index_url: str = "") -> str:
             _venv_into(entry, uv, work, Path(tmp))
             _environments_into(entry, uv, work, Path(tmp), "", index_url)
         _write_marker(entry, work, sources)
-        shutil.rmtree(dest, ignore_errors=True)
-        work.rename(dest)
+        _replace(entry, work, dest)
     return (f"{entry.manifest.name} {entry.manifest.upstream.tag} installed at {dest} "
             "(every download checked against its pinned sha256)")
 

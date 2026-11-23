@@ -5,7 +5,8 @@
 #   sha256 differs, an archive holding a path or a link that leads out, a program missing
 #   from the download, a platform it is not pinned for and an edited upstream copy are each
 #   refused with nothing installed; a zip's chain of links never carries a member out, the
-#   marker and the program's mode are never written through a link. Also checks the manifest's release fields.
+#   marker and the program's mode are never written through a link, and two processes
+#   installing one entry take turns. Also checks the manifest's release fields.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # No real release is downloaded: a local stand-in serves the files at their URL paths
@@ -16,6 +17,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 
 import pytest
 import yaml
@@ -230,6 +232,50 @@ def test_a_program_is_never_made_executable_through_a_link_leading_out(world, tm
     with pytest.raises(InstallError, match="leads out"):
         install._chmod_inside(work, work / "bin" / "tool", 0o755)
     assert (outside / "tool").stat().st_mode & 0o777 == 0o600
+
+
+def test_an_installation_waits_for_another_process_installing_the_same_entry(world):
+    import fcntl
+    import threading
+
+    entry = world["write"](_release(_sha(world["archive"]), _sha(DATA)))
+    lock = install.install_dir(entry).parent.parent / f".lock-{entry.id}"
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(lock, os.O_RDWR | os.O_CREAT)        # another process's hold on it
+    fcntl.flock(fd, fcntl.LOCK_EX)
+    failed: list[BaseException] = []
+
+    def run():
+        try:
+            install.install(entry, index_url=world["rel"].url)
+        except BaseException as exc:  # noqa: BLE001
+            failed.append(exc)
+
+    t = threading.Thread(target=run)
+    t.start()
+    t.join(3)
+    try:
+        assert t.is_alive() and install.installed(entry) is None
+    finally:
+        os.close(fd)
+        t.join(30)
+    assert not failed and install.installed(entry) == install.install_dir(entry)
+
+
+def test_an_installation_another_process_finished_meanwhile_is_kept(world, monkeypatch):
+    entry = world["write"](_release(_sha(world["archive"]), _sha(DATA)))
+    dest = install.install_dir(entry)
+    marker = install._write_marker
+
+    def theirs_first(e, work, fetched):
+        marker(e, work, fetched)
+        shutil.copytree(work, dest, symlinks=True)       # the other process's rename
+        (dest / "theirs").write_text("in use\n")
+
+    monkeypatch.setattr(install, "_write_marker", theirs_first)
+    install.install(entry, index_url=world["rel"].url)
+    assert (dest / "theirs").read_text() == "in use\n"
+    assert install.installed(entry) == dest
 
 
 def test_a_zip_release_keeps_its_executable_bits(world):
