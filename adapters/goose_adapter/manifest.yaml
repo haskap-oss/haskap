@@ -5,7 +5,8 @@
 #   adapters/goose_adapter/runner.py, tests/entries/test_goose_adapter.py.
 #
 # The build is one program (Rust), checked against the sha256 GitHub records for the release
-# asset; its source at the same commit is in catalog_upstream/goose, and every crate its Cargo.lock
+# asset (goose publishes no checksums file; the x86_64-apple-darwin pin is the sha256 of the
+# published asset, taken 2026-11-23, GitHub's recorded digest being unreadable from here); its source at the same commit is in catalog_upstream/goose, and every crate its Cargo.lock
 # names is under an open-source licence (checked at crates.io when pinned; THIRD_PARTY_NOTICES).
 # Its build can also run models on this computer (local inference): never used here, its
 # provider is always Haskap's proxy, and its jail has no network to fetch a model.
@@ -46,6 +47,13 @@ install:
       sha256: 25d703112d5eacd5b5d2e880b4fd85d980de1c9d15ac42af939b9fb22ac895f9
       unpack: tar.gz
       size: 56772018
+    # The build for a Mac on Intel, the same release's asset (its one program at the archive's
+    # root, as every other build of this release has it).
+    darwin-x64:
+      url: https://github.com/aaif-goose/goose/releases/download/v1.59.1/goose-x86_64-apple-darwin.tar.gz
+      sha256: 0cbc48b9cc8b5d104dba736186de7275dcab7fc360aab07163ea9eee03314362
+      unpack: tar.gz
+      size: 58968074
   program: goose
 entry_points:
   - id: solve

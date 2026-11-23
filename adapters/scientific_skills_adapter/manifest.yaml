@@ -88,6 +88,10 @@ source:
 install:
   # TinyTeX v2026.11 (rstudio/tinytex-releases, its own published sha256), unpacked rootless.
   method: release
+  # Linux only so far: TinyTeX publishes a macOS universal build of this release
+  # (TinyTeX-v2026.11.tgz, its programs under bin/universal-darwin), but every TeX program is
+  # named here under bin/x86_64-linux and pdftoppm comes from Ubuntu's poppler, which publishes
+  # no macOS build, so a Mac needs per-platform tool paths and another pdftoppm.
   release:
     linux-x64:
       url: https://github.com/rstudio/tinytex-releases/releases/download/v2026.11/TinyTeX-linux-x86_64-v2026.11.tar.xz
