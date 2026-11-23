@@ -398,6 +398,37 @@ def test_the_guest_gets_haskaps_own_files_and_its_linux_setup_without_sudo(monke
     assert len(calls) == 3
 
 
+# Haskap's own data, settings and state (provider keys, sign-ins, runs), wherever they are in
+# the checkout, a move's backups of them, and the checkout's dotenv files never reach the
+# guest: only Haskap's code is copied there.
+def test_the_guest_never_gets_the_persons_data_or_dotenv_files(monkeypatch, tmp_path):
+    import harness.paths
+
+    src = tmp_path / "haskap"
+    (src / "harness").mkdir(parents=True)
+    (src / "harness" / "x.py").write_text("")
+    (src / "setup.sh").write_text("#!/bin/sh\n")
+    (src / ".env").write_text("OPENAI_API_KEY=sk-secret\n")
+    (src / ".env.example").write_text("OPENAI_API_KEY=\n")
+    (src / "mydata" / "config").mkdir(parents=True)
+    (src / "mydata" / "config" / "keys.json").write_text("{}")
+    (src / "haskap-data.before-move" / "config").mkdir(parents=True)
+    (src / "haskap-data.before-move" / "config" / "keys.json").write_text("{}")
+    monkeypatch.setattr(harness.paths, "harness_root", lambda: src)
+    monkeypatch.setattr(harness.paths, "haskap_home", lambda: src / "mydata")
+    monkeypatch.setattr(harness.paths, "config_dir", lambda: src / "mydata" / "config")
+    monkeypatch.setattr(harness.paths, "state_dir", lambda: src / "mydata" / "state")
+    with local_vm._source_archive(src) as fh, tarfile.open(fileobj=fh, mode="r:gz") as tar:
+        names = [n.removeprefix("./") for n in tar.getnames()]
+    assert "harness/x.py" in names and "setup.sh" in names and ".env.example" in names
+    assert ".env" not in names
+    assert not any(n.startswith(("mydata", "haskap-data")) for n in names)
+    # A data folder that is the checkout itself: nothing is sent.
+    monkeypatch.setattr(harness.paths, "haskap_home", lambda: src)
+    with pytest.raises(MachineError), local_vm._source_archive(src):
+        pass
+
+
 def test_status_says_what_the_page_shows(monkeypatch):
     assert local_vm.status()["state"] == "unavailable"
     monkeypatch.setattr(local_vm, "unavailable", lambda: "")
