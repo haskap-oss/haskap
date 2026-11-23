@@ -52,6 +52,7 @@ from __future__ import annotations
 
 import contextlib
 import contextvars
+import functools
 import os
 import sys
 from pathlib import Path
@@ -128,6 +129,29 @@ def config_dir() -> Path:
 # Returns: The state folder: <root>/state, or $XDG_STATE_HOME/haskap under the
 #   isolation layout. Does not create it.
 def state_dir() -> Path:
+    # Polled endpoints ask for it thousands of times a request, and each answer walks the
+    # layout, two file checks and the real-data refusal. Outside a test it is worked out
+    # again only when an environment variable it depends on (or the working directory)
+    # changes; under a test it is always worked out, so every refusal stays live.
+    if test_mode() or _REFERENCE.get():
+        return _state_dir()
+    key = (*(os.environ.get(k) for k in _STATE_ENV), os.getcwd())
+    hit = _STATE_MEMO.get("hit")
+    if hit is not None and hit[0] == key:
+        return hit[1]
+    value = _state_dir()
+    _STATE_MEMO["hit"] = (key, value)
+    return value
+
+
+# The environment variables state_dir() depends on.
+_STATE_ENV = (LAYOUT_ENV, HOME_ENV, "XDG_STATE_HOME", "XDG_DATA_HOME", "HOME", "HASKAP_REAL_DATA",
+              "HASKAP_TEST_MODE")
+_STATE_MEMO: dict = {}
+
+
+# Returns: state_dir() worked out afresh.
+def _state_dir() -> Path:
     if layout() == "xdg":
         return _root(_xdg("XDG_STATE_HOME", ".local/state") / APP)
     return _root(haskap_home() / "state")
@@ -401,7 +425,7 @@ def _runs_pytest(argv: list[bytes]) -> bool:
 #   command line alone; the walk ends at one whose command line or stat cannot
 #   be read (where /proc ends: another PID namespace, not Linux).
 def _ancestor_under_test() -> bool:
-    if _ANCESTRY[0] == os.getpid():
+    if _ANCESTRY[0]:                    # worked out in this process (a fork forgets it)
         return _ANCESTRY[1]
     mark = TEST_MODE_ENV.encode() + b"="
     found, pid, seen = False, os.getppid(), 0
@@ -424,6 +448,10 @@ def _ancestor_under_test() -> bool:
         pid = parent
     _ANCESTRY[:] = [os.getpid(), found]
     return found
+
+
+# A forked child is another process with other ancestors: it works the answer out again.
+os.register_at_fork(after_in_child=lambda: _ANCESTRY.__setitem__(slice(None), [0, False]))
 
 
 # Returns: True when this process runs under a test: HASKAP_TEST_MODE is set
@@ -842,7 +870,14 @@ def publications_root() -> Path:
 # before harness is importable; tests/execution/test_run_history.py checks the
 # two agree.
 def harness_root() -> Path:
-    here = Path(__file__).resolve()
+    return _harness_root(__file__)
+
+
+# Returns: harness_root() for this file, worked out once (it resolves links, and is asked
+#   for on every settings read).
+@functools.lru_cache(maxsize=4)
+def _harness_root(file: str) -> Path:
+    here = Path(file).resolve()
     for candidate in here.parents:
         if candidate.name == "harness":
             return candidate.parent

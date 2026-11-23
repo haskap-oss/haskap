@@ -488,8 +488,18 @@ const npPlural = (n, one, many) => n + ' ' + (n === 1 ? one : (many || one + 's'
 const npClock = s => { s = Math.max(0, Math.floor(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
 function npDur(s){ s = Math.max(0, Math.round(s)); if (s < 60) return s + ' s'; const m = Math.floor(s / 60), r = s % 60; return m + ' min' + (r ? ' ' + r + ' s' : ''); }
 // A live timer since epoch seconds t0, ticked by npTlTick.
-function npTimer(t0){ const t = el('span', 'np-tl-timer', npClock(npTlNow() - Number(t0 || 0))); t.dataset.t0 = String(t0 || 0); t.dataset.part = 'np-tl-timer'; return t; }
-setInterval(() => { for (const t of document.querySelectorAll('.np-tl-timer[data-t0]')) t.textContent = npClock(npTlNow() - Number(t.dataset.t0)); }, 500);
+function npTimer(t0){ const t = el('span', 'np-tl-timer', npClock(npTlNow() - Number(t0 || 0))); t.dataset.t0 = String(t0 || 0); t.dataset.part = 'np-tl-timer'; npTlWake(); return t; }
+// Ticks the live timers every half second while any is on the page and the page shows; no timer
+// runs otherwise (npTimer and the page coming back start it again).
+let npTlTimer = 0;
+function npTlTick(){
+  npTlTimer = 0; if (document.hidden) return;
+  const timers = document.querySelectorAll('.np-tl-timer[data-t0]');
+  for (const t of timers) t.textContent = npClock(npTlNow() - Number(t.dataset.t0));
+  if (timers.length) npTlTimer = setTimeout(npTlTick, 500);
+}
+function npTlWake(){ if (!npTlTimer && !document.hidden) npTlTimer = setTimeout(npTlTick, 500); }
+document.addEventListener('visibilitychange', npTlWake);
 
 // A step's mark: the small arcs while it runs, else its state's mark from page/status.js.
 function npTlMark(state){

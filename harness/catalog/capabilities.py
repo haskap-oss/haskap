@@ -262,6 +262,25 @@ def sources() -> dict[str, str]:
 # Errors: Raises ValueError when a record is not a mapping (never read as a
 #   list of capabilities).
 def models() -> dict[str, dict]:
+    # Inside a catalogue pin (harness.catalog.pinned) one answer serves the block, which
+    # only reads it: a pick asks for the table for every model it checks.
+    from harness.catalog import pin_memo
+    from harness.providers import client_models
+
+    memo = pin_memo()
+    key = client_models.token()
+    if memo is not None:
+        hit = memo.get("models")
+        if hit is not None and hit[0] == key and hit[1] is raw():
+            return hit[2]
+    out = _models()
+    if memo is not None:
+        memo["models"] = (key, raw(), out)
+    return out
+
+
+# Returns: models() worked out afresh.
+def _models() -> dict[str, dict]:
     out = {}
     for k, v in (raw().get("models") or {}).items():
         if not isinstance(v, dict):

@@ -17,6 +17,8 @@ const plan={startupSettle:seconds('STARTUP_SETTLE')||5,startup:seconds('STARTUP'
 const host=path.resolve(env.HASKAP_IDLE_FOOTPRINT_HOST||path.join(__dirname,'..','..','..','desktop','electron'));
 // A throwaway profile: never the developer's real Haskap data or single-instance lock.
 app.setPath('userData',fs.mkdtempSync(path.join(os.tmpdir(),'haskap-idle-footprint-')));
+// The Linux first start offers install sizes before Start; the probe measures an installed app.
+fs.writeFileSync(path.join(app.getPath('userData'),'install-choice.json'),JSON.stringify({size:'light',state:'installed',installed:'light'})+'\n');
 const runtime=require(path.join(host,'runtime.cjs'));
 runtime.prepareRoot=()=>host;
 runtime.stopLocal=async()=>{};

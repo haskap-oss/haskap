@@ -19,6 +19,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import os
 import re
@@ -509,7 +510,23 @@ def listing(tickets_root: Path) -> list[dict]:
         files = sorted(root.glob("*.jsonl"))
     except OSError:
         return []
+    from harness.runtime import record_scope
+
     for p in files:
+        # A file's summary is worked out again only when the file changed: the list is
+        # polled, and parsing every conversation each time grows with their number.
+        try:
+            st = p.stat()
+            stamp = (st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+        except OSError:
+            stamp = None
+        key = str(p)
+        hit = _LISTED.get(key)
+        if (stamp is not None and hit is not None and hit[0] == stamp
+                and record_scope.check("session", p.stem, tickets_root=tickets_root)):
+            if hit[1] is not None:
+                out.append(_row_copy(hit[1]))
+            continue
         try:
             s = load(tickets_root, p.stem)
         except UnsupportedSession as exc:
@@ -522,29 +539,47 @@ def listing(tickets_root: Path) -> list[dict]:
                         "reason": str(exc), "turns": 0, "awaiting_human": False,
                         "ticket_path": "", "updated": "", "spend_usd": 0.0})
             continue
-        if s.designer:
-            continue        # the earlier Designer's: old records get no viewer
-        out.append({
-            "session_id": s.session_id,
-            "objective": s.objective[:160],
-            "status": s.status,
-            "turns": len(s.turns),
-            "awaiting_human": s.awaiting_human,
-            "needs_agent": s.needs_agent,
-            "ticket_path": s.ticket_path,
-            "created": s.created,
-            "updated": s.updated,
-            "spend_usd": s.spend_usd,
-            "mode": s.mode,
-            "operation": s.operation,
-            "run_ids": s.run_ids,
-            "last_turn_ts": s.turns[-1].ts if s.turns else "",
-            **({"clarification": {"run_id": s.clarification.get("run_id", ""),
-                                  "state": s.clarification.get("state", "")}}
-               if s.clarification else {}),
-        })
+        row = None if s.designer else _summary(s)   # (the earlier Designer's: no viewer)
+        if stamp is not None:
+            if len(_LISTED) > 5000:
+                _LISTED.clear()
+            _LISTED[key] = (stamp, row)
+        if row is not None:
+            out.append(_row_copy(row))
     # Newest first by the time each session recorded, not by file times.
     return sorted(out, key=lambda r: r["updated"], reverse=True)
+
+
+# Each readable session file's summary with the file's stamp it was made from, by path.
+_LISTED: dict[str, tuple[tuple, dict | None]] = {}
+
+
+# Returns: A copy of a summary its caller may change (the lists and mappings in it too).
+def _row_copy(row: dict) -> dict:
+    return {k: (copy.deepcopy(v) if isinstance(v, list | dict) else v) for k, v in row.items()}
+
+
+# Returns: A session as listing() shows it.
+def _summary(s: Session) -> dict:
+    return {
+        "session_id": s.session_id,
+        "objective": s.objective[:160],
+        "status": s.status,
+        "turns": len(s.turns),
+        "awaiting_human": s.awaiting_human,
+        "needs_agent": s.needs_agent,
+        "ticket_path": s.ticket_path,
+        "created": s.created,
+        "updated": s.updated,
+        "spend_usd": s.spend_usd,
+        "mode": s.mode,
+        "operation": s.operation,
+        "run_ids": s.run_ids,
+        "last_turn_ts": s.turns[-1].ts if s.turns else "",
+        **({"clarification": {"run_id": s.clarification.get("run_id", ""),
+                              "state": s.clarification.get("state", "")}}
+           if s.clarification else {}),
+    }
 
 
 # The session files whose unsupported format was already logged by this process.

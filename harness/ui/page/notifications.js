@@ -116,9 +116,18 @@ button.notif-bell[aria-expanded=true]{background:var(--panel);color:var(--ink)}
 // What the page last read of the list, and what it shows of it.
 const NOTIF = {items: [], needs: 0, unread: 0, settings: null, loaded: false, known: new Set(),
   cards: new Map(), panel: null, seen: new Map(), timer: 0, busy: false, alerted: new Map(), shownOs: new Map()};
-// How often the list is read: while the page shows, and while it is away (a hidden tab's timers are
-// slowed by the browser anyway).
-const NOTIF_POLL = 3000, NOTIF_POLL_AWAY = 6000, NOTIF_DONE_MS = 20000;
+// How often the list is read: every 3 s while the page shows and is in use (the page's own poll
+// at its fast pace: work live or input in the last minute, index.html pollEvery); every 10 s while
+// it shows but nobody uses it, and while it is away (hidden or unfocused: what finishes is still
+// alerted, at most 10 s late). Input brings the 3 s pace back at once (notifInput).
+const NOTIF_POLL = 3000, NOTIF_POLL_IDLE = 10000, NOTIF_POLL_AWAY = 10000, NOTIF_DONE_MS = 20000;
+// The list's pace now (see above).
+function notifPace(){
+  if (notifAway()) return NOTIF_POLL_AWAY;
+  try { if (typeof pollEvery === 'function' && typeof POLL_IDLE !== 'undefined' && pollEvery() >= POLL_IDLE) return NOTIF_POLL_IDLE; }
+  catch (_) {}
+  return NOTIF_POLL;
+}
 // In the desktop app (desktop/electron, whose page says Electron in its user agent): its fixed
 // application actions, asked for as the page's other ones are (window.open of a haskap://app
 // address, which the app intercepts and checks: policy.appAction); null in a browser.
@@ -150,9 +159,17 @@ async function notifSend(what, body){
 // Reads the list again after `wait` ms, then on its pace.
 function notifSchedule(wait){
   clearTimeout(NOTIF.timer);
-  NOTIF.timer = setTimeout(async () => { await notifPoll(); notifSchedule(); },
-    wait != null ? wait : notifAway() ? NOTIF_POLL_AWAY : NOTIF_POLL);
+  if (wait == null) wait = notifPace();
+  NOTIF.due = Date.now() + wait;
+  NOTIF.timer = setTimeout(async () => { await notifPoll(); notifSchedule(); }, wait);
 }
+// The person did something in the shown page: a read at the 3 s pace if the idle one has it later.
+function notifInput(){
+  if (!NOTIF.started || !NOTIF.loaded || notifAway()) return;
+  if (NOTIF.due - Date.now() > NOTIF_POLL) notifSchedule(NOTIF_POLL);
+}
+for (const e of ['pointerdown', 'keydown', 'wheel', 'touchstart'])
+  document.addEventListener(e, notifInput, {capture: true, passive: true});
 
 // Whether item it comes from what is open in a visible, focused page (its conversation or its
 // run), or is an answer drawn there a moment ago (notifSeen).

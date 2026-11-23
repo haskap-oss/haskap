@@ -2460,9 +2460,9 @@ async function loadPlanner(){
 }
 // What the composer says is read from the saved profile and the connections as
 // they are now: asked again when the person comes back from Agent profiles or
-// Model providers (where either changes), and every few seconds while the new
+// Model providers (where either changes), and every 30 seconds while the new
 // conversation is open, never from what the page read at its start.
-const plannerStale = () => !plannerAt || Date.now() - plannerAt > 4000;
+const plannerStale = (age = 4000) => !plannerAt || Date.now() - plannerAt > age;
 // Haskap's selected model and connection from the last reading, or null.
 function plannerPicked(){ return (plannerOpts || {}).selected || null; }
 // The composer's billing sentence for Haskap on connection c: simulated, subscription or
@@ -7419,7 +7419,9 @@ async function poll(){
     // What a connection can do changes when a call completes or is refused: the cards and the Task
     // Planner's line are read again from the local records (nothing is asked of a provider).
     if (document.getElementById('provider-cards') && !document.hidden && Date.now() - provPolled > 4000) { provPolled = Date.now(); await refreshRoutes('', null, true); }
-    if (view.kind === 'none' && !document.hidden && plannerStale()) await loadPlanner();
+    // The poll reads it at most every 30 s (it costs the server the most of the page's reads);
+    // the person's own steps read it again at once (plannerStale: 4 s).
+    if (view.kind === 'none' && !document.hidden && plannerStale(30000)) await loadPlanner();
     else if (view.kind === 'session') {
       const s = await api('/api/session/' + view.id);
       if (!document.hidden && view.kind === 'session' && view.id === s.session_id) {

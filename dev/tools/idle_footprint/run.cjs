@@ -39,7 +39,7 @@ function serveStatic(pageFile){
 }
 async function signIn(base,mailbox){
   const post=async(route,body)=>{const response=await fetch(new URL(route,base),{method:'POST',headers:{'content-type':'application/json',origin:new URL(base).origin},body:JSON.stringify(body)});return[response.status,await response.json().catch(()=>({}))];};
-  const codesIn=async()=>[...(await (await fetch(mailbox)).text()).matchAll(/Your Haskap code is (\d{6})/g)].map(match=>match[1]);
+  const codesIn=async()=>[...(await (await fetch(mailbox)).text()).matchAll(/Your Haskap(?: OSS)?(?: sign-in)? code is (\d{6})/g)].map(match=>match[1]);
   const before=(await codesIn()).length;
   const [status,pending]=await post('/api/auth/sign-in',{email:options.email||'owner@example.org',password:options.password||'standin owner passphrase 42'});
   if(status!==200)throw Error('sign-in failed: HTTP '+status);
