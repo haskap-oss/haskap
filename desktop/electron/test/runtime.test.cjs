@@ -40,7 +40,9 @@ test('the packing hook refuses a Mac package without a verified runtime',async()
  const out=fs.mkdtempSync(path.join(os.tmpdir(),'haskap-pack-'));const resources=path.join(out,'Haskap.app','Contents','Resources');fs.mkdirSync(resources,{recursive:true});
  await assert.rejects(afterPack({electronPlatformName:'darwin',appOutDir:out}),/no bundled Python runtime/);
  fs.cpSync(fakeRuntime(),path.join(resources,'runtime'),{recursive:true,verbatimSymlinks:true});
- await afterPack({electronPlatformName:'darwin',appOutDir:out});
+ const compile=afterPack.compileSource,compiled=[];afterPack.compileSource=r=>compiled.push(r);
+ try{await afterPack({electronPlatformName:'darwin',appOutDir:out});}finally{afterPack.compileSource=compile;}
+ assert.deepEqual(compiled,[path.join(resources,'runtime')]);
  fs.writeFileSync(path.join(resources,'runtime','python','extra.py'),'');
  await assert.rejects(afterPack({electronPlatformName:'darwin',appOutDir:out}),/differs/);
  await afterPack({electronPlatformName:'linux',appOutDir:out});
@@ -60,4 +62,15 @@ test('a built Mac package carries the runtime its manifest describes',{skip:!pro
  assert.match(result.platform,/^darwin-(arm64|x64)$/);assert.equal(result.python,'3.12.16');assert(result.files>1000);
  const recorded=manifest.readManifest(runtime);const pins=fs.readFileSync(path.join(__dirname,'..','..','..','config','toolchains.yaml'),'utf8');
  assert(pins.includes(recorded.python.sha256)&&pins.includes(recorded.python.url),'the bundled Python archive is the pinned one');
+});
+test('the packing hook compiles Haskap\'s source to hash-checked bytecode, stale caches gone',{skip:process.platform==='win32'},()=>{
+ const res=fs.mkdtempSync(path.join(os.tmpdir(),'haskap-src-'));const bin=path.join(res,'runtime','python','bin');fs.mkdirSync(bin,{recursive:true});
+ const which=require('node:child_process').spawnSync('/bin/sh',['-c','command -v python3'],{encoding:'utf8'}).stdout.trim();fs.symlinkSync(which,path.join(bin,'python3.12'));
+ const pkg=path.join(res,'Haskap','harness');fs.mkdirSync(path.join(pkg,'__pycache__'),{recursive:true});fs.writeFileSync(path.join(pkg,'__pycache__','stale.cpython-312.pyc'),'x');fs.writeFileSync(path.join(pkg,'m.py'),'X = 1\n');
+ afterPack.compileSource(path.join(res,'runtime'));
+ const caches=fs.readdirSync(path.join(pkg,'__pycache__'));assert(!caches.includes('stale.cpython-312.pyc'));
+ const pyc=caches.find(n=>n.startsWith('m.')&&n.endsWith('.pyc'));assert(pyc);
+ assert.equal(fs.readFileSync(path.join(pkg,'__pycache__',pyc)).readUInt32LE(4),1,'unchecked-hash flags');
+ fs.writeFileSync(path.join(pkg,'bad.py'),'def (');afterPack.compileSource(path.join(res,'runtime'));
+ fs.unlinkSync(path.join(bin,'python3.12'));assert.throws(()=>afterPack.compileSource(path.join(res,'runtime')),/could not compile/);
 });
