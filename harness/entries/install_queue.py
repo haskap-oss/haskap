@@ -218,7 +218,10 @@ class Installs:
                 for i in self.order:
                     if self.jobs[i]["state"] == QUEUED:
                         self.jobs[i]["phase"] = "Waiting for the install before it"
-            self._install(nxt)
+            try:
+                self._install(nxt)
+            except Exception as exc:  # noqa: BLE001 - a job must never stay installing
+                self._set(nxt, state=FAILED, error=plain_error(nxt, exc), phase="")
 
     # Sets the job of ``entry_id`` (fields), under the lock.
     def _set(self, entry_id: str, **fields) -> None:

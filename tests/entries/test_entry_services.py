@@ -253,3 +253,24 @@ def test_its_service_scheduled_and_setup_points_are_never_a_plans_steps(hermes):
     for point in ("gateway", "cron", "extras"):
         assert "not a step a plan can run" in catalog_view.step_refusal(e.id, point)
     assert catalog_view.step_refusal(e.id, "solve") == ""
+
+
+def test_a_second_scheduled_run_never_starts_while_one_still_runs_on_the_same_limit(hermes):
+    _e, _p, runs = hermes
+    h = homes.home("hermes-agent")
+    (h / "cron").mkdir()
+    job = {"id": "j1", "name": "A", "schedule": {"display": "hourly"}, "enabled": True,
+           "next_run_at": "2026-01-01T08:00:00+00:00"}
+    (h / "cron" / "jobs.json").write_text(json.dumps({"jobs": [job]}))
+    now = 1_800_000_000.0
+    schedules.tick(_State(), now)
+    assert len(runs.started) == 1
+    # Its first run is still going (its job not advanced yet) when another time falls due:
+    # two runs would each be given the whole of what is left of one limit.
+    job["next_run_at"] = "2026-01-01T09:00:00+00:00"
+    (h / "cron" / "jobs.json").write_text(json.dumps({"jobs": [job]}))
+    schedules.tick(_State(), now + 3600)
+    assert len(runs.started) == 1
+    runs.runs["run-1"]["state"] = "completed"
+    schedules.tick(_State(), now + 7200)
+    assert len(runs.started) == 2
