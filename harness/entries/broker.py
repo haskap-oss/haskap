@@ -590,6 +590,10 @@ class _Launch:
                 raise Refused(f"{self.entry.manifest.name} cannot be kept in a sandbox: {why}")
             if self.win is not None:
                 self.win.close()
+            # What launches that died left behind (their grants and containers) is undone
+            # first, so one crash never stops the next launch (only dead launchers' ledgers).
+            with contextlib.suppress(OSError):
+                windows_jail.sweep()
             try:
                 # Its memory and process limits are its job's own (no systemd scope here).
                 self.win = windows_jail.build(self.layout, self.argv,

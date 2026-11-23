@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import re
+import sys
 from dataclasses import asdict, dataclass
 
 # The launcher's exit code when the jail could not be made (harness.runtime.windows_launch).
@@ -76,14 +77,14 @@ def diagnose(text: str, exit_code: int | None = None) -> Remedy | None:
             return _remedy(
                 "sandbox_off", "Native Windows runs are switched off",
                 "HASKAP_NATIVE_WORKFLOWS is 0, so no entry runs natively on this PC.",
-                "Run it with the container backend (the desktop app's default) instead.",
+                "Run it in the desktop app's default Docker backend, or turn native runs back on.",
                 "use_container_backend")
         return _remedy(
             "sandbox_unverified", "The Windows sandbox did not pass its checks",
             "Before any entry runs, Haskap checks that the sandbox really keeps it in; "
             "a check failed: " + t.split("did not pass:", 1)[-1].strip(),
-            "Check the sandbox again now (a passing check is kept); if it still fails, run "
-            "it with the container backend instead.",
+            "Try again: Haskap checks the sandbox again first (a failed check is kept for a "
+            "minute); if it still fails, run it in the desktop app's default Docker backend.",
             "recheck_sandbox")
     m = _BATCH.search(t)
     if m:
@@ -92,14 +93,15 @@ def diagnose(text: str, exit_code: int | None = None) -> Remedy | None:
             "batch_program", "A script file cannot be started in the sandbox",
             f"{name} is a .bat or .cmd file, which Windows runs through cmd.exe; cmd.exe acts "
             "on & | < > ^ in the arguments however they are quoted.",
-            "Start the program the script wraps instead (for an npm script, node.exe with the "
-            "script's .js file).",
+            "Run the program the script wraps instead (for an npm script, node.exe with the "
+            "script's .js file), or use a step whose command starts an .exe.",
             "run_wrapped_program")
     if any(r in t for r in _windows_refusals()):
         return _remedy(
             "refused_on_windows", "This entry needs something Windows cannot give it here",
             t.strip() or "It needs a Linux-only part (a container, a display or the GPU).",
-            "Run it with the container backend, which gives it a Linux sandbox.",
+            "Use a step or entry that runs natively on Windows, or run this one in the desktop "
+            "app's default Docker backend, which gives it a Linux sandbox.",
             "use_container_backend")
     code = _nt(exit_code)
     if code == SETUP_FAILED or "the windows sandbox could not be made" in low \
@@ -108,7 +110,7 @@ def diagnose(text: str, exit_code: int | None = None) -> Remedy | None:
             "setup_failed", "The Windows sandbox could not be set up",
             "Nothing of the entry ran. This usually means an earlier launch ended without "
             "cleaning up its folder permissions or its container.",
-            "Clean up what earlier launches left behind, then try again.",
+            "Try again: Haskap first undoes what earlier launches left behind.",
             "sweep_and_retry")
     if code == STATUS_NO_MEMORY or "not enough quota" in low \
             or f"winerror {ERROR_NOT_ENOUGH_QUOTA}" in low:
@@ -116,12 +118,13 @@ def diagnose(text: str, exit_code: int | None = None) -> Remedy | None:
             return _remedy(
                 "memory_limit", "It ran out of the memory it was given",
                 "The entry reached its memory limit and could not allocate more.",
-                "Give the entry more memory in its settings, then try again.",
+                "Give the entry more memory (its compute.memory_mb), or split the step into "
+            "smaller ones.",
                 "raise_memory")
         return _remedy(
             "process_limit", "It started more processes than it may",
             "The entry reached its limit on processes running at once.",
-            "Allow it more processes in its settings, then try again.",
+            "Allow it more processes at once, or have the step run fewer in parallel.",
             "raise_processes")
     return None
 
@@ -144,3 +147,19 @@ def apply(remedy: Remedy) -> str:
         n = windows_jail.sweep()
         return f"Cleaned up {n} earlier launch{'es' if n != 1 else ''}."
     raise ValueError(f"unknown action {remedy.action!r}")
+
+
+_CODE = re.compile(r"(?:exit(?:ed)?(?: with)?(?: code| status)?|status|code)[ :=]+(-?\d+)",
+                   re.IGNORECASE)
+
+
+# Returns: The hints for Fix it and try again (harness.ui.fix_hints) from a run's failure
+#   ({"reason", "detail", ...}): one sentence naming the Windows cause and its fix, or []
+#   off Windows and for a failure nothing Windows-specific explains.
+def hints(failure: dict) -> list[str]:
+    if sys.platform != "win32":
+        return []
+    text = " ".join(str(failure.get(k) or "") for k in ("reason", "detail"))
+    found = _CODE.findall(text)
+    r = diagnose(text, int(found[-1]) if found else None)
+    return [f"{r.title} (Windows): {r.reason} Fix: {r.fix}"] if r else []

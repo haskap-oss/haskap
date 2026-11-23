@@ -70,3 +70,42 @@ def test_only_haskaps_own_fixes_are_applied(monkeypatch):
 
 def test_every_action_has_a_kind():
     assert set(wr.ACTIONS.values()) == {"auto", "setting", "change"}
+
+
+def test_a_failed_sandbox_check_is_made_again_after_a_minute(monkeypatch):
+    from harness.runtime import windows_sandbox
+
+    results = iter([(False, "kill_tree"), (True, "")])
+    calls = []
+    monkeypatch.setattr(windows_sandbox, "available",
+                        lambda: calls.append(1) or next(results))
+    monkeypatch.delenv("HASKAP_NATIVE_WORKFLOWS", raising=False)
+    clock = [1000.0]
+    monkeypatch.setattr("time.monotonic", lambda: clock[0])
+    support._windows_available.cache_clear()
+    support._WINDOWS_FAILED_AT.clear()
+    try:
+        assert "kill_tree" in support.windows_readiness()
+        assert "kill_tree" in support.windows_readiness() and len(calls) == 1   # kept
+        clock[0] += support.WINDOWS_RECHECK_SECONDS + 1
+        assert support.windows_readiness() == "" and len(calls) == 2           # checked again
+    finally:
+        support._windows_available.cache_clear()
+        support._WINDOWS_FAILED_AT.clear()
+
+
+def test_its_hints_reach_fix_it_and_try_again_only_on_windows(monkeypatch):
+    import sys
+
+    from harness.ui import fix_hints
+
+    failure = {"reason": "Build failed.", "detail": "haskap: the Windows sandbox could not be "
+               "made: access denied\nexited with status 125"}
+    assert wr.hints(failure) == []
+    monkeypatch.setattr(sys, "platform", "win32")
+    got = wr.hints(failure)
+    assert len(got) == 1 and "could not be set up" in got[0] and "Fix:" in got[0]
+    assert wr.hints({"reason": "AssertionError", "detail": "exit code 1"}) == []
+    monkeypatch.setattr(fix_hints, "_SOURCES", [*fix_hints._SOURCES])
+    fix_hints.register(wr.hints)
+    assert got[0] in fix_hints.hints(failure)

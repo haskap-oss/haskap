@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import re
+import sys
 from collections.abc import Callable
 
 Source = Callable[[dict], list[str]]
@@ -70,3 +71,10 @@ def _common(f: dict) -> list[str]:
         out.append("The entry's pinned source is not downloaded: install the entry from the "
                    "Catalog while online, then try again.")
     return out
+
+
+# Native Windows adds the causes only it has (its sandbox's checks, refusals, launcher setup).
+if sys.platform == "win32":
+    from harness.entries import windows_remedies
+
+    register(windows_remedies.hints)
