@@ -369,7 +369,7 @@ def test_a_stalled_connection_is_dropped(enrolled, monkeypatch):
     monkeypatch.setattr(server.Handler, "timeout", 0.5)
     s = socket.create_connection(("127.0.0.1", enrolled.port), timeout=10)
     try:
-        s.sendall(b"POST /api/auth/sign-in HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 50\r\n\r\n{")
+        s.sendall(b"GET /healthz HTTP/1.1\r\nHost: 127.0.0.1\r\n")    # the headers never end
         assert s.recv(1024)[:12] in (b"", b"HTTP/1.0 408")   # not this test's own timeout
     finally:
         s.close()
