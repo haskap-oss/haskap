@@ -94,9 +94,9 @@
   "medium": {
    "name": "Medium",
    "default": true,
-   "bytes": 40718411663,
-   "needs_bytes": 43462749071,
-   "unknown_entries": 7,
+   "bytes": 40674469775,
+   "needs_bytes": 43418807183,
+   "unknown_entries": 3,
    "parts": [
     {
      "id": "haskap",
@@ -120,8 +120,8 @@
     },
     {
      "id": "entries",
-     "name": "Catalog entries (51)",
-     "bytes": 36379940751
+     "name": "Catalog entries (47)",
+     "bytes": 36335998863
     }
    ],
    "components": [
@@ -276,9 +276,9 @@
      "area": "main"
     },
     {
-     "id": "unity",
-     "name": "Unity",
-     "area": "non-free"
+     "id": "gamedev-skills",
+     "name": "Game Dev Skills",
+     "area": "main"
     },
     {
      "id": "blender-mcp",
@@ -306,29 +306,9 @@
      "area": "main"
     },
     {
-     "id": "academic-research-skills",
-     "name": "Academic Research Skills",
-     "area": "non-free"
-    },
-    {
      "id": "promptfoo",
      "name": "promptfoo",
      "area": "main"
-    },
-    {
-     "id": "what-if-oracle",
-     "name": "What-If Oracle",
-     "area": "non-free"
-    },
-    {
-     "id": "deepspot-m",
-     "name": "DeepSpot-M",
-     "area": "non-free"
-    },
-    {
-     "id": "rowan",
-     "name": "Rowan",
-     "area": "non-free"
     },
     {
      "id": "pm-skills",
