@@ -509,7 +509,8 @@ def plan_limit_of(folder: Path, v: dict) -> dict | None:
 
 
 # Returns: Why a run that ended without finishing stopped, for its card: {"step" (the step that
-#   failed, by name), "node", "reason" (plain), "title"}, or None.
+#   failed, by name), "node", "reason" (plain), "title", "detail" (the step's own words, for
+#   Fix it and try again), "model", "hints" (harness.ui.fix_hints)}, or None.
 def failure_of(folder: Path, v: dict) -> dict | None:
     if v.get("state") != "ended" or v.get("outcome") == "completed":
         return None
@@ -528,8 +529,23 @@ def failure_of(folder: Path, v: dict) -> dict | None:
     reason = re.sub(r"^step \S+ (failed|stopped|blocked): ", "", reason)
     title = (f"{_cap(name)} failed" if name and name != "Haskap's checks"
              else "Haskap's checks did not pass" if name else "It stopped before it finished")
-    return {"step": name, "node": node, "reason": _cap(reason.rstrip(".")) + "." if reason
-            else "", "title": title}
+    # What Fix it and try again gives Haskap to find a fix from: the failed step's whole detail
+    # (its tool's last words) and the run's model.
+    from harness.ui import fix_hints
+
+    detail = str((bad or {}).get("detail") or v.get("detail") or "")
+    # Haskap's checks: each check that did not pass, in its own words (which check, and why).
+    checks = [f"{r.get('check') or 'check'} at {r.get('node') or 'its step'}: {r.get('detail')}"
+              for r in _audit(folder) if r.get("event") == "host_result_check"
+              and r.get("detail") and r.get("status") in ("failed", "blocked", "not_reviewed")]
+    if checks:
+        detail = (detail + "\n" if detail else "") + "\n".join(checks[-6:])
+    detail = detail[-2000:]
+    out = {"step": name, "node": node, "reason": _cap(reason.rstrip(".")) + "." if reason
+           else "", "title": title, "detail": detail, "model": str(v.get("model") or "")}
+    # Known causes and their usual fixes (harness.ui.fix_hints), for Haskap's proposal.
+    out["hints"] = fix_hints.hints(out)
+    return out
 
 
 # Returns: The quiet notes of a step sent back and fixed: [{"at", "text", "tone"}] for each

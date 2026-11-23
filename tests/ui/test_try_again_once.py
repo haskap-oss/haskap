@@ -53,3 +53,14 @@ def test_a_round_that_ended_can_be_tried_again(tmp_path, monkeypatch):
                                                  "prepared": True}))
     monkeypatch.setattr(host_runs, "view", lambda st, rid: (200, {"state": "ended"}))
     assert run_finish.live_again(state, OLD) == ""
+
+
+def test_a_failure_carries_known_causes():
+    from harness.ui import fix_hints
+
+    f = {"reason": "Codex CLI cannot run this: Codex speaks OpenAI's Responses API, which this "
+                   "connection's model does not.", "detail": ""}
+    assert any("ChatGPT" in h for h in fix_hints.hints(f))
+    osv = {"reason": "", "detail": "tls: failed to verify certificate: x509: OSStatus -26276"}
+    assert any("certificate" in h for h in fix_hints.hints(osv))
+    assert fix_hints.hints({"reason": "fine", "detail": ""}) == []
