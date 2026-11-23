@@ -26,7 +26,7 @@ group: skills
 upstream:
   repo: https://github.com/obra/superpowers
   commit: 22f0b463e7a5e579904dd6211a520321035526f7
-  tag: ""
+  tag: v7.0.2
   licence: MIT
   licence_files: [LICENSE]
   authors: Jesse Vincent

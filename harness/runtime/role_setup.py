@@ -30,7 +30,7 @@ SOURCES: dict[str, str] = {
     "claude-effort": "https://code.claude.com/docs/en/model-config (read 2026-10-14): Opus 5.5, "
                      "Sonnet 5.5, Haiku 5.5: low, medium, high, xhigh, max; 'Opus 5.5, Sonnet "
                      "5.5, and Haiku 5.5 default to medium'; 'Models not listed here do not "
-                     "support effort'; pinned Claude Code 2.1.296 `claude --help`: '--effort "
+                     "support effort'; Claude Code 2.1.296 (then pinned) `claude --help`: '--effort "
                      "<level> ... (low, medium, high, xhigh, max)'",
     "claude-effort-api": "https://platform.claude.com/docs/en/build-with-claude/effort (read "
                          "2026-10-14): high 'Complex reasoning, difficult coding problems, agentic "
@@ -58,7 +58,7 @@ SOURCES: dict[str, str] = {
                          "GPT-6.1 Sol high, 'Organize information and prioritize work' Luna "
                          "medium (low for usage); 'keep the lightest setting that meets your "
                          "quality bar'",
-    "codex-levels": "pinned Codex 0.160.0 `codex debug models --bundled` (offline, 2026-10-14): "
+    "codex-levels": "Codex 0.160.0 (then pinned) `codex debug models --bundled` (offline, 2026-10-14): "
                     "every listed model supports low, medium, high, xhigh, max; defaults "
                     "gpt-6.1-sol low, gpt-6-astra low, gpt-6-sol medium, gpt-6-luna medium",
     "kimi-cli": "pinned Kimi Code CLI 2.1.1 `kimi --help` (2026-10-14): no reasoning or effort "

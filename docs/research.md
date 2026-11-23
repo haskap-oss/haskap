@@ -253,7 +253,7 @@ search could only be stopped after it was sent is no longer refused for that).
 An older run whose record keeps a search limit keeps it. On an API key, a model
 request that asks the provider to search may start at most 5 searches, so its cost
 can be reserved under the run's spending limit. One Claude `WebSearch` call may run
-up to 8 backend searches inside Anthropic's request (the pinned Claude Code 2.1.296
+up to 8 backend searches inside Anthropic's request (Claude Code, as seen on 2.1.296,
 sends its search tool with `max_uses` 8); backend searches are not capped, and each
 is recorded as reported.
 

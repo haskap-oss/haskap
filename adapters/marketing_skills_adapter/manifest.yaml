@@ -34,14 +34,14 @@ group: design-copy
 upstream:
   repo: https://github.com/coreyhaines31/marketingskills
   commit: 1f837447b20bb6f0e72d87b80ece1c221c362c7d
-  tag: ""
+  tag: v2.14.12
   licence: MIT
   licence_files: [LICENSE]
   authors: Corey Haines
 source:
   path: catalog_upstream/marketing-skills
 install:
-  # Node.js 24.21.0 (MIT, Haskap's own pin in config/toolchains.yaml), for its collectors,
+  # Node.js 24.21.0 (MIT, this entry's own pin, apart from config/toolchains.yaml's), for its collectors,
   # checked against nodejs.org's SHASUMS256.txt.
   method: release
   release:
