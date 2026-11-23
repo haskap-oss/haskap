@@ -370,6 +370,20 @@ GATHER_SECONDS = 0.3
 
 
 # One conversation of an entry grant on a plan session: one set of instructions and tools.
+# Returns: A plan model's own id from how a client names it: the last part of a reference
+#   ("anthropic/claude-sonnet-5-5", "claude-code/claude-sonnet-5-5" -> "claude-sonnet-5-5"). A
+#   plan's model ids have no "/".
+def bare_model(model: str) -> str:
+    return str(model or "").rsplit("/", 1)[-1]
+
+
+# Returns: Whether a plan's failure ``why`` says the model asked for is not one it has.
+def _no_such_model(why: str) -> bool:
+    w = str(why or "").lower()
+    return ("selected model" in w and ("may not exist" in w or "not have access" in w)) or \
+        "model not found" in w or "unknown model" in w or "model_not_found" in w
+
+
 class Conversation:
 
     # Inputs: ``connection`` a key of PLANS; ``model`` the plan model's id (bare);
@@ -377,7 +391,9 @@ class Conversation:
     def __init__(self, connection: str, model: str, open_session=None):
         if connection not in PLANS:
             raise RehostError(f"re-hosting is not available on {connection}", 400)
-        self.connection, self.model = connection, model
+        # The plan's own id: a client may name it as a reference ("anthropic/claude-sonnet-5-5",
+        # the model a Claude plan's runs are listed by), which the plan's runtime does not know.
+        self.connection, self.model = connection, bare_model(model)
         self._open = open_session
         self._session = None
         self._tools = None
@@ -512,8 +528,11 @@ class Conversation:
             why = fail.get("detail") or fail.get("message") or fail.get("label") or ""
             self.close()
             # A plan's limit is the client's 429, so its own retry or pause applies.
+            # A plan's limit is the client's 429, so its own retry or pause applies; a model
+            # the plan does not have is the client's 400, so it does not retry it.
             raise RehostError(f"the plan's turn did not complete: {why or 'no detail'}",
-                              429 if fail.get("kind") in LIMIT_KINDS else 502)
+                              429 if fail.get("kind") in LIMIT_KINDS
+                              else 400 if _no_such_model(why) else 502)
         u = result.get("usage") or {}
         return Turn(str(result.get("text") or ""), [],
                     int(u.get("input_tokens") or u.get("inputTokens") or 0),

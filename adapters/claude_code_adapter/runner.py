@@ -166,6 +166,12 @@ class _Runner:
         if why:
             raise ValueError(why)
         bare = ctx.model.split("/", 1)[1] if "/" in ctx.model else ctx.model
+        if ctx.connection == "claude_sub":
+            # On the Claude plan its model by the plan's own id: a run lists the plan's models
+            # as "claude-code/anthropic/<id>", which Claude Code does not know as a name.
+            from harness.entries import rehost
+
+            bare = rehost.bare_model(bare)
         task = ctx.inputs.get("task")
         if task is None:
             raise ValueError("Claude Code needs a task")
