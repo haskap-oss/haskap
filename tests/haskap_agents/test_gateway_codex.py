@@ -9,7 +9,8 @@
 #   included. Either way the agent's only tools are Haskap's (it calls one over MCP), its
 #   sandbox holds only the conversation's grant token (the stand-in sees the proxy's key,
 #   never the token), every request is priced on the conversation's spending ledger, and at
-#   the spending limit nothing more is sent.
+#   the spending limit nothing more is sent. A conversation left idle has its runtime's whole
+#   tree ended and its grant revoked, and its next turn answers on a new runtime.
 # Used by: pytest (scripts/run_tests.py collects it). Nothing reaches a provider; no live
 #   check exists for these connections on this computer.
 
@@ -215,3 +216,54 @@ def test_the_spending_limit_carries_over_and_stops_before_sending(world, tmp_pat
     r2, notes, _b, _h = _turn(world, place, "openai", "gpt-5.6-luna", limit=spent / 2)
     assert r2["status"] == "failed" and r2["failure"]["code"] == gateway.SPEND_CODE
     assert len(world["responses"].requests) == before and notes == []
+
+
+# A conversation with Haskap on an API key, left idle (harness.haskap_agents.conversation's idle
+# reaper, on a fake clock): its session is closed, the pinned Codex app-server's whole process
+# tree ends and the conversation's grant on the proxy is revoked, with what it spent kept; the
+# next turn opens a new runtime, is handed the conversation so far, and answers.
+def test_an_idle_conversation_ends_its_runtime_and_grant_and_the_next_turn_answers(
+        world, tmp_path, monkeypatch):
+    from harness.haskap_agents import conversation, planner
+    from tests.support import procs
+
+    now = [100_000.0]
+    monkeypatch.setattr(conversation, "_clock", lambda: now[0])
+    monkeypatch.setattr(gateway, "refusal", lambda route: "")
+    world["responses"].script = lambda body, n: text("Planned.")
+    before = set(procs.codex_runtimes())
+    opened: list = []
+
+    def opener(**kw):
+        s = gateway.open_session(route=kw["route"], model=kw["model"],
+                                 instructions=kw["instructions"],
+                                 tools_socket=kw["tools_socket"], place=kw["place"],
+                                 limit=kw["limit"], proxy=world["proxy"], agent=kw["agent"])
+        opened.append(s)
+        return s, {}
+
+    root = tmp_path / "conversations"
+    v = planner.start("Plan a small fix", "openai/gpt-5.6-luna", root=root, opener=opener)
+    cid = v["id"]
+    try:
+        assert v["messages"][-1]["text"] == "Planned."
+        mine = set(procs.codex_runtimes()) - before
+        assert mine, "the session's Codex runtime is not running"
+        grant = opened[0].grant_id
+        spent = gateway.spending(conversation._LIVE[cid].place())["usd"]
+        now[0] += conversation.IDLE_SECONDS
+        assert conversation.close_idle() == [cid]
+        assert not set(procs.codex_runtimes()) & mine, "its runtime's tree did not end"
+        state = world["proxy"].state
+        assert [g.revoked for g in state._grants.values() if g.grant_id == grant] == [True]
+        assert gateway.spending(root / f"{cid}.gateway")["usd"] == pytest.approx(spent)
+        v = planner.say(cid, "Anything else?", root=root, opener=opener)
+        assert len(opened) == 2 and v["messages"][-1]["text"] == "Planned."
+        told = json.dumps([x["body"] for x in world["responses"].requests
+                           if x["method"] == "POST"][-1])
+        assert "This conversation was started earlier" in told and "Plan a small fix" in told
+    finally:
+        live = conversation._LIVE.get(cid)
+        if live is not None:
+            live.close()
+    assert not set(procs.codex_runtimes()) - before

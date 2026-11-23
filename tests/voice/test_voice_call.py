@@ -1,5 +1,5 @@
 # tests/voice/test_voice_call.py
-# Purpose: Checks the voice call (harness.voice.call, call_tools, call_route) offline: each member has a voice no other member has; the person talking stops the member speaking at once (barge-in) unless muted; "invite the Reviewer" brings it in with its own voice; what a member shares reaches the stage and the chat; everything spoken is in the chat, marked spoken with its voice; leaving keeps the conversation as chat; and an action asked for on a call waits for the person's approval, then takes typed chat's route.
+# Purpose: Checks the voice call (harness.voice.call, call_tools, call_route) offline: each member has a voice no other member has; the person talking stops the member speaking at once (barge-in) unless muted; "invite the Reviewer" brings it in with its own voice; what a member shares reaches the stage and the chat; everything spoken is in the chat, marked spoken with its voice; leaving keeps the conversation as chat; a live call keeps the conversation's session open however long it is quiet (harness.haskap_agents.conversation's idle reaper); and an action asked for on a call waits for the person's approval, then takes typed chat's route.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # Stand-ins only: the speech engine is FakeEngine (no model loads: a sentence's clip is a few
@@ -292,6 +292,27 @@ def test_leaving_ends_the_call_and_the_conversation_goes_on_as_chat(tmp_path):
     last = made[-1]
     assert "[Voice call]" not in last.texts[-1]
     assert "share_on_stage" not in last.listed and "ask_person" not in last.listed
+
+
+# The idle reaper (harness.haskap_agents.conversation.close_idle) never closes the session of a
+# conversation whose call is live, however long the call is quiet; once it ends, the rule
+# applies again.
+def test_a_live_call_keeps_its_conversations_session_open(tmp_path, monkeypatch):
+    from harness.haskap_agents import conversation
+
+    now = [100_000.0]
+    monkeypatch.setattr(conversation, "_clock", lambda: now[0])
+    cid, op, made = _conversation(tmp_path, [[("text", "On the call.")]])
+    c = _start(tmp_path, cid, op)
+    c.route("Hello there.", spoken=True)
+    live = conversation._LIVE[cid]
+    s = live.session
+    now[0] += 10 * conversation.IDLE_SECONDS
+    assert conversation.close_idle() == [] and live.session is s and not s.closed
+    # Ended some other way than leaving (its session still open): the rule applies again.
+    c.ended = True
+    assert call.get(cid) is None
+    assert conversation.close_idle() == [cid] and s.closed
 
 
 def test_an_action_asked_for_on_a_call_needs_the_same_approval_as_in_chat(tmp_path,

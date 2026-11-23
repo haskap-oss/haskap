@@ -451,14 +451,17 @@ class UIState:
         self._control_thread = threading.Thread(target=loop, name="run-control", daemon=True)
         self._control_thread.start()
 
-    # Stops the scan, the conversation cleanup and the project context index (after its
-    # current pass), and releases every run this window controls (another window takes them over),
-    # and stops the drafting and targeted criterion-check children.
+    # Stops the scan, the conversation cleanup, the idle-session reaper and the project context
+    # index (after its current pass), and releases every run this window controls (another
+    # window takes them over), and stops the drafting and targeted criterion-check children.
     def stop_control(self) -> None:
         self._control_stop.set()
         sweeper = getattr(self, "conversation_sweeper", None)
         if sweeper is not None:
             sweeper.stop()
+        reaper = getattr(self, "idle_sessions", None)
+        if reaper is not None:
+            reaper.stop()
         indexer = getattr(self, "context_indexer", None)
         if indexer is not None:
             indexer.stop(wait=10.0)
@@ -4884,7 +4887,8 @@ class _UIServer(ThreadingHTTPServer):
 
 # Builds the UI server on 127.0.0.1:port (never 0.0.0.0), not yet serving: restores the
 # repository chosen last, starts the continuation scheduler, the run-control scan and the
-# conversation cleanup (conversation_care.Sweeper),
+# conversation cleanup (conversation_care.Sweeper) and the idle-session reaper
+# (harness.haskap_agents.conversation.Reaper),
 # removes what drafting calls and turns of Haskap of an ended window left
 # (drafts.remove_leftovers, drafting.remove_leftovers), and fills empty agent profiles from subscriptions connected since Haskap last looked
 # (profile_defaults.fill_new_connections); a
@@ -4919,6 +4923,12 @@ def serve(*, config: PipelineConfig, config_path: Path, tickets_root: Path,
 
     state.conversation_sweeper = conversation_care.Sweeper(state)
     state.conversation_sweeper.start()
+    # The sessions of conversations with Haskap left idle for 30 minutes: closed, about once a
+    # minute (harness.haskap_agents.conversation.Reaper); the next turn opens a new one.
+    from harness.haskap_agents import conversation as haskap_conversation
+
+    state.idle_sessions = haskap_conversation.Reaper()
+    state.idle_sessions.start()
     # The pull requests runs opened that are still open, a pull request still to open after an
     # Approve and a scheduled resume: watched again from now (harness.ui.run_finish), with no
     # page open needed.

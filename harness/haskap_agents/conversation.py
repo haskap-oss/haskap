@@ -6,7 +6,8 @@
 #   verdict cards), runs one turn at a time, and checks every action the agent takes
 #   through its tools (harness.haskap_agents.tools) before it is recorded.
 # Used by: harness.haskap_agents.planner,
-#   harness.haskap_agents.groupchat, tests/haskap_agents.
+#   harness.haskap_agents.groupchat, harness.ui.server (the idle-session Reaper),
+#   tests/haskap_agents.
 #
 # A conversation's session stays open in this process between turns (``_LIVE``), so the
 # host agent keeps its own thread. After a restart, or a failed turn, the next turn opens a
@@ -18,6 +19,16 @@
 # Haskap's search_memory) and folds what slid out of the recent window into the summary. Only one speaker
 # at a time: a turn (the agent's, or a guest's in groupchat) holds the conversation's lock,
 # and another asked for meanwhile is refused (Busy), never queued.
+#
+# A session left idle for IDLE_SECONDS (no turn running and none started: since the end of the
+# conversation's last turn, a guest's included, or the session's opening) is closed by the
+# reaper (``Reaper``, one daemon thread the UI server runs, ``close_idle`` once a minute), so a
+# host agent's runtime does not hold memory for days. Nothing the person sees changes: the next
+# turn opens a new session and is given the conversation so far, as after a restart. A session
+# is never closed while anyone holds the conversation's lock (a turn, a guest's turn, an edit),
+# while a Stop waits for a turn starting, or while a voice call on the conversation is live
+# (harness.voice.call); the reaper closes it holding the lock, and a turn asked for meanwhile
+# waits for the close (``_TurnLock``) and opens a new session, never told someone is speaking.
 #
 # A turn that does not finish is kept as the conversation's "stop" (``_stop``), in the
 # person's words, with its text to retry (``retry``): a plan's usage limit (with the
@@ -38,6 +49,7 @@ from __future__ import annotations
 import contextlib
 import copy
 import json
+import logging
 import re
 import secrets
 import threading
@@ -56,7 +68,17 @@ STOP_GRACE = 5.0
 # The transcript a new session is given: at most this many messages, and characters.
 HANDOFF_MESSAGES = 40
 HANDOFF_CHARS = 30_000
+# How long a session may stay open with no turn running or started before it is closed (the
+# owner's choice; not a setting).
+IDLE_SECONDS = 30 * 60
+# How often the reaper looks for idle sessions.
+REAP_SECONDS = 60.0
+# The longest a turn asked for while the reaper closes its session waits for the close.
+REAP_WAIT = 120.0
 _ID = re.compile(r"^[a-z]{1,10}-[0-9a-f]{16}$")
+_log = logging.getLogger(__name__)
+# The clock idle time is measured on (tests give a fake one).
+_clock = time.monotonic
 
 
 # A conversation's request cannot be carried out (unknown id, failed turn, bad answer).
@@ -104,8 +126,66 @@ def _now() -> float:
     return round(time.time(), 3)
 
 
+# A conversation's lock: one speaker at a time (a turn, a guest's turn, an edit of its record),
+#   as a threading.Lock, with two additions for closing idle sessions. ``released`` is when a
+#   speaker last let go of it (the end of the last turn). The reaper takes it with ``reap`` and
+#   lets go with ``unreap``, which leaves ``released`` alone: while the reaper holds it, it is
+#   not ``locked`` (no one is speaking), and a speaker asking for it, even without waiting,
+#   waits for the close (at most REAP_WAIT) and then takes it, never refused for it.
+class _TurnLock:
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._mu = threading.Lock()
+        self._reaping: threading.Event | None = None   # set once the reaper lets go
+        self.released = 0.0
+
+    # Returns: Whether the lock was taken, as threading.Lock.acquire.
+    def acquire(self, blocking: bool = True, timeout: float = -1) -> bool:
+        if self._lock.acquire(blocking, timeout) if blocking else self._lock.acquire(False):
+            return True
+        with self._mu:
+            reaping = self._reaping
+            if reaping is None:
+                # Not the reaper: someone speaks (or the reaper let go just now).
+                return self._lock.acquire(False)
+        reaping.wait(REAP_WAIT)
+        return self._lock.acquire(False)
+
+    def release(self) -> None:
+        self.released = _clock()
+        self._lock.release()
+
+    # Returns: Whether a speaker holds it (the reaper does not count).
+    def locked(self) -> bool:
+        with self._mu:
+            return self._lock.locked() and self._reaping is None
+
+    def __enter__(self):
+        self.acquire()
+        return self
+
+    def __exit__(self, *_exc) -> None:
+        self.release()
+
+    # The reaper's take: only when no one holds it, at once. Returns: Whether it was taken.
+    def reap(self) -> bool:
+        with self._mu:
+            if not self._lock.acquire(False):
+                return False
+            self._reaping = threading.Event()
+            return True
+
+    # The reaper lets go; a speaker waiting for it takes it now.
+    def unreap(self) -> None:
+        with self._mu:
+            ev, self._reaping = self._reaping, None
+            self._lock.release()
+        if ev is not None:
+            ev.set()
+
+
 # Process-wide: each conversation's lock, and its open session.
-_LOCKS: dict[str, threading.Lock] = {}
+_LOCKS: dict[str, _TurnLock] = {}
 _LOCKS_MU = threading.Lock()
 _LIVE: dict[str, Conversation] = {}
 # The person's Stop of a turn, by conversation: set while (or just before) its turn runs, and
@@ -114,9 +194,12 @@ _STOPS: dict[str, threading.Event] = {}
 _STOP_MU = threading.Lock()
 
 
-def _lock(cid: str) -> threading.Lock:
+def _lock(cid: str) -> _TurnLock:
     with _LOCKS_MU:
-        return _LOCKS.setdefault(cid, threading.Lock())
+        got = _LOCKS.get(cid)
+        if got is None:
+            got = _LOCKS[cid] = _TurnLock()
+        return got
 
 
 # Asks the turn of conversation ``cid`` that runs now to stop: the runtime is interrupted and
@@ -170,6 +253,7 @@ class Conversation:
         self.mu = threading.RLock()
         self.session = None
         self.server: tools.Server | None = None
+        self.opened = 0.0          # when its session opened (_clock), for the idle reaper
         self._this_turn: dict = {}
 
     # ---- the record
@@ -383,6 +467,7 @@ class Conversation:
             self.server.close()
             self.server = None
             raise
+        self.opened = _clock()
         _LIVE[self.id] = self
         return True
 
@@ -403,15 +488,24 @@ class Conversation:
             self.close()
         self.save()
 
-    # Ends the session (the record stays).
+    # Ends the session (the record stays); its runtime is ended even when its tool server's
+    #   close raises (which is then raised).
     def close(self) -> None:
         s, srv, self.session, self.server = self.session, self.server, None, None
         _LIVE.pop(self.id, None)
-        if srv is not None:
-            srv.close()
-        if s is not None:
-            with contextlib.suppress(Exception):   # closing never fails the conversation
-                s.close()
+        try:
+            if srv is not None:
+                srv.close()
+        finally:
+            if s is not None:
+                with contextlib.suppress(Exception):   # closing never fails the conversation
+                    s.close()
+
+    # Returns: How long this conversation's session has been idle (seconds on _clock): since
+    #   the end of its last turn (anyone's: the conversation's lock was let go) or the session's
+    #   opening, whichever came later.
+    def idle_for(self) -> float:
+        return _clock() - max(self.opened, _lock(self.id).released)
 
     # Returns: How many model requests this conversation may make in all: Settings, Execution's
     #   "Model requests per conversation" (Haskap's allowance, default 100), or the
@@ -778,5 +872,91 @@ def listing(kind: str, root: Path | None = None) -> list[dict]:
     return sorted(out, key=lambda r: -(r.get("updated") or 0))
 
 
-__all__ = ("MAX_QUESTIONS", "AgentError", "Busy", "Conversation", "card_text", "listing",
-           "load", "skill", "store")
+# Returns: Whether a voice call on conversation ``cid`` is live in this process (its session
+#   then counts as in use); True when that cannot be told, so nothing is closed on a guess.
+def _on_call(cid: str) -> bool:
+    try:
+        from harness.voice import call
+
+        return call.get(cid) is not None
+    except Exception:  # noqa: BLE001 - not known: held as on a call
+        _log.debug("could not tell whether %s is on a call", cid, exc_info=True)
+        return True
+
+
+# Closes the session of ``conv`` when it has been idle for IDLE_SECONDS: no one holds the
+#   conversation's lock (no turn, guest's turn or edit), no Stop waits for a turn starting, and
+#   no voice call on it is live. The close holds the lock (``_TurnLock.reap``), and what was
+#   checked is checked again under it.
+# Returns: Whether it was closed.  Errors: what Conversation.close raises.
+def _close_if_idle(conv: Conversation) -> bool:
+    cid = conv.id
+    if conv.session is None or conv.idle_for() < IDLE_SECONDS or _on_call(cid):
+        return False
+    lock = _lock(cid)
+    with _STOP_MU:
+        if cid in _STOPS or not lock.reap():
+            return False
+    try:
+        idle = conv.idle_for()
+        if (_LIVE.get(cid) is not conv or conv.session is None or idle < IDLE_SECONDS
+                or _on_call(cid)):
+            return False
+        conv.close()
+        _log.debug("closed the idle session of %s (idle %.0f s)", cid, idle)
+        return True
+    finally:
+        lock.unreap()
+
+
+# Closes every session open in this process that has been idle for IDLE_SECONDS (see
+#   _close_if_idle). One that cannot be closed is logged and the others go on.
+# Returns: The ids of the conversations whose session was closed.
+def close_idle() -> list[str]:
+    closed = []
+    for conv in list(_LIVE.values()):
+        try:
+            if _close_if_idle(conv):
+                closed.append(conv.id)
+        except Exception:  # noqa: BLE001 - never breaks a conversation; the next pass tries again
+            _log.debug("closing the idle session of %s failed", getattr(conv, "id", "?"),
+                       exc_info=True)
+    return closed
+
+
+# The idle-session reaper: close_idle every ``every`` seconds on one daemon thread, until
+#   stopped (the UI server starts it and stops it with itself). A failure is logged and the next
+#   pass tries again.
+class Reaper:
+    def __init__(self, every: float = REAP_SECONDS):
+        self.every = every
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+
+    # Starts the thread once (its first pass after ``every`` seconds).
+    def start(self) -> None:
+        if self._thread is None:
+            self._thread = threading.Thread(target=self._loop, name="haskap-idle-sessions",
+                                            daemon=True)
+            self._thread.start()
+
+    # Stops the thread after the pass in progress; waits up to ``wait`` seconds for it to end.
+    def stop(self, wait: float = 0.0) -> None:
+        self._stop.set()
+        if wait and self._thread is not None:
+            self._thread.join(wait)
+
+    # Whether its thread runs.
+    def alive(self) -> bool:
+        return self._thread is not None and self._thread.is_alive()
+
+    def _loop(self) -> None:
+        while not self._stop.wait(self.every):
+            try:
+                close_idle()
+            except Exception:  # noqa: BLE001 - the next pass tries again
+                _log.debug("idle-session reaper pass failed", exc_info=True)
+
+
+__all__ = ("IDLE_SECONDS", "MAX_QUESTIONS", "AgentError", "Busy", "Conversation", "Reaper",
+           "card_text", "close_idle", "listing", "load", "skill", "store")
