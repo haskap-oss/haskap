@@ -39,8 +39,11 @@ pre{max-height:260px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;f
 .start-button,.start-button:hover:not(:disabled){display:block;width:100%;min-height:42px;color:var(--on-berry)}
 .start-button:disabled{opacity:1;cursor:wait}
 .start-button:focus-visible{outline-color:var(--berry)}
-/* Busy: the same two arcs as the loader, small, before the status words. */
-.startup-state[data-state="busy"] #status::before{content:"";display:inline-block;width:14px;height:14px;margin-right:9px;vertical-align:-2px;border-radius:50%;-webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 2px),#000 calc(100% - 1.5px));mask:radial-gradient(farthest-side,transparent calc(100% - 2px),#000 calc(100% - 1.5px));background:conic-gradient(from 0deg,transparent 0 70%,var(--berry) 100%);animation:ui-arc-spin 1.3s linear infinite}
+/* Busy: Haskap's two arcs (the loader's, .ui-twin-mini) before the status words. */
+.status-line{display:flex;align-items:center;justify-content:center;gap:9px;margin:0 0 16px}
+.status-line #status{margin:0}
+.status-line .status-arcs{display:none}
+.startup-state[data-state="busy"] .status-line:has(#status:not([hidden])) .status-arcs{display:inline-grid}
 .startup-state[data-state="error"] #status{color:var(--error)}
 .requirements-toggle{display:flex;align-items:center;justify-content:space-between;width:100%;margin-top:20px;padding:12px 0;background:transparent;border:0;border-top:1px solid var(--line-soft);border-radius:0;font-size:13px;color:var(--dim);text-align:left}
 .requirements-toggle:hover:not(:disabled){background:transparent;color:var(--ink)}
@@ -139,6 +142,6 @@ progress:indeterminate::-webkit-progress-bar{background:transparent}
 .stopped{margin-top:12px}
 @media(prefers-color-scheme:dark){:root{--bg:#141618;--panel:#202326;--raised:#24272B;--ink:#ECEFF1;--dim:#BEC4C9;--faint:#ADB5BC;--line:#464D54;--line-soft:#333A41;--link:#D0DBE4;--accent-fill:#D0D7DE;--accent-hover:#E4E9EE;--on-accent:#20252A;--error:#FF8182;--shadow-md:0 4px 16px rgba(0,0,0,.35)}}
 @media(prefers-color-scheme:dark){:root{--berry:#8C93E0;--berry-light:#B7C6EC;--berry-tint:#262A44;--berry-shade:color-mix(in srgb,#8C93E0 88%,#2E2350);--leaf:#9CC08A;--on-berry:#15172A;--warn:#E0A253}}
-@media(prefers-reduced-motion:reduce){.startup-state[data-state="busy"] #status::before,.arc{animation:none}button{transition:none}}
+@media(prefers-reduced-motion:reduce){button{transition:none}}
 @media(max-width:540px){body{padding:28px 20px}.welcome-card{padding:28px 22px 20px}.welcome-card h1{font-size:36px}.actions{gap:10px}.requirements-list>div{grid-template-columns:1fr;gap:3px}.support-panel{padding:14px}.checks li{grid-template-columns:22px minmax(0,1fr)}.check-value{grid-column:2}}
 @media(max-height:640px){body{padding:18px 24px}.brand{margin-bottom:18px}.welcome-card{padding:22px 28px 16px}.welcome-card h1{font-size:36px;margin-bottom:12px}.intro{margin-bottom:18px}.startup-state{padding-top:16px}.welcome-footer{margin-top:14px}}

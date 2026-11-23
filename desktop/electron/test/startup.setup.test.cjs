@@ -286,6 +286,9 @@ test('the loader is Haskap working exactly as the app draws it: its two arcs and
   const html=fs.readFileSync(path.join(STARTUP,'index.html'),'utf8'),css=fs.readFileSync(path.join(STARTUP,'startup.css'),'utf8');
   const app=fs.readFileSync(path.join(STARTUP,'..','..','..','harness','ui','index.html'),'utf8');
   assert.match(html,/<div id="loader" class="loader" hidden><span class="ui-twin-mini" aria-hidden="true"><span class="ui-arc ui-arc-a"><\/span><span class="ui-arc ui-arc-b"><\/span><\/span>/);
+  // The status line's busy mark is the same two arcs, never a single ring.
+  assert.match(html,/<div class="status-line"><span class="ui-twin-mini status-arcs" aria-hidden="true"><span class="ui-arc ui-arc-a"><\/span><span class="ui-arc ui-arc-b"><\/span><\/span><p id="status"/);
+  assert.doesNotMatch(css,/#status::before/,'no one-ring spinner');
   // The arcs' own rules, the same as the app's (harness/ui/index.html UI_LOADING_CSS).
   const rule=(text,sel)=>{const i=text.indexOf(sel);assert(i>=0,sel);return text.slice(i,text.indexOf('}',i)+1);};
   assert.equal(rule(css,'.ui-arc{display:block'),rule(app,'.ui-arc{display:block'));
