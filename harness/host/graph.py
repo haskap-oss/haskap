@@ -1337,8 +1337,8 @@ def _node_fn(run: HostRun, journal, node):
                 halt = {"kind": key[0], "detail": key[1]}
             elif _unhandled_failure(wf, node, result, target):
                 halt = {"kind": "external_blocker",
-                        "detail": f"{node.id} failed and the workflow goes on from it as if it "
-                                  f"had not: {str(result.get('detail') or 'no reason given')[:1000]}"}
+                        "detail": f"{node.id} failed, so the run stopped there (the workflow "
+                                  f"names no way on after a failure): {str(result.get('detail') or 'no reason given')[:1000]}"}
             else:
                 taken[key] = int(taken.get(key, 0)) + 1
                 nxt = target

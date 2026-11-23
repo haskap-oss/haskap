@@ -291,7 +291,11 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         except ValueError as exc:
             raise EntryRefused(str(exc)) from exc
     else:
-        _restore_missing_source(entry)
+        m_install = m.install
+        # A pinned program that is not there is refused as such, before any source is fetched.
+        if not (m_install.method == "binary"
+                and install.binary_found(m_install.toolchain) is None):
+            _restore_missing_source(entry)
         installed = install.installed(entry)
     if installed is None:
         raise EntryRefused(install.not_installed(entry))

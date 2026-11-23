@@ -90,3 +90,13 @@ def test_a_missing_source_that_cannot_be_fetched_is_refused_with_what_to_do(
     monkeypatch.setattr(upstream, "restore_from", offline)
     with pytest.raises(entry_run.EntryRefused, match="entries install gitleaks"):
         entry_run._restore_missing_source(e)
+
+
+def test_a_lockfile_kept_beside_the_record_is_not_a_fetched_source(tmp_path):
+    from harness.entries import upstream
+
+    (tmp_path / upstream.RECORD).write_text("{}")
+    (tmp_path / "pnpm-lock.yaml").write_text("")
+    assert upstream.missing_source(tmp_path)
+    (tmp_path / "codex-rs").mkdir()
+    assert not upstream.missing_source(tmp_path)
