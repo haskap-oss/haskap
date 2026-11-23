@@ -64,7 +64,7 @@ const NEWPLAN_CSS = `
 .np-msgs > .np-msg[data-who=planner],.np-msgs > .np-msg[data-who=guest],.np-msgs > .np-msg[data-who=card]{position:relative;margin-left:40px;max-width:min(680px,calc(88% - 40px));background:var(--raised);border:1px solid var(--line);border-radius:min(4px,var(--r-cap)) min(16px,var(--r-cap)) min(16px,var(--r-cap)) min(16px,var(--r-cap))}
 .np-msgs > .np-msg[data-who=guest],.np-msgs > .np-msg[data-who=card]{border-left:3px solid var(--st-warning)}
 .np-msgs > .np-msg[data-mark]::before{content:attr(data-mark);position:absolute;left:-40px;top:0;width:30px;height:30px;box-sizing:border-box;border-radius:min(50%,var(--r-cap));display:grid;place-items:center;font-size:11.5px;font-weight:700;background:var(--accent-fill);color:var(--on-accent)}
-.np-msgs > .np-msg[data-logo]::before{background:var(--raised) url("/assets/haskap.png") center/18px auto no-repeat;box-shadow:inset 0 0 0 1px var(--line)}
+.np-msgs > .np-msg[data-logo]::before{background:var(--raised) url("/assets/haskap-oss.svg") center/18px auto no-repeat;box-shadow:inset 0 0 0 1px var(--line)}
 .np-msgs > .np-msg[data-who=guest]::before,.np-msgs > .np-msg[data-who=card]::before{background:var(--panel);color:var(--st-warning);border:1.5px solid var(--st-warning)}
 .np-notice{display:flex;align-items:center;gap:12px;margin:2px 0;color:var(--link);font-size:13px;font-weight:600;text-align:center}
 .np-notice::before,.np-notice::after{content:'';flex:1;height:1px;background:var(--accent-ring)}
@@ -78,7 +78,7 @@ const NEWPLAN_CSS = `
 .np-chip{display:inline-flex;align-items:center;gap:6px;min-height:28px;padding:2px 4px 2px 9px;border:1px solid var(--line);border-radius:min(999px,var(--r-cap));background:var(--panel);font-size:13px;color:var(--ink);max-width:100%;min-width:0}
 .np-chip[data-agent=haskap]{padding-right:10px}
 .np-chip > span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.np-chip-logo{width:16px;height:16px;flex:none;background:url("/assets/haskap.png") center/contain no-repeat}
+.np-chip-logo{width:16px;height:16px;flex:none;background:url("/assets/haskap-oss.svg") center/contain no-repeat}
 .np-chip-mark{display:inline-grid;place-items:center;width:18px;height:18px;flex:none;border-radius:min(50%,var(--r-cap));font-size:11px;font-weight:700;background:var(--panel);color:var(--st-warning);border:1.5px solid var(--st-warning)}
 .np-chip-model{color:var(--dim);font-size:12px}
 .np-chip-x{display:inline-grid;place-items:center;min-width:24px;min-height:24px;width:24px;height:24px;padding:0;border:0;border-radius:min(50%,var(--r-cap));background:transparent;color:var(--dim);font-size:15px;line-height:1;cursor:pointer}

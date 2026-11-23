@@ -11,6 +11,7 @@
   "main": "main.cjs",
   "scripts": {
     "test": "node --test test/*.test.cjs",
+    "prestart": "node build.cjs brand",
     "start": "electron .",
     "stage": "node build.cjs stage",
     "pack": "node build.cjs pack",

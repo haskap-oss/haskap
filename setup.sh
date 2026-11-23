@@ -187,7 +187,8 @@ PY="$ROOT/.venv/bin/python"
 
 # True when .venv's Python exists and can import harness.cli.
 installed() {
-	[ -x "$PY" ] && "$PY" -I -c 'import harness.cli' >/dev/null 2>&1
+	# resvg_py: the logo renderer (harness.ui.brand), so a .venv without it installs again.
+	[ -x "$PY" ] && "$PY" -I -c 'import harness.cli, resvg_py' >/dev/null 2>&1
 }
 
 # status, stop, link, recover-owner and install change nothing here before handing over.
@@ -491,6 +492,21 @@ check_report() {
 		row incus "Incus" ok false "installed" "Runs steps in machines of their own"
 	else
 		row incus "Incus" warn false "not installed" "Optional. Only needed to run steps in machines of their own. Install it later with sudo apt install incus."
+	fi
+
+	# The logo renderer: every favicon and icon is drawn from harness/ui/assets/haskap-oss.svg
+	# by resvg-py (harness.ui.brand), a Python package in requirements.lock; it needs no
+	# system library. Before the first ./setup.sh there is no .venv to check yet.
+	if [ ! -x "$PY" ]; then
+		row logo "Logo renderer" warn false "not installed yet" "./setup.sh installs it with Haskap's Python packages."
+	elif probe="$("$PY" -I -c 'import io, resvg_py; from PIL import Image
+svg = open("harness/ui/assets/haskap-oss.svg", encoding="utf-8").read()
+im = Image.open(io.BytesIO(bytes(resvg_py.svg_to_bytes(svg_string=svg, width=32, height=32, skip_system_fonts=True))))
+assert im.size == (32, 32), im.size
+print("resvg-py " + resvg_py.__version__)' 2>&1)"; then
+		row logo "Logo renderer" ok true "$probe" "draws the favicons and icons from the logo"
+	else
+		row logo "Logo renderer" fail true "missing or broken" "${probe##*$'\n'} Run ./setup.sh again: it reinstalls Haskap's Python packages from requirements.lock."
 	fi
 
 	if has_arg --json; then

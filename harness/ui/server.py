@@ -103,12 +103,12 @@ def page_bytes(demo: str = "") -> bytes:
         html = html[:at] + banner + html[at:] if at >= 0 else html
     parts = sorted(PAGE_PARTS.glob("*.js")) if PAGE_PARTS.is_dir() else []
     if not parts:
-        return asset_version.versioned(html, ASSET_FILES)
+        return asset_version.versioned(html, ASSET_FILES, _derived_versions())
     extra = b"".join(b"<script>\n" + b"<\\/script".join(p.read_bytes().split(b"</script"))
                      + b"\n</script>\n" for p in parts)
     at = html.rfind(b"</body>")
     return asset_version.versioned(html[:at] + extra + html[at:] if at >= 0 else html + extra,
-                                   ASSET_FILES)
+                                   ASSET_FILES, _derived_versions())
 # The brand assets, the bundled font and the notification sounds (assets/sounds/), served by
 # name from this fixed table:
 # nothing in a request is joined into a path.
@@ -118,6 +118,16 @@ _ASSET_TYPES = {".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-i
                 ".txt": "text/plain; charset=utf-8", ".mp3": "audio/mpeg"}
 ASSET_FILES = {p.relative_to(ASSETS).as_posix(): p for p in ASSETS.rglob("*")
                if p.is_file() and p.suffix in _ASSET_TYPES} if ASSETS.is_dir() else {}
+
+
+# The logo's rasters (favicon.ico, favicon-16/32/48.png, apple-touch-icon.png, icon-192.png,
+# icon-512.png) are no files: harness.ui.brand renders each from the one logo art,
+# assets/haskap-oss.svg, in memory, and every one is versioned by the SVG's digest.
+# Returns: {derived asset name: its version}.
+def _derived_versions() -> dict[str, str]:
+    from harness.ui import brand
+
+    return dict.fromkeys(brand.DERIVED, brand.digest())
 # The page may load only from this server: its own inline script and styles,
 # and the assets above. A font, image or request to anywhere else is refused
 # by the browser.
@@ -3725,22 +3735,23 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/favicon.ico" or path.startswith("/assets/"):
             name = "favicon.ico" if path == "/favicon.ico" else path[len("/assets/"):]
             found = ASSET_FILES.get(name)
-            if found is None:
-                return self._json(404, {"error": "no such asset"})
-            # By version: the page's own (?v= its digest) kept for good; any
-            # other asked again each time, 304 while unchanged.
-            from harness.ui import asset_version
+            from harness.ui import asset_version, brand
 
-            cache, etag = asset_version.cache_policy(found, (query.get("v") or [""])[0])
+            if found is None and name not in brand.DERIVED:
+                return self._json(404, {"error": "no such asset"})
+            # By version: the page's own (?v= its digest, the SVG's for a derived one) kept
+            # for good; any other asked again each time, 304 while unchanged.
+            version = asset_version.digest(found) if found is not None else brand.digest()
+            cache, etag = asset_version.policy(version, (query.get("v") or [""])[0])
             if (self.headers.get("If-None-Match") or "").strip() == etag:
                 self.send_response(304)
                 self.send_header("ETag", etag)
                 self.send_header("Cache-Control", cache)
                 self.end_headers()
                 return None
-            body = found.read_bytes()
+            body = found.read_bytes() if found is not None else brand.asset(name)
             self.send_response(200)
-            self.send_header("Content-Type", _ASSET_TYPES[found.suffix])
+            self.send_header("Content-Type", _ASSET_TYPES[Path(name).suffix])
             self.send_header("Content-Length", str(len(body)))
             self.send_header("X-Frame-Options", "DENY")
             self.send_header("X-Content-Type-Options", "nosniff")

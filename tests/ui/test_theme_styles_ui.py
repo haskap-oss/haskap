@@ -157,7 +157,7 @@ def test_the_background_is_none_by_default_and_every_theme_is_a_tile(served, tmp
     assert [t["name"] for t in tiles][:2] == ["Opal", "Opal · Ocean"]
     assert not any("Opal" in t["name"] for t in tiles[2:]), tiles
     assert [t["pressed"] for t in tiles] == ["true"] + ["false"] * (len(BUILTIN) - 1)
-    assert all(t["logo"].split("?")[0] == "/assets/haskap.png" for t in tiles), tiles
+    assert all(t["logo"].split("?")[0] == "/assets/haskap-oss.svg" for t in tiles), tiles
     assert more == 0
 
 

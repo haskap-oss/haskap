@@ -59,7 +59,8 @@ def _upstream():
     return module
 # What the bundled Python must import before the runtime is accepted (the launcher's check
 # runs too, with this checkout as its source).
-IMPORTS = ('ssl', 'sqlite3', 'lzma', 'yaml', 'pydantic', 'litellm', 'openhands.sdk', 'certifi')
+IMPORTS = ('ssl', 'sqlite3', 'lzma', 'yaml', 'pydantic', 'litellm', 'openhands.sdk', 'certifi',
+           'resvg_py')
 
 
 def verify_frontend(destination: Path, source: Path = ROOT) -> dict:

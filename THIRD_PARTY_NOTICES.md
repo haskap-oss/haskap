@@ -149,7 +149,7 @@ package declares.
 
 | Component | Version | Source | Licence |
 |---|---|---|---|
-| Python packages in `requirements.lock` (219) | pinned there | PyPI | each package's own, in `.venv/lib/python3.12/site-packages/*.dist-info/` |
+| Python packages in `requirements.lock` (220) | pinned there | PyPI | each package's own, in `.venv/lib/python3.12/site-packages/*.dist-info/` |
 | uv | `config/toolchains.yaml` | github.com/astral-sh/uv releases | Apache-2.0 or MIT |
 | Python 3.12 (when the computer has none) | chosen by uv | python-build-standalone, through uv | Python Software Foundation License, with the licences of its bundled components (`lib/python3.12/LICENSE.txt`) |
 | Node.js | `config/toolchains.yaml` | nodejs.org | MIT, with the licences of its bundled components (`LICENSE` in its folder) |
@@ -164,6 +164,17 @@ package declares.
 | The document readers | `config/documents/readers.txt` and `config/cad/licences.yaml` | PyPI wheels: see [The document readers](#the-document-readers) | the same declared policy: see below |
 | git (only where the computer's git is older than 2.45.1) | `config/toolchains.yaml` | kernel.org source tarball, built here | GPL-2.0: see below |
 | FFmpeg (only on request: `./setup.sh install ffmpeg`) | `config/toolchains.yaml` | PyPI, `portable-ffmpeg-full` 0.5.0 (its `ffmpeg` program only) | GPL-3.0-or-later: see below |
+
+Haskap's logo is drawn from one file, `harness/ui/assets/haskap-oss.svg` (Haskap's own,
+Apache-2.0); every favicon and app icon is rendered from it by **resvg-py** 0.5.0
+(https://github.com/baseplate-admin/resvg-py; Copyright (C) 2024 baseplate-admin; MIT, the
+text in its `resvg_py-0.5.0.dist-info/licenses/LICENSE`), a Python binding of **resvg**
+(https://github.com/linebender/resvg; MIT OR Apache-2.0). It is pinned in `requirements.lock`
+by hash and installed from PyPI as an abi3 wheel (manylinux x86-64 and ARM64, macOS, Windows)
+that needs no system library, not redistributed. The Rust crates compiled into it are listed
+with their licences in the wheel's `sboms/resvg_py.cyclonedx.json`: MIT, Apache-2.0, Zlib,
+BSD-2-Clause, BSD-3-Clause, Unlicense, 0BSD and Unicode-3.0 (or a choice among them), all
+permissive.
 
 A run of Codex CLI's extracted agent copies three pure-Python packages from
 `requirements.lock` into that run's folder, unchanged: Jinja2 and MarkupSafe
@@ -232,7 +243,7 @@ Python, so it needs no Homebrew or system Python. These are inside
 | Component | Version | Source | Licence |
 |---|---|---|---|
 | CPython, as python-build-standalone's relocatable `install_only_stripped` build | `python_runtime` in `config/toolchains.yaml` (3.12.16, release 20261026) | github.com/astral-sh/python-build-standalone releases, checked against the release's `SHA256SUMS` | Python Software Foundation License 2.0 (`python/lib/python3.12/LICENSE.txt`). The build statically links third-party libraries (OpenSSL, SQLite, XZ, zlib, bzip2, libffi, Tcl/Tk and others), each under its own licence; python-build-standalone lists them in the `PYTHON.json` of its full release archives (not in the `install_only` archive). A release build should copy those texts into the app; this development build does not yet |
-| Python packages in `requirements.lock` (219, less those in `config/lock-excludes.txt`) | pinned there | PyPI, each checked against its hash by the pinned uv | each package's own, in `python/lib/python3.12/site-packages/*.dist-info/`; the non-permissive ones are listed above |
+| Python packages in `requirements.lock` (220, less those in `config/lock-excludes.txt`) | pinned there | PyPI, each checked against its hash by the pinned uv | each package's own, in `python/lib/python3.12/site-packages/*.dist-info/`; the non-permissive ones are listed above |
 | OpenHands Software Agent SDK packages | `system_upstream/openhands-sdk` (722e5d403cf7, v1.63.1) | built from the pinned upstream copy in this checkout | MIT |
 
 The uv that installs the packages is used at build time only and is not in the

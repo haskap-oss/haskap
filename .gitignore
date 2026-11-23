@@ -82,6 +82,12 @@ tickets/
 
 # Generated at build time from desktop/windows/installer.json
 desktop/electron/windows-builder.json
+# Generated at build time from harness/ui/assets/haskap-oss.svg (build.cjs runs
+# python -m harness.ui.brand desktop): the desktop icons and the startup page's logo
+desktop/electron/build/icon.png
+desktop/electron/build/icon.icns
+desktop/electron/startup/assets/haskap-oss.svg
+desktop/windows/icon.ico
 
 # Pinned upstream sources: the repository keeps only each one's pin record
 # (<folder>/<id>/.haskap-upstream.json). catalog_upstream/ holds the catalog entries' sources,
