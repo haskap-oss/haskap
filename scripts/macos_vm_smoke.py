@@ -143,8 +143,10 @@ def main() -> int:
                                + __import__("shlex").quote(str(installed / "venv/pyvenv.cfg")))
             home = (cfg.stdout or "").strip().splitlines()
             interpreter = [str(Path(home[0]).parent)] if cfg.returncode == 0 and home else []
-            plan = {"argv": [str(python), "-I", str(work / "probe.py"), "/home/haskap",
-                             "/home/haskap/haskap-data"],
+            plan = {"argv": [str(python), "-I", str(work / "probe.py"), 
+                             # In hex, as base.PROBE reads them.
+                             "/home/haskap".encode().hex(),
+                             "/home/haskap/haskap-data".encode().hex()],
                     "env": {"HTTPS_PROXY": f"http://127.0.0.1:{broker.PROXY_PORT}",
                             "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"},
                     "chdir": str(work), "ro": [str(installed), *interpreter],
