@@ -13,7 +13,9 @@
 #   every listed entry to no such refusal outside its exceptions.
 # * ``here_refusal``: what this computer, or the machines added to it, lacks now: no machine
 #   that passed its test, no Xvfb, no seccomp user notification, another platform than
-#   the entry runs on. Never a gap of the adapter.
+#   the entry runs on; on a Mac also what macOS cannot give (harness.entries.needs
+#   .mac_problem, network_problem, MAC_EXEC_CHECK) and the native sandbox's readiness
+#   (mac_readiness). Never a gap of the adapter.
 # Refusals a run makes on top of a cell are declared too: a second connection
 # (``second_refusal``: an entry point that takes one, or a machine for an entry whose
 # two agents each need a jail of their own), and skills from the working copy on a
@@ -21,6 +23,7 @@
 
 from __future__ import annotations
 
+import functools
 import sys
 
 from harness.entries.manifest import CONNECTIONS, EntryManifest
@@ -127,6 +130,24 @@ def platform_name(platform: str) -> str:
     return _PLATFORM_NAMES.get(platform, platform)
 
 
+# Returns: ``platforms`` in the person's words, a whole family named once ("Linux" for both
+#   Linux builds, "macOS" for both Macs), else each one ("Linux x86-64").
+def platforms_name(platforms) -> str:
+    from harness.entries.manifest import PLATFORMS
+
+    given = list(dict.fromkeys(platforms))
+    out: list[str] = []
+    for family, name in (("linux-", "Linux"), ("darwin-", "macOS")):
+        every = [p for p in PLATFORMS if p.startswith(family)]
+        mine = [p for p in given if p.startswith(family)]
+        if mine and set(mine) == set(every):
+            out.append(name)
+        else:
+            out += [platform_name(p) for p in mine]
+    out += [platform_name(p) for p in given if not p.startswith(("linux-", "darwin-"))]
+    return " and ".join(out) if len(out) < 3 else ", ".join(out[:-1]) + " and " + out[-1]
+
+
 # Errors: ValueError for a connection or compute Haskap does not have.
 def _known(connection: str, compute: str) -> None:
     if connection not in CONNECTIONS:
@@ -202,7 +223,7 @@ def here_refusal(m: EntryManifest, connection: str, compute: str = "local") -> s
 
     here = install.platform_key()
     if here not in m.platforms:
-        return (f"{m.name} runs only on {', '.join(platform_name(p) for p in m.platforms)}, "
+        return (f"{m.name} runs only on {platforms_name(m.platforms)}, "
                 f"and this computer is {platform_name(here)}")
     if compute == "machine":
         from harness.machines import placement
@@ -222,29 +243,80 @@ def here_refusal(m: EntryManifest, connection: str, compute: str = "local") -> s
         why = needs.problem(need)
         if why:
             return f"{m.name} {why}"
+    why = needs.network_problem(m)
+    if why:
+        return f"{m.name} {why}"
     if (m.controls.get("risky_commands") == "execve-audit"
-            or (m.pack is not None and m.pack.exec_check)) and not _exec_check_here():
-        return (f"{m.name} checks every command at exec, which needs Linux seccomp user "
-                "notification, and this computer's kernel does not offer it")
+            or (m.pack is not None and m.pack.exec_check)):
+        if sys.platform == "darwin":
+            return f"{m.name} {MAC_EXEC_CHECK}"
+        if not _exec_check_here():
+            return (f"{m.name} checks every command at exec, which needs Linux seccomp user "
+                    "notification, and this computer's kernel does not offer it")
+    if sys.platform == "darwin":
+        why = mac_readiness()
+        if why:
+            return f"{m.name} {why}"
     return ""
 
 
-# Returns: Why this Mac cannot keep ``m`` in its sandbox (harness.runtime.macos_jail), or "":
-#   no sandbox-exec, or what its jail would need that macOS has no form for (its tools reach
-#   the public web or a model provider's own address through the jail's own network, which
-#   needs a network namespace). A skill pack's is its own and its hosts' (checked as they run).
+# Why an entry whose commands are each checked at exec (controls.risky_commands
+# "execve-audit", or a pack's exec_check) stays refused on a Mac. On Linux the kernel stops
+# each execve and asks Haskap (seccomp user notification) before it runs. macOS has no
+# unprivileged equivalent: Endpoint Security's AUTH_EXEC needs Apple's entitlement and root; a
+# Seatbelt policy's process-exec allow-list is fixed when the policy is applied and cannot ask
+# about each command; DYLD interposition is skipped by static and hardened programs and by
+# direct system calls; kqueue's NOTE_EXEC reports an exec only after it ran.
+MAC_EXEC_CHECK = ("checks every command before it runs, which needs Linux seccomp user "
+                  "notification; macOS has no equivalent Haskap can use without root "
+                  "(Endpoint Security needs Apple's entitlement and root, and a Seatbelt "
+                  "policy cannot ask about each command)")
+
+
+# Returns: Why catalog entries do not run on this Mac now ("" when they do): exactly the native
+#   sandbox's readiness, the Seatbelt kernel controls of harness.runtime.macos_sandbox
+#   .available(). In the Mac app the launcher ran them at startup and recorded its decision
+#   (HASKAP_NATIVE_WORKFLOWS "1" only after every control passed, else "0" with its plain
+#   reason); anywhere else they are run here, once per process. "0" is the owner's off switch.
+def mac_readiness() -> str:
+    import os
+
+    from harness.runtime import macos_sandbox
+
+    if macos_sandbox.switched_off():
+        why = macos_sandbox.startup_refusal() or macos_sandbox.DISABLED_REASON
+        return f"runs only behind the verified macOS sandbox, and it is not ready: {why}"
+    if os.environ.get("HASKAP_NATIVE_DESKTOP") == "1" \
+            and os.environ.get(macos_sandbox.WORKFLOWS_ENV) == "1":
+        return ""
+    ok, why = _mac_available()
+    if ok:
+        return ""
+    return ("runs only behind the verified macOS sandbox, and its checks did not pass: "
+            + (why or "no result"))
+
+
+@functools.cache
+def _mac_available() -> tuple[bool, str]:
+    from harness.runtime import macos_sandbox
+
+    try:
+        return macos_sandbox.available()
+    except Exception as exc:  # noqa: BLE001 - a check that cannot be made is a no
+        return False, f"the sandbox check could not run ({type(exc).__name__})"
+
+
+# Returns: Why this Mac cannot keep ``m`` in a sandbox at all (harness.runtime.macos_jail), or
+#   "": no sandbox-exec. What its jail would need that macOS has no form for (the public web,
+#   interception: harness.entries.needs.network_problem; each sandbox need: needs.mac_problem;
+#   the exec check: MAC_EXEC_CHECK) and the sandbox's readiness (mac_readiness) follow in
+#   here_refusal.
 def _mac_refusal(m: EntryManifest) -> str:
-    from harness.entries.broker import _intercepted, _web
     from harness.runtime import macos_jail
 
     why = macos_jail.problem()
     if why:
         return f"{m.name} cannot be kept in a sandbox here: {why}"
-    if _web(m) or _intercepted(m):
-        what = "reads public web pages itself" if _web(m) else \
-            "reaches its model provider's own address"
-        return (f"{m.name} {what}, which needs a network namespace for its sandbox, and macOS "
-                "does not have one")
     return ""
 
 
@@ -310,7 +382,7 @@ def declared(m: EntryManifest) -> list[dict]:
 
     if set(m.platforms) != set(PLATFORMS):
         out.append({"what": "Where it runs",
-                    "why": "Only on " + ", ".join(platform_name(p) for p in m.platforms)})
+                    "why": "Only on " + platforms_name(m.platforms)})
     return out
 
 
