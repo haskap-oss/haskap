@@ -367,6 +367,10 @@ class _Runner:
             from harness.subscription import native_codex
 
             env = native_codex.tls_environment(env)
+            # Its temporary folder apart from its home: Codex makes no helper links for its
+            # own commands in a home under the temporary folder.
+            (ctx.scratch / "tmp").mkdir(exist_ok=True)
+            env["TMPDIR"] = str(ctx.scratch / "tmp")
         return LaunchPlan(argv=tuple(argv), env=env, chdir=ctx.workspace,
                           ro=(ctx.install_dir, shared, *pack_ro),
                           rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch),
