@@ -144,6 +144,22 @@ def test_a_link_the_build_leaves_leading_out_of_the_installation_is_refused(
             build()
 
 
+@pytest.mark.skipif(shutil.which("bwrap") is None, reason="bubblewrap is not installed")
+def test_the_real_sandbox_s_link_leading_out_is_refused_and_one_inside_kept(tmp_path):
+    for name, link, ok in (("inside", "x", True), ("out", "/etc", False)):
+        work = tmp_path / name / "work"
+        (work / "src").mkdir(parents=True)
+        step = ["sh", "-c", f"mkdir -p ../out && : > ../out/x && ln -s {link} ../out/l"]
+        build = _build(steps=[step])
+        args = (_tob(), build, work, tmp_path / name / "dest", tmp_path / name / "scratch")
+        if ok:
+            source_build.build(*args)
+            assert (work / "out" / "l").is_symlink()
+        else:
+            with pytest.raises(install.InstallError, match="out/l, a link that leads out"):
+                source_build.build(*args)
+
+
 def _installed_tob() -> Path | None:
     root = install.install_dir(_tob()).parent
     if not root.is_dir():
