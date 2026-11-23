@@ -68,6 +68,24 @@ def pause_max_s() -> int:
         return PAUSE_MAX_S
 
 
+# An installed entry whose pinned source is not where the run looks for it (installed before
+# fetched sources moved to $HASKAP_UPSTREAM_ROOT, or the folder cleared): fetched again, the
+# way an install fetches it, and kept only when its tree hash is the pinned one.
+# Errors: EntryRefused naming the command that restores it, when it cannot be fetched.
+def _restore_missing_source(entry) -> None:
+    from harness.entries import upstream
+
+    if entry.source_dir is None or not upstream.missing_source(entry.source_dir):
+        return
+    try:
+        upstream.restore_from(entry.source_dir)
+    except Exception as exc:
+        raise EntryRefused(
+            f"{entry.manifest.name}'s pinned source is missing and could not be fetched again "
+            f"({exc}); run `python -m harness.cli entries install {entry.id}` while online "
+            "to restore it") from exc
+
+
 class EntryRefused(ValueError):
     pass
 
@@ -255,6 +273,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         inputs = {**inputs, "task": noted}
     from harness.entries import install
 
+    _restore_missing_source(entry)
     installed = install.installed(entry)
     if installed is None:
         raise EntryRefused(f"{m.name} is not installed as pinned")

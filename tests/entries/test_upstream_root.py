@@ -54,3 +54,39 @@ def test_a_changed_pin_replaces_the_old_fetched_copy(tmp_path, monkeypatch):
     alt2 = registry.load_one("gitleaks", base).source_dir
     assert not (alt2 / "old.txt").exists()
     assert (alt2 / upstream.RECORD).read_bytes() == (src / upstream.RECORD).read_bytes()
+
+
+def test_a_run_restores_a_missing_pinned_source_before_the_step(tmp_path, monkeypatch):
+    from harness.entries import run as entry_run
+
+    base, _ = _checkout_with_record_only(tmp_path, "gitleaks")
+    monkeypatch.setenv(registry.UPSTREAM_ROOT_ENV, str(tmp_path / "data" / "upstream"))
+    e = registry.load_one("gitleaks", base)
+    fetched = []
+    monkeypatch.setattr(upstream, "restore_from",
+                        lambda root: (fetched.append(Path(root)), ("restored", "upstream"))[1])
+    entry_run._restore_missing_source(e)
+    assert fetched == [e.source_dir]
+    # A source already there is left alone.
+    (e.source_dir / "config").mkdir()
+    (e.source_dir / "config" / "gitleaks.toml").write_text("x")
+    entry_run._restore_missing_source(e)
+    assert fetched == [e.source_dir]
+
+
+def test_a_missing_source_that_cannot_be_fetched_is_refused_with_what_to_do(
+        tmp_path, monkeypatch):
+    import pytest
+
+    from harness.entries import run as entry_run
+
+    base, _ = _checkout_with_record_only(tmp_path, "gitleaks")
+    monkeypatch.setenv(registry.UPSTREAM_ROOT_ENV, str(tmp_path / "data" / "upstream"))
+    e = registry.load_one("gitleaks", base)
+
+    def offline(root):
+        raise ValueError("no network")
+
+    monkeypatch.setattr(upstream, "restore_from", offline)
+    with pytest.raises(entry_run.EntryRefused, match="entries install gitleaks"):
+        entry_run._restore_missing_source(e)
