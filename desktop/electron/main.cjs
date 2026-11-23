@@ -208,5 +208,5 @@ if(!app.requestSingleInstanceLock())app.quit();else{
     // A size chosen before that did not finish (the app was closed or restarted) carries on.
     if(setupState&&setupState.mode==='resume')void startInstall(setupState.size);
     if(process.env.HASKAP_SKIP_LEGACY_CHECK!=='1')void legacy.offerRemoval({dialog,shell,owner:startup,profile:app.getPath('userData'),packaged:app.isPackaged}).catch(()=>{});
-  });let localQuitPending=false;app.on('before-quit',()=>{quitting=true;});app.on('before-quit',event=>{if(backend==='native-macos'&&!localQuitPending){event.preventDefault();localQuitPending=true;runtime.stopLocal().finally(()=>app.quit());}});app.on('activate',()=>{if(!workspace&&!startup)createStartup();else(workspace||startup).show();});app.on('window-all-closed',()=>{if(process.platform!=='darwin')app.quit();});
+  });let localQuitPending=false;app.on('before-quit',()=>{quitting=true;});app.on('before-quit',event=>{if(backend==='native-macos'&&!localQuitPending){event.preventDefault();localQuitPending=true;runtime.stopLocal().finally(()=>app.quit());}});if(typeof process.on==='function')for(const sig of ['SIGTERM','SIGINT','SIGHUP'])process.on(sig,()=>app.quit());app.on('activate',()=>{if(!workspace&&!startup)createStartup();else(workspace||startup).show();});app.on('window-all-closed',()=>{if(process.platform!=='darwin')app.quit();});
 }
