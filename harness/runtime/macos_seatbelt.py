@@ -903,9 +903,14 @@ EXPECTED_CHROME_CONTROLS = {
 #   extra(policy, env, own, outside) while the fixture lives, returning
 #   (returncode, results) of that policy's own controls, merged into got (no key
 #   may repeat CONTROL_CODE's).
-# Returns: (returncode, got, file contents intact) or None when a control did not run.
+# Returns: (returncode, got, file contents intact) or None when a control did not run, with
+#   why in LAST_FAILURE (control_failure).
+# The fixture lives under PROBE_BASE (/tmp), never under TMPDIR: on a Mac that is a deep
+# /var/folders path, and CHROME_CONTROL_CODE's Unix socket inside it passed AF_UNIX's 104
+# bytes ("AF_UNIX path too long"), so the Chrome controls never ran.
 def _controls(chrome=False, grants=None, extra=None):
-    with tempfile.TemporaryDirectory(prefix="haskap-seatbelt-probe-") as tmp:
+    LAST_FAILURE.clear()
+    with tempfile.TemporaryDirectory(prefix="hk-sb-", dir=PROBE_BASE) as tmp:
         root = Path(tmp).resolve()
         own = root / "own"
         own.mkdir()
@@ -936,7 +941,8 @@ def _controls(chrome=False, grants=None, extra=None):
                  str(own), str(outside), str(secret), str(fixed), str(fixture.pid)],
                 env=env, text=True, capture_output=True, timeout=20, check=False,
             )
-            got = json.loads(result.stdout.strip())
+            stage = "the controls"
+            got = _parsed(result, stage)
             if not isinstance(got, dict):
                 raise ValueError("control output is not an object")  # noqa: TRY004 - handled with the JSON errors
             code = result.returncode
@@ -946,7 +952,8 @@ def _controls(chrome=False, grants=None, extra=None):
                      CHROME_CONTROL_CODE, str(own), str(outside)],
                     env=env, text=True, capture_output=True, timeout=20, check=False,
                 )
-                more = json.loads(browser.stdout.strip())
+                stage = "the Chrome controls"
+                more = _parsed(browser, stage)
                 if not isinstance(more, dict) or set(more) & set(got):
                     raise ValueError("Chrome control output is not a separate object")
                 got.update(more)
@@ -957,7 +964,8 @@ def _controls(chrome=False, grants=None, extra=None):
                     raise ValueError("policy control output is not a separate object")
                 got.update(more)
                 code = code or own_code
-        except (OSError, subprocess.SubprocessError, ValueError):
+        except (OSError, subprocess.SubprocessError, ValueError) as exc:
+            LAST_FAILURE.append(" ".join(str(exc).split())[:300] or type(exc).__name__)
             return None
         finally:
             if fixture is not None and fixture.poll() is None:
@@ -971,6 +979,28 @@ def _controls(chrome=False, grants=None, extra=None):
         return code, got, intact
 
 
+# Where _controls makes its fixture: short enough for a Unix socket's name inside it.
+PROBE_BASE = "/tmp"
+# Why the last _controls did not run ([] when it ran).
+LAST_FAILURE: list = []
+
+
+# Returns: the JSON object a control child printed.
+# Errors: ValueError naming the stage and the child's last error line when it printed none.
+def _parsed(done, stage):
+    try:
+        return json.loads(done.stdout.strip())
+    except ValueError:
+        said = (done.stderr or "").strip().splitlines()
+        raise ValueError(f"{stage} printed no result (exit {done.returncode}"
+                         + (f": {said[-1][:200]}" if said else "") + ")") from None
+
+
+# Returns: " (why)" for a problem line when the last _controls did not run, else "".
+def control_failure():
+    return f" ({LAST_FAILURE[0]})" if LAST_FAILURE else ""
+
+
 @functools.lru_cache(maxsize=1)
 def probe():
     """Actual positive and negative controls; failure means unavailable."""
@@ -979,7 +1009,7 @@ def probe():
     ran = _controls()
     if ran is None:
         LAST_CONTROLS.clear()
-        return "", ["native Seatbelt positive/negative controls did not run"]
+        return "", ["native Seatbelt positive/negative controls did not run" + control_failure()]
     code, got, intact = ran
     LAST_CONTROLS.clear()
     LAST_CONTROLS.update(got)
@@ -1017,7 +1047,8 @@ def chrome_probe(webgl=False):
         return "", ["native macOS sandbox-exec is unavailable"]
     ran = _controls(chrome=CHROME_WEBGL if webgl else True)
     if ran is None:
-        return "", [CHROME_PROBLEM + " (they did not run)"]
+        return "", [CHROME_PROBLEM + " (they did not run"
+                    + (f": {LAST_FAILURE[0]}" if LAST_FAILURE else "") + ")"]
     code, got, intact = ran
     if code or got != {**EXPECTED_CONTROLS, **EXPECTED_CHROME_CONTROLS} or not intact:
         return "", [CHROME_PROBLEM]

@@ -252,6 +252,15 @@ def test_the_relays_browser_policy_on_a_mac(monkeypatch, tmp_path):
     assert policy.count("network-outbound (remote") == 1          # its gate, nothing else
     assert "MachPortRendezvousServer" in policy                    # the Chrome tool policy
     assert "(deny process-info*)" in policy                        # others stay invisible
+    # Started as the Mac's other Chrome tools are: its real folder, the profile made first,
+    # HOME and the temporary folders (and its working directory) in its own scratch folder.
+    assert svc.dir == Path(os.path.realpath(svc.dir))
+    assert (svc.dir / "profile").is_dir()
+    env = svc.mac_env()
+    scratch = svc.mac_scratch()
+    assert scratch.is_dir() and scratch.parent == svc.dir
+    assert {env[k] for k in ("HOME", "TMPDIR", "TMP", "TEMP")} == {str(scratch)}
+    assert f"MAC_CHROMIUM_TMPDIR={scratch}" in argv
     inner = argv[argv.index("--") + 1:]
     assert str(exe) in inner and "--proxy-server=http://127.0.0.1:41234" in inner
     assert f"--user-data-dir={svc.dir / 'profile'}" in inner
@@ -290,6 +299,58 @@ def test_the_relay_is_refused_inside_a_confined_worker(monkeypatch, tmp_path):
                                        local=True, parent=tmp_path)
     with pytest.raises(browser_relay.BrowserError, match="supervisor"):
         svc.start()
+
+
+# --------------------------------------------------------------- the Chrome policy's controls
+
+def test_the_controls_fixture_is_short_enough_for_a_socket(monkeypatch, tmp_path):
+    import tempfile
+
+    from harness.runtime import macos_seatbelt
+
+    deep = tmp_path / ("d" * 60) / ("e" * 60)
+    deep.mkdir(parents=True)
+    monkeypatch.setenv("TMPDIR", str(deep))
+    monkeypatch.setattr(tempfile, "tempdir", None)
+    seen = []
+
+    def profile(writable, **_kw):
+        seen.append(Path(writable[0]))
+        return "(version 1)"
+
+    monkeypatch.setattr(macos_seatbelt, "profile", profile)
+    monkeypatch.setattr(macos_seatbelt, "SANDBOX_EXEC", str(tmp_path / "no-sandbox-exec"))
+    assert macos_seatbelt._controls(chrome=True) is None
+    own = seen[0]
+    assert str(own).startswith(os.path.realpath(macos_seatbelt.PROBE_BASE))
+    assert len(str(own / "hk.sock").encode()) < 104
+    # A control that cannot run says why, not just that it did not.
+    assert macos_seatbelt.LAST_FAILURE and "no-sandbox-exec" in macos_seatbelt.LAST_FAILURE[0]
+
+
+def test_a_control_that_prints_nothing_reports_its_error(monkeypatch):
+    import types
+
+    from harness.runtime import macos_seatbelt
+
+    done = types.SimpleNamespace(stdout="", returncode=1,
+                                 stderr="Traceback\nOSError: AF_UNIX path too long\n")
+    with pytest.raises(ValueError, match="AF_UNIX path too long"):
+        macos_seatbelt._parsed(done, "the Chrome controls")
+    monkeypatch.setattr(macos_seatbelt.sys, "platform", "darwin")
+    monkeypatch.setattr(macos_seatbelt.os.path, "isfile", lambda p: True)
+
+    def fails(**_kw):
+        macos_seatbelt.LAST_FAILURE[:] = ["the Chrome controls printed no result (exit 1)"]
+
+    monkeypatch.setattr(macos_seatbelt, "_controls", fails)
+    macos_seatbelt.chrome_probe.cache_clear()
+    try:
+        _, problems = macos_seatbelt.chrome_probe()
+    finally:
+        macos_seatbelt.chrome_probe.cache_clear()
+        macos_seatbelt.LAST_FAILURE.clear()
+    assert "printed no result" in problems[0]
 
 
 # ------------------------------------------------------------------------- the Mac app
