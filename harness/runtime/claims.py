@@ -213,7 +213,12 @@ def claim_ticket(*, root: Path, ticket_id: str, run_id: str, identity: str = "")
         record = json.dumps({"ticket_id": ticket_id, "identity": identity, "run_id": run_id,
                              "pid": os.getpid(), "created_at": created}).encode()
         os.ftruncate(fd, 0)
-        os.pwrite(fd, record, 0)
+        # Not os.pwrite: Windows has none. The descriptor is this claim's own, so a seek to the
+        # start and a write is the same.
+        os.lseek(fd, 0, os.SEEK_SET)
+        view = memoryview(record)
+        while view:
+            view = view[os.write(fd, view):]
         claim = Claim(ticket_id=ticket_id, run_id=run_id, pid=os.getpid(), created_at=created,
                       path=path, identity=identity, _fd=[fd])
         handed = True

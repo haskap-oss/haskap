@@ -223,6 +223,11 @@ def test_the_check_refuses_a_plan_that_writes_its_own_run_folder_or_has_capabili
         bad = dict(made.plan, grants=[*made.plan["grants"], [str(made.scratch / "run"), "write"]])
         with pytest.raises(ConfinementRefused, match="stands for"):
             windows_jail.checked(made.argv, bad, place.home, made.scratch)
+        # A write grant on a folder around its private folder is one on its plan and ledger.
+        for around in (made.scratch, made.scratch.parent):
+            bad = dict(made.plan, grants=[*made.plan["grants"], [str(around), "write"]])
+            with pytest.raises(ConfinementRefused, match="its own launch plan"):
+                windows_jail.checked(made.argv, bad, place.home, made.scratch)
         bad = dict(made.plan, capabilities=["internetClient"])
         with pytest.raises(ConfinementRefused, match="capabilities"):
             windows_jail.checked(made.argv, bad, place.home, made.scratch)
@@ -254,6 +259,25 @@ def test_windows_platform_names_and_default_platforms():
     assert support.platforms_name(["windows-x64", "windows-arm64"]) == "Windows"
     assert support.platforms_name(list(manifest.DEFAULT_PLATFORMS)) == "Linux and macOS"
     assert not set(manifest.WINDOWS_PLATFORMS) & set(manifest.DEFAULT_PLATFORMS)
+
+
+def test_an_entry_on_every_default_platform_declares_no_platform_limit():
+    # Windows is never assumed, so an entry that names no platform (DEFAULT_PLATFORMS) must
+    # not gain an "Only on Linux and macOS" limit on its page (Linux shows what it did).
+    from harness.entries import manifest, registry, support
+
+    def limited(m) -> bool:
+        return any(x["what"] == "Where it runs" for x in support.declared(m))
+
+    every = [e.manifest for e in registry.entries().values()
+             if tuple(e.manifest.platforms) == manifest.DEFAULT_PLATFORMS]
+    assert every
+    assert not [m.name for m in every if limited(m)]
+    linux_only = next(m for m in every)
+    one = types.SimpleNamespace(**{k: getattr(linux_only, k) for k in ("kind", "models",
+                                                                         "entry_points", "name")},
+                                platforms=("linux-x64",))
+    assert limited(one)
 
 
 def test_every_need_is_refused_on_windows_with_its_reason(monkeypatch):

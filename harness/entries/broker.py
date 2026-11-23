@@ -772,6 +772,8 @@ class Broker:
         cmd = got.cmd()
         if got.mac is not None and got.mac.relay is not None:
             got.mac.relay.open_to_this_mac()
+        if browser is not None and got.mac is not None:
+            browser.open_to_this_mac()
         return cmd, got.program_env(got.env), got.tokens
 
     # Returns: The checked launch of ``req`` (command's checks); ``remote`` for a run on a
@@ -1865,6 +1867,9 @@ class Broker:
                 # macOS: the way out's relay carries this jail's connections only, now that
                 # there is a process to recognise them by (macos_jail.LoopbackRelay).
                 got.mac.relay.owned_by(proc.pid)
+            if browser is not None and got.mac is not None:
+                # macOS: its browser relay's loopback port serves this jail alone, too.
+                browser.owned_by(proc.pid)
             # The bus is systemd-run's alone (memory_limit.BUS_VARS): never the program's.
             _write_env(env_w, got.program_env(
                 {**subprocess_env(asked, harness_tools=False), **tokens}))
