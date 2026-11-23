@@ -247,9 +247,11 @@ def checked(argv: list[str], plan: dict, home: str, scratch: Path) -> list[str]:
         if _norm(str(scratch / need)) not in writes:
             found.append(f"its own {'empty home' if need == 'home' else 'temporary folder'} "
                          "is not writable in it")
-    if _norm(str(scratch / "run")) in writes:
+    # A write grant is inherited by everything below it, so one on a folder around these is
+    # one on them too.
+    if any(_within(str(scratch / "run"), w) for w in writes):
         found.append("it could change the folder that stands for the places it is shown")
-    if _norm(str(scratch)) in writes:
+    if any(_within(str(scratch), w) for w in writes):
         found.append("it could change its own launch plan")
     if plan.get("capabilities"):
         found.append("its container would be given capabilities (a network, a device)")

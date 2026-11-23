@@ -223,6 +223,11 @@ def test_the_check_refuses_a_plan_that_writes_its_own_run_folder_or_has_capabili
         bad = dict(made.plan, grants=[*made.plan["grants"], [str(made.scratch / "run"), "write"]])
         with pytest.raises(ConfinementRefused, match="stands for"):
             windows_jail.checked(made.argv, bad, place.home, made.scratch)
+        # A write grant on a folder around its private folder is one on its plan and ledger.
+        for around in (made.scratch, made.scratch.parent):
+            bad = dict(made.plan, grants=[*made.plan["grants"], [str(around), "write"]])
+            with pytest.raises(ConfinementRefused, match="its own launch plan"):
+                windows_jail.checked(made.argv, bad, place.home, made.scratch)
         bad = dict(made.plan, capabilities=["internetClient"])
         with pytest.raises(ConfinementRefused, match="capabilities"):
             windows_jail.checked(made.argv, bad, place.home, made.scratch)
