@@ -345,6 +345,10 @@ class _Runner:
         # A pack of several Claude Code plugins: their sub-agents as its agent roles, in its
         # agents folder, read-only to it (agent_roles); else that folder is covered, empty.
         roles = agent_roles(ctx, home / "agents")
+        if mac and not roles:
+            # A Mac jail cannot show a covered folder empty (it denies it, and Codex stops
+            # when listing it): an empty one, sealed read-only, says the same.
+            (home / "agents").mkdir(exist_ok=True)
         # Its login shell (it runs each tool command as `<login shell> -lc <line>`): Haskap's
         # confined shell, so no command can read its start environment or memory through
         # /proc (host_agents.confined_shell_text), in a folder sealed read-only.
@@ -378,9 +382,9 @@ class _Runner:
                                   ctx.scratch / ".agents" / "skills",
                                   # No agent role of its own (one could name another model):
                                   # only a pack plugin's, written by Haskap.
-                                  *(() if roles else (home / "agents",)),
+                                  *(() if roles or mac else (home / "agents",)),
                                   ctx.workspace / ".codex" / "agents"),
-                          sealed=(home / "skills", *((home / "agents",) if roles else ()),
+                          sealed=(home / "skills", *((home / "agents",) if roles or mac else ()),
                                   *((shell.parent,) if shell is not None else ())),
                           login_shell=shell,
                           model_names={n: bare for n in others})
