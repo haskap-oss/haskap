@@ -44,7 +44,7 @@ upstream:
   repo: https://github.com/PortSwigger/burp-extensions-montoya-api
   # Its main branch on 2026-11-21 (its licence is the Burp Suite Professional Licence Agreement).
   commit: daccdcaafb47025eb9c6c6d61f7700e95059a719
-  tag: ""
+  tag: "2026.7"
   licence: LicenseRef-PortSwigger-Burp-Terms
   licence_files: [LICENSE]
   authors: PortSwigger Ltd (Burp Suite); Trail of Bits (the skill, CC BY-SA 4.0)

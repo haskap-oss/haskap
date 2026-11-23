@@ -10,12 +10,12 @@ another.
 |---|---|---|---|---|
 | Anthropic | Anthropic API | `ANTHROPIC_API_KEY` | Haskap's egress proxy | Supported |
 | OpenRouter | API | `OPENROUTER_API_KEY` | Haskap's egress proxy | Supported, curated models |
-| Anthropic | Claude subscription | Claude Code's own sign-in, in a terminal | Claude Code 2.1.296 | Supported |
+| Anthropic | Claude subscription | Claude Code's own sign-in, in a terminal | Claude Code 2.1.328 | Supported |
 | OpenAI | OpenAI API | `OPENAI_API_KEY` | Haskap's egress proxy | Supported |
 | OpenAI | ChatGPT plan | **Continue with ChatGPT** (Sign in with ChatGPT) | Codex 0.171.0 | Supported |
 | Kimi | Kimi Platform (API) | `KIMI_API_KEY` | Haskap's egress proxy | Experimental |
 | Kimi | Kimi Code | **Continue with Kimi** | Kimi Code CLI 2.1.1 | Experimental |
-| GLM (Z.ai) | GLM Coding Plan | `ZAI_CODING_API_KEY` | Claude Code 2.1.296 | Experimental |
+| GLM (Z.ai) | GLM Coding Plan | `ZAI_CODING_API_KEY` | Claude Code 2.1.328 | Experimental |
 | GLM (Z.ai) | GLM API (pay per use; International (z.ai) or China (bigmodel.cn)) | `ZAI_API_KEY` | Haskap's egress proxy | Experimental, no real request made yet |
 | Qwen (Alibaba Cloud) | Qwen API (Model Studio, pay per use; International (Singapore) or China (Beijing)) | `DASHSCOPE_API_KEY` | Haskap's egress proxy | Experimental, no real request made yet |
 | Gemini (Google) | Gemini API (AI Studio key, pay per use) | `GEMINI_API_KEY` | Haskap's egress proxy (chat through Google's OpenAI-compatible endpoint; an entry's own Gemini client through Haskap's Gemini route) | Experimental, no real request made yet |

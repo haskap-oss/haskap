@@ -1,7 +1,7 @@
 {
   "repo": "https://github.com/PortSwigger/burp-extensions-montoya-api",
   "commit": "daccdcaafb47025eb9c6c6d61f7700e95059a719",
-  "tag": "",
+  "tag": "2026.7",
   "licence": "LicenseRef-PortSwigger-Burp-Terms",
   "imported": "2026-11-21",
   "tree_sha256": "53d0da3789e935ca64767f1ae533444dc3f396201e0e867e06c67c06a59d8ac4",

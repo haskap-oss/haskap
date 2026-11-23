@@ -46,8 +46,10 @@ def native_mac() -> bool:
 # What a runtime-backed connection needs on the Mac, by the setup.sh component it
 # names on Linux: (action id, text). ``action`` lets a page offer its own control; the
 # text names the exact version the Mac app runs and where the app installs it.
-_CLAUDE_VERSION = "2.1.316"   # harness.subscription.native_claude.SUPPORTED_VERSION (a test keeps them equal)
-_CODEX_VERSION = "0.160.1"    # harness.subscription.native_codex.VERSION (a test keeps them equal)
+# The versions are read from the Mac app's own pins, never written here a second time.
+from harness.subscription.native_claude import SUPPORTED_VERSION as _CLAUDE_VERSION
+from harness.subscription.native_codex import VERSION as _CODEX_VERSION
+
 INSTALL = {
     "claude-code": ("install-official-cli",
                     (f"Install Claude Code {_CLAUDE_VERSION} (Anthropic's published build) in "
