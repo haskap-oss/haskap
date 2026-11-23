@@ -44,8 +44,8 @@
 # writable only its private folder and the downloads folder, readable only the Chrome app, the
 # upload folders and the system's fixed places, Haskap's credentials denied, other processes
 # invisible) after that policy's kernel controls pass (confine_check.chrome_problems). Its one
-# network endpoint is its gate on a loopback TCP port (BrowserGate ``loopback``; Seatbelt
-# refuses every other address, port and DNS), its memory and process limit is held by
+# network endpoint is its gate's socket carried to a loopback TCP port (macos_jail
+# .LoopbackRelay, in this trusted process; Seatbelt refuses every other address, port and DNS), its memory and process limit is held by
 # Haskap's trusted side polling it (memory_limit.PolledLimit: footprint and process count of
 # its process group, SIGKILL past either), and the entry reaches the relay at a loopback TCP
 # port of its own (``endpoint``), the one more endpoint the entry's Seatbelt policy is to
@@ -397,6 +397,8 @@ class BrowserService:
         self.port = 0
         self.limit = None
         self.limit_result: dict = {}
+        self._gate_relay = None
+        self.gate_url = ""
         self.visits = 0
         self.stopped_why = ""
         self.gate = None
@@ -521,7 +523,13 @@ class BrowserService:
         found = confine_check.chrome_problems()
         if found:
             raise BrowserError("the browser cannot be confined on this Mac: " + "; ".join(found))
-        self.gate = gate_class(local=self.local, loopback=True)
+        from harness.runtime.macos_jail import LoopbackRelay
+
+        # Outside the browser's writable folder, so it cannot replace the socket.
+        self.gate = gate_class(local=self.local)
+        # The gate's Unix socket on a loopback port of its own (the browser's one endpoint).
+        self._gate_relay = LoopbackRelay(self.gate.path, port=0)
+        self.gate_url = f"http://127.0.0.1:{self._gate_relay.port}"
         to_r, self._to = os.pipe()
         self._from, from_w = os.pipe()
         try:
@@ -565,11 +573,11 @@ class BrowserService:
         profile = self.dir / "profile"
         inner = ["/usr/bin/env", f"MAC_CHROMIUM_TMPDIR={scratch}", "/bin/sh", "-c",
                  'exec "$0" "$@" 3<&0 4>&1 </dev/null >/dev/null', str(self.browser),
-                 *mac_flags(profile, self.gate.url)]
+                 *mac_flags(profile, self.gate_url)]
         writable = [self.dir, self.downloads]
         return macos_seatbelt.command(
             inner, writable, readable=[*apps, *self.uploads], net="registries",
-            proxy=self.gate.url, parent=os.getpid(), denied=sandbox.secret_paths(),
+            proxy=self.gate_url, parent=os.getpid(), denied=sandbox.secret_paths(),
             protected=macos_seatbelt.protected_paths(writable), chrome=True)
 
     # Returns: The browser's jail command: no network but its way out (the gate, behind the
@@ -642,6 +650,8 @@ class BrowserService:
                 with contextlib.suppress(OSError):
                     os.close(fd)
         self._to = self._from = -1
+        if self._gate_relay is not None:
+            self._gate_relay.close()
         if self.gate is not None:
             self.gate.close()
         import shutil

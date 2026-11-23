@@ -19,8 +19,9 @@
 #
 # On macOS (``mac_problem``, ``network_problem``): a browser is given (the verified Google
 # Chrome under Seatbelt's Chrome policy, held to a polled limit), and network.hosts through
-# the way out's loopback proxy; a display, a container, a container engine or daemon, a
-# service stack, a GPU, the public web and interception are refused, each with its reason.
+# the way out (its Unix socket carried to loopback, macos_jail.LoopbackRelay); a display, a
+# container, a container engine or daemon, a service stack, a GPU, the public web and
+# interception are refused, each with its reason.
 
 from __future__ import annotations
 
@@ -147,7 +148,8 @@ def mac_problem(need: str) -> str:
 # Why a Mac cannot give what an entry's network needs beyond the allow-list way out: on Linux
 # its jail's network namespace sends every connection to Haskap's gate whatever the program
 # does; macOS has no network namespace, so a Mac jail's only way out is the proxy its proxy
-# variables name (harness.entries.way_out ``loopback``), which a program may ignore.
+# variables name (the way out on loopback, harness.runtime.macos_jail.LoopbackRelay), which a
+# program may ignore.
 MAC_NETWORK = {
     "web": ("reads public web pages through a transparent way out that catches every "
             "connection its tools make, which needs a Linux network namespace; macOS has none, "

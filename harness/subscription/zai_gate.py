@@ -65,44 +65,26 @@ class Gate:
     #   when it returns false; ``parent`` is where its folder is made (default /tmp: a
     #   catalog entry's gate goes in its run's private /tmp, where the broker finds it).
     # Errors: OSError through ``bind``.
-    #   ``loopback`` listens on 127.0.0.1 on an ephemeral TCP port instead (``port``,
-    #   ``url``; ``path`` None): macOS, where a Seatbelt policy can allow a jail exactly one
-    #   loopback TCP endpoint as its way out but has no network namespace to put a Unix
-    #   socket's forwarder in (harness.runtime.macos_seatbelt.profile net="registries").
     def __init__(self, hosts: tuple[str, ...], *, resolve=None, admit=None,
-                 parent: Path | None = None, loopback: bool = False):
+                 parent: Path | None = None):
         self.hosts = frozenset(h.lower() for h in hosts)
         # Whether a new connection may be made now (the connection's switch).
         self.admit = admit
         self.resolve = resolve or (lambda host, port: (host, port))
+        # A short path of its own, under /tmp and never under TMPDIR (any
+        # depth): a Unix socket's name is limited to 107 bytes.
+        self._dir = Path(tempfile.mkdtemp(prefix="haskap-gate-", dir=str(parent or "/tmp")))
+        os.chmod(self._dir, 0o700)
+        self.path = self._dir / f"{uuid.uuid4().hex[:12]}.sock"
         self.seen: list[dict] = []
         # Recorded targets dropped from ``seen`` once it passed ``SEEN_MAX``.
         self.dropped = 0
         self._lock = threading.Lock()
         self._stop = False
-        self.port = 0
-        if loopback:
-            self._dir = None
-            self.path = None
-            self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            try:
-                self.sock.bind(("127.0.0.1", 0))
-                self.sock.listen(32)
-            except OSError:
-                self.sock.close()
-                raise
-            self.port = self.sock.getsockname()[1]
-        else:
-            # A short path of its own, under /tmp and never under TMPDIR (any
-            # depth): a Unix socket's name is limited to 107 bytes.
-            self._dir = Path(tempfile.mkdtemp(prefix="haskap-gate-",
-                                              dir=str(parent or "/tmp")))
-            os.chmod(self._dir, 0o700)
-            self.path = self._dir / f"{uuid.uuid4().hex[:12]}.sock"
-            self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-            self.sock.bind(str(self.path))
-            os.chmod(self.path, 0o600)
-            self.sock.listen(32)
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.bind(str(self.path))
+        os.chmod(self.path, 0o600)
+        self.sock.listen(32)
         from harness.runtime import served
 
         self._conns = served.Connections()
@@ -216,12 +198,5 @@ class Gate:
 
         self._stop = True
         served.close(self.sock)
-        if self._dir is not None:
-            shutil.rmtree(self._dir, ignore_errors=True)
+        shutil.rmtree(self._dir, ignore_errors=True)
         self._conns.end()
-
-    # The proxy URL of a ``loopback`` gate (the one endpoint its jail's policy allows), or ""
-    # for a gate on a Unix socket.
-    @property
-    def url(self) -> str:
-        return f"http://127.0.0.1:{self.port}" if self.port else ""

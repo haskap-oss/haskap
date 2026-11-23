@@ -230,6 +230,10 @@ def here_refusal(m: EntryManifest, connection: str, compute: str = "local") -> s
 
         why = placement.any_ready()
         return f"{m.name} {why}" if why else ""
+    if sys.platform == "darwin":
+        why = _mac_refusal(m)
+        if why:
+            return why
     # Each sandbox need (and the GPU when required), as this computer can give it
     # (harness.entries.needs): a missing piece is named, never hidden. A machine's
     # own devices are checked when a run is placed there (harness.entries.remote).
@@ -300,6 +304,20 @@ def _mac_available() -> tuple[bool, str]:
         return macos_sandbox.available()
     except Exception as exc:  # noqa: BLE001 - a check that cannot be made is a no
         return False, f"the sandbox check could not run ({type(exc).__name__})"
+
+
+# Returns: Why this Mac cannot keep ``m`` in a sandbox at all (harness.runtime.macos_jail), or
+#   "": no sandbox-exec. What its jail would need that macOS has no form for (the public web,
+#   interception: harness.entries.needs.network_problem; each sandbox need: needs.mac_problem;
+#   the exec check: MAC_EXEC_CHECK) and the sandbox's readiness (mac_readiness) follow in
+#   here_refusal.
+def _mac_refusal(m: EntryManifest) -> str:
+    from harness.runtime import macos_jail
+
+    why = macos_jail.problem()
+    if why:
+        return f"{m.name} cannot be kept in a sandbox here: {why}"
+    return ""
 
 
 # Returns: ``m``'s sandbox needs, with the GPU when it requires one.
