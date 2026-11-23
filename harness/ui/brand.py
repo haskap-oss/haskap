@@ -1,26 +1,21 @@
 # harness/ui/brand.py
 # Purpose: Every raster of Haskap's logo, rendered in memory from the one logo art,
 #   harness/ui/assets/haskap-oss.svg: the favicons, the app icons and the desktop app's icons.
-# Used by: harness.ui.server (the derived /assets/ names and /favicon.ico); desktop/electron/build.cjs
-#   (python -m harness.ui.brand desktop, before packaging); tests/ui/test_brand.py.
+# Used by: harness.ui.server (the derived /assets/ names and /favicon.ico); harness.desktop_icons
+#   (the desktop app's icon files, written before packaging); tests/ui/test_brand.py.
 #
 # The SVG is the only logo the repository keeps for the app (the README's PNG,
 # assets/haskap-oss.png, is the README's own). Each size is the whole SVG rendered square
 # on a transparent background by resvg (resvg-py, pinned in requirements.lock), cached in
-# memory per size; nothing is written to disk by the server. digest() is the SVG's, so every
-# derived file changes version when the SVG does.
-#
-#     .venv/bin/python -m harness.ui.brand desktop [--electron DIR] [--windows DIR]
-#
-# writes the desktop app's build/icon.png (512 px), build/icon.icns and the Windows icon.ico,
-# and copies the SVG to the startup page's assets (startup/assets/haskap-oss.svg).
+# memory per size; this module writes nothing (the desktop app's icon files are written by
+# harness.desktop_icons, outside the UI). digest() is the SVG's, so every derived file changes
+# version when the SVG does.
 
 from __future__ import annotations
 
 import functools
 import hashlib
 import io
-import sys
 from pathlib import Path
 
 SVG = Path(__file__).resolve().parent / "assets" / "haskap-oss.svg"
@@ -90,46 +85,3 @@ def asset(name: str) -> bytes | None:
         return ico()
     size = PNGS.get(name)
     return png(size) if size else None
-
-
-# Writes the desktop app's icons and the startup page's logo, all from the SVG:
-#   <electron>/build/icon.png (512 px, the Linux package and window icon),
-#   <electron>/build/icon.icns (macOS), <windows>/icon.ico (16 to 256 px, the Windows
-#   installer) and <electron>/startup/assets/haskap-oss.svg (the SVG's own bytes).
-# Returns: the paths written.
-def write_desktop(electron: Path, windows: Path) -> list[Path]:
-    files = {electron / "build" / "icon.png": png(512),
-             electron / "build" / "icon.icns": icns(),
-             windows / "icon.ico": ico((16, 24, 32, 48, 64, 128, 256)),
-             electron / "startup" / "assets" / "haskap-oss.svg": svg()}
-    for path, data in files.items():
-        path.parent.mkdir(parents=True, exist_ok=True)
-        if not path.is_file() or path.read_bytes() != data:
-            path.write_bytes(data)
-    return list(files)
-
-
-# `python -m harness.ui.brand desktop [--electron DIR] [--windows DIR]`: writes the desktop
-# app's icons (write_desktop). Returns: the exit status.
-def main(argv: list[str]) -> int:
-    import argparse
-
-    root = Path(__file__).resolve().parents[2]
-    p = argparse.ArgumentParser(prog="python -m harness.ui.brand")
-    p.add_argument("what", choices=["desktop"])
-    p.add_argument("--electron", type=Path, default=root / "desktop" / "electron")
-    p.add_argument("--windows", type=Path, default=root / "desktop" / "windows")
-    a = p.parse_args(argv)
-    try:
-        written = write_desktop(a.electron, a.windows)
-    except ImportError as e:
-        print(f"The logo cannot be rendered: {e}. Run ./setup.sh to install Haskap's Python "
-              "packages (resvg-py among them), then build again.", file=sys.stderr)
-        return 1
-    for path in written:
-        print(f"brand: {path}")
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))

@@ -43,14 +43,14 @@ function windowsRuntimeFlags(target,arch,hostArch=process.arch){
 // The desktop icons (build/icon.png, the Linux package and window icon; build/icon.icns;
 // desktop/windows/icon.ico) and the startup page's logo (startup/assets/haskap-oss.svg) are
 // made from the one logo art, harness/ui/assets/haskap-oss.svg, by Haskap's own code
-// (python -m harness.ui.brand desktop) in the checkout's .venv, which ./setup.sh makes; they
+// (python -m harness.desktop_icons desktop) in the checkout's .venv, which ./setup.sh makes; they
 // are written before electron-builder runs and are not kept in the repository.
 function brandPython(root=path.resolve(__dirname,'..','..'),platform=process.platform){
   const python=platform==='win32'?path.join(root,'.venv','Scripts','python.exe'):path.join(root,'.venv','bin','python');
   if(!fs.existsSync(python))throw Error('The desktop icons are made from harness/ui/assets/haskap-oss.svg by Haskap\'s Python environment, and '+python+' is missing. Run ./setup.sh in '+root+' first (it makes .venv with the logo renderer), then build again.');
   return python;
 }
-function brandIcons(){const root=path.resolve(__dirname,'..','..');const result=spawnSync(brandPython(root),['-m','harness.ui.brand','desktop'],{cwd:root,stdio:'inherit',shell:false});if(result.error)throw result.error;if(result.status!==0)throw Error('Making the desktop icons from harness/ui/assets/haskap-oss.svg failed (above). Run ./setup.sh again, then build again.');}
+function brandIcons(){const root=path.resolve(__dirname,'..','..');const result=spawnSync(brandPython(root),['-m','harness.desktop_icons','desktop'],{cwd:root,stdio:'inherit',shell:false});if(result.error)throw result.error;if(result.status!==0)throw Error('Making the desktop icons from harness/ui/assets/haskap-oss.svg failed (above). Run ./setup.sh again, then build again.');}
 function main(){
  if(process.argv[2]==='brand'){brandIcons();return;}
  const {target,arch}=options();

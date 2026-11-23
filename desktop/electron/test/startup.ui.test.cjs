@@ -4,7 +4,7 @@ const {madeIcons}=require('./brand_icons.cjs');
 test('startup shows the same logo as the UI and bundles canonical UI fonts',()=>{
   const root=path.resolve(__dirname,'../../..'),startup=path.join(__dirname,'../startup');
   // The UI's own logo art, haskap-oss.svg, byte for byte: the build copies it from
-  // harness/ui/assets (python -m harness.ui.brand desktop), and a copy already made is the same.
+  // harness/ui/assets (python -m harness.desktop_icons desktop), and a copy already made is the same.
   const svg=fs.readFileSync(path.join(root,'harness/ui/assets/haskap-oss.svg'));
   assert.deepEqual(fs.readFileSync(path.join(madeIcons().electron,'startup/assets/haskap-oss.svg')),svg);
   const kept=path.join(startup,'assets/haskap-oss.svg');
