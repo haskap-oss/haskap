@@ -90,8 +90,9 @@ def test_the_start_page_waits_for_github_and_a_repository(world, steps, tmp_path
                 " return 1", timeout=60)
         # No GitHub, no repository: locked, and it says what to do first.
         got = page.js(LOCK)
+        # (The round button shows its voice icon, greyed, never the arrow.)
         assert got == {"readOnly": True, "place": "Connect GitHub and choose a repository first",
-                       "disabled": True, "mode": "send",
+                       "disabled": True, "mode": "voice",
                        "title": "Connect GitHub and choose a repository first",
                        "attach": True, "locked": "start-steps"}, got
         # Typing does nothing; the round button cannot start voice mode.
@@ -142,6 +143,48 @@ def test_the_start_page_waits_for_github_and_a_repository(world, steps, tmp_path
         # Back on the start page, locked again.
         page.js("open('none'); await new Promise(r => setTimeout(r, 300)); return 1")
         assert page.js(LOCK)["readOnly"]
+        assert not page.errors, page.errors
+    finally:
+        page.close()
+
+
+# With no model for Haskap, nothing can be typed or said in a new conversation, New agent, New
+# workflow or Describe a theme: the box is read-only and says what to do, and its voice button
+# shows, greyed; with a model, New agent's box is open again.
+def test_no_model_locks_every_new_box(world, steps, tmp_path):  # noqa: F811
+    steps.update(github=True, repo=True)
+    page = Page(tmp_path / "chrome", width=1280, height=900)
+    try:
+        signin.open_signed_in(page, world, "/")
+        page.js("await until(() => document.getElementById('box').haskapComposer && metaLoaded"
+                " && ghLoaded && plannerOpts, 30000); return 1", timeout=60)
+        none = "{selected: null, configured: false, connections: []}"
+        page.js(f"window.__real = plannerOpts; plannerOpts = {none}; updateComposerNow(); return 1")
+        got = page.js(LOCK)
+        assert got == {"readOnly": True, "place": "Connect a model first, in Settings, Models",
+                       "disabled": True, "mode": "voice",
+                       "title": "Connect a model first, in Settings, Models", "attach": True,
+                       "locked": "no-model"}, got
+        for start in ("npStartAgent()", "npStartWorkflow()"):
+            page.js(f"{start}; await loadPlanner(); plannerOpts = {none}; updateComposerNow(); return 1")
+            got = page.js(LOCK)
+            assert got["readOnly"] and got["mode"] == "voice" and got["disabled"], (start, got)
+            assert got["locked"] == "no-model" and got["place"].startswith("Connect a model first"), got
+        page.click("#input")
+        page.call("Input.insertText", text="a")
+        assert page.js("return document.getElementById('input').value") == ""
+        # Describe a theme, the same.
+        page.js("window.HaskapThemeWizard.openDescribe(); await until(() => document.getElementById('tw-describe'), 10000);"
+                " await new Promise(r => setTimeout(r, 200)); return 1")
+        theme = page.js("""const i = document.getElementById('tw-describe'), s = document.getElementById('tw-make');
+            return {readOnly: i.readOnly, place: i.placeholder, disabled: s.disabled, mode: s.dataset.mode}""")
+        assert theme == {"readOnly": True, "place": "Connect a model first, in Settings, Models",
+                         "disabled": True, "mode": "voice"}, theme
+        page.js("document.getElementById('tw-describe-close').click(); return 1")
+        # A model again: New agent's box is open.
+        page.js("plannerOpts = window.__real; npStartAgent(); updateComposerNow(); return 1")
+        got = page.js(LOCK)
+        assert not got["readOnly"] and got["locked"] == "", got
         assert not page.errors, page.errors
     finally:
         page.close()

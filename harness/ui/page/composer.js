@@ -175,10 +175,12 @@
       const m = send.dataset.mode || 'send';
       if (m !== 'send' && m !== 'voice') return;
       const empty = !input.value.trim() && !(box.querySelector('.files:not([hidden]) > *'));
-      const talk = voiceWanted && empty && !busy && !input.readOnly && !!window.HaskapVoice;
+      // A locked box (read-only: nothing connected yet, or the start steps) still shows the voice
+      // button, greyed, as the empty box always does: it never turns into the arrow there.
+      const talk = voiceWanted && empty && !busy && !!window.HaskapVoice;
       send.dataset.mode = talk ? 'voice' : 'send';
       send.setAttribute('aria-label', talk ? 'Voice' : 'Send');
-      if (talk) { send.title = 'Voice: talk instead of typing; what you say goes into the box, nothing is sent by itself'; send.disabled = false; }
+      if (talk) { send.title = 'Voice: talk instead of typing; what you say goes into the box, nothing is sent by itself'; send.disabled = !!input.readOnly; }
       else if (send.title.startsWith('Voice')) send.title = 'Send (Enter). Shift+Enter for a new line';
       paintReady();
     }

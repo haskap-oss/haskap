@@ -810,6 +810,13 @@
     // made: {theme (null for a background alone), fixed, described, bg: {name, source} or null,
     // values, ready}.
     let asks=[],made=null,making=false,closed=false,live=null;
+    // No model connected at all: nothing can be typed or said here, as in the conversation's box (the
+    // placeholder says what to do; the voice button shows, greyed).
+    const lockNoModel=o=>{if(!o||o.selected||closed||o.configured||(o.connections||[]).some(c=>c.available))return;
+      input.readOnly=true;input.value='';input.placeholder='Connect a model first, in Settings, Models';
+      send_.disabled=true;comp?.el.setAttribute('data-locked','no-model');comp?.refresh?.();};
+    if(typeof plannerOpts!=='undefined'&&plannerOpts)lockNoModel(plannerOpts);
+    else if(typeof api==='function')api('/api/planner').then(lockNoModel).catch(()=>{});
     // The buttons say what they keep: a theme, or a background alone (which has nothing to adjust).
     const label=()=>{const alone=!!made&&!made.theme;keep.textContent=alone?'Use this background':'Use this theme';adjust.hidden=alone;};
     // A shader over LIGHTEN.long characters, or slower than LIGHTEN.heavyMs a frame as the page would draw it
@@ -892,6 +899,7 @@
       return p;
     }
     async function send(text){
+      if(input.readOnly)return;   // no model: nothing is sent (the box is locked too)
       const next=String(text??input.value).trim();if(making||closed)return;
       if(!next){said.textContent='Describe the theme or background you want first.';input.focus();return;}
       bubble('me').textContent=next;if(comp)comp.clear();else input.value='';said.textContent='';

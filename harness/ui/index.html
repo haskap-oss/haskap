@@ -6870,13 +6870,18 @@ function updateComposerNow(){
     // Making an agent works on no repository, so New agent and Edit with Haskap are not held.
     // Only once both steps are known (the account and the chosen repository both read): one
     // read before the other would lock the box for a moment and take the focus from Attach.
-    const first = agentIntent || !(ghLoaded && metaLoaded) ? '' : startStepsFirst();
+    const steps = agentIntent || !(ghLoaded && metaLoaded) ? '' : startStepsFirst();
+    // No model connected at all: nothing can be typed or said here
+    // either, in a new conversation, New agent, Edit with Haskap and New workflow alike.
+    const noModel = plannerOpts && !pl && !po.configured && !(po.connections || []).some(c => c.available)
+      ? 'Connect a model first, in Settings, Models' : '';
+    const first = steps || noModel;
     if (first) {
       inp.readOnly = true; $('#attach').disabled = true; $('#file').disabled = true;
-      // The round button reads the box as read-only: no voice mode.
+      // The round button reads the box as read-only: its voice button shows, greyed.
       const c = box.haskapComposer; if (c) c.refresh();
       send.disabled = true; inp.placeholder = first; send.title = first;
-      box.dataset.locked = 'start-steps';
+      box.dataset.locked = steps ? 'start-steps' : 'no-model';
     } else {
       const blocked = filesBlockSend(where);
       send.disabled = sending || !!blocked || (plannerOpts && !pl);
