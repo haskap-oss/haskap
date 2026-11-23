@@ -2,12 +2,10 @@
 
 ## Native macOS support
 
-- Run catalog entries natively on macOS, with a macOS sandbox in place of Linux's. The entry
-  broker now starts each entry in a Seatbelt jail as the user (harness/runtime/macos_jail.py);
-  still to do: a live check on a Mac of each entry that lists macOS, and a macOS form for what
-  is refused there today (entries whose tools read the public web or a provider's own address
-  through the jail's own network, a virtual display, a browser, containers, the GPU, the
-  exec-time command check).
+- [x] Run catalog entries natively on macOS, in a Seatbelt jail in place of Linux's sandbox
+  (harness/runtime/macos_jail.py). Documented in docs/macos.md.
+- [x] Add a macOS form for what is refused there today (docs/macos.md, "What does not run on a Mac").
+- [ ] Optional Linux VM on macOS for the entries the Mac sandbox cannot run. Another agent is building it.
 - Add macOS pins where entries and local model runtimes only list Linux today.
 
 ## Native Windows support

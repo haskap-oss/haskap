@@ -1,9 +1,9 @@
 # Desktop app
 
 The desktop app is an Electron window around the same Haskap that `./setup.sh`
-installs from source. It runs on Linux only: x86-64 is built and tested; ARM64
-can be built from source but is not verified. macOS and Windows are not
-supported.
+installs from source. On Linux it runs x86-64 (built and tested) and ARM64
+(built from source, not verified). The macOS app is described in the
+[macOS](macos.md) section below. Windows is not supported.
 
 ## Install and remove
 
@@ -88,6 +88,12 @@ File uploads use the native file picker and downloads a native Save dialog.
 Notifications and the tray use fixed `haskap://app` actions whose fields the
 main process validates (`desktop/electron/policy.cjs`). None of this replaces
 the backend's own sign-in and approval checks.
+
+## macOS
+
+The Mac app uses the same Electron window, with a native Mac backend and no
+virtual machine. It downloads as a `.dmg` or `.zip`. The first open may need **Open Anyway** in Privacy & Security. The
+download, sandbox and limits are in [macos.md](macos.md).
 
 ## Build the packages
 
