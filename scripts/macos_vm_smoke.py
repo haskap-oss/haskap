@@ -125,7 +125,7 @@ def main() -> int:
 
         # One entry through Haskap's broker in the guest, its way out forwarded home.
         work, outputs, private = tmp / "work", tmp / "out", tmp / "tmp"
-        for d in (work, outputs, private):
+        for d in (work, outputs, private, tmp / "risk"):
             d.mkdir()
         (work / "probe.py").write_text(base.PROBE, encoding="utf-8")
         stop_way_out = base._way_out(private / "relay.sock")
@@ -144,7 +144,16 @@ def main() -> int:
                     "chdir": str(work), "ro": [str(installed)],
                     "rw": [str(work), str(outputs)]}
             request = {"op": "launch", "entry": entry.id, "proxy_socket": "/tmp/relay.sock",
-                       "plan": plan}
+                       "plan": plan, "exec_record": str(outputs / "execs.jsonl")}
+            # Its safety check, as a real run gives one: an entry whose commands are
+            # checked at exec (risky_commands: execve-audit) is refused without it.
+            from harness.entries import risk_service
+            from harness.runtime import risk_checker
+
+            risk = risk_service.serve(risk_checker.RiskChecker(tmp / "risk"),
+                                      agent=entry.id, parent=private)
+            risk_sock = risk.__enter__()
+            request["risk_socket"] = "/tmp/" + str(risk_sock.relative_to(private))
             sock = vm.broker(request, private)
             sampler = threading.Thread(target=lambda: running.append(measure(pid, 8)))
             sampler.start()
@@ -153,6 +162,7 @@ def main() -> int:
             took = round(time.monotonic() - t0, 1)
             sampler.join()
             lost = vm.finish()
+            risk.__exit__(None, None, None)
         if first.get("event") != "started":
             good &= base._report("the entry started in the VM's sandbox", False,
                                  str(first.get("reason") or "the broker said nothing"))
@@ -172,6 +182,10 @@ def main() -> int:
             good &= base._report("its way out reaches the Mac's relay",
                                  "200" in str(probe.get("way_out")), str(probe.get("way_out")))
             good &= base._report("what it wrote came back", not lost, lost)
+            execs = outputs / "execs.jsonl"
+            seen = execs.read_text(encoding="utf-8").count("\n") if execs.is_file() else 0
+            good &= base._report("the exec check saw its commands", seen > 0,
+                                 f"{seen} exec(s) recorded")
         if running:
             print(f"running: {running[0][0]} % CPU, {running[0][1]:.0f} MB resident")
     except Exception as exc:  # noqa: BLE001 - the check reports any failure and cleans up
