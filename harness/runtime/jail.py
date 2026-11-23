@@ -202,6 +202,8 @@ class JailSpec:
     env_fd: int | None = None
     env_python: str = "/usr/bin/python3"
     env_exec: str = ""
+    # macOS only: named extra Seatbelt grants (macos_seatbelt.NAMED_GRANTS); bubblewrap has none.
+    mac_grants: tuple[str, ...] = ()
 
 
 # Where env_exec is bound in a jail without a way out (JailSpec.env_fd).

@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from harness.runtime import jail, macos_jail
+from harness.runtime import jail, macos_jail, macos_seatbelt
 
 
 @pytest.fixture
@@ -639,3 +639,22 @@ def test_policy_marks():
     assert macos_seatbelt.policy_mark(argv[argv.index("--") - 1])
     argv = macos_seatbelt.command(["/bin/true"], ["/tmp"], mark=mark)
     assert macos_seatbelt.policy_mark(argv[argv.index("--") - 1]) == mark
+
+
+# A named grant is added to the policy; an unknown name is refused; the Codex grant is the
+# native Codex app-server's own preferences grant.
+def test_named_grants(place):
+    from harness.subscription import native_codex
+
+    assert (" ".join(macos_seatbelt.NAMED_GRANTS["codex-preferences"].split())
+            == " ".join(native_codex.PREFERENCES_POLICY.split()))
+    layout = jail.JailSpec(chdir=place.work, mounts=(jail.rw(place.work),),
+                           mac_grants=("codex-preferences",))
+    j = build(place, layout)
+    try:
+        assert '(allow user-preference-read (preference-domain "com.openai.codex"))' in j.policy
+    finally:
+        j.close()
+    with pytest.raises(macos_jail.Unsupported):
+        build(place, jail.JailSpec(chdir=place.work, mounts=(jail.rw(place.work),),
+                                   mac_grants=("everything",)))

@@ -176,6 +176,30 @@ def new_mark():
     return mark
 
 
+# Removes mark ``mark``'s file (``new_mark``) once nothing it marked is left; never the probe.
+def release_mark(mark):
+    if isinstance(mark, str) and _MARK.fullmatch(mark):
+        try:
+            os.unlink(MARK_PREFIX + mark)
+        except OSError:
+            pass
+
+
+# Extra grants a launch may name (LaunchPlan.mac_grants), each for one program that cannot
+# start without it; nothing else can be added to a jail's policy.
+# * "codex-preferences": Codex (0.160.1) loads managed preferences through CFPreferences at
+#   start and stops without them ("Failed to synchronize managed preferences"); CFPreferences
+#   resolves the user through libinfo first. User and group lookups and reading the
+#   com.openai.codex preference domain, nothing more (the same text as
+#   harness.subscription.native_codex.PREFERENCES_POLICY). What Codex runs inherits them.
+NAMED_GRANTS = {
+    "codex-preferences": '''
+(allow mach-lookup (global-name "com.apple.system.opendirectoryd.libinfo"))
+(allow user-preference-read (preference-domain "com.openai.codex"))
+''',
+}
+
+
 # Returns: The rules that mark a policy ``mark`` (``new_mark``): MARK_PROBE denied, its own path
 #   allowed, read only. Errors: ValueError for a mark that is not 32 lowercase hex digits.
 def mark_rules(mark):

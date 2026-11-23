@@ -387,6 +387,8 @@ class _Runner:
                           sealed=(home / "skills", *((home / "agents",) if roles or mac else ()),
                                   *((shell.parent,) if shell is not None else ())),
                           login_shell=shell,
+                          # On a Mac Codex stops at start without its managed preferences.
+                          mac_grants=("codex-preferences",) if mac else (),
                           model_names={n: bare for n in others})
 
     def interpret(self, ctx, returncode, outputs, problems):

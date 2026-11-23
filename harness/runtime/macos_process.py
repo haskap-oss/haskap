@@ -253,7 +253,17 @@ def send(pid: int, start: str, sig: int) -> bool:
 # (macos_seatbelt.MARK_DIR): sandbox_check answers "denied" for a path that does not exist. A policy cannot be dropped or changed
 # by the process it confines and is inherited by everything it starts, whatever group or
 # session that moves to, so the mark finds every process of the launch, from outside.
-from harness.runtime.macos_seatbelt import MARK_PREFIX, MARK_PROBE  # noqa: E402
+# The same paths as macos_seatbelt.MARK_PREFIX and MARK_PROBE, worked out here: this module
+# is also loaded by file path, with no package to import (macos_keeper, run as a script).
+def _mark_dir() -> str:
+    import pwd
+
+    home = pwd.getpwuid(os.getuid()).pw_dir
+    return os.path.realpath(os.path.join(home, "Library", "Caches", "org.haskap.jail-marks"))
+
+
+MARK_PREFIX = _mark_dir() + "/jail-"
+MARK_PROBE = MARK_PREFIX + "probe"
 MARK_OPERATION = "file-read-data"
 _MARK = re.compile(r"[0-9a-f]{32}")
 # sandbox.h: SANDBOX_FILTER_PATH; the library's own SANDBOX_CHECK_NO_REPORT (so a check
@@ -356,6 +366,11 @@ def sweep(mark: str, *, rounds: int = 100, pause: float = 0.02) -> list[int]:
     for _ in range(max(1, rounds)):
         left = jail_members(mark)
         if not left:
+            # Nothing it marked is left: its mark's file goes too (never the probe).
+            try:
+                os.unlink(mark_path(mark))
+            except OSError:
+                pass
             return []
         for pid, row in left.items():
             signal_member(pid, row["start"], mark, signal.SIGKILL)

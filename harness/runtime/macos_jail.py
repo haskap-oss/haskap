@@ -621,6 +621,11 @@ def _build(layout: JailSpec, inner: Sequence[str], home: str, scratch: Path, rel
                 net="app" if apps else "none", app=tuple(apps), mark=mark)
         except (ValueError, OSError) as exc:
             raise Unsupported(f"its sandbox could not be written: {exc}") from exc
+        for name in getattr(layout, "mac_grants", ()) or ():
+            grant = macos_seatbelt.NAMED_GRANTS.get(name)
+            if grant is None:
+                raise Unsupported(f"macOS has no grant named {name!r}")
+            policy += "\n" + grant.strip()
         if no_exec:
             policy += "\n" + "\n".join(
                 "(deny process-exec " + macos_seatbelt._path(p) + ")"

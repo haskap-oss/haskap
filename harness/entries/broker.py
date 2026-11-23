@@ -1191,7 +1191,8 @@ class Broker:
             mounts += _without_build_tools()
         mounts += covers
         layout = jail.JailSpec(chdir=chdir, mounts=tuple(mounts), forward=forward, root=root,
-                               root_ro=bool(plan.get("hidden")))
+                               root_ro=bool(plan.get("hidden")),
+                               mac_grants=tuple(str(g) for g in plan.get("mac_grants") or ()))
         # Credentials are stripped (subprocess_env), whatever variable holds them; a
         # Haskap grant token is not one (it is worth nothing outside the run's proxy, and
         # only until the grant is revoked), so a variable holding exactly one passes, under

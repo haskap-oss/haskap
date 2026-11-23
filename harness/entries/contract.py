@@ -110,6 +110,10 @@ class LaunchPlan:
     # compiler libraries) are hidden from its jail, so a build in it uses only the pinned
     # toolchain it is given (harness.entries.broker, _without_build_tools).
     system_build_tools: bool = True
+    # macOS only: named extra Seatbelt grants its jail is given
+    # (harness.runtime.macos_seatbelt.NAMED_GRANTS; an unknown name is refused). Linux
+    # ignores them. () for most.
+    mac_grants: tuple[str, ...] = ()
     # The orchestrator's agents that each run in a jail of their own, with only their own
     # connection's grant and way out (harness.entries.agent_jails): the orchestrator's jail
     # holds neither, only a relay wrapper that asks Haskap to start one. () for most.
