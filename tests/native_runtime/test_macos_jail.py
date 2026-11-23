@@ -41,6 +41,11 @@ def build(place, layout, inner=("/bin/true",), **kw):
                             scratch_parent=place.scratch, **kw)
 
 
+# Off macOS libproc cannot say who holds a loopback socket; the check itself has its own test.
+def monkeypatch_verify(relay) -> None:
+    relay._verify = lambda owner, peer, local: owner == os.getpid()
+
+
 def _unix_server(path: Path):
     srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     srv.bind(str(path))
@@ -106,6 +111,12 @@ def test_run_sockets_are_linked_and_rewritten(place):
             link = Path(j.scratch) / "run" / "haskap-risk.sock"
             assert os.readlink(link) == real
             assert f'(allow network-outbound (subpath "{real}"))' in j.policy
+            # Nothing in the jail can point the link somewhere else: a policy's grants are
+            # the resolved paths, and its folder of links is not writable.
+            assert f'(allow file-write* (subpath "{Path(j.scratch) / "run"}"))' not in j.policy
+            assert f'(allow file-read* (subpath "{Path(j.scratch) / "run"}"))' in j.policy
+            for own in ("home", "tmp"):
+                assert f'(allow file-write* (subpath "{Path(j.scratch) / own}"))' in j.policy
         finally:
             j.close()
     finally:
@@ -119,6 +130,8 @@ def test_home_is_the_jails_own(place):
     layout = jail.JailSpec(chdir=place.work, mounts=(jail.ro(kept), jail.rw(place.work)))
     j = build(place, layout)
     try:
+        # Nothing set: the jail's own empty home and temporary folder.
+        assert j.rewrite_env({})["HOME"] == str(Path(j.scratch) / "home")
         env = j.rewrite_env({"HOME": place.home, "PY": f"{kept}/bin/python",
                              "CFG": f"{place.home}/.config/x"})
         assert env["HOME"] == str(Path(j.scratch) / "home")
@@ -223,43 +236,93 @@ def test_env_by_descriptor(place):
         j.close()
 
 
-# The way out: a relay on loopback in the broker to the run's socket; the policy allows that
-# one port and nothing else; when 18080 is taken, the command and environment are rewritten
-# to the port it has.
+# The way out: a relay on loopback in the broker to the run's socket, on a port of this
+# launch's own (never Linux's fixed 18080, which two jails on one Mac would both want); the
+# policy allows that one port and nothing else, and the command and environment are rewritten
+# to it.
 def test_way_out_relay(place):
     sock = place.runtmp / "proxy.sock"
     srv = _unix_server(sock)
-    taken = socket.socket()
     try:
-        try:
-            taken.bind(("127.0.0.1", macos_jail.WANTED_PORT))
-        except OSError:
-            pass  # already taken by something else: the same case
         fw = jail.Forward(socket=sock, forwarder=Path("/f"), port=macos_jail.WANTED_PORT,
                           python="/p")
         layout = jail.JailSpec(chdir=place.work, mounts=(jail.rw(place.work),), forward=fw)
         j = build(place, layout, ["/bin/x", "--base=http://127.0.0.1:18080/v1"])
+        second = build(place, layout, ["/bin/x"])
+        # The jail it serves: here this test process, which does the connecting.
+        j.relay.owned_by(os.getpid())
+        monkeypatch_verify(j.relay)
         try:
             port = j.relay.port
             assert port != macos_jail.WANTED_PORT
+            # Two jails at once: each its own port, neither Linux's.
+            assert second.relay.port not in (port, macos_jail.WANTED_PORT)
             assert f'(allow network-outbound (remote tcp "localhost:{port}"))' in j.policy
             assert "(remote ip)" not in j.policy and "mDNSResponder" not in j.policy
             assert j.argv[-1] == f"--base=http://127.0.0.1:{port}/v1"
             env = j.rewrite_env({"HTTPS_PROXY": "http://127.0.0.1:18080",
                                  "B": "http://localhost:18080"})
             assert env == {"HTTPS_PROXY": f"http://127.0.0.1:{port}",
-                           "B": f"http://localhost:{port}", "TMPDIR": env["TMPDIR"]}
+                           "B": f"http://localhost:{port}", "TMPDIR": env["TMPDIR"],
+                           "HOME": env["HOME"]}
             with socket.create_connection(("127.0.0.1", port), timeout=5) as c:
                 c.sendall(b"ping")
                 assert c.recv(64) == b"echo:ping"
             assert j.relay._srv.getsockname()[0] == "127.0.0.1"
+            assert j.relay.refused == 0
         finally:
             j.close()
+            second.close()
         with pytest.raises(OSError):
             socket.create_connection(("127.0.0.1", port), timeout=1).close()
     finally:
-        taken.close()
         srv.close()
+
+
+# Loopback is the whole Mac's: the relay carries a connection only when it belongs to the jail
+# it serves, and refuses every other, with nothing of the socket behind it reached.
+def test_the_relay_carries_only_the_jails_own_connections(place):
+    sock = place.runtmp / "proxy.sock"
+    srv = _unix_server(sock)
+    asked: list[tuple[int, int, int]] = []
+
+    def verify(owner, peer_port, local_port):
+        asked.append((owner, peer_port, local_port))
+        return owner == 4242
+
+    relay = macos_jail.LoopbackRelay(sock, awaits_owner=True, verify=verify)
+    relay.OWNER_WAIT = 0.2
+    try:
+        # Before the broker names the jail, nothing is carried.
+        with socket.create_connection(("127.0.0.1", relay.port), timeout=5) as c:
+            assert c.recv(64) == b""
+        relay.owned_by(4242)
+        with socket.create_connection(("127.0.0.1", relay.port), timeout=5) as c:
+            c.sendall(b"ping")
+            assert c.recv(64) == b"echo:ping"
+        assert asked and asked[-1][0] == 4242 and asked[-1][2] == relay.port
+        relay.owned_by(7)
+        with socket.create_connection(("127.0.0.1", relay.port), timeout=5) as c:
+            assert c.recv(64) == b""
+        assert relay.refused == 2
+    finally:
+        relay.close()
+        srv.close()
+
+
+# The process tree a pause, resume or stop goes to on a Mac: the jail's own leader, every
+# process below it and anything left in its group (it cannot leave it).
+def test_process_tree_from_libproc(monkeypatch):
+    rows = {9: {"ppid": 1, "pgrp": 9, "start": "1"},      # the jail's leader
+            10: {"ppid": 9, "pgrp": 9, "start": "2"},     # below it
+            11: {"ppid": 10, "pgrp": 9, "start": "3"},    # deeper
+            12: {"ppid": 1, "pgrp": 9, "start": "4"},     # reparented, still in the group
+            13: {"ppid": 1, "pgrp": 13, "start": "5"}}    # nothing to do with it
+    from harness.runtime import macos_process
+
+    monkeypatch.setattr(macos_process, "table", lambda: rows)
+    assert set(macos_jail.process_tree(9)) == {9, 10, 11, 12}
+    assert macos_jail.process_tree(99) == {}
 
 
 # The entry broker on macOS: its jail is the Seatbelt one, its program's environment
@@ -271,8 +334,8 @@ def test_broker_uses_the_macos_jail(place, monkeypatch):
                                                              executable=os.sys.executable))
     monkeypatch.setattr(macos_jail, "problem", lambda: "")
     real_build = macos_jail.build
-    monkeypatch.setattr(macos_jail, "build", lambda layout, argv: real_build(
-        layout, argv, home=place.home, scratch_parent=place.scratch))
+    monkeypatch.setattr(macos_jail, "build", lambda layout, argv, **kw: real_build(
+        layout, argv, home=place.home, scratch_parent=place.scratch, **kw))
     entry = types.SimpleNamespace(manifest=types.SimpleNamespace(name="Demo"))
     layout = jail.JailSpec(chdir=place.work, mounts=(
         jail.rw(place.work), ("--bind", str(place.work), "/run/haskap-ask.sock")))
@@ -300,6 +363,44 @@ def test_broker_refuses_what_macos_cannot_give(place, monkeypatch):
                          risk=None, gpu="none")
     with pytest.raises(broker.Refused, match="Demo cannot run on this Mac yet: a container"):
         got.cmd()
+
+
+# The shared builder on a Mac: harness.runtime.jail.argv gives the Seatbelt command, never a
+# bubblewrap one, and refuses with the caller's own error where this Mac cannot sandbox at all.
+def test_jail_argv_on_a_mac_is_the_seatbelt_command(place, monkeypatch):
+    layout = jail.JailSpec(chdir=place.work, mounts=(jail.rw(place.work),))
+    monkeypatch.setattr(os.sys, "platform", "darwin")
+    monkeypatch.setattr(macos_jail, "problem", lambda: "")
+    try:
+        got = jail.argv(layout, ["/bin/true"], missing=RuntimeError("no sandbox"))
+        assert got[0] == macos_jail.SANDBOX_EXEC and got[-1] == "/bin/true"
+    finally:
+        macos_jail._close_kept()
+    monkeypatch.setattr(macos_jail, "problem", lambda: "no sandbox-exec here")
+    with pytest.raises(RuntimeError, match="no sandbox"):
+        jail.argv(layout, ["/bin/true"], missing=RuntimeError("no sandbox"))
+
+
+# A jail that is not the sandbox it must be never runs (the macOS side of
+# confine_check.jailed).
+def test_a_policy_that_is_not_a_sandbox_is_refused(place):
+    from harness.runtime.confine_check import ConfinementRefused
+
+    scratch = Path(place.scratch)
+    (scratch / "home").mkdir(exist_ok=True)
+    good = macos_jail.macos_seatbelt.profile([str(scratch / "home")], readable=[])
+    macos_jail.checked([macos_jail.SANDBOX_EXEC, "-p", good], good, place.home, scratch)
+    for policy, words in (
+            (good.replace("(deny default)", "(allow default)"), "deny by default"),
+            (good.replace("(deny process-info*)", ""), "hide other processes"),
+            (good.replace("(deny syscall-unix (syscall-number 147))", ""), "process group"),
+            (good + f'\n(allow file-read* (subpath "{Path(place.home).resolve()}"))', "grants"),
+    ):
+        with pytest.raises(ConfinementRefused, match=words):
+            macos_jail.checked([macos_jail.SANDBOX_EXEC, "-p", policy], policy, place.home,
+                               scratch)
+    with pytest.raises(ConfinementRefused, match="not sandbox-exec"):
+        macos_jail.checked(["/bin/sh"], good, place.home, scratch)
 
 
 def test_problem_off_macos():
@@ -380,16 +481,25 @@ print(json.dumps(r))
                                   str(outside.resolve()), home, "PORT"])
     try:
         argv = [a if a != "PORT" else str(j.relay.port) for a in j.argv]
-        out = subprocess.run(argv, capture_output=True, text=True, timeout=60, check=False,
-                             env=j.rewrite_env({"PATH": "/usr/bin:/bin"}))
-        assert out.returncode == 0, out.stderr
+        proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                text=True, start_new_session=True,
+                                env=j.rewrite_env({"PATH": "/usr/bin:/bin"}))
+        # The relay carries this jail's connections only (libproc says which are its).
+        j.relay.owned_by(proc.pid)
+        stdout, stderr = proc.communicate(timeout=60)
+        assert proc.returncode == 0, stderr
         import json
 
-        got = json.loads(out.stdout.strip().splitlines()[-1])
+        got = json.loads(stdout.strip().splitlines()[-1])
         assert got == {"read_inst": True, "write_inst": False, "write_work": True,
                        "read_outside": False, "list_home": False, "write_tmpdir": True,
                        "internet": False, "dns": False, "relay": True,
                        "ps_others": False, "setsid": False}, got
+        assert j.relay.refused == 0
+        # A connection from outside the jail reaches nothing.
+        with socket.create_connection(("127.0.0.1", j.relay.port), timeout=5) as c:
+            assert c.recv(16) == b""
+        assert j.relay.refused == 1
     finally:
         j.close()
         srv.close()

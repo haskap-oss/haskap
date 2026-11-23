@@ -16,6 +16,14 @@
 #   command and its environment that names it rewritten to the real place (``rewrite``).
 #   Anything else shown at another place (a passwd over /etc/passwd) is refused: macOS cannot
 #   show it there, and it is never left out.
+#   The jail writes in its own home and temporary folder; the folder of links standing for
+#   /run is read-only in it, so nothing there can be pointed at another socket or program
+#   (Linux's /run is a tmpfs of the jail's, which a program may also write: a program that
+#   writes into /run itself is refused here, as it has no place to write).
+# * The program is given its environment by descriptor (JailSpec.env_fd, harness.runtime
+#   .env_exec, run by Haskap's own interpreter, which every policy may read), so the jail's
+#   start environment holds no token, as on Linux; the working directory is reached by
+#   ``/bin/sh -c`` before the program, since sandbox-exec has no --chdir.
 # * A folder covered empty and read-only (``--tmpfs X --remount-ro X``: a hidden skills folder,
 #   the computer's own build tools) is denied outright: it cannot be read, written or run.
 #   Linux shows it empty; here it is unreadable.
@@ -26,11 +34,26 @@
 #   (``LoopbackRelay``), to the same Unix socket the Linux forwarder reaches; the policy
 #   allows one outbound TCP endpoint, that port on loopback, and nothing else (no DNS, no
 #   other port, no LAN). A relay is never started inside the policy: Seatbelt cannot keep a
-#   listener on loopback (macos_seatbelt.inherited_listener_rules).
+#   listener on loopback (macos_seatbelt.inherited_listener_rules), so an in-jail forwarder
+#   would be free to bind every interface instead.
+#   The port is this launch's own, taken free from the kernel (never Linux's fixed 18080,
+#   which two jails on one Mac would both want: there is no network namespace to keep them
+#   apart), and every string naming Linux's port is rewritten to it. Loopback is the Mac's
+#   own, so the port is reachable by this user's other programs too: the relay therefore
+#   carries a connection only when it belongs to a process of the jail itself (``owner``,
+#   read from libproc), and refuses every other.
 # * Other processes stay invisible (process-info and the kern.proc sysctls denied), and the
 #   jail cannot leave its process group (setsid and setpgid denied): macos_seatbelt's rules.
+#   So a pause, a resume and a stop reach every process of the jail through its group
+#   (``process_tree``, harness.entries.broker._signal_tree).
+# Every jail built here is checked as the sandbox it must be before it is returned
+# (``checked``, the macOS side of harness.runtime.confine_check.jailed).
 # What has no macOS form is refused here, never approximated: a container's image as the root,
-#   a transparent way out (an entry that reads the public web itself), device nodes (a GPU).
+#   a transparent way out (an entry that reads the public web itself), device nodes (a GPU),
+#   a file shown at a place a jail cannot make (a passwd over /etc/passwd). The broker refuses
+#   the rest before it builds anything (harness.entries.needs.problem and network_problem: a
+#   display, containers, a GPU, the public web, interception; and a live preview, a login
+#   shell or commands checked at exec, which it names itself).
 
 from __future__ import annotations
 
@@ -52,33 +75,98 @@ from harness.runtime.jail import JailSpec
 SANDBOX_EXEC = macos_seatbelt.SANDBOX_EXEC
 # The places a Linux jail makes for itself, mapped to folders of this launch.
 JAIL_ROOTS = ("/run", "/tmp")
-# The loopback port an entry's tools are told to use (harness.entries.broker.PROXY_PORT);
-# the relay takes it when it is free, else any other, and the command is rewritten to match.
+# The loopback port a Linux jail's forwarder listens on (harness.entries.broker.PROXY_PORT):
+# here only the name to rewrite, never a port anything binds (every launch takes its own).
 WANTED_PORT = 18080
 # Started first in the policy: moves to the jail's working directory, then becomes the command.
 _CHDIR = 'cd -- "$1" || exit 125; shift; exec "$@"'
+# harness.runtime.sandbox.MARKER, named here so this module stays cheap to import.
+_SANDBOX_MARKER = "HASKAP_SANDBOX"
 
 
 class Unsupported(ValueError):
     """Something the jail asks for that macOS cannot give: never started without it."""
 
 
-# Returns: Why this Mac cannot start a jail, or "" when it can (sandbox-exec is there).
+# Returns: Why this Mac cannot start a jail, or "" when it can: sandbox-exec is there and this
+#   process is not itself inside a Seatbelt sandbox (macOS refuses a second policy inside one,
+#   so the broker must run in Haskap's trusted supervisor, outside the run's own sandbox).
 def problem() -> str:
     if sys.platform != "darwin":
         return "the macOS sandbox is only on macOS"
     if not os.access(SANDBOX_EXEC, os.X_OK):
         return f"{SANDBOX_EXEC} is not on this Mac, so no entry can be kept in a sandbox"
+    if os.environ.get(_SANDBOX_MARKER):
+        return ("this process is already inside a macOS sandbox, and macOS applies no second "
+                "policy inside one: the entry broker runs in Haskap's supervisor, outside it")
     return ""
+
+
+# Returns: pid to its row (harness.runtime.macos_process.stat: ppid, pgrp, start time) for
+#   ``root`` and every process below it on this Mac: each descendant, and every process left in
+#   ``root``'s own process group (a jail cannot leave it: setsid and setpgid are denied, so a
+#   descendant whose parent died is still found). {} where there is no root.
+def process_tree(root: int) -> dict[int, dict]:
+    from harness.runtime import macos_process
+
+    rows = macos_process.table()
+    if root not in rows:
+        return {}
+    kids: dict[int, list[int]] = {}
+    for pid, row in rows.items():
+        kids.setdefault(int(row["ppid"]), []).append(pid)
+    out: dict[int, dict] = {}
+    todo = [root]
+    while todo:
+        pid = todo.pop()
+        if pid in out:
+            continue
+        out[pid] = rows[pid]
+        todo += [k for k in kids.get(pid, ()) if k in rows]
+    for pid, row in rows.items():
+        if int(row["pgrp"]) == root:
+            out.setdefault(pid, row)
+    return out
+
+
+# Returns: Whether the loopback connection from port ``peer_port`` to ``local_port`` is held by
+#   a process of the jail ``owner`` leads (``process_tree``), read from libproc
+#   (harness.runtime.macos_sockets). False off macOS and when nothing can be read: a connection
+#   that cannot be shown to be the jail's is not carried.
+def peer_in_jail(owner: int, peer_port: int, local_port: int) -> bool:
+    from harness.runtime import macos_sockets
+
+    for pid in process_tree(owner):
+        for row in macos_sockets.tcp_sockets(pid):
+            if row["local"][1] == peer_port and row["remote"][1] == local_port:
+                return True
+    return False
 
 
 # A relay on 127.0.0.1 to Unix socket ``target``: each connection made to it is carried to a
 # new connection to the socket, both ways, until either side closes. It runs in the broker
-# (trusted, outside every policy); only loopback is ever bound.
+# (trusted, outside every policy); only loopback is ever bound, on a port of this launch's own
+# (``port`` 0, the default).
+#
+# ``owner``, once set to the pid the jail's own command leads, is the only process tree whose
+# connections are carried: loopback is the whole Mac's, so another program of this user could
+# otherwise reach the way out. A connection that cannot be shown to be the jail's is closed
+# (and counted in ``refused``, with one line on stderr). While ``owner`` is None nothing is
+# checked: that is the browser relay's gate, whose client is Chrome in a policy of its own.
 class LoopbackRelay:
 
-    def __init__(self, target: Path, *, port: int = WANTED_PORT) -> None:
+    # How long a connection waits for the broker to name the jail it started (it names it as
+    # soon as the process exists, before anything in the jail can connect).
+    OWNER_WAIT = 5.0
+
+    def __init__(self, target: Path, *, port: int = 0, owner: int | None = None,
+                 awaits_owner: bool = False, verify=None) -> None:
         self.target = str(target)
+        self.owner = owner
+        self.refused = 0
+        self._awaits = bool(awaits_owner or owner is not None)
+        self._verify = verify
+        self._told = False
         self._srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         try:
             self._srv.bind(("127.0.0.1", port))
@@ -90,7 +178,22 @@ class LoopbackRelay:
         self._closed = threading.Event()
         self._conns: set[socket.socket] = set()
         self._lock = threading.Lock()
+        self._owned = threading.Event()
+        if owner is not None:
+            self._owned.set()
         threading.Thread(target=self._accept, daemon=True, name="haskap-mac-relay").start()
+
+    # The jail this relay serves: its connections only, from now on.
+    def owned_by(self, pid: int) -> None:
+        self.owner = int(pid)
+        self._owned.set()
+
+    # Carries any connection from this Mac's loopback: only for a caller that starts the jail
+    # itself, where no process of it can be recognised (harness.entries.broker.command, used
+    # by Haskap's own checks; never a launch the broker starts).
+    def open_to_this_mac(self) -> None:
+        self._awaits = False
+        self._owned.set()
 
     def _accept(self) -> None:
         while not self._closed.is_set():
@@ -100,7 +203,39 @@ class LoopbackRelay:
                 return
             threading.Thread(target=self._carry, args=(c,), daemon=True).start()
 
+    # Whether connection ``c`` is the jail's own (``owner``); True for a relay that waits for
+    #   no jail (``awaits_owner`` false: the browser relay's gate, whose client is Chrome in a
+    #   policy of its own).
+    def _mine(self, c: socket.socket) -> bool:
+        if not self._awaits:
+            return True
+        if self.owner is None and not self._owned.wait(self.OWNER_WAIT):
+            return False
+        try:
+            peer = c.getpeername()[1]
+        except OSError:
+            return False
+        verify = self._verify or peer_in_jail
+        for attempt in range(3):
+            if attempt:
+                self._closed.wait(0.02)
+            # A reading that fails is not a jail's connection: it is tried again, then refused.
+            with contextlib.suppress(Exception):
+                if verify(self.owner, peer, self.port):
+                    return True
+        return False
+
     def _carry(self, c: socket.socket) -> None:
+        if not self._mine(c):
+            self.refused += 1
+            if not self._told:
+                self._told = True
+                print(f"haskap: a connection to the entry's way out on 127.0.0.1:{self.port} "
+                      "was not from its sandbox and was refused", file=sys.stderr)
+            with contextlib.suppress(OSError):
+                c.shutdown(socket.SHUT_RDWR)
+            c.close()
+            return
         u = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         try:
             u.connect(self.target)
@@ -167,12 +302,16 @@ class MacJail:
     def rewrite(self, value: str) -> str:
         return _rewrite(value, self.aliases)
 
-    # Returns: ``env`` with every value rewritten (``rewrite``), and TMPDIR the jail's own.
+    # Returns: ``env`` with every value rewritten (``rewrite``), and, where it names neither
+    #   itself, the jail's own empty home and temporary folder: on Linux the jail's $HOME is an
+    #   empty tmpfs and /tmp its own, so a program that sets neither still lands in them; here
+    #   the real home is not readable at all, so the empty one is named.
     def rewrite_env(self, env: dict[str, str]) -> dict[str, str]:
         out = {k: self.rewrite(v) for k, v in env.items()}
         for k, v in self.setenv.items():
             out.setdefault(k, v)
-        out["TMPDIR"] = str(self.scratch / "tmp")
+        out.setdefault("HOME", str(self.scratch / "home"))
+        out.setdefault("TMPDIR", str(self.scratch / "tmp"))
         return out
 
     def close(self) -> None:
@@ -199,36 +338,110 @@ def _under(path: str, parent: str) -> bool:
     return path == parent or path.startswith(parent.rstrip("/") + "/")
 
 
+# Checks a jail built here as the sandbox it must be, as harness.runtime.confine_check.jailed
+# checks a bubblewrap one: sandbox-exec starts it, its policy denies by default, other
+# processes are invisible, it cannot leave its process group, nothing of the real home or the
+# whole root is granted, and its own empty home is the writable place it gets.
+# Returns: ``argv`` unchanged when every check passes.
+# Errors: confine_check.ConfinementRefused("runtime", ...) naming what is wrong (nothing runs).
+def checked(argv: list[str], policy: str, home: str, scratch: Path) -> list[str]:
+    found: list[str] = []
+    if not argv or os.path.basename(argv[0]) != os.path.basename(SANDBOX_EXEC):
+        found.append(f"it would start {argv[0] if argv else 'nothing'!r}, not sandbox-exec")
+    lines = policy.splitlines()
+    if "(deny default)" not in lines:
+        found.append("its policy does not deny by default")
+    for rule in macos_seatbelt.PROCESS_INFO_RULES:
+        if rule not in lines:
+            found.append("its policy does not hide other processes")
+            break
+    for number, what in ((147, "setsid"), (82, "setpgid")):
+        if f"(deny syscall-unix (syscall-number {number}))" not in lines:
+            found.append(f"its policy would let it leave its process group ({what})")
+    for grant in (home, "/"):
+        if f'(allow file-read* (subpath "{grant}"))' in lines or \
+                f'(allow file-write* (subpath "{grant}"))' in lines:
+            found.append(f"its policy grants {grant}, which no entry's jail may have")
+    if f'(allow file-write* (subpath "{scratch / "home"}"))' not in lines:
+        found.append("its own empty home is not writable in it")
+    if f'(allow file-write* (subpath "{scratch / "run"}"))' in lines:
+        found.append("it could change the links that stand for the places it is shown")
+    if found:
+        from harness.runtime.confine_check import ConfinementRefused
+
+        raise ConfinementRefused("runtime", found)
+    return argv
+
+
 # Returns: The jail ``layout`` describes for ``inner`` on this Mac (MacJail): its policy, its
 #   private folders made in ``scratch_parent`` (default the system's temporary folder), its
 #   relay started for its way out. ``home`` is the home the jail hides (default this user's).
+#   ``endpoints`` are loopback endpoints ("127.0.0.1:PORT") its policy allows besides its way
+#   out, each a service of Haskap's own already listening (the browser relay's, which cannot
+#   be a bound socket here: harness.runtime.browser_relay.BrowserService.address).
 # Errors: Unsupported for what macOS cannot give (nothing is left made or started).
 def build(layout: JailSpec, inner: Sequence[str], *, home: str | None = None,
           scratch_parent: str | None = None, relay: bool = True,
-          sandbox_exec: str = SANDBOX_EXEC) -> MacJail:
+          endpoints: Sequence[str] = (), sandbox_exec: str = SANDBOX_EXEC) -> MacJail:
     if layout.root is not None:
         raise Unsupported("a container's image as the jail's root has no macOS sandbox yet")
     if layout.forward is not None and (layout.forward.transparent
                                        or layout.forward.intercept is not None):
         raise Unsupported("reaching the public web through the jail's own network needs a "
                           "network namespace, which macOS does not have")
+    for endpoint in endpoints:
+        if not re.fullmatch(r"127\.0\.0\.1:[1-9][0-9]{0,4}", str(endpoint)):
+            raise Unsupported(f"{endpoint} is not a loopback endpoint this jail can be given")
     home = os.path.realpath(home or os.path.expanduser("~"))
     # Short (a Unix socket's path is at most 104 bytes here), owner-only.
     scratch = Path(tempfile.mkdtemp(prefix="hxj-", dir=scratch_parent or "/tmp")).resolve()
     try:
-        return _build(layout, inner, home, scratch, relay, sandbox_exec)
+        return _build(layout, inner, home, scratch, relay, sandbox_exec, tuple(endpoints))
     except BaseException:
         shutil.rmtree(scratch, ignore_errors=True)
         raise
 
 
+# Every jail ``argv`` made (never ``build``, which the caller closes itself): closed at exit.
+_kept: list[MacJail] = []
+
+
+# Returns: What runs ``inner`` in the jail ``layout`` describes on this Mac, as
+#   harness.runtime.jail.argv returns a bubblewrap command line on Linux: the sandbox-exec
+#   command alone, for a caller that wants nothing else of it. Its private folders and relay
+#   are closed when this process ends; a caller that starts many jails, or needs the
+#   rewritten environment of its program, uses ``build``.
+# Errors: ``missing`` (as given) when this Mac cannot sandbox at all, so nothing ever runs
+#   unconfined; Unsupported for what macOS cannot give.
+def argv(layout: JailSpec, inner: Sequence[str], *, missing: Exception) -> list[str]:
+    if problem():
+        raise missing
+    made = build(layout, inner)
+    _kept.append(made)
+    if len(_kept) == 1:
+        import atexit
+
+        atexit.register(_close_kept)
+    return list(made.argv)
+
+
+def _close_kept() -> None:
+    while _kept:
+        with contextlib.suppress(Exception):
+            _kept.pop().close()
+
+
 def _build(layout: JailSpec, inner: Sequence[str], home: str, scratch: Path, relay: bool,
-           sandbox_exec: str) -> MacJail:
+           sandbox_exec: str, endpoints: tuple[str, ...] = ()) -> MacJail:
     roots = {"/run": scratch / "run", "/tmp": scratch / "tmp", home: scratch / "home"}
     for d in roots.values():
         d.mkdir(mode=0o700)
-    readable: list[str] = []
-    writable: list[str] = [str(scratch)]
+    # What the jail may write of its own places: its empty home and its temporary folder, never
+    # the folder holding the links that stand for the places it is shown elsewhere (its /run),
+    # which it therefore cannot point anywhere else.
+    own = [str(roots["/tmp"]), str(roots[home])]
+    readable: list[str] = [str(roots["/run"])]
+    writable: list[str] = list(own)
     denied: list[str] = []
     sealed: list[str] = []
     sockets: list[str] = []
@@ -263,6 +476,9 @@ def _build(layout: JailSpec, inner: Sequence[str], home: str, scratch: Path, rel
         except OSError:
             is_sock = False
         if is_sock:
+            # Where it really is: a policy's own paths are the resolved ones (macos_seatbelt
+            # realpaths every grant), and the link in the jail's /run leads there and cannot
+            # be pointed anywhere else (that folder is not writable in the jail).
             sockets.append(real)
         (writable if write else readable).append(real)
 
@@ -271,14 +487,19 @@ def _build(layout: JailSpec, inner: Sequence[str], home: str, scratch: Path, rel
     while i < len(groups):
         g = tuple(str(x) for x in groups[i])
         op = g[0]
-        if op in ("--bind", "--ro-bind") and len(g) == 3:
+        if op in ("--bind-try", "--ro-bind-try") and len(g) == 3:
+            # Bound when it is there, left out when it is not, as bubblewrap's -try does.
+            if os.path.exists(g[1]):
+                groups[i] = (op[:-len("-try")], g[1], g[2])
+                continue
+        elif op in ("--bind", "--ro-bind") and len(g) == 3:
             if g[1] == "/dev/null" and op == "--ro-bind":
                 # A program covered by an empty device: it is not there for the jail.
                 denied.append(g[2])
                 no_exec.append(os.path.realpath(g[2]))
             else:
                 if op == "--ro-bind" and any(_under(os.path.realpath(g[1]), w)
-                                             for w in writable[1:]):
+                                             for w in writable if w not in own):
                     # Bound again read-only inside a writable bind: sealed.
                     sealed.append(os.path.realpath(g[1]))
                 bind(g[1], g[2], op == "--bind")
@@ -322,25 +543,34 @@ def _build(layout: JailSpec, inner: Sequence[str], home: str, scratch: Path, rel
             d.mkdir(parents=True, exist_ok=True)
         for at, target in links:
             at.parent.mkdir(parents=True, exist_ok=True)
+            if at.is_symlink() or at.exists():
+                # Two groups naming the same place: the later one, as the later mount wins
+                # on Linux.
+                at.unlink()
             os.symlink(target, at)
         if layout.forward is not None and net and relay:
-            run_relay = LoopbackRelay(layout.forward.socket, port=layout.forward.port)
-        if run_relay is not None and run_relay.port != layout.forward.port:
+            # This launch's own port, free from the kernel: two jails on one Mac share its
+            # loopback, so Linux's fixed port is a name here, never a port to bind. Its
+            # connections are the jail's own, once the caller names the process it started
+            # (LoopbackRelay.owned_by, harness.entries.broker).
+            run_relay = LoopbackRelay(layout.forward.socket, awaits_owner=True)
+        if run_relay is not None:
             for host in ("127.0.0.1", "localhost"):
                 aliases[f"{host}:{layout.forward.port}"] = f"{host}:{run_relay.port}"
         ordered = sorted(aliases.items(), key=lambda kv: -len(kv[0]))
         chdir = _rewrite(str(layout.chdir), ordered)
         if not any(_under(os.path.realpath(chdir), p) for p in [*readable, *writable]):
             raise Unsupported(f"its working directory {layout.chdir} is not one it may use")
+        # Its way out's port, and the services of Haskap's own it was given besides (the
+        # browser relay's): every other address, port and name lookup stays denied.
+        apps = [f"127.0.0.1:{run_relay.port}"] if run_relay is not None else []
+        apps += [e for e in endpoints if e not in apps]
         try:
-            port = run_relay.port if run_relay is not None else (
-                layout.forward.port if layout.forward is not None and net else 0)
             policy = macos_seatbelt.profile(
                 writable, readable=readable, denied=denied, protected=sealed,
                 sockets=list(dict.fromkeys(sockets)),
-                net="app" if port else "none",
-                app=(f"127.0.0.1:{port}",) if port else ())
-        except ValueError as exc:
+                net="app" if apps else "none", app=tuple(apps))
+        except (ValueError, OSError) as exc:
             raise Unsupported(f"its sandbox could not be written: {exc}") from exc
         if no_exec:
             policy += "\n" + "\n".join(
@@ -353,6 +583,9 @@ def _build(layout: JailSpec, inner: Sequence[str], home: str, scratch: Path, rel
             run = [sys.executable, "-I", env_exec.__file__, str(layout.env_fd), "--", *run]
         argv = [sandbox_exec, "-p", policy, "/bin/sh", "-c", _CHDIR, "haskap-jail", chdir,
                 *run]
+        # layout.root_ro ("--remount-ro /" on Linux) needs nothing here: a deny-by-default
+        # policy grants no write anywhere but the places named above.
+        checked(argv, policy, home, scratch)
         return MacJail(argv=argv, policy=policy, scratch=scratch, aliases=ordered,
                        relay=run_relay,
                        setenv={k: _rewrite(v, ordered) for k, v in env.items()})
