@@ -24,10 +24,3 @@
 - A clean install of Ubuntu 24.04 (where setup builds its own git) and Debian 13 on a real
   machine. Ubuntu 25.10 passed in a fresh container on 2026-11-23: setup, start, the owner's
   setup page, stop, and `tests/installation`.
-
-## Found while testing
-
-- Installing an entry inside Docker fails where the catalog sources sit on overlayfs: moving a
-  source folder into place gets EXDEV. Fall back to copying.
-- The entry installer clears the environment, so behind a TLS-inspecting proxy uv cannot verify
-  downloads even when the system trusts the proxy's certificate.
