@@ -317,7 +317,14 @@ def _write_lock(copy_path: Path, run_id: str) -> None:
     # else's.
     fd = os.open(copy_path / LOCK_NAME, os.O_RDWR | os.O_CREAT | file_lock.NOFOLLOW
                  | file_lock.NONBLOCK | file_lock.CLOEXEC, 0o644)
-    if not stat.S_ISREG(os.fstat(fd).st_mode):
+    # Windows has no O_NOFOLLOW (file_lock.NOFOLLOW): what was opened must be the file at the
+    # lock's place itself, never what a link there (checked out from the repository) leads to.
+    try:
+        here = os.lstat(copy_path / LOCK_NAME)
+    except OSError:
+        here = None
+    if (not stat.S_ISREG(os.fstat(fd).st_mode) or here is None
+            or not stat.S_ISREG(here.st_mode) or not os.path.samestat(os.fstat(fd), here)):
         os.close(fd)
         raise CopyError(f"{copy_path / LOCK_NAME} is not a regular file")
     try:

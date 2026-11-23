@@ -579,3 +579,20 @@ def test_on_windows_release_closes_the_lock_before_deleting_it(tmp_path, monkeyp
     repo_copy.release(d)
     assert str(d) not in repo_copy._HELD
     assert not (d / repo_copy.LOCK_NAME).exists()
+
+
+# Checks that where open cannot refuse a link (Windows: no O_NOFOLLOW), a link at the lock's
+#   place (one the repository checked out) is still refused and what it leads to is untouched.
+def test_a_link_at_the_locks_place_is_refused_without_o_nofollow(tmp_path, monkeypatch):
+    from harness.runtime import file_lock
+
+    monkeypatch.setattr(file_lock, "NOFOLLOW", 0)
+    victim = tmp_path / "victim.txt"
+    victim.write_text("keep me\n")
+    d = tmp_path / "c"
+    d.mkdir()
+    (d / repo_copy.LOCK_NAME).symlink_to(victim)
+    with pytest.raises(repo_copy.CopyError, match="not a regular file"):
+        repo_copy._write_lock(d, "run-1")
+    assert victim.read_text() == "keep me\n"
+    assert str(d) not in repo_copy._HELD
