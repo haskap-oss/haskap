@@ -516,24 +516,34 @@ function awViewAgent(a, opts){
     }
   }
   let roster = null;
-  const by = row('Made by', awMaker(a.by), a.own && a.version ? ' · version ' + a.version : ''); by.dataset.part = 'agent-by';
+  // (An agent Haskap proposed in a conversation has no maker yet: awProposedCard.)
+  if (a.by) { const by = row('Made by', awMaker(a.by), a.own && a.version ? ' · version ' + a.version : ''); by.dataset.part = 'agent-by'; }
   if (a.joins && a.handle) {
     const dd = row('Joins', 'Type ', el('span', 'mono', '@' + a.handle), ' in any conversation'); dd.dataset.part = 'agent-joins';
   }
   s.body.append(dl);
   // Its models, in order (its roster), with its Spread models pill on that heading's line, for
-  // every agent: reorder, add from the picker, remove.
-  roster = awRoster(a, s.wrap.querySelector('.sheet'), x => {
-    // Haskap's and an agent of the person's Model line is the roster's first model.
-    if (!x || !x.model) return;
-    a.model = x.model;
-    const ln = s.body.querySelector('[data-part=agent-model-line]'); if (ln) ln.textContent = x.model;
-    const card = document.querySelector('#agent-card-' + CSS.escape(a.id) + ' .aw-model'); if (card) card.textContent = x.model;
-  });
-  s.body.append(roster.el);
-  // A quiet footer: an agent of the person's has Duplicate and Export; every agent but Haskap has
-  // Delete.
+  // every agent: reorder, add from the picker, remove. (A proposed agent's are chosen once it is
+  // saved: awProposedRoster.)
+  if (opts && opts.proposed) s.body.append(awProposedRoster(a));
+  else {
+    roster = awRoster(a, s.wrap.querySelector('.sheet'), x => {
+      // Haskap's and an agent of the person's Model line is the roster's first model.
+      if (!x || !x.model) return;
+      a.model = x.model;
+      const ln = s.body.querySelector('[data-part=agent-model-line]'); if (ln) ln.textContent = x.model;
+      const card = document.querySelector('#agent-card-' + CSS.escape(a.id) + ' .aw-model'); if (card) card.textContent = x.model;
+    });
+    s.body.append(roster.el);
+  }
+  // How to use it: its @mention switch (or that it can always be @mentioned) and how to bring it in.
+  s.body.append(awHowToUse(a, opts));
+  // A quiet footer: View details for every agent; an agent of the person's has Edit with Haskap,
+  // Duplicate and Export; every agent but Haskap has Delete.
   const acts = el('div', 'aw-acts2'); acts.dataset.part = 'agent-actions';
+  const det = el('button', 'ghost small', 'View details'); det.type = 'button'; det.id = 'agent-view-details';
+  det.dataset.part = 'agent-view-details'; det.onclick = () => awViewDetails(a, opts);
+  acts.append(det);
   if (a.own) {
     // Edit with Haskap: agents of the person's are changed only through a conversation with
     // Haskap, as they are made (page/new_planner.js npStartAgent).
@@ -553,6 +563,297 @@ function awViewAgent(a, opts){
   }
   if (acts.children.length) s.body.append(acts);
   setTimeout(() => { if (!s.wrap.isConnected) return; if (opts && opts.model && change) change.click(); else close.focus(); }, 0);
+}
+
+// ------------------------------------------------------------------ How to use it, View details
+// View agent's "How to use it" and an agent's View details (the approved design's two views, as
+// a catalog entry has View workflow and View graph), and an agent Haskap proposed in a
+// conversation as the same card (awProposedCard). Their styles are AW_VIEWS_CSS.
+const AW_VIEWS_CSS = `
+.aw-how{display:grid;gap:8px;margin-top:18px;padding-top:12px;border-top:1px solid var(--line-soft)}
+.aw-how h4{margin:0;font-size:14px;font-weight:600;color:var(--ink)}
+.aw-how-line{display:flex;align-items:center;justify-content:space-between;gap:8px 12px;flex-wrap:wrap;font-size:14px}
+.aw-how p{margin:0;font-size:13px;color:var(--dim);overflow-wrap:anywhere}
+.aw-how .mono{font-family:var(--mono);font-size:12.5px;color:var(--ink)}
+.aw-how-always{font-size:13px;font-weight:600;color:var(--ink)}
+.modal.aw-pop.aw-details .sheet{width:min(640px,100%)}
+.aw-cv{display:grid;grid-template-columns:110px minmax(0,1fr);gap:14px 16px;margin:0;font-size:14px}
+.aw-cv > dt{color:var(--dim);font-weight:500}
+.aw-cv > dd{margin:0;min-width:0;overflow-wrap:anywhere}
+.aw-cv p{margin:0}.aw-cv p + p{margin-top:6px}
+.aw-cv .aw-note{color:var(--dim);font-size:12.5px;margin-top:6px}
+.aw-chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.aw-chip{font-size:12.5px;line-height:20px;padding:1px 10px;border-radius:min(999px,var(--r-cap));background:var(--panel);border:1px solid var(--line-soft);color:var(--ink);overflow-wrap:anywhere}
+.aw-pack + .aw-pack{margin-top:10px}
+.aw-pack-h{display:flex;align-items:baseline;gap:8px;margin:0 0 6px;font-size:13.5px;font-weight:600}
+.aw-count{font-size:11.5px;font-weight:600;color:var(--dim);background:var(--accent-soft);border-radius:min(999px,var(--r-cap));padding:0 7px}
+.aw-cv .aw-more-skills,.aw-cv .aw-show-instr{min-height:0;height:auto;padding:2px 2px;border:0;background:none;color:var(--link);font:inherit;font-size:13px;
+  text-decoration:underline;text-underline-offset:3px;cursor:pointer;box-shadow:none}
+.aw-cv .aw-more-skills:focus-visible,.aw-cv .aw-show-instr:focus-visible{outline:2px solid var(--link);outline-offset:2px;border-radius:min(4px,var(--r-cap))}
+.aw-skill-list{list-style:none;margin:8px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr));gap:8px 16px}
+.aw-skill-list li{display:grid;font-size:13px;min-width:0}
+.aw-skill-list b{font-weight:500;color:var(--ink);overflow-wrap:anywhere}
+.aw-skill-list span{color:var(--dim)}
+.aw-cv ul.aw-touch{margin:0;padding-left:18px;display:grid;gap:4px}
+.modal.aw-pop.aw-instructions .sheet{width:min(720px,100%)}
+.aw-instr-md{font-size:14px;max-height:min(60vh,560px);max-height:min(60dvh,560px);overflow:auto;padding-right:4px}
+.aw-instr-md > .md > :first-child{margin-top:0}
+.aw-instr-md :is(h3,h4,h5,h6){margin:14px 0 6px;padding:0;border:0;font-size:15px;font-weight:600;letter-spacing:0}
+.aw-instr-md h3{font-size:17px}
+.aw-instr-edit{display:grid;gap:8px}
+.aw-instr-edit textarea{width:100%;min-height:min(50vh,420px);min-height:min(50dvh,420px);font:inherit;font-size:13.5px;font-family:var(--mono);resize:vertical}
+.aw-instr-edit .problem:empty{display:none}
+.aw-instr-ro{margin:0;font-size:12.5px;color:var(--dim)}
+.aw-instr-acts{display:flex;flex-wrap:wrap;gap:8px;border-top:1px solid var(--line-soft);padding-top:12px}
+/* An agent's card in a conversation: the Agents page's card without its maker, sized to the chat
+   column, with Save agent and Change it while it is proposed. */
+.aw-card.aw-chat-card{max-width:min(560px,100%);gap:8px;padding:16px 18px;justify-self:start}
+.aw-chat-card .aw-kind{display:inline-flex;align-items:center;gap:6px;width:max-content;max-width:100%;padding:2px 9px;border-radius:min(999px,var(--r-cap));
+  background:var(--accent-soft);color:var(--link);font-size:11.5px;font-weight:600;letter-spacing:.04em;text-transform:uppercase}
+.aw-chat-card .aw-kind svg{width:13px;height:13px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.aw-chat-card .aw-does{flex:none}
+.aw-chat-card .aw-chat-note{margin:0;font-size:12.5px;color:var(--dim)}
+.aw-chat-card .aw-chat-said{margin:0;font-size:13.5px}.aw-chat-card .aw-chat-said:empty{display:none}
+.aw-chat-card .aw-chat-saved{color:var(--st-completed);font-weight:600}
+@media(max-width:560px){.aw-cv{grid-template-columns:minmax(0,1fr);gap:4px 0}.aw-cv > dd{margin-bottom:10px}}
+`;
+(() => { const s = document.createElement('style'); s.id = 'aw-views-css'; s.textContent = AW_VIEWS_CSS; document.head.append(s); })();
+
+// A proposed agent's models (in its View agent in a conversation): chosen once it is saved.
+function awProposedRoster(a){
+  const sec = el('section', 'aw-roster'); sec.dataset.part = 'agent-roster';
+  sec.append(el('h4', null, a.name + '’s models, in order'),
+    el('p', 'aw-roster-default', 'Chosen once it is saved: Add a model in its View agent on Agents and workflows.'));
+  return sec;
+}
+
+// View agent's "How to use it": for an agent of the person's, its "Available to @mention in
+// chats" switch (the page's setSwitch, which says On or Off; saved at once with the agent, POST
+// /api/agents/<id>/mention) and how to bring it in or use it in a workflow; for a built-in guest,
+// that it can always be @mentioned; for Haskap, that it is in every conversation. A proposed
+// agent's switch is shown on, as it is saved, and can be changed once it is saved.
+function awHowToUse(a, opts){
+  const o = opts || {};
+  const sec = el('section', 'aw-how'); sec.dataset.part = 'agent-how';
+  sec.append(el('h4', null, 'How to use it'));
+  const said = (...kids) => { const p = el('p'); p.append(...kids); sec.append(p); return p; };
+  if (a.id === 'haskap') {
+    said('Haskap is in every conversation: it answers what you type, and brings the other agents in when they help.');
+    return sec;
+  }
+  const line = el('div', 'aw-how-line'); line.dataset.part = 'agent-mention-line';
+  line.append(el('span', null, 'Available to @mention in chats'));
+  sec.append(line);
+  const at = el('span', 'mono', '@' + (a.joins ? a.handle : a.mention_handle || ''));
+  if (!a.own && !o.proposed) {
+    // A built-in guest: always.
+    const always = el('span', 'aw-how-always', 'Always'); always.dataset.part = 'agent-mention-always';
+    line.append(always);
+    said('Type ', at, ' in any conversation to bring it in; × on its chip sends it away, and ', at.cloneNode(true), ' brings it back.');
+    return sec;
+  }
+  const sw = setSwitch(a.mention !== false, 'Available to @mention in chats', o.proposed ? null : async next => {
+    const r = await customSend('/api/agents/' + encodeURIComponent(a.id) + '/mention', 'POST', {on: next});
+    if (!r || !r.ok) { customNote('Not changed: ' + (customWhy(r) || 'try again.')); return false; }
+    a.mention = !!r.on;
+    // The message box's @ list reads its agents again (page/composer.js).
+    dispatchEvent(new Event('haskap-agents-changed'));
+    if (typeof announce === 'function') announce('Available to @mention in chats is ' + (a.mention ? 'on' : 'off') + ' for ' + a.name + '.');
+    return true;
+  }, 'agent-mention');
+  sw.dataset.part = 'agent-mention';
+  if (o.proposed) sw.disabled = true;
+  line.append(sw);
+  if (o.proposed) said('On once it is saved; it can be changed in its View agent then.');
+  said('Type ', at, ' in any conversation to bring it in, like Haskap’s own guests; × on its chip sends it away. Off keeps it to workflows.');
+  said('In a workflow: ask Haskap to use it for a step.');
+  return sec;
+}
+
+// "Used in", in words: the saved workflows that name it and the conversations it has been in.
+function awUsedIn(d){
+  const u = d.used_in || {}, n = u.conversations;
+  if (d.kind === 'proposed') return 'Not saved yet.';
+  const conv = typeof n === 'number' ? n + (n === 1 ? ' conversation' : ' conversations') : '';
+  if (d.kind === 'haskap') return 'Every conversation with Haskap' + (typeof n === 'number' ? ' (' + n + ')' : '') + '.';
+  const parts = (u.workflows || []).map(w => w + ' (a workflow)');
+  if (n) parts.push(conv);
+  return parts.length ? parts.join(' · ') : 'Not used yet.';
+}
+
+// An agent's View details (the approved design's "everything"): the View agent pop-up's look, its
+// rows Does, Tools (chips), Skills (by the pack they come from, each with a count: the first
+// four as chips, then "+ N more", which opens the rest as a list of each one's name and what it
+// does; Show fewer folds it), Context (what it sees each turn, its files, memory and long
+// conversations, as the server says them for that kind of agent: harness.ui.agent_details),
+// Limits, Can touch, Instructions (Show its instructions: awInstructions) and Used in. Read from
+// GET /api/agents/<id>/details, or for the agent Haskap proposed in conversation opts.cid, GET
+// /api/agents/c/<cid>/agent-details (its proposed fields).
+async function awViewDetails(a, opts){
+  const o = opts || {};
+  const s = awPop(a.name + ' · details', '', 'aw-details');
+  s.body.dataset.part = 'agent-details';
+  const wait = el('p', 'dim', 'Reading…'); s.body.append(wait);
+  const url = o.proposed && o.cid ? '/api/agents/c/' + encodeURIComponent(o.cid) + '/agent-details'
+    : '/api/agents/' + encodeURIComponent(a.id) + '/details';
+  const d = await api(url).catch(e => ({error: String(e.message || e)}));
+  wait.remove();
+  if (!d || d.error) { const p = el('p', 'problem', 'Its details could not be read: ' + ((d && d.error) || 'try again.')); p.setAttribute('role', 'alert'); s.body.append(p); return s; }
+  const dl = el('dl', 'aw-cv'); dl.dataset.part = 'agent-details-rows';
+  const row = (name, part, ...kids) => { const dd = el('dd'); dd.dataset.part = 'details-' + part; dd.append(...kids.filter(Boolean)); dl.append(el('dt', null, name), dd); return dd; };
+  const note = t => t ? el('p', 'aw-note', t) : null;
+  const chips = xs => { const c = el('div', 'aw-chips'); for (const x of xs) c.append(el('span', 'aw-chip', x)); return c; };
+  row('Does', 'does', el('p', null, d.does || a.does || 'Not said.'));
+  row('Tools', 'tools', (d.tools || []).length ? chips(d.tools) : el('p', null, 'No tools.'), note(d.tools_note));
+  // Skills, by pack: four as chips, then "+ N more" for the rest as a list.
+  const packs = (d.skills || []).map(p => {
+    const box = el('div', 'aw-pack'); box.dataset.part = 'details-pack';
+    const h = el('p', 'aw-pack-h'); h.append(el('span', null, p.pack), el('span', 'aw-count', String(p.count))); box.append(h);
+    const first = el('div', 'aw-chips');
+    for (const k of p.skills.slice(0, 4)) { const c = el('span', 'aw-chip', k.name); if (k.line) c.title = k.line; first.append(c); }
+    box.append(first);
+    const rest = p.skills.slice(4);
+    if (rest.length) {
+      const more = el('button', 'aw-more-skills', '+ ' + rest.length + ' more'); more.type = 'button'; more.dataset.part = 'details-more-skills';
+      more.setAttribute('aria-expanded', 'false');
+      const list = el('ul', 'aw-skill-list'); list.hidden = true; list.dataset.part = 'details-skill-list';
+      list.id = 'aw-skills-' + Math.random().toString(36).slice(2, 8); more.setAttribute('aria-controls', list.id);
+      for (const k of rest) { const li = el('li'); li.append(el('b', null, k.name), el('span', null, k.line || '')); list.append(li); }
+      more.onclick = () => { const open = list.hidden; list.hidden = !open; more.setAttribute('aria-expanded', String(open));
+        more.textContent = open ? 'Show fewer' : '+ ' + rest.length + ' more'; };
+      first.append(more); box.append(list);
+    }
+    return box;
+  });
+  row('Skills', 'skills', ...(packs.length ? packs : [el('p', null, 'None of its own.')]), note(d.skills_note));
+  row('Context', 'context', ...(d.context || []).map(c => { const p = el('p'); p.append(el('b', null, c.label + ': '), c.text); return p; }));
+  row('Limits', 'limits', el('p', null, d.limits || ''));
+  const touch = el('ul', 'aw-touch'); for (const t of d.can_touch || []) touch.append(el('li', null, t));
+  row('Can touch', 'can-touch', touch);
+  const show = el('button', 'aw-show-instr', 'Show its instructions'); show.type = 'button'; show.id = 'agent-show-instructions';
+  show.dataset.part = 'details-show-instructions'; show.setAttribute('aria-haspopup', 'dialog');
+  show.onclick = () => awInstructions(d, a, o);
+  row('Instructions', 'instructions', show, ' (the full text)');
+  row('Used in', 'used-in', el('p', null, awUsedIn(d)));
+  s.body.append(dl);
+  return s;
+}
+
+// The pop-up of an agent's instructions (Show its instructions in its View details): rendered as
+// Markdown (the page's md()). An agent of the person's has Edit, which puts them in a text box,
+// and Save, which saves them as a new version of the agent through the save Edit with Haskap uses
+// (PUT /api/custom/agents/<id>, harness.catalog.custom.update: the same checks; a refusal is
+// said under the box and nothing changes). Haskap's and a built-in agent's are read-only.
+function awInstructions(d, a, opts){
+  const o = opts || {};
+  const s = awPop(a.name + ' · instructions', '', 'aw-instructions');
+  s.body.dataset.part = 'agent-instructions-doc';
+  const shown = el('div', 'aw-instr-md'); shown.dataset.part = 'agent-instructions-text';
+  const draw = () => { shown.textContent = ''; shown.append(String(d.instructions || '').trim() ? md(d.instructions) : el('p', 'dim', 'No instructions yet.')); };
+  draw(); s.body.append(shown);
+  if (!(d.editable && a.id && d.kind === 'own')) {
+    const why = d.kind === 'proposed' ? 'Not saved yet: to change them, ask Haskap with Change it.'
+      : d.kind === 'haskap' ? 'Haskap’s own instructions are read-only.' : 'A built-in agent’s instructions are read-only.';
+    const ro = el('p', 'aw-instr-ro', why); ro.dataset.part = 'agent-instructions-readonly'; s.body.append(ro);
+    return s;
+  }
+  const acts = el('div', 'aw-instr-acts'); acts.dataset.part = 'agent-instructions-actions';
+  const edit = el('button', 'ghost small', 'Edit'); edit.type = 'button'; edit.id = 'agent-instructions-edit';
+  acts.append(edit); s.body.append(acts);
+  edit.onclick = () => {
+    const box = el('div', 'aw-instr-edit'); box.dataset.part = 'agent-instructions-editor';
+    const ta = el('textarea'); ta.id = 'agent-instructions-box'; ta.value = d.instructions || ''; ta.maxLength = 8000;
+    ta.setAttribute('aria-label', a.name + '’s instructions');
+    const why = el('p', 'problem'); why.id = 'agent-instructions-why'; why.setAttribute('role', 'alert');
+    const row = el('div', 'aw-instr-acts');
+    const cancel = el('button', 'ghost small', 'Cancel'); cancel.type = 'button'; cancel.id = 'agent-instructions-cancel';
+    const save = el('button', 'primary small', 'Save'); save.type = 'button'; save.id = 'agent-instructions-save';
+    row.append(save, cancel); box.append(ta, why, row);
+    shown.replaceWith(box); acts.hidden = true;
+    const back = () => { box.replaceWith(shown); acts.hidden = false; draw(); edit.focus(); };
+    cancel.onclick = back;
+    save.onclick = async () => {
+      save.disabled = true; why.textContent = '';
+      const r = await customSend('/api/custom/agents/' + encodeURIComponent(a.id), 'PUT', {instructions: ta.value});
+      save.disabled = false;
+      if (!r || r.ok === false || !r.agent) { why.textContent = customWhyAll(r) || 'Not saved. Try again.'; return; }
+      d.instructions = r.agent.instructions || ''; d.version = r.agent.version; a.version = r.agent.version;
+      customAgentsData = null;
+      // Its View agent's "Made by … · version N", when it is open.
+      for (const by of document.querySelectorAll('.modal.aw-agent [data-part=agent-by]'))
+        by.lastChild && by.lastChild.nodeType === 3 && (by.lastChild.textContent = ' · version ' + a.version);
+      customNote('Saved ' + a.name + ' as version ' + a.version + '.');
+      back();
+      if (typeof o.onSaved === 'function') o.onSaved(r.agent);
+    };
+    setTimeout(() => ta.focus(), 0);
+  };
+  return s;
+}
+
+// The agent Haskap proposed in a conversation (v.agent: {version, fields, tools, skills, saved,
+// edit_of}) as the same card as on Agents and workflows (awCard), without its maker: a tag
+// (Proposed agent, Proposed changes, or Saved agent), its name, what it does and its model line,
+// with Save agent (POST /api/agents/c/<id>/save-agent with the version read) and Change it (puts
+// "Change <name>: " in the message box for the person to finish) while it is proposed, and View
+// agent and View details working here: they show its proposed fields until it is saved, then the
+// saved agent. Once saved: "✓ Saved · Open in Agents and workflows" (its View agent there). An
+// edit of an agent of the person's (Edit with Haskap) keeps its limits and is saved as its new
+// version. Returns the card.
+function awProposedCard(cid, v, refresh){
+  const p = v.agent || {}, f = p.fields || {}, saved = p.saved || null;
+  const tools = (p.tools || []).map(t => t.label);
+  const x = {id: saved ? saved.id : '', name: f.name || '', does: f.description || f.purpose || '',
+    model: 'No model chosen yet', runs: [{text: 'Its own instructions', detail: tools.length ? 'with ' + tools.join(', ') : 'with no tools'}],
+    skills: p.skills || [], mention: true, mention_handle: String(f.name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')};
+  // The saved agent's row on Agents and workflows (for its model line, and its View agent once
+  // saved): read when there is one.
+  let lib = null;
+  const libRow = async () => { if (lib) return lib;
+    const d = await api('/api/agents/library').catch(() => null);
+    lib = ((d && d.agents) || []).find(r => r.id === (saved ? saved.id : p.edit_of)) || null; return lib; };
+  const head = el('span', 'aw-kind'); head.dataset.part = 'np-agent-kind';
+  head.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>';
+  head.append(saved ? 'Saved agent' : p.edit_of ? 'Proposed changes' : 'Proposed agent');
+  const more = [];
+  if (p.edit_of && !saved) { const k = el('p', 'aw-chat-note', 'Limits are kept as they are. Saving makes a new version of the same agent.'); k.dataset.part = 'np-agent-limits'; more.push(k); }
+  const out = el('p', 'aw-chat-said'); out.setAttribute('role', 'status'); more.push(out);
+  const acts = [];
+  if (saved) {
+    const ok = el('span', 'aw-chat-saved', '✓ ');
+    const go = el('a', null, 'Open in Agents and workflows'); go.href = '#agent-profiles';
+    go.dataset.part = 'np-agent-open'; go.onclick = e => { e.preventDefault(); awOpenAgent(saved.id); };
+    out.append(ok, (p.edit_of && saved.version ? 'Saved as version ' + saved.version : 'Saved') + ' · ', go);
+  } else {
+    const save = el('button', 'primary small', 'Save agent'); save.type = 'button'; save.id = 'np-save-agent';
+    save.disabled = !!v.speaking;
+    save.onclick = async () => { save.disabled = true; out.textContent = 'Saving…';
+      const r = await post('/api/agents/c/' + cid + '/save-agent', {version: p.version}).catch(e => reachError(e));
+      if (r && r.agent && r.agent.saved) { customAgentsData = null; dispatchEvent(new Event('haskap-agents-changed')); refresh(); return; }
+      save.disabled = false; out.textContent = ''; out.append(el('span', 'np-problem', (r && r.error) || 'Not saved.')); };
+    const change = el('button', 'ghost small', 'Change it'); change.type = 'button'; change.id = 'np-change-agent';
+    change.onclick = () => {
+      const box = $('#input'); if (!box) return;
+      const words = 'Change ' + (f.name || 'the agent') + ': ';
+      const had = box.value.replace(/\s+$/, '');
+      box.value = had ? had + '\n\n' + words : words;
+      box.dispatchEvent(new Event('input', {bubbles: true})); box.focus();
+      box.setSelectionRange(box.value.length, box.value.length);
+    };
+    acts.push(save, change);
+  }
+  const card = awCard(x, 'agent', {noBy: true, id: 'np-agent-card', head, more, acts,
+    view: async () => { const r = saved ? await libRow() : null;
+      if (r) awViewAgent(r); else awViewAgent({...x, model: modelLine.textContent}, {proposed: true, cid}); },
+    details: async () => { const r = saved ? await libRow() : null;
+      if (r) awViewDetails(r); else awViewDetails(x, {proposed: true, cid}); }});
+  card.classList.add('aw-chat-card'); card.dataset.part = 'np-agent';
+  card.dataset.version = String(p.version || 0);
+  if (p.edit_of) card.dataset.editOf = p.edit_of;
+  const modelLine = card.querySelector('.aw-model');
+  // An agent saved, or an edit of one: its model line as Agents and workflows says it.
+  if (saved || p.edit_of) libRow().then(r => { if (r && r.model && modelLine) modelLine.textContent = r.model; });
+  return card;
 }
 
 // View agent's roster ("Critic’s models, in order", with the agent's Spread models pill on the
@@ -808,12 +1109,19 @@ function awViewGraph(w){
 }
 
 // One card: name, maker, what it does, model line, its View buttons (an agent's View agent holds
-// its models and its Spread models pill).
-function awCard(x, kind){
-  const c = el('article', 'aw-card'); c.id = (kind === 'agent' ? 'agent-card-' : 'workflow-card-') + x.id; c.dataset.part = kind + '-card';
-  const by = el('p', 'aw-by'); by.append('By ', awMaker(x.by)); by.dataset.part = 'card-by';
-  c.append(el('h3', null, x.name), by, el('p', 'aw-does', x.does || ''));
+// its models and its Spread models pill; View details, everything else: awViewDetails). opts
+// (an agent's card in a conversation, awProposedCard): {noBy (no "By" line: who made it is not
+// known in a chat), id, view (), details () (what its two buttons open), head (a node before
+// its name), more (nodes after its model line), acts (buttons before View agent)}.
+function awCard(x, kind, opts){
+  const o = opts || {};
+  const c = el('article', 'aw-card'); c.id = o.id || (kind === 'agent' ? 'agent-card-' : 'workflow-card-') + x.id; c.dataset.part = kind + '-card';
+  if (o.head) c.append(o.head);
+  c.append(el('h3', null, x.name));
+  if (!o.noBy) { const by = el('p', 'aw-by'); by.append('By ', awMaker(x.by)); by.dataset.part = 'card-by'; c.append(by); }
+  c.append(el('p', 'aw-does', x.does || ''));
   if (x.model) c.append(el('p', 'aw-model', x.model));
+  for (const n of o.more || []) if (n) c.append(n);
   // An agent's ⋯ (every agent but Haskap): its menu as a conversation's row has it (page/trash.js
   // openConvMenu), with Delete agent.
   if (kind === 'agent' && x.deletable && typeof openConvMenu === 'function') {
@@ -826,7 +1134,10 @@ function awCard(x, kind){
   }
   const acts = el('div', 'aw-acts');
   const btn = (label, go, id) => { const b = el('button', 'ghost small', label); b.type = 'button'; b.onclick = go; if (id) b.dataset.part = id; acts.append(b); };
-  if (kind === 'agent') btn('View agent', () => awViewAgent(x), 'view-agent');
+  for (const b of o.acts || []) if (b) acts.append(b);
+  // An agent's two, as a catalog entry's View workflow and View graph (page/catalog.js).
+  if (kind === 'agent') { btn('View agent', o.view || (() => awViewAgent(x)), 'view-agent');
+    btn('View details', o.details || (() => awViewDetails(x)), 'view-details'); }
   else { btn('View workflow', () => awViewWorkflow(x), 'view-workflow'); btn('View graph', () => awViewGraph(x), 'view-graph'); }
   c.append(acts); return c;
 }
