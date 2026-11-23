@@ -135,6 +135,9 @@ cache:
 compute:
   local: true
   machine: true
+  # Linux x86-64 only: its optional histolab environment is built from source in the
+  # install's jail, which is Linux's, and PyTorch's CPU-only build is that platform's.
+  platforms: [linux-x64]
   # PyTorch on the CPU, which its SKILL.md supports.
   gpu: none
   # Its 5.4 GB of weights loaded on the CPU, with a batch of tiles.
