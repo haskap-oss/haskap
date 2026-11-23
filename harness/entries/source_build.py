@@ -25,6 +25,7 @@ import re
 import shlex
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 from harness.runtime import jail, toolchains
@@ -108,10 +109,15 @@ def _hide_compilers(empty: Path) -> list[tuple[str, ...]]:
 # Builds ``b`` of ``entry`` in installation folder ``work`` (to be installed at ``dest``),
 # with ``scratch`` for its home, temporary files and logs; ``extra_ro`` are more folders it
 # reads (a test's installation it links its pinned compilers from).
-# Errors: InstallError when bubblewrap is missing, its source folder is missing, a step fails
-#   or times out, or it did not make what it names.
+# Errors: InstallError on macOS (no sandbox to build in), when bubblewrap is missing, its
+#   source folder is missing, a step fails or times out, or it did not make what it names.
 def build(entry, b, work: Path, dest: Path, scratch: Path,
           extra_ro: tuple[Path, ...] = ()) -> None:
+    if sys.platform == "darwin":
+        # Its sandbox is bubblewrap's alone; on macOS it is refused, never run outside one
+        # (harness.entries.install.mac_refusal says so before anything is downloaded).
+        raise InstallError(f"refused: building {b.name} from source runs only in bubblewrap's "
+                           "sandbox on Linux; on macOS it is not built unconfined")
     source_rel = work / b.source
     if not source_rel.is_dir():
         raise InstallError(f"refused: {entry.manifest.name}'s build of {b.name} has no source "
