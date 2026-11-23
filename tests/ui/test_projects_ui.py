@@ -182,7 +182,8 @@ def test_projects_search_rename_move_and_related_links_in_the_sidebar(journey, t
         page.js("await until(() => document.querySelectorAll('[data-part=project]').length === 3, 30000); return 1")
         page.click('[data-part=project][aria-label="Project textstats"] [data-part=project-toggle]')
         page.js("await until(() => document.querySelector('[aria-label=\"Project textstats\"] [aria-expanded=false]'), 10000); "
-                "await new Promise(r => setTimeout(r, 500)); location.reload(); return 1")
+                "await new Promise(r => setTimeout(r, 500)); return 1")
+        page.reload()
         page.js("await until(() => document.querySelectorAll('[data-part=project]').length === 3, 30000); return 1")
         by = {p["name"]: p for p in _side(page)["projects"]}
         assert by["textstats"]["open"] is False and by["textstats"]["rows"] == [] and by["Ideas"]["rows"] == []

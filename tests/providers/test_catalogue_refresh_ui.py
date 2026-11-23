@@ -65,9 +65,8 @@ def test_refreshing_the_model_list_is_not_use_and_a_completed_request_is(cards, 
         assert after_list["state"] == "not-used" and last_used.of("openai") is None
         # A request that completed (what a run's call reports).
         accounts.api_outcome("openai", "openai/gpt-5.6-terra", completed=True)
-        # A reload interrupts any script waiting in the old page, so the new
-        # page's line is polled from here until it has drawn (or 30 s pass).
-        page.js("location.reload(); return 1")
+        # Once the new page has loaded, its line is polled until it has drawn (or 30 s pass).
+        page.reload()
         used, deadline = None, time.monotonic() + 30
         while time.monotonic() < deadline:
             try:

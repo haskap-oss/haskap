@@ -1,5 +1,5 @@
 # tests/local_llm/test_local_models_ui.py
-# Purpose: Settings, Models, Local model in headless Chrome: Connect shows the way straight away, with no opt-in (it says the one in force: Haskap runs it for you when no server of your own is saved), and the runtimes with a line on what local models cost, each saying whether it suits this computer (vLLM not, without an NVIDIA card); Install shows Installing · N% with Cancel, one at a time, and Cancel keeps nothing; once installed the runtime is in use and its models are listed with their size, memory and fit, the one too big not downloadable; a download shows its percent and ends ✓ Downloaded and picked; the server says Not running (no Start button anywhere); Remove says what goes with it; "Your own server" shows today's form.
+# Purpose: Settings, Models, Local model in headless Chrome: Connect shows the way straight away, with no opt-in (it says the one in force: Haskap runs it for you when no server of your own is saved), and the runtimes with a line on what local models cost, each saying whether it suits this computer (vLLM not, without an NVIDIA card); Install shows Installing · N% with Cancel, one at a time, and Cancel keeps nothing and says so (also when the cancel ends before its answer is written); once installed the runtime is in use and its models are listed with their size, memory and fit, the one too big not downloadable; a download shows its percent and ends ✓ Downloaded and picked; the server says Not running (no Start button anywhere); Remove says what goes with it; "Your own server" shows today's form.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # The real server with the owner signed in; the runtimes' and models' downloads are stand-ins
@@ -64,7 +64,11 @@ def _rows(page, which: str) -> dict:
       return out;""")
 
 
-def test_connect_install_download_pick_and_remove(auth, held, tmp_path):
+# Whether the pop-up says the install was cancelled and nothing of it kept.
+CANCELLED = "/cancelled\\. Nothing of it was kept/.test(document.querySelector('.modal').innerText)"
+
+
+def test_connect_install_download_pick_and_remove(auth, held, tmp_path, monkeypatch):
     auth.enroll()
     session = auth.sign_in()
     page = browser.Page(tmp_path / "profile", width=1440, height=1300)
@@ -88,7 +92,28 @@ def test_connect_install_download_pick_and_remove(auth, held, tmp_path):
         assert rows["llama_cpp"]["buttons"] == [{"t": "Cancel", "off": False}]
         assert rows["ollama"]["buttons"][0]["off"]
         page.click("#lm-cancel-llama_cpp")
-        _wait(page, "document.querySelector('[data-runtime=llama_cpp]').dataset.state === 'not_installed'")
+        _wait(page, "document.querySelector('[data-runtime=llama_cpp]').dataset.state === 'not_installed'"
+                    f" && {CANCELLED}")
+        assert not catalogue.runtime_installed(catalogue.runtime("llama_cpp"))
+        # A cancel that ends before its answer is written (no poll follows it) is said too.
+        real = install.cancel
+
+        def cancel_then_stopped():
+            got = real()
+            deadline = time.monotonic() + 10
+            while install.job().get("state") == "installing" and time.monotonic() < deadline:
+                time.sleep(0.02)
+            assert install.job().get("state") != "installing", "the stand-in install did not stop"
+            return got
+
+        monkeypatch.setattr(install, "cancel", cancel_then_stopped)
+        page.click("#lm-install-llama_cpp")
+        _wait(page, "/Installing · 30%/.test(document.querySelector('[data-runtime=llama_cpp] .set-tag').textContent)")
+        assert not page.js(f"return {CANCELLED}")
+        page.click("#lm-cancel-llama_cpp")
+        _wait(page, "document.querySelector('[data-runtime=llama_cpp]').dataset.state === 'not_installed'"
+                    f" && {CANCELLED}")
+        monkeypatch.setattr(install, "cancel", real)
         assert not catalogue.runtime_installed(catalogue.runtime("llama_cpp"))
         # Install again and let it finish: in use, and its models listed.
         held["go"].set()

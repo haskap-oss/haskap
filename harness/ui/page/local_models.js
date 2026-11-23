@@ -68,21 +68,31 @@ async function localModelsPanel(box, msg, onWay){
   if (d.error) { box.replaceChildren(el('p', 'problem', 'Could not load local models: ' + d.error)); return; }
   let polling = 0;
   const busy = () => (d.job && d.job.state === 'installing') || (d.server && d.server.state === 'starting');
+  // Takes a new status and draws it, saying an install that ended since the last one (installed,
+  // failed or cancelled), whichever brought the news: a poll, or the answer to a click (a cancel
+  // can end before its answer is written, and then no poll follows).
+  const adopt = next => {
+    const before = d.job || {};
+    d = next;
+    const after = d.job || {};
+    if (before.state === 'installing' && after.state !== 'installing') {
+      const label = before.label || 'It';
+      msg.textContent = after.state === 'failed' ? label + ' was not installed: ' + sentence(after.error || 'try again.')
+        : wasDone(before) ? label + (before.kind === 'runtime' ? ' is installed.' : ' is downloaded and checked.')
+        : label + ': cancelled. Nothing of it was kept.';
+      announce(msg.textContent);
+    }
+    paint();
+  };
+  // Reads the status every second while something is under way (a read that fails is tried
+  // again the next second; signed out, it stops).
   const poll = () => {
     if (polling || !busy()) return;
     polling = setTimeout(async () => {
       polling = 0; if (!box.isConnected) return;
-      const before = d.job || {};
-      try { d = await api('/api/local-models/status'); } catch (e) { return; }
-      const after = d.job || {};
-      if (before.state === 'installing' && after.state !== 'installing') {
-        const label = before.label || 'It';
-        msg.textContent = after.state === 'failed' ? label + ' was not installed: ' + sentence(after.error || 'try again.')
-          : wasDone(before) ? label + (before.kind === 'runtime' ? ' is installed.' : ' is downloaded and checked.')
-          : label + ': cancelled. Nothing of it was kept.';
-        announce(msg.textContent);
-      }
-      paint(); poll();
+      let next;
+      try { next = await api('/api/local-models/status'); } catch (e) { if (!(e && e.message === 'locked')) poll(); return; }
+      adopt(next); poll();
     }, 1000);
   };
   // Whether the install before is done now (installed), not cancelled.
@@ -92,8 +102,8 @@ async function localModelsPanel(box, msg, onWay){
     msg.textContent = doing;
     const r = await post('/api/local-models', body).catch(e => ({error: String(e)}));
     if (r.error) { msg.textContent = 'Not changed: ' + sentence(r.error); paint(); return null; }
-    d = r; if (r.said) { msg.textContent = r.said; announce(r.said); }
-    paint(); poll();
+    if (r.said) { msg.textContent = r.said; announce(r.said); }
+    adopt(r); poll();
     return r;
   };
 

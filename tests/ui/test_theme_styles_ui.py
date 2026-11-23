@@ -324,7 +324,7 @@ def test_the_theme_popup_creates_saves_edits_duplicates_and_deletes(served, tmp_
                     pressed: document.querySelector('.as-theme-mine .as-theme-tile').getAttribute('aria-pressed')}""")
         _shot(page, "settings-after-save")
         # Kept after a reload.
-        page.js("location.reload(); return 1")
+        page.reload()
         _ready(page)
         reloaded = page.js("return [HaskapAppearance.current(), document.documentElement.dataset.corners, HaskapBackdrop.get().effect]")
         _look(page)
@@ -688,7 +688,7 @@ def test_yours_rename_delete_and_export(served, tmp_path):
             document.getElementById('tw-effect-off').checked]""")
         page.click("#tw-save")
         _wait_closed(page)
-        page.js("location.reload(); return 1")
+        page.reload()
         _ready(page)
         reloaded = page.js("return [HaskapBackdrop.get().effect, (await HaskapBackdrop.yours.list()).length]")
         assert page.errors == [], page.errors

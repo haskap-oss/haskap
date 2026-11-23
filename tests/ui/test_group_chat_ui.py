@@ -281,7 +281,7 @@ def test_an_idle_agent_is_asked_about_in_a_quiet_line_with_remove_and_keep(chat,
         v = planner.get(cid)
         assert [g["id"] for g in v["guests"]] == ["critic", "reviewer"]
         assert len(v["messages"]) == before
-        page.js("location.reload(); return 1")
+        page.reload()
         page.js("await until(() => document.querySelector('[data-part=np-here]'), 30000);"
                 " await new Promise(r => setTimeout(r, 800)); return 1")
         assert not page.js("return !!document.querySelector('[data-part=np-idle-line]')")
