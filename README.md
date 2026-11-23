@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version 0.5.0-alpha.1" src="https://img.shields.io/badge/version-0.5.0--alpha.1-526B98">
+  <img alt="Version 0.6.0-alpha.1" src="https://img.shields.io/badge/version-0.6.0--alpha.1-526B98">
   <img alt="Status: alpha" src="https://img.shields.io/badge/status-alpha-c9822b">
   <img alt="Platform: Linux x86_64 and ARM64" src="https://img.shields.io/badge/platform-Linux%20x86__64%20%7C%20ARM64-5c6670">
   <img alt="Python 3.12" src="https://img.shields.io/badge/python-3.12-5c6670">

@@ -3,7 +3,7 @@ const test=require('node:test'),assert=require('node:assert/strict'),fs=require(
 test('package configuration validates against pinned electron-builder schema',async()=>{const {validateConfiguration}=require('app-builder-lib/out/util/config/config.js');await validateConfiguration(require('../package.json').build,{isEnabled:false});});
 test('all OS display names use OSS while release and persistent identities remain Haskap',()=>{
   const pkg=require('../package.json');
-  assert.equal(pkg.version,'0.5.0-alpha.1');
+  assert.equal(pkg.version,'0.6.0-alpha.1');
   assert.equal(pkg.productName,'Haskap OSS');
   assert.equal(pkg.build.productName,'Haskap OSS');
   assert.equal(pkg.build.linux.desktop.entry.Name,'Haskap OSS');
