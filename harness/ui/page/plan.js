@@ -342,6 +342,9 @@ async function hostPlanFill(v, node, loading, {say, scope = '', picture = false}
     node.append(o);
   }
   const refill = () => hostPlanRefill(v, node, {say, scope, picture});
+  // A licence answer remembered for the project that this plan relies on: one quiet line each,
+  // with Forget (then Start waits, and Haskap asks again).
+  for (const r of f.licence_remembered || []) node.append(hostPlanLicenceLine(cid, r, refill, picture));
   // An account a step needs that is not connected (its entry's required ones, and those its task
   // asks for): Connect, here, and Start waits; the optional ones on one quiet line
   // (page/entry_setup.js).
@@ -497,6 +500,30 @@ function hostPlanLibrary(f, cid, refill, picture){
     ul.append(li);
   }
   dd.append(ul); return [dt, dd];
+}
+
+// The plan's quiet line for a licence answer remembered for the project (form f's
+// licence_remembered row r): "Non-commercial use of What-If Oracle confirmed for my-thesis."
+// (or "Use of Rowan allowed for my-thesis."), with Forget (POST /api/agents/c/<id>/licence-forget),
+// after which the card is read again (refill): Start then waits for Haskap to ask again. No
+// Forget on a picture of the card. Returns the element.
+function hostPlanLicenceLine(cid, r, refill, picture){
+  const p = el('p', 'dim plan-setup plan-licence-kept'); p.dataset.part = 'plan-licence-remembered'; p.dataset.entry = r.entry;
+  p.append(r.answer === 'non-commercial'
+    ? 'Non-commercial use of ' + r.name + ' confirmed for ' + r.project + '.'
+    : 'Use of ' + r.name + ' allowed for ' + r.project + '.');
+  if (!picture) {
+    const fg = el('button', 'link small', 'Forget'); fg.type = 'button'; fg.dataset.part = 'plan-licence-forget';
+    fg.setAttribute('aria-label', 'Forget the licence answer for ' + r.name + ' in ' + r.project);
+    fg.title = 'Haskap asks again before a plan in ' + r.project + ' uses ' + r.name + '.';
+    fg.onclick = async () => { fg.disabled = true;
+      const x = await post('/api/agents/c/' + encodeURIComponent(cid) + '/licence-forget', {entry: r.entry}).catch(e => reachError(e));
+      if (!x || x.error) { fg.disabled = false; p.append(el('span', 'warn-note', ' ' + ((x && x.error) || 'It could not be forgotten.'))); return; }
+      announce('Forgotten. Haskap asks again about ' + r.name + ' in ' + r.project + '.'); refill();
+      if (typeof npRefresh === 'function' && npRefresh) npRefresh(); };
+    p.append(' ', fg);
+  }
+  return p;
 }
 
 // Draws card node of conversation v again from its start form (an entry it uses is installed now,

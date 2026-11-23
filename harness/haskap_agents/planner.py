@@ -11,7 +11,10 @@
 #   measured claim), it proposes a workflow of its own for that plan (propose_workflow), checked
 #   the same way. A plan that uses an entry whose licence limits its use (free for
 #   non-commercial use only: harness.entries.areas) is recorded only once the person said, in
-#   the questions panel, that the work is within it (licence_question, licence_problems). A plan
+#   the questions panel, that the work is within it (licence_question, licence_problems); in a
+#   conversation on a project, "Yes, and remember for <project>" keeps that yes for the
+#   project's later conversations (harness.haskap_agents.licence_memory), shown on the plan with
+#   Forget (licence_remembered, forget_licence). A plan
 #   that uses an entry not installed on this computer is recorded only once the person chose, in
 #   the questions panel, to install it ("Install it" starts the same install the Catalog's
 #   Install does: harness.entries.install_queue), and the plan's Start waits for it; "Plan with
@@ -308,6 +311,11 @@ class Planner(Conversation):
                 fid = str(fw.get("id") or "")
                 if saved_workflows.get(fid) is None:
                     fw.update(deleted=True, in_trash=saved_workflows.in_trash(fid) is not None)
+        # The plan's entries whose licence check an answer remembered for the project satisfies
+        # (the plan card's quiet line, with Forget).
+        out["licence_remembered"] = []
+        with contextlib.suppress(Exception):
+            out["licence_remembered"] = licence_remembered(out)
         return out
 
     def specs(self) -> list[tools.Spec]:
@@ -614,8 +622,16 @@ class Planner(Conversation):
             if sets == "licence":
                 # Haskap writes a licence question itself, so it always names the entry and
                 # what its licence allows, with the free alternative when there is one.
-                got, why = licence_question(str(q.get("entry") or ""),
-                                            str(q.get("alternative") or ""))
+                eid = str(q.get("entry") or "")
+                had = licence_answer(self.doc, eid) if eid else None
+                if had is not None and had.get("remembered") and had.get("answer") in _ALLOWED:
+                    # The person asked Haskap to remember their answer for this project: it
+                    # is not asked again (the plan card's Forget makes it ask again).
+                    return (f"Question {k}: the person already said \"{had.get('label')}\" "
+                            f"about {eid} for this project and asked Haskap to remember it. "
+                            "Do not ask again: it counts as their answer here."), True
+                got, why = licence_question(eid, str(q.get("alternative") or ""),
+                                            self.doc.get("project"))
                 if why:
                     return f"Question {k}: {why}", True
                 qs.append({"n": k, **got})
@@ -1481,10 +1497,23 @@ def free_alternative(m, asked: str = ""):
     return None
 
 
+# Returns: The name the person knows the project ``project`` ({"path", "name"}) by: its name,
+#   else its folder's name; "" for no project.
+def _project_name(project) -> str:
+    if not isinstance(project, dict) or not project.get("path"):
+        return ""
+    return str(project.get("name") or "").strip() or Path(str(project["path"])).name
+
+
 # Returns: (the licence question about listed entry ``entry_id`` ({"question", "sets":
 #   "licence", "entry", "options"}, the free alternative ``alternative``, or the one the catalog
-#   has, as its last option), ""), or (None, why it cannot be asked).
-def licence_question(entry_id: str, alternative: str = "") -> tuple[dict | None, str]:
+#   has, as its last option), ""), or (None, why it cannot be asked). For a conversation on a
+#   project (``project``: {"path", "name"}), the yes option is followed by "Yes, and remember
+#   for <project>" (the same answer, with "remember": True): answer_survey keeps it for the
+#   project (harness.haskap_agents.licence_memory), and that project's later conversations are
+#   not asked again about the entry.
+def licence_question(entry_id: str, alternative: str = "",
+                     project: dict | None = None) -> tuple[dict | None, str]:
     from harness.entries import areas
 
     m = _manifest(entry_id)
@@ -1510,6 +1539,12 @@ def licence_question(entry_id: str, alternative: str = "") -> tuple[dict | None,
                  "value": "allowed"},
                 {"label": "No, or I do not know", "detail": f"The plan will not use {m.id}.",
                  "value": "not allowed"}]
+    name = _project_name(project)
+    if name:
+        opts.insert(1, {"label": f"Yes, and remember for {name}",
+                        "detail": (f"Haskap will not ask again about {m.name} in this project's "
+                                   "conversations. It can be forgotten from the plan."),
+                        "value": opts[0]["value"], "remember": True})
     if alt is not None:
         opts.append({"label": f"Use {alt.name} instead",
                      "detail": f"{alt.name} is free for any use ({areas.shown(alt.upstream.licence)}).",
@@ -1533,13 +1568,53 @@ def _licence_entries(steps) -> list[str]:
     return list(dict.fromkeys(e for e in out if e))
 
 
+# Returns: The person's answer about ``eid`` that counts for conversation record or view ``doc``
+#   ({"answer", "label", ...}, with "remembered": True when it came from the project's memory),
+#   or None: the conversation's own answer first, then the answer remembered for its project
+#   (harness.haskap_agents.licence_memory). A remembered answer counts exactly as one given here.
+def licence_answer(doc: dict, eid: str) -> dict | None:
+    from harness.haskap_agents import licence_memory
+
+    got = ((doc.get("setup") or {}).get("licence_use") or {}).get(eid)
+    if isinstance(got, dict):
+        return got
+    project = doc.get("project")
+    path = str(project.get("path") or "") if isinstance(project, dict) else ""
+    kept = licence_memory.remembered(path, eid) if path else None
+    return {**kept, "remembered": True} if kept is not None else None
+
+
+# Returns: The entries of the plan of conversation view ``v`` whose licence check is satisfied by
+#   an answer remembered for its project ([{"entry", "name", "project" (its name), "path",
+#   "label", "answer" ("non-commercial" or "allowed")}]): the plan card's quiet line with Forget.
+#   An answer given in this conversation with "Yes, and remember" counts as remembered too.
+def licence_remembered(v: dict) -> list[dict]:
+    from harness.entries import areas
+
+    project = v.get("project") if isinstance(v.get("project"), dict) else {}
+    name = _project_name(project)
+    if not name:
+        return []
+    out = []
+    for eid in _licence_entries(v.get("plan") or []):
+        m = _manifest(eid)
+        if m is None or not areas.question(m):
+            continue
+        got = licence_answer(v, eid)
+        if got is not None and got.get("remembered") and got.get("answer") in _ALLOWED:
+            out.append({"entry": eid, "name": m.name, "project": name,
+                        "path": str(project.get("path") or ""),
+                        "label": str(got.get("label") or ""), "answer": got["answer"]})
+    return out
+
+
 # Returns: Why the plan ``steps`` of conversation ``doc`` may not be used as it is: for each
 #   entry it names whose licence limits its use, that the person has not been asked (with the
-#   question to ask), or that they said the work is outside that limit. [] when none.
+#   question to ask), or that they said the work is outside that limit. [] when none. An answer
+#   remembered for the conversation's project counts (licence_answer).
 def licence_problems(doc: dict, steps: list[dict]) -> list[str]:
     from harness.entries import areas
 
-    answers = (doc.get("setup") or {}).get("licence_use") or {}
     out = []
     for eid in _licence_entries(steps):
         m = _manifest(eid)
@@ -1548,7 +1623,7 @@ def licence_problems(doc: dict, steps: list[dict]) -> list[str]:
         alt = free_alternative(m)
         instead = f" Use {alt.id} instead, or another entry." if alt is not None else ""
         allows = areas.terms(m.upstream.licence)[0]
-        got = answers.get(eid)
+        got = licence_answer(doc, eid)
         if got is None:
             offer = f" and offers {alt.id}, the free alternative" if alt is not None else ""
             out.append(f"{eid} is {allows[:1].lower()}{allows[1:]}: ask the person first, with "
@@ -1565,17 +1640,17 @@ def licence_problems(doc: dict, steps: list[dict]) -> list[str]:
 # Returns: Why the person cannot start the plan of conversation view ``v`` for its entries'
 #   licences, in the person's words (the plan's Start form's blockers): an entry whose licence
 #   limits its use that they were not asked about, or said the work is outside of. [] when none.
+#   An answer remembered for the conversation's project counts (licence_answer).
 def licence_blockers(v: dict) -> list[str]:
     from harness.entries import areas
 
-    answers = (v.get("setup") or {}).get("licence_use") or {}
     out = []
     for eid in _licence_entries(v.get("plan") or []):
         m = _manifest(eid)
         if m is None or not areas.question(m):
             continue
         allows = areas.terms(m.upstream.licence)[0]
-        got = answers.get(eid)
+        got = licence_answer(v, eid)
         if got is None:
             out.append(f"{m.name}'s licence: {allows.lower()}. Haskap has not asked whether "
                        "this work is within it: ask Haskap to check.")
@@ -1691,6 +1766,52 @@ def _install_chosen(conv, entry_id: str) -> str:
             "the plan with it: the plan's Start waits until it is installed.")
 
 
+# Keeps answer ``a`` (a yes answer of a licence question, chosen with "remember") about
+#   ``entry`` for the project of conversation record ``doc``.
+# Returns: Whether it was kept (False with no project, for an answer that is not a yes, or
+#   when the file cannot be written: the answer then counts for this conversation only).
+def _remember_licence(doc: dict, entry: str, a: dict) -> bool:
+    from harness.haskap_agents import licence_memory
+
+    project = doc.get("project") if isinstance(doc.get("project"), dict) else {}
+    if a.get("other") or a.get("value") not in _ALLOWED or not project.get("path"):
+        return False
+    try:
+        return licence_memory.remember(str(project["path"]), entry, a["value"], a["label"])
+    except OSError:
+        return False
+
+
+# Forgets the licence answer about ``entry`` remembered for the project of conversation ``cid``
+#   (the plan card's Forget): the project's remembered answer, and this conversation's own
+#   answer when it was the one remembered. The plan's Start then waits for the licence question
+#   again, and Haskap asks it.
+# Returns: The view.  Errors: AgentError when the conversation has no project or nothing is
+#   remembered about ``entry`` for it.
+def forget_licence(cid: str, entry: str, *, root: Path | None = None) -> dict:
+    from harness.haskap_agents import licence_memory
+
+    conv = _load(Planner, cid, root)
+    entry = str(entry or "")
+    path = conv.project()
+    if not path or not entry:
+        raise AgentError("this conversation has no project to forget a licence answer for")
+    try:
+        forgot = licence_memory.forget(path, entry)
+    except OSError as exc:
+        raise AgentError(f"the remembered answer could not be forgotten: {exc}") from exc
+    with conv.mu:
+        answers = (conv.doc.get("setup") or {}).get("licence_use") or {}
+        mine = answers.get(entry)
+        if isinstance(mine, dict) and mine.get("remembered"):
+            del answers[entry]
+            forgot = True
+    if not forgot:
+        raise AgentError(f"nothing is remembered about {entry} for this project")
+    conv.save()
+    return conv.view()
+
+
 # Answers the open survey of ``cid``: one answer per question, each {"choice": i} (an option)
 #   or {"other": text} (the person's own words). Each answer sets what its question says of
 #   the run's setup (setup_of); the answers are posted as the person's message (each
@@ -1710,7 +1831,8 @@ def answer_survey(cid: str, answers, *, root: Path | None = None, opener=None) -
                 and 0 <= a["choice"] < len(q["options"]):
             o = q["options"][a["choice"]]
             got.append({"label": o["label"], "value": o.get("value") or o["label"],
-                        "choice": a["choice"]})
+                        "choice": a["choice"], **({"remember": True} if o.get("remember")
+                                                  else {})})
         elif str(a.get("other") or "").strip():
             text = str(a["other"]).strip()[:500]
             got.append({"label": text, "value": text, "other": True})
@@ -1723,8 +1845,12 @@ def answer_survey(cid: str, answers, *, root: Path | None = None, opener=None) -
             if q.get("sets") == "licence":
                 # The person's answer about an entry whose licence limits its use: kept by the
                 # entry (the latest answer counts), read by propose_task and the plan's Start.
+                # "Yes, and remember for <project>" is kept for the project too (only a yes
+                # answer ever is): its later conversations are not asked again.
+                kept = bool(a.get("remember")) and _remember_licence(conv.doc, q["entry"], a)
                 setup.setdefault("licence_use", {})[q["entry"]] = {
-                    "answer": a["value"], "label": a["label"], "other": bool(a.get("other"))}
+                    "answer": a["value"], "label": a["label"], "other": bool(a.get("other")),
+                    **({"remembered": True} if kept else {})}
                 continue
             if q.get("sets") == "install":
                 # Whether to install an entry not installed here: kept by the entry (the latest
