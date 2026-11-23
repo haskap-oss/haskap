@@ -374,13 +374,19 @@ def _tree(root: int) -> list[int]:
 # Sends ``sig`` to ``root`` and every process below it: a pause, a resume or a stop of a whole
 # jail. On macOS each is signalled through harness.runtime.macos_process, which checks the
 # process is still the one that was read (its kernel start time) before signalling, as Darwin
-# has no pidfd: a pid that has been reused in between is never signalled.
-def _signal_tree(root: int, sig: int) -> None:
+# has no pidfd: a pid that has been reused in between is never signalled. There ``mark`` (the
+# jail's policy mark, macos_jail.MacJail.mark) adds every process under it that the tree
+# misses: one posix_spawned out of the jail's process group, whose parent may be gone.
+def _signal_tree(root: int, sig: int, mark: str = "") -> None:
     if sys.platform == "darwin":
         from harness.runtime import macos_jail, macos_process
 
-        for pid, row in macos_jail.process_tree(root).items():
+        tree = macos_jail.process_tree(root)
+        for pid, row in tree.items():
             macos_process.send(pid, row["start"], sig)
+        for pid, row in macos_jail.members(mark).items():
+            if pid not in tree:
+                macos_process.signal_member(pid, row["start"], mark, sig)
         return
     for pid in _tree(root):
         with contextlib.suppress(ProcessLookupError, PermissionError):
@@ -551,6 +557,8 @@ class Broker:
         self._srv: socket.socket | None = None
         self._closed = threading.Event()
         self._procs: set[subprocess.Popen] = set()
+        # macOS: each running jail's policy mark (macos_jail.MacJail.mark), by its process.
+        self._marks: dict = {}
         # The virtual displays of entries still running (harness.runtime.display).
         self._displays: set = set()
         # The launches command() built for a caller that runs the jail itself (tests, checks):
@@ -1603,18 +1611,35 @@ class Broker:
             binary, record=record, downloads=downloads, uploads=uploads, max_pages=pages,
             on_event=on_event, entry_id=entry.id, parent=self.private_tmp)
 
+    # Stops ``proc``'s whole jail: a resume and a stop to all of it, a kill after STOP_GRACE.
+    #   On macOS also every process under its policy's mark, also once ``proc`` itself has
+    #   ended (one spawned out of its group outlives its parent otherwise).
     def _end(self, proc: subprocess.Popen) -> None:
+        with self._lock:
+            mark = self._marks.get(proc, "")
         if proc.poll() is not None:
+            self._sweep(mark)
             return
-        _signal_tree(proc.pid, signal.SIGCONT)
-        _signal_tree(proc.pid, signal.SIGTERM)
+        _signal_tree(proc.pid, signal.SIGCONT, mark)
+        _signal_tree(proc.pid, signal.SIGTERM, mark)
         deadline = time.monotonic() + STOP_GRACE
         while proc.poll() is None and time.monotonic() < deadline:
             time.sleep(0.05)
         if proc.poll() is None:
-            _signal_tree(proc.pid, signal.SIGKILL)
+            _signal_tree(proc.pid, signal.SIGKILL, mark)
         with contextlib.suppress(subprocess.TimeoutExpired):
             proc.wait(timeout=5)
+        self._sweep(mark)
+
+    # macOS: kills every process under policy mark ``mark`` until none is left
+    #   (macos_process.sweep). Returns: the pids still running ([] off macOS, without a mark).
+    @staticmethod
+    def _sweep(mark: str) -> list[int]:
+        if sys.platform != "darwin" or not mark:
+            return []
+        from harness.runtime import macos_process
+
+        return macos_process.sweep(mark)
 
     def _serve(self, conn: socket.socket) -> None:
         with conn:
@@ -1733,6 +1758,10 @@ class Broker:
                 send({"event": "refused", "reason": str(exc)})
                 return
             os.close(env_r)
+            mark = got.mac.mark if got.mac is not None else ""
+            if mark:
+                with self._lock:
+                    self._marks[proc] = mark
             if got.mac is not None and got.mac.relay is not None:
                 # macOS: the way out's relay carries this jail's connections only, now that
                 # there is a process to recognise them by (macos_jail.LoopbackRelay).
@@ -1825,9 +1854,9 @@ class Broker:
                     elif op == "pause":
                         if browser is not None:
                             browser.hold(True)
-                        _signal_tree(proc.pid, signal.SIGSTOP)
+                        _signal_tree(proc.pid, signal.SIGSTOP, mark)
                     elif op == "resume":
-                        _signal_tree(proc.pid, signal.SIGCONT)
+                        _signal_tree(proc.pid, signal.SIGCONT, mark)
                         if browser is not None:
                             browser.hold(False)
                     elif op == "browser_answer" and browser is not None:
@@ -1847,6 +1876,12 @@ class Broker:
                     watch.sample()
                     time.sleep(0.5)
             code = proc.wait()
+            # The jail's own process has ended: nothing of it may keep running (on macOS a
+            # process posix_spawned out of its group is found by its policy's mark), and it
+            # is reported as ended only once nothing is.
+            left_running = self._sweep(mark)
+            with self._lock:
+                self._marks.pop(proc, None)
             for r in readers:
                 r.join(timeout=10)
             memory = watch.ended() if watch is not None else None
@@ -1886,6 +1921,7 @@ class Broker:
                      if stack_events or stack_problems else {}),
                   **({"self_update": updated} if updated else {}),
                   **({"why": ended["why"]} if ended["why"] else {}),
+                  **({"left_running": left_running} if left_running else {}),
                   **({"browser_memory": browser_memory} if browser_memory else {}),
                   **({"memory": memory} if memory is not None else {})})
 

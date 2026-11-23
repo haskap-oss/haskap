@@ -7,7 +7,9 @@
 #   empty private one, the owner's own home and Documents cannot be read, there is no internet
 #   and no name lookup, its one way out (a stand-in relay of this script's) answers, and other
 #   processes are invisible. Then a second launch, whose probe starts a child of its own, is
-#   stopped through the broker, and both processes must be gone.
+#   stopped through the broker, and both processes must be gone. Then a third launch, whose
+#   probe spawns a child out of its process group and session (posix_spawn with setsid) and
+#   exits at once: once the broker reports it exited, that child must be gone too.
 #   The entry's own program is not run (no model, no network, no account): the launch runs the
 #   entry's own interpreter on the probe, which is how the broker checks any command.
 #   Everything is made in one temporary folder and removed afterwards, and every process this
@@ -70,7 +72,16 @@ def way_out():
 ok("way_out", way_out)
 ok("others", lambda: subprocess.run(["/bin/ps", "-axo", "pid,args"], capture_output=True,
                                     timeout=30, check=False).stdout.count(b"\n"))
-if len(sys.argv) > 3:
+if len(sys.argv) > 4 and sys.argv[4] == "escape":
+    # The escape check: a child in a session of its own (posix_spawn's SETSID flag, which
+    # Seatbelt does not deny), then this process exits without waiting for it.
+    child = os.posix_spawn("/bin/sleep", ["sleep", "300"], {}, setsid=True)
+    with open(sys.argv[3], "w") as fh:
+        json.dump({"pid": os.getpid(), "child": child, "child_sid": os.getsid(child)}, fh)
+    sys.stdout.write(json.dumps(out) + "\n")
+    sys.stdout.flush()
+    os._exit(0)
+elif len(sys.argv) > 3:
     # The stop check: a child of its own, then both wait to be stopped.
     child = subprocess.Popen(["/bin/sh", "-c", "sleep 300"])
     with open(sys.argv[3], "w") as fh:
@@ -275,6 +286,32 @@ def main() -> int:
                             and bool(last.get("stopped")),
                             f"{[p for p in left if _alive(p)]} were still running "
                             f"(pids {pids or 'unknown'}, stopped={last.get('stopped')!r})")
+
+        # The escape: a child spawned out of the jail's group and session, its parent gone at
+        # once. When the broker says the launch exited, nothing of it may still run.
+        escaped_file = work / "escaped.json"
+        third = {**request, "plan": {**plan, "argv": [*plan["argv"], str(escaped_file),
+                                                       "escape"]}}
+        first, last = _launch(service.path, third)
+        if first.get("event") != "started":
+            good &= _report("a child spawned out of its group ends with it", False,
+                            str(first.get("reason") or "it did not start"))
+        else:
+            started_pids.append(int(first.get("pid") or 0))
+            try:
+                pids = json.loads(escaped_file.read_text())
+            except (OSError, ValueError):
+                pids = {}
+            child = int(pids.get("child") or 0)
+            if child:
+                started_pids.append(child)
+            alive = bool(child) and _alive(child)
+            good &= _report("a child spawned out of its group ends with it",
+                            bool(last) and bool(child) and not alive
+                            and not last.get("left_running"),
+                            f"child {child or 'unknown'} was "
+                            f"{'still running' if alive else 'not reported'} after the launch "
+                            f"exited (exited={ {k: last.get(k) for k in ('returncode', 'stopped', 'left_running')} })")
     finally:
         if service is not None:
             service.stop()

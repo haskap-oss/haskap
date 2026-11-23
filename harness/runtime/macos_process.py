@@ -7,7 +7,10 @@
 A kqueue observes the lifetime of the registered process. Start times are checked
 before and after registration and before signalling. Unlike Linux pidfds Darwin
 has no atomic identity-bound kill API; group signals are restricted to a live
-verified leader. Sandboxed descendants cannot change groups or sessions.
+verified leader. Sandboxed descendants cannot call setsid or setpgid, but
+posix_spawn's SETSID and SETPGROUP flags still move a child out of the group,
+so a group or a parent-pid walk does not find every process of a launch: each
+launch's policy carries a mark of its own instead (``jail_members``, ``sweep``).
 This module is stdlib-only so isolated supervision scripts can load it by path.
 """
 
@@ -15,9 +18,11 @@ from __future__ import annotations
 
 import ctypes
 import os
+import re
 import select
 import struct
 import threading
+import time
 
 
 class BSDInfo(ctypes.Structure):
@@ -240,3 +245,120 @@ def send(pid: int, start: str, sig: int) -> bool:
         return signal_pin(fd, sig)
     finally:
         os.close(fd)
+
+
+# A launch's Seatbelt mark (harness.runtime.macos_seatbelt.mark_rules): its policy denies
+# reading MARK_PROBE, as every policy built here does, and allows reading one path no other
+# policy names, ``mark_path(mark)``. Both are under /private/var/empty, which is root's, empty
+# and never created in, so neither grant opens anything. A policy cannot be dropped or changed
+# by the process it confines and is inherited by everything it starts, whatever group or
+# session that moves to, so the mark finds every process of the launch, from outside.
+MARK_PREFIX = "/private/var/empty/haskap-jail-"
+MARK_PROBE = MARK_PREFIX + "probe"
+MARK_OPERATION = "file-read-data"
+_MARK = re.compile(r"[0-9a-f]{32}")
+# sandbox.h: SANDBOX_FILTER_PATH; the library's own SANDBOX_CHECK_NO_REPORT (so a check
+# writes nothing to the log) is read from it when it is there.
+SANDBOX_FILTER_PATH = 1
+_check = None
+
+
+# Returns: The path only the policy marked ``mark`` (32 lowercase hex) allows reading.
+# Errors: ValueError for anything else, so no policy is ever marked with a guessable name.
+def mark_path(mark: str) -> str:
+    if not isinstance(mark, str) or not _MARK.fullmatch(mark):
+        raise ValueError("a launch's mark is 32 lowercase hex digits")
+    return MARK_PREFIX + mark
+
+
+def _sandbox_check():
+    global _check
+    if _check is None:
+        lib = library()
+        fn = lib.sandbox_check
+        # Variadic: arm64 needs the fixed arguments declared before ctypes can place the
+        # path in its vararg slot (as macos_seatbelt.sandbox_denies does).
+        fn.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int]
+        fn.restype = ctypes.c_int
+        flags = SANDBOX_FILTER_PATH
+        try:
+            flags |= ctypes.c_int.in_dll(lib, "SANDBOX_CHECK_NO_REPORT").value
+        except (ValueError, OSError):
+            pass
+        _check = (fn, flags)
+    return _check
+
+
+# Returns: sandbox_check's answer for process ``pid`` reading ``path`` (MARK_OPERATION): 0
+#   allowed, 1 denied, -1 when it cannot be asked (no such process).
+def path_check(pid: int, path: str) -> int:
+    fn, flags = _sandbox_check()
+    return int(fn(ctypes.c_int(int(pid)), MARK_OPERATION.encode(), ctypes.c_int(flags),
+                  ctypes.c_char_p(os.fsencode(path))))
+
+
+# Returns: Whether process ``pid`` runs under the policy marked ``mark``: it is sandboxed by a
+#   policy of Haskap's (MARK_PROBE denied) that allows ``mark_path(mark)``. An unconfined
+#   process is allowed both, any other policy denies both, and a process that cannot be asked
+#   is not counted.
+def in_jail(pid: int, mark: str) -> bool:
+    own = mark_path(mark)
+    return path_check(pid, MARK_PROBE) == 1 and path_check(pid, own) == 0
+
+
+# Returns: pid to its row (``stat``) for every live process of this user under the policy
+#   marked ``mark`` (``in_jail``); never this process. ``rows`` is the table to read (``table``
+#   when not given).
+def jail_members(mark: str, rows: dict[int, dict] | None = None) -> dict[int, dict]:
+    mark_path(mark)
+    rows = table() if rows is None else rows
+    uid, me = os.getuid(), os.getpid()
+    out = {}
+    for pid, row in rows.items():
+        if pid == me or pid <= 1 or row.get("state") == "Z" or row.get("uid") != uid:
+            continue
+        if in_jail(pid, mark):
+            out[pid] = row
+    return out
+
+
+# Sends ``sig`` to ``pid`` only while it is the process read (its start time, held by a kqueue
+#   registration as ``pin`` does) and still under the policy marked ``mark``: a pid reused in
+#   between is never signalled. Returns: whether it was sent.
+def signal_member(pid: int, start: str, mark: str, sig: int) -> bool:
+    fd = pin(pid, start, boot_id())
+    if fd is None:
+        return False
+    try:
+        if not in_jail(pid, mark):
+            return False
+        return signal_pin(fd, sig)
+    finally:
+        with _lock:
+            _pins.pop(fd, None)
+        os.close(fd)
+
+
+# Sends ``sig`` to every process under the policy marked ``mark`` (``jail_members``).
+# Returns: the pids it was sent to.
+def signal_members(mark: str, sig: int) -> list[int]:
+    return [pid for pid, row in jail_members(mark).items()
+            if signal_member(pid, row["start"], mark, sig)]
+
+
+# Kills every process under the policy marked ``mark`` and reads again, until none is left or
+#   ``rounds`` readings have passed (a process that started another between a reading and its
+#   kill is found by the next). Returns: the pids still there after the last round, [] when the
+#   launch has none left.
+def sweep(mark: str, *, rounds: int = 100, pause: float = 0.02) -> list[int]:
+    import signal
+
+    left: dict[int, dict] = {}
+    for _ in range(max(1, rounds)):
+        left = jail_members(mark)
+        if not left:
+            return []
+        for pid, row in left.items():
+            signal_member(pid, row["start"], mark, signal.SIGKILL)
+        time.sleep(pause)
+    return sorted(jail_members(mark))

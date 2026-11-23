@@ -245,3 +245,49 @@ def test_a_whole_jail_is_signalled_through_libproc(monkeypatch):
     broker._signal_tree(7, 19)
     assert sorted(sent) == [(7, "100", 19), (8, "200", 19)]
     assert sorted(broker._tree(7)) == [7, 8]
+
+
+# A process spawned out of the jail's group (posix_spawn with SETSID), whose parent may be gone,
+# is still reached by a pause, a resume and a stop: through the jail's policy mark, checked
+# again just before it is signalled.
+def test_a_process_that_left_the_group_is_signalled_by_its_mark(monkeypatch):
+    from harness.runtime import macos_process
+
+    mark = "c" * 32
+    rows = {7: {"ppid": 1, "pgrp": 7, "start": "100"},
+            8: {"ppid": 7, "pgrp": 7, "start": "200"},
+            9: {"ppid": 1, "pgrp": 9, "start": "300"}}       # escaped: own session
+    sent: list[tuple] = []
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(macos_process, "table", lambda: rows)
+    monkeypatch.setattr(macos_process, "send",
+                        lambda pid, start, sig: sent.append(("tree", pid, sig)) or True)
+    monkeypatch.setattr(macos_process, "jail_members",
+                        lambda m: {p: rows[p] for p in (7, 8, 9)} if m == mark else {})
+    monkeypatch.setattr(macos_process, "signal_member",
+                        lambda pid, start, m, sig: sent.append(("mark", pid, sig)) or True)
+    broker._signal_tree(7, 19, mark)
+    assert sorted(sent) == [("mark", 9, 19), ("tree", 7, 19), ("tree", 8, 19)]
+    sent.clear()
+    broker._signal_tree(7, 19)
+    assert ("mark", 9, 19) not in sent
+
+
+# A jail whose own process has already exited is still swept when it is stopped: what it
+# spawned out of its group does not outlive it.
+def test_stopping_an_ended_jail_sweeps_its_mark(mac, monkeypatch):
+    from harness.runtime import macos_process
+
+    world = mac()
+    swept: list[str] = []
+    monkeypatch.setattr(macos_process, "sweep", lambda m: swept.append(m) or [])
+    class Ended:
+        pid = 7
+
+        def poll(self):
+            return 0
+
+    proc = Ended()
+    world.broker._marks[proc] = "d" * 32
+    world.broker._end(proc)
+    assert swept == ["d" * 32]

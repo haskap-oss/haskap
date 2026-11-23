@@ -690,7 +690,10 @@ def _macos_main(argv, writable, hidden, readable, *, network, registries, open_n
         policy = module.profile(writable, readable=[p for p in readable if not p.startswith(LIST_ONLY)],
                                 hidden=hidden, net=net, proxy=registries,
                                 indexes=indexes, app=app_targets,
-                                protected=__import__('json').loads(os.environ.get('HASKAP_CONFINE_PROTECTED', '[]')))
+                                protected=__import__('json').loads(os.environ.get('HASKAP_CONFINE_PROTECTED', '[]')),
+                                # Marked, so its supervisor ends every process of it
+                                # (module.mark_rules, module.supervise).
+                                mark=module.new_mark())
         if net == REGISTRIES:
             os.environ.update(dict.fromkeys(PROXY_ENV, registries))
         bridge_spec = importlib.util.spec_from_file_location('_haskap_macos_exec', CONFINE_PY.with_name('macos_exec.py'))

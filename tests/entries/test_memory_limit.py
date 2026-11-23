@@ -49,3 +49,22 @@ def test_no_scope_outside_the_users_manager(monkeypatch):
 def test_only_haskaps_own_units_are_read():
     assert memory_limit._cgroup("sshd") is None
     assert memory_limit._cgroup("haskap-entry-x-../../etc") is None
+
+
+# A browser process spawned out of its jail's groups (posix_spawn with SETSID) is still held to
+# the polled limit: the jail's policy mark finds it.
+def test_polled_limit_counts_marked_processes():
+    from harness.runtime.memory_limit import PolledLimit
+
+    rows = {50: {"ppid": 1, "pgrp": 50, "state": "S"},
+            51: {"ppid": 50, "pgrp": 50, "state": "S"},
+            60: {"ppid": 1, "pgrp": 60, "state": "S"}}      # left the group, parent gone
+    asked: list = []
+
+    def marked(mark, got):
+        asked.append(mark)
+        return {60: got[60]}
+
+    limit = PolledLimit(50, 100, table=lambda: rows, mark="e" * 32, marked=marked)
+    assert limit.members() == {50, 51, 60} and asked == ["e" * 32]
+    assert PolledLimit(50, 100, table=lambda: rows).members() == {50, 51}

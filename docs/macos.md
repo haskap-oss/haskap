@@ -53,8 +53,14 @@ profile denies everything that it does not name. Haskap applies the profile with
   run. The profile allows no DNS, no other ports and no local network. A program that
   ignores the proxy settings cannot reach the internet.
 * **Other processes.** A run cannot read the arguments, environment or process table of
-  other processes. A run cannot leave its process group. So pausing, resuming or stopping
-  a run reaches all of its processes.
+  other processes. A run cannot call `setsid` or `setpgid`. A program can still start a
+  child in a new session or process group with `posix_spawn`, which the sandbox cannot
+  refuse. So each run's sandbox profile carries a random mark of its own, which the child
+  inherits and cannot remove. Haskap asks macOS which of your processes carry the mark.
+  Pausing, resuming or stopping a run reaches all of its processes, including those. When
+  a run ends, Haskap kills every process that still carries its mark before it reports the
+  run as ended. A process that left the run's process tree cannot use the run's proxy
+  port. Haskap refuses its connections.
 * **Limits.** macOS has no network namespace. Haskap does not isolate network traffic
   per process on the Mac. Apple has deprecated `sandbox-exec`. Haskap tests it at startup
   and refuses to run without it. It never runs a command without a sandbox.
