@@ -28,7 +28,8 @@ never load Haskap's own `conftest.py` or its pytest settings.
 **Installation is pinned.** `./setup.sh` checks the uv it downloads against a
 pinned sha256, installs the Python packages from `requirements.lock` with every
 package checked against its hash, and installs each runtime (Node, Codex,
-Kimi Code CLI, Claude Code, pnpm) only after it checks the digests in
+Kimi Code CLI, Claude Code, GitHub Copilot CLI, pnpm) and each catalog entry
+only after it checks the digests in
 `config/toolchains.yaml`. Google Chrome comes from Google's apt repository,
 whose signing key is pinned by fingerprint. Setup uses sudo only for apt.
 
@@ -36,14 +37,26 @@ whose signing key is pinned by fingerprint. Setup uses sudo only for apt.
 bubblewrap. An agent's terminal, its file editor and archive reader, the
 target's tests, Haskap's checks, documentation examples and git in a working
 copy also run under Landlock and a seccomp filter. The browser checks and the
-provider runtimes (Claude Code, Codex, Kimi Code CLI) each run in a bubblewrap
+provider runtimes (Claude Code, Codex, Kimi Code CLI, GitHub Copilot CLI) each run in a bubblewrap
 sandbox of their own, without Landlock or seccomp. The web tools
 (`web_search`, `fetch_url`), the records reader, `delegate`, `think`, `finish`
 and the task list run in Haskap's own process. Where the confinement cannot be
-made, nothing starts. The check of one acceptance criterion that you start on
-the run page (**Run check**) also runs the candidate's tests in the run
-sandbox: the UI server starts a `criterion-check` child and reads its report.
-See [Sandbox](#sandbox).
+made, nothing starts. See [Sandbox](#sandbox).
+
+**Catalog entries run under the same controls.** Each catalog entry is a
+pinned, unmodified open-source project, started by the run's supervisor in a
+jail of its own (`harness/entries/broker.py`). The broker, not the run, decides
+what the jail may read and write: the entry's installation, its adapter folder
+and the run's own writable places. The entry's model requests go through
+Haskap's model proxy on a grant that expires unless kept alive and is revoked
+when the entry ends, so the spending and request limits apply. Its commands go
+through the same risky-command check as every agent's
+(`harness/entries/risk_service.py`), which fails closed. An entry that must
+reach hosts of its own gets exactly the hosts its manifest names, through one
+allow-list way out (`harness/entries/way_out.py`); everything else is refused
+and recorded. A login, payment or purchase that an entry's browser is about to
+make stops the entry until you answer it, whatever the approval mode
+(`harness/entries/browser_approval.py`). See [entries.md](entries.md).
 
 **Network access is a named permission.** Each process Haskap starts on code it
 does not trust gets one network permission, decided by what the process is.
@@ -143,9 +156,10 @@ password and a code emailed to the owner's address. See
 
 ### The run sandbox
 
-Every command that runs agents or repository code (`run`, `resume`, `spec`,
-`spec-turn`, `preflight`, `sandbox-check`, `check-target`) re-executes itself inside bubblewrap
-before it does anything (`harness/runtime/sandbox.py`):
+Every internal command that runs agents or repository code (a run, a
+conversation turn, `sandbox-check` and the target checks; `SANDBOXED_COMMANDS`
+in `harness/cli.py`) re-executes itself inside bubblewrap before it does
+anything (`harness/runtime/sandbox.py`):
 
 * **An empty, read-only root** that shows only the system places a run needs
   (`harness/runtime/host_view.py`): `/usr` and the links beside it, the `/etc`
@@ -264,19 +278,20 @@ git configuration, a model's commands, a downloaded package.
 
 | What starts | Agent content | Boundary |
 |---|---|---|
-| `run`, `resume`, a conversation turn, a commit message draft (`git-draft`) | starts agents | bubblewrap run sandbox (`--unshare-pid --unshare-ipc --die-with-parent --new-session`), then the run's probe |
-| `preflight`, `sandbox-check`, `check-target`, `criterion-check` (**Run check** of one acceptance criterion, from the run page) | the target's code | the same run sandbox; `sandbox-check`, `check-target` and `criterion-check` make no model call and get no provider key. Besides what every command in the run sandbox sees, `criterion-check` sees its own folder (the candidate's exported files and its report) and, read-only, the candidate's Python environment |
+| A run, a resume, a conversation turn, a commit message draft | starts agents | bubblewrap run sandbox (`--unshare-pid --unshare-ipc --die-with-parent --new-session`), then the run's probe |
+| `sandbox-check` and the target checks | the target's code | the same run sandbox; they make no model call and get no provider key |
 | An agent's terminal, at start and after every reset | yes | `confine.py` (Landlock, seccomp) under its connection supervisor; checked after start |
 | The file editor and the archive reader | the files they read | `confine.py` with no network |
 | The target's tests, Haskap's checks and re-runs, the run's Python installs, attachment readers (`harness/runtime/untrusted.py`) | yes | `confine.py` with the network of its kind |
 | Documentation examples and documented `--help` | yes | `confine.py` with no network |
 | git in a working copy or worktree | its config and attributes | `host_git.run_confined` (Landlock, no network), reads included. `host_git.run` (command settings off, no global configuration) is used only in repositories that Haskap made: managed clones, clean copies and the commit store |
 | Browser checks: the application, its preparation, Chrome | yes | bubblewrap with no network but its own loopback (`--unshare-net`) |
-| Claude Code, Codex, Kimi Code CLI | model output | each in its own bubblewrap sandbox (`--unshare-pid --unshare-ipc --die-with-parent --new-session`, home hidden), without Landlock or seccomp, on the computer's network (GLM: only `api.z.ai`) |
-| A Git step (the removed harness publish command) | no | your account; it holds the GitHub token |
+| Claude Code, Codex, Kimi Code CLI, GitHub Copilot CLI | model output | each in its own bubblewrap sandbox (`--unshare-pid --unshare-ipc --die-with-parent --new-session`, home hidden), without Landlock or seccomp, on the computer's network (GLM: only `api.z.ai`) |
+| A catalog entry | yes | its own jail, started by the run's entry broker outside the run's sandbox, with the risky-command check and the model proxy ([Catalog entries run under the same controls](#what-is-enforced)) |
+| A Git step (push, pull request, merge) | no | your account; it holds the GitHub token |
 | The OpenHands SDK inside a run | the workspace | its plugin and discovery mechanisms are switched off; its tmux terminal is replaced by the confined one |
 | Setup: uv, the pinned runtimes, Chrome through `sudo apt-get` | no (pinned digests) | your shell, when you run `./setup.sh` |
-| The UI server, SSH host checks, the demo | no | your account |
+| The UI server, the demo | no | your account |
 
 ### Record scope
 
@@ -286,11 +301,10 @@ tickets folder that holds only those:
 
 | Command | Tickets folder inside | Runs folder inside | Shared work places inside |
 |---|---|---|---|
-| a conversation turn (`spec-turn`, `spec`) | its own transcript, streamed replies and attachments; its task, if it has one | its own spec run | its target repository (or new project), read-only |
-| `run` | the task it was started from, the conversation that wrote it and its attachments, read-only | its own run | its target repository, read-only; its working copy, worktrees and snapshot folder, writable |
-| `resume` | the task its origin recorded, with that conversation and its attachments, read-only | its own run; the runs it continues, read-only | as `run`, in the working copy its origin used |
-| start again (`run --rebase-from`) | as `run` | its own run; the run it starts again from and that run's lineage, read-only | as `run` |
-| `preflight`, `sandbox-check`, `check-target` | nothing | nothing | the target repository, read-only |
+| a conversation turn | its own transcript, streamed replies and attachments; its task, if it has one | its own spec run | its target repository (or new project), read-only |
+| a run | the task it was started from, the conversation that wrote it and its attachments, read-only | its own run | its target repository, read-only; its working copy, worktrees and snapshot folder, writable |
+| a resume | the task its origin recorded, with that conversation and its attachments, read-only | its own run; the runs it continues, read-only | as a run, in the working copy its origin used |
+| `sandbox-check` and the target checks | nothing | nothing | the target repository, read-only |
 
 Every other run's working copies, worktrees, review snapshots, new projects and
 managed clones are hidden.
@@ -451,11 +465,8 @@ uses that list and the recorded session to end what is left. A process that
 started less than half a second before that, or any process when the list is
 missing or damaged, is not signalled. A process that no record proves to be the
 run's is not signalled. A conversation turn and a Git step
-(the removed harness publish command) have a control record but no keeper. A
-commit message draft (the removed harness git-draft command) and a **Run check** (the removed
-harness criterion-check command) have
-neither; each ends with the UI that started it. A run that you start from a terminal (the removed harness run command,
-the removed harness resume command) has no keeper and no control record. Haskap signals a run's
+have a control record but no keeper. A commit message draft has neither; it
+ends with the UI that started it. Haskap signals a run's
 process only after it checks the process's identity through a pidfd. On a
 kernel without pidfd group signals, it signals the group by number only while
 the checked process still runs.
@@ -509,15 +520,11 @@ a fixed set, decided by what the process is (`harness/runtime/untrusted.py`,
 | Documentation examples and documented `--help` | none |
 | git in a working copy (and any filter it names), the file editor, the archive reader | none |
 | Browser checks | browser-app |
-| An agent's terminal | none (Downloads Offline, including Documentation and the CAD Builder), registries (Downloads Registries only), open (Downloads Open) |
+| An agent's terminal | none (Downloads Offline), registries (Downloads Registries only), open (Downloads Open) |
 
 The run's web search setting decides none of these rows: web search and the
 page reader are Haskap's own tools ([research.md](research.md#who-may-search)),
-and **Downloads** alone opens an agent's terminal. An agent that
-builds CAD models has no network in its terminal without it: the CAD library
-runs only through Haskap's CAD tools, and no other CAD package can be installed
-beside the pinned one. Haskap's CAD check also refuses a model that does not
-use the pinned library from `cad/model.py`. Turned off, web
+and **Downloads** alone opens an agent's terminal. Turned off, web
 search takes no install or browser check away; turned on, it gives no check or
 terminal more. No allow-list contains a
 model provider or a search provider, and no check receives a provider key or a
@@ -583,9 +590,7 @@ fresh sealed copy, the ground truth that decides which findings go on.
 
 ### Agent terminals
 
-* **none**: an agent whose effective **Downloads** is **Offline**, including
-  Documentation and the CAD Builder. Haskap runs the documentation's examples
-  itself, offline, and checks its links itself.
+* **none**: an agent whose effective **Downloads** is **Offline**.
 * **registries**: an agent whose effective **Downloads** is **Registries only**,
   whatever its **Web access**, the run's web search and Settings allow, and a
   terminal that no decided call set (its call's record says so). `pip`, `uv`
@@ -683,16 +688,16 @@ terminals and checks:
 (`harness/runtime/proxy.py`), which holds the keys. An agent gets a per-run
 grant that means nothing outside the process that issued it. Every request
 the proxy forwards is logged in `proxy.jsonl` and reconciled against the run's
-spans. Keys come from, in order: a variable exported in the shell that started
-a command-line run, then a key saved in **Settings → Models & usage → Model providers**
-(`haskap-data/config/provider-keys.json`, mode 600, hidden from the sandbox).
+spans. Work started from the page uses the key saved in **Settings > Models**
+(`haskap-data/config/provider-keys.json`, mode 600, hidden from the sandbox),
+never a key exported in a shell.
 The page never receives
 a key back, only its first characters and last four, and saving a key sends
 nothing to the provider. A disconnected connection is not revived by a key
 exported in the shell until a key is saved or the account signs in again
 ([providers.md](providers.md)).
 
-**Subscription runtimes.** Claude Code, Codex and Kimi Code CLI run outside the
+**Subscription runtimes.** Claude Code, Codex, Kimi Code CLI and GitHub Copilot CLI run outside the
 run's sandbox, started by its supervisor, each in a bubblewrap sandbox of its
 own with an empty home. Their sign-ins are kept in files and folders that every
 run sandbox hides, and the run reaches a runtime only through a socket with a
@@ -725,15 +730,13 @@ The gate says whether a change passed its tests, required checks and reviews.
 Post-run validation (`harness/decide/postrun.py`) says whether the run's own
 records show it was produced as configured: every model call accounted for
 (grants, charges, proxy log), every tool call guarded (a path-guard record per
-call), every model call with its role's instructions
-([architecture.md](architecture.md#role-instructions)), every subscription
+call), every model call with its role's instructions, every subscription
 call matching its plan record, every configured stage and gate rule present,
 and the archive complete. A failure is recorded as `postrun_failed`.
 
 The run records its result last (`postrun_result`), bound to a digest of the
 audit log before it, `spans.jsonl`, `hooks.jsonl`, `proxy.jsonl` and
-`workflow.json`, and to the identity of the candidate the gate judged
-([artifacts.md](artifacts.md#candidate-identity)). The result is one of four
+`workflow.json`, and to the identity of the candidate the gate judged. The result is one of four
 states (`harness/decide/integrity.py`):
 
 | State | Meaning |
@@ -767,14 +770,14 @@ in each run.
 
 Refused rather than run with weaker confinement:
 
-* macOS and Windows: Haskap's confinement is Linux's (Landlock, seccomp,
-  namespaces), and agent commands refuse to start.
+* macOS and Windows: not supported. Haskap's confinement is Linux's
+  (Landlock, seccomp, namespaces).
 * Kernels with Landlock below ABI 6 or without seccomp user notification, and
   hosts that forbid unprivileged user namespaces (bubblewrap cannot start).
 * Nix and Guix, unless `HASKAP_SANDBOX_WHOLE_ROOT` is set.
 
-Unsupported and not tested: WSL, containers that run Haskap, and machines other
-than x86_64 and ARM64. The sandbox has aarch64 syscall numbers, but it has
+Unsupported and not tested: WSL, containers that run Haskap, and processor
+architectures other than x86-64 and ARM64. The sandbox has aarch64 syscall numbers, but it has
 not been run on ARM64.
 
 Known restrictions: snap-installed commands do not run in a run, and the host's
@@ -849,8 +852,7 @@ checks refuse, and the run escalates to you.
 takes effect when the suite returns.
 
 **Locks are local.** Run control uses `flock`, which does not coordinate two
-computers that share one runs folder. A run started from a terminal is stopped
-there.
+computers that share one runs folder.
 
 **The audit log is not tamper-evident.** `spans.jsonl` is hash-chained;
 `audit.jsonl` is append-only with an fsync per line, which survives a crash but

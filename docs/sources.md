@@ -1,16 +1,15 @@
 # Downloads and known sources
 
 Every agent has **Downloads** beside Web search, Communication and Interrupts.
-Workflows can set it per step, and the run freezes the effective value at Start.
+A workflow step can set it, and a run keeps the value it started with.
 
 - **Offline** allows no network from the agent's commands and withholds the
-  download tool. Documentation and CAD Builder declare this default.
-- **Package registries** allows package installs and the download tool only from
+  download tool.
+- **Registries only** allows package installs and the download tool only from
   Haskap's declared package-registry hosts.
-- **Open downloads** is the default for other agents. It allows public HTTP(S)
-  downloads through Haskap's vetted path and a per-call recording proxy. It does
-  not allow private, LAN, loopback or cloud-metadata addresses. This widens the
-  old default and tightens the old Open mode, which could reach the LAN.
+- **Open** is the default. It allows public HTTP(S) downloads through Haskap's
+  vetted path and a per-call recording proxy. It does not allow private, LAN,
+  loopback or cloud-metadata addresses, or Haskap's own services.
 
 ## Provenance
 
@@ -29,13 +28,13 @@ size of every new or changed regular file in its writable places, with URL
 connection time and shared per-run bytes are bounded. Credentials are stripped
 and writes stay inside the run's writable places.
 
-**Approve everything** adds durable approval before every tool download,
-package install, first host connection and hand-off. The Safety checker
-is on by default and can be switched in **Settings → Models & usage → Safety checks**.
+**Interrupts · Approve everything** adds durable approval before every tool download,
+package install, first host connection and hand-off. The safety checker
+is on by default and can be switched in **Settings → Machines → Safety checks**.
 It examines only action metadata, the goal and assignment, never fetched pages, files or tool output. Downloaded-code execution, local or
 URL installs, download-to-shell pipelines, oversized downloads and first-seen
 hosts fail closed when no checker model is available. A person can override an
-exact blocked action from the run page.
+exact blocked action.
 
 ## Known sources and offline caches
 

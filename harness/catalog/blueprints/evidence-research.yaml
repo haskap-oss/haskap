@@ -3,8 +3,7 @@
 # parallel workers with bounded briefs, effort scaled to the question, and a
 # citation pass over the finished findings; and by "Effective context
 # engineering for AI agents" (2025-09-29): helpers return condensed results
-# that name their sources. docs/catalogue.md shows the informed_by entries
-# below under "Informed by".
+# that name their sources. Its informed_by entries list them.
 id: evidence-research
 version: 1
 order: 12

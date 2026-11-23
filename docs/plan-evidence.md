@@ -38,7 +38,7 @@ as `copilotUser` in `account.getCurrentAuth`.
 | Business | `business` | `copilot_for_business_seat_quota` | A (plan and SKU), C (plan) | Plan word confirmed; SKU single source |
 | Enterprise | `enterprise` | `copilot_enterprise_seat_quota` (A); `copilot_enterprise_seat` (G's fixture) | A, C, G | Plan word confirmed; the two sources disagree on the SKU |
 | No Copilot | `individual` or empty | `no_access` | A, G | Confirmed |
-| Copilot access | not named by any client | — | B (seat `plan_type` "access"), H | Unconfirmed |
+| Copilot access | not named by any client | none | B (seat `plan_type` "access"), H | Unconfirmed |
 
 **Sources:**
 
@@ -92,7 +92,7 @@ The Kimi Code CLI reads this from `/api/v1/oauth/userinfo`, where the field is
 | A `REGION_CN` account (phone code +86) has `user_level_name: "Vivace"`, `user_level: 30` and `goods_version: 2`. | K2 | Single source (Kimi's own fixture) |
 | The codes are separate fields: numeric `user_level` and `goods_version` 1 or 2. Kimi's clients treat 30 as the top tier, and anything at or below 10 (or 15 on v2) as free. | K2, K4 | Confirmed (both from Kimi) |
 | Kimi's clients show the name as given. They have no list of tiers and no translation. | K2 (`UserMenu.vue`, `SettingsDialog.vue`) | Single source |
-| The exact string each Chinese tier sends | — | Unconfirmed: no public payload for each tier, and reading one needs an account |
+| The exact string each Chinese tier sends | none | Unconfirmed: no public payload for each tier, and reading one needs an account |
 
 **Sources:**
 
@@ -126,8 +126,8 @@ ladder, so it is shown as named and refused nothing.
 
 | Where | Tier | Context | Max output | Sources | Confidence |
 |---|---|---|---|---|---|
-| Kimi Platform (`kimi-k3.1-pro`) | — | 1,048,576 | 1,048,576; default 131,072 (`max_completion_tokens`) | P1 (English), P2 (Chinese), P3 | Confirmed |
-| Kimi Platform (`kimi-k3.1-pro-highspeed`) | — | 1,048,576 | not stated | P1, P2 | Context confirmed; output unconfirmed |
+| Kimi Platform (`kimi-k3.1-pro`) | none | 1,048,576 | 1,048,576; default 131,072 (`max_completion_tokens`) | P1 (English), P2 (Chinese), P3 | Confirmed |
+| Kimi Platform (`kimi-k3.1-pro-highspeed`) | none | 1,048,576 | not stated | P1, P2 | Context confirmed; output unconfirmed |
 | Kimi Code (`k3.1-pro`) | Pro / Allegretto and above (Max, Ultra, Allegro, Vivace) | 1,048,576 | not stated | C1 (English and Chinese), C2, C3 | Confirmed |
 | Kimi Code (`k3.1-pro`) | Plus / Moderato | not stated: "Up to 1048576 (for higher-tier members)" | not stated | C1, C3 | Unconfirmed. Haskap holds 262,144, marked provisional |
 | Kimi Code (`k3.1-pro-highspeed`) | Pro / Allegretto and above | 1,048,576 | not stated | C1, C2 | Context confirmed; output unconfirmed |

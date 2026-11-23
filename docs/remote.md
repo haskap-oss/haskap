@@ -9,7 +9,7 @@ Haskap listens only on `127.0.0.1` on the execution computer. Another device rea
 
 Either way, every browser signs in as the owner: email address and password, then a code emailed to the owner ([access.md](access.md#signing-in)). A request that arrives over loopback from the tunnel or the gateway gets no trust for that.
 
-[SSH hosts](#ssh-hosts) in **Settings → Compute → SSH connections** are a different thing: they register other computers and check them. Declared measurement work can execute on them through **Settings → Compute** ([compute.md](compute.md)); ordinary conversations and their runs still execute on the execution computer.
+[Machines](#machines) in **Settings > Machines** are a different thing: other computers a step can run on.
 
 ## SSH tunnel
 
@@ -44,7 +44,7 @@ This setup does not expose the execution computer to the internet. That needs a 
 ### On the execution computer
 
 1. Open Haskap in a browser on the execution computer. Go to **Settings > Access & devices**.
-2. Under **Browser access from another device**, enter the exact address other devices will open, with the port when it is not 443 (for example `https://haskap.example.com:8443`). The page suggests addresses from the computer's network name and private addresses.
+2. Under **Open Haskap from another device**, enter the exact address other devices will open, with the port when it is not 443 (for example `https://haskap.example.com:8443`). The page suggests addresses from the computer's network name and private addresses.
 3. Click **Turn on browser access**.
 4. Under **HTTPS gateway on the execution computer**, click **Save it there** (or save the Caddyfile the page shows as `~/haskap-gateway/Caddyfile`), then run the `docker run` command the page shows.
    Haskap replaces a saved Caddyfile only when nobody edited it after Haskap wrote it. If you edited it, Haskap keeps your file and tells you; copy the changes you want into it by hand, then run `docker restart haskap-gateway`.
@@ -92,45 +92,19 @@ A trusted root can vouch for any site name, not only the execution computer's. K
 
 The gateway and the SSH tunnel were tested on a local network only; no internet-facing setup was tested.
 
-## SSH hosts
+## Machines
 
-Registering SSH hosts is experimental. **Settings → Compute → SSH connections** registers other computers, pins their host keys and tests the connection. Ordinary runs execute on the execution computer. A declared measurement command can run on a saved SSH host through **Settings → Compute**, with isolated inputs/outputs and run-bound results ([compute.md](compute.md)).
-
-Haskap does not use git over SSH either: it clones from and pushes to GitHub over HTTPS with the connected GitHub token, and the target repository is a local folder.
-
-Only a browser on the execution computer that connects directly can add, trust, rescan or remove a host. **Test connection** works from any signed-in browser.
-
-The execution computer needs the OpenSSH client (`ssh`, `ssh-keygen`, `ssh-keyscan`). `./setup.sh` does not install it. Without it, adding or testing a host shows a message that names the package to install.
-
-### Register a host
-
-1. Go to **Settings → Compute → SSH connections**. Under **Add an SSH connection**, enter a name, the host name or IPv4 address, the port, the user (a lowercase name), and the path of the private key file on the execution computer.
-2. Click **Add and scan its keys**. Haskap scans the host's keys and shows their fingerprints. Nothing is trusted yet.
-3. On the host, show its key fingerprint, for example with `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`, and compare.
-4. Select the fingerprints that match and click **Trust the checked keys**.
-5. Click **Test connection**.
-
-The key file must:
-
-* be a private key without a passphrase (the test runs without a prompt), kept for this purpose;
-* be under your home directory, which the sandbox replaces with an empty one;
-* not be inside the checkout, the data folder, the managed clones, the target repository, or the working copies, worktrees, runs and snapshots wherever the configuration places them, because agents can read those;
-* have no permissions for the group or other users (`chmod 600`).
-
-Haskap never copies or shows the key. It keeps only the path, and `ssh` uses the file where it is. Haskap checks the file when you add the host, and again before every **Test connection** and every rescan: its place, its mode, that it is a private key, and that it has no passphrase. A key file that fails then, or that `ssh` cannot use, shows **Key file unusable**, and nothing connects.
-
-### Test and pinned keys
-
-**Test connection** connects with strict host-key checking against Haskap's own known-hosts file and nothing else. It reports which programs the host has (bubblewrap, git, Python 3, Google Chrome, Playwright, Docker, Node), whether a Haskap run is working there, and when the host last answered. A host that does not answer reads as unreachable; the page cannot tell an unreachable host from one that is off. A test uses no SSH configuration file and no SSH agent, only the key file you gave, and never asks for input. It waits at most 30 seconds. After a test, the connection stays open for 5 seconds for the next test. It ends when Haskap stops, when the host is removed or its key is replaced, and within about 9 seconds when the host stops answering. Its socket is in a private folder (mode 0700) that agents cannot see: an agent in a run cannot use that connection, reach the host's SSH port through Haskap, or read the key file. A host operation has no Stop control; each one ends within its time limit.
-
-A changed host key stops the connection, and nothing is sent. To accept a new key, click **Scan its keys again**, compare the new fingerprint on the host, and click **Replace the pinned key**. **Remove** deletes the host and closes its shared connection.
+Steps can also run on other computers, each step in an Incus instance there,
+reached over SSH with your own SSH agent. Haskap keeps no private key. See
+[machines.md](machines.md). Haskap does not use git over SSH: it clones from
+and pushes to GitHub over HTTPS with the connected GitHub token.
 
 ## Revoking a browser
 
-Any signed-in browser can sign out the others in **Settings > Access & devices > Signed-in browsers** ([access.md](access.md#signed-in-browsers)). A revoked browser is refused on its next request. Clicking **Turn off browser access** on the execution computer stops Haskap from accepting the gateway's address at all.
+Any signed-in browser can sign out the others in **Settings > Access & devices > Signed-in browsers** ([access.md](access.md#signed-in-browsers)). A browser signed out there is refused on its next request. Turning **Open Haskap from another device** off on the execution computer stops Haskap from accepting the gateway's address at all.
 
 | What happened | What the other device sees |
 |---|---|
 | Haskap stopped, gateway still running | The gateway's message, "Haskap is not responding on the execution computer". The page reconnects when Haskap is back. |
 | The execution computer is off or off the network | A connection error from the browser. |
-| The browser was revoked | The sign-in screen. |
+| The browser was signed out | The sign-in screen. |

@@ -471,13 +471,3 @@ def test_a_new_profile_and_workflow_reach_validation_the_agents_and_the_page_wit
         "once the files are gone, a definition that names them is refused"
 
 
-# docs/catalogue.md is what scripts/catalogue.py --check generates from the
-# library.
-def test_the_published_catalogue_is_the_library_as_it_is():
-    import subprocess
-    import sys
-
-    r = subprocess.run([sys.executable, str(ROOT / "scripts" / "catalogue.py"), "--check"], check=False)
-    assert r.returncode == 0, "docs/catalogue.md is out of date: run scripts/catalogue.py"
-
-
