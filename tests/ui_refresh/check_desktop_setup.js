@@ -10,7 +10,10 @@ const actual=name=>{let start=html.indexOf('function '+name+'(');assert(start>=0
 class Element{constructor(tag,cls,text){this.tagName=tag;this.className=cls||'';this.textContent=text||'';this.children=[];this.dataset={};this.id='';this.classList={add(){},replace(){}};}
  append(...items){this.children.push(...items);}setAttribute(){}}
 const text=node=>typeof node==='string'?node:[node.textContent,...node.children.map(text)].filter(Boolean).join(' ').trim();
-const HELP_LINES=html.split('\n').filter(l=>/^\s*'.*`\.\/setup\.sh/.test(l)).map(l=>l.trim().replace(/^'|',?$/g,'').replace(/\\'/g,"'"));
+// Using a terminal's source-checkout steps are never shown behind a desktop app: its desk
+// paragraphs are (index.html helpParas; check_help_topics.js checks both).
+const terminalAt=html.indexOf("  {id: 'terminal',"),terminalEnd=html.indexOf("\n  {id: '",terminalAt+1);
+const HELP_LINES=html.slice(0,terminalAt).concat(html.slice(terminalEnd)).split('\n').filter(l=>/^\s*'.*`\.\/setup\.sh/.test(l)).map(l=>l.trim().replace(/^'|',?$/g,'').replace(/\\'/g,"'"));
 assert(HELP_LINES.length>=4,'help lines naming ./setup.sh');
 let checks=0;
 for(const [name,desktop] of [['linux',null],...Object.entries(hosts)]){
