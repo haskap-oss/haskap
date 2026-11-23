@@ -355,3 +355,15 @@ def test_a_read_only_place_inside_a_writable_one_is_sealed_and_its_way_pinned(pl
         assert g[str(made.scratch / "run")] == "read"
     finally:
         made.close()
+
+
+def test_sweep_leaves_a_launch_under_way(tmp_path, monkeypatch):
+    # A folder with neither ledger nor plan is a launch between build() and popen(): only an
+    # old one is left over.
+    monkeypatch.setattr(windows_jail.sys, "platform", "win32")
+    fresh, old = tmp_path / "fresh", tmp_path / "old"
+    fresh.mkdir()
+    old.mkdir()
+    os.utime(old, (1, 1))
+    windows_jail.sweep(str(tmp_path))
+    assert fresh.exists() and not old.exists()

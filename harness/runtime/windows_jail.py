@@ -58,6 +58,7 @@ import shutil
 import socket
 import sys
 import tempfile
+import time
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -525,6 +526,16 @@ def ended(pid: int) -> None:
     _jobs.pop(int(pid), None)
 
 
+SWEEP_MIN_AGE = 300
+
+
+def _older_than(d: Path, seconds: float) -> bool:
+    try:
+        return time.time() - d.stat().st_mtime > seconds
+    except OSError:
+        return False
+
+
 # Takes off what launchers that are no longer running left behind (each grant they recorded,
 # their container profile) and removes their private folders: a launcher killed before it
 # could clean up leaves its ledger. Run when the broker starts.
@@ -544,7 +555,8 @@ def sweep(scratch_parent: str | None = None) -> int:
             if windows_launch.undo_ledger(ledger, only_dead=True):
                 shutil.rmtree(d, ignore_errors=True)
                 done += 1
-        elif not (d / PLAN_NAME).exists():
+        elif not (d / PLAN_NAME).exists() and _older_than(d, SWEEP_MIN_AGE):
+            # (A launch under way has its folder before its plan: only an old one is left over.)
             shutil.rmtree(d, ignore_errors=True)
     return done
 

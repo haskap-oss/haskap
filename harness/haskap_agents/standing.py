@@ -29,6 +29,7 @@ from __future__ import annotations
 import re
 
 from harness.haskap_agents import ledger, tools
+from harness.haskap_agents.quoted import own_words
 
 # Cue words of a standing request, each a regular expression on the lower-cased sentence.
 CUES = (r"\balways\b", r"\bfrom now on\b", r"\bnever\b", r"\bevery time\b", r"\beach time\b",
@@ -140,6 +141,8 @@ def forget_match(text: str, active: list[dict], since: float = 0.0) -> tuple[str
 # Returns: A line for Haskap's turn about what code did ("" when nothing).
 def on_person_message(conv, text: str, at: float) -> str:
     cid, root = conv.id, conv.root
+    # A run's output quoted in it (Fix it and try again) is not the person's words.
+    text = own_words(text)
     active = ledger.standing(cid, root=root)
     with conv.mu:
         earlier = [m for m in conv.doc.get("messages") or [] if m.get("who") == "person"]
@@ -183,7 +186,7 @@ def person_source(conv, text: str) -> dict | None:
         return None
     with conv.mu:
         msgs = [m for m in conv.doc.get("messages") or [] if m.get("who") == "person"]
-    return next((m for m in reversed(msgs) if want in _norm(m.get("text"))), None)
+    return next((m for m in reversed(msgs) if want in _norm(own_words(m.get("text")))), None)
 
 
 # ----------------------------------------------------------------- Haskap's tools
