@@ -1347,7 +1347,14 @@ def _wanted(name: str, only: tuple[str, ...]) -> bool:
 #   out (and, with ``only``, just those members): tarfile's "data" filter (no absolute
 #   path, nothing leading out by a path or a link, no special file), applied again after a
 #   member is renamed, so a link is checked where it lands.
+# Errors: InstallError when this Python lacks os.path.ALLOW_MISSING: its tarfile data filter has
+#   bypasses (CVE-2025-4517, CVE-2025-4138, CVE-2025-4330) that the fixed patch releases close.
 def _tar_filter(strip: int, only: tuple[str, ...] = ()):
+    if not hasattr(os.path, "ALLOW_MISSING"):
+        _refuse("refused: this Python's tarfile data filter has known bypasses (CVE-2025-4517, "
+                "CVE-2025-4138, CVE-2025-4330); update Python to its latest patch release and "
+                "run this again")
+
     def keep(member: tarfile.TarInfo, dest: str) -> tarfile.TarInfo | None:
         if not _wanted(member.name, only):
             return None
@@ -1548,20 +1555,22 @@ def uninstall(entry: Entry) -> Path | None:
     folder = install_dir(entry).parent
     if folder.name != entry.id or folder.parent.name != "entries" or folder.is_symlink():
         _refuse(f"refused: {folder} is not where {name}'s installation is kept")
-    if not folder.exists():
+    # Held under the entry's lock (as _replace holds it), so no install is replacing the folder.
+    with _entry_lock(entry):
+        if not folder.exists():
+            _prune_data(entry, folder.parent)
+            return None
+        if not folder.is_dir():
+            _refuse(f"refused: {folder} is not a folder")
+        real = folder.resolve()
+        if entry.source_dir is not None:
+            src = Path(entry.source_dir).resolve()
+            if src == real or real in src.parents or src in real.parents:
+                _refuse(f"refused: {folder} holds {name}'s pinned source, which is never removed")
+        aside = folder.with_name(f".removing-{entry.id}-{os.urandom(4).hex()}")
+        folder.rename(aside)
+        _remove_tree(aside)
         _prune_data(entry, folder.parent)
-        return None
-    if not folder.is_dir():
-        _refuse(f"refused: {folder} is not a folder")
-    real = folder.resolve()
-    if entry.source_dir is not None:
-        src = Path(entry.source_dir).resolve()
-        if src == real or real in src.parents or src in real.parents:
-            _refuse(f"refused: {folder} holds {name}'s pinned source, which is never removed")
-    aside = folder.with_name(f".removing-{entry.id}-{os.urandom(4).hex()}")
-    folder.rename(aside)
-    _remove_tree(aside)
-    _prune_data(entry, folder.parent)
     return folder
 
 

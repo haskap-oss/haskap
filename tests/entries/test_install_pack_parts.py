@@ -9,12 +9,14 @@
 from __future__ import annotations
 
 import io
+import os
 import tarfile
 from pathlib import Path
 
 import pytest
 
 from harness.entries import install, manifest
+from harness.runtime.toolchain_install import InstallError
 
 
 def _tar(members: dict[str, bytes], mode: str = "w:gz") -> bytes:
@@ -132,3 +134,11 @@ def test_a_packs_env_sets_a_path_only_into_its_own_installation():
                 {"NODE_PATH": "{install}/node_modules"}):
         with pytest.raises(ValueError, match="may not set"):
             manifest.Pack(**pack, env=bad)
+
+
+def test_tar_unpacking_is_refused_on_a_python_without_the_fixed_data_filter(monkeypatch):
+    # The patch releases with the data-filter bypass fixes add os.path.ALLOW_MISSING; without it
+    # the tar filter is refused, saying to update Python, rather than unpacking.
+    monkeypatch.delattr(os.path, "ALLOW_MISSING", raising=False)
+    with pytest.raises(InstallError, match="update Python"):
+        install._tar_filter(0)
