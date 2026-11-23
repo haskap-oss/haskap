@@ -322,7 +322,7 @@ def test_ssh_uses_this_vms_key_and_pinned_host_key_alone():
     assert cmd[:5] == ["/usr/bin/ssh", "-F", "/dev/null", "-i", str(d / "id_ed25519")]
     assert opts["IdentitiesOnly"] == "yes" and opts["IdentityAgent"] == "none"
     assert opts["StrictHostKeyChecking"] == "yes" and opts["HostKeyAlias"] == "haskap-vm"
-    assert opts["UserKnownHostsFile"] == str(d / "known_hosts")
+    assert opts["UserKnownHostsFile"] == f'"{d / "known_hosts"}"'   # one file, spaces and all
     assert opts["GlobalKnownHostsFile"] == "/dev/null" and opts["ForwardAgent"] == "no"
     assert opts["ProxyCommand"].startswith("/usr/bin/nc -U ")
     assert ".ssh" not in " ".join(cmd) and "SSH_AUTH_SOCK" not in local_vm.ssh_env()

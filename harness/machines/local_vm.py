@@ -773,7 +773,8 @@ def ssh_options() -> list[str]:
     d = secrets_dir()
     proxy = f"/usr/bin/nc -U {shlex.quote(str(_paths()['ssh']))}"
     opts = {"BatchMode": "yes", "StrictHostKeyChecking": "yes",
-            "UserKnownHostsFile": str(d / "known_hosts"), "GlobalKnownHostsFile": "/dev/null",
+            # In double quotes: ssh reads this option as a list of files split at spaces.
+            "UserKnownHostsFile": f'"{d / "known_hosts"}"', "GlobalKnownHostsFile": "/dev/null",
             "HostKeyAlias": HOST_ALIAS, "UpdateHostKeys": "no", "IdentitiesOnly": "yes",
             "IdentityAgent": "none", "PasswordAuthentication": "no",
             "KbdInteractiveAuthentication": "no", "ForwardAgent": "no", "ForwardX11": "no",
@@ -899,6 +900,9 @@ def provision(*, progress=None, runner_=None) -> None:
     stamp = source_stamp(root)
     if state().get("source") == stamp and state().get("ready"):
         return
+    if not (root / "setup.sh").is_file():
+        raise MachineError("This copy of Haskap does not hold its Linux setup (setup.sh), so "
+                           "the Linux VM cannot be given Haskap's Linux side.")
     say("source")
     q = shlex.quote(str(root))
     # The Python environment made there (.venv) is kept across a new copy of the source.
