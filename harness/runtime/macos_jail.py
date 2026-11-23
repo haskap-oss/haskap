@@ -26,7 +26,8 @@
 #   ``/bin/sh -c`` before the program, since sandbox-exec has no --chdir.
 # * A folder covered empty and read-only (``--tmpfs X --remount-ro X``: a hidden skills folder,
 #   the computer's own build tools) is denied outright: it cannot be read, written or run.
-#   Linux shows it empty; here it is unreadable.
+#   Linux shows it empty; here it is unreadable. One that does not exist, inside a writable
+#   folder, is made as an empty folder and sealed instead, so it reads empty as on Linux.
 # * A sealed folder bound again read-only inside a writable one is a protected path
 #   (macos_seatbelt: writes and the unlinking of every folder on the way to it denied).
 # * No network ("--unshare-net", or no way out): the policy allows no socket at all. The way
@@ -506,9 +507,17 @@ def _build(layout: JailSpec, inner: Sequence[str], home: str, scratch: Path, rel
         elif op == "--tmpfs" and len(g) == 2:
             nxt = tuple(str(x) for x in groups[i + 1]) if i + 1 < len(groups) else ()
             if nxt == ("--remount-ro", g[1]):
-                # Covered empty and read-only (hidden): denied outright.
-                denied.append(g[1])
-                no_exec.append(os.path.realpath(g[1]))
+                if not os.path.lexists(g[1]) and any(_under(os.path.realpath(g[1]), w)
+                                                     for w in writable):
+                    # Hidden, but not there, in a writable folder: made empty and sealed, so
+                    # it reads as an empty folder as on Linux (a program that lists it is
+                    # not refused) and nothing can be put in it.
+                    os.makedirs(g[1], mode=0o700)
+                    sealed.append(os.path.realpath(g[1]))
+                else:
+                    # Covered empty and read-only (hidden): denied outright.
+                    denied.append(g[1])
+                    no_exec.append(os.path.realpath(g[1]))
                 i += 1
             elif any(_under(g[1], r) for r in roots):
                 dirs.append(mapped(g[1]))

@@ -192,6 +192,21 @@ def test_covered_places_are_denied(place):
         j.close()
 
 
+# A covered place that is not there, in a writable folder, is made empty and sealed: it reads
+# as an empty folder, as on Linux (Codex lists its agents folder and stops on a refusal).
+def test_a_covered_place_not_there_reads_empty_and_cannot_be_written(place):
+    hidden = place.work / "home" / "agents"
+    layout = jail.JailSpec(chdir=place.work, mounts=(
+        jail.rw(place.work), ("--tmpfs", str(hidden)), ("--remount-ro", str(hidden))))
+    j = build(place, layout)
+    try:
+        assert hidden.is_dir() and not any(hidden.iterdir())
+        assert f'(deny file-write* (subpath "{hidden.resolve()}"))' in j.policy
+        assert f'(deny file-read* file-write* (subpath "{hidden.resolve()}"))' not in j.policy
+    finally:
+        j.close()
+
+
 # A sealed folder (bound again read-only inside a writable one) cannot be written or moved.
 def test_sealed_inside_writable_is_protected(place):
     sealed = place.work / "links"
