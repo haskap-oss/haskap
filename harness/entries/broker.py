@@ -1808,7 +1808,9 @@ class Broker:
                 # Waits for any other Claude Code of the account where it may renew the sign-in.
                 got.signin.begin()
             watch = None
-            if got.memory_mb and got.win is None:
+            # A launch made by Launch has its Windows jail here (None elsewhere).
+            win = getattr(got, "win", None)
+            if got.memory_mb and win is None:
                 # Its whole jail in a scope of its own, held to its memory limit; systemd-run
                 # runs it in place, so its pid, signals and descriptors are unchanged.
                 from harness.runtime import memory_limit
@@ -1825,14 +1827,14 @@ class Broker:
                 # The jail itself starts with an environment of its own (START_ENV and the
                 # memory scope's bus), holding no token; its program's is written to the
                 # descriptor it inherits.
-                if got.win is not None:
+                if win is not None:
                     # Windows: its launcher reads the environment from the one handle it
                     # inherits (named in its plan), and holds the job every process of the
                     # jail is in (harness.runtime.windows_jail).
                     from harness.runtime import windows_jail
 
                     proc = windows_jail.popen(
-                        got.win, env_r, env={**START_ENV, **bus},
+                        win, env_r, env={**START_ENV, **bus},
                         stdin=subprocess.PIPE if stream else subprocess.DEVNULL,
                         stdout=subprocess.PIPE,
                         stderr=subprocess.PIPE if stream else subprocess.STDOUT)
@@ -1987,7 +1989,7 @@ class Broker:
                 guard.close()
             with self._lock:
                 self._procs.discard(proc)
-            if got.win is not None:
+            if win is not None:
                 from harness.runtime import windows_jail
 
                 windows_jail.ended(proc.pid)
