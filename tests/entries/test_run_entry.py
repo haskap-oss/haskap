@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import shutil
 import subprocess
@@ -308,3 +309,36 @@ def test_a_process_limited_entry_runs_in_its_scope_under_the_exec_check(world, t
     assert not used["exceeded"]
     record = world["run"] / "execve-audit.jsonl"
     assert record.is_file() and "echo_agent.py" in record.read_text()
+
+
+def test_on_a_mac_the_native_claude_codes_own_folder_may_be_read(world, tmp_path, monkeypatch):
+    # The native Mac app's Claude Code is kept under the person's home: its adapter binds its
+    # own version folder read-only, and the broker allows exactly that folder.
+    from harness.entries import registry
+    from harness.subscription import native_claude
+
+    folder = tmp_path / "native-claude" / "2.1.316"
+    folder.mkdir(parents=True)
+    (folder / "claude").touch()
+    monkeypatch.setattr(native_claude, "installed", lambda: {"binary": folder / "claude"})
+    real_get = registry.get
+
+    def get(eid, base=None):
+        e = real_get(eid, base)
+        if e is None or eid != "echo-agent":
+            return e
+        inst = e.manifest.install.model_copy(update={"toolchain": "claude-code"})
+        return dataclasses.replace(e, manifest=e.manifest.model_copy(update={"install": inst}))
+
+    monkeypatch.setattr(registry, "get", get)
+    req = {"op": "launch", "entry": "echo-agent",
+           "plan": {"argv": ["/usr/bin/python3", "-c", "1"], "env": {}, "chdir":
+                    str(world["run"] / "ws"), "ro": [str(folder)], "rw": [str(world["run"])]},
+           "proxy_socket": "/tmp/x.sock"}
+    try:
+        world["broker"].command(req)
+    except broker.Refused as exc:
+        assert "may not read" not in str(exc), exc
+    req["plan"]["ro"] = [str(folder.parent)]
+    with pytest.raises(broker.Refused, match="may not read"):
+        world["broker"].command(req)
