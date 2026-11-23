@@ -497,7 +497,7 @@ class Blueprint(BaseModel):
     loop: LoopSpec | None = None
     # What each outcome of the loop means for this work, in plain words.
     outcomes: dict[str, str] = Field(default_factory=dict)
-    # The published ideas that informed it (ids in docs/catalogue.md's
+    # The published ideas that informed it (ids in the catalog's
     # sources: S4.a, S6.b ...), each with what was taken from it.
     informed_by: tuple[str, ...] = ()
     # Where it runs among the others of a stack (loop blueprints have no

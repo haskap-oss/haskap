@@ -1,7 +1,7 @@
 # Model providers
 
 Haskap runs its agents on the models of the providers you connect in
-**Settings → Models & usage → Model providers**. Each provider has one card. A card holds one or
+**Settings > Models**. Each provider has one card. A card holds one or
 two connections. Each connection has its own credential, its own billing and
 its own **Use this connection** switch, and one connection never changes
 another.
@@ -19,6 +19,8 @@ another.
 | GLM (Z.ai) | GLM API (pay per use; International (z.ai) or China (bigmodel.cn)) | `ZAI_API_KEY` | Haskap's egress proxy | Experimental, no real request made yet |
 | Qwen (Alibaba Cloud) | Qwen API (Model Studio, pay per use; International (Singapore) or China (Beijing)) | `DASHSCOPE_API_KEY` | Haskap's egress proxy | Experimental, no real request made yet |
 | Gemini (Google) | Gemini API (AI Studio key, pay per use) | `GEMINI_API_KEY` | Haskap's egress proxy (chat through Google's OpenAI-compatible endpoint; an entry's own Gemini client through Haskap's Gemini route) | Experimental, no real request made yet |
+| GitHub Copilot | Subscription | **Sign in with GitHub** (the CLI's own device-code sign-in) | GitHub Copilot CLI 1.0.112 | Experimental |
+| Local model | Your own server, or one Haskap runs for you | none, or `LOCAL_MODEL_API_KEY` when your server needs one | Haskap's egress proxy | Experimental |
 
 The Qwen API's models are the Qwen models Model Studio's own list gives for the key's
 region (`GET /api/v1/models?providers=qwen`), each with its window and its price from that
@@ -34,15 +36,12 @@ The runtime versions are pinned in `config/toolchains.yaml`. Every connection
 had real requests on 2026-10-17 on an earlier revision, not re-run on this
 release's source ([How far it was verified](capabilities.md#how-far-it-was-verified)).
 
-Not supported: Gemini and Vertex AI
-([Unsupported connections](#unsupported-connections)).
-
 ## Before you connect
 
 * Sign in to Haskap as the owner ([Signing in](access.md#signing-in)).
   Connecting a provider is separate from that sign-in.
 * `./setup.sh` installs the runtimes of the subscription connections (Codex,
-  the Kimi Code CLI, Claude Code). It signs in to nothing, sends no model
+  the Kimi Code CLI, Claude Code, the GitHub Copilot CLI). It signs in to nothing, sends no model
   request and uses no quota. A card whose runtime is missing says so and gives
   the `./setup.sh install …` command.
 * Connecting sends no model request. Haskap never tests a key or a model by
@@ -53,8 +52,7 @@ Not supported: Gemini and Vertex AI
 A key typed on a card is saved in the data folder (`config/provider-keys.json`,
 mode 0600). Every sandbox hides that folder. Work started from the page uses
 the saved key and never an exported key. A key exported in a shell applies
-only to the `harness` commands started from that shell (for example
-the removed harness run command, the removed harness resume command, the removed harness spec command and the removed harness preflight command).
+only to the `harness` commands started from that shell.
 A new or replaced API key applies to the next conversation turn or run; a
 run that is running keeps the API key it started with. Haskap reads the GLM
 Coding Plan key again each time a session starts, so a replaced GLM key can
@@ -67,26 +65,23 @@ key at the provider.
 
 ## OpenRouter
 
-Open **Settings → Models & usage → Model providers → OpenRouter**, save your API key, then
-check the connection. Make keys at [OpenRouter](https://openrouter.ai/settings/keys).
-This connector is shared by the Linux, macOS and Windows desktop backends;
-it requires no provider CLI. A Mac connector does not enable the unfinished
-native workflow execution boundary described in [the Mac guide](macos-electron.md).
+Open **Settings > Models**, choose **Connect** on **OpenRouter**, save your API
+key, then check the connection. Make keys at
+[OpenRouter](https://openrouter.ai/settings/keys). It needs no provider CLI.
 
 Checking calls the authenticated `/api/v1/key` endpoint before reading the
 public model list. It makes no inference request. A valid key does not prove
 the account has credits or access to every listed model. Keys use the existing
 private provider store and are withheld from agents and the renderer.
 
-The curated catalogue includes Claude Haiku 5.5, Sonnet 5.5, Opus 5.5 and
-Sonnet 4.6; GPT-6.1 Sol, GPT-6 Astra, Sol and Luna; Kimi K3; GLM-5.3 and
-GLM-5.3-Flash. Availability still depends on OpenRouter. Haskap can suggest
+The models offered are a curated list in the model registry
+(`openrouter/...` records in `harness/catalog/models.yaml`). Availability still
+depends on OpenRouter. Haskap can suggest
 models for each role and fill untouched profiles when this connection becomes
 usable. Manually saved profiles stay saved. Model selection does not authorize
 charges: paid requests retain the approved API allowance and request limits.
 
-References retain the underlying model, for example
-`openrouter/anthropic/claude-sonnet-5.5`. Independent reviews still require a
+References retain the underlying model (`openrouter/<provider>/<model>`). Independent reviews still require a
 different training family. Claude on OpenRouter cannot independently review
 Claude on an Anthropic API or subscription connection. Automatic aliases and
 server-side model fallback lists are refused; failover between hosts serving
@@ -176,7 +171,7 @@ card's **Warning** says so; Haskap cannot change the setting
 1. Create an API key in the OpenAI platform and buy prepaid credits. OpenAI
    turns auto-reload on by default when you buy credits; turn it off if you do
    not want automatic purchases.
-2. On the **OpenAI** card, paste the key under **API · OpenAI**.
+2. On the **OpenAI** card, paste the key under **API**.
 3. Optional: choose **Advanced** and type the **Organization ID (optional)**
    and **Project ID (optional)**. They are needed only if you belong to
    several organizations or use a legacy user key; usage is billed to them.
@@ -229,7 +224,7 @@ The Kimi Platform connection is experimental.
 
 1. Create a key on the Kimi Platform (`platform.kimi.ai`, or `platform.kimi.com`
    for China) and recharge it (at least $1).
-2. On the **Kimi** card, paste the key under **API · Kimi Platform**.
+2. On the **Kimi** card, paste the key under **API**.
 3. Choose the **Region** the key was made on: **International
    (platform.kimi.ai)** or **China (platform.kimi.com)**.
 4. Choose **Save key**.
@@ -290,7 +285,7 @@ real request to Z.ai has been made from this release.
 1. Create a **Standard API Key** where your account is: `z.ai/manage-apikey/apikey-list`
    (International) or `bigmodel.cn/usercenter/proj-mgmt/apikeys` (China), and
    top up the balance.
-2. In **Settings, Models**, under **Connect another**, choose **Connect** on
+2. In **Settings > Models**, under **Connect another**, choose **Connect** on
    **GLM API**.
 3. Choose the **Region** the key was made on: **International (z.ai)** or
    **China (bigmodel.cn)**.
@@ -331,7 +326,7 @@ endpoint, as Z.ai documents it for Claude Code. Z.ai has no sign-in to run.
    bills a Standard key to your balance even through Claude Code, and Haskap
    cannot tell the two apart from the key.
 3. On the **GLM (Z.ai)** card, paste the key under
-   **Subscription · GLM Coding Plan**.
+   **Subscription**.
 4. Choose the **Region**: **International (z.ai)** or **China
    (bigmodel.cn)**. Haskap sends the requests to `api.z.ai` or
    `open.bigmodel.cn`.
@@ -362,10 +357,39 @@ for reviewer independence.
 
 **Disconnect** removes the saved key.
 
-## Unsupported connections
+## GitHub Copilot
 
-* **Gemini and Vertex AI**: a model of these providers is refused with the
-  reason, and no other model is substituted.
+GitHub Copilot is experimental. It runs through the pinned GitHub Copilot CLI,
+unmodified, in a sandbox of its own.
+
+1. Make sure the CLI is installed: `./setup.sh install copilot`.
+2. On the **GitHub Copilot** card, choose **Sign in with GitHub**. The card
+   shows a one-time code.
+3. Enter it at `github.com/login/device` in any browser and approve.
+4. The card shows your plan and its models.
+
+The sign-in is the CLI's own device-code login. The CLI keeps the credential
+in its own configuration folder in Haskap's data folder; Haskap never reads,
+asks for or shows it. The plan, the models and the premium-request or AI-credit
+usage come from the CLI. If paid usage past the plan is allowed for your
+account or organization, GitHub bills it; the card's **Warning** says so.
+
+## Local model
+
+A local model is an OpenAI-compatible model server on this computer or your
+network. In **Settings > Models**, choose **Connect** on **Local model**, then
+one of two ways:
+
+* **Your own server**: give its address and the names of the models it serves
+  (llama.cpp's server, Ollama, vLLM), and a key only when the server was
+  started with one.
+* **Haskap runs it for you**: install one of the pinned runtimes and download
+  one of its pinned models; each shows its size, the memory it needs and its
+  licence. Haskap starts the server when a request needs it.
+
+Requests go through Haskap's model proxy like every connection's, counted
+against the run's limits and priced at $0. A local model's family is the family
+of the weights it runs, for reviewer independence.
 
 ## Turning off and disconnecting
 
@@ -417,8 +441,8 @@ The answer comes from local records only (`harness/providers/availability.py`):
   (interactive or unattended), and for a reviewer the model is of another family than the candidate.
 
 A card asks about no agent: its models are Available or Unavailable for
-connection reasons alone. What an agent needs is checked in the **Agent
-profiles** pickers, in run setup and before each call. A choice that becomes
+connection reasons alone. What an agent needs is checked in the model
+pickers on **Agents and workflows**, in run setup and before each call. A choice that becomes
 Unavailable stays saved and says why.
 
 A connected card also shows **Last used successfully** with the time and model
@@ -445,7 +469,7 @@ your account").
 
 ### Refresh availability
 
-**Refresh availability** on **Agent profiles** checks every connection that is
+**Refresh availability** on **Agents and workflows** checks every connection that is
 connected and turned on (`harness/providers/catalog_refresh.py`):
 
 * it reads the model list where the table above says there is one;
@@ -470,7 +494,7 @@ shown as not supported by Haskap yet. It is never offered and never proposed:
 only models in the [model registry](#model-registry) can be chosen.
 
 Haskap reads a connection when you select **Refresh availability**. When
-**Agent profiles** opens, it reads only the connections that are due: last
+**Agents and workflows** opens, it reads only the connections that are due: last
 checked more than 24 hours ago, key saved or connected again since, or a
 different pinned runtime. Two refreshes of one connection within 10 minutes
 give the first answer again. Nothing polls in the background. The last results are kept in

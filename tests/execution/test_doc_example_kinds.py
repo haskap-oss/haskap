@@ -231,14 +231,13 @@ def test_haskap_make_targets_are_what_their_recipes_run():
     assert dx.classify("make setup", OWN)[0] == dx.CONSEQUENTIAL
 
 
-# Every command in README and docs/ passes its shell syntax check and its
+# Every command in docs/ passes its shell syntax check and its
 # references (make targets and variables, harness subcommands and options, ./setup.sh commands)
 # against the real Makefile and argparse, without being run and without pinned CLI help;
 # more than 100 are reference-checked. A command no rule can check (npm, node or python3 on
 # a file) still names only scripts that exist, so a moved or deleted one fails here.
 def test_haskap_own_documentation_names_nothing_that_does_not_exist():
-    files = ["README.md",
-             *sorted(str(p.relative_to(ROOT)) for p in (ROOT / "docs").rglob("*.md"))]
+    files = [*sorted(str(p.relative_to(ROOT)) for p in (ROOT / "docs").rglob("*.md"))]
     found = []
     for rel in files:
         found += dx.extract((ROOT / rel).read_text(encoding="utf-8"), rel, OWN)

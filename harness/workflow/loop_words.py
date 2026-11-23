@@ -2,7 +2,7 @@
 # Purpose: A loop blueprint's machine in words: what each kind of state does, its conditions and
 #   its endings, the order its states are read in, and its structure's digest.
 # Used by: harness.workflow.blueprints (loop_card, the Library's card of a loop workflow), the
-#   developer tools' catalogue (docs/catalogue.md).
+#   developer tools.
 # Moved from the old run page's loop graph (harness.ui.loop_graph, deleted with the run page,
 # M13 S4); goes with harness.workflow. Only words and an order: nothing runs or is written.
 

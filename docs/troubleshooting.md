@@ -17,7 +17,7 @@ Two commands give a first overview, on the execution computer, in the checkout:
 |---|---|
 | "Unknown option: ... ./setup.sh --help lists the options. Nothing was changed." | `./setup.sh` refuses an option it does not know before it installs anything. `-y` and `--yes` do not exist. Run `./setup.sh --help`. |
 | "--port needs a port number" | Give a number, for example `./setup.sh --port 8800`. |
-| "Haskap runs on Linux only" or "Haskap runs on x86_64 Linux only" | Haskap supports Linux on x86_64 and ARM64 (aarch64) only; ARM64 is not verified ([capabilities.md](capabilities.md#unsupported)). |
+| "Haskap runs on Linux only" or "Haskap runs on x86_64 Linux only" | Haskap supports Linux on x86-64, and ARM64 (aarch64) unverified; macOS and Windows are not supported ([capabilities.md](capabilities.md#unsupported)). |
 | "Run ./setup.sh as your own user, not as root" | Run it without `sudo`. It asks for sudo itself, only to install system packages. |
 | "Haskap's sandbox needs Landlock ABI 6" | The kernel is older than Linux 6.12. Use a newer kernel. Setup names one way each for Ubuntu 24.04 (the hardware-enablement kernel, `linux-generic-hwe-24.04`) and Debian 12 (a bookworm-backports kernel, or Debian 13); neither was verified. |
 | "Install these with your system's package manager" | Setup installs system packages itself only on Debian and Ubuntu. Install the packages it names, then run `./setup.sh` again. |
@@ -41,7 +41,7 @@ A runtime, Google Chrome or the CAD tools that fail to install (a dropped connec
 
 | CAD tools message | Cause and action |
 |---|---|
-| "The CAD tools are missing from this installation: run ./setup.sh to repair it." | The Design a CAD part workflow and the CAD agents need the CAD tools, and they are not installed or are damaged. Run `./setup.sh`: it installs the hash-pinned build123d/OCP wheels and viewer again. `./setup.sh status` says which and why. |
+| "The CAD tools are missing from this installation: run ./setup.sh to repair it." | The CAD tools are not installed or are damaged. Run `./setup.sh` (or `./setup.sh install cad`): it installs the hash-pinned build123d/OCP wheels and viewer again. `./setup.sh status` says which and why. |
 | "refused: the CAD tools would hold parts outside the licence policy" | The scan found an item outside `config/cad/licences.yaml`: plain GPL/AGPL, an unknown licence or an unknown native library. Unmodified upstream permissive, weak-copyleft, OFL and declared runtime-exception components are allowed as the policy describes. Nothing is marked installed. The message names the item; check `git status` for changed pins or policy, then restore the reviewed declaration or add a deliberate, reviewed pin and licence entry. |
 | "The PDF reader is not installed here" or "The spreadsheet reader is not installed here" (Read documents) | The document readers are not installed or are damaged. Run `./setup.sh` (or `./setup.sh install documents`). Word, OpenDocument and CSV files, Query data and Make charts work without them. |
 
@@ -49,9 +49,9 @@ A runtime, Google Chrome or the CAD tools that fail to install (a dropped connec
 
 * **Where the log is.** Haskap started by `./setup.sh` writes to `haskap-data/state/ui-<port>.log`. `make ui` runs Haskap in the terminal instead, with the log on the screen.
 * **After `git pull`.** Run `./setup.sh --restart`. It installs what changed and restarts Haskap when the running Haskap has no work of its own under way (a run, a resume or a conversation turn that it started). Otherwise it does not restart, and says so: run it again later. A run that an earlier Haskap started is not counted, and it keeps going across the restart. Without `--restart`, setup says when the running Haskap is from an earlier commit than the checkout.
-* **After a reboot.** Haskap is not a system service. Run `./setup.sh` to start it again. A run that the shutdown interrupted can be resumed ([workflows.md](workflows.md#recovery)).
+* **After a reboot.** Haskap is not a system service. Run `./setup.sh` to start it again (in the desktop app, **Start Haskap OSS**).
 * **Stopping Haskap.** Run `./setup.sh stop`. Runs it started keep going.
-* **An API key exported in the shell is not used by the app.** The Haskap that `./setup.sh` starts does not receive credentials from the shell environment, and work started from the page never receives an exported key. Save keys in **Settings → Models & usage → Model providers** ([providers.md](providers.md)). An exported key applies only to commands started from that shell (`.venv/bin/harness ...`).
+* **An API key exported in the shell is not used by the app.** The Haskap that `./setup.sh` starts does not receive credentials from the shell environment, and work started from the page never receives an exported key. Save keys in **Settings > Models** ([providers.md](providers.md)). An exported key applies only to commands started from that shell (`.venv/bin/harness ...`).
 
 ## Data in haskap-data
 
@@ -117,64 +117,23 @@ Agent tools and checks run in the sandbox ([security.md](security.md#sandbox)). 
 * **A command in an agent's terminal or a check cannot reach a host ("Permission denied", a 403, "resolves to ... a private address").** Network access depends on the agent's web search permission and on the process ([security.md](security.md#network-permissions)). A package index on a private address needs `HASKAP_PRIVATE_INDEXES`.
 * **`make sandbox-check` lists something as REACHABLE.** Something agents must not see is visible inside the sandbox. Do not run tasks until it is fixed. The line names the path.
 
-## Choosing a repository
-
-* **The start page asks for a repository after Haskap starts again.** Haskap keeps the repository you chose last (its folder and test command, never a token) and chooses it again when it starts, with the same checks. When it cannot, the start page says why: for example, the folder is gone, or the repository came from GitHub and GitHub is not connected. Choose a repository again.
-* **"the test runner could not be checked in the sandbox" or "`<command>` could not be executed".** Haskap runs the test command's program inside the sandbox, against the repository read-only. Type the command the repository really uses, then choose the repository again. A `src/` layout that is not installed needs the source directory on the path, for example `PYTHONPATH=src python -m pytest -q tests`.
-* **The GitHub dialog shows an error.** The message says whether the token, the repository or the network failed. A fine-grained token needs Contents and Pull requests (read and write) on the repository. Where the token cannot read the branch protection, the checks or the commit statuses, the **Approve** tab shows them as unknown, and a merge or a direct commit is not offered without them, or needs an extra confirmation.
-
 ## Runs, approval and publishing
 
-* **A run stopped, crashed, or the computer slept.** Open the run and click **Resume** ([workflows.md](workflows.md#recovery)).
-* **"The repository has moved on" on a paused run.** [workflows.md](workflows.md#recovery).
-* **A run refuses to start with `settings.sha256`.** A setting that the saved workflow records (a model, a limit, a gate rule, the test command) changed after setup. Open the task again and start a new run.
-* **"Blocked", "Changes needed", "Final checks did not pass. Approval unavailable.", "Not approvable under current rules" or "Validity can't be established".** The page names each reason ([workflows.md](workflows.md#review-and-approval), [artifacts.md](artifacts.md#evidence)).
-* **The Approve tab refuses a Git operation.** The message says why and what to do; nothing was pushed or merged at that step ([Publishing](workflows.md#publishing)):
-  * The branch name exists on GitHub: choose another name. The page offers a free one. Haskap never overwrites a branch.
-  * The branch moved, or has commits that the approved commit does not have: publish to a new branch, or run the task again on that branch.
-  * The default branch is protected, or its protection is unknown: a direct commit is refused, or needs the extra confirmation. Publish to a branch and open a pull request instead.
-  * The base branch moved after the checks ran: approve against its new head (**Publish anyway**), or run the task again.
-  * The repository is empty: approve the first base commit together with the operation. A repository whose default branch already holds Haskap's empty base commit (an earlier publication created it) needs none.
-  * No GitHub account is connected, or another account is connected than the one the commit was approved as: connect GitHub, then approve again.
-  * What you approved is not what would be done now (the candidate, the commit, the texts or the sentence changed): reload the run, read it again and approve again.
-  * An acceptance criterion failed: a failed criterion cannot be accepted as incomplete. Change the task or the code and run it again.
-* **A Git operation failed partway (network, rate limit, pull request not opened, Haskap restarted).** Click **Try again** on the Approve tab. Haskap continues the same authorization and reuses the commit, the pushed branch and an open pull request, so nothing is made twice ([Failures, retries and restarts](workflows.md#failures-retries-and-restarts)).
-* **GitHub refused the push (a branch rule such as GH006, a hook, a branch that moved).** The Approve tab quotes GitHub's reason and offers no Try again: the same push would be refused again. Choose another branch name or another action and approve again; for a branch that moved, click **Read the branches again** first ([Failures, retries and restarts](workflows.md#failures-retries-and-restarts)).
-* **Submit changes stays disabled.** Describe what you want changed first; an empty request is not sent.
-* **"the run's state changed since this page read it" or "the candidate is ... not the ... this request names".** Another tab or window decided first, or the page shows an older candidate. Nothing was recorded and your text is kept. Click **Read the candidate again**, then decide again.
-* **"changes are already requested for this candidate".** A revision of it is already under way. Follow it on the Approve tab, and request further changes on the revised candidate.
-* **The revision did not start.** The Approve tab says why: too few model requests are left (approve a larger budget there, [billing-and-limits.md](billing-and-limits.md#revision-requests)), the task has had its most revisions (Settings → Models & usage → Usage limits, **Revisions per task (Request changes)**), no Haskap is set up (choose its model in the model picker under the message box), or the run is a loop workflow or was started without a task file, which cannot be revised. You can still approve the candidate as it is.
-* **The revision did not finish.** The Approve tab says why. **Try again** continues a stopped planning turn or a planned revision that did not start; a stopped revision run continues when you resume it. You can also approve the earlier candidate, or request changes again ([Revisions](workflows.md#review-and-approval)).
-* **Merge pull request stays disabled.** The **Merge** section lists each precondition that is not met: a draft (use **Mark ready for review**), checks pending or failed, reviews required, conflicts, or a head that is not the approved commit. Resolve it on GitHub, then reload.
+* **A run stopped for your approval.** The run page says what it is waiting for ("Stopped for your approval: ..."). Nothing goes on until you answer there.
+* **"Nothing here can be published."** The run made no change that can go to GitHub, or no GitHub repository is connected.
+* **The GitHub dialog shows an error.** The message says whether the token, the repository or the network failed. A fine-grained token needs Contents and Pull requests (read and write) on the repository.
+* **A push or pull request is refused.** The run page quotes GitHub's reason. Haskap never force-pushes or overwrites a branch: choose another branch name, or resolve the problem on GitHub and try again.
 
-## Remote access and SSH
+## Remote access
 
 * **Another device shows a connection error.** The execution computer is off or off the network.
 * **"Haskap is not responding on the execution computer".** The gateway runs, but Haskap does not. Start Haskap there; the page reconnects.
 * **A certificate warning on another device.** The device does not trust the gateway's root, or another server answers. Do not continue. Compare the fingerprint ([remote.md](remote.md#https-gateway)).
 * **"cross-site request from port ..." through an SSH tunnel.** Use the same port on both sides of the tunnel ([remote.md](remote.md#ssh-tunnel)).
-* **An SSH host shows Host key changed, Not trusted yet, Key refused, Unreachable or Key file unusable.** The card's last check says why and what to do ([remote.md](remote.md#ssh-hosts)). **Key file unusable** also covers a key file that changed after the host was added. Running work on an SSH host is not implemented.
 
-## Troubleshooting a run or a conversation
+## Troubleshooting a conversation
 
-The menu of a run, and of a conversation, has a **Troubleshooting** entry. It opens a readable account built only from that run's own records, never from today's settings, and **Download troubleshooting report** saves the same account with every record behind it as a JSON file you can give to someone.
-
-For a run, the account shows:
-
-* a headline and what to do next; a record with damaged lines and a historical record are read-only (a record made by an unsupported development version has no account: it is not shown), and the last ending they record is under **Last recorded ending**;
-* **What failed**: the agent, its model and connection, and the message;
-* **Agents, models and connections**: what each agent was set to use at Start, and what actually ran;
-* **Fallbacks and limits**: each move to a backup and why, each backup ruled out, each limit or refusal with the reset time the provider gave;
-* **Spending**: the API spending limit and what was spent, calculated from token counts at the run's pinned prices (not an invoice);
-* **Pictures**: which model read each picture, on which connection;
-* **Helpers**: the tree of helpers, with each one's model, connection and outcome;
-* **Saved work and what to do next**: candidates kept, the checkpoint of a pause, and what the run offers now;
-* **Integrity of the record**: whether the post-run validation passed, failed or is incomplete, not recorded, unknown or pending, with its reason;
-* **What this report cannot show**: missing, damaged or unreadable files and records that name another run.
-
-Identifiers (agent ids, connection ids, failure codes, raw provider messages) are under **Technical details**, and the events are under **Recorded events**. A conversation's entry shows Haskap as it was fixed when the conversation opened, how its last turn ended, what it spent, how pictures were read, and the runs it led to.
-
-The report is bound to the run it was asked for: the page refuses a report whose `run_id` is not the one it asked for, and records in the run's folder that name another run are listed as such.
+The menu of a conversation has a **Troubleshooting** entry. It opens a readable account built only from that conversation's own records, never from today's settings: **Haskap** as it was fixed when the conversation opened, **The last turn** (what failed, with its provider and model), **Spending**, **Pictures** (which model read each picture), **Runs it led to**, and **What this report cannot show**. Identifiers and raw provider messages are under **Technical details**. **Download troubleshooting report** saves the same account with the records behind it as a JSON file you can give to someone.
 
 ### What is removed from the report
 
@@ -205,10 +164,11 @@ Run these on the execution computer, in the checkout.
 | `./setup.sh stop` | Stop the Haskap that `./setup.sh` started. Runs keep going |
 | `./setup.sh link` | A new setup link for the running Haskap (first run only) |
 | `./setup.sh recover-owner` | A recovery link: a new password for the owner after a code emailed to the owner (it can also repair the mail settings) |
-| `./setup.sh install NAME...` | Install one part again: `node`, `codex`, `kimi-code`, `claude-code`, `pnpm`, `chrome`, `cad`, `documents`, `git` (`./setup.sh install claude-code --wait 600` first waits up to 600 seconds for its running sessions) |
+| `./setup.sh check [--json]` | Only check this computer; installs nothing and never asks for sudo |
+| `./setup.sh install NAME...` | Install one part again: `node`, `codex`, `kimi-code`, `claude-code`, `pnpm`, `copilot`, `chrome`, `cad`, `documents`, `writing`, `tool-search`, `voice`, `ffmpeg`, `git`, `incus`, `ansible`, `entry:<id>`, `entries:popular`, `entries:all` (`./setup.sh install claude-code --wait 600` first waits up to 600 seconds for its running sessions) |
 | `./setup.sh --help` | Every command and option |
 
-Options of `./setup.sh` with no command: `--port N`, `--no-browser`, `--no-start` (install only), `--required-only` (install only what Haskap cannot start without: no runtimes, Google Chrome or CAD tools), `--restart` (restart a running Haskap for this checkout when it is idle). Once `.venv` exists, these commands run `.venv/bin/harness setup`.
+Options of `./setup.sh` with no command: `--port N`, `--no-browser`, `--no-start` (install only), `--required-only` (install only what Haskap cannot start without: no catalog entry), `--size light|medium|full` (install exactly one size), `--restart` (restart a running Haskap for this checkout when it is idle). Once `.venv` exists, these commands run `.venv/bin/harness setup`.
 
 `.venv/bin/harness` commands (each has `--help`):
 
@@ -226,5 +186,7 @@ Options of `./setup.sh` with no command: `--port N`, `--no-browser`, `--no-start
 | `harness usage refresh` | Read each subscription's plan tier and quota now (metadata only, no model request) |
 | `harness usage show` | Show the last reading; nothing is sent |
 | `harness usage endpoints` | List what `harness usage refresh` calls; nothing is sent |
+| `harness entries list` | The catalog's entries and where they work; `harness entries --help` for the others |
+| `harness machines --help` | This PC and the other computers steps can run on ([machines.md](machines.md)) |
 | `harness sandbox-check` | What an agent inside the sandbox can reach (`make sandbox-check`) |
 | `harness ui --port 8770 --open` | Run Haskap in this terminal (`make ui`); while no owner exists, prints a setup link when its output is a terminal, and with `--open` opens the setup page. Stop a background Haskap on the same port first (`./setup.sh stop`) |
