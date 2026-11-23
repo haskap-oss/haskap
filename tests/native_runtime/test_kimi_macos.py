@@ -263,7 +263,9 @@ class Launch(unittest.TestCase):
     @unittest.skipUnless(sys.platform == "darwin", "macOS")
     def test_jail_argv_builds_the_checked_policies(self):
         ks._dirs()
-        with patch.object(kimi_macos, "readiness", return_value=(True, "")):
+        # The gate is given only outside local-only mode, which the test session sets.
+        with patch.object(kimi_macos, "readiness", return_value=(True, "")), \
+                patch.object(kimi_macos, "_local_only", return_value=False):
             lst = kimi_macos.listener()
             self.addCleanup(lst.close)
             port = lst.getsockname()[1]
