@@ -302,7 +302,7 @@ def test_a_live_call_keeps_its_conversations_session_open(tmp_path, monkeypatch)
 
     now = [100_000.0]
     monkeypatch.setattr(conversation, "_clock", lambda: now[0])
-    cid, op, made = _conversation(tmp_path, [[("text", "On the call.")]])
+    cid, op, _made = _conversation(tmp_path, [[("text", "On the call.")]])
     c = _start(tmp_path, cid, op)
     c.route("Hello there.", spoken=True)
     live = conversation._LIVE[cid]
