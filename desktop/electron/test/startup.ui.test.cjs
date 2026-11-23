@@ -115,7 +115,7 @@ test('backend failure status automatically reveals the diagnostic log',()=>{
   assert.equal(ui.details.open,true);assert.equal(ui.elements.log.textContent,'Access denied');
 });
 test('failure messages are preserved even when the backend sends no log',()=>{
-  const ui=fixture();ui.status({busy:false,message:'The local workspace stopped responding.'});
+  const ui=fixture();ui.status({busy:false,message:'Haskap OSS stopped responding.'});
   assert.match(ui.elements.log.textContent,/stopped responding/);
   assert.equal(ui.details.open,true);
 });

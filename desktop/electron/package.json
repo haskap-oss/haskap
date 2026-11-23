@@ -3,7 +3,7 @@
   "productName": "Haskap OSS",
   "desktopName": "Haskap.desktop",
   "version": "0.5.0-alpha.1",
-  "description": "Haskap's shared desktop host for its canonical local workspace",
+  "description": "Open-source AI agents and workflows, run on this computer",
   "author": "Haskap contributors",
   "homepage": "https://github.com/haskap-oss/Haskap",
   "license": "MIT",

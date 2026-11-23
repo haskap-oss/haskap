@@ -14,14 +14,18 @@
 #               "done_bytes", "failed": <how many of its items did not install>}],
 #    "done_bytes", "total_bytes", "percent"}
 # Progress is what has actually happened: a part or catalog entry finished counts its whole
-# size; the one being installed counts how much free disk space it has taken since it started
-# (statvfs of the folder entries install into), never more than 95% of its size until it
-# finishes. Nothing advances on a timer of its own.
+# size; the one being installed counts the bytes of the folders it has made in the install
+# root since it started (its own staging and install folders, so other programs' disk writes
+# never count), or, when it has made none there yet, how much free disk space it has taken.
+# Either way never more than 95% of its size until it finishes; a part at that ceiling that is
+# still writing is marked "finishing", so the app says so instead of showing a still number.
+# Nothing advances on a timer of its own.
 
 from __future__ import annotations
 
 import json
 import os
+import stat
 import threading
 import time
 from pathlib import Path
@@ -51,6 +55,50 @@ def read(where: Path | None = None) -> dict | None:
 
 # Returns: The free disk space where catalog entries and tools are installed (the toolchains
 #   root, or the nearest folder above it that exists), in bytes; None when it cannot be read.
+# Returns: The install root whose new folders an item's progress counts
+#   (harness.runtime.toolchains.install_root()), or None when it cannot be named.
+def _root() -> Path | None:
+    try:
+        from harness.runtime import toolchains
+
+        return Path(toolchains.install_root())
+    except Exception:  # noqa: BLE001 - progress never stops setup
+        return None
+
+
+# Returns: The folders an item may make in ``root``: its top folders and those under entries/
+#   (an entry's own folder), as a set of paths; empty when it cannot be read.
+def _tops(root: Path | None) -> set[Path]:
+    out: set[Path] = set()
+    if root is None:
+        return out
+    try:
+        for top in os.scandir(root):
+            out.add(Path(top.path))
+            if top.name == "entries" and top.is_dir(follow_symlinks=False):
+                out.update(Path(e.path) for e in os.scandir(top.path))
+    except OSError:
+        pass
+    return out
+
+
+# Returns: The bytes of the regular files under ``where`` (links never followed, a file
+#   counted once however many names it has).
+def _tree_bytes(where: Path) -> int:
+    total, seen = 0, set()
+    for base, dirs, files in os.walk(where, followlinks=False):
+        for name in files:
+            try:
+                st = os.lstat(os.path.join(base, name))
+            except OSError:
+                continue
+            if (st.st_ino, st.st_dev) in seen or not stat.S_ISREG(st.st_mode):
+                continue
+            seen.add((st.st_ino, st.st_dev))
+            total += st.st_size
+    return total
+
+
 def _free() -> int | None:
     from harness.entries import sizes
 
@@ -65,8 +113,9 @@ class Progress:
     # ``parts``: harness.setup_sizes.parts(size): [{"id", "name", "bytes"}] in install order.
     # ``free``: reads the free space (for tests); ``where``: the file (default path()).
     def __init__(self, size: str, parts: list[dict], *, where: Path | None = None,
-                 free=_free, sample: float = SAMPLE_SECONDS):
+                 free=_free, sample: float = SAMPLE_SECONDS, root=_root):
         self.where = Path(where or path())
+        self.root = root
         self.size = size
         self.free = free
         self.sample = sample
@@ -140,8 +189,10 @@ class Progress:
                 return
             p["state"] = "active"
             size = p["bytes"] - p["done_bytes"] if nbytes is None else int(nbytes or 0)
+            here = self.root() if callable(self.root) else self.root
             self._item = {"part": pid, "bytes": max(size, 0), "base": p["done_bytes"],
-                          "free0": self.free()}
+                          "free0": self.free(), "root": here, "before": _tops(here),
+                          "last": None}
         self._start_meter()
         self.write()
 
@@ -153,6 +204,7 @@ class Progress:
                 return
             p["done_bytes"] = item["base"] + (item["bytes"] if ok else 0)
             p["failed"] += 0 if ok else 1
+            p.pop("finishing", None)
             self._item = None
         self.write()
 
@@ -167,6 +219,7 @@ class Progress:
                 p.update(state="done", done_bytes=p["bytes"])
             else:
                 p["state"] = "failed"
+            p.pop("finishing", None)
             if self._item and self._item["part"] == pid:
                 self._item = None
         self.write()
@@ -187,14 +240,24 @@ class Progress:
     def sample_once(self) -> None:
         with self._lock:
             item = self._item
-            if item is None or item["free0"] is None:
-                return
-            now = self.free()
+        if item is None:
+            return
+        made = _tops(item.get("root")) - item.get("before", set())
+        taken = sum(_tree_bytes(d) for d in made) if made else None
+        if taken is None:
+            now = self.free() if item["free0"] is not None else None
             if now is None:
                 return
-            p = self._part(item["part"])
             taken = max(0, item["free0"] - now)
-            p["done_bytes"] = item["base"] + min(taken, int(item["bytes"] * CEILING))
+        with self._lock:
+            if self._item is not item:
+                return
+            p = self._part(item["part"])
+            cap = int(item["bytes"] * CEILING)
+            # At the ceiling and still writing: finishing, not stuck.
+            p["finishing"] = taken >= cap and item["last"] is not None and taken != item["last"]
+            item["last"] = taken
+            p["done_bytes"] = item["base"] + min(taken, cap)
         self.write()
 
     def _start_meter(self) -> None:

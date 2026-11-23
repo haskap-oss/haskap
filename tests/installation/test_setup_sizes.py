@@ -199,7 +199,7 @@ def test_the_progress_file_shows_real_progress(tmp_path):
         {"id": "haskap", "name": "Haskap", "bytes": 100},
         {"id": "clients", "name": "Model clients", "bytes": 1000},
         {"id": "entries", "name": "Catalog entries (2)", "bytes": 900}],
-        where=where, free=lambda: free["now"], sample=0)
+        where=where, free=lambda: free["now"], sample=0, root=None)
     data = setup_progress.read(where)
     assert data["parts"][0]["state"] == "done" and data["percent"] == 5
     prog.begin("clients")
@@ -224,6 +224,41 @@ def test_the_progress_file_shows_real_progress(tmp_path):
     data = setup_progress.read(where)
     assert data["state"] == "stopped" and all(p["state"] != "active" for p in data["parts"])
     assert not [p for p in where.parent.iterdir() if p.name.startswith(".")], "no temporary left"
+
+
+# Checks that an item counts the folders it makes in the install root (not other programs' disk
+# writes, which move the free space), and that at its 95% ceiling, still writing, its part
+# says "finishing" instead of standing still.
+def test_progress_counts_the_items_own_folders_and_says_finishing(tmp_path):
+    root = tmp_path / "toolchains"
+    (root / "entries" / "old").mkdir(parents=True)
+    (root / "node").mkdir()
+    free = {"now": 10_000_000}
+    prog = setup_progress.Progress("medium", [{"id": "tool-search", "name": "Tool search",
+                                               "bytes": 1000}],
+                                   where=tmp_path / "p.json", free=lambda: free["now"],
+                                   sample=0, root=lambda: root)
+    prog.begin("tool-search")
+    free["now"] -= 900_000          # another program writes: not counted
+    stage = root / ".tool-search-x"
+    stage.mkdir()
+    (stage / "a.bin").write_bytes(b"x" * 300)
+    (stage / "link").symlink_to(stage / "a.bin")
+    prog.sample_once()
+    part = setup_progress.read(tmp_path / "p.json")["parts"][0]
+    assert part["done_bytes"] == 300 and not part.get("finishing"), part
+    (stage / "b.bin").write_bytes(b"x" * 700)
+    prog.sample_once()                # past its ceiling and still writing: finishing
+    part = setup_progress.read(tmp_path / "p.json")["parts"][0]
+    assert part["done_bytes"] == 950 and part["finishing"] is True, part
+    (stage / "c.bin").write_bytes(b"x" * 100)
+    prog.sample_once()
+    part = setup_progress.read(tmp_path / "p.json")["parts"][0]
+    assert part["done_bytes"] == 950 and part["finishing"] is True, part
+    prog.sample_once()                # nothing new written: not finishing, just at the ceiling
+    assert not setup_progress.read(tmp_path / "p.json")["parts"][0]["finishing"]
+    prog.finish("tool-search")
+    assert "finishing" not in setup_progress.read(tmp_path / "p.json")["parts"][0]
 
 
 # Checks that a failed entry counts nothing and is told in its part's "failed".

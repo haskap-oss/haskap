@@ -48,9 +48,9 @@ function refusalMessage(value){
   if(value.source_valid===false)return 'Haskap could not start because some of its app files are missing. '+reinstall;
   const type=typeof value.error_type==='string'&&/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(value.error_type)?value.error_type:'';
   if(type==='PermissionError')return 'Haskap could not start because it cannot write to its data folder in ~/Library/Application Support. Check that the Haskap folders there belong to you, then try again.';
-  if(type==='OSError')return 'Haskap could not start its local workspace (OSError). If an older Haskap is still open, quit it, then try again.';
-  if(type)return 'Haskap could not start its local workspace ('+type+'). Try again. If it keeps happening, reinstall Haskap and include this name when you report it.';
-  return 'Haskap could not start its local workspace. Try again. If it keeps happening, reinstall Haskap.';
+  if(type==='OSError')return 'Haskap OSS could not start (OSError). If an older Haskap is still open, quit it, then try again.';
+  if(type)return 'Haskap OSS could not start ('+type+'). Try again. If it keeps happening, reinstall Haskap and include this name when you report it.';
+  return 'Haskap OSS could not start. Try again. If it keeps happening, reinstall Haskap.';
 }
 function handshake(line){
   let value;try{value=JSON.parse(line);}catch{return null;}

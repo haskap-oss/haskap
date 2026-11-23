@@ -70,7 +70,7 @@ function progressFile(dataHome){return path.join(dataHome,'state',PROGRESS);}
 function readProgress(dataHome){
   const raw=readJSON(progressFile(dataHome));if(!raw||typeof raw!=='object'||!size(raw.size))return null;
   return{size:raw.size,state:RUN_STATES.includes(raw.state)?raw.state:'installing',percent:Math.min(100,count(raw.percent)),
-    parts:(Array.isArray(raw.parts)?raw.parts:[]).slice(0,20).map(p=>({id:text(p&&p.id,40),state:PART_STATES.includes(p&&p.state)?p.state:'waiting',bytes:count(p&&p.bytes),done_bytes:count(p&&p.done_bytes),failed:count(p&&p.failed)}))};
+    parts:(Array.isArray(raw.parts)?raw.parts:[]).slice(0,20).map(p=>({id:text(p&&p.id,40),state:PART_STATES.includes(p&&p.state)?p.state:'waiting',bytes:count(p&&p.bytes),done_bytes:count(p&&p.done_bytes),failed:count(p&&p.failed),finishing:Boolean(p&&p.finishing===true)}))};
 }
 // What the startup window shows while ``chosen`` installs: one row per part of the size (its
 // name and size from install_sizes.json), each with the state and bytes setup last wrote; the
@@ -78,7 +78,7 @@ function readProgress(dataHome){
 function progressView(offer,chosen,file){
   const parts=offer.sizes[chosen].parts;const mine=file&&file.size===chosen?file:null;
   const rows=parts.map(part=>{const got=mine&&mine.parts.find(p=>p.id===part.id);const bytes=got&&got.bytes?got.bytes:part.bytes;
-    return{id:part.id,name:part.name,bytes,state:got?got.state:'waiting',done_bytes:got?Math.min(got.done_bytes,bytes):0,failed:got?got.failed:0};});
+    return{id:part.id,name:part.name,bytes,state:got?got.state:'waiting',done_bytes:got?Math.min(got.done_bytes,bytes):0,failed:got?got.failed:0,finishing:Boolean(got&&got.state==='active'&&got.finishing)};});
   const total=rows.reduce((sum,row)=>sum+row.bytes,0),done=rows.reduce((sum,row)=>sum+(row.state==='done'?row.bytes:row.done_bytes),0);
   const state=mine?mine.state:'installing';
   return{size:chosen,state,rows,done_bytes:done,total_bytes:total,percent:state==='done'?100:total?Math.min(99,Math.floor(done*100/total)):0};

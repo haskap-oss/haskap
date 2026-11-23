@@ -51,7 +51,7 @@ function stepView(n,heading,words){
   if(left){document.getElementById('requirements-panel').hidden=true;requirementsToggle.setAttribute('aria-expanded','false');}
   flow.replaceChildren();loading('');
 }
-function showFirst(){view='first';stepView(0,'Your local workspace','');}
+function showFirst(){view='first';stepView(0,'Set up Haskap OSS','');}
 // Step 2: setup.sh's checks of this computer (nothing downloads), then the sizes.
 async function runCheck(){
   view='check';stepView(1,'Checking this computer','Nothing has downloaded yet.');loading('Checking…');
@@ -127,15 +127,16 @@ async function beginInstall(id){
   try{await window.haskapDesktop.install(id);}
   catch(error){appendLog('\n'+String(error&&error.message||error)+'\n');showStopped();}
 }
-// Step 4: the loader, the overall bar with percent and time left, one row per part, Close the
-// window; the rows are what setup's progress file says, nothing else.
+// Step 4: the loader, the overall bar with percent and time left, one row per part (the
+// window's own close hides it; installing carries on); the rows are what setup's progress file
+// says, nothing else. A part at its ceiling that is still writing says Finishing, its bar moving.
 function showInstall(id){
   view='install';chosen=id;samples=[];const name=offer?offer.sizes[id].name:id[0].toUpperCase()+id.slice(1);
   stepView(3,'Installing '+name,'You can close this window. Installing carries on, and if it stops it picks up where it left off.');loading('Installing');
   const bar=el('progress','overall');bar.max=100;bar.value=0;bar.setAttribute('aria-label','Installed so far');
   const said=el('p','overall-said','Starting…'),rows=el('ul','parts'),stopped=el('div','stopped');stopped.hidden=true;
   install={bar,said,rows,stopped};
-  flow.append(bar,said,rows,stopped,button('Close the window',false,()=>window.haskapDesktop.closeWindow()));
+  flow.append(bar,said,rows,stopped);
   if(offer)paint({rows:offer.sizes[id].parts.map(p=>({...p,state:'waiting',done_bytes:0})),percent:0,done_bytes:0,total_bytes:offer.sizes[id].bytes});
 }
 function left(progress){
@@ -151,9 +152,9 @@ function paint(progress){
   install.rows.replaceChildren(...progress.rows.map(row=>{
     const item=el('li'),head=el('div','part'),done=row.state==='done';item.dataset.state=row.state;
     const name=el('span','part-name');if(done)name.append(el('span','mark mark-ok','✓'));name.append(row.name);
-    const words=done?(row.failed?'done ('+row.failed+' did not install)':'done'):row.state==='failed'?'did not install':row.state==='active'?size(row.done_bytes)+' of '+size(row.bytes):'waiting';
+    const words=done?(row.failed?'done ('+row.failed+' did not install)':'done'):row.state==='failed'?'did not install':row.state==='active'?(row.finishing?'Finishing…':size(row.done_bytes)+' of '+size(row.bytes)):'waiting';
     head.append(name,el('span','part-state',words));item.append(head);
-    if(row.state==='active'){const bar=el('progress');bar.max=row.bytes||1;bar.value=row.done_bytes;item.append(bar);}
+    if(row.state==='active'){const bar=el('progress');if(!row.finishing){bar.max=row.bytes||1;bar.value=row.done_bytes;}item.append(bar);}
     return item;}));
 }
 function showStopped(){

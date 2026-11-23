@@ -41,7 +41,7 @@ test('first start: the steps, Start goes to the computer check, whose results an
   const ui=startupWindow();ui.status({message:'Ready to start Haskap.',busy:false,setup:{mode:'first'}});
   assert.deepEqual(pills(ui).map(p=>p.words),['1. First start','2. Check this computer','3. Choose what to install','4. Installing','5. Set up the owner']);
   assert.equal(pills(ui).find(p=>p.on).words,'1. First start');
-  assert.equal(ui.el['welcome-title'].textContent,'Your local workspace');assert.equal(ui.el.start.textContent,'Start Haskap OSS');assert.equal(ui.el['first-note'].hidden,false);
+  assert.equal(ui.el['welcome-title'].textContent,'Set up Haskap OSS');assert.equal(ui.el.start.textContent,'Start Haskap OSS');assert.equal(ui.el['first-note'].hidden,false);
   await ui.el.start.onclick();await tick();
   assert.equal(ui.calls.check,1);assert.equal(ui.calls.start,0,'nothing starts before a size is chosen');
   assert.equal(pills(ui).find(p=>p.on).words,'2. Check this computer');
@@ -114,7 +114,12 @@ test('installing: the rows, the bar and the percent are what the progress file s
   assert.equal(all(rows[1],x=>x.tagName==='PROGRESS').length,1,'the active part has its own bar');
   const bar=byClass(ui.el.flow,'overall')[0];assert.equal(bar.value,progress.percent);
   assert.equal(text(byClass(ui.el.flow,'overall-said')[0]),progress.percent+'% · working out the time left','no time is made up before setup has moved');
-  buttonNamed(ui.el.flow,'Close the window').onclick();assert.equal(ui.calls.closed,1);
+  assert.equal(all(ui.el.flow,x=>x.tagName==='BUTTON'&&x.textContent==='Close the window').length,0,'the window closes with its own control');
+  // A part at its ceiling, still writing: Finishing, its bar moving (no value).
+  const fin=progressFrom({format:1,size:'medium',state:'installing',percent:5,parts:[{id:'haskap',state:'done',bytes:0,done_bytes:0},{id:'clients',state:'active',bytes:parts[1].bytes,done_bytes:parts[1].bytes,finishing:true}]});
+  ui.status({busy:true,message:'Installing Haskap…',setup:{mode:'resume',size:'medium',installing:true},progress:fin});
+  const finRow=byClass(ui.el.flow,'parts')[0].children[1];assert.equal(text(byClass(finRow,'part-state')[0]),'Finishing…');
+  assert.equal(all(finRow,x=>x.tagName==='PROGRESS')[0].value,undefined,'a moving bar, no number');
   // Stopped: what finished is kept, and Try again installs the same size.
   ui.status({busy:false,message:'Installing could not finish. It picks up where it left off when you try again; see Startup details.',setup:{mode:'resume',size:'medium',installing:true,failed:true},progress});
   assert.equal(ui.el['startup-details'].open,true);assert.match(text(ui.el.flow),/picks up where it left off/);
