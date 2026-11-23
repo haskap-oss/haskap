@@ -1,0 +1,185 @@
+# adapters/hyperframes_adapter/manifest.yaml
+# Purpose: HyperFrames ("Make a video from HTML"): heygen-com/hyperframes at its release v0.9.85,
+#   given to a host agent (Claude Code or Codex), offline. The agent writes the video as an HTML
+#   composition (a page whose elements have data-start and data-duration, animated with GSAP) and
+#   renders it with HyperFrames's own CLI, in the pinned Chrome Headless Shell and the pinned
+#   FFmpeg, to an MP4.
+# Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.packs,
+#   tests/entries/test_hyperframes_pack.py.
+#
+# The program is the project's own npm release `hyperframes` 0.9.85 (the CLI, which carries its
+# render engine and producer), installed by npm ci from package-lock.json (every package by its
+# integrity hash, no install scripts), with the same pinned Chrome Headless Shell and Node as the
+# other renderers. Its documented settings point it at the pinned browser (HYPERFRAMES_BROWSER_PATH)
+# and the pinned FFmpeg and FFprobe (HYPERFRAMES_FFMPEG_PATH, HYPERFRAMES_FFPROBE_PATH), which its
+# brief has the host set from its PATH; its telemetry, update check and downloads of a browser or
+# optional tools are switched off by its own variables (pack.env). FFmpeg is the GPL build Haskap
+# pins for its own use (config/toolchains.yaml ffmpeg, the PyPI wheel portable-ffmpeg-full 0.5.0),
+# unmodified, with libx264.
+# Source: catalog_upstream/hyperframes at the v0.9.85 tag's commit (its skills and docs, read by
+# the host, are in skills/ and docs/).
+schema: 1
+id: hyperframes
+name: HyperFrames
+summary: >-
+  Makes videos from HTML: the agent writes the video as an HTML composition (text, images,
+  video and sound placed on a timeline, animated with CSS and GSAP, in scenes), and HyperFrames's
+  own CLI checks it and renders it frame by frame in Chrome to an MP4, offline.
+outcome: Make a video from HTML
+kind: skill-pack
+shelf: content
+group: video
+upstream:
+  repo: https://github.com/heygen-com/hyperframes
+  commit: a4d96cdb312ee2c5647ad3ecc2bd7b6cdb49aeb5
+  tag: v0.9.85
+  licence: Apache-2.0
+  licence_files: [LICENSE]
+  authors: HeyGen and the HyperFrames contributors
+source:
+  path: catalog_upstream/hyperframes
+install:
+  method: npm-ci
+  lockfile: package-lock.json
+  node: "24.21.0"
+  data:
+    - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/linux64/chrome-headless-shell-linux64.zip
+      sha256: c3e50596aef52c58f8fda3c6b3411c33d34c88b177b3ed1c2243359fd3b8ba20
+      unpack: zip
+      to: browser
+      strip: 1
+    - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-x64.tar.xz
+      sha256: fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6
+      unpack: tar.xz
+      to: node
+      strip: 1
+      only: [node-v24.21.0-linux-x64/bin/node, node-v24.21.0-linux-x64/LICENSE]
+    # FFmpeg and FFprobe 9.0.2 (GPL-3.0-or-later, with libx264), which HyperFrames runs to encode
+    # the frames and read media: the PyPI wheel portable-ffmpeg-full 0.5.0 Haskap pins for its own
+    # FFmpeg (config/toolchains.yaml ffmpeg, the same wheel and sha256), its build archive's two
+    # programs, licence and SOURCE.txt only.
+    - url: https://files.pythonhosted.org/packages/83/a6/791a4c00de84ecfe09c1361894d766750948c098551535c70c430ed7f188/portable_ffmpeg_full-0.5.0-py3-none-manylinux_2_28_x86_64.whl
+      sha256: 8c5372652d49153687dd3276d8750527cf10dc5088c17122ab755db96c1c728a
+      size: 66335849
+      unpack: zip
+      member: portable_ffmpeg_full/ffmpeg.tar.xz
+      to: ffmpeg/bin
+      only: [ffmpeg, ffprobe, FFmpeg-GPL-3.0.txt, SOURCE.txt]
+pack:
+  hosts: [claude-code, codex]
+  skills: []
+  tools:
+    node: node/bin/node
+    hyperframes: node_modules/hyperframes/bin/hyperframes.mjs
+    chromium: browser/chrome-headless-shell
+    ffmpeg: ffmpeg/bin/ffmpeg
+    ffprobe: ffmpeg/bin/ffprobe
+  env:
+    # HyperFrames's own switches: no usage report, no check for a newer release, and no download
+    # of a browser or of its optional tools (the pinned ones are given).
+    HYPERFRAMES_NO_TELEMETRY: "1"
+    HYPERFRAMES_NO_UPDATE_CHECK: "1"
+    HYPERFRAMES_NO_AUTO_INSTALL: "1"
+    HYPERFRAMES_NO_OPTIONAL_INSTALL: "1"
+  brief: brief.md
+entry_points:
+  - id: make-video
+    summary: Writes the video the task describes as a HyperFrames composition and renders it to an MP4.
+    uses: change
+    inputs:
+      - {name: task, kind: task}
+      # Files from the person's Library, read-only, outside the working copy
+      # (harness.record.library_inputs; harness.entries.run binds them and names
+      # each in the task).
+      - {name: library, kind: files, required: false}
+    outputs:
+      # The composition it writes (index.html and its scenes) stays in the working copy, to be
+      # changed and rendered again.
+      - {name: video, kind: video, glob: "*.mp4"}
+      # One still of it (a frame of its choosing), for a quick look.
+      - {name: still, kind: image, glob: "still.png", required: false}
+    timeout_s: 3600
+network:
+  models: proxy-only
+  search: none
+sandbox:
+  workspace: rw
+compute:
+  local: true
+  machine: true
+  # Its pinned Node, Chrome Headless Shell, esbuild and FFmpeg are Linux x86-64 builds, so it
+  # runs only there.
+  platforms: [linux-x64]
+  gpu: none
+  memory_mb: 4096
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search: recorded
+  risky_commands: hooks
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R1
+  reasons:
+    - Its host runs HyperFrames's CLI, the pinned Chrome and FFmpeg in the sandbox to check and render; each command is checked.
+    - "It reaches no network (no fonts, scripts or pictures from the web); its usage report, update check and downloads are off."
+tests:
+  offline: [tests/entries/test_hyperframes_pack.py]
+# Its own steps, from this adapter's brief (brief.md: write the composition; hyperframes lint and
+# check; snapshot, look at the frames; render) and HyperFrames's own commands (packages/cli/src/
+# commands: lint, check, snapshot, render; packages/engine: Chrome draws each frame and FFmpeg
+# encodes them with the soundtrack). One agent, on your host agent; no fixed number of rounds.
+graph:
+  rows:
+    - id: write
+      label: Write the composition
+      steps:
+        - id: author
+          kind: agent
+          label: Author
+          note: Your coding agent
+          does: >-
+            Writes the video as an HTML composition: scenes with data-start and data-duration,
+            text, pictures, video and sound, animated with CSS and GSAP timelines.
+    - id: check
+      label: Check
+      steps:
+        - id: lint
+          kind: check
+          label: Lint and check
+          note: hyperframes check
+          does: >-
+            Lints the composition and checks it in Chrome: its runtime, the layout of what is on
+            screen and its text contrast.
+        - id: snapshot
+          kind: tool
+          label: Snapshot
+          note: Frames as pictures
+          does: Draws frames of the composition at chosen moments as PNG pictures.
+        - id: judge
+          kind: agent
+          label: Looks at it
+          note: The same agent
+          does: Looks at the frames and decides whether the video shows what the task asked.
+    - id: render
+      label: Render
+      steps:
+        - id: render
+          kind: tool
+          label: Render
+          note: Chrome and FFmpeg
+          does: >-
+            Seeks the page to each frame in the pinned Chrome Headless Shell, captures it, and
+            has FFmpeg encode the frames with the soundtrack into an MP4.
+  loops:
+    - {id: rounds, rows: [write, check], label: Rounds until it passes and looks right}
+  edges:
+    - {from: author, to: lint}
+    - {from: lint, to: author, back: true, label: "Errors: fix the composition"}
+    - {from: lint, to: snapshot}
+    - {from: snapshot, to: judge}
+    - {from: judge, to: author, back: true, label: "Something is wrong: fix it"}
+    - {from: judge, to: render, label: When it looks right}
+    - {from: render, to: end, label: When it has rendered}

@@ -1339,6 +1339,15 @@ Apache-2.0, above), read unmodified from that pack's pinned source.
     x86-64 builds of FFmpeg 4.1 and FFprobe (GPL-3.0), which its video exporter runs.
   * It renders in Chrome Headless Shell 156.0.8078.4 and runs on Node 24.21.0, the same
     pinned builds as Playwright Test (see there).
+* **HyperFrames** v0.9.85 (HeyGen and the HyperFrames contributors): Apache-2.0,
+  https://github.com/heygen-com/hyperframes; its source is in `catalog_upstream/hyperframes` at
+  commit a4d96cdb312ee2c5647ad3ecc2bd7b6cdb49aeb5 (the v0.9.85 tag).
+  * Run unmodified from the npm registry (`adapters/hyperframes_adapter/package-lock.json`): the
+    `hyperframes` 0.9.85 package (Apache-2.0) and the packages its lockfile names (MIT, ISC,
+    Apache-2.0, BSD-3-Clause, CC0-1.0 for mdn-data), with puppeteer-core and esbuild.
+  * It renders in Chrome Headless Shell 156.0.8078.4 and runs on Node 24.21.0, the same pinned
+    builds as Playwright Test (see there), and encodes with FFmpeg and FFprobe 9.0.2
+    (GPL-3.0-or-later, from the PyPI wheel portable-ffmpeg-full 0.5.0 Haskap pins; see FFmpeg).
 * **VHS** v0.12.1 (Charmbracelet, Inc): MIT, https://github.com/charmbracelet/vhs; its source
   is in `catalog_upstream/vhs` at commit 24fa2254a9806091e6ee6a980e9f3bcfe0a9ba53 (the v0.12.1 tag).
   Its release build (Go, with go-rod, MIT, and its other Go modules under MIT, BSD and

@@ -1,0 +1,9 @@
+{
+  "name": "haskap-hyperframes",
+  "private": true,
+  "description": "HyperFrames 0.9.85 (its CLI, which bundles the render engine and producer), installed by npm ci from package-lock.json; esbuild's Linux x86-64 build named so it is installed.",
+  "dependencies": {
+    "hyperframes": "0.9.85",
+    "@esbuild/linux-x64": "0.28.2"
+  }
+}

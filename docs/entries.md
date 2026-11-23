@@ -5,7 +5,7 @@ an adapter written and tested ahead of time. The project does the work; Haskap g
 same controls as every other entry: a sandbox, your connections and limits, a check before
 every command, checks on what it produced, your approval, and credit to the project.
 
-`harness entries list` lists the 97 catalog entries in `adapters/index.yaml`; the table below
+`harness entries list` lists the 98 catalog entries in `adapters/index.yaml`; the table below
 also names the adapters kept but not listed. The catalog puts each listed one on the shelf (and group) its
 manifest names; within a group the cards are ordered by their GitHub stars, most first
 (`config/entry-stars.json`), `adapters/index.yaml`'s order only where stars are not known.
@@ -76,6 +76,7 @@ manifest names; within a group the cards are ordered by their GitHub stars, most
 | [MLT](https://github.com/mltframework/mlt) v7.42.0 (skill pack) | Edit my footage on a timeline: the edit written as an MLT XML project (tracks, cuts, transitions, filters, titles, audio mixing) and rendered to MP4 by MLT's `melt` on the MLT project's own image (by digest), offline | LGPL-2.1 (its image: FFmpeg, frei0r, Rubber Band and its audio plugins GPL, Qt 6 LGPL-3.0, run unmodified) | Yes (Linux x86-64, on this computer) |
 | [Penpot](https://github.com/penpot/penpot) 2.19.2 (skill pack) | Design a screen, post or flyer: each design built on a board in a real Penpot of its own, through Penpot's own MCP server, then every board exported by Penpot as PNG, SVG and PDF, with a .penpot file to keep editing; Penpot runs from its official images (by digest) on a private network for the run, offline | MPL-2.0, run unmodified (its images: PostgreSQL License, Valkey BSD-3-Clause, Node, nginx, OpenJDK and Chromium under their own free licences) | Yes (Linux x86-64, on this computer) |
 | [Motion Canvas](https://github.com/motion-canvas/motion-canvas) v3.17.2 (skill pack) | Animate a video in code: the animation written as a Motion Canvas project in TypeScript (shapes, text, code, LaTeX, media, tweens) and rendered to MP4 by Motion Canvas's own editor in the pinned Chrome | MIT (its FFmpeg build GPL-3.0; Chrome Headless Shell and Node run unmodified) | Yes (Linux x86-64) |
+| [HyperFrames](https://github.com/heygen-com/hyperframes) v0.9.85 (skill pack) | Make a video from HTML: the video written as an HTML composition (scenes, text, media and sound on a timeline, animated with CSS and GSAP), checked and rendered to MP4 by HyperFrames's own CLI in the pinned Chrome and FFmpeg | Apache-2.0 (Chrome Headless Shell and Node run unmodified; FFmpeg GPL-3.0-or-later) | Yes (Linux x86-64) |
 | [VHS](https://github.com/charmbracelet/vhs) v0.12.1 (skill pack) | Record a terminal demo: a tape written for the demo (what to type, the waits, the terminal's size, font and theme) and recorded by VHS in a real terminal as a GIF and an MP4, with stills, offline | MIT (ttyd MIT; its FFmpeg build GPL-3.0; Chrome Headless Shell run unmodified) | Yes (Linux x86-64) |
 | [UI/UX Pro Max](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill) v2.15.0 (skill pack, part) | Make my app look professional: its design rules and its offline search of styles, palettes, font pairings and UX guidelines | MIT | Yes |
 | [Impeccable](https://github.com/pbakaus/impeccable) skill-v4.10.0 (skill pack, part) | Design or polish my app's interface: its design director's playbooks (shape, critique, audit, polish, bolder, quieter, typography, layout, colour, motion, UX copy, responsive, hardening) and its craft floor, with its whole engine (installed from its release, pinned by sha256): live mode, variants, its detector, screenshots, saved reports, direction roll, image generation and the comp-led build. Risk: High (it reaches Impeccable's service, Google Fonts and public pages) | Apache-2.0 (its engine Apache-2.0; Chrome Headless Shell BSD-3-Clause) | Yes |
@@ -1176,6 +1177,15 @@ Motion Canvas's own end-to-end test does: Vite serves its editor, the editor ope
 pinned Chrome at `?render` and renders by itself, and its FFmpeg exporter writes the MP4. Its
 LaTeX is MathJax, offline. It reaches only Google Fonts, for the fonts its editor and a
 project load; its editor's update check is refused.
+
+**HyperFrames** gives its host HyperFrames 0.9.85 (its CLI, with its render engine), the pinned
+Chrome Headless Shell and the pinned FFmpeg. Its host writes the video as an HTML composition
+in the working copy, runs `hyperframes lint`, `check` and `snapshot` on it, and renders it with
+`hyperframes render`: Chrome draws each frame and FFmpeg encodes the MP4. The brief sets
+HyperFrames's own `HYPERFRAMES_BROWSER_PATH`, `HYPERFRAMES_FFMPEG_PATH` and
+`HYPERFRAMES_FFPROBE_PATH` to the pinned programs, and its telemetry, update check and
+downloads are off (`pack.env`). It has no network: the GSAP script a composition names by its
+usual address is served by the renderer, and fonts and pictures must be files in the project.
 
 **VHS** gives its host VHS 0.12.1 with its pinned ttyd, Chrome Headless Shell and FFmpeg. Its
 host writes a tape for the demo in the working copy and runs `vhs` on it: VHS plays the tape

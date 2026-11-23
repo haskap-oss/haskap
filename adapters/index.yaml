@@ -35,6 +35,7 @@ entries:
   # content / video
   - manim
   - motion-canvas
+  - hyperframes
   - moneyprinter-turbo
   - mlt
   - auto-editor
