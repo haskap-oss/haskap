@@ -641,6 +641,11 @@ def test_the_page_loads_nothing_from_the_network():
     link = "'https://myaccount.google.com/apppasswords'"
     assert code.count(link) == 1 and "a.href = APP_PASSWORDS_URL" in code
     code = code.replace(link, "''")
+    # Help quotes real command output as text, never fetched: setup.sh names this computer's
+    # Haskap address (loopback), and `entries list` names where Codex comes from. Only these
+    # exact strings are allowed.
+    code = code.replace("http://127.0.0.1:8765", "")
+    code = code.replace("from https://github.com/openai/codex rust-", "")
     for bad in ("http://", "https://", "//cdn", "integrity=", "src="):
         assert bad not in code, f"the page references {bad}"
 

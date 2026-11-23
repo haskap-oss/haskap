@@ -97,12 +97,13 @@ def _sentences(problems: list[str]) -> str:
 #   request ``body``. Returns: (status, answer).
 def manage(action: str, wid: str, body: dict) -> tuple[int, dict]:
     from harness.record import saved_workflows as store
+    from harness.record.saved_workflows import rename as rename_workflow
 
     if action == "purge" and body.get("confirm") is not True:
         return 400, {"ok": False, "error": "Deleting permanently needs your confirmation."}
     try:
         if action == "rename":
-            rec = store.rename(wid, str(body.get("name") or ""))
+            rec = rename_workflow(wid, str(body.get("name") or ""))
             return 200, {"ok": True, "workflow": {"id": rec["id"], "name": store._name_of(rec)}}
         do = {"trash": store.trash, "restore": store.restore, "purge": store.purge}[action]
         return 200, {"ok": True, "item": do(wid)}
