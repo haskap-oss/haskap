@@ -275,6 +275,7 @@ class Launch(unittest.TestCase):
                                sockets=[self.root / "tools.sock"])
             hook = ks.jail_argv(["/usr/bin/true"], ro=[], home=self.root, workdir=self.root,
                                 network=False)
+            env = ks._env(self.root)
         gate = kimi_macos.gate()
         want = f'(allow network-outbound (remote tcp "localhost:{gate.port}"))'
         self.assertTrue(web[6].endswith(f"|listen={lst.fileno()}"))
@@ -287,7 +288,6 @@ class Launch(unittest.TestCase):
         for argv in (web, acp, hook):
             for line in macos_seatbelt.PROCESS_INFO_RULES:
                 self.assertIn(line, self.policy(argv).splitlines())
-        env = ks._env(self.root)
         self.assertEqual(env["HTTPS_PROXY"], gate.url)
         self.assertEqual(env["TMPDIR"], str(kimi_macos.tmp_dir()))
 

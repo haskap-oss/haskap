@@ -420,8 +420,14 @@ TLS_CONTROL_CODE = r"""import json,socket,ssl,sys
 host,port,ca=sys.argv[1],int(sys.argv[2]),sys.argv[3];r={'ok':False,'stage':'ca'}
 try:
  c=ssl.create_default_context(cafile=ca)
- r['stage']='dns';a=socket.getaddrinfo(host,port,type=socket.SOCK_STREAM)[0]
- r['stage']='tcp';s=socket.socket(a[0],a[1],a[2]);s.settimeout(10);s.connect(a[4])
+ r['stage']='dns';al=socket.getaddrinfo(host,port,type=socket.SOCK_STREAM)
+ r['stage']='tcp';s=None
+ for a in al:
+  try:s=socket.socket(a[0],a[1],a[2]);s.settimeout(10);s.connect(a[4]);break
+  except OSError:
+   if s:s.close()
+   s=None
+   if a is al[-1]:raise
  r['stage']='tls';t=c.wrap_socket(s,server_hostname=host);r['version']=t.version();t.close()
  r['stage']='done';r['ok']=True
 except Exception as e:
