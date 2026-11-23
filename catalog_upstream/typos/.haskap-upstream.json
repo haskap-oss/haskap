@@ -1,0 +1,8 @@
+{
+  "repo": "https://github.com/crate-ci/typos",
+  "commit": "276087d9a4f06398b3e04825487805e2d7375888",
+  "tag": "v1.52.2",
+  "licence": "MIT OR Apache-2.0",
+  "imported": "2026-11-23",
+  "tree_sha256": "a140b91851435a408361ec9246f3d403d6c748d195771d756e44b1d6868ec937"
+}

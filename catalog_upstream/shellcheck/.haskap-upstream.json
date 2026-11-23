@@ -1,0 +1,8 @@
+{
+  "repo": "https://github.com/koalaman/shellcheck",
+  "commit": "aac0823e6b58f8a499e856e93738082691cbf212",
+  "tag": "v0.11.0",
+  "licence": "GPL-3.0-or-later",
+  "imported": "2026-11-23",
+  "tree_sha256": "7bff31fd7755a4c716c06a1334750f15aa601e2a7564ab55676528b81cc5553e"
+}
