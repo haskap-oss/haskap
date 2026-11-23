@@ -232,7 +232,9 @@ def test_search_tools_is_one_of_the_planners_tools(monkeypatch):
     conv = SimpleNamespace(ask=None, propose_task=None, propose_workflow=None, invite_guest=None,
                            ask_researcher=None)
     names = [s.name for s in tools.planner_tools(conv, None)]
-    assert names.index("search_tools") == names.index("list_agents") + 1
+    # Right after the agent listings (the built-in agents, then the person's saved ones).
+    assert names.index("search_tools") == names.index("list_saved_agents") + 1
+    assert names.index("list_saved_agents") == names.index("list_agents") + 1
     spec = tools.search_tool()
     assert spec.schema["required"] == ["query"]
     seen = {}

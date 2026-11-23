@@ -482,16 +482,17 @@ async function notifAlert(items){
 let notifAudio = null;
 // The decoded sounds, by key (each file fetched once, from this server's own assets).
 const notifBuffers = {};
-// The sounds a notification may play: Haskap's own, in harness/ui/assets/sounds/<key>.mp3,
+// The sounds a notification may play: Haskap's own, in the sounds folder of harness/ui/assets (<key>.mp3),
 // fetched from this server and played through WebAudio. The keys are the server's TONES
-// (harness.runtime.notifications): [key, name, what it sounds like].
+// (harness.runtime.notifications): [key, name, what it sounds like, its file]. Each file is
+// written out whole so the server versions it as it does every asset (?v=, page_bytes).
 const NOTIF_TONES = [
-  ['soft-ping', 'Soft ping', 'One soft, short ping'],
-  ['double-chime', 'Double chime', 'Two bright chimes'],
-  ['rising-sparkle', 'Rising sparkle', 'A quick sparkle going up'],
-  ['wooden-tick', 'Wooden tick', 'A dry wooden tick'],
-  ['friendly-bloop', 'Friendly bloop', 'A round, friendly bloop'],
-  ['glass-triad', 'Glass triad', 'Three glassy notes']];
+  ['soft-ping', 'Soft ping', 'One soft, short ping', '/assets/sounds/soft-ping.mp3'],
+  ['double-chime', 'Double chime', 'Two bright chimes', '/assets/sounds/double-chime.mp3'],
+  ['rising-sparkle', 'Rising sparkle', 'A quick sparkle going up', '/assets/sounds/rising-sparkle.mp3'],
+  ['wooden-tick', 'Wooden tick', 'A dry wooden tick', '/assets/sounds/wooden-tick.mp3'],
+  ['friendly-bloop', 'Friendly bloop', 'A round, friendly bloop', '/assets/sounds/friendly-bloop.mp3'],
+  ['glass-triad', 'Glass triad', 'Three glassy notes', '/assets/sounds/glass-triad.mp3']];
 // Returns: the tone called key, or Soft ping.
 function notifTone(key){ return NOTIF_TONES.find(t => t[0] === key) || NOTIF_TONES[0]; }
 // Plays tone key (the chosen one when none is given). A browser plays it only after the page
@@ -500,8 +501,8 @@ function notifSound(key){
   try {
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
     notifAudio = notifAudio || new AC();
-    const ctx = notifAudio, name = notifTone(key || (NOTIF.settings || {}).tone)[0];
-    const buffer = notifBuffers[name] || (notifBuffers[name] = fetch('/assets/sounds/' + name + '.mp3')
+    const ctx = notifAudio, tone = notifTone(key || (NOTIF.settings || {}).tone), name = tone[0];
+    const buffer = notifBuffers[name] || (notifBuffers[name] = fetch(tone[3])
       .then(r => { if (!r.ok) throw new Error(String(r.status)); return r.arrayBuffer(); })
       .then(b => new Promise((ok, bad) => ctx.decodeAudioData(b, ok, bad)))
       .catch(e => { delete notifBuffers[name]; throw e; }));
