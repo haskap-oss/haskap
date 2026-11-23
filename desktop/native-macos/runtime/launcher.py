@@ -150,6 +150,9 @@ def native_environment(data: Path, base: dict[str, str]) -> dict[str, str]:
         result.pop(name, None)
     result["HASKAP_HOME"] = str(data)
     result["HASKAP_NATIVE_DESKTOP"] = "1"
+    # Catalog entries' pinned sources are fetched into the data folder, never into the app
+    # bundle (an added file breaks its code signature): harness.entries.registry.
+    result["HASKAP_UPSTREAM_ROOT"] = str(data / "upstream")
     result["LITELLM_LOCAL_MODEL_COST_MAP"] = "True"
     result["OPENHANDS_SUPPRESS_BANNER"] = "1"
     return result
