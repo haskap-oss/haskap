@@ -19,7 +19,7 @@ import json
 import pytest
 
 from harness.haskap_agents import conversation, planner, tools, workflow_recipes
-from harness.workflow import saved_workflows
+from harness.record import saved_workflows
 from tests.haskap_agents.test_haskap_agents import CLAUDE, _error, opener
 
 STEPS = [{"entry": "superpowers", "does": "builds the fix"},

@@ -749,7 +749,7 @@ class Planner(Conversation):
             self.doc["state"] = "proposed"
         if use:
             with contextlib.suppress(Exception):   # a count, never a reason a plan fails
-                from harness.workflow import saved_workflows
+                from harness.record import saved_workflows
 
                 saved_workflows.mark_used(use["rec"]["id"], self.id)
         notes = [f"step {s['n']} ({s['entry']}): {s['works_here']}" for s in steps

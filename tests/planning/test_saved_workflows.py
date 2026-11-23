@@ -1,5 +1,5 @@
 # tests/planning/test_saved_workflows.py
-# Purpose: Checks the person's saved workflows (harness.workflow.saved_workflows): the inputs a
+# Purpose: Checks the person's saved workflows (harness.record.saved_workflows): the inputs a
 #   workflow asks for each time (a name, a hint, an optional default; checked); a saved workflow's
 #   document is checked exactly as a plan's workflow is (harness.haskap_agents.planner.checked:
 #   the same problems refuse it, and nothing is written) and holds nothing a run sets, nor the
@@ -16,7 +16,7 @@ import copy
 import pytest
 
 from harness.haskap_agents import conversation, planner, workflow_recipes
-from harness.workflow import saved_workflows as sw
+from harness.record import saved_workflows as sw
 from tests.haskap_agents.test_haskap_agents import CLAUDE, SURVEY, TASK, opener
 from tests.haskap_agents.test_workflow_recipes import OWN
 

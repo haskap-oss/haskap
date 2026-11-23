@@ -5,7 +5,7 @@
 #   workflow built from its steps and checked exactly as a plan's is: harness.haskap_agents.
 #   planner.plan_to_workflow and checked), the person saves it (save: Save workflow, or asking
 #   Haskap to save it in their own words: save_proposed_workflow) into their saved workflows
-#   (harness.workflow.saved_workflows), and Haskap finds them (list_saved_workflows,
+#   (harness.record.saved_workflows), and Haskap finds them (list_saved_workflows,
 #   read_saved_workflow) and uses one on a task: propose_task with from_workflow fills its inputs
 #   from what the person said (a missing one is asked in the question panel first) and takes its
 #   steps as the plan (taking, for_run, record_use), so the plan it makes runs through the plan's
@@ -29,7 +29,7 @@ import re
 
 from harness.haskap_agents import catalog_view, tools
 from harness.haskap_agents.conversation import AgentError, _now
-from harness.workflow import saved_workflows as store
+from harness.record import saved_workflows as store
 
 _STR = {"type": "string"}
 _STRS = {"type": "array", "items": {"type": "string"}}

@@ -1,4 +1,4 @@
-# harness/workflow/saved_workflows.py
+# harness/record/saved_workflows.py
 # Purpose: The person's saved workflows: reusable recipes kept in the plan workflow's own format
 #   (haskap-host/1, harness.host.workflow), each with its name, one-line description, its steps
 #   (a plan's steps, as Haskap's planner proposes them), the inputs it asks for each time it is
