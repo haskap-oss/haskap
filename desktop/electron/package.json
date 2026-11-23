@@ -6,7 +6,7 @@
   "description": "Open-source AI agents and workflows, run on this computer",
   "author": "Haskap contributors",
   "homepage": "https://github.com/haskap-oss/Haskap",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "private": true,
   "main": "main.cjs",
   "scripts": {
