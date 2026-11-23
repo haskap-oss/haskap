@@ -4412,6 +4412,12 @@ function claudeActions(r, row, msg, redraw){
   if (!r.connected || ended) {
     go = el('button', 'primary', ended ? 'Sign in again' : 'Sign in with Claude'); go.type = 'button'; go.id = 'claude-connect';
     go.disabled = !rt.installed;
+    if (!rt.installed && rt.install_action === 'install-official-cli' && typeof appInstallControl === 'function') {
+      // The Mac app installs the pinned Claude Code from here (page/app_install.js), so the card
+      // offers that instead of a Sign in button that cannot work yet; the card is read again after.
+      row.append(appInstallControl({id: 'claude-code'}, job => { if (job && job.state === 'installed') redraw('Claude Code is installed. Sign in with Claude to connect it.'); }));
+      return {after: () => {}};
+    }
     // Relay refused (Anthropic's rules): the sign-in is Claude Code's own, in a
     // terminal on the execution computer, and this page shows the command.
     go.onclick = () => s.relay === false ? claudeTerminal(s, go, msg, redraw) : connectClaude(go, msg, redraw);
@@ -4437,14 +4443,18 @@ function claudeTerminal(s, btn, msg, redraw){
   const cmd = el('pre', 'cmd'); cmd.id = 'claude-terminal-cmd'; cmd.append(el('code', null, s.terminal || ''));
   const check = el('button', 'primary', 'Check sign-in'); check.type = 'button'; check.id = 'claude-check';
   check.onclick = async () => { check.disabled = true; msg.textContent = 'Asking Claude Code on ' + hostName() + '…';
-    const r = await post('/api/providers/claude-code/signin/status', {}).catch(e => ({ok: false, error: String(e)}));
+    // connect: the person's own Check sign-in connects the route again (ends a Disconnect).
+    const r = await post('/api/providers/claude-code/signin/status', {connect: true}).catch(e => ({ok: false, error: String(e)}));
     check.disabled = false;
     if (r.ok && r.connected) { await redraw('Signed in.'); announce('Signed in to Claude.'); return; }
     msg.textContent = sentence(r.error || 'Claude Code on ' + hostName() + ' is not signed in yet.'); };
   const foot = el('div', 'row pactions'); foot.append(copyBtn(s.terminal || '', 'Copy command'), check);
   if (s.terminal) box.append(why, el('p', 'pline', (s.terminal_where || 'On ' + hostName()) + ', run this in a terminal, sign in on Anthropic’s page, then choose Check sign-in:'), cmd, foot);
-  else box.append(why);  // No command to run here (the native Mac app: relay_reason says where Claude connects).
+  else box.append(why, el('div', 'row pactions', check));  // No command here (the native Mac app: relay_reason says where Claude connects).
   msg.before(box); btn.setAttribute('aria-expanded', 'true');
+  // Claude Code may already be signed in (on a Mac its sign-in is shared with the official CLI's):
+  // ask once now, so Sign in with Claude connects straight away and the command is only for a new sign-in.
+  check.click();
 }
 // What Claude Code reports now, read when the card is drawn (once a minute
 // at most): a sign-in or sign-out made in a terminal on the execution

@@ -604,6 +604,12 @@ def route_entry(r: accounts.Route, rts: dict, *, cwd: Path | None = None) -> dic
             hint = platform_text.install_hint(COMPONENT.get(a.id, a.id))
             out["runtime"].update(install_hint="", install_action=hint["action"],
                                   mac_reason=hint["text"])
+            if not inst and a.id in ("claude-code", "glm-coding"):
+                other = native_claude.other_install()
+                if other is not None:
+                    # Another Claude Code is installed (it updates itself): say so, and that
+                    # the pinned build goes into Haskap's own folder beside it.
+                    out["runtime"]["mac_reason"] = native_claude.other_words(other)
         elif desktop_host.kind() is not None and not inst:
             # Behind a desktop app there is no shell to run the command in: what to choose in
             # the app instead (the command stays in install_hint for what it installs).
