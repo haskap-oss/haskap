@@ -59,7 +59,7 @@ def _common(f: dict) -> list[str]:
         out.append("The step needed a host its entry may not reach: choose an entry that lists "
                    "that host, or a step that works without it.")
     if re.search(r"needs a connected model from a different provider|not_reviewed|"
-                 r"no model of another family", t):
+                 r"no model of another family", t, re.IGNORECASE):
         out.append("The review check needs a second connected model from another provider "
                    "than the one that made the change: connect one (for example Claude with "
                    "ChatGPT), or choose a plan without that review.")
