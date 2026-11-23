@@ -498,11 +498,11 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict,
         # visit of this one, keep the model the person chose.
         chosen = _moved["model"]
     route, model = (chosen.split("/", 1)[0], chosen) if chosen else (run.route, run.model)
-    if not chosen:
-        # A plan that mixes models: a step whose agent cannot use the run's model (Codex on a
-        # Claude key, say) runs on the run's other model, or another connected one, that it
-        # can (harness.host.step_model); said in the run's Chat. None: the step runs as given
-        # and its entry says why it cannot.
+    if True:
+        # A plan that mixes models: a step whose agent cannot use its model (Codex on a Claude
+        # key, say, whether the run's model or one chosen for the step) runs on the run's
+        # other model, or another connected one, that it can (harness.host.step_model); said
+        # in the run's Chat. None: the step runs as given and its entry says why it cannot.
         from harness.host import step_model
 
         if not step_model.speaks(m, model):

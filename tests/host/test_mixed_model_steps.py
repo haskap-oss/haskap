@@ -73,3 +73,14 @@ def test_with_nothing_it_can_use_the_step_is_tried_as_given(tmp_path, monkeypatc
     assert [c["model"] for c in w.calls][:1] == [MODEL]
     assert all(c["model"] == MODEL for c in w.calls)
     assert not [e for e in w.events() if isinstance(e, events.HostStepMoved)]
+
+
+def test_a_step_set_to_a_model_its_agent_cannot_use_moves_too(tmp_path, monkeypatch):
+    # Spread models (or the plan) set the Codex-like step to the Claude model: it still runs on
+    # one it can use.
+    w, _coder = _setup(tmp_path, monkeypatch, [CHATGPT])
+    plan = _plan()
+    plan["nodes"][1]["model"] = MODEL
+    status = w.host(plan).start()
+    assert status["outcome"] == "completed", status
+    assert [c["model"] for c in w.calls] == [MODEL, CHATGPT]
