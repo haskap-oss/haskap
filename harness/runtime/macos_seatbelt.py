@@ -123,6 +123,48 @@ def inherited_listener_rules(port):
     ]
 
 
+# A policy's mark: what finds every process it confines from outside, even one that left the
+# launch's process group. Seatbelt denies setsid and setpgid (syscalls 147 and 82) but not
+# posix_spawn's SETSID and SETPGROUP flags, and nothing denies those without denying
+# posix_spawn itself; a child spawned with either is out of the group and, once its parent
+# exits, out of every parent-pid walk. The policy is still its own: inherited, and never
+# dropped or changed by the process it confines. So each marked policy denies reading
+# MARK_PROBE and allows reading MARK_PREFIX + its mark (32 random hex digits); the trusted side
+# asks the kernel (sandbox_check) which processes of this user answer both that way
+# (harness.runtime.macos_process.jail_members, which names the same paths). Both are under
+# /private/var/empty, root's own empty folder, so neither rule opens anything.
+MARK_PREFIX = "/private/var/empty/haskap-jail-"
+MARK_PROBE = MARK_PREFIX + "probe"
+_MARK = re.compile(r"[0-9a-f]{32}")
+_MARKED = re.compile(r'\(allow file-read-data \(literal "' + re.escape(MARK_PREFIX)
+                     + r'([0-9a-f]{32})"\)\)')
+
+
+# Returns: A new mark for one policy (``mark_rules``).
+def new_mark():
+    import secrets
+
+    return secrets.token_hex(16)
+
+
+# Returns: The rules that mark a policy ``mark`` (``new_mark``): MARK_PROBE denied, its own path
+#   allowed, read only. Errors: ValueError for a mark that is not 32 lowercase hex digits.
+def mark_rules(mark):
+    if not isinstance(mark, str) or not _MARK.fullmatch(mark):
+        raise ValueError("a policy's mark is 32 lowercase hex digits")
+    return [
+        "(deny file-read* (literal " + json.dumps(MARK_PROBE) + "))",
+        "(allow file-read-data (literal " + json.dumps(MARK_PREFIX + mark) + "))",
+    ]
+
+
+# Returns: The mark policy text carries (``mark_rules``), or "" when it is not marked.
+def policy_mark(policy):
+    found = _MARKED.findall(policy or "")
+    return found[0] if len(found) == 1 and mark_rules(found[0])[0] in policy.splitlines() \
+        else ""
+
+
 def _real(path):
     value = os.fspath(path)
     if not os.path.isabs(value) or "\x00" in value:
@@ -276,8 +318,12 @@ def profile(
     defaults=None,
     chrome=False,
     inherited_listener=0,
+    mark=None,
 ):
     """Construct a policy. Explicit grants carve holes in hidden parent places.
+
+    ``mark`` (``new_mark``) adds mark_rules after every file grant, so no grant
+    can open the probe path; refused for a trusted outer worker.
 
     ``chrome`` (True, or CHROME_WEBGL for WebGL) adds chrome_rules (for a tool
     that runs headless Chrome) and nothing else; it is refused for a trusted
@@ -310,6 +356,8 @@ def profile(
         raise ValueError("the Chrome grants are for a confined tool, never an outer worker")
     if inherited_listener and (trusted_outer or listeners or chrome):
         raise ValueError("the inherited listener is for the Kimi Code CLI server policy only")
+    if mark is not None and trusted_outer:
+        raise ValueError("a trusted outer worker's policy is not a launch's to mark")
     lines = [
         "(version 1)",
         "(deny default)",
@@ -385,6 +433,8 @@ def profile(
                 lines.append(
                     "(deny file-write-unlink (literal " + json.dumps(ancestor) + "))"
                 )
+    if mark is not None:
+        lines += mark_rules(mark)
     for socket_path in sockets:
         lines.append("(allow network-outbound " + _path(socket_path) + ")")
         if trusted_outer:
@@ -456,8 +506,14 @@ def command(
     carry=(),
     chrome=False,
     inherited_listener=None,
+    mark=None,
 ):
     """The supervised confined command line.
+
+    Every child policy is marked (``mark``, or a new one: mark_rules), so its
+    supervisor finds and ends each process of it when the command ends, also
+    one that left its process group (``supervise``). A caller that watches the
+    child itself (memory_limit.PolledLimit) passes the mark it made.
 
     ``chrome`` gives the policy chrome_rules (profile), for a tool that runs
     headless Chrome.
@@ -501,6 +557,7 @@ def command(
         listeners=listeners,
         chrome=chrome,
         inherited_listener=listen_port,
+        mark=None if trusted_outer else (mark or new_mark()),
     )
     mode = "outer" if trusted_outer else ("child:" + ",".join(names) if names else "child")
     if listen_fd is not None:
@@ -592,7 +649,9 @@ def _listening_loopback(fd):
 
 def supervise(parent, policy, argv, *, trusted_outer=False, carry=(), listen_fd=None):
     # Before applying policy, start a separate group. Child policy denies
-    # setsid/setpgid and outside signalling, so descendants cannot leave it.
+    # setsid/setpgid and outside signalling; a descendant posix_spawned with
+    # SETSID or SETPGROUP still leaves the group, and is found by the policy's
+    # mark (mark_rules) and ended with it.
     if parent and os.getppid() != parent:
         return 126
     if listen_fd is not None:
@@ -651,16 +710,28 @@ def supervise(parent, policy, argv, *, trusted_outer=False, carry=(), listen_fd=
         # The confined server holds the only copy below the caller's.
         os.close(listen_fd)
     stopping = False
+    # posix_spawn's SETSID and SETPGROUP flags are not denied: a descendant can
+    # leave the group. The policy's mark still finds it (mark_rules).
+    mark = "" if trusted_outer else policy_mark(policy)
 
     def group_signal(signum):
         # A zombie-only group may return EPERM. Skip only after inspecting
         # the owned group's members, never suppress a live-target refusal.
         table = processes.table()
+        if mark:
+            for pid, row in processes.jail_members(mark, table).items():
+                if row["pgrp"] != child.pid:
+                    processes.signal_member(pid, row["start"], mark, signum)
         if not any(
             row["pgrp"] == child.pid and row["state"] != "Z" for row in table.values()
         ):
             return
         os.killpg(child.pid, signum)
+
+    def sweep():
+        # Nothing of the command outlives it, wherever it moved.
+        if mark:
+            processes.sweep(mark)
 
     def stop(signum, _frame):
         nonlocal stopping
@@ -697,6 +768,7 @@ def supervise(parent, policy, argv, *, trusted_outer=False, carry=(), listen_fd=
             except ProcessLookupError:
                 pass
         child.wait()
+        sweep()
         for s, handler in previous.items():
             signal.signal(s, handler)
 

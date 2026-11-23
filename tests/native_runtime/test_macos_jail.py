@@ -519,3 +519,123 @@ print(json.dumps(r))
         j.close()
         srv.close()
         shutil.rmtree(short, ignore_errors=True)
+
+
+def _layout(place):
+    return jail.JailSpec(chdir=place.work, mounts=(jail.ro(place.inst), jail.rw(place.work),
+                                                   ("--unshare-net",)))
+
+
+# Every jail's policy is marked (macos_seatbelt.mark_rules): a mark of its own, after every
+# file grant, and a jail whose policy does not carry it is refused.
+def test_every_jail_is_marked(place):
+    from harness.runtime import macos_seatbelt
+    from harness.runtime.confine_check import ConfinementRefused
+
+    a = build(place, _layout(place))
+    b = build(place, _layout(place))
+    try:
+        assert len(a.mark) == 32 and a.mark != b.mark
+        lines = a.policy.splitlines()
+        assert macos_seatbelt.policy_mark(a.policy) == a.mark
+        probe = lines.index(macos_seatbelt.mark_rules(a.mark)[0])
+        assert all(not ln.startswith(("(allow file-read*", "(allow file-write*"))
+                   for ln in lines[probe:])
+        unmarked = a.policy.replace(macos_seatbelt.mark_rules(a.mark)[1], "")
+        with pytest.raises(ConfinementRefused, match="mark"):
+            macos_jail.checked(a.argv, unmarked, place.home, a.scratch, a.mark)
+        with pytest.raises(ConfinementRefused, match="mark"):
+            macos_jail.checked(a.argv, a.policy, place.home, a.scratch, b.mark)
+    finally:
+        a.close()
+        b.close()
+
+
+# Closing a jail on a Mac first kills every process still under its mark.
+def test_closing_a_jail_sweeps_its_mark(place, monkeypatch):
+    from harness.runtime import macos_process
+
+    made = build(place, _layout(place))
+    swept: list[str] = []
+    monkeypatch.setattr(macos_jail.sys, "platform", "darwin")
+    monkeypatch.setattr(macos_process, "sweep", lambda mark: swept.append(mark) or [])
+    made.close()
+    assert swept == [made.mark] and not made.scratch.exists()
+
+
+# Who is in a launch: a live process of this user whose policy denies the probe and allows the
+# launch's own path; an unconfined process (both allowed), another policy (both denied), a
+# zombie, another user's process and this process itself are not.
+def test_jail_members_by_mark(monkeypatch):
+    from harness.runtime import macos_process as mp
+
+    mark, other = "a" * 32, "b" * 32
+    uid, me = os.getuid(), os.getpid()
+    answers = {10: {mp.MARK_PROBE: 1, mp.mark_path(mark): 0},   # in it (left its group)
+               11: {mp.MARK_PROBE: 0, mp.mark_path(mark): 0},   # unconfined
+               12: {mp.MARK_PROBE: 1, mp.mark_path(mark): 1},   # another launch
+               13: {mp.MARK_PROBE: 1, mp.mark_path(mark): 0},   # a zombie
+               14: {mp.MARK_PROBE: 1, mp.mark_path(mark): 0},   # another user's
+               me: {mp.MARK_PROBE: 1, mp.mark_path(mark): 0}}
+    rows = {pid: {"ppid": 1, "pgrp": pid, "start": str(pid), "state": "S", "uid": uid}
+            for pid in answers}
+    rows[13]["state"] = "Z"
+    rows[14]["uid"] = uid + 1
+    monkeypatch.setattr(mp, "path_check", lambda pid, path: answers[pid].get(path, -1))
+    assert set(mp.jail_members(mark, rows)) == {10}
+    assert mp.jail_members(other, rows) == {}
+    with pytest.raises(ValueError):
+        mp.jail_members("../etc", rows)
+
+
+# A member is signalled only while it is the process read (pinned by its start time) and still
+# under the mark, checked again after the pin.
+def test_signal_member_checks_identity_and_mark(monkeypatch):
+    from harness.runtime import macos_process as mp
+
+    sent: list = []
+    monkeypatch.setattr(mp, "boot_id", lambda: "boot")
+    monkeypatch.setattr(mp, "pin", lambda pid, start, boot: os.open(os.devnull, os.O_RDONLY)
+                        if start == "1" else None)
+    monkeypatch.setattr(mp, "signal_pin", lambda fd, sig: sent.append(sig) or True)
+    monkeypatch.setattr(mp, "in_jail", lambda pid, mark: pid == 10)
+    assert mp.signal_member(10, "1", "a" * 32, 9) and sent == [9]
+    assert not mp.signal_member(10, "2", "a" * 32, 9)       # reused pid: another start
+    assert not mp.signal_member(11, "1", "a" * 32, 9)       # no longer under the mark
+    assert sent == [9]
+
+
+# The sweep kills every member and reads again until none is left (one started between a
+# reading and its kill is found by the next); what the kernel will not end is reported.
+def test_sweep_until_none_left(monkeypatch):
+    from harness.runtime import macos_process as mp
+
+    readings = [{10: {"start": "1"}, 11: {"start": "2"}}, {12: {"start": "3"}}, {}]
+    killed: list = []
+    monkeypatch.setattr(mp, "jail_members", lambda mark: readings.pop(0) if readings else {})
+    monkeypatch.setattr(mp, "signal_member",
+                        lambda pid, start, mark, sig: killed.append((pid, sig)) or True)
+    assert mp.sweep("a" * 32, pause=0) == []
+    assert killed == [(10, 9), (11, 9), (12, 9)]
+    monkeypatch.setattr(mp, "jail_members", lambda mark: {10: {"start": "1"}})
+    assert mp.sweep("a" * 32, rounds=3, pause=0) == [10]
+
+
+# The marking itself: both paths are the ones macos_process asks about, a trusted outer worker
+# is never marked, and every confined command's policy is.
+def test_policy_marks():
+    from harness.runtime import macos_process, macos_seatbelt
+
+    assert macos_seatbelt.MARK_PREFIX == macos_process.MARK_PREFIX
+    assert macos_seatbelt.MARK_PROBE == macos_process.MARK_PROBE
+    mark = macos_seatbelt.new_mark()
+    assert macos_process.mark_path(mark) in macos_seatbelt.mark_rules(mark)[1]
+    with pytest.raises(ValueError):
+        macos_seatbelt.mark_rules('x") (allow default')
+    with pytest.raises(ValueError):
+        macos_seatbelt.profile(["/tmp"], trusted_outer=True, mark=mark)
+    assert macos_seatbelt.policy_mark(macos_seatbelt.profile(["/tmp"])) == ""
+    argv = macos_seatbelt.command(["/bin/true"], ["/tmp"])
+    assert macos_seatbelt.policy_mark(argv[argv.index("--") - 1])
+    argv = macos_seatbelt.command(["/bin/true"], ["/tmp"], mark=mark)
+    assert macos_seatbelt.policy_mark(argv[argv.index("--") - 1]) == mark

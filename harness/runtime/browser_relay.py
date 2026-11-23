@@ -455,6 +455,7 @@ class BrowserService:
         # browser's polled memory and process limit.
         self.port = 0
         self.limit = None
+        self.mark = ""
         self.limit_result: dict = {}
         self._gate_relay = None
         self.gate_url = ""
@@ -609,7 +610,7 @@ class BrowserService:
             self.on_event({"event": "browser_limit", "why": why})
 
         self.limit = memory_limit.PolledLimit(self.proc.pid, MEMORY_MB, tasks_max=TASKS_MAX,
-                                              on_exceeded=over).start()
+                                              on_exceeded=over, mark=self.mark).start()
         threading.Thread(target=self._read, daemon=True, name="browser-relay").start()
         threading.Thread(target=self._drain, daemon=True).start()
         got = self._call("Browser.getVersion", timeout=START_TIMEOUT)
@@ -658,10 +659,13 @@ class BrowserService:
                  'exec "$0" "$@" 3<&0 4>&1 </dev/null >/dev/null', str(self.browser),
                  *mac_flags(profile, self.gate_url)]
         writable = [self.dir, self.downloads]
+        # Its policy's mark: the limit counts, and its supervisor ends, every Chrome process,
+        # also one spawned out of its process group (macos_seatbelt.mark_rules).
+        self.mark = macos_seatbelt.new_mark()
         return macos_seatbelt.command(
             inner, writable, readable=[*apps, *self.uploads], net="registries",
             proxy=self.gate_url, parent=os.getpid(), denied=sandbox.secret_paths(),
-            protected=macos_seatbelt.protected_paths(writable), chrome=True)
+            protected=macos_seatbelt.protected_paths(writable), chrome=True, mark=self.mark)
 
     # Returns: The browser's jail command: no network but its way out (the gate, behind the
     #   forwarder), its folder read-only, the downloads folder writable and the upload folders
