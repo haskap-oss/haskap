@@ -40,7 +40,8 @@ function el(tag,className,text){const node=document.createElement(tag);if(classN
 function button(words,primary,action){const node=el('button',primary?'start-button':'quiet-button',words);node.type='button';node.onclick=action;return node;}
 // Bytes as a person reads a size: "about" is added where it is an estimate.
 function size(n){n=Number(n)||0;if(n>=10e9)return Math.round(n/1e9)+' GB';if(n>=1e9)return (n/1e9).toFixed(1)+' GB';return Math.max(1,Math.round(n/1e6))+' MB';}
-function loading(words){loader.hidden=!words;loaderText.textContent=words||'';}
+// The loader's words, its dots stepping as the app's do (. .. ...), kept in their place.
+function loading(words){loader.hidden=!words;loaderText.replaceChildren(String(words||'').replace(/(…|\.\.\.)$/,''));if(words)for(let i=0;i<3;i++){const d=el('span','ui-dot','.');d.setAttribute('aria-hidden','true');loaderText.append(d);}loaderText.setAttribute('aria-label',words||'');}
 // The step pills and the card for step ``n`` (0-4), with its title and lead.
 function stepView(n,heading,words){
   steps.hidden=false;

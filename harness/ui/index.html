@@ -3382,7 +3382,10 @@ addEventListener('popstate', () => { if (document.readyState === 'loading') retu
   if (typeof catalogKeep === 'function' && catalogKeep(before, view)) return;
   if (view.kind === 'none' && was !== 'none') newGreeting();
   render(); loadSidebar(); });
-$('#newchat').onclick = () => { if (meta.native_macos?.conversation_only === true && window.HaskapNativeMac) window.HaskapNativeMac.newConversation(); open('none'); $('#input').focus(); };
+// New conversation: an ordinary one, out of New agent's or New workflow's intent (and any skill
+// pack chosen for it), whichever page it is pressed on.
+function npClearIntent(){ if (typeof npNewIntent !== 'undefined') { npNewIntent = ''; npNewAgent = {id: '', name: ''}; npNewPack = ''; } }
+$('#newchat').onclick = () => { npClearIntent(); if (meta.native_macos?.conversation_only === true && window.HaskapNativeMac) window.HaskapNativeMac.newConversation(); open('none'); if (typeof updateComposer === 'function') updateComposer(); $('#input').focus(); };
 $('#brand-home').onclick = e => { e.preventDefault(); open('none'); };
 $('#nav-settings').onclick = e => { e.preventDefault(); open('settings', 'models'); };
 $('#nav-profiles').onclick = e => { e.preventDefault(); open('profiles'); };
@@ -6209,7 +6212,7 @@ function drawSession(s, fresh){
     const c = el('div', 'card err'); c.append(el('h3', null, 'Haskap will not write this task'));
     for (const r of s.refusals || []) if (r.reason !== 'agent_refused') c.append(el('div', null, r.detail));
     c.append(el('div', 'dim', 'No task was written. Start a new conversation with a different request.'));
-    const b = el('button', null, 'New conversation'); b.onclick = () => open('none');
+    const b = el('button', null, 'New conversation'); b.onclick = () => { npClearIntent(); open('none'); };
     const row = el('div', 'row'); row.style.marginTop = '10px'; row.append(b); c.append(row);
     th.append(c);
   }
@@ -6915,7 +6918,7 @@ function updateComposerNow(){
     const row = el('div', 'row');
     if (s.status !== 'ready') done.append(el('div', null, 'This conversation has ended; a message here would not be read.'));
     const n = el('button', 'ghost', inp.value.trim() ? 'New conversation with what you typed' : 'New conversation');
-    n.onclick = () => { const text = inp.value; open('none');
+    n.onclick = () => { const text = inp.value; npClearIntent(); open('none');
       if (text.trim()) { $('#input').value = text; drafts.set('new', {text}); } $('#input').focus(); };
     row.append(n); done.append(row);
     if (inp.value.trim()) done.append(el('div', 'dim', 'You had typed: “' + inp.value.trim().slice(0, 200)

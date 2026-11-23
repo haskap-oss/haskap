@@ -428,3 +428,27 @@ def test_setup_sh_writes_its_first_progress_before_python(tmp_path):
     assert prog["parts"] == [{"id": "haskap", "name": "Haskap and its Python environment",
                               "state": "active", "bytes": 0, "done_bytes": 0, "failed": 0}]
     assert not asked.exists()
+
+
+# Checks that a size installs exactly its own entries (setup_sizes.entry_ids, passed as
+# entry:<id>), never the popular list too: Light once installed Medium's 51 entries, its
+# progress estimate meant for 10.
+def test_a_size_installs_only_its_own_entries(monkeypatch):
+    from types import SimpleNamespace
+
+    from harness.entries import install as entry_install
+    from harness.entries import registry, sizes, stars
+
+    listed = {i: SimpleNamespace(manifest=SimpleNamespace(name=i.upper())) for i in "abcd"}
+    monkeypatch.setattr(registry, "entries", lambda *a, **k: listed)
+    monkeypatch.setattr(stars, "defaults", lambda _listed: ["c", "d"])
+    monkeypatch.setattr(sizes, "estimate", lambda i: {"bytes": 10, "words": "10 B"})
+    monkeypatch.setattr(sizes, "room_problem", lambda ids, names: "")
+    monkeypatch.setattr(entry_install, "installed", lambda e: None)
+    done = []
+    monkeypatch.setattr(entry_install, "install", lambda e: done.append(e.manifest.name) or "ok")
+    assert setup_cli.install_entries(["entry:a", "entry:b"], size="light") == 0
+    assert done == ["A", "B"], done
+    done.clear()
+    assert setup_cli.install_entries(["entries:popular"]) == 0
+    assert done == ["C", "D"], done

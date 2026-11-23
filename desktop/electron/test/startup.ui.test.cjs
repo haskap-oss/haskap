@@ -11,7 +11,9 @@ test('startup shows the same logo as the UI and bundles canonical UI fonts',()=>
   const html=fs.readFileSync(path.join(startup,'index.html'),'utf8'),css=fs.readFileSync(path.join(startup,'startup.css'),'utf8');
   assert.match(html,/<img class="brand-mark" src="assets\/haskap.png"/);
   assert.match(html,/font-src 'self'/);
-  assert.doesNotMatch(css,/brand-mark::|filter:|mask:|radial-gradient/);
+  // The logo is drawn as the UI's: nothing added to it (no glow, mask or filter on its own rules).
+  const marks=css.match(/[^}]*\.brand-mark[^{]*\{[^}]*\}/g)||[];assert(marks.length,'the logo has its rules');
+  for(const m of marks)assert.doesNotMatch(m,/brand-mark::|filter:|mask:|radial-gradient/,m);
   assert.match(css,/font:14px\/1\.5 Geist/);
   assert.match(css,/font-family:"Instrument Serif"/);
 });

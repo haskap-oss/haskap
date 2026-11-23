@@ -282,16 +282,20 @@ test('colours: the logo’s berries in light and dark, berry buttons, outlines a
   assert.match(css,/\.mark-ok\{color:var\(--leaf\)\}/);assert.doesNotMatch(css,/#4D6797/i);
 });
 
-test('the twin-arc loader is an inline SVG turning opposite ways, stilled for reduced motion, within the logo guard and the CSP',()=>{
+test('the loader is Haskap working exactly as the app draws it: its two arcs and stepping dots, stilled for reduced motion, within the CSP',()=>{
   const html=fs.readFileSync(path.join(STARTUP,'index.html'),'utf8'),css=fs.readFileSync(path.join(STARTUP,'startup.css'),'utf8');
-  const svg=html.match(/<svg class="twin"[\s\S]*?<\/svg>/)[0];
-  assert.equal((svg.match(/<circle /g)||[]).length,2);assert.equal((svg.match(/stroke-dasharray=/g)||[]).length,2);
-  assert.match(css,/\.arc-outer\{stroke:var\(--berry\);animation:arc-spin 1\.3s linear infinite\}/);
-  assert.match(css,/\.arc-inner\{stroke:var\(--berry-light\);animation:arc-back 1\.9s linear infinite\}/);
-  assert.match(css,/@keyframes arc-spin\{to\{transform:rotate\(360deg\)\}\}/);assert.match(css,/@keyframes arc-back\{to\{transform:rotate\(-360deg\)\}\}/);
-  assert.match(css,/@media\(prefers-reduced-motion:reduce\)\{[^{]*\.arc\{animation:none\}/);
-  // The logo guard and the window's CSP: no mask, filter or radial gradient; no inline style or script.
-  assert.doesNotMatch(css,/brand-mark::|filter:|mask:|radial-gradient/);
+  const app=fs.readFileSync(path.join(STARTUP,'..','..','..','harness','ui','index.html'),'utf8');
+  assert.match(html,/<div id="loader" class="loader" hidden><span class="ui-twin-mini" aria-hidden="true"><span class="ui-arc ui-arc-a"><\/span><span class="ui-arc ui-arc-b"><\/span><\/span>/);
+  // The arcs' own rules, the same as the app's (harness/ui/index.html UI_LOADING_CSS).
+  const rule=(text,sel)=>{const i=text.indexOf(sel);assert(i>=0,sel);return text.slice(i,text.indexOf('}',i)+1);};
+  assert.equal(rule(css,'.ui-arc{display:block'),rule(app,'.ui-arc{display:block'));
+  for(const [mine,theirs] of [['.ui-arc-a{width:20px','.ui-arc-a{background'],['.ui-arc-b{width:14px','.ui-arc-b{background']]){
+    const m=rule(css,mine),t=rule(app,theirs);
+    assert(m.includes(t.slice(t.indexOf('{')+1,-1)),mine+' draws as the app\'s '+theirs);}
+  assert(css.includes('.ui-twin-mini .ui-arc{--w:2px}')&&app.includes('.ui-twin-mini .ui-arc{--w:2px}'),'the small arcs\' ring, as the app\'s');
+  for(const k of ['@keyframes ui-arc-spin{to{transform:rotate(360deg)}}','@keyframes ui-arc-back{to{transform:rotate(-360deg)}}','@keyframes ui-dot2{0%{opacity:0}33%,100%{opacity:1}}'])assert(css.includes(k)&&app.includes(k),k);
+  assert.match(css,/@media \(prefers-reduced-motion:reduce\)\{\.ui-arc\{animation:none\}/);
+  // The window's CSP: no inline style or script.
   assert.doesNotMatch(html,/\sstyle=|<style|<script>|\son[a-z]+="/);
   assert.match(html,/script-src 'self'; style-src 'self'/);
 });

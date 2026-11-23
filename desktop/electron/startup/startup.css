@@ -39,7 +39,8 @@ pre{max-height:260px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;f
 .start-button,.start-button:hover:not(:disabled){display:block;width:100%;min-height:42px;color:var(--on-berry)}
 .start-button:disabled{opacity:1;cursor:wait}
 .start-button:focus-visible{outline-color:var(--berry)}
-.startup-state[data-state="busy"] #status::before{content:"";display:inline-block;width:10px;height:10px;margin-right:9px;border:2px solid var(--line);border-top-color:var(--berry);border-radius:50%;vertical-align:-2px;animation:startup-spin 1s linear infinite}
+/* Busy: the same two arcs as the loader, small, before the status words. */
+.startup-state[data-state="busy"] #status::before{content:"";display:inline-block;width:14px;height:14px;margin-right:9px;vertical-align:-2px;border-radius:50%;-webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 2px),#000 calc(100% - 1.5px));mask:radial-gradient(farthest-side,transparent calc(100% - 2px),#000 calc(100% - 1.5px));background:conic-gradient(from 0deg,transparent 0 70%,var(--berry) 100%);animation:ui-arc-spin 1.3s linear infinite}
 .startup-state[data-state="error"] #status{color:var(--error)}
 .requirements-toggle{display:flex;align-items:center;justify-content:space-between;width:100%;margin-top:20px;padding:12px 0;background:transparent;border:0;border-top:1px solid var(--line-soft);border-radius:0;font-size:13px;color:var(--dim);text-align:left}
 .requirements-toggle:hover:not(:disabled){background:transparent;color:var(--ink)}
@@ -69,14 +70,27 @@ pre{max-height:260px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;f
 .flow-card{text-align:left}
 .welcome-card.flow-card h1{margin-left:0;font-size:clamp(32px,4.2vw,44px)}
 .lead{color:var(--dim);margin:-6px 0 18px}
-/* The loading animation: two arcs in the logo's berries turning opposite ways (an inline SVG). */
-.loader{display:flex;align-items:center;gap:12px;color:var(--dim);font-size:13px;margin:-4px 0 16px}
-.twin{display:block;flex:none}
-.arc{fill:none;stroke-width:2.5;stroke-linecap:round;transform-box:fill-box;transform-origin:center}
-.arc-outer{stroke:var(--berry);animation:arc-spin 1.3s linear infinite}
-.arc-inner{stroke:var(--berry-light);animation:arc-back 1.9s linear infinite}
-@keyframes arc-spin{to{transform:rotate(360deg)}}
-@keyframes arc-back{to{transform:rotate(-360deg)}}
+/* The loading animation: Haskap working, exactly as the app draws it (harness/ui/index.html
+   UI_LOADING_CSS, uiWorkingLine): two arcs with fading tails, the outer clockwise in 1.3s
+   (--berry), the inner back in 1.9s (--berry-light), 20px and 14px; words ending in an
+   ellipsis step their dots (. .. ...), the dots keeping their place. */
+.loader{display:flex;align-items:center;gap:9px;color:var(--dim);font-size:13px;margin:-4px 0 16px}
+.ui-twin-mini{display:inline-grid;place-items:center;width:20px;height:20px;flex:none;vertical-align:middle}
+.ui-twin-mini>*{grid-area:1/1}
+.ui-twin-mini .ui-arc{--w:2px}
+.ui-arc{display:block;border-radius:50%;--w:3px;-webkit-mask:radial-gradient(farthest-side,transparent calc(100% - var(--w)),#000 calc(100% - var(--w) + .5px));mask:radial-gradient(farthest-side,transparent calc(100% - var(--w)),#000 calc(100% - var(--w) + .5px))}
+.ui-arc-a{width:20px;height:20px;background:conic-gradient(from 0deg,transparent 0 70%,var(--berry) 100%);animation:ui-arc-spin 1.3s linear infinite}
+.ui-arc-b{width:14px;height:14px;background:conic-gradient(from 180deg,transparent 0 70%,var(--berry-light) 100%);animation:ui-arc-back 1.9s linear infinite}
+.ui-loading-word .ui-dot{opacity:0}
+.ui-loading-word .ui-dot:nth-child(1){animation:ui-dot1 1.6s steps(1,end) infinite}
+.ui-loading-word .ui-dot:nth-child(2){animation:ui-dot2 1.6s steps(1,end) infinite}
+.ui-loading-word .ui-dot:nth-child(3){animation:ui-dot3 1.6s steps(1,end) infinite}
+@keyframes ui-dot1{0%,100%{opacity:1}}
+@keyframes ui-dot2{0%{opacity:0}33%,100%{opacity:1}}
+@keyframes ui-dot3{0%{opacity:0}66%,100%{opacity:1}}
+@keyframes ui-arc-spin{to{transform:rotate(360deg)}}
+@keyframes ui-arc-back{to{transform:rotate(-360deg)}}
+@media (prefers-reduced-motion:reduce){.ui-arc{animation:none}.ui-loading-word .ui-dot{animation:none;opacity:1}}
 .checks{list-style:none;margin:0 0 18px;padding:0;border:1px solid var(--line-soft);border-radius:12px;overflow:hidden}
 .checks li{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:10px;align-items:baseline;padding:10px 14px;border-top:1px solid var(--line-soft);font-size:13px}
 .checks li:first-child{border-top:0}

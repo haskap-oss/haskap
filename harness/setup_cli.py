@@ -151,7 +151,10 @@ def install_entries(names: list[str], *, size: str | None = None, progress=None)
         _say(f"  !! the catalog cannot be read: {exc}")
         return 1
     every = ENTRIES_ALL in names
-    popular = (ENTRIES_POPULAR in names or size is not None) and not every
+    # The popular ones only when asked for by name; a size passes its own entries (entry:<id>,
+    # harness.setup_sizes.entry_ids), and installs exactly those.
+    popular = ENTRIES_POPULAR in names and not every
+    listing = every or popular or size is not None
     wanted = list(listed) if every else list(dict.fromkeys(
         [*(stars.defaults(listed) if popular else ()),
          *(n.removeprefix(ENTRY) for n in names if n.startswith(ENTRY))]))
@@ -167,7 +170,7 @@ def install_entries(names: list[str], *, size: str | None = None, progress=None)
         except Exception:  # noqa: BLE001 - an installation that cannot be read is made again
             here = False
         if here:
-            if not (every or popular):
+            if not listing:
                 _say(f"  {listed[i].manifest.name}: installed as pinned")
             continue
         todo.append(i)
@@ -175,7 +178,7 @@ def install_entries(names: list[str], *, size: str | None = None, progress=None)
         # The entries installed already count as done from the start.
         progress.credit("entries", sum(sizes.estimate(i)["bytes"] or 0 for i in wanted
                                        if i not in unknown and i not in todo))
-    if every or popular:
+    if listing:
         need = sum(sizes.estimate(i)["bytes"] or 0 for i in todo)
         kept = len(wanted) - len(unknown) - len(todo)
         plural = "y" if len(todo) == 1 else "ies"
@@ -185,7 +188,7 @@ def install_entries(names: list[str], *, size: str | None = None, progress=None)
         _say(f"Installing {len(todo)} {which} not installed yet "
              f"({sizes.words(need) or 'size not known'} in all; {kept} already installed "
              f"{'is' if kept == 1 else 'are'} kept"
-             + ("; the others install from the Catalog" if popular else "") + "):")
+             + ("; the others install from the Catalog" if not every else "") + "):")
     failed = len(unknown)
     done = 0
     for n, i in enumerate(todo, 1):
