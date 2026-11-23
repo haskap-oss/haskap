@@ -2423,7 +2423,7 @@ class UIState:
                     return {"ok": False, "error": out.get("error") or "Not signed out.",
                             "signin": self.claude_signin_view()}
             elif action == "signin/status":
-                out = claude_signin.status()
+                out = claude_signin.status(connect=body.get("connect") is True)
             else:
                 return {"ok": False, "error": "no such action"}
         except claude_code.Unavailable as exc:

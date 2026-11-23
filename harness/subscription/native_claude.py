@@ -197,6 +197,38 @@ def find(*, fresh: bool = False) -> dict | None:
     return found
 
 
+# A Claude Code at one of the official locations that ``find`` did not accept (another
+# version, usually one that updated itself), so the card can say what it found instead of
+# only "not installed". Nothing is run: the version comes from the name of the file the
+# official installer's link points to (~/.local/share/claude/versions/<version>), else "".
+# Returns: {"path", "version"} for the first such file, or None (not a Mac, or none there).
+def other_install() -> dict | None:
+    if sys.platform != "darwin":
+        return None
+    for path in (Path.home() / ".local/bin/claude", Path("/opt/homebrew/bin/claude"),
+                 Path("/usr/local/bin/claude")):
+        if not path.is_file() or not os.access(path, os.X_OK) or _check(path) is not None:
+            continue
+        try:
+            target = path.resolve()
+        except OSError:
+            target = path
+        version = target.name if target.parent.name == "versions" else ""
+        if not all(part.isdigit() for part in version.split(".")) or version.count(".") != 2:
+            version = ""
+        return {"path": str(path), "version": version}
+    return None
+
+
+# What the Claude card says when ``other_install`` found another Claude Code.
+def other_words(other: dict) -> str:
+    found = f"Claude Code {other['version']}" if other.get("version") else "A different Claude Code"
+    return (f"{found} is installed ({other['path']}), but Haskap runs only Anthropic's published "
+            f"Claude Code {SUPPORTED_VERSION}. Install {SUPPORTED_VERSION} here: it goes into "
+            "Haskap's own folder, needs no administrator password, leaves your other copy as it "
+            "is, and uses the same Claude sign-in.")
+
+
 # The verified official CLI for this process's native workflows, or None while they are
 # not enabled (``enabled``). The same places and checks as ``find``.
 def installed() -> dict | None:

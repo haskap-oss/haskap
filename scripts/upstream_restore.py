@@ -24,6 +24,29 @@ sys.path.insert(0, str(ROOT))
 from harness.entries import upstream
 
 
+# Where source ``root`` is fetched to: ``root`` itself, or, where $HASKAP_UPSTREAM_ROOT is set
+# (the native Mac app, whose checkout is inside its signed bundle) and ``root`` holds only its
+# record, the same folder under that root, where entry runs and skills read it
+# (harness.entries.registry._writable_source). The checkout is then never written.
+def _target(root: Path, folder: str) -> Path:
+    import os
+    import shutil
+
+    from harness.entries.registry import UPSTREAM_ROOT_ENV
+
+    alt_root = os.environ.get(UPSTREAM_ROOT_ENV)
+    if not alt_root or not upstream.missing_source(root):
+        return root
+    alt = Path(alt_root) / folder / root.name
+    record, mine = root / upstream.RECORD, alt / upstream.RECORD
+    if not mine.is_file() or mine.read_bytes() != record.read_bytes():
+        if alt.exists():
+            shutil.rmtree(alt)
+        alt.mkdir(parents=True)
+        shutil.copyfile(record, mine)
+    return alt
+
+
 def main(argv: list[str]) -> int:
     folder = upstream.CATALOG
     if argv[:1] == ["--system"]:
@@ -37,7 +60,7 @@ def main(argv: list[str]) -> int:
     failed = 0
     for i in ids:
         try:
-            print(upstream.restore(sources / i))
+            print(upstream.restore(_target(sources / i, folder)))
         except (ValueError, OSError, subprocess.CalledProcessError) as exc:
             failed += 1
             print(f"{i}: not restored: {exc}", file=sys.stderr)

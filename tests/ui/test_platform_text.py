@@ -245,3 +245,51 @@ def test_mac_missing_program_hints_do_not_say_choose_install_for_git_or_ssh(monk
     # Linux keeps its text.
     monkeypatch.delenv("HASKAP_NATIVE_DESKTOP")
     assert capabilities.setup_hint("git") == capabilities.SETUP["git"]
+
+
+def test_other_claude_code_is_named_without_running_it(monkeypatch, tmp_path):
+    from harness.subscription import native_claude
+
+    versions = tmp_path / ".local/share/claude/versions"
+    versions.mkdir(parents=True)
+    real = versions / "2.1.330"
+    real.write_text("#!/bin/sh\nexit 99\n")   # would fail the check if it were run
+    real.chmod(0o755)
+    (tmp_path / ".local/bin").mkdir(parents=True)
+    (tmp_path / ".local/bin/claude").symlink_to(real)
+    monkeypatch.setattr(native_claude.sys, "platform", "darwin")
+    monkeypatch.setattr(native_claude.Path, "home", classmethod(lambda cls: tmp_path))
+    monkeypatch.setattr(native_claude, "_check", lambda p: None)
+    other = native_claude.other_install()
+    assert other == {"path": str(tmp_path / ".local/bin/claude"), "version": "2.1.330"}
+    said = native_claude.other_words(other)
+    assert "2.1.330" in said and native_claude.SUPPORTED_VERSION in said
+    assert "administrator" in said and "setup.sh" not in said
+    # Not a versions link: no version is made up.
+    (tmp_path / ".local/bin/claude").unlink()
+    (tmp_path / ".local/bin/claude").write_text("x")
+    (tmp_path / ".local/bin/claude").chmod(0o755)
+    assert native_claude.other_install()["version"] == ""
+    assert native_claude.other_words(native_claude.other_install()).startswith("A different")
+
+
+def test_mac_claude_card_names_the_other_version(monkeypatch):
+    from harness.providers import connections
+    from harness.subscription import native_claude
+
+    monkeypatch.setattr(platform_text, "native_mac", lambda: True)
+    monkeypatch.setattr(native_claude, "other_install",
+                        lambda: {"path": "/Users/x/.local/bin/claude", "version": "2.1.330"})
+    routes = {r["id"]: r for c in connections.cards() for r in c["routes"]}
+    rt = routes["claude-code"].get("runtime") or {}
+    if rt.get("installed") is False:
+        assert "2.1.330" in rt["mac_reason"] and rt["install_action"] == "install-official-cli"
+
+
+def test_claude_card_offers_the_install_instead_of_a_dead_button():
+    from pathlib import Path
+
+    page = (Path(__file__).resolve().parents[2] / "harness/ui/index.html").read_text()
+    body = page[page.index("function claudeActions("):page.index("function claudeTerminal(")]
+    assert "rt.install_action === 'install-official-cli'" in body
+    assert "appInstallControl({id: 'claude-code'}" in body

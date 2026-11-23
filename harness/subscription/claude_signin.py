@@ -469,9 +469,9 @@ def cancel(expired: bool = False) -> dict:
 # stays until a new sign-in (``signed_in``) or a completed call shows it works.
 # Returns: The record, or {"state": "not_connected"}.
 # Errors: cc.Unavailable through ``auth_status``.
-# Side effects: Writes the record; after a new sign-in clears the route's
-#   disconnection marker.
-def _record_status(*, signed_in: bool = False) -> dict:
+# Side effects: Writes the record; after a new sign-in (signed_in) or the person's Check
+#   sign-in (connect) clears the route's disconnection marker.
+def _record_status(*, signed_in: bool = False, connect: bool = False) -> dict:
     global _read_began
     began = time.monotonic()
     st = cc.auth_status()
@@ -512,9 +512,10 @@ def _record_status(*, signed_in: bool = False) -> dict:
             # only a completed call (or a new sign-in) shows it works again.
             rec["state"] = "expired"
         _save_account(rec)
-    if signed_in:
-        # Signing in again is connecting the route again: a disconnection
-        # marker (harness.providers.accounts) ends here.
+    if signed_in or connect:
+        # Signing in again (or Check sign-in after a sign-in in Claude Code itself) is
+        # connecting the route again: a disconnection marker (harness.providers.accounts)
+        # ends here.
         from harness.providers import accounts
 
         with contextlib.suppress(OSError):
@@ -525,8 +526,13 @@ def _record_status(*, signed_in: bool = False) -> dict:
 # Claude Code's sign-in as it reports it now, with the account record brought in line.
 # Reads no credential and sends no model request.
 # Returns: ``public`` of the record.
-def status() -> dict:
-    rec = _record_status()
+# connect: the person chose Check sign-in after Sign in with Claude (Anthropic's rules keep
+#   that sign-in in Claude Code itself, so this is how the route is connected again): a
+#   signed-in Claude Code then also ends the route's disconnection marker, as a sign-in made
+#   from the page does. The card's own background re-read leaves it False, so a Disconnect
+#   is never undone without a click.
+def status(*, connect: bool = False) -> dict:
+    rec = _record_status(connect=connect)
     return public(rec if rec.get("state") != "not_connected" else None)
 
 

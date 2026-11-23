@@ -1424,7 +1424,8 @@ def listing(state) -> dict:
 
     out = []
     for r in runs.list_runs(root_of(state))[:50]:
-        r = _describe(Path(r["folder"])) or r if r.get("state") == "running" else r
+        r = (_describe(Path(r["folder"])) or r if r.get("state") == "running"
+             else _starting(r))
         wf = _read(Path(r["folder"]) / "host" / "workflow.json")
         entry = _entry_node(wf).get("entry") or ""
         started = _read(Path(r["folder"]).parent / UI_DIR / r["run_id"] / "started.json")
@@ -1627,13 +1628,25 @@ def _describe(folder: Path) -> dict | None:
 
     d = runs.describe(folder)
     if d is None or d.get("state") != "running":
-        return d
+        return _starting(d)
     pid = d.get("pid")
     if pid and _drives(int(pid), Path(folder).name):
         return d
     said = (d.get("status") or {}).get("status")
-    return {**d, "state": said if said in ("waiting", "paused", "ended") else "interrupted",
-            "pid": None}
+    return _starting({**d, "state": said if said in ("waiting", "paused", "ended")
+                      else "interrupted", "pid": None})
+
+
+# A run this backend has just started reads as "interrupted" to runs.describe for its first
+# seconds: its folder is made before its process writes host/live.json, and host/status.json
+# only when it stops. While the process this backend started for it is still alive and it has
+# no status yet, it is "starting" (an in-progress mark, never a failed one).
+# Returns: ``d`` with state "starting" in that case, else ``d`` unchanged.
+def _starting(d: dict | None) -> dict | None:
+    if (d is None or d.get("state") != "interrupted" or (d.get("status") or {}).get("status")
+            or not _busy(str(d.get("run_id") or ""))):
+        return d
+    return {**d, "state": "starting"}
 
 
 # Returns: True when process pid is `harness host` driving run_id (its command line says so).
