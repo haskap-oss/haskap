@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import errno
 import json
 import shutil
 import subprocess
@@ -59,6 +60,30 @@ def test_a_record_alone_is_restored_to_the_pinned_tree(tmp_path, origin):
     assert upstream.refusal(entry, commit) == ""
     assert (entry / "pkg" / "a.py").read_text() == "print('a')\n"
     assert "unchanged" in upstream.restore(entry)
+
+
+def test_a_folder_rename_that_answers_exdev_is_done_by_copying(tmp_path, origin, monkeypatch):
+    # Overlayfs answers EXDEV when a folder from an image's lower layer is renamed (a checkout
+    # inside a container): the restore still puts the pinned tree in place.
+    repo, commit = origin
+    entry = _pinned(tmp_path, repo, commit)
+    real = Path.rename
+
+    def no_folder_renames(self, target):
+        if self.is_dir():
+            raise OSError(errno.EXDEV, "Invalid cross-device link")
+        return real(self, target)
+
+    monkeypatch.setattr(Path, "rename", no_folder_renames)
+    assert "restored" in upstream.restore(entry)
+    assert upstream.refusal(entry, commit) == ""
+    assert not entry.with_name("demo.replaced").exists()
+    assert not entry.with_name("demo.restoring").exists()
+
+
+def test_move_dir_raises_other_errors(tmp_path):
+    with pytest.raises(FileNotFoundError):
+        upstream.move_dir(tmp_path / "absent", tmp_path / "there")
 
 
 def test_a_partial_import_restores_only_its_paths(tmp_path, origin):
