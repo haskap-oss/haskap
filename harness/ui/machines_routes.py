@@ -4,13 +4,20 @@
 #   for the agents' profiles) and the changes POST /api/machines/... makes: add an existing
 #   machine (its SSH address; set up by Ansible), start a new one (its cloud-init snippet) and
 #   finish adding it, check a machine now, remove it, cancel a join, and save this PC's per-run
-#   limits for measurements. Every change is refused from a browser that is not on this PC,
+#   limits for measurements; on a Mac also this Mac's Linux VM (harness.machines.local_vm:
+#   its state, set it up after the person's yes, stop it, remove it, and its memory and CPU
+#   cores, checked against the Mac's limits). Every change is refused from a browser that is not on this PC,
 #   connected directly (the server checks that before calling here).
 # Used by: harness.ui.server.
 
 from __future__ import annotations
 
+import sys
+
 from harness.machines.registry import MachineError
+
+# The id of this Mac's Linux VM in /api/machines/<id>/<action> (harness.machines.local_vm.ID).
+LINUX_VM = "mac-linux-vm"
 
 
 # Returns: The Machines page's data.
@@ -33,8 +40,14 @@ def answer(state, needs: list[str] = ()) -> dict:
         uses = {}
     joins = [{"id": j["id"], "kind": j["kind"], "label": j.get("label") or "",
               "expires": j.get("expires")} for j in registry.joins()]
-    return {"machines": [here, *machines], "joins": joins, "needs": list(needs),
-            "uses": uses}
+    out = {"machines": [here, *machines], "joins": joins, "needs": list(needs),
+           "uses": uses}
+    if sys.platform == "darwin":
+        # This Mac's Linux VM (harness.machines.local_vm): its state, settings and limits.
+        from harness.machines import local_vm
+
+        out["linux_vm"] = local_vm.status()
+    return out
 
 
 # Returns: What the Machines page says of this PC besides its CPUs and memory: its architecture
@@ -65,6 +78,8 @@ def action(state, mid: str, act: str, body: dict) -> dict:
     from harness.machines import join, registry
 
     try:
+        if mid == LINUX_VM:
+            return _linux_vm(act, body)
         if act == "add-existing":
             m = join.add_existing(str(body.get("label") or ""), str(body.get("user") or ""),
                                   str(body.get("host") or ""), _port(body))
@@ -95,6 +110,36 @@ def action(state, mid: str, act: str, body: dict) -> dict:
     except (MachineError, ValueError, TypeError, OSError) as exc:
         return {"ok": False, "error": str(exc)}
     return {"ok": False, "error": "Choose add, check or remove."}
+
+
+# The Mac app's Linux VM: "set-up" (downloads and makes it, in the background, only with the
+# person's "confirm": true), "settings" (its memory in MB and CPU cores, checked against this
+# Mac's limits; applied the next time it starts), "stop" and "remove".
+def _linux_vm(act: str, body: dict) -> dict:
+    from harness.machines import local_vm
+
+    if sys.platform != "darwin":
+        return {"ok": False, "error": "The Linux VM is for the Mac app."}
+    if act == "set-up":
+        why = local_vm.unavailable()
+        if why:
+            return {"ok": False, "error": f"The Linux VM cannot be set up: {why}."}
+        if body.get("confirm") is not True:
+            return {"ok": False, "error": "Setting up the Linux VM downloads Debian and "
+                                          "Haskap's Linux tools; confirm it first."}
+        local_vm.set_up_in_background()
+    elif act == "settings":
+        local_vm.save_settings({k: body[k] for k in ("memory_mb", "cpus") if k in body})
+    elif act == "stop":
+        local_vm.stop()
+    elif act == "remove":
+        # The VM's removal and every write it makes are harness.machines.local_vm's.
+        from harness.machines.local_vm import remove as remove_vm
+
+        remove_vm()
+    else:
+        return {"ok": False, "error": "Choose set-up, settings, stop or remove."}
+    return {"ok": True, "linux_vm": local_vm.status()}
 
 
 def _port(body: dict) -> int:

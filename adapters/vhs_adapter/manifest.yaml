@@ -44,6 +44,8 @@ source:
   path: catalog_upstream/vhs
 install:
   method: release
+  # Linux only: VHS publishes macOS builds of its own, but ttyd (the terminal it records, and
+  # the only terminal it drives) publishes none, so there is nothing to pin for a Mac.
   release:
     # The project's own build (Go, statically linked), its sha256 the digest GitHub records
     # for the release asset. Its one top folder is left out.

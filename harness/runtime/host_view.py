@@ -22,12 +22,15 @@
 from __future__ import annotations
 
 import glob
-import grp
 import os
-import pwd
 import shutil
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
+
+if sys.platform != "win32":
+    import grp
+    import pwd
 
 # Set (to the reason, or 1) to bind the host's whole root read-only again.
 WHOLE_ROOT_ENV = "HASKAP_SANDBOX_WHOLE_ROOT"
@@ -330,6 +333,22 @@ def args(v: View) -> list[str]:
 # gets: the allow-list with a network, no Chrome, never the whole root, the host's own
 # passwd and group, then each hidden directory remounted read-only. It does not remount the
 # sandbox root read-only. The callers put their own empty /run before these arguments.
+# Returns: The resolver service's folders (RESOLVER) that exist here: runtime_args shows them,
+#   and through them (systemd-resolved's own socket there, which no network
+#   namespace stops) a name is looked up in the host's own network.
+def resolver_dirs() -> list[str]:
+    return [d for d in RESOLVER if os.path.isdir(d)]
+
+
+# Returns: The bwrap arguments putting an empty folder over each resolver folder for a jail
+#   ``cmd`` with no network of its own (--unshare-net), else none: without them, a jail with
+#   no network still looks names up through the host's resolver, a way out for its data.
+def resolver_hidden(cmd) -> list[str]:
+    if "--unshare-net" not in cmd:
+        return []
+    return [a for d in resolver_dirs() for a in ("--tmpfs", d)]
+
+
 def runtime_args() -> list[str]:
     v = view(network=True, chrome=False, fallback=False)
     return [*args(v), *(a for h in v.hidden for a in ("--remount-ro", str(h)))]

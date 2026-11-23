@@ -1,0 +1,60 @@
+name: macOS native tests (Apple silicon and Intel)
+# Runs the native Mac runtime's tests and the catalog-entry tests that cover
+# macOS, jails, the scoped broker and sandbox needs, on a GitHub runner of each
+# Mac architecture. No VM, container or package build is involved; see
+# desktop-build.yml for the packaged Mac app and its DMG smoke test.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'harness/**'
+      - 'adapters/**'
+      - 'desktop/native-macos/**'
+      - 'tests/entries/**'
+      - 'tests/native_runtime/**'
+      - 'config/**'
+      - 'scripts/**'
+      - 'requirements.lock'
+      - 'pyproject.toml'
+      - '.github/workflows/macos-native.yml'
+permissions:
+  contents: read
+concurrency:
+  group: macos-native-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  native:
+    name: macOS ${{ matrix.arch }} (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-latest
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x86-64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      # Same install as desktop-build.yml's macOS test step: the locked, hash-checked
+      # set (pytest included), with no dependency resolution on the runner.
+      - name: Install test packages from requirements.lock
+        run: |
+          python3 -m pip install -q --require-hashes --no-deps -r requirements.lock
+      - name: Confirm the runner architecture
+        run: |
+          uname -m
+          python3 -c "import platform, sys; print(platform.machine(), sys.version)"
+      - name: Catalog entries that cover macOS, jails, the broker and sandbox needs
+        run: python3 -m pytest -q tests/entries -k "macos or darwin or jail or broker or support or needs"
+      - name: Native runtime tests
+        run: python3 -m unittest discover -s tests/native_runtime -q
+      # launcher.py --doctor inserts the checkout into sys.path itself, so it runs
+      # from this checkout. It is read-only: it reports READY or NOT READY and
+      # exits 0 when the report ran (2 only when the probes could not run).
+      - name: Native sandbox doctor (report only)
+        run: python3 desktop/native-macos/runtime/launcher.py --doctor

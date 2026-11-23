@@ -223,6 +223,9 @@ sandbox:
 compute:
   local: true
   machine: true
+  # Linux x86-64 only: its OCR engine is Ubuntu's amd64 Tesseract (install.data, with
+  # libtesseract.so), and the PyTorch project's CPU-only wheels are that platform's as well.
+  platforms: [linux-x64]
   gpu: none
   # Its layout and table models on the CPU.
   memory_mb: 4096

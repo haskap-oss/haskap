@@ -437,6 +437,19 @@ repository or the release archive. Their sources are pinned, unmodified, in `sys
   cryptography (Apache-2.0 OR BSD-3-Clause), Jinja2 and MarkupSafe (BSD-3-Clause), packaging
   (Apache-2.0 OR BSD-2-Clause), pycparser (BSD-3-Clause), PyYAML (MIT) and resolvelib (ISC).
 
+## This Mac's Linux VM (the Mac app, installed on request)
+
+The Mac app sets its Linux VM up only when the person asks ([Machines](docs/machines.md#this-macs-linux-vm)).
+Neither program is in this repository or the release archive; each is downloaded then, pinned
+by size and sha256 in `config/toolchains.yaml` (`vfkit`, `mac_vm_image`), and run unmodified.
+
+* **vfkit**, Apache-2.0, https://github.com/crc-org/vfkit: the release's own `vfkit` file, run
+  as a separate program; it starts the VM on Apple's Virtualization.framework.
+* **Debian 13** (trixie), the `genericcloud` image from https://cloud.debian.org/images/cloud/:
+  the guest system, under its packages' own licences (https://www.debian.org/legal/licenses/),
+  with cloud-init (Apache-2.0 or GPL-3.0). The packages its first boot installs (bubblewrap,
+  Xvfb, Python and the like) come from Debian's own archive.
+
 ## Local models (installed on request)
 
 Nothing here is installed until the person says "Yes, I want to use local models" in

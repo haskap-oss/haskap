@@ -40,8 +40,13 @@
 # run's spending cap, its hosted web searches counted and recorded; no key is ever in the jail.
 # ARS asks the person's consent before anything is sent, through the ask tool below.
 # Its DOCX and PDF output (docs/SETUP.md's optional Pandoc and tectonic): Pandoc 3.13 and
-# Tectonic 0.17.0 (the same pin as Haskap's own), each the project's own Linux build checked
-# against the sha256 GitHub records for its release asset, on its host's PATH (pack.tools).
+# Tectonic 0.17.0 (the same pin as Haskap's own), each the project's own build for the
+# platform, on its host's PATH (pack.tools); the Linux ones are checked against the sha256
+# GitHub records for the release asset.
+# The macOS builds (Pandoc's arm64 and x86_64 zips, Tectonic's apple-darwin tarballs) are the
+# projects' own release assets too; neither project publishes checksums and GitHub's asset
+# digests could not be read when they were pinned, so their sha256 are of the files as
+# downloaded from the release URLs on 2026-11-23 (Tectonic links only system libraries).
 # Tectonic fetches the TeX packages a document uses (ARS's apa7 class among them) from its
 # versioned bundle (TeX Live 2022, tlextras-2022.0r0) through its one way out
 # (network.hosts: relay.fullyjustified.net and data1b.fullyjustified.net), each connection
@@ -79,8 +84,10 @@ upstream:
 source:
   path: nonfree_upstream/academic-research-skills
 install:
-  # Pandoc's own build (jgm/pandoc 3.13, 2026-10-26) and Tectonic's (0.17.0), by the sha256
-  # GitHub records for each release asset.
+  # Pandoc's own build (jgm/pandoc 3.13, 2026-10-26) and Tectonic's (0.17.0): the Linux ones by
+  # the sha256 GitHub records for each release asset, the macOS ones by the sha256 of the
+  # published asset (see above). Each lays its program out the same way (pandoc/bin/pandoc,
+  # tectonic/tectonic), so pack.tools needs no platform of its own.
   method: release
   release:
     linux-x64:
@@ -97,6 +104,20 @@ install:
       unpack: tar.gz
       to: pandoc
       strip: 1
+    darwin-arm64:
+      url: https://github.com/jgm/pandoc/releases/download/3.13/pandoc-3.13-arm64-macOS.zip
+      sha256: f436d18bebbfb3ddd326597686dacab9fac5dc23bd060495020f35a28a43a7c3
+      size: 43148194
+      unpack: zip
+      to: pandoc
+      strip: 1
+    darwin-x64:
+      url: https://github.com/jgm/pandoc/releases/download/3.13/pandoc-3.13-x86_64-macOS.zip
+      sha256: 1823278715aa405aaf21b59cde5dc789346aa8d4fc307467f9a9ee84162bedc5
+      size: 26891866
+      unpack: zip
+      to: pandoc
+      strip: 1
   extra:
     linux-x64:
       - url: https://github.com/tectonic-typesetting/tectonic/releases/download/tectonic%400.17.0/tectonic-0.17.0-x86_64-unknown-linux-musl.tar.gz
@@ -108,6 +129,18 @@ install:
       - url: https://github.com/tectonic-typesetting/tectonic/releases/download/tectonic%400.17.0/tectonic-0.17.0-aarch64-unknown-linux-musl.tar.gz
         sha256: b10954a95404f3ab2328d2fa59a5ebab8e657f893fab096f98be8db7c0c979b8
         size: 9926834
+        unpack: tar.gz
+        to: tectonic
+    darwin-arm64:
+      - url: https://github.com/tectonic-typesetting/tectonic/releases/download/tectonic%400.17.0/tectonic-0.17.0-aarch64-apple-darwin.tar.gz
+        sha256: a3f1cac7c5678f01661a92212f58480ae3b0634115d880dbc59e2953ded45667
+        size: 21704674
+        unpack: tar.gz
+        to: tectonic
+    darwin-x64:
+      - url: https://github.com/tectonic-typesetting/tectonic/releases/download/tectonic%400.17.0/tectonic-0.17.0-x86_64-apple-darwin.tar.gz
+        sha256: 7c90ef5b6ddb1eb1937e4337add5237b79338e4b9676459fa91187d24d6cdf80
+        size: 21790177
         unpack: tar.gz
         to: tectonic
   program: pandoc/bin/pandoc

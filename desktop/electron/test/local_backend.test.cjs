@@ -78,3 +78,19 @@ test('doctor runs the real launcher probe report read-only, never a shell or a b
  const text=await pending;assert.match(text,/NOT READY/);assert(!text.includes('private diagnostic'));assert.equal(out.join(''),text);
  const failing=doctor('/source',{spawnProcess,python:'/fixture/python'});runs[1].child.emit('close',2);await assert.rejects(failing,/could not run \(exit 2\).*stays blocked/);
 });
+
+test('native-windows runs the Windows launcher with the bundled Python and a system-only PATH',async()=>{
+ const {EventEmitter}=require('node:events');const {windowsPythonFor,launcherFor}=require('../local_backend.cjs');
+ const bundled={command:'C:\\Haskap\\resources\\runtime\\python\\python.exe',prefix:['-B'],bundled:true};
+ assert.deepEqual(windowsPythonFor({},bundled),bundled);assert.throws(()=>windowsPythonFor({},null),/no bundled Windows Python/);
+ assert.equal(windowsPythonFor({HASKAP_NATIVE_PYTHON:'D:\\py\\python.exe'},null).command,'D:\\py\\python.exe');
+ assert.equal(launcherFor('C:\\app','win32'),'C:\\app\\desktop\\native-windows\\runtime\\launcher.py');
+ const env=cleanEnvironment({Path:'C:\\Evil',SystemRoot:'C:\\Windows',HASKAP_X:'1',PYTHONPATH:'x',TEMP:'C:\\T'},'win32');
+ assert.equal(env.PATH,'C:\\Windows\\System32;C:\\Windows');assert.equal(env.Path,undefined);assert.equal(env.HASKAP_X,undefined);assert.equal(env.PYTHONPATH,undefined);assert.equal(env.TEMP,'C:\\T');
+ const child=new EventEmitter();child.stdout=new EventEmitter();child.stderr=new EventEmitter();child.killed=false;child.exitCode=null;let seen;
+ const backend=new LocalBackend({platform:'win32',python:bundled,spawnProcess:(c,a,o)=>{seen={c,a,o};return child;},timeout:1000});
+ const started=backend.start('C:\\app','C:\\data');child.stdout.emit('data',Buffer.from(JSON.stringify({...record,setup_grant:undefined})+'\n'));
+ assert.equal(await started,'http://127.0.0.1:8765/');
+ assert.equal(seen.c,bundled.command);assert.deepEqual(seen.a.slice(0,3),['-B','-I','-B']);assert.equal(seen.a[3],'C:\\app\\desktop\\native-windows\\runtime\\launcher.py');
+ assert.equal(seen.o.shell,false);assert.match(backend.status(),/native Windows process/);
+});

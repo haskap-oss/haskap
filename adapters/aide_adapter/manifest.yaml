@@ -85,6 +85,9 @@ sandbox:
 compute:
   local: true
   machine: true
+  # Linux x86-64 only: the PyTorch project publishes its CPU-only builds for it alone,
+  # and xgboost-cpu, which the code it writes may use, has no macOS wheel at all.
+  platforms: [linux-x64]
   gpu: none
   memory_mb: 4096
 controls:

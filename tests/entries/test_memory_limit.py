@@ -87,7 +87,8 @@ def test_the_managers_variables_reach_systemd_run_alone_not_the_entry(monkeypatc
 
     got = SimpleNamespace(layout=Layout(), cmd=lambda: ["/bin/true"], env={"A": "1"},
                           tokens={"T": "hx-t"}, memory_mb=64, tasks_max=0,
-                          entry=SimpleNamespace(id="e"), signin=None, stack=None)
+                          entry=SimpleNamespace(id="e"), signin=None, stack=None, mac=None,
+                          program_env=lambda env: env)
     b = object.__new__(broker.Broker)
     b.display_for = lambda _r: None
     b.browser_for = lambda _r, _e: None
@@ -102,3 +103,22 @@ def test_the_managers_variables_reach_systemd_run_alone_not_the_entry(monkeypatc
     assert seen["start"] == {**broker.START_ENV, **bus}
     assert seen["entry"]["T"] == "hx-t"
     assert not set(seen["entry"]) & set(memory_limit.BUS_VARS)
+
+
+# A browser process spawned out of its jail's groups (posix_spawn with SETSID) is still held to
+# the polled limit: the jail's policy mark finds it.
+def test_polled_limit_counts_marked_processes():
+    from harness.runtime.memory_limit import PolledLimit
+
+    rows = {50: {"ppid": 1, "pgrp": 50, "state": "S"},
+            51: {"ppid": 50, "pgrp": 50, "state": "S"},
+            60: {"ppid": 1, "pgrp": 60, "state": "S"}}      # left the group, parent gone
+    asked: list = []
+
+    def marked(mark, got):
+        asked.append(mark)
+        return {60: got[60]}
+
+    limit = PolledLimit(50, 100, table=lambda: rows, mark="e" * 32, marked=marked)
+    assert limit.members() == {50, 51, 60} and asked == ["e" * 32]
+    assert PolledLimit(50, 100, table=lambda: rows).members() == {50, 51}

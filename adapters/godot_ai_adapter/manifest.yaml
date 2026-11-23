@@ -54,6 +54,9 @@ source:
 install:
   # Godot itself (MIT): the project's own build, from its release repository (godogen's
   # pinned download).
+  # Linux only: Godot publishes a macOS universal build of 4.7.2-stable, but the server's own
+  # environment is locked to manylinux wheels (requirements.lock) and the editor here runs on a
+  # virtual display, which a Mac is refused anyway.
   method: release
   release:
     linux-x64:

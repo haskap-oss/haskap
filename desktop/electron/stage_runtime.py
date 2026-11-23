@@ -161,6 +161,24 @@ def stage_source(destination: Path, root: Path = ROOT) -> int:
     return len(files)
 
 
+# Returns: {"commit": the checkout's HEAD, "dirty": whether it has uncommitted changes} for
+#   SOURCE-REVISION.json, so an installed app says which commit it was built from; {} when
+#   ``root`` is not a git checkout or git is not there.
+def _git_revision(root: Path = ROOT) -> dict:
+    try:
+        head = subprocess.run(['git', '-C', str(root), 'rev-parse', 'HEAD'], capture_output=True,
+                              text=True, timeout=30, check=False)
+        status = subprocess.run(['git', '-C', str(root), 'status', '--porcelain',
+                                 '--untracked-files=no'], capture_output=True, text=True,
+                                timeout=60, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return {}
+    commit = head.stdout.strip()
+    if head.returncode != 0 or len(commit) != 40:
+        return {}
+    return {'commit': commit, 'dirty': bool(status.stdout.strip())}
+
+
 def stage(destination: Path = DEFAULT) -> dict:
     destination = destination.resolve()
     if destination.exists():
@@ -179,6 +197,7 @@ def stage(destination: Path = DEFAULT) -> dict:
                     'nativeLinux': True, 'macBackend': 'local Python process; no VM; agent isolation port pending',
                     'windowsBackend': 'existing local Docker Linux engine'}
         manifest['frontend'] = verify_frontend(destination)
+        manifest.update(_git_revision())
         (destination / 'SOURCE-REVISION.json').write_text(json.dumps(manifest, indent=2) + '\n')
         return manifest
     except BaseException:

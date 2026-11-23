@@ -50,7 +50,22 @@ install:
       sha256: d4926ef8da134332543be276dff157e4c170f99ad91fc48e89448a8816bdf70b
       unpack: file
       to: osv-scanner
+    # Windows: the project's own .exe of the same release, each sha256 equal to its
+    # osv-scanner_SHA256SUMS line (checked when pinned).
+    windows-x64:
+      url: https://github.com/google/osv-scanner/releases/download/v2.7.0/osv-scanner_windows_amd64.exe
+      sha256: 9964ed64ec9a387391eb4cc006ad5c531154821aef29b793e02c448de4686438
+      unpack: file
+      to: osv-scanner.exe
+    windows-arm64:
+      url: https://github.com/google/osv-scanner/releases/download/v2.7.0/osv-scanner_windows_arm64.exe
+      sha256: 3e630381c1f1fd3c9c4d447e6ff2ef6c737083371722773db8337eead0f97962
+      unpack: file
+      to: osv-scanner.exe
   program: osv-scanner
+  programs:
+    windows-x64: osv-scanner.exe
+    windows-arm64: osv-scanner.exe
 entry_points:
   - id: scan
     summary: Checks every lockfile and manifest in the working copy against osv.dev's live vulnerability database.

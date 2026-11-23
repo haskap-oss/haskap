@@ -111,11 +111,12 @@ def test_its_manifest_pin_placement_risk_and_controls():
     assert m.network.models == "proxy-only" and m.network.search == "haskap"
     assert m.network.web == "public" and not m.network.hosted_search
     # Its browser is Haskap's pinned relay browser; its own display for computer use, whose
-    # desktop driver is pinned; it runs on every platform.
+    # desktop driver is pinned; it runs everywhere but macOS on Intel, which brotlicffi and
+    # cryptography publish no wheel for.
     assert m.sandbox.needs == ("browser", "display") and m.sandbox.home is True
     assert m.sandbox.browser == ""
     assert m.install.toolchains == ("cua_driver", "zig", "cmake", "ninja")
-    assert m.platforms == ("linux-x64", "linux-arm64", "darwin-x64", "darwin-arm64")
+    assert m.platforms == ("linux-x64", "linux-arm64", "darwin-arm64")
     assert m.compute.machine is True
     # Its own accounts, its gateway service and its scheduled jobs' entry point.
     assert m.accounts == ("telegram", "discord", "slack", "nous-portal", "fal")

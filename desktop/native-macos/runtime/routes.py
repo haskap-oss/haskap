@@ -50,8 +50,11 @@ def attach(server, accounts, chat, *, capabilities=None):
     from harness.ui import platform_text
 
     wording = platform_text.client_wording()
+    # Catalog entry runs are offered exactly when native workflows are (the same Seatbelt
+    # readiness decision); which entries can run is each one's harness.entries.support
+    # .refusal, which on a Mac also names what macOS cannot give.
     native = {"agent_execution": workflows, "conversation_only": not workflows,
-              "confinement_verified": workflows,
+              "confinement_verified": workflows, "catalog_entries": workflows,
               "unsupported": ["browser", "open-terminal-network"],
               "platform": "macos", "wording": wording}
 

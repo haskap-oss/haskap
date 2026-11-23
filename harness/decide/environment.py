@@ -110,6 +110,9 @@ def describe(f: dict) -> str:
 
 _PYTEST_FILES = ("pytest.ini", "conftest.py", "tests/conftest.py", "tox.ini")
 _NPM_PLACEHOLDER = 'echo "Error: no test specified" && exit 1'
+# The package manager a lockfile shows: (lockfile, runner, command); npm when none is there.
+_JS_MANAGERS = (("pnpm-lock.yaml", "pnpm", "pnpm test"), ("yarn.lock", "yarn", "yarn test"),
+                ("bun.lockb", "bun", "bun test"), ("bun.lock", "bun", "bun test"))
 
 
 # Returns: A file's text (invalid bytes replaced), at most `cap` characters; "" when unreadable.
@@ -121,7 +124,8 @@ def _read(p: Path, cap: int = 200_000) -> str:
 
 
 # Finds the test command this repository's contents support, checking pytest evidence first,
-#   then npm (a real scripts.test), go.mod and Cargo.toml.
+#   then the JavaScript package manager the lockfile shows (npm without one; a real
+#   scripts.test), go.mod and Cargo.toml.
 # Returns: {"command", "runner", "source", "evidence", "runtime"}; source "detected" with the
 #   evidence; "default" (command `default`) for a Python or empty repository with nothing to
 #   detect; "none" with command "" otherwise.
@@ -139,15 +143,16 @@ def detect_test_command(repo: Path, default: str) -> dict:
         evidence.append("pyproject.toml [tool.pytest]")
     if "[tool:pytest]" in _read(repo / "setup.cfg"):
         evidence.append("setup.cfg [tool:pytest]")
+    # Configured for pytest (its own files or sections), as against only Python test files or
+    # pytest named in a requirements file, which a JavaScript project may also carry.
+    configured = bool(evidence)
     for req in sorted(repo.glob("requirements*.txt"))[:5]:
         if "pytest" in _read(req).lower():
             evidence.append(f"pytest in {req.name}")
     if f["test_files"] and "Python" in f["languages"]:
         n = f["test_files"]
         evidence.append(f"{n} test file{'' if n == 1 else 's'} named test_*.py or *_test.py")
-    if evidence:
-        return {"command": default, "runner": "pytest", "source": "detected",
-                "evidence": evidence, "runtime": "python3"}
+    js = None
     pkg = _read(repo / "package.json")
     if pkg:
         try:
@@ -155,8 +160,18 @@ def detect_test_command(repo: Path, default: str) -> dict:
         except ValueError:
             script = ""
         if script and script.strip() != _NPM_PLACEHOLDER:
-            return {"command": "npm test", "runner": "npm", "source": "detected",
-                    "evidence": [f"package.json scripts.test: {script[:80]}"], "runtime": "npm"}
+            _, runner, command = next(
+                (m for m in _JS_MANAGERS if (repo / m[0]).exists()), (None, "npm", "npm test"))
+            js = {"command": command, "runner": runner, "source": "detected",
+                  "evidence": [f"package.json scripts.test: {script[:80]}"], "runtime": runner}
+    # A project's own test script wins over Python files that are not set up for pytest.
+    if js is not None and not configured:
+        return js
+    if evidence:
+        return {"command": default, "runner": "pytest", "source": "detected",
+                "evidence": evidence, "runtime": "python3"}
+    if js is not None:
+        return js
     if (repo / "go.mod").exists():
         return {"command": "go test ./...", "runner": "go", "source": "detected",
                 "evidence": ["go.mod"], "runtime": "go"}

@@ -36,6 +36,8 @@ upstream:
 source:
   path: catalog_upstream/ocrmypdf
 install:
+  # Linux only: the Tesseract project publishes no macOS build of its own (its Mac users build
+  # it or take a third party's package), so its programs are pinned from Ubuntu's own packages.
   method: release
   release:
     linux-x64:

@@ -42,8 +42,13 @@ class NativeCodexWorkflowTests(unittest.TestCase):
             patch.object(toolchains, "file_sha256", return_value="modified"),
         ):
             self.assertIsNone(native.installed())
+            # The codex alone, without its pinned code-mode host beside it, is not installed.
+            with patch.object(toolchains, "file_sha256", return_value=native.BINARY_SHA256):
+                self.assertIsNone(native.installed())
+            pinned = {n: sha for n, (_m, sha) in native.COMPANIONS.items()}
             with patch.object(
-                toolchains, "file_sha256", return_value=native.BINARY_SHA256
+                toolchains, "file_sha256",
+                side_effect=lambda p: pinned.get(Path(p).name, native.BINARY_SHA256),
             ):
                 found = native.installed()
                 self.assertEqual(found["version"], "0.160.1")

@@ -150,3 +150,19 @@ def test_the_pinned_sdk_copy_is_staged_only_unchanged(tmp_path):
     (sdk / "pkg/__pycache__/a.cpython-312.pyc").write_bytes(b"\0")
     with pytest.raises(ValueError, match="changed since it was imported"):
         stage_runtime.source_files(tmp_path)
+
+
+# The installed app says which commit it was built from (and whether the checkout had
+# uncommitted changes); outside a git checkout it records neither.
+def test_the_source_revision_names_its_commit(tmp_path):
+    import subprocess
+    import sys
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "desktop" / "electron"))
+    import stage_runtime
+
+    got = stage_runtime._git_revision()
+    head = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True,
+                          check=False, cwd=stage_runtime.ROOT).stdout.strip()
+    assert got.get("commit") == head and isinstance(got.get("dirty"), bool)
+    assert stage_runtime._git_revision(tmp_path) == {}

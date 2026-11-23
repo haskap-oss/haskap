@@ -263,7 +263,9 @@ class Launch(unittest.TestCase):
     @unittest.skipUnless(sys.platform == "darwin", "macOS")
     def test_jail_argv_builds_the_checked_policies(self):
         ks._dirs()
-        with patch.object(kimi_macos, "readiness", return_value=(True, "")):
+        # The gate is given only outside local-only mode, which the test session sets.
+        with patch.object(kimi_macos, "readiness", return_value=(True, "")), \
+                patch.object(kimi_macos, "_local_only", return_value=False):
             lst = kimi_macos.listener()
             self.addCleanup(lst.close)
             port = lst.getsockname()[1]
@@ -273,6 +275,7 @@ class Launch(unittest.TestCase):
                                sockets=[self.root / "tools.sock"])
             hook = ks.jail_argv(["/usr/bin/true"], ro=[], home=self.root, workdir=self.root,
                                 network=False)
+            env = ks._env(self.root)
         gate = kimi_macos.gate()
         want = f'(allow network-outbound (remote tcp "localhost:{gate.port}"))'
         self.assertTrue(web[6].endswith(f"|listen={lst.fileno()}"))
@@ -285,7 +288,6 @@ class Launch(unittest.TestCase):
         for argv in (web, acp, hook):
             for line in macos_seatbelt.PROCESS_INFO_RULES:
                 self.assertIn(line, self.policy(argv).splitlines())
-        env = ks._env(self.root)
         self.assertEqual(env["HTTPS_PROXY"], gate.url)
         self.assertEqual(env["TMPDIR"], str(kimi_macos.tmp_dir()))
 

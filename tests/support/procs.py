@@ -17,6 +17,9 @@ from pathlib import Path
 # Returns: pid to argv list; processes that exit while being read are skipped.
 def commands() -> dict[int, list[str]]:
     out = {}
+    if not os.path.isdir("/proc"):
+        # macOS has no /proc: nothing is listed (the native suites check their own processes).
+        return out
     for pid in os.listdir("/proc"):
         if not pid.isdigit():
             continue
@@ -31,6 +34,8 @@ def commands() -> dict[int, list[str]]:
 # Maps every readable process to its parent pid, read from /proc/<pid>/stat.
 def _parents() -> dict[int, int]:
     out = {}
+    if not os.path.isdir("/proc"):
+        return out
     for pid in os.listdir("/proc"):
         if not pid.isdigit():
             continue

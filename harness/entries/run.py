@@ -34,7 +34,7 @@ import contextlib
 import importlib.util
 import json
 import os
-import socket
+import sys
 import threading
 import time
 from collections.abc import Callable
@@ -43,7 +43,7 @@ from pathlib import Path
 from adapters._shared import outputs as collect_outputs
 from harness.entries import broker, proxy_grant_ttl, registry, risk_service, support
 from harness.entries.contract import Connection, Outcome, RunContext, Runner
-from harness.runtime import execve_guard, proxy_socket
+from harness.runtime import execve_guard, file_lock, proxy_socket, winsock_unix
 
 # How often the grant is kept alive while the entry runs.
 HEARTBEAT = 30.0
@@ -66,6 +66,24 @@ def pause_max_s() -> int:
         return max(1, int(os.environ.get("HASKAP_ENTRY_PAUSE_MAX_S") or PAUSE_MAX_S))
     except ValueError:
         return PAUSE_MAX_S
+
+
+# An installed entry whose pinned source is not where the run looks for it (installed before
+# fetched sources moved to $HASKAP_UPSTREAM_ROOT, or the folder cleared): fetched again, the
+# way an install fetches it, and kept only when its tree hash is the pinned one.
+# Errors: EntryRefused naming the command that restores it, when it cannot be fetched.
+def _restore_missing_source(entry) -> None:
+    from harness.entries import upstream
+
+    if entry.source_dir is None or not upstream.missing_source(entry.source_dir):
+        return
+    try:
+        upstream.restore_from(entry.source_dir)
+    except Exception as exc:
+        raise EntryRefused(
+            f"{entry.manifest.name}'s pinned source is missing and could not be fetched again "
+            f"({exc}); run `python -m harness.cli entries install {entry.id}` while online "
+            "to restore it") from exc
 
 
 class EntryRefused(ValueError):
@@ -192,7 +210,14 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
               workspace_skills: tuple[tuple[str, Path], ...] = (),
               steering=None, timeout_s: int | None = None, cap: dict | None = None,
               stops: tuple[str, ...] = (), watch_files: bool = True,
-              capabilities: frozenset[str] | None = None) -> Outcome:
+              capabilities: frozenset[str] | None = None, _vm=None) -> Outcome:
+    if sys.platform == "darwin" and _vm is None and not machine:
+        # On a Mac, an entry macOS cannot hold natively runs in this Mac's Linux VM
+        # (harness.machines.vm_session), held for this run and released when it ends.
+        asked = dict(locals())
+        got = _in_mac_vm(asked)
+        if got is not None:
+            return got
     controls = controls or Controls()
     emit = on_event or (lambda _e: None)
     entry = registry.get(entry_id, base)
@@ -255,9 +280,24 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         inputs = {**inputs, "task": noted}
     from harness.entries import install
 
-    installed = install.installed(entry)
+    if _vm is not None:
+        # In this Mac's Linux VM: its Linux build, installed there (the first run installs it).
+        if runner is not None:
+            raise EntryRefused(f"{m.name} runs in this Mac's Linux VM, where only its own "
+                               "adapter's runner prepares it")
+        try:
+            installed = _vm.installed(entry, emit)
+        except ValueError as exc:
+            raise EntryRefused(str(exc)) from exc
+    else:
+        m_install = m.install
+        # A pinned program that is not there is refused as such, before any source is fetched.
+        if not (m_install.method == "binary"
+                and install.binary_found(m_install.toolchain) is None):
+            _restore_missing_source(entry)
+        installed = install.installed(entry)
     if installed is None:
-        raise EntryRefused(f"{m.name} is not installed as pinned")
+        raise EntryRefused(install.not_installed(entry))
     runner = runner or load_runner(entry)
     if capabilities is not None and not getattr(runner, "narrows_to_capabilities", False):
         # Its tools cannot be narrowed to the agent's capabilities: it never runs one.
@@ -374,7 +414,10 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             # (harness.entries.ask_person, its socket bound in by the broker).
             asks=True, capabilities=capabilities)
         try:
-            plan = runner.prepare(ctx)
+            # In the VM its adapter prepares it there, on Linux, with its places shipped.
+            plan = (runner.prepare(ctx) if _vm is None else _vm.prepare(
+                ctx, extra=(*((library,) if library is not None else ()),
+                            *(p for _n, p in workspace_skills))))
         except ValueError as exc:
             raise EntryRefused(f"{m.name} cannot run this: {exc}") from exc
         if library is not None and library not in plan.ro:
@@ -546,7 +589,8 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                          "sealed": [str(p) for p in plan.sealed],
                          **({"login_shell": str(plan.login_shell)} if plan.login_shell else {}),
                          **({} if plan.system_build_tools
-                            else {"no_system_build_tools": True})},
+                            else {"no_system_build_tools": True}),
+                         **({"mac_grants": list(plan.mac_grants)} if plan.mac_grants else {})},
                 # Its one way out ("" for no network at all: the broker decides which from
                 # the manifest), or none even so when its agents each have their own.
                 "proxy_socket": _as_tmp(relay, tmp) if relay else "",
@@ -615,6 +659,12 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                     _cache_said({"phase": "machine", "what": holder.manifest.cache.what},
                                 emit, grant_id)
             searching = [search_grant] if search_grant else []
+            if _vm is not None:
+                # Haskap's broker in the VM, its service sockets forwarded home.
+                try:
+                    broker_path = _vm.broker(request, tmp)
+                except ValueError as exc:
+                    raise EntryRefused(f"{m.name}: {exc}") from exc
             exited = _launch_and_wait(request, broker_path,
                                       _KeepAlive(proxy_state,
                                                  [*second_grants, *tool_grants, *searching]),
@@ -633,6 +683,12 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                                            if getattr(g, "stopped_why", "")), "")
                                       or _meter_over(meter) or live.over(),
                                       tick=live.tick)
+            if _vm is not None:
+                # What it wrote there, back in the run's places here before they are read.
+                lost = _vm.finish()
+                if lost and exited.get("event") != "refused":
+                    exited = {**exited, "returncode": -1,
+                              "output": (str(exited.get("output") or "") + "\n" + lost).strip()}
             live.tick(final=True)
             if meter is not None:
                 counted = meter.total()
@@ -718,6 +774,37 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                        "sha256": o.sha256} for o in outcome.outputs],
           "problems": list(outcome.problems), "grant_id": grant_id})
     return outcome
+
+
+# Runs the run_entry call ``asked`` (its arguments by name) in this Mac's Linux VM when its
+# entry, or the skill pack's host it would run on, cannot run natively on a Mac for a reason
+# the VM takes away (harness.machines.local_vm.reason).
+# Returns: The Outcome, or None when it runs natively (or is not listed: run_entry says so).
+# Errors: EntryRefused when the VM is not set up or cannot be started.
+def _in_mac_vm(asked: dict) -> Outcome | None:
+    from harness.machines import vm_session
+
+    entry = registry.get(asked["entry_id"], asked.get("base"))
+    if entry is None:
+        return None
+    why = vm_session.wanted(entry.manifest)
+    if not why and entry.manifest.kind == "skill-pack":
+        from harness.entries import packs
+
+        with contextlib.suppress(ValueError):
+            host = packs.choose_host(entry, asked["connection"], asked["model"],
+                                     asked.get("base"), "local")
+            why = vm_session.wanted(host.manifest)
+    if not why:
+        return None
+    emit = asked.get("on_event") or (lambda _e: None)
+    try:
+        with vm_session.open_session() as vm:
+            emit({"event": "adapter_control", "control": "linux_vm",
+                  "reason": f"{entry.manifest.name} {why}: it runs in this Mac's Linux VM"})
+            return run_entry(**{**asked, "_vm": vm})
+    except vm_session.VmRefused as exc:
+        raise EntryRefused(str(exc)) from exc
 
 
 # Returns: The name of the run's record of connections to an entry's own hosts.
@@ -838,7 +925,7 @@ def _write_accounts_env(m, plan, scratch: Path) -> Path | None:
         raise EntryRefused(f"a saved key of {m.name}'s accounts is not one line; connect it "
                            "again on its page")
     target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+    fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | file_lock.NOFOLLOW, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as fh:
         fh.write("".join(f"{k}={v}\n" for k, v in sorted(keys.items())))
     return target
@@ -1362,8 +1449,7 @@ def _launch_and_wait(request: dict, broker_path: str, proxy_state, grant_id: str
                      controls: Controls, timeout_s: int, emit, also=None,
                      hold=None, browser: _BrowserRun | None = None,
                      stop_when=None, tick=None, asking=None) -> dict:
-    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-        s.connect(broker_path)
+    with winsock_unix.unix_connect(broker_path) as s:
         f = s.makefile("rwb", buffering=0)
         f.write(json.dumps(request).encode() + b"\n")
         first = json.loads(f.readline() or b"{}")
@@ -1380,12 +1466,20 @@ def _launch_and_wait(request: dict, broker_path: str, proxy_state, grant_id: str
                      if prot.get("start_env") == "descriptor"
                      else "start environment inherited: the agent's environment is in its "
                           "jail's start environment")
+            if prot.get("jail") == "seatbelt":
+                # Its jail is one macOS Seatbelt policy (macOS applies no second policy inside
+                # one), so each command it starts is confined by that policy rather than by a
+                # Landlock domain of its own; nothing records its execs there.
+                how = ("every command inside its own macOS Seatbelt policy, which no command "
+                       "can widen; macOS has no per-command Landlock domain and no record of "
+                       "its execs")
+            elif abi:
+                how = f"each command in a Landlock domain of its own (ABI {abi})"
+            else:
+                how = (f"{where} kernel cannot confine commands with Landlock: a command "
+                       "could read the agent's start environment")
             emit({"event": "adapter_control", "control": "grant_isolation",
-                  "reason": (start + "; "
-                             + (f"each command in a Landlock domain of its own (ABI {abi})"
-                                if abi else f"{where} kernel cannot confine commands "
-                                            "with Landlock: a command could read the agent's "
-                                            "start environment")
+                  "reason": (start + "; " + how
                              + ("; on the machine" if first.get("machine") else "")),
                   **({"machine": True} if first.get("machine") else {}),
                   "grant_id": grant_id})

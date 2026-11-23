@@ -30,6 +30,9 @@ def _prepared(tmp_path, monkeypatch, entry: str, mint, *, off: bool = False):
     monkeypatch.setattr(entry_run, "_search_grant", lambda m, ps, eid, prov, call, **kw: (
         asked.append(kw) or mint(kw)))
     monkeypatch.setattr(install, "installed", lambda e: tmp_path)
+    # Installed as stubbed above: its pinned source is not fetched again here (a checkout
+    # that never fetched it, offline).
+    monkeypatch.setattr(entry_run, "_restore_missing_source", lambda e: None)
 
     def prepare(ctx):
         seen["ctx"] = ctx

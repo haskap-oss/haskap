@@ -300,3 +300,18 @@ def test_a_host_agent_node_needs_a_host_agent(tmp_path, monkeypatch):
     status = w.host(data).start()
     assert status["outcome"] == "external_blocker" and w.calls == []
     assert "not a host agent" in w.host(data).results()["code"]["detail"]
+
+
+def test_a_failed_step_the_flow_goes_on_from_unconditionally_ends_the_run_failed(
+        tmp_path, monkeypatch):
+    w = World(tmp_path, monkeypatch)
+    w.script = {"claude-code": lambda n: act(status="failed", note="it gave up")}
+    data = _wf([{**CODE, "inputs": []}], [{"from": "code", "to": "end"}])
+    status = w.host(data).start()
+    assert status["status"] == "ended" and status["outcome"] == "external_blocker", status
+    assert status["node"] == "code" and "code failed" in status["detail"]
+    # An edge that names the failure handles it: the run goes on as the workflow says.
+    w2 = World(tmp_path / "b", monkeypatch)
+    w2.script = {"claude-code": lambda n: act(status="failed")}
+    data = _wf([{**CODE, "inputs": []}], [{"from": "code", "to": "end", "when": ["failed"]}])
+    assert w2.host(data).start()["outcome"] == "completed"

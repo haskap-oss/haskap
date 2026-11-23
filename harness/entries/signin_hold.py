@@ -36,6 +36,7 @@ import threading
 import time
 from pathlib import Path
 
+from harness.runtime import winsock_unix
 from harness.subscription import claude_code as cc
 
 SOCKET_INSIDE = "/run/haskap-signin.sock"
@@ -86,12 +87,13 @@ class StartHold:
 # Claude Code start. ``close`` stops it and lets every hold go.
 class Service:
     def __init__(self, parent: Path) -> None:
+        from harness.runtime import socket_path
+
+        socket_path.check_mac_in(parent, ".hs-", "signin.sock")
         self._dir = Path(tempfile.mkdtemp(prefix=".hs-", dir=str(parent)))
         os.chmod(self._dir, 0o700)
         self.path = self._dir / "signin.sock"
-        self._srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        self._srv.bind(str(self.path))
-        self._srv.listen(16)
+        self._srv = winsock_unix.unix_listen(str(self.path), 16)
         self._closed = threading.Event()
         self._holds: set = set()
         self._lock = threading.Lock()

@@ -16,6 +16,20 @@
 #              (harness.runtime.browser_relay)
 #   service-stack  a skill pack's server stack on its pinned images, on a private network of
 #              its own (harness.runtime.service_stack)
+#
+# On macOS (``mac_problem``, ``network_problem``): a browser is given (the verified Google
+# Chrome under Seatbelt's Chrome policy, held to a polled limit), and network.hosts through
+# the way out (its Unix socket carried to loopback, macos_jail.LoopbackRelay); a display, a
+# container, a container engine or daemon, a service stack, a GPU, the public web and
+# interception cannot be given natively, each for its reason. An entry that needs one of them
+# (but a GPU) runs in this Mac's Linux VM instead (harness.machines.local_vm, which
+# harness.entries.support asks before these reasons are reached).
+#
+# On Windows (``windows_problem``, ``network_problem``): network.hosts go through the way out
+# (its Unix socket, reached from the entry's AppContainer by the in-container forwarder,
+# harness.runtime.windows_jail); every other need, the public web and interception are refused,
+# each with its reason (WINDOWS_REFUSALS, WINDOWS_NETWORK). Haskap never uses an administrator,
+# a helper service, Docker, WSL or a virtual machine for an entry on Windows.
 
 from __future__ import annotations
 
@@ -38,10 +52,14 @@ def gpu_mode(m: EntryManifest) -> str:
 
 # Returns: Why this computer cannot give ``need`` to an entry's jail, or "" when it can.
 #   Nothing is installed or started for good: the container probe starts one throwaway
-#   jail, once per process.
+#   jail, once per process. On macOS, ``mac_problem``.
 def problem(need: str) -> str:
+    if sys.platform == "darwin":
+        return mac_problem(need)
+    if sys.platform == "win32":
+        return windows_problem(need)
     if not sys.platform.startswith("linux"):
-        return f"needs {_WHAT.get(need, need)}, which Haskap gives only on Linux so far"
+        return f"needs {_WHAT.get(need, need)}, which Haskap gives only on Linux and macOS"
     if need == "display":
         from harness.runtime import display
 
@@ -87,6 +105,135 @@ def problem(need: str) -> str:
     raise ValueError(f"unknown sandbox need {need!r}")
 
 
+# Why each need cannot be given on a Mac, plainly: what it is built from on Linux and why
+# macOS has no unprivileged equivalent. Haskap never uses root or a privileged helper, and
+# never weakens a jail to give a need: what macOS cannot hold natively runs in this Mac's
+# Linux VM (harness.machines.local_vm), started as the person.
+MAC_REFUSALS = {
+    "display": ("needs a virtual X display, which macOS does not have: Xvfb comes only with "
+                "XQuartz, whose installer needs an administrator, and Haskap installs nothing "
+                "with administrator rights"),
+    "container": ("needs its pinned Linux container image as its sandbox, and macOS cannot run "
+                  "a Linux container natively"),
+    "container-engine": ("needs a container engine for the Linux containers it starts, and "
+                         "macOS cannot run Linux containers natively"),
+    "container-daemon": ("needs a container daemon (Podman) for the Linux containers its skills "
+                         "build and run, and macOS cannot run one natively"),
+    "service-stack": ("needs a server stack on its pinned Linux container images, and macOS "
+                      "cannot run Linux containers natively"),
+    "gpu": ("needs a GPU passed into its sandbox, and macOS gives a sandboxed process no GPU "
+            "device of its own (Haskap's macOS sandbox grants no GPU access)"),
+}
+
+
+# Returns: Why this Mac cannot give ``need`` ("" when it can). "browser": the relay's browser
+#   is the signature-verified Google Chrome in a Seatbelt jail of its own under the Chrome
+#   tool policy, held to a memory and process limit Haskap's trusted side polls
+#   (harness.runtime.browser_relay, memory_limit.PolledLimit): it needs sandbox-exec, a
+#   verifiable Chrome declared for this Mac (installed with the entry) and libproc's readings.
+#   The Chrome policy's own kernel controls run when the browser starts. Every other need is
+#   refused (MAC_REFUSALS).
+# Errors: ValueError for a need Haskap does not have.
+def mac_problem(need: str) -> str:
+    if need not in NEEDS:
+        raise ValueError(f"unknown sandbox need {need!r}")
+    if need != "browser":
+        return MAC_REFUSALS[need]
+    import os
+
+    from harness.runtime import macos_seatbelt, memory_limit, toolchain_install
+
+    if not os.access(macos_seatbelt.SANDBOX_EXEC, os.X_OK):
+        return ("needs a browser in a sandbox of its own, and this Mac's sandbox-exec is "
+                "missing")
+    why = toolchain_install.chrome_unavailable()
+    if why:
+        return f"needs a browser in a sandbox of its own (Google Chrome), and {why}"
+    why = memory_limit.polled_problem()
+    return f"needs a browser held to a memory limit, and {why}" if why else ""
+
+
+# Why each need cannot be given on Windows, plainly: what it is built from on Linux and why
+# Windows has no equivalent Haskap can use as an ordinary user, without Docker, WSL or a VM.
+WINDOWS_REFUSALS = {
+    "display": ("needs a virtual X display, which Windows does not have, and an AppContainer "
+                "cannot be given a desktop of its own that Haskap could keep apart from yours"),
+    "container": ("needs its pinned Linux container image as its sandbox, and Windows cannot run "
+                  "a Linux container without WSL or a virtual machine, which Haskap does not "
+                  "use on Windows"),
+    "container-engine": ("needs a container engine for the Linux containers it starts, and "
+                         "Windows cannot run Linux containers without WSL or a virtual machine, "
+                         "which Haskap does not use on Windows"),
+    "container-daemon": ("needs a container daemon (Podman) for the Linux containers its skills "
+                         "build and run, and Windows cannot run one without WSL or a virtual "
+                         "machine, which Haskap does not use on Windows"),
+    "service-stack": ("needs a server stack on its pinned Linux container images, and Windows "
+                      "cannot run Linux containers without WSL or a virtual machine, which "
+                      "Haskap does not use on Windows"),
+    "gpu": ("needs a GPU passed into its sandbox, and Haskap's Windows sandbox (an "
+            "AppContainer) is given no GPU access"),
+    "browser": ("needs a browser in a sandbox of its own, which Haskap's Windows sandbox does "
+                "not give yet: a browser in an AppContainer needs its own way to the relay, not "
+                "built yet"),
+}
+
+
+# Returns: Why this Windows PC cannot give ``need`` ("" when it can): every need is refused
+#   for now (WINDOWS_REFUSALS).
+# Errors: ValueError for a need Haskap does not have.
+def windows_problem(need: str) -> str:
+    if need not in NEEDS:
+        raise ValueError(f"unknown sandbox need {need!r}")
+    return WINDOWS_REFUSALS[need]
+
+
+# Why a Windows PC cannot give what an entry's network needs beyond the allow-list way out: an
+# AppContainer is either given no network at all or the whole network (its internetClient
+# capability), and only an administrator can send a program's connections through Haskap's
+# checks whatever it does (a Windows Filtering Platform driver or firewall rules). So, as on a
+# Mac, its only way out is the proxy its proxy variables name, which a program may ignore.
+WINDOWS_NETWORK = {
+    "web": ("reads public web pages itself, which needs every connection its tools make sent "
+            "through Haskap's checks; on Windows only an administrator can do that, and a way "
+            "out its tools could go around is not given"),
+    "intercept": ("has Haskap stand in for model hosts its tools hard-code, which needs their "
+                  "connections sent to Haskap; on Windows only an administrator can do that"),
+}
+
+
+# Why a Mac cannot give what an entry's network needs beyond the allow-list way out: on Linux
+# its jail's network namespace sends every connection to Haskap's gate whatever the program
+# does; macOS has no network namespace, so a Mac jail's only way out is the proxy its proxy
+# variables name (the way out on loopback, harness.runtime.macos_jail.LoopbackRelay), which a
+# program may ignore.
+MAC_NETWORK = {
+    "web": ("reads public web pages itself, which needs a Linux network namespace to send "
+            "every connection its tools make through Haskap's checks; macOS has none, and a way "
+            "out its tools could go around is not given"),
+    "intercept": ("has Haskap stand in for model hosts its tools hard-code, which needs a "
+                  "Linux network namespace to send their connections to Haskap; macOS has none"),
+}
+
+
+# Returns: Why this computer cannot give ``m``'s network what it declares ("" when it can):
+#   on macOS, public web pages (network.web: public) and interception (models.intercept or
+#   pack.intercept) are refused (MAC_NETWORK); its own hosts (network.hosts) and a confirmed
+#   target app go through the way out's proxy, which it is given. Nothing on Linux.
+def network_problem(m: EntryManifest) -> str:
+    if sys.platform == "darwin":
+        words = MAC_NETWORK
+    elif sys.platform == "win32":
+        words = WINDOWS_NETWORK
+    else:
+        return ""
+    if getattr(getattr(m, "network", None), "web", "none") == "public":
+        return words["web"]
+    if (tuple(getattr(getattr(m, "models", None), "intercept", ()) or ())
+            or tuple(getattr(getattr(m, "pack", None), "intercept", ()) or ())):
+        return words["intercept"]
+    return ""
+
+
 _WHAT = {"display": "a virtual display", "container": "a container sandbox",
          "gpu": "a GPU passed into its sandbox",
          "container-engine": "a container engine for the containers it starts",
@@ -130,13 +277,24 @@ def install_for(entry) -> list[str]:
 
         for img in m.sandbox.stack.images:
             out.append(container.pull(container.pin_of(img)))
-    if "display" in m.sandbox.needs:
+    mac = sys.platform == "darwin"
+    if sys.platform == "win32":
+        # Every need is refused on Windows (windows_problem): nothing to install for one.
+        from harness.runtime import toolchain_install
+
+        return [f"{name}: {toolchain_install.install_pinned_tool(name)}"
+                for name in m.install.toolchains]
+    if "display" in m.sandbox.needs and not mac:
         from harness.runtime import display
 
         out.append(display.install())
     from harness.runtime import toolchain_install
 
-    if "browser" in m.sandbox.needs and not m.sandbox.browser:
+    if "browser" in m.sandbox.needs and mac:
+        # On a Mac the relay runs the signature-verified Google Chrome only
+        # (harness.runtime.browser_relay.mac_browser), installed without sudo.
+        out.append(f"Its browser: {toolchain_install.install_chrome()}")
+    elif "browser" in m.sandbox.needs and not m.sandbox.browser:
         # The browser Haskap pins for its relay on every platform.
         out.append(f"Its browser: {toolchain_install.install_pinned_tool('relay_browser')}")
     for name in m.install.toolchains:

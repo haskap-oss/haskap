@@ -106,6 +106,9 @@ sandbox:
 compute:
   local: true
   machine: true
+  # No macOS Intel wheels: cryptography and onnxruntime publish macOS wheels for Apple
+  # silicon only, and onnxruntime's needs macOS 14 or newer.
+  platforms: [linux-x64, linux-arm64, darwin-arm64]
   gpu: none
   memory_mb: 4096
 controls:

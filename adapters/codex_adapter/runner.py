@@ -61,6 +61,10 @@
 #   limits, each recorded; its own web search stays off. Every run can ask the person a
 #   question and wait for the answer, the run held meanwhile (Haskap's ask tool, the same
 #   way: adapters/_shared/ask_tool.py), its tool_timeout_sec as long as a question waits.
+#   In the native Mac app (native_codex.enabled()) it is the publisher-verified native Codex,
+#   in the Mac's Seatbelt jail, with what differs there: no login shell, no terminal commands
+#   (MAC_SETTINGS), Haskap's own interpreter for its helpers (helper_python) and certificates
+#   from macOS's bundle (native_codex.TLS_ENVIRONMENT).
 # Used by: harness.entries.run (loaded from this file as RUNNER).
 
 from __future__ import annotations
@@ -157,7 +161,11 @@ def _mcp(ctx, hook: str) -> tuple[list[str], list[str], dict]:
     over: list[str] = []
     for name, s in servers.items():
         k = f"mcp_servers.{name}"
-        over += [f"{k}.command={_toml(s['command'])}", f"{k}.args={_toml_list(s['args'])}",
+        command = s["command"]
+        if command == "/usr/bin/python3":
+            # Haskap's own servers (its web and ask tools): on a Mac, Haskap's interpreter.
+            command = helper_python()
+        over += [f"{k}.command={_toml(command)}", f"{k}.args={_toml_list(s['args'])}",
                  *(f"{k}.env.{e}={_toml(v)}" for e, v in sorted(s["env"].items())),
                  f"{k}.env_vars={_toml_list(MCP_ENV_PASSED)}",
                  f"{k}.cwd={_toml(ctx.workspace)}", f"{k}.required=true",
@@ -191,6 +199,56 @@ def _nested_codex_home(ctx) -> list[str]:
     return [f"shell_environment_policy.set.CODEX_HOME={_toml(packs.NESTED_CODEX_HOME)}"]
 
 
+# Returns: The pinned Codex this run starts ({"binary", "home", "version"}), or None: in the
+#   native Mac app with its workflows on, the publisher-verified native Codex
+#   (harness.subscription.native_codex, the one Haskap's own ChatGPT workflows run there);
+#   everywhere else the toolchain's (harness.runtime.toolchains.codex).
+def pinned_codex() -> dict | None:
+    if _on_mac():
+        from harness.subscription import native_codex
+
+        return native_codex.installed()
+    from harness.runtime import toolchains
+
+    return toolchains.codex()
+
+
+# Returns: Whether this run is on the native Mac app's Codex (pinned_codex), so in the Mac's
+#   Seatbelt jail (harness.runtime.macos_jail) rather than bubblewrap.
+def _on_mac() -> bool:
+    from harness.subscription import native_codex
+
+    return native_codex.enabled()
+
+
+# Returns: The Python the in-jail helpers (its hook, Haskap's MCP servers) run with: the
+#   system's /usr/bin/python3 on Linux; on a Mac Haskap's own interpreter, which every Seatbelt
+#   policy may read (macos_seatbelt.default_readable), since macOS's /usr/bin/python3 may be
+#   the Command Line Tools' installer stub (as harness.entries.broker._system_python).
+def helper_python() -> str:
+    if _on_mac():
+        from harness.subscription import codex_runtime
+
+        return codex_runtime.system_python()
+    return "/usr/bin/python3"
+
+
+# On a Mac, the settings that differ from Linux, after every other (a later `-c` wins):
+# * allow_login_shell false: macOS reads a login shell from Open Directory, never from a passwd
+#   a jail can be shown, so Haskap's confined shell cannot be its login shell there (the broker
+#   refuses a login shell on macOS). Its commands run as `<shell> -c <line>` in the run's
+#   Seatbelt jail instead, which already keeps them from its grant: other processes'
+#   environment and memory are denied to every process in it (macos_seatbelt
+#   PROCESS_INFO_RULES, no task port), and its shell environment policy keeps the grant's
+#   variable out of every command (command_env_exclude).
+# * unified_exec_tty false: Codex starts a terminal command by calling setsid() in the child
+#   (codex-rs/utils/pty, configure_child_terminal), a system call the Mac jail denies so that a
+#   stop reaches every process it started. Its commands without a terminal, its hooks and its
+#   MCP servers are started by posix_spawn with a new session or group as a flag of the spawn
+#   (codex-rs/utils/pty/src/posix_child.rs), not through that call.
+MAC_SETTINGS = ("allow_login_shell=false", "features.unified_exec_tty=false")
+
+
 # Returns: The `-c` setting that keeps COMMAND_ENV_EXCLUDE out of every command's environment
 #   (shell_environment_policy.exclude, codex-rs/protocol/src/shell_environment.rs).
 def command_env_exclude() -> str:
@@ -202,11 +260,11 @@ class _Runner:
     def prepare(self, ctx):
         from harness import providers
         from harness.providers import wire
-        from harness.runtime import toolchains
 
-        found = toolchains.codex()
+        found = pinned_codex()
         if found is None:
             raise ValueError("the pinned Codex is not installed")
+        mac = _on_mac()
         from harness.runtime import proxy
 
         a = providers.adapter_of(ctx.model)
@@ -225,7 +283,7 @@ class _Runner:
         if task is None:
             raise ValueError("Codex needs a task")
         shared = HERE.parent / "_shared" / "injail"
-        hook = f"/usr/bin/python3 -I {shared / 'pretooluse_hook.py'} {shared}"
+        hook = f"{helper_python()} -I {shared / 'pretooluse_hook.py'} {shared}"
         p = f"model_providers.{PROVIDER}"
         # A pack's MCP servers (MCP for Blender's), only their named tools, each that runs
         # code checked by the same hook first.
@@ -262,6 +320,7 @@ class _Runner:
             command_env_exclude(),
             *mcp_over,
             *_nested_codex_home(ctx),
+            *(MAC_SETTINGS if mac else ()),
         ]
         # Its hooks run only once trusted, unless told this run's hooks are already vetted:
         # the one hook is Haskap's own, shipped with this adapter.
@@ -286,12 +345,17 @@ class _Runner:
         # A pack of several Claude Code plugins: their sub-agents as its agent roles, in its
         # agents folder, read-only to it (agent_roles); else that folder is covered, empty.
         roles = agent_roles(ctx, home / "agents")
+        if mac and not roles:
+            # A Mac jail cannot show a covered folder empty (it denies it, and Codex stops
+            # when listing it): an empty one, sealed read-only, says the same.
+            (home / "agents").mkdir(exist_ok=True)
         # Its login shell (it runs each tool command as `<login shell> -lc <line>`): Haskap's
         # confined shell, so no command can read its start environment or memory through
         # /proc (host_agents.confined_shell_text), in a folder sealed read-only.
+        # On a Mac none (MAC_SETTINGS).
         from adapters._shared import host_agents
 
-        shell = host_agents.write_confined_shell(ctx.scratch / CONFINED_SHELL_DIR)
+        shell = None if mac else host_agents.write_confined_shell(ctx.scratch / CONFINED_SHELL_DIR)
         # A sound client a program it runs may start (a browser's) keeps its runtime folder in
         # the scratch, never a link to an absolute path there (which what is brought back
         # from a machine refuses).
@@ -300,6 +364,17 @@ class _Runner:
                "LANG": "C.UTF-8", "NO_COLOR": "1", KEY_ENV: ctx.proxy_token,
                **({"HASKAP_RISK_SOCKET": ctx.risk_socket} if ctx.risk_socket else {}),
                **({"HASKAP_CODE_TOOLS": json.dumps(code_tools)} if code_tools else {})}
+        if mac:
+            # Certificates checked in-process against macOS's own bundle, as Haskap's own
+            # native Codex sessions are (native_codex.TLS_ENVIRONMENT; readable in every
+            # Seatbelt policy), never through the keychain daemons the jail withholds.
+            from harness.subscription import native_codex
+
+            env = native_codex.tls_environment(env)
+            # Its temporary folder apart from its home: Codex makes no helper links for its
+            # own commands in a home under the temporary folder.
+            (ctx.scratch / "tmp").mkdir(exist_ok=True)
+            env["TMPDIR"] = str(ctx.scratch / "tmp")
         return LaunchPlan(argv=tuple(argv), env=env, chdir=ctx.workspace,
                           ro=(ctx.install_dir, shared, *pack_ro),
                           rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch),
@@ -307,11 +382,13 @@ class _Runner:
                                   ctx.scratch / ".agents" / "skills",
                                   # No agent role of its own (one could name another model):
                                   # only a pack plugin's, written by Haskap.
-                                  *(() if roles else (home / "agents",)),
+                                  *(() if roles or mac else (home / "agents",)),
                                   ctx.workspace / ".codex" / "agents"),
-                          sealed=(home / "skills", *((home / "agents",) if roles else ()),
-                                  shell.parent),
+                          sealed=(home / "skills", *((home / "agents",) if roles or mac else ()),
+                                  *((shell.parent,) if shell is not None else ())),
                           login_shell=shell,
+                          # On a Mac Codex stops at start without its managed preferences.
+                          mac_grants=("codex-preferences",) if mac else (),
                           model_names={n: bare for n in others})
 
     def interpret(self, ctx, returncode, outputs, problems):

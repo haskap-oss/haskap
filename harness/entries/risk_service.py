@@ -22,7 +22,7 @@ import threading
 from collections.abc import Iterator
 from pathlib import Path
 
-from harness.runtime import risk_checker
+from harness.runtime import risk_checker, sock_compat
 
 MAX_REQUEST = 64 * 1024
 
@@ -52,13 +52,7 @@ class RiskService:
         self._closed = threading.Event()
 
     def start(self) -> RiskService:
-        srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        old = os.umask(0o177)
-        try:
-            srv.bind(str(self.path))
-        finally:
-            os.umask(old)
-        srv.listen(16)
+        srv = sock_compat.listen_private(str(self.path), 16)
         self._srv = srv
         self._loop_thread = threading.Thread(target=self._loop.run_forever, daemon=True,
                                              name="risk-service-loop")
@@ -187,6 +181,9 @@ class RiskService:
 @contextlib.contextmanager
 def serve(checker: risk_checker.RiskChecker, *, agent: str, goal: str = "",
           parent: Path | None = None, notes=None) -> Iterator[Path]:
+    from harness.runtime import socket_path
+
+    socket_path.check_mac_in(parent, "hr-", "risk.sock")
     with tempfile.TemporaryDirectory(prefix="hr-", dir=parent) as d:
         os.chmod(d, 0o700)
         svc = RiskService(Path(d) / "risk.sock", checker, agent=agent, goal=goal,

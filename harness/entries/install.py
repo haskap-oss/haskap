@@ -31,6 +31,7 @@
 
 from __future__ import annotations
 
+import errno
 import fcntl
 import hashlib
 import json
@@ -50,6 +51,7 @@ from contextlib import contextmanager
 from pathlib import Path, PurePosixPath
 
 from harness.entries.registry import Entry
+from harness.entries.upstream import move_dir
 from harness.runtime import mirror, toolchains
 from harness.runtime.run_env import subprocess_env
 from harness.runtime.toolchain_install import INSTALLERS, InstallError, npm_ci, npm_run
@@ -70,6 +72,32 @@ BINARIES = {
 }
 # Each binary's entry in config/toolchains.yaml.
 _DECLARED = {"codex": "codex", "kimi-code": "kimi_code", "claude-code": "claude_code"}
+
+
+# Returns: The installed copy of pinned binary ``toolchain`` ({"home", "binary", "version"}), or
+#   None. In the native Mac app with its workflows on, Codex is the publisher-verified native
+#   Codex (harness.subscription.native_codex), the one Haskap's own ChatGPT workflows run there;
+#   everywhere else the toolchain's own (BINARIES).
+def binary_found(toolchain: str) -> dict | None:
+    if toolchain == "codex":
+        from harness.subscription import native_codex
+
+        if native_codex.enabled():
+            return native_codex.installed()
+    return BINARIES[toolchain]()
+
+
+# Returns: Why ``entry`` is not installed as pinned, in the words a run's refusal gives.
+def not_installed(entry: Entry) -> str:
+    m = entry.manifest.install
+    if m.method == "binary" and m.toolchain == "codex":
+        from harness.subscription import native_codex
+
+        if native_codex.enabled():
+            return (f"{entry.manifest.name} runs on this Mac as the verified native Codex "
+                    f"{native_codex.VERSION}, which is not installed: choose Install for it "
+                    "in Settings > System > Tools on this Mac")
+    return f"{entry.manifest.name} is not installed as pinned"
 
 
 # Returns: The version config/toolchains.yaml pins for binary ``toolchain``, or "".
@@ -319,7 +347,7 @@ def _replace(entry: Entry, work: Path, dest: Path) -> None:
         if installed(entry) == dest:
             return
         shutil.rmtree(dest, ignore_errors=True)
-        work.rename(dest)
+        move_dir(work, dest)
 
 
 # Holds ``entry``'s installation lock: an flock on .lock-<id> in the entries folder, beside
@@ -350,7 +378,7 @@ def installed(entry: Entry) -> Path | None:
             return None
         return entry.source_dir
     if m.method == "binary":
-        found = BINARIES[m.toolchain]()
+        found = binary_found(m.toolchain)
         return Path(found["home"]) if found else None
     if m.method == "release" and platform_key() not in m.release:
         return None
@@ -458,6 +486,9 @@ def install(entry: Entry, *, index_url: str = "", data_url: str = "") -> str:
     if m.method == "binary" and m.toolchain not in BINARIES:
         _refuse(f"refused: no pinned binary toolchain named {m.toolchain!r}")
     data = {"data_url": data_url} if m.method in ("pip-venv", "npm-ci") else {}
+    why = mac_refusal(entry)
+    if why:
+        _refuse(f"refused: {why}")
     if installed(entry) is not None:
         done = f"{entry.manifest.name} is installed as pinned"
     else:
@@ -557,11 +588,26 @@ def _pip_venv(entry: Entry, *, index_url: str = "", data_url: str = "") -> str:
         if entry.manifest.install.node_packages:
             _say("Installing its Node packages")
             _adapter_node_packages(entry, work, Path(tmp))
+        _settle_for_mac(entry, work)
         _write_marker(entry, work, fetched)
         _replace(entry, work, dest)
     return (f"{entry.manifest.name} installed at {dest} (every dependency checked against "
             "the lockfile's hashes" + (", every data file against its sha256"
                                        if entry.manifest.install.data else "") + ")")
+
+
+# What uv needs from this computer to reach the network as other downloads here do: the
+# proxy and CA settings in the environment, and the system's certificate store (UV_SYSTEM_CERTS),
+# so a TLS-inspecting proxy the system trusts is trusted by uv too. Every wheel is still checked
+# against its lockfile hash. No credential or other variable passes.
+# Returns: The variables to add to uv's environment.
+def _uv_network_env() -> dict[str, str]:
+    env = {"UV_SYSTEM_CERTS": "1"}
+    for name in ("SSL_CERT_FILE", "SSL_CERT_DIR", "HTTPS_PROXY", "https_proxy", "HTTP_PROXY",
+                 "http_proxy", "NO_PROXY", "no_proxy"):
+        if os.environ.get(name):
+            env[name] = os.environ[name]
+    return env
 
 
 # Builds ``entry``'s Python environment at ``work``/venv with the pinned ``uv``: its
@@ -575,7 +621,7 @@ def _venv_into(entry: Entry, uv, work: Path, tmp: Path, index_url: str = "") -> 
     # instead of downloading one; its cache and configuration do not apply.
     base = {"PATH": "/usr/bin:/bin", "HOME": str(Path.home()),
             "UV_CACHE_DIR": str(tmp / "uv-cache"),
-            "UV_NO_CONFIG": "1", "UV_PYTHON_DOWNLOADS": "never"}
+            "UV_NO_CONFIG": "1", "UV_PYTHON_DOWNLOADS": "never", **_uv_network_env()}
 
     def uv_run(*args: str) -> None:
         proc = subprocess.run([str(uv), *args],
@@ -624,7 +670,7 @@ def _environments_into(entry: Entry, uv, work: Path, tmp: Path, index_url: str =
 
     base = {"PATH": "/usr/bin:/bin", "HOME": str(Path.home()),
             "UV_CACHE_DIR": str(tmp / "uv-cache"),
-            "UV_NO_CONFIG": "1", "UV_PYTHON_DOWNLOADS": "never"}
+            "UV_NO_CONFIG": "1", "UV_PYTHON_DOWNLOADS": "never", **_uv_network_env()}
     index = ["--index-url", index_url] if index_url else []
 
     def uv_run(name: str, *args: str) -> None:
@@ -789,6 +835,7 @@ def _npm_ci(entry: Entry, *, index_url: str = "", data_url: str = "") -> str:
                 _refuse(f"refused: npm ci did not install {entry.manifest.name}: "
                         + (proc.stderr.strip().splitlines() or ["no detail"])[-1][:300])
             _fetch_data(entry, work, Path(tmp), data_url, fetched)
+        _settle_for_mac(entry, work)
         _write_marker(entry, work, fetched)
         _replace(entry, work, dest)
     built = (f", then built by {', '.join('npm run ' + s for s in m.build)}"
@@ -1408,12 +1455,8 @@ def _release(entry: Entry, *, index_url: str = "") -> str:
         _chmod_inside(work, prog, 0o755)
         # Each program it gives its host as a pack tool too: a helper published as a bare
         # program (VHS's ttyd) is kept as a plain file, which could not be run.
-        pack = entry.manifest.pack
-        for rel in ([*pack.tools.values(), *pack.platform_tools.get(here, {}).values()]
-                    if pack is not None else ()):
-            tool = work / rel
-            if tool.is_file() and not tool.is_symlink():
-                tool.chmod(tool.stat().st_mode | 0o555)
+        for tool in _pack_tools(entry, work, here):
+            tool.chmod(tool.stat().st_mode | 0o555)
         if m.node_lockfile:
             _say("Installing its Node packages")
             _node_packages(entry, work / "node", Path(tmp))
@@ -1431,10 +1474,24 @@ def _release(entry: Entry, *, index_url: str = "") -> str:
             # mirror here, not an index).
             _venv_into(entry, uv, work, Path(tmp))
             _environments_into(entry, uv, work, Path(tmp), "", index_url)
+        _settle_for_mac(entry, work, programs=[prog, *_pack_tools(entry, work, here)])
         _write_marker(entry, work, sources)
         _replace(entry, work, dest)
     return (f"{entry.manifest.name} {entry.manifest.upstream.tag} installed at {dest} "
             "(every download checked against its pinned sha256)")
+
+
+# Returns: Each program ``entry`` (a release installation being made at ``work``) gives its
+#   host as a pack tool on platform ``here`` that is a plain file there (not a link).
+def _pack_tools(entry: Entry, work: Path, here: str) -> list[Path]:
+    pack = entry.manifest.pack
+    out = []
+    for rel in ([*pack.tools.values(), *pack.platform_tools.get(here, {}).values()]
+                if pack is not None else ()):
+        tool = work / rel
+        if tool.is_file() and not tool.is_symlink():
+            out.append(tool)
+    return out
 
 
 # Installs a release's Node packages (install.node_lockfile) into ``dest``: the project's own
@@ -1503,6 +1560,176 @@ def _adapter_node_packages(entry: Entry, work: Path, tmp: Path) -> None:
         link.symlink_to(Path("..", "..", NODE_PACKAGES, "node_modules"))
 
 
+# ------------------------------------------------------------------ macOS
+
+# On a Mac (an installation for a darwin-* platform_key) three things differ, and nothing else:
+# * a build from source is refused before anything is downloaded (mac_refusal): its only
+#   sandbox is bubblewrap's (harness.entries.source_build, py_source_build), and a build is
+#   never run outside one;
+# * what is installed loses macOS's quarantine mark, should the process that wrote it have
+#   been given one (_clear_quarantine): every file in it was checked against its pin (a sha256,
+#   a lockfile's hashes), which is what the mark would otherwise ask Gatekeeper to judge;
+# * a release's program and pack tools are checked before it is marked installed
+#   (_check_mac_program): a Linux (ELF) program, or a Mac one built for another processor (with
+#   no Rosetta to run it), or, on Apple silicon, one that is not code-signed (macOS kills an
+#   unsigned arm64 program as it starts), is refused with the reason, so the entry never
+#   shows as installed when macOS would not run it.
+# On Linux none of this runs (_on_mac is False): its installations are as before.
+
+# Returns: Whether this installation is for a Mac (platform_key darwin-*).
+def _on_mac() -> bool:
+    return platform_key().startswith("darwin-")
+
+
+# Returns: Why ``entry`` cannot be installed on this Mac ("" when it can, and always "" off a
+#   Mac): what it builds from its pinned source here (install.builds for this platform, or an
+#   environment's ``builds`` that are not wheels), each named.
+def mac_refusal(entry: Entry) -> str:
+    if not _on_mac():
+        return ""
+    m = entry.manifest.install
+    named = [b.name for b in m.builds.get(platform_key(), ())]
+    if m.method in ("pip-venv", "release"):
+        from harness.entries import py_source_build
+
+        files = [m.source_builds] if m.source_builds else []
+        files += [env.builds for _, env in sorted(m.environments.items()) if env.builds]
+        for f in files:
+            try:
+                archives = py_source_build.read_builds(entry.adapter_dir / f)
+            except (OSError, py_source_build.BuildError):
+                continue                  # refused with its reason where it is read
+            named += [a.filename for a in archives if not a.is_wheel]
+    if not named:
+        return ""
+    return (f"{entry.manifest.name} builds {', '.join(named)} from source as it installs, and "
+            "on macOS Haskap has no sandbox to run a build in (on Linux it runs in "
+            "bubblewrap's), so it is not built here unconfined; it needs a prebuilt macOS "
+            "download pinned instead. Nothing was downloaded")
+
+
+# Makes ``entry``'s new installation ``work`` ready on a Mac, before it is marked (nothing off
+# a Mac): its quarantine mark cleared, and a release's ``programs`` checked (_check_mac_program).
+# Errors: InstallError when a program is one macOS would not run.
+def _settle_for_mac(entry: Entry, work: Path, programs=()) -> None:
+    if not _on_mac():
+        return
+    _clear_quarantine(work)
+    for prog in programs:
+        _check_mac_program(entry, prog, work)
+
+
+# macOS's extended attribute marking a file as downloaded, for Gatekeeper.
+QUARANTINE = "com.apple.quarantine"
+
+
+# Removes the quarantine mark (QUARANTINE) from ``root`` and everything in it, never through a
+# link (XATTR_NOFOLLOW). Only on macOS itself; elsewhere there is no such mark.
+def _clear_quarantine(root: Path) -> None:
+    if sys.platform != "darwin":
+        return
+    import ctypes
+    import ctypes.util
+
+    libc = ctypes.CDLL(ctypes.util.find_library("c") or "libc.dylib", use_errno=True)
+    remove = libc.removexattr
+    remove.argtypes = (ctypes.c_char_p, ctypes.c_char_p, ctypes.c_int)
+    name, nofollow = QUARANTINE.encode(), 0x0001
+    for folder, dirs, files in os.walk(root):
+        for n in (*dirs, *files, None):
+            path = os.path.join(folder, n) if n is not None else folder
+            remove(os.fsencode(path), name, nofollow)   # ENOATTR when unmarked: nothing to do
+
+
+# Mach-O CPU types (mach/machine.h) by this computer's platform_key processor.
+_CPU = {"arm64": 0x0100000C, "x64": 0x01000007}
+
+
+# Returns: The processors the program file ``head`` (its first bytes) is built for, by
+#   platform_key's names ({"arm64"}, {"x64", "arm64"} for a universal one, set() for another
+#   processor); None when it is not a Mach-O program (a script, or a file of another kind).
+def mach_o_processors(head: bytes) -> set[str] | None:
+    import struct
+
+    names = {v: k for k, v in _CPU.items()}
+    if len(head) < 8:
+        return None
+    magic_le = struct.unpack("<I", head[:4])[0]
+    if magic_le in (0xFEEDFACE, 0xFEEDFACF):
+        cpu = struct.unpack("<I", head[4:8])[0]
+        return {names[cpu]} if cpu in names else set()
+    magic_be = struct.unpack(">I", head[:4])[0]
+    if magic_be in (0xCAFEBABE, 0xCAFEBABF):
+        count = struct.unpack(">I", head[4:8])[0]
+        # A Java class file starts the same way; its "count" is its version (45 and up).
+        if not 0 < count < 20:
+            return None
+        size = 20 if magic_be == 0xCAFEBABE else 32
+        out = set()
+        for i in range(count):
+            at = 8 + i * size
+            if len(head) < at + 4:
+                break
+            cpu = struct.unpack(">I", head[at:at + 4])[0]
+            if cpu in names:
+                out.add(names[cpu])
+        return out
+    return None
+
+
+# Returns: Whether Rosetta (which runs Intel programs on Apple silicon) is installed.
+def _rosetta() -> bool:
+    return Path("/Library/Apple/usr/share/rosetta/rosetta").exists()
+
+
+# Returns: Why codesign refuses program ``prog``'s signature ("" when it verifies, or when
+#   codesign cannot be run here: only macOS has it).
+def _codesign_problem(prog: Path) -> str:
+    if sys.platform != "darwin" or not Path("/usr/bin/codesign").is_file():
+        return ""
+    try:
+        proc = subprocess.run(["/usr/bin/codesign", "--verify", str(prog)], capture_output=True,
+                              text=True, timeout=120, check=False,
+                              env=subprocess_env({"PATH": "/usr/bin:/bin"}, harness_tools=False))
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    if proc.returncode == 0:
+        return ""
+    return (proc.stderr.strip().splitlines() or ["its signature does not verify"])[-1][:200]
+
+
+# Checks that macOS will run ``prog`` (a program of the release installation ``work`` of
+# ``entry``): not a Linux (ELF) program; a Mach-O one built for this processor (an Intel-only one
+# on Apple silicon only where Rosetta is installed); on Apple silicon, code-signed (an ad hoc
+# linker signature is enough). A script or another kind of file is left alone. Never run.
+# Errors: InstallError saying which and why.
+def _check_mac_program(entry: Entry, prog: Path, work: Path) -> None:
+    try:
+        with prog.open("rb") as f:
+            head = f.read(4096)
+    except OSError:
+        return
+    rel = prog.relative_to(work)
+    here = platform_key().split("-", 1)[1]
+    if head[:4] == b"\x7fELF":
+        _refuse(f"refused: {entry.manifest.name}'s {rel} is a Linux program (ELF), which macOS "
+                f"cannot run; its {platform_key()} download is not a macOS build")
+    procs = mach_o_processors(head)
+    if procs is None:
+        return
+    if here not in procs and not (here == "arm64" and "x64" in procs and _rosetta()):
+        built = ", ".join(sorted(procs)) or "another processor"
+        _refuse(f"refused: {entry.manifest.name}'s {rel} is built for {built}, not this "
+                f"Mac's {here}" + (" (and Rosetta, which runs Intel programs here, is not "
+                                   "installed)" if here == "arm64" and "x64" in procs
+                                   else ""))
+    if here == "arm64":
+        why = _codesign_problem(prog)
+        if why:
+            _refuse(f"refused: {entry.manifest.name}'s {rel} is not validly code-signed, and "
+                    f"macOS on Apple silicon will not run it ({why})")
+
+
 METHODS = {"pip-venv": _pip_venv, "npm-ci": _npm_ci, "binary": _binary, "release": _release,
            "none": lambda entry, index_url="": f"{entry.manifest.name} needs no install"}
 
@@ -1568,7 +1795,14 @@ def uninstall(entry: Entry) -> Path | None:
             if src == real or real in src.parents or src in real.parents:
                 _refuse(f"refused: {folder} holds {name}'s pinned source, which is never removed")
         aside = folder.with_name(f".removing-{entry.id}-{os.urandom(4).hex()}")
-        folder.rename(aside)
+        try:
+            folder.rename(aside)
+        except OSError as exc:
+            # A folder that cannot be renamed in place (overlayfs, as in a container image,
+            # answers EXDEV) is removed where it is.
+            if exc.errno != errno.EXDEV:
+                raise
+            aside = folder
         _remove_tree(aside)
         _prune_data(entry, folder.parent)
     return folder

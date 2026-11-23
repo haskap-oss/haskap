@@ -123,6 +123,106 @@ def inherited_listener_rules(port):
     ]
 
 
+# A policy's mark: what finds every process it confines from outside, even one that left the
+# launch's process group. Seatbelt denies setsid and setpgid (syscalls 147 and 82) but not
+# posix_spawn's SETSID and SETPGROUP flags, and nothing denies those without denying
+# posix_spawn itself; a child spawned with either is out of the group and, once its parent
+# exits, out of every parent-pid walk. The policy is still its own: inherited, and never
+# dropped or changed by the process it confines. So each marked policy denies reading
+# MARK_PROBE and allows reading MARK_PREFIX + its mark (32 random hex digits); the trusted side
+# asks the kernel (sandbox_check) which processes of this user answer both that way
+# (harness.runtime.macos_process.jail_members, which names the same paths). sandbox_check
+# answers "denied" for a path that does not exist (measured on macOS 27), so both are real,
+# empty files of this user's own (MARK_DIR, 0700, made by new_mark), named by their resolved
+# path; each grant opens one empty file and nothing else.
+def _mark_dir():
+    import pwd
+
+    home = pwd.getpwuid(os.getuid()).pw_dir
+    return os.path.realpath(os.path.join(home, "Library", "Caches", "org.haskap.jail-marks"))
+
+
+MARK_DIR = _mark_dir()
+MARK_PREFIX = MARK_DIR + "/jail-"
+MARK_PROBE = MARK_PREFIX + "probe"
+# Marks older than this are removed when a new one is made (a launch lasts far less).
+MARK_KEEP_SECONDS = 7 * 24 * 3600
+_MARK = re.compile(r"[0-9a-f]{32}")
+_MARKED = re.compile(r'\(allow file-read-data \(literal "' + re.escape(MARK_PREFIX)
+                     + r'([0-9a-f]{32})"\)\)')
+
+
+# Returns: A new mark for one policy (``mark_rules``).
+# The mark's file and MARK_PROBE are made (empty, this user's only) before it is returned.
+# Errors: OSError when they cannot be made.
+def new_mark():
+    import secrets
+    import time
+
+    os.makedirs(MARK_DIR, mode=0o700, exist_ok=True)
+    os.chmod(MARK_DIR, 0o700)
+    mark = secrets.token_hex(16)
+    for path in (MARK_PROBE, MARK_PREFIX + mark):
+        if not os.path.isfile(path):
+            os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600))
+    old = time.time() - MARK_KEEP_SECONDS
+    for name in os.listdir(MARK_DIR):
+        path = os.path.join(MARK_DIR, name)
+        try:
+            if name != os.path.basename(MARK_PROBE) and os.lstat(path).st_mtime < old:
+                # Never the mark of a launch still running (a service that lasts for days).
+                from harness.runtime import macos_process
+
+                left = name[len(os.path.basename(MARK_PREFIX)):]
+                if _MARK.fullmatch(left) and not macos_process.jail_members(left):
+                    os.unlink(path)
+        except OSError:
+            pass
+    return mark
+
+
+# Removes mark ``mark``'s file (``new_mark``) once nothing it marked is left; never the probe.
+def release_mark(mark):
+    if isinstance(mark, str) and _MARK.fullmatch(mark):
+        try:
+            os.unlink(MARK_PREFIX + mark)
+        except OSError:
+            pass
+
+
+# Extra grants a launch may name (LaunchPlan.mac_grants), each for one program that cannot
+# start without it; nothing else can be added to a jail's policy.
+# * "codex-preferences": Codex (0.160.1) loads managed preferences through CFPreferences at
+#   start and stops without them ("Failed to synchronize managed preferences"); CFPreferences
+#   resolves the user through libinfo first. User and group lookups and reading the
+#   com.openai.codex preference domain, nothing more (the same text as
+#   harness.subscription.native_codex.PREFERENCES_POLICY). What Codex runs inherits them.
+NAMED_GRANTS = {
+    "codex-preferences": '''
+(allow mach-lookup (global-name "com.apple.system.opendirectoryd.libinfo"))
+(allow user-preference-read (preference-domain "com.openai.codex"))
+''',
+}
+
+
+# Returns: The rules that mark a policy ``mark`` (``new_mark``): MARK_PROBE denied, its own path
+#   allowed, read only. Errors: ValueError for a mark that is not 32 lowercase hex digits.
+def mark_rules(mark):
+    if not isinstance(mark, str) or not _MARK.fullmatch(mark):
+        raise ValueError("a policy's mark is 32 lowercase hex digits")
+    return [
+        "(deny file-read* (literal " + json.dumps(MARK_PROBE) + "))",
+        "(allow file-read-data (literal " + json.dumps(MARK_PREFIX + mark) + "))",
+    ]
+
+
+# Returns: The mark policy text carries (``mark_rules``), or "" when it is not marked.
+def policy_mark(policy):
+    found = _MARKED.findall(policy or "")
+    return found[0] if len(found) == 1 and mark_rules(found[0])[0] in policy.splitlines() \
+        else ""
+
+
 def _real(path):
     value = os.fspath(path)
     if not os.path.isabs(value) or "\x00" in value:
@@ -276,8 +376,12 @@ def profile(
     defaults=None,
     chrome=False,
     inherited_listener=0,
+    mark=None,
 ):
     """Construct a policy. Explicit grants carve holes in hidden parent places.
+
+    ``mark`` (``new_mark``) adds mark_rules after every file grant, so no grant
+    can open the probe path; refused for a trusted outer worker.
 
     ``chrome`` (True, or CHROME_WEBGL for WebGL) adds chrome_rules (for a tool
     that runs headless Chrome) and nothing else; it is refused for a trusted
@@ -310,6 +414,8 @@ def profile(
         raise ValueError("the Chrome grants are for a confined tool, never an outer worker")
     if inherited_listener and (trusted_outer or listeners or chrome):
         raise ValueError("the inherited listener is for the Kimi Code CLI server policy only")
+    if mark is not None and trusted_outer:
+        raise ValueError("a trusted outer worker's policy is not a launch's to mark")
     lines = [
         "(version 1)",
         "(deny default)",
@@ -385,6 +491,8 @@ def profile(
                 lines.append(
                     "(deny file-write-unlink (literal " + json.dumps(ancestor) + "))"
                 )
+    if mark is not None:
+        lines += mark_rules(mark)
     for socket_path in sockets:
         lines.append("(allow network-outbound " + _path(socket_path) + ")")
         if trusted_outer:
@@ -398,6 +506,11 @@ def profile(
     if net == "orchestrator":
         lines.append("(allow network-outbound (remote ip))")
         # DNS only: no wildcard mach-lookup, keychain, launchd or host daemon grants.
+        # Nor the trust daemons (com.apple.trustd, com.apple.SecurityServer) that
+        # Security.framework's certificate checks need: SecurityServer serves keychain
+        # items over IPC whatever the path denies say. A program here that checks
+        # certificates gets a CA bundle by name instead (/private/etc/ssl, readable in
+        # default_readable): native_codex.TLS_ENVIRONMENT explains it for Codex.
         lines.append(
             '(allow network-outbound (literal "/private/var/run/mDNSResponder"))'
         )
@@ -451,8 +564,14 @@ def command(
     carry=(),
     chrome=False,
     inherited_listener=None,
+    mark=None,
 ):
     """The supervised confined command line.
+
+    Every child policy is marked (``mark``, or a new one: mark_rules), so its
+    supervisor finds and ends each process of it when the command ends, also
+    one that left its process group (``supervise``). A caller that watches the
+    child itself (memory_limit.PolledLimit) passes the mark it made.
 
     ``chrome`` gives the policy chrome_rules (profile), for a tool that runs
     headless Chrome.
@@ -496,6 +615,7 @@ def command(
         listeners=listeners,
         chrome=chrome,
         inherited_listener=listen_port,
+        mark=None if trusted_outer else (mark or new_mark()),
     )
     mode = "outer" if trusted_outer else ("child:" + ",".join(names) if names else "child")
     if listen_fd is not None:
@@ -587,7 +707,9 @@ def _listening_loopback(fd):
 
 def supervise(parent, policy, argv, *, trusted_outer=False, carry=(), listen_fd=None):
     # Before applying policy, start a separate group. Child policy denies
-    # setsid/setpgid and outside signalling, so descendants cannot leave it.
+    # setsid/setpgid and outside signalling; a descendant posix_spawned with
+    # SETSID or SETPGROUP still leaves the group, and is found by the policy's
+    # mark (mark_rules) and ended with it.
     if parent and os.getppid() != parent:
         return 126
     if listen_fd is not None:
@@ -646,16 +768,28 @@ def supervise(parent, policy, argv, *, trusted_outer=False, carry=(), listen_fd=
         # The confined server holds the only copy below the caller's.
         os.close(listen_fd)
     stopping = False
+    # posix_spawn's SETSID and SETPGROUP flags are not denied: a descendant can
+    # leave the group. The policy's mark still finds it (mark_rules).
+    mark = "" if trusted_outer else policy_mark(policy)
 
     def group_signal(signum):
         # A zombie-only group may return EPERM. Skip only after inspecting
         # the owned group's members, never suppress a live-target refusal.
         table = processes.table()
+        if mark:
+            for pid, row in processes.jail_members(mark, table).items():
+                if row["pgrp"] != child.pid:
+                    processes.signal_member(pid, row["start"], mark, signum)
         if not any(
             row["pgrp"] == child.pid and row["state"] != "Z" for row in table.values()
         ):
             return
         os.killpg(child.pid, signum)
+
+    def sweep():
+        # Nothing of the command outlives it, wherever it moved.
+        if mark:
+            processes.sweep(mark)
 
     def stop(signum, _frame):
         nonlocal stopping
@@ -692,6 +826,7 @@ def supervise(parent, policy, argv, *, trusted_outer=False, carry=(), listen_fd=
             except ProcessLookupError:
                 pass
         child.wait()
+        sweep()
         for s, handler in previous.items():
             signal.signal(s, handler)
 
@@ -903,9 +1038,14 @@ EXPECTED_CHROME_CONTROLS = {
 #   extra(policy, env, own, outside) while the fixture lives, returning
 #   (returncode, results) of that policy's own controls, merged into got (no key
 #   may repeat CONTROL_CODE's).
-# Returns: (returncode, got, file contents intact) or None when a control did not run.
+# Returns: (returncode, got, file contents intact) or None when a control did not run, with
+#   why in LAST_FAILURE (control_failure).
+# The fixture lives under PROBE_BASE (/tmp), never under TMPDIR: on a Mac that is a deep
+# /var/folders path, and CHROME_CONTROL_CODE's Unix socket inside it passed AF_UNIX's 104
+# bytes ("AF_UNIX path too long"), so the Chrome controls never ran.
 def _controls(chrome=False, grants=None, extra=None):
-    with tempfile.TemporaryDirectory(prefix="haskap-seatbelt-probe-") as tmp:
+    LAST_FAILURE.clear()
+    with tempfile.TemporaryDirectory(prefix="hk-sb-", dir=PROBE_BASE) as tmp:
         root = Path(tmp).resolve()
         own = root / "own"
         own.mkdir()
@@ -936,7 +1076,8 @@ def _controls(chrome=False, grants=None, extra=None):
                  str(own), str(outside), str(secret), str(fixed), str(fixture.pid)],
                 env=env, text=True, capture_output=True, timeout=20, check=False,
             )
-            got = json.loads(result.stdout.strip())
+            stage = "the controls"
+            got = _parsed(result, stage)
             if not isinstance(got, dict):
                 raise ValueError("control output is not an object")  # noqa: TRY004 - handled with the JSON errors
             code = result.returncode
@@ -946,7 +1087,8 @@ def _controls(chrome=False, grants=None, extra=None):
                      CHROME_CONTROL_CODE, str(own), str(outside)],
                     env=env, text=True, capture_output=True, timeout=20, check=False,
                 )
-                more = json.loads(browser.stdout.strip())
+                stage = "the Chrome controls"
+                more = _parsed(browser, stage)
                 if not isinstance(more, dict) or set(more) & set(got):
                     raise ValueError("Chrome control output is not a separate object")
                 got.update(more)
@@ -957,7 +1099,8 @@ def _controls(chrome=False, grants=None, extra=None):
                     raise ValueError("policy control output is not a separate object")
                 got.update(more)
                 code = code or own_code
-        except (OSError, subprocess.SubprocessError, ValueError):
+        except (OSError, subprocess.SubprocessError, ValueError) as exc:
+            LAST_FAILURE.append(" ".join(str(exc).split())[:300] or type(exc).__name__)
             return None
         finally:
             if fixture is not None and fixture.poll() is None:
@@ -971,6 +1114,28 @@ def _controls(chrome=False, grants=None, extra=None):
         return code, got, intact
 
 
+# Where _controls makes its fixture: short enough for a Unix socket's name inside it.
+PROBE_BASE = "/tmp"
+# Why the last _controls did not run ([] when it ran).
+LAST_FAILURE: list = []
+
+
+# Returns: the JSON object a control child printed.
+# Errors: ValueError naming the stage and the child's last error line when it printed none.
+def _parsed(done, stage):
+    try:
+        return json.loads(done.stdout.strip())
+    except ValueError:
+        said = (done.stderr or "").strip().splitlines()
+        raise ValueError(f"{stage} printed no result (exit {done.returncode}"
+                         + (f": {said[-1][:200]}" if said else "") + ")") from None
+
+
+# Returns: " (why)" for a problem line when the last _controls did not run, else "".
+def control_failure():
+    return f" ({LAST_FAILURE[0]})" if LAST_FAILURE else ""
+
+
 @functools.lru_cache(maxsize=1)
 def probe():
     """Actual positive and negative controls; failure means unavailable."""
@@ -979,7 +1144,7 @@ def probe():
     ran = _controls()
     if ran is None:
         LAST_CONTROLS.clear()
-        return "", ["native Seatbelt positive/negative controls did not run"]
+        return "", ["native Seatbelt positive/negative controls did not run" + control_failure()]
     code, got, intact = ran
     LAST_CONTROLS.clear()
     LAST_CONTROLS.update(got)
@@ -1017,7 +1182,8 @@ def chrome_probe(webgl=False):
         return "", ["native macOS sandbox-exec is unavailable"]
     ran = _controls(chrome=CHROME_WEBGL if webgl else True)
     if ran is None:
-        return "", [CHROME_PROBLEM + " (they did not run)"]
+        return "", [CHROME_PROBLEM + " (they did not run"
+                    + (f": {LAST_FAILURE[0]}" if LAST_FAILURE else "") + ")"]
     code, got, intact = ran
     if code or got != {**EXPECTED_CONTROLS, **EXPECTED_CHROME_CONTROLS} or not intact:
         return "", [CHROME_PROBLEM]

@@ -9,7 +9,10 @@
 #   programs (harness.entries.remote_agent, harness.subscription.claude_forward,
 #   harness.runtime.netjail_forward) set the same limit on themselves.
 
-import resource
+import sys
+
+if sys.platform != "win32":
+    import resource
 
 
 # Sets this process's core dump size limit to 0, soft and hard. Given to subprocess.Popen as

@@ -15,7 +15,6 @@
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import hashlib
 import json
 import os
@@ -28,7 +27,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from harness.runtime import host_git
+from harness.runtime import file_lock, host_git
 
 # Written into a copy while a run holds it. Same shape and the same
 # one-directional reasoning as a ticket claim: a live holder is proof, and
@@ -235,11 +234,12 @@ def is_in_use(copy_path: Path) -> bool | None:
         # any PID namespace. (Inside the sandbox every run is pid 2, so a pid
         # read back from the file says nothing.)
         try:
-            fd = os.open(lock, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+            fd = os.open(lock, os.O_RDONLY | file_lock.NOFOLLOW
+                         | file_lock.NONBLOCK | file_lock.CLOEXEC)
         except OSError:
             return None
         try:
-            fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            file_lock.flock(fd, file_lock.SH)
         except BlockingIOError:
             return True
         except OSError:
@@ -307,13 +307,13 @@ def _write_lock(copy_path: Path, run_id: str) -> None:
     # O_NOFOLLOW: confined copy maintenance can write the copy's top level, so
     # a link planted here must not turn this truncate into one of something
     # else's.
-    fd = os.open(copy_path / LOCK_NAME, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW
-                 | os.O_NONBLOCK | os.O_CLOEXEC, 0o644)
+    fd = os.open(copy_path / LOCK_NAME, os.O_RDWR | os.O_CREAT | file_lock.NOFOLLOW
+                 | file_lock.NONBLOCK | file_lock.CLOEXEC, 0o644)
     if not stat.S_ISREG(os.fstat(fd).st_mode):
         os.close(fd)
         raise CopyError(f"{copy_path / LOCK_NAME} is not a regular file")
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        file_lock.flock(fd, file_lock.EX)
     except BlockingIOError:
         os.close(fd)
         raise CopyError(f"{holder_words(copy_path)} is working in {copy_path}") from None
@@ -348,7 +348,7 @@ def release(copy_path: Path) -> None:
         return
     (Path(copy_path) / LOCK_NAME).unlink(missing_ok=True)
     with contextlib.suppress(OSError):
-        fcntl.flock(fd, fcntl.LOCK_UN)
+        file_lock.flock(fd, file_lock.UN)
     os.close(fd)
 
 

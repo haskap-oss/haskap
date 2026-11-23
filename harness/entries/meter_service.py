@@ -31,6 +31,8 @@ import threading
 from collections.abc import Iterator
 from pathlib import Path
 
+from harness.runtime import sock_compat
+
 SOCKET_INSIDE = "/run/haskap-meter.sock"
 RECORD = "meter.json"
 MAX_REQUEST = 4 * 1024 * 1024
@@ -55,13 +57,7 @@ class MeterService:
         self._closed = threading.Event()
 
     def start(self) -> MeterService:
-        srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        old = os.umask(0o177)
-        try:
-            srv.bind(str(self.path))
-        finally:
-            os.umask(old)
-        srv.listen(32)
+        srv = sock_compat.listen_private(str(self.path), 32)
         self._srv = srv
         threading.Thread(target=self._accept, daemon=True, name="meter-service").start()
         return self
@@ -156,6 +152,9 @@ class MeterService:
 @contextlib.contextmanager
 def serve(*, bound: int, record: Path | None = None,
           parent: Path | None = None) -> Iterator[MeterService]:
+    from harness.runtime import socket_path
+
+    socket_path.check_mac_in(parent, "hm-", "meter.sock")
     d = tempfile.mkdtemp(prefix="hm-", dir=parent)
     os.chmod(d, 0o700)
     svc = MeterService(Path(d) / "meter.sock", bound=bound, record=record).start()

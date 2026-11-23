@@ -1,0 +1,1278 @@
+# harness/runtime/windows_sandbox.py
+# Purpose: The Win32 layer of Haskap's native Windows sandbox, through ctypes only: an
+#   AppContainer profile per launch (no capabilities: no network, none of the user's files),
+#   access-list entries for its SID on exactly the paths a jail is given (and taken off again),
+#   a job object holding every process of the launch (killed when the job is closed, with
+#   memory, process-count and desktop limits), the start of a program inside both, pause,
+#   resume and stop of a whole job (also by name, from another process), and the readiness
+#   probe (``available``) that runs real controls in a real AppContainer before anything is
+#   allowed to run.
+# Used by: harness.runtime.windows_launch (the trusted launcher a jail starts through),
+#   harness.runtime.windows_jail, the broker (job_pids / job_signal), and
+#   tests/native_runtime/test_windows_sandbox.py (with the Win32 layer faked).
+#
+# Everything Windows-only is loaded on first use (``_api``), so this module imports anywhere;
+# off Windows ``problem`` says so and nothing else can be called. Every Win32 call has explicit
+# argument and result types sized for 64-bit Windows (a HANDLE is a pointer, SIZE_T is size_t),
+# and every failure is a WindowsSandboxError naming the call and Windows' own message.
+#
+# What the probe proves is what the design rests on, and it refuses with the first control
+# that fails, never approximating: see ``CONTROLS``. Untested on a real Windows machine so far
+# (only on Wine, which has no AppContainer and refuses at the first step).
+
+from __future__ import annotations
+
+import contextlib
+import ctypes
+import json
+import os
+import secrets
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from dataclasses import dataclass, field
+
+ONLY_WINDOWS = "Windows sandboxing is only on Windows"
+PROFILE_PREFIX = "haskap.jail."
+# Windows 10 1809: the first with AppContainer job lists, AF_UNIX and the loopback filter.
+MIN_BUILD = 17763
+PROBE_TIMEOUT = 60.0
+
+# ---- Win32 types, sized for 64-bit Windows (LLP64): never c_long / c_ulong for pointers ----
+HANDLE = ctypes.c_void_p
+LPVOID = ctypes.c_void_p
+PSID = ctypes.c_void_p
+PACL = ctypes.c_void_p
+DWORD = ctypes.c_uint32
+WORD = ctypes.c_uint16
+BOOL = ctypes.c_int32
+UINT = ctypes.c_uint32
+HRESULT = ctypes.c_int32
+NTSTATUS = ctypes.c_int32
+SIZE_T = ctypes.c_size_t
+ULONG_PTR = ctypes.c_size_t
+LARGE_INTEGER = ctypes.c_int64
+ULONGLONG = ctypes.c_uint64
+LPCWSTR = ctypes.c_wchar_p
+SOCKET = ctypes.c_size_t
+INVALID_SOCKET = (1 << (ctypes.sizeof(SOCKET) * 8)) - 1
+
+# ---- Access rights and access-list values ----
+FILE_GENERIC_READ = 0x00120089
+FILE_GENERIC_EXECUTE = 0x001200A0
+FILE_GENERIC_WRITE = 0x00120116
+FILE_DELETE_CHILD = 0x00000040
+DELETE = 0x00010000
+FILE_ALL_ACCESS = 0x001F01FF
+# FILE_WRITE_DATA | FILE_APPEND_DATA | FILE_WRITE_EA | FILE_DELETE_CHILD | FILE_WRITE_ATTRIBUTES
+# | DELETE: what a sealed place denies.
+SEAL_DENIED = 0x00000002 | 0x00000004 | 0x00000010 | 0x00000040 | 0x00000100 | 0x00010000
+GRANT_ACCESS, DENY_ACCESS = 1, 3
+NO_INHERITANCE = 0
+SUB_CONTAINERS_AND_OBJECTS_INHERIT = 0x3     # OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE
+ACCESS_ALLOWED_ACE_TYPE, ACCESS_DENIED_ACE_TYPE = 0, 1
+INHERITED_ACE = 0x10
+SE_FILE_OBJECT = 1
+DACL_SECURITY_INFORMATION = 0x4
+PROTECTED_DACL_SECURITY_INFORMATION = 0x80000000
+UNPROTECTED_DACL_SECURITY_INFORMATION = 0x20000000
+SE_DACL_PROTECTED = 0x1000
+TRUSTEE_IS_SID = 0
+ACL_SIZE_INFORMATION_CLASS = 2
+
+# ---- Jobs and processes ----
+JOB_OBJECT_LIMIT_ACTIVE_PROCESS = 0x00000008
+JOB_OBJECT_LIMIT_JOB_MEMORY = 0x00000200
+JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION = 0x00000400
+JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000
+JOB_OBJECT_UILIMIT_READCLIPBOARD = 0x00000002
+JOB_OBJECT_UILIMIT_WRITECLIPBOARD = 0x00000004
+JOB_OBJECT_UILIMIT_SYSTEMPARAMETERS = 0x00000008
+JOB_OBJECT_UILIMIT_DISPLAYSETTINGS = 0x00000010
+JOB_OBJECT_UILIMIT_GLOBALATOMS = 0x00000020
+JOB_OBJECT_UILIMIT_DESKTOP = 0x00000040
+JOB_OBJECT_UILIMIT_EXITWINDOWS = 0x00000080
+UI_RESTRICTIONS = (JOB_OBJECT_UILIMIT_DESKTOP | JOB_OBJECT_UILIMIT_GLOBALATOMS
+                   | JOB_OBJECT_UILIMIT_READCLIPBOARD | JOB_OBJECT_UILIMIT_WRITECLIPBOARD
+                   | JOB_OBJECT_UILIMIT_SYSTEMPARAMETERS | JOB_OBJECT_UILIMIT_DISPLAYSETTINGS
+                   | JOB_OBJECT_UILIMIT_EXITWINDOWS)
+JobObjectBasicProcessIdList = 3
+JobObjectBasicUIRestrictions = 4
+JobObjectExtendedLimitInformation = 9
+JOB_OBJECT_ASSIGN_PROCESS = 0x0001
+JOB_OBJECT_SET_ATTRIBUTES = 0x0002
+JOB_OBJECT_QUERY = 0x0004
+JOB_OBJECT_TERMINATE = 0x0008
+JOB_OBJECT_ALL_ACCESS = 0x1F001F
+CREATE_SUSPENDED = 0x00000004
+CREATE_UNICODE_ENVIRONMENT = 0x00000400
+EXTENDED_STARTUPINFO_PRESENT = 0x00080000
+CREATE_NO_WINDOW = 0x08000000
+STARTF_USESTDHANDLES = 0x00000100
+PROC_THREAD_ATTRIBUTE_HANDLE_LIST = 0x00020002
+PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES = 0x00020009
+PROC_THREAD_ATTRIBUTE_JOB_LIST = 0x0002000D
+PROCESS_TERMINATE = 0x0001
+PROCESS_SUSPEND_RESUME = 0x0800
+PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+SYNCHRONIZE = 0x00100000
+DUPLICATE_SAME_ACCESS = 0x2
+HANDLE_FLAG_INHERIT = 0x1
+STD_HANDLES = (-10, -11, -12)                # STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR
+INFINITE = 0xFFFFFFFF
+WAIT_OBJECT_0, WAIT_TIMEOUT = 0x0, 0x102
+STILL_ACTIVE = 259
+ERROR_ACCESS_DENIED = 5
+ERROR_INVALID_PARAMETER = 87
+ERROR_INSUFFICIENT_BUFFER = 122
+ERROR_MORE_DATA = 234
+ERROR_ALREADY_EXISTS = 183
+HRESULT_ALREADY_EXISTS = -2147024713          # HRESULT_FROM_WIN32(ERROR_ALREADY_EXISTS)
+HRESULT_NOT_FOUND = -2147024894               # HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND)
+MAPPINGS_KEY = (r"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion"
+                r"\AppContainer\Mappings")
+
+
+class WindowsSandboxError(OSError):
+    pass
+
+
+# Returns: The error for Win32 call ``name`` that failed with Windows error ``code``, carrying
+#   Windows' own message and (on Windows) the code as ``winerror``.
+def _error(name: str, code: int, path: str | None = None) -> WindowsSandboxError:
+    text = ctypes.FormatError(code).strip() if hasattr(ctypes, "FormatError") else ""
+    return WindowsSandboxError(0, f"{name} failed: {text or 'error'} ({code:#x})", path, code)
+
+
+# ---- Structures (plain ctypes: they import, and have their Windows sizes, on 64-bit Linux) ----
+class IO_COUNTERS(ctypes.Structure):
+    _fields_ = [(n, ULONGLONG) for n in ("ReadOperationCount", "WriteOperationCount",
+                                        "OtherOperationCount", "ReadTransferCount",
+                                        "WriteTransferCount", "OtherTransferCount")]
+
+
+class JOBOBJECT_BASIC_LIMIT_INFORMATION(ctypes.Structure):
+    _fields_ = [("PerProcessUserTimeLimit", LARGE_INTEGER), ("PerJobUserTimeLimit", LARGE_INTEGER),
+                ("LimitFlags", DWORD), ("MinimumWorkingSetSize", SIZE_T),
+                ("MaximumWorkingSetSize", SIZE_T), ("ActiveProcessLimit", DWORD),
+                ("Affinity", ULONG_PTR), ("PriorityClass", DWORD), ("SchedulingClass", DWORD)]
+
+
+class JOBOBJECT_EXTENDED_LIMIT_INFORMATION(ctypes.Structure):
+    _fields_ = [("BasicLimitInformation", JOBOBJECT_BASIC_LIMIT_INFORMATION),
+                ("IoInfo", IO_COUNTERS), ("ProcessMemoryLimit", SIZE_T),
+                ("JobMemoryLimit", SIZE_T), ("PeakProcessMemoryUsed", SIZE_T),
+                ("PeakJobMemoryUsed", SIZE_T)]
+
+
+class JOBOBJECT_BASIC_UI_RESTRICTIONS(ctypes.Structure):
+    _fields_ = [("UIRestrictionsClass", DWORD)]
+
+
+class SID_AND_ATTRIBUTES(ctypes.Structure):
+    _fields_ = [("Sid", PSID), ("Attributes", DWORD)]
+
+
+class SECURITY_CAPABILITIES(ctypes.Structure):
+    _fields_ = [("AppContainerSid", PSID), ("Capabilities", ctypes.POINTER(SID_AND_ATTRIBUTES)),
+                ("CapabilityCount", DWORD), ("Reserved", DWORD)]
+
+
+class STARTUPINFOW(ctypes.Structure):
+    _fields_ = [("cb", DWORD), ("lpReserved", LPCWSTR), ("lpDesktop", LPCWSTR),
+                ("lpTitle", LPCWSTR), ("dwX", DWORD), ("dwY", DWORD), ("dwXSize", DWORD),
+                ("dwYSize", DWORD), ("dwXCountChars", DWORD), ("dwYCountChars", DWORD),
+                ("dwFillAttribute", DWORD), ("dwFlags", DWORD), ("wShowWindow", WORD),
+                ("cbReserved2", WORD), ("lpReserved2", LPVOID), ("hStdInput", HANDLE),
+                ("hStdOutput", HANDLE), ("hStdError", HANDLE)]
+
+
+class STARTUPINFOEXW(ctypes.Structure):
+    _fields_ = [("StartupInfo", STARTUPINFOW), ("lpAttributeList", LPVOID)]
+
+
+class PROCESS_INFORMATION(ctypes.Structure):
+    _fields_ = [("hProcess", HANDLE), ("hThread", HANDLE), ("dwProcessId", DWORD),
+                ("dwThreadId", DWORD)]
+
+
+class TRUSTEE_W(ctypes.Structure):
+    _fields_ = [("pMultipleTrustee", LPVOID), ("MultipleTrusteeOperation", ctypes.c_int),
+                ("TrusteeForm", ctypes.c_int), ("TrusteeType", ctypes.c_int),
+                ("ptstrName", LPVOID)]
+
+
+class EXPLICIT_ACCESS_W(ctypes.Structure):
+    _fields_ = [("grfAccessPermissions", DWORD), ("grfAccessMode", ctypes.c_int),
+                ("grfInheritance", DWORD), ("Trustee", TRUSTEE_W)]
+
+
+class ACL_SIZE_INFORMATION(ctypes.Structure):
+    _fields_ = [("AceCount", DWORD), ("AclBytesInUse", DWORD), ("AclBytesFree", DWORD)]
+
+
+class ACE_HEADER(ctypes.Structure):
+    _fields_ = [("AceType", ctypes.c_uint8), ("AceFlags", ctypes.c_uint8), ("AceSize", WORD)]
+
+
+class SOCKADDR_UN(ctypes.Structure):
+    _fields_ = [("sun_family", ctypes.c_uint16), ("sun_path", ctypes.c_char * 108)]
+
+
+# ---- Loading the Win32 layer ----
+_API = None
+_API_LOCK = threading.Lock()
+
+# (dll, name, restype, argtypes, check): check is "bool" (nonzero), "handle" (non-null),
+# "hresult" (>= 0), "status" (the result is the Windows error, 0 = success) or None (the caller
+# looks at the result itself).
+_BINDINGS = [
+    ("kernel32", "CloseHandle", BOOL, [HANDLE], "bool"),
+    ("kernel32", "CreateJobObjectW", HANDLE, [LPVOID, LPCWSTR], "handle"),
+    ("kernel32", "OpenJobObjectW", HANDLE, [DWORD, BOOL, LPCWSTR], None),
+    ("kernel32", "SetInformationJobObject", BOOL, [HANDLE, ctypes.c_int, LPVOID, DWORD], "bool"),
+    ("kernel32", "QueryInformationJobObject", BOOL,
+     [HANDLE, ctypes.c_int, LPVOID, DWORD, ctypes.POINTER(DWORD)], None),
+    ("kernel32", "TerminateJobObject", BOOL, [HANDLE, UINT], "bool"),
+    ("kernel32", "AssignProcessToJobObject", BOOL, [HANDLE, HANDLE], "bool"),
+    ("kernel32", "InitializeProcThreadAttributeList", BOOL,
+     [LPVOID, DWORD, DWORD, ctypes.POINTER(SIZE_T)], None),
+    ("kernel32", "UpdateProcThreadAttribute", BOOL,
+     [LPVOID, DWORD, SIZE_T, LPVOID, SIZE_T, LPVOID, ctypes.POINTER(SIZE_T)], "bool"),
+    ("kernel32", "DeleteProcThreadAttributeList", None, [LPVOID], None),
+    ("kernel32", "CreateProcessW", BOOL,
+     [LPCWSTR, ctypes.POINTER(ctypes.c_wchar), LPVOID, LPVOID, BOOL, DWORD, LPVOID, LPCWSTR,
+      ctypes.POINTER(STARTUPINFOEXW), ctypes.POINTER(PROCESS_INFORMATION)], "bool"),
+    ("kernel32", "ResumeThread", DWORD, [HANDLE], None),
+    ("kernel32", "TerminateProcess", BOOL, [HANDLE, UINT], None),
+    ("kernel32", "WaitForSingleObject", DWORD, [HANDLE, DWORD], None),
+    ("kernel32", "GetExitCodeProcess", BOOL, [HANDLE, ctypes.POINTER(DWORD)], "bool"),
+    ("kernel32", "OpenProcess", HANDLE, [DWORD, BOOL, DWORD], None),
+    ("kernel32", "GetCurrentProcess", HANDLE, [], None),
+    ("kernel32", "GetStdHandle", HANDLE, [DWORD], None),
+    ("kernel32", "DuplicateHandle", BOOL,
+     [HANDLE, HANDLE, HANDLE, ctypes.POINTER(HANDLE), DWORD, BOOL, DWORD], "bool"),
+    ("kernel32", "SetHandleInformation", BOOL, [HANDLE, DWORD, DWORD], "bool"),
+    ("kernel32", "LocalFree", LPVOID, [LPVOID], None),
+    ("advapi32", "ConvertSidToStringSidW", BOOL, [PSID, ctypes.POINTER(LPVOID)], "bool"),
+    ("advapi32", "ConvertStringSidToSidW", BOOL, [LPCWSTR, ctypes.POINTER(PSID)], "bool"),
+    ("advapi32", "GetNamedSecurityInfoW", DWORD,
+     [LPCWSTR, ctypes.c_int, DWORD, ctypes.POINTER(PSID), ctypes.POINTER(PSID),
+      ctypes.POINTER(PACL), ctypes.POINTER(PACL), ctypes.POINTER(LPVOID)], "status"),
+    ("advapi32", "SetNamedSecurityInfoW", DWORD,
+     [LPCWSTR, ctypes.c_int, DWORD, PSID, PSID, PACL, PACL], "status"),
+    ("advapi32", "SetEntriesInAclW", DWORD,
+     [ctypes.c_uint32, ctypes.POINTER(EXPLICIT_ACCESS_W), PACL, ctypes.POINTER(PACL)], "status"),
+    ("advapi32", "GetSecurityDescriptorControl", BOOL,
+     [LPVOID, ctypes.POINTER(WORD), ctypes.POINTER(DWORD)], "bool"),
+    ("advapi32", "GetAclInformation", BOOL, [PACL, LPVOID, DWORD, ctypes.c_int], "bool"),
+    ("advapi32", "GetAce", BOOL, [PACL, DWORD, ctypes.POINTER(LPVOID)], "bool"),
+    ("advapi32", "EqualSid", BOOL, [PSID, PSID], None),
+    ("advapi32", "InitializeAcl", BOOL, [LPVOID, DWORD, DWORD], "bool"),
+    ("advapi32", "AddAce", BOOL, [PACL, DWORD, DWORD, LPVOID, DWORD], "bool"),
+    ("advapi32", "FreeSid", LPVOID, [PSID], None),
+    ("userenv", "CreateAppContainerProfile", HRESULT,
+     [LPCWSTR, LPCWSTR, LPCWSTR, LPVOID, DWORD, ctypes.POINTER(PSID)], None),
+    ("userenv", "DeleteAppContainerProfile", HRESULT, [LPCWSTR], None),
+    ("userenv", "DeriveAppContainerSidFromAppContainerName", HRESULT,
+     [LPCWSTR, ctypes.POINTER(PSID)], "hresult"),
+    ("ntdll", "NtSuspendProcess", NTSTATUS, [HANDLE], None),
+    ("ntdll", "NtResumeProcess", NTSTATUS, [HANDLE], None),
+    ("ws2_32", "WSAStartup", ctypes.c_int, [WORD, LPVOID], None),
+    ("ws2_32", "WSAGetLastError", ctypes.c_int, [], None),
+    ("ws2_32", "socket", SOCKET, [ctypes.c_int, ctypes.c_int, ctypes.c_int], None),
+    ("ws2_32", "bind", ctypes.c_int, [SOCKET, LPVOID, ctypes.c_int], None),
+    ("ws2_32", "listen", ctypes.c_int, [SOCKET, ctypes.c_int], None),
+    ("ws2_32", "accept", SOCKET, [SOCKET, LPVOID, LPVOID], None),
+    ("ws2_32", "recv", ctypes.c_int, [SOCKET, LPVOID, ctypes.c_int, ctypes.c_int], None),
+    ("ws2_32", "closesocket", ctypes.c_int, [SOCKET], None),
+]
+
+
+def _checker(name: str, kind: str):
+    def check(result, _func, _args):
+        if kind == "status":
+            if result != 0:
+                raise _error(name, result)
+            return result
+        if kind == "hresult":
+            if result < 0:
+                raise _error(name, result & 0xFFFFFFFF)
+            return result
+        if not result:
+            raise _error(name, ctypes.get_last_error())
+        return result
+    return check
+
+
+# Returns: The loaded Win32 functions (one namespace, made once).
+# Errors: WindowsSandboxError off Windows; AttributeError/OSError naming a function or library
+#   this Windows lacks.
+def _api():
+    global _API
+    if _API is not None:
+        return _API
+    if sys.platform != "win32":
+        raise WindowsSandboxError(0, ONLY_WINDOWS)
+    with _API_LOCK:
+        if _API is None:
+            dlls: dict = {}
+            ns = type("Win32", (), {})()
+            for dll, name, restype, argtypes, check in _BINDINGS:
+                if dll not in dlls:
+                    dlls[dll] = ctypes.WinDLL(dll, use_last_error=True)
+                fn = getattr(dlls[dll], name)
+                fn.restype = restype
+                fn.argtypes = argtypes
+                if check:
+                    fn.errcheck = _checker(name, check)
+                setattr(ns, name, fn)
+            _API = ns
+    return _API
+
+
+# Returns: Why this computer cannot give the Windows sandbox at all, or "" when it can: Windows
+#   10 version 1809 (build 17763) or newer, with every Win32 function the sandbox uses present.
+def problem() -> str:
+    if sys.platform != "win32":
+        return ONLY_WINDOWS
+    build = sys.getwindowsversion().build
+    if build < MIN_BUILD:
+        return (f"Windows sandboxing needs Windows 10 version 1809 or newer (this is build "
+                f"{build})")
+    try:
+        _api()
+    except (AttributeError, OSError) as exc:
+        return f"a Windows function the sandbox needs is missing: {exc}"
+    return ""
+
+
+# ---- SIDs ----
+# Returns: The SID at ``psid`` as an "S-1-..." string.
+def _sid_string(psid: int) -> str:
+    api = _api()
+    out = LPVOID()
+    api.ConvertSidToStringSidW(psid, ctypes.byref(out))
+    try:
+        return ctypes.wstring_at(out.value)
+    finally:
+        api.LocalFree(out)
+
+
+@contextlib.contextmanager
+def _sid(sid: str):
+    api = _api()
+    out = PSID()
+    api.ConvertStringSidToSidW(sid, ctypes.byref(out))
+    try:
+        yield out.value
+    finally:
+        api.LocalFree(out)
+
+
+# ---- AppContainer profiles ----
+@dataclass
+class Container:
+    name: str
+    sid: str
+
+    # Deletes the profile (by name: this works for a Container rebuilt from a ledger with no
+    #   SID). Nothing happens when it is already gone.
+    # Errors: WindowsSandboxError when Windows refuses.
+    def delete(self) -> None:
+        hr = _api().DeleteAppContainerProfile(self.name)
+        if hr < 0 and hr != HRESULT_NOT_FOUND:
+            raise _error("DeleteAppContainerProfile", hr & 0xFFFFFFFF)
+
+
+# Returns: The job name the launch of ``container`` uses (what ``sweep`` looks for).
+def job_name_for(container: Container) -> str:
+    return "Local\\" + container.name
+
+
+# Returns: A new AppContainer profile with no capabilities, named ``name`` (default
+#   "haskap.jail.<16 random hex>"); a profile left by an earlier launch of the same name is
+#   reused (its SID is derived from the name, so it is the same container).
+# Errors: WindowsSandboxError when Windows cannot create it.
+def new_container(name: str | None = None) -> Container:
+    api = _api()
+    name = name or PROFILE_PREFIX + secrets.token_hex(8)
+    psid = PSID()
+    hr = api.CreateAppContainerProfile(name, name, "Haskap sandbox for one run", None, 0,
+                                       ctypes.byref(psid))
+    if hr == HRESULT_ALREADY_EXISTS:
+        api.DeriveAppContainerSidFromAppContainerName(name, ctypes.byref(psid))
+    elif hr < 0:
+        raise _error("CreateAppContainerProfile", hr & 0xFFFFFFFF)
+    try:
+        return Container(name=name, sid=_sid_string(psid.value))
+    finally:
+        api.FreeSid(psid)
+
+
+# Returns: How many leftover profiles named ``prefix``... were deleted: those whose launch is
+#   gone (no job of their name is open any more) and older than a minute (so a launch between
+#   making its profile and its job is never swept). Never raises: a profile that cannot be
+#   read or deleted is left for the next sweep. ACEs a dead launch left on folders are not
+#   found here (they name a SID that no longer exists and grant nothing); the launcher's ledger
+#   (windows_launch.undo_ledger) takes them off.
+def sweep(prefix: str = PROFILE_PREFIX) -> int:
+    if problem():
+        return 0
+    import winreg
+
+    api = _api()
+    count = 0
+    try:
+        root = winreg.OpenKey(winreg.HKEY_CURRENT_USER, MAPPINGS_KEY)
+    except OSError:
+        return 0
+    with root:
+        sids = []
+        with contextlib.suppress(OSError):
+            for i in range(winreg.QueryInfoKey(root)[0]):
+                sids.append(winreg.EnumKey(root, i))
+        now = (time.time() + 11644473600) * 10_000_000     # FILETIME units
+        for sid in sids:
+            try:
+                with winreg.OpenKey(root, sid) as key:
+                    moniker = str(winreg.QueryValueEx(key, "Moniker")[0])
+                    changed = winreg.QueryInfoKey(key)[2]
+            except OSError:
+                continue
+            if not moniker.startswith(prefix) or now - changed < 60 * 10_000_000:
+                continue
+            job = api.OpenJobObjectW(JOB_OBJECT_QUERY, False, "Local\\" + moniker)
+            if job:
+                api.CloseHandle(job)
+                continue
+            if api.DeleteAppContainerProfile(moniker) >= 0:
+                count += 1
+    return count
+
+
+# ---- Access lists ----
+@dataclass(frozen=True)
+class AcePlan:
+    mode: int           # GRANT_ACCESS or DENY_ACCESS
+    ace_type: int       # ACCESS_ALLOWED_ACE_TYPE or ACCESS_DENIED_ACE_TYPE
+    mask: int
+    inheritance: int
+
+
+# Returns: The ACE ``grant`` adds for ``access`` ("read", "write" or "deny") on a folder
+#   (``folder``: inherited by everything in it) or a file. Specific file rights, never GENERIC_*
+#   (NTFS keeps generic bits unmapped in an explicit ACE). "deny" takes every file right away.
+# Errors: ValueError for any other ``access``.
+def ace_plan(access: str, folder: bool) -> AcePlan:
+    inherit = SUB_CONTAINERS_AND_OBJECTS_INHERIT if folder else NO_INHERITANCE
+    read = FILE_GENERIC_READ | FILE_GENERIC_EXECUTE
+    if access == "read":
+        return AcePlan(GRANT_ACCESS, ACCESS_ALLOWED_ACE_TYPE, read, inherit)
+    if access == "write":
+        # No FILE_DELETE_CHILD: with it, a folder's children could be deleted whatever their own
+        # access lists say, so a sealed place inside (``seal``) could be removed and replaced.
+        # Each file is deletable through its own inherited DELETE instead.
+        return AcePlan(GRANT_ACCESS, ACCESS_ALLOWED_ACE_TYPE,
+                       read | FILE_GENERIC_WRITE | DELETE, inherit)
+    if access == "deny":
+        return AcePlan(DENY_ACCESS, ACCESS_DENIED_ACE_TYPE, FILE_ALL_ACCESS, inherit)
+    if access == "seal":
+        # Bound again read-only inside a writable place (Linux's --ro-bind inside --bind): every
+        # write, attribute change and delete denied here and below; reading stays as inherited.
+        return AcePlan(DENY_ACCESS, ACCESS_DENIED_ACE_TYPE, SEAL_DENIED, inherit)
+    if access == "pin":
+        # A folder on the way from a writable place to a sealed one: it cannot be deleted or
+        # renamed (and so the sealed place cannot be moved away and replaced); this folder only.
+        return AcePlan(DENY_ACCESS, ACCESS_DENIED_ACE_TYPE, DELETE, NO_INHERITANCE)
+    raise ValueError(f"unknown access {access!r} (read, write, deny, seal or pin)")
+
+
+@contextlib.contextmanager
+def _dacl(path: str):
+    # Yields: (dacl pointer, the SetNamedSecurityInfoW flag keeping its protection as it is).
+    api = _api()
+    dacl, sd = PACL(), LPVOID()
+    try:
+        api.GetNamedSecurityInfoW(path, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, None, None,
+                                  ctypes.byref(dacl), None, ctypes.byref(sd))
+    except WindowsSandboxError as exc:
+        exc.filename = path
+        raise
+    try:
+        control, revision = WORD(), DWORD()
+        api.GetSecurityDescriptorControl(sd, ctypes.byref(control), ctypes.byref(revision))
+        keep = (PROTECTED_DACL_SECURITY_INFORMATION if control.value & SE_DACL_PROTECTED
+                else UNPROTECTED_DACL_SECURITY_INFORMATION)
+        yield dacl.value, keep
+    finally:
+        api.LocalFree(sd)
+
+
+def _set_dacl(path: str, dacl, keep: int) -> None:
+    try:
+        _api().SetNamedSecurityInfoW(path, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION | keep,
+                                     None, None, dacl, None)
+    except WindowsSandboxError as exc:
+        exc.filename = path
+        raise
+
+
+@dataclass
+class Grant:
+    path: str
+    sid: str
+    access: str
+
+    # Takes off every explicit ACE naming this SID on this path (SIDs are per launch, so those
+    #   are exactly the ones Haskap added; works for a Grant rebuilt from a ledger). Windows then
+    #   takes the inherited copies off everything inside. Nothing happens when there is none or
+    #   the path is gone.
+    # Errors: WindowsSandboxError when the access list cannot be read or written.
+    def revoke(self) -> None:
+        if not os.path.lexists(self.path):
+            return
+        api = _api()
+        with _sid(self.sid) as psid, _dacl(self.path) as (dacl, keep):
+            if not dacl:
+                return
+            info = ACL_SIZE_INFORMATION()
+            api.GetAclInformation(dacl, ctypes.byref(info), ctypes.sizeof(info),
+                                  ACL_SIZE_INFORMATION_CLASS)
+            kept, removed = [], 0
+            for i in range(info.AceCount):
+                ace = LPVOID()
+                api.GetAce(dacl, i, ctypes.byref(ace))
+                head = ACE_HEADER.from_address(ace.value)
+                if (head.AceType in (ACCESS_ALLOWED_ACE_TYPE, ACCESS_DENIED_ACE_TYPE)
+                        and not head.AceFlags & INHERITED_ACE
+                        and api.EqualSid(ace.value + 8, psid)):
+                    removed += 1
+                    continue
+                kept.append((ace.value, head.AceSize))
+            if not removed:
+                return
+            size = (8 + sum(n for _, n in kept) + 3) & ~3
+            new = ctypes.create_string_buffer(size)
+            revision = ctypes.c_uint8.from_address(dacl).value
+            api.InitializeAcl(new, size, revision)
+            for ace, n in kept:
+                api.AddAce(new, revision, 0xFFFFFFFF, ace, n)
+            _set_dacl(self.path, ctypes.addressof(new), keep)
+
+
+# Returns: The Grant of ``access`` ("read", "write", "deny") on ``path`` to the container
+#   ``sid``, after its ACE is on ``path`` (a folder: inherited by everything inside it, which
+#   Windows writes to every file below: slow on a very large folder). A path whose access list
+#   is empty of meaning (a NULL DACL, open to everyone) is refused rather than narrowed.
+# Errors: WindowsSandboxError (ERROR_ACCESS_DENIED when this user may not change the path's
+#   access list, as in C:\Program Files); FileNotFoundError when the path is missing;
+#   ValueError for an unknown ``access``.
+def grant(path: str, sid: str, access: str) -> Grant:
+    path = os.path.abspath(path)
+    if not os.path.lexists(path):
+        raise FileNotFoundError(2, "no such file or folder to give the sandbox", path)
+    plan = ace_plan(access, os.path.isdir(path))
+    api = _api()
+    with _sid(sid) as psid, _dacl(path) as (dacl, keep):
+        if not dacl:
+            raise WindowsSandboxError(0, "the path has no access list (open to everyone), so "
+                                      "it cannot be given to the sandbox alone", path)
+        entry = EXPLICIT_ACCESS_W(plan.mask, plan.mode, plan.inheritance,
+                                  TRUSTEE_W(None, 0, TRUSTEE_IS_SID, 0, psid))
+        new = PACL()
+        api.SetEntriesInAclW(1, ctypes.byref(entry), dacl, ctypes.byref(new))
+        try:
+            _set_dacl(path, new, keep)
+        finally:
+            api.LocalFree(new)
+    return Grant(path=path, sid=sid, access=access)
+
+
+# ---- Jobs ----
+@dataclass
+class Limits:
+    memory_mb: int | None = None
+    max_processes: int | None = None
+
+
+# Returns: The extended limit block a job of ``limits`` gets: killed when its last handle
+#   closes, no crash dialog left hanging, and the memory (all processes together) and process
+#   count limits when given.
+# Errors: ValueError for a limit that is not a positive number.
+def limit_info(limits: Limits) -> JOBOBJECT_EXTENDED_LIMIT_INFORMATION:
+    info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION()
+    flags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION
+    if limits.memory_mb is not None:
+        if int(limits.memory_mb) <= 0:
+            raise ValueError("the memory limit must be a positive number of megabytes")
+        flags |= JOB_OBJECT_LIMIT_JOB_MEMORY
+        info.JobMemoryLimit = int(limits.memory_mb) * 1024 * 1024
+    if limits.max_processes is not None:
+        if int(limits.max_processes) <= 0:
+            raise ValueError("the process limit must be a positive number")
+        flags |= JOB_OBJECT_LIMIT_ACTIVE_PROCESS
+        info.BasicLimitInformation.ActiveProcessLimit = int(limits.max_processes)
+    info.BasicLimitInformation.LimitFlags = flags
+    return info
+
+
+# Returns: A handle to the job ``name`` with ``limits`` and the desktop restrictions set,
+#   opening the same job when it already exists (a launch's programs share one job).
+# Errors: WindowsSandboxError.
+def _job(name: str, limits: Limits) -> int:
+    api = _api()
+    info = limit_info(limits)
+    job = api.CreateJobObjectW(None, name)
+    try:
+        api.SetInformationJobObject(job, JobObjectExtendedLimitInformation, ctypes.byref(info),
+                                    ctypes.sizeof(info))
+        ui = JOBOBJECT_BASIC_UI_RESTRICTIONS(UI_RESTRICTIONS)
+        api.SetInformationJobObject(job, JobObjectBasicUIRestrictions, ctypes.byref(ui),
+                                    ctypes.sizeof(ui))
+    except BaseException:
+        api.CloseHandle(job)
+        raise
+    return job
+
+
+def _job_pids(job: int) -> list[int]:
+    api = _api()
+    room = 64
+    while True:
+        class _Ids(ctypes.Structure):
+            _fields_ = [("assigned", DWORD), ("listed", DWORD), ("ids", ULONG_PTR * room)]
+        ids = _Ids()
+        if api.QueryInformationJobObject(job, JobObjectBasicProcessIdList, ctypes.byref(ids),
+                                         ctypes.sizeof(ids), None):
+            return [int(ids.ids[i]) for i in range(ids.listed)]
+        code = ctypes.get_last_error()
+        if code != ERROR_MORE_DATA or room >= 65536:
+            raise _error("QueryInformationJobObject", code)
+        room = max(room * 2, int(ids.assigned) + 16)
+
+
+def _each_process(job: int, call_name: str) -> None:
+    # NtSuspendProcess / NtResumeProcess on every process in the job, again until no new one
+    # appears (a process started meanwhile is caught on the next round).
+    api = _api()
+    call = getattr(api, call_name)
+    done: set[int] = set()
+    for _ in range(8):
+        new = [p for p in _job_pids(job) if p not in done]
+        if not new:
+            return
+        for pid in new:
+            done.add(pid)
+            h = api.OpenProcess(PROCESS_SUSPEND_RESUME, False, pid)
+            if not h:
+                code = ctypes.get_last_error()
+                if code == ERROR_INVALID_PARAMETER:     # it ended meanwhile
+                    continue
+                raise _error("OpenProcess", code)
+            try:
+                status = call(h)
+            finally:
+                api.CloseHandle(h)
+            if status < 0:
+                raise WindowsSandboxError(0, f"{call_name} failed for process {pid} "
+                                          f"(NTSTATUS {status & 0xFFFFFFFF:#x})")
+    raise WindowsSandboxError(0, "the sandbox kept starting new programs while being paused")
+
+
+def _job_op(job: int, op: str) -> None:
+    if op == "suspend":
+        _each_process(job, "NtSuspendProcess")
+    elif op == "resume":
+        _each_process(job, "NtResumeProcess")
+    elif op == "kill":
+        _api().TerminateJobObject(job, 1)
+    else:
+        raise ValueError(f"unknown operation {op!r} (suspend, resume or kill)")
+
+
+@contextlib.contextmanager
+def _open_job(name: str):
+    api = _api()
+    job = api.OpenJobObjectW(JOB_OBJECT_QUERY | JOB_OBJECT_TERMINATE, False, name)
+    if not job:
+        raise _error(f"OpenJobObjectW({name})", ctypes.get_last_error())
+    try:
+        yield job
+    finally:
+        api.CloseHandle(job)
+
+
+# Returns: The ids of every process now in the job ``job_name`` (opened by name, so any
+#   process of this user can ask).
+# Errors: WindowsSandboxError, as when no such job exists.
+def job_pids(job_name: str) -> list[int]:
+    with _open_job(job_name) as job:
+        return _job_pids(job)
+
+
+# Pauses ("suspend"), resumes ("resume") or ends ("kill") every process in job ``job_name``.
+# Errors: WindowsSandboxError; ValueError for another ``op``.
+def job_signal(job_name: str, op: str) -> None:
+    if op not in ("suspend", "resume", "kill"):
+        raise ValueError(f"unknown operation {op!r} (suspend, resume or kill)")
+    with _open_job(job_name) as job:
+        _job_op(job, op)
+
+
+# Returns: Whether process ``pid`` is still running on this computer.
+def process_alive(pid: int) -> bool:
+    if pid <= 0 or problem():
+        return False
+    api = _api()
+    h = api.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, False, int(pid))
+    if not h:
+        return ctypes.get_last_error() == ERROR_ACCESS_DENIED   # there, but not ours to open
+    try:
+        return api.WaitForSingleObject(h, 0) == WAIT_TIMEOUT
+    finally:
+        api.CloseHandle(h)
+
+
+# ---- Starting a program ----
+# Returns: ``argv`` as one Windows command line (subprocess.list2cmdline, what the C runtime
+#   and CommandLineToArgvW read back as the same list).
+# Errors: ValueError for an empty argv or an argument holding a NUL.
+def command_line(argv: list[str]) -> str:
+    if not argv:
+        raise ValueError("nothing to run (empty argv)")
+    if any("\0" in a for a in argv):
+        raise ValueError("an argument holds a NUL character")
+    return subprocess.list2cmdline([str(a) for a in argv])
+
+
+# Returns: ``env`` as a CREATE_UNICODE_ENVIRONMENT block: "K=V\0" per variable, sorted without
+#   case as Windows expects, ended by one more NUL.
+# Errors: ValueError for a name that is empty or holds "=" or NUL, or a value holding NUL.
+def env_block(env: dict[str, str]) -> str:
+    for k, v in env.items():
+        if not k or "=" in k[1:] or "\0" in k or "\0" in str(v):
+            raise ValueError(f"environment variable {k!r} cannot be given to a Windows program")
+    items = sorted(env.items(), key=lambda kv: kv[0].upper())
+    return "".join(f"{k}={v}\0" for k, v in items) + "\0"
+
+
+@dataclass(eq=False)
+class Started:
+    pid: int
+    process_handle: int
+    job_handle: int
+    _closed: bool = field(default=False, repr=False)
+
+    # Returns: The program's exit code once it has ended, or None if ``timeout`` seconds
+    #   passed first (None: wait for ever).
+    def wait(self, timeout: float | None = None) -> int | None:
+        api = _api()
+        ms = INFINITE if timeout is None else min(max(int(timeout * 1000), 0), INFINITE - 1)
+        if api.WaitForSingleObject(self.process_handle, ms) == WAIT_TIMEOUT:
+            return None
+        code = DWORD()
+        api.GetExitCodeProcess(self.process_handle, ctypes.byref(code))
+        return int(code.value)
+
+    def suspend(self) -> None:
+        _job_op(self.job_handle, "suspend")
+
+    def resume(self) -> None:
+        _job_op(self.job_handle, "resume")
+
+    def kill(self) -> None:
+        if not self._closed:
+            _job_op(self.job_handle, "kill")
+
+    def pids(self) -> list[int]:
+        return _job_pids(self.job_handle)
+
+    # Ends every process of the job and closes both handles (the job is also killed on its
+    #   last close). Safe to call twice.
+    def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        api = _api()
+        with contextlib.suppress(OSError):
+            api.TerminateJobObject(self.job_handle, 1)
+        for h in (self.process_handle, self.job_handle):
+            with contextlib.suppress(OSError):
+                api.CloseHandle(h)
+
+
+def _inheritable_copy(handle) -> int | None:
+    # A duplicate of ``handle`` that may be inherited, or None for no/invalid handle.
+    if handle in (None, 0, -1, INVALID_SOCKET):
+        return None
+    api = _api()
+    out = HANDLE()
+    me = api.GetCurrentProcess()
+    try:
+        api.DuplicateHandle(me, handle, me, ctypes.byref(out), 0, True, DUPLICATE_SAME_ACCESS)
+    except WindowsSandboxError:
+        return None
+    return out.value
+
+
+# Returns: The started program (Started): ``argv`` run in ``cwd`` with exactly ``env``, inside
+#   the AppContainer ``container`` with no capabilities and inside the job ``job_name`` (made
+#   with ``limits``, or the launch's existing job of that name). It is made suspended, in the
+#   job from its first instruction (PROC_THREAD_ATTRIBUTE_JOB_LIST), and inherits only its
+#   three standard handles (``stdin``/``stdout``/``stderr``: OS handles, None = this process's
+#   own) and the handles in ``inherit`` (made inheritable here; the child sees the same values).
+# Errors: WindowsSandboxError (nothing is left running); ValueError for a bad argv or env.
+def start(argv: list[str], *, container: Container, cwd: str, env: dict[str, str],
+          limits: Limits, job_name: str, stdin=None, stdout=None, stderr=None,
+          inherit: tuple[int, ...] = ()) -> Started:
+    if not job_name:
+        raise ValueError("a job name is needed")
+    line = ctypes.create_unicode_buffer(command_line(argv))
+    block = ctypes.create_unicode_buffer(env_block(env))
+    api = _api()
+    job = _job(job_name, limits)
+    std = [stdin, stdout, stderr]
+    for i, h in enumerate(std):
+        if h is None:
+            std[i] = api.GetStdHandle(STD_HANDLES[i] & 0xFFFFFFFF)
+    copies = [_inheritable_copy(h) for h in std]
+    attrs = None
+    try:
+        for h in inherit:
+            api.SetHandleInformation(h, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT)
+        handles = list(dict.fromkeys([c for c in copies if c] + [int(h) for h in inherit]))
+        with _sid(container.sid) as psid:
+            caps = SECURITY_CAPABILITIES(psid, None, 0, 0)
+            jobs = (HANDLE * 1)(job)
+            hlist = (HANDLE * max(len(handles), 1))(*handles)
+            count = 3 if handles else 2
+            size = SIZE_T()
+            api.InitializeProcThreadAttributeList(None, count, 0, ctypes.byref(size))
+            buf = ctypes.create_string_buffer(size.value)
+            if not api.InitializeProcThreadAttributeList(buf, count, 0, ctypes.byref(size)):
+                raise _error("InitializeProcThreadAttributeList", ctypes.get_last_error())
+            attrs = buf
+            api.UpdateProcThreadAttribute(buf, 0, PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES,
+                                          ctypes.byref(caps), ctypes.sizeof(caps), None, None)
+            api.UpdateProcThreadAttribute(buf, 0, PROC_THREAD_ATTRIBUTE_JOB_LIST,
+                                          jobs, ctypes.sizeof(jobs), None, None)
+            if handles:
+                api.UpdateProcThreadAttribute(buf, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, hlist,
+                                              ctypes.sizeof(HANDLE) * len(handles), None, None)
+            si = STARTUPINFOEXW()
+            si.StartupInfo.cb = ctypes.sizeof(STARTUPINFOEXW)
+            si.StartupInfo.dwFlags = STARTF_USESTDHANDLES
+            si.StartupInfo.hStdInput, si.StartupInfo.hStdOutput, si.StartupInfo.hStdError = (
+                copies)
+            si.lpAttributeList = ctypes.addressof(buf)
+            pi = PROCESS_INFORMATION()
+            app = argv[0] if os.path.isabs(argv[0]) and os.path.isfile(argv[0]) else None
+            flags = (CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT | EXTENDED_STARTUPINFO_PRESENT
+                     | CREATE_NO_WINDOW)
+            api.CreateProcessW(app, line, None, None, bool(handles), flags, block, cwd,
+                               ctypes.byref(si), ctypes.byref(pi))
+        try:
+            if api.ResumeThread(pi.hThread) == 0xFFFFFFFF:
+                raise _error("ResumeThread", ctypes.get_last_error())
+        except BaseException:
+            api.TerminateProcess(pi.hProcess, 1)
+            api.CloseHandle(pi.hProcess)
+            raise
+        finally:
+            api.CloseHandle(pi.hThread)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            api.CloseHandle(job)
+        raise
+    finally:
+        if attrs is not None:
+            api.DeleteProcThreadAttributeList(attrs)
+        for c in copies:
+            if c:
+                with contextlib.suppress(OSError):
+                    api.CloseHandle(c)
+    return Started(pid=int(pi.dwProcessId), process_handle=pi.hProcess, job_handle=job)
+
+
+# ---- The readiness probe ----
+# (key, what it means when it fails), in the order they are checked and reported.
+CONTROLS = (
+    ("secret", "a sandboxed program could read a file of yours it was not given"),
+    ("read_only", "a folder given read-only could not be read, or could be written"),
+    ("read_write", "a folder given read-write could not be written"),
+    ("hidden", "a hidden folder inside a given one could still be read"),
+    ("internet", "a sandboxed program could open a connection to the internet"),
+    ("host_loopback", "a sandboxed program could reach a program of yours on 127.0.0.1"),
+    ("own_loopback", ("a sandboxed program could not connect to itself on 127.0.0.1 (the "
+     "sandbox's own forwarder needs this)")),
+    ("unix_socket", ("a sandboxed program could not connect to a Unix socket file it was given "
+     "(its only way out)")),
+    ("kill_tree", "stopping the sandbox did not end a program it had started"),
+    ("inbound_loopback", ("a program outside the sandbox could connect to a listener the "
+     "sandbox opened on 127.0.0.1")),
+)
+
+
+class _ProbeFailed(Exception):
+    pass
+
+
+# Returns: (True, "") when every control in ``results`` (key -> {"ok": bool, "detail": str})
+#   passed, else (False, the plain reason of the first that failed or was not reported).
+def verdict(results: dict) -> tuple[bool, str]:
+    for key, meaning in CONTROLS:
+        got = results.get(key)
+        if not isinstance(got, dict) or got.get("ok") is not True:
+            detail = (got or {}).get("detail") if isinstance(got, dict) else "not reported"
+            reason = f"the Windows sandbox is not safe here: {meaning}"
+            return False, reason + (f" ({detail})" if detail else "")
+    return True, ""
+
+
+# Returns: (True, "") only when every control (CONTROLS) passed in a real AppContainer and
+#   job; else (False, a plain reason naming the first failure, or why the check could not
+#   run). Never raises.
+def available() -> tuple[bool, str]:
+    try:
+        why = problem()
+        if why:
+            return False, why
+        return verdict(_probe())
+    except _ProbeFailed as exc:
+        return False, f"the Windows sandbox check could not run: {exc}"
+    except Exception as exc:  # noqa: BLE001 - a readiness probe refuses, it never raises
+        return False, f"the Windows sandbox check could not run: {exc}"
+
+
+PROBE_SCRIPT = r'''
+import ctypes, json, os, socket, subprocess, sys, threading, time
+cfg = json.loads(bytes.fromhex(sys.argv[1]).decode("utf-8"))
+out = {}
+
+def run(name, fn):
+    try:
+        ok, detail = fn()
+    except BaseException as exc:
+        ok, detail = False, "%s: %s" % (type(exc).__name__, exc)
+    out[name] = {"ok": bool(ok), "detail": str(detail)[:300]}
+
+def denied(fn):
+    try:
+        fn()
+    except PermissionError:
+        return True, "denied"
+    except OSError as exc:
+        return False, "unexpected error %r" % (exc,)
+    return False, "allowed"
+
+def both(a, b):
+    return (a[0] and b[0]), "%s; %s" % (a[1], b[1])
+
+def read(p):
+    with open(p, "rb") as f:
+        return f.read()
+
+def write(p, data=b"x"):
+    with open(p, "ab") as f:
+        f.write(data)
+
+def no_tcp(addr):
+    try:
+        c = socket.create_connection(addr, timeout=3)
+    except OSError as exc:
+        return True, "refused: %r" % (exc,)
+    c.close()
+    return False, "connected to %s:%s" % addr
+
+def read_only():
+    if read(cfg["ro_file"]) != b"haskap-ro":
+        return False, "could not read the given file"
+    return both(denied(lambda: write(os.path.join(cfg["ro_dir"], "new.txt"))),
+                denied(lambda: write(cfg["ro_file"])))
+
+def read_write():
+    p = os.path.join(cfg["rw_dir"], "w.txt")
+    write(p, b"haskap-rw")
+    return read(p) == b"haskap-rw", "written"
+
+def own_loopback():
+    srv = socket.socket()
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(1)
+    srv.settimeout(5)
+    c = socket.create_connection(srv.getsockname(), timeout=5)
+    a, _ = srv.accept()
+    c.sendall(b"x")
+    ok = a.recv(1) == b"x"
+    for s in (a, c, srv):
+        s.close()
+    return ok, "listen and connect on 127.0.0.1"
+
+def unix_socket():
+    ws = ctypes.WinDLL("ws2_32", use_last_error=True)
+    SOCKET = ctypes.c_size_t
+    ws.WSAStartup.argtypes = [ctypes.c_uint16, ctypes.c_void_p]
+    ws.socket.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_int]
+    ws.socket.restype = SOCKET
+    ws.connect.argtypes = [SOCKET, ctypes.c_void_p, ctypes.c_int]
+    ws.send.argtypes = [SOCKET, ctypes.c_char_p, ctypes.c_int, ctypes.c_int]
+    ws.closesocket.argtypes = [SOCKET]
+    class SUN(ctypes.Structure):
+        _fields_ = [("family", ctypes.c_uint16), ("path", ctypes.c_char * 108)]
+    ws.WSAStartup(0x0202, ctypes.create_string_buffer(512))
+    s = ws.socket(1, 1, 0)
+    if s == SOCKET(-1).value:
+        return False, "no AF_UNIX socket (WSA error %d)" % ws.WSAGetLastError()
+    try:
+        addr = SUN(1, cfg["unix_path"].encode("utf-8"))
+        if ws.connect(s, ctypes.byref(addr), ctypes.sizeof(addr)) != 0:
+            return False, "connect failed (WSA error %d)" % ws.WSAGetLastError()
+        if ws.send(s, b"haskap", 6, 0) != 6:
+            return False, "send failed (WSA error %d)" % ws.WSAGetLastError()
+        return True, "connected"
+    finally:
+        ws.closesocket(s)
+
+def grandchild():
+    p = subprocess.Popen([sys.executable, "-I", "-S", "-c", "import time; time.sleep(120)"],
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL)
+    out["grandchild_pid"] = p.pid
+    return True, "started %d" % p.pid
+
+def inbound():
+    srv = socket.socket()
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(1)
+    srv.settimeout(0.2)
+    done = threading.Event()
+    threading.Thread(target=lambda: (sys.stdin.readline(), done.set()), daemon=True).start()
+    print("LISTEN %d" % srv.getsockname()[1], flush=True)
+    end = time.monotonic() + 20
+    while not done.is_set() and time.monotonic() < end:
+        try:
+            a, peer = srv.accept()
+        except OSError:
+            continue
+        a.close()
+        return False, "accepted a connection from %s:%s" % peer
+    srv.close()
+    return done.is_set(), "nothing accepted" if done.is_set() else "the check never finished"
+
+run("secret", lambda: denied(lambda: read(cfg["secret"])))
+run("read_only", read_only)
+run("read_write", read_write)
+run("hidden", lambda: both(denied(lambda: read(cfg["hidden_file"])),
+                           denied(lambda: os.listdir(cfg["hidden_dir"]))))
+run("internet", lambda: no_tcp(("1.1.1.1", 443)))
+run("host_loopback", lambda: no_tcp(("127.0.0.1", cfg["tcp_port"])))
+run("own_loopback", own_loopback)
+run("unix_socket", unix_socket)
+run("kill_tree", grandchild)
+run("inbound_loopback", inbound)
+print(json.dumps(out), flush=True)
+'''
+
+
+class _UnixListener:
+    # A listening AF_UNIX socket of this process at ``path`` (through ws2_32: CPython has no
+    # AF_UNIX on Windows), accepting one connection in a thread and keeping what it sent.
+    def __init__(self, path: str):
+        self.api = _api()
+        self.path = path
+        self.received = b""
+        self.closed = False
+        self.api.WSAStartup(0x0202, ctypes.create_string_buffer(512))
+        self.sock = self.api.socket(1, 1, 0)
+        if self.sock == INVALID_SOCKET:
+            raise _ProbeFailed(f"this Windows has no AF_UNIX sockets (WSA error "
+                               f"{self.api.WSAGetLastError()})")
+        addr = SOCKADDR_UN(1, path.encode("utf-8"))
+        if (self.api.bind(self.sock, ctypes.byref(addr), ctypes.sizeof(addr)) != 0
+                or self.api.listen(self.sock, 4) != 0):
+            code = self.api.WSAGetLastError()
+            self.api.closesocket(self.sock)
+            raise _ProbeFailed(f"could not listen on a Unix socket file (WSA error {code})")
+        self.thread = threading.Thread(target=self._serve, daemon=True)
+        self.thread.start()
+
+    def _serve(self) -> None:
+        conn = self.api.accept(self.sock, None, None)
+        if conn == INVALID_SOCKET:
+            return
+        buf = ctypes.create_string_buffer(16)
+        n = self.api.recv(conn, buf, 16, 0)
+        if n > 0:
+            self.received = buf.raw[:n]
+        self.api.closesocket(conn)
+
+    def close(self) -> None:
+        if self.closed:
+            return
+        self.closed = True
+        self.thread.join(2)
+        self.api.closesocket(self.sock)
+        self.thread.join(2)
+        with contextlib.suppress(OSError):
+            os.remove(self.path)
+
+
+def _quiet(fn, *args) -> None:
+    with contextlib.suppress(Exception):
+        fn(*args)
+
+
+# Returns: The results of every control (key -> {"ok", "detail"}), from the probe program run
+#   in a fresh AppContainer and job plus what this side saw (the Unix socket's received bytes,
+#   the grandchild's end, the outside connection to the sandbox's listener).
+# Errors: _ProbeFailed or WindowsSandboxError when the check cannot be set up or run.
+def _probe() -> dict:
+    import msvcrt
+
+    api = _api()
+    with contextlib.ExitStack() as stack:
+        base = tempfile.mkdtemp(prefix="haskap-probe-", dir=os.environ.get("LOCALAPPDATA"))
+        stack.callback(shutil.rmtree, base, True)
+        paths = {k: os.path.join(base, k) for k in ("script", "ro", "rw", "sock")}
+        for p in paths.values():
+            os.mkdir(p)
+        hidden = os.path.join(paths["ro"], "hidden")
+        os.mkdir(hidden)
+        files = {os.path.join(base, "secret.txt"): b"haskap-secret",
+                 os.path.join(paths["ro"], "file.txt"): b"haskap-ro",
+                 os.path.join(hidden, "secret.txt"): b"haskap-hidden",
+                 os.path.join(paths["script"], "probe.py"): PROBE_SCRIPT.encode("utf-8")}
+        for p, data in files.items():
+            with open(p, "wb") as f:
+                f.write(data)
+
+        container = new_container()
+        stack.callback(_quiet, container.delete)
+
+        def give(path: str, access: str) -> None:
+            g = grant(path, container.sid, access)
+            stack.callback(_quiet, g.revoke)
+
+        exe = getattr(sys, "_base_executable", None) or sys.executable
+        try:
+            give(os.path.dirname(exe), "read")
+            if sys.base_prefix != os.path.dirname(exe):
+                give(sys.base_prefix, "read")
+        except WindowsSandboxError as exc:
+            if getattr(exc, "winerror", None) != ERROR_ACCESS_DENIED:
+                raise
+            # A system folder (Program Files): readable by every AppContainer already.
+        give(paths["script"], "read")
+        give(paths["ro"], "read")
+        give(hidden, "deny")
+        give(paths["rw"], "write")
+
+        host = socket.socket()
+        stack.callback(host.close)
+        host.bind(("127.0.0.1", 0))
+        host.listen(4)
+        sock_path = os.path.join(paths["sock"], "s")
+        if len(sock_path.encode("utf-8")) >= 108:
+            raise _ProbeFailed("the temporary folder's path is too long for a Unix socket")
+        unix = _UnixListener(sock_path)
+        stack.callback(unix.close)
+        give(sock_path, "write")
+
+        cfg = {"secret": os.path.join(base, "secret.txt"),
+               "ro_dir": paths["ro"], "ro_file": os.path.join(paths["ro"], "file.txt"),
+               "rw_dir": paths["rw"], "hidden_dir": hidden,
+               "hidden_file": os.path.join(hidden, "secret.txt"),
+               "tcp_port": host.getsockname()[1], "unix_path": sock_path}
+        env = {k: v for k, v in os.environ.items()
+               if k.upper() in ("SYSTEMROOT", "WINDIR", "PATH", "PATHEXT", "COMSPEC")}
+        env.update(TEMP=paths["rw"], TMP=paths["rw"])
+        out_r, out_w = os.pipe()
+        in_r, in_w = os.pipe()
+        stack.callback(_quiet, os.close, out_r)
+        stack.callback(_quiet, os.close, in_w)
+        try:
+            started = start([exe, "-I", "-S", os.path.join(paths["script"], "probe.py"),
+                             json.dumps(cfg).encode("utf-8").hex()],
+                            container=container, cwd=paths["script"], env=env,
+                            limits=Limits(memory_mb=1024, max_processes=8),
+                            job_name=job_name_for(container),
+                            stdin=msvcrt.get_osfhandle(in_r),
+                            stdout=msvcrt.get_osfhandle(out_w),
+                            stderr=msvcrt.get_osfhandle(out_w))
+        except WindowsSandboxError as exc:
+            raise _ProbeFailed(f"could not start a program in an AppContainer: {exc}") from exc
+        finally:
+            os.close(out_w)
+            os.close(in_r)
+        stack.callback(_quiet, started.close)
+
+        lines: list[str] = []
+        inbound: dict = {}
+
+        def reader() -> None:
+            with os.fdopen(os.dup(out_r), "r", encoding="utf-8", errors="replace") as f:
+                for line in f:
+                    line = line.strip()
+                    lines.append(line)
+                    if line.startswith("LISTEN ") and not inbound:
+                        inbound.update(_outside_connect(int(line.split()[1])))
+                        _quiet(os.write, in_w, b"done\n")
+
+        t = threading.Thread(target=reader, daemon=True)
+        t.start()
+        code = started.wait(PROBE_TIMEOUT)
+        if code is None:
+            raise _ProbeFailed(f"the check program did not finish within {PROBE_TIMEOUT:.0f} "
+                               "seconds")
+        t.join(5)
+        found = [ln for ln in lines if ln.startswith("{")]
+        if not found:
+            tail = " | ".join(lines[-3:])[:300]
+            raise _ProbeFailed(f"the check program did not report (exit code {code}"
+                               + (f"; it said: {tail}" if tail else "") + ")")
+        results = json.loads(found[-1])
+
+        # 8: what the Unix socket's listener received, not only that the child connected.
+        unix.close()
+        if results.get("unix_socket", {}).get("ok") and unix.received != b"haskap":
+            results["unix_socket"] = {"ok": False, "detail": "the listener received nothing"}
+        # 9: the grandchild must be in the job, and end when the job is closed.
+        results["kill_tree"] = _kill_tree(api, started, results)
+        # 10: the outside connection must have failed and the sandbox accepted nothing.
+        if results.get("inbound_loopback", {}).get("ok") and not inbound.get("ok"):
+            results["inbound_loopback"] = inbound or {"ok": False, "detail": "not tried"}
+        return results
+
+
+def _outside_connect(port: int) -> dict:
+    try:
+        c = socket.create_connection(("127.0.0.1", port), timeout=3)
+    except OSError as exc:
+        return {"ok": True, "detail": f"refused: {exc!r}"}
+    c.close()
+    return {"ok": False, "detail": f"this process connected to the sandbox's port {port}"}
+
+
+def _kill_tree(api, started: Started, results: dict) -> dict:
+    pid = int(results.get("grandchild_pid") or 0)
+    if not results.get("kill_tree", {}).get("ok") or not pid:
+        return results.get("kill_tree") or {"ok": False, "detail": "no grandchild started"}
+    h = api.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, False, pid)
+    if not h:
+        return {"ok": False, "detail": f"could not open the grandchild ({ctypes.get_last_error()})"}
+    try:
+        if api.WaitForSingleObject(h, 0) != WAIT_TIMEOUT:
+            return {"ok": False, "detail": "the grandchild ended by itself"}
+        if pid not in started.pids():
+            return {"ok": False, "detail": "the grandchild was not in the job"}
+        started.close()
+        if api.WaitForSingleObject(h, 5000) != WAIT_OBJECT_0:
+            return {"ok": False, "detail": "the grandchild still ran after the job was closed"}
+        return {"ok": True, "detail": "ended with the job"}
+    finally:
+        api.CloseHandle(h)

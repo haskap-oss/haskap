@@ -105,7 +105,7 @@ def load_one(entry_id: str, base: Path | None = None) -> Entry:
         raise ValueError(f"entry {entry_id!r}: {source_dir} holds commit "
                          f"{record['commit'][:12]}, the manifest pins "
                          f"{m.upstream.commit[:12]}")
-    return Entry(manifest=m, adapter_dir=adapter_dir, source_dir=source_dir)
+    return Entry(manifest=m, adapter_dir=adapter_dir, source_dir=_writable_source(source_dir, m))
 
 
 # Returns: Every listed entry by id, from the checkout (cached) or from ``base``.
@@ -124,3 +124,32 @@ def _checkout_entries() -> tuple[tuple[str, Entry], ...]:
 # Returns: The entry ``entry_id``, or None when it is not listed.
 def get(entry_id: str, base: Path | None = None) -> Entry | None:
     return entries(base).get(entry_id)
+
+
+# Where an entry's pinned source is fetched when the folder holding adapters/ may not be
+# written (the Mac app's signed bundle, whose seal any added file breaks): $HASKAP_UPSTREAM_ROOT,
+# set by the app's launcher to a folder in its data. The bundle keeps the record alone; the
+# record is copied there and the source fetched beside it, accepted by the same tree hash.
+UPSTREAM_ROOT_ENV = "HASKAP_UPSTREAM_ROOT"
+
+
+# Returns: ``source_dir`` itself, or with $HASKAP_UPSTREAM_ROOT set and the source not in
+#   ``source_dir``, its place under that root (made, holding a copy of the record).
+# Errors: OSError when the folder or the record copy cannot be written.
+def _writable_source(source_dir: Path, m) -> Path:
+    import os
+    import shutil
+
+    alt_root = os.environ.get(UPSTREAM_ROOT_ENV)
+    if not alt_root or not upstream.missing_source(source_dir):
+        return source_dir
+    alt = Path(alt_root) / m.source.path
+    record = source_dir / upstream.RECORD
+    mine = alt / upstream.RECORD
+    if not mine.is_file() or mine.read_bytes() != record.read_bytes():
+        # A changed pin: the old fetched copy is another commit's; it is replaced.
+        if alt.exists():
+            shutil.rmtree(alt)
+        alt.mkdir(parents=True)
+        shutil.copyfile(record, mine)
+    return alt

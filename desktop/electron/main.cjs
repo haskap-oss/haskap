@@ -14,6 +14,8 @@ const docs={python:'https://www.python.org/downloads/',support:'https://github.c
 const source=app.isPackaged?path.join(process.resourcesPath,'Haskap'):path.join(__dirname,'staged','Haskap');
 let nativeRoot=null,backendStarted=false;
 const backend=runtime.backendFor(process.platform,process.env.HASKAP_DESKTOP_BACKEND||'');
+// Mac and the opt-in native-windows backend run one managed local API process (no VM).
+const localApi=['native-macos','native-windows'].includes(backend);
 const dataHome=path.join(app.getPath('userData'),'backend-data');
 const requirements={
   darwin:{platform:'macOS',items:[['Operating system','macOS 13 or later.'],['Runtime','Python 3.12 is bundled. No separate Python, Homebrew or virtual machine is required.'],['Agent isolation','Agent commands require all native isolation checks to pass at startup. If a check fails, agent commands are disabled; chat remains available.']]},
@@ -130,7 +132,7 @@ async function performRemoval(mode){
     const prepared=removal.prepare(spec,root);
     await removal.preflight(prepared);
     status('Stopping Haskap’s backend for removal…');stopped=true;
-    if(backend==='native-macos')await runtime.stopLocal();
+    if(localApi)await runtime.stopLocal();
     else if(backend!=='native'||fs.existsSync(path.join(root,'.venv','bin','python')))await runtime.launch(root,'stop',{backend,dataHome});
     await removal.launch(prepared);
     status('Removing Haskap. This window closes now; the receipt appears in your home folder afterwards.');
@@ -144,7 +146,7 @@ function updateApplicationMenu(){
   const workspaceItem=(id,label,command,accelerator)=>({id,label,enabled:workspaceAvailable(),...(accelerator?{accelerator}:{}),click:()=>runWorkspaceCommand(command)});
   const settings=()=>workspaceItem('workspace-settings','Settings…','settings','CmdOrCtrl+,');
   const file={label:'File',submenu:[workspaceItem('workspace-new','New conversation','newConversation','CmdOrCtrl+N'),workspaceItem('workspace-home','Home','home'),...(process.platform==='darwin'?[]:[{type:'separator'},settings()]),{type:'separator'},{role:'close'},...(process.platform==='darwin'?[]:[{role:'quit'}])]};
-  const backendMenu={label:'Backend',submenu:[{label:'Start / reconnect',click:()=>void startBackend()},{label:'Open workspace in browser',enabled:Boolean(allowedOrigin)&&!busy,click:()=>void openWorkspaceInBrowser().catch(()=>{})},{label:'Copy workspace address',enabled:Boolean(allowedOrigin),click:()=>copyWorkspaceAddress()},{label:'Owner recovery',click:()=>void startBackend('recover-owner')},{label:'Startup and requirements',click:()=>createStartup()},...(backend==='native'?[{id:'install-more',label:'Install more…',enabled:!busy&&Boolean(setupState&&setupState.mode==='installed'),click:()=>openInstallMore()}]:[]),{type:'separator'},{label:'Check backend sandbox',click:()=>void startBackend('doctor')},{label:'Stop backend…',click:()=>void confirmedStop()},{label:'Remove Haskap…',enabled:!busy,click:()=>void beginRemoval('app')},...(['native','native-macos'].includes(backend)?[]:[{label:'Rebuild backend…',click:()=>void confirmedRebuild()}])]};
+  const backendMenu={label:'Backend',submenu:[{label:'Start / reconnect',click:()=>void startBackend()},{label:'Open workspace in browser',enabled:Boolean(allowedOrigin)&&!busy,click:()=>void openWorkspaceInBrowser().catch(()=>{})},{label:'Copy workspace address',enabled:Boolean(allowedOrigin),click:()=>copyWorkspaceAddress()},{label:'Owner recovery',click:()=>void startBackend('recover-owner')},{label:'Startup and requirements',click:()=>createStartup()},...(backend==='native'?[{id:'install-more',label:'Install more…',enabled:!busy&&Boolean(setupState&&setupState.mode==='installed'),click:()=>openInstallMore()}]:[]),{type:'separator'},{label:'Check backend sandbox',click:()=>void startBackend('doctor')},{label:'Stop backend…',click:()=>void confirmedStop()},{label:'Remove Haskap…',enabled:!busy,click:()=>void beginRemoval('app')},...(backend==='native'||localApi?[]:[{label:'Rebuild backend…',click:()=>void confirmedRebuild()}])]};
   const macApp={label:'Haskap OSS',submenu:[{role:'about'},{type:'separator'},settings(),{type:'separator'},{role:'services'},{type:'separator'},{role:'hide'},{role:'hideOthers'},{role:'unhide'},{type:'separator'},{role:'quit'}]};
   const view={label:'View',submenu:[{role:'resetZoom'},{role:'zoomIn'},{role:'zoomOut'},{type:'separator'},{role:'togglefullscreen'}]};
   const account={label:'Account',submenu:[{id:'claude-signin-terminal',label:'Sign in to Claude in Terminal…',click:()=>void claudeSignInInTerminal()}]};
@@ -169,9 +171,9 @@ async function startBackend(action='run',{size=null}={}){
   // window; a chosen size that did not finish installs again; later starts keep the size.
   if(action==='run'&&!size&&backend==='native'&&setupState){if(setupState.mode==='first'){createStartup();return;}if(setupState.mode==='resume')return startInstall(setupState.size);if(setupState.installed)size=setupState.installed;}
   const installing=Boolean(size&&installSize===size);
-  busy=true;updateApplicationMenu();createStartup();status(backend==='native-macos'?'Starting the local Mac API. No VM is used.':installing?'Installing Haskap. You can close this window; installing carries on.':'Starting Haskap’s isolated backend. First setup can take several minutes.');
+  busy=true;updateApplicationMenu();createStartup();status(localApi?'Starting the local API. No VM is used.':installing?'Installing Haskap. You can close this window; installing carries on.':'Starting Haskap’s isolated backend. First setup can take several minutes.');
   let resultMessage='Backend action completed.',resultLog='';
-  try{nativeRoot=runtime.prepareRoot(source,app.getPath('userData'),{backend});const output=await runtime.launch(nativeRoot,action,{backend,dataHome,...(size?{size}:{}),onOutput:text=>{if(installing){refreshProgress();watchProgress();}status(backend==='native-macos'?'Starting the local Mac API…':installing?'Installing Haskap…':'Starting Haskap’s isolated backend…',{log:text});}});if(action==='run'||action==='link'||action==='recover-owner'){const url=policy.bootLink(output);if(!url)throw Error('Haskap OSS started but gave no address to open. See Startup details.');backendStarted=true;
+  try{nativeRoot=runtime.prepareRoot(source,app.getPath('userData'),{backend});const output=await runtime.launch(nativeRoot,action,{backend,dataHome,...(size?{size}:{}),onOutput:text=>{if(installing){refreshProgress();watchProgress();}status(localApi?'Starting the local API…':installing?'Installing Haskap…':'Starting Haskap’s isolated backend…',{log:text});}});if(action==='run'||action==='link'||action==='recover-owner'){const url=policy.bootLink(output);if(!url)throw Error('Haskap OSS started but gave no address to open. See Startup details.');backendStarted=true;
       const unseen=installing&&!(startup&&!startup.isDestroyed()&&startup.isVisible()&&startup.isFocused()),hadWorkspace=Boolean(workspace&&!workspace.isDestroyed());
       if(installing)finishInstall(size);
       createWorkspace(url);resultMessage='Haskap’s workspace is ready.';
@@ -186,7 +188,7 @@ function finishInstall(size){const userData=app.getPath('userData');const before
   installSize=null;installFailed=false;lastProgress=null;stopWatching();if(installTray&&!keepInTray&&tray){tray.destroy();tray=null;}installTray=false;}
 async function confirmedStop(){if(busy)return;const result=await dialog.showMessageBox(workspace||startup,{type:'warning',message:'Stop Haskap’s backend?',detail:'Finish active agent work first. This stops Haskap; its data is preserved. The Mac local runtime stops only the process this app started; retained VMs are untouched. On Windows a shared Docker/WSL VM belongs to Docker and may remain running.',buttons:['Cancel','Stop backend'],defaultId:0,cancelId:0});if(result.response===1)await startBackend('stop');}
 async function confirmedRebuild(){
-  if(busy||['native','native-macos'].includes(backend))return;
+  if(busy||backend==='native'||localApi)return;
   const result=await dialog.showMessageBox(workspace||startup,{type:'warning',message:'Rebuild this app’s bundled backend?',detail:'Finish active runs first. Haskap will stop its existing backend, rebuild the image from this application’s source and restart it. The data volume is preserved. Nothing is stopped until you confirm.',buttons:['Cancel','Stop and rebuild'],defaultId:0,cancelId:0});
   if(result.response!==1)return;busy=true;createStartup();
   try{nativeRoot=runtime.prepareRoot(source,app.getPath('userData'),{backend});for(const action of ['stop','build'])await runtime.launch(nativeRoot,action,{backend,dataHome,onOutput:text=>status('Rebuilding the bundled backend…',{log:text})});backendStarted=false;}
@@ -213,5 +215,12 @@ if(!app.requestSingleInstanceLock())app.quit();else{
     // A size chosen before that did not finish (the app was closed or restarted) carries on.
     if(setupState&&setupState.mode==='resume')void startInstall(setupState.size);
     if(process.env.HASKAP_SKIP_LEGACY_CHECK!=='1')void legacy.offerRemoval({dialog,shell,owner:startup,profile:app.getPath('userData'),packaged:app.isPackaged}).catch(()=>{});
-  });let localQuitPending=false;app.on('before-quit',()=>{quitting=true;});app.on('before-quit',event=>{if(backend==='native-macos'&&!localQuitPending){event.preventDefault();localQuitPending=true;runtime.stopLocal().finally(()=>app.quit());}});app.on('activate',()=>{if(!workspace&&!startup)createStartup();else(workspace||startup).show();});app.on('window-all-closed',()=>{if(process.platform!=='darwin')app.quit();});
+  });let localQuitPending=false;app.on('before-quit',()=>{quitting=true;});app.on('before-quit',event=>{if(localApi&&!localQuitPending){event.preventDefault();localQuitPending=true;runtime.stopLocal().finally(()=>app.quit());}});
+// A signal quits the normal way; if the app is still alive a few seconds later (a quit that waits on something that never answers, as when the screen is locked), the backend is stopped, bounded, and the app exits.
+  let signalTimer=null;const onSignal=()=>{app.quit();armQuitWatchdog();};
+  // Any quit (a signal through Node, or Chromium's own SIGTERM shutdown, which reaches only before-quit) arms the same bounded fallback.
+  app.on('before-quit',()=>{if(localApi)armQuitWatchdog();});
+  function armQuitWatchdog(){if(signalTimer)return;const force=()=>app.exit(0);signalTimer=setTimeout(()=>{if(!localApi){force();return;}let stop;try{stop=Promise.race([Promise.resolve(runtime.stopLocal()),new Promise(resolve=>setTimeout(resolve,3000))]);}catch{force();return;}stop.then(force,force);},Number(process.env.HASKAP_QUIT_GRACE_MS)||5000);if(typeof signalTimer.unref==='function')signalTimer.unref();}
+  if(typeof process.on==='function')for(const sig of ['SIGTERM','SIGINT','SIGHUP'])process.on(sig,onSignal);
+  app.on('activate',()=>{if(!workspace&&!startup)createStartup();else(workspace||startup).show();});app.on('window-all-closed',()=>{if(process.platform!=='darwin')app.quit();});
 }

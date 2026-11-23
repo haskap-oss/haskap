@@ -33,6 +33,14 @@ def add_parser(sub) -> None:
     for name in ("check", "remove"):
         x = a.add_parser(name, help=f"{name} a machine")
         x.add_argument("machine", help="its id or name")
+    vm = a.add_parser("vm", help="this Mac's Linux VM (the Mac app): status, set-up, start, stop, "
+                                 "remove, settings")
+    vm.add_argument("vm_action", choices=("status", "set-up", "start", "stop", "remove",
+                                          "settings"))
+    vm.add_argument("--memory-mb", type=int, help="with settings: its memory in MB")
+    vm.add_argument("--cpus", type=int, help="with settings: its CPU cores")
+    vm.add_argument("--yes", action="store_true",
+                    help="with set-up: download Debian and Haskap's Linux tools without asking")
     p.set_defaults(func=run)
 
 
@@ -49,6 +57,8 @@ def run(args: argparse.Namespace) -> int:
 
     act = args.machines_action
     try:
+        if act == "vm":
+            return _vm(args)
         if act == "list":
             here = join.this_pc()
             print(f"{registry.LOCAL_ID}: This PC -- {here.get('detail')}")
@@ -89,3 +99,37 @@ def run(args: argparse.Namespace) -> int:
         print(str(exc), file=sys.stderr)
         return 1
     return 2
+
+
+# `harness machines vm ...`: this Mac's Linux VM (harness.machines.local_vm).
+def _vm(args: argparse.Namespace) -> int:
+    from harness.machines import local_vm
+
+    act = args.vm_action
+    if act == "set-up":
+        why = local_vm.unavailable()
+        if why:
+            print(f"The Linux VM cannot be set up: {why}.", file=sys.stderr)
+            return 1
+        if not args.yes:
+            mb = local_vm.download_bytes() // (1024 * 1024)
+            if input(f"Download Debian 13 and the VM's runner (about {mb} MB) and set the "
+                     "Linux VM up? [y/N] ").strip().lower() not in ("y", "yes"):
+                return 1
+        local_vm.set_up(lambda phase, done=0, total=0: print(
+            local_vm.PHASES.get(phase, phase)) if not done else None)
+    elif act == "start":
+        with local_vm.use():
+            pass
+    elif act == "stop":
+        local_vm.stop()
+    elif act == "remove":
+        print(local_vm.remove())
+        return 0
+    elif act == "settings":
+        local_vm.save_settings({k: v for k, v in (("memory_mb", args.memory_mb),
+                                                   ("cpus", args.cpus)) if v is not None})
+    st = local_vm.status()
+    print(f"{st['label']}: {st['state']} -- {st['detail']} "
+          f"({st['settings']['memory_mb']} MB, {st['settings']['cpus']} cores)")
+    return 0

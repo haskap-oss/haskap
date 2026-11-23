@@ -1005,7 +1005,7 @@ def relaunch(state, rid: str, *, note: str = "", node: str = "", model: str = ""
         if works == "documents":
             graph.copy_folder(old / "documents", ui / "documents")
             repo = str(ui / "documents")
-        elif works == "project":
+        elif works in ("project", "empty"):
             repo = str(settings_.get("repo") or "")
     except OSError as exc:
         return 500, {"error": f"The round could not be prepared: {type(exc).__name__}."}

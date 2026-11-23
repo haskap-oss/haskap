@@ -33,6 +33,7 @@
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import os
@@ -316,7 +317,26 @@ def _fetch_from(repo: str, commit: str, work: Path, keep: tuple[str, ...] = (),
 def missing_source(root: Path) -> bool:
     root = Path(root)
     return (root / RECORD).is_file() and not [
-        p for p in root.iterdir() if p.name != RECORD]
+        p for p in root.iterdir() if p.name not in (RECORD, *SHIPPED_BESIDE_RECORD)]
+
+
+# Files Haskap's own checkout keeps beside a record (Codex's pnpm lockfile, which its npm
+# install reads), so a folder holding only these still holds no fetched source.
+SHIPPED_BESIDE_RECORD = ("pnpm-lock.yaml",)
+
+
+# Moves the folder ``src`` to ``dst`` (which must not exist): a rename where the filesystem
+# allows one; where it answers EXDEV (another filesystem, or overlayfs moving a folder from an
+# image's lower layer, as in a container) a copy, symlinks kept, then the original removed.
+# Errors: OSError.
+def move_dir(src: Path, dst: Path) -> None:
+    try:
+        Path(src).rename(dst)
+    except OSError as exc:
+        if exc.errno != errno.EXDEV:
+            raise
+        shutil.copytree(src, dst, symlinks=True)
+        shutil.rmtree(src)
 
 
 # Restores ``root``'s source from its record: fetched at the recorded commit (and paths),
@@ -366,8 +386,8 @@ def restore_from(root: Path) -> tuple[str, str]:
         shutil.copytree(work, staged, symlinks=True)
         old = root.with_name(root.name + ".replaced")
         shutil.rmtree(old, ignore_errors=True)
-        root.rename(old)
-        staged.rename(root)
+        move_dir(root, old)
+        move_dir(staged, root)
         shutil.rmtree(old, ignore_errors=True)
     line = f"{root.name}: restored at {pin} (tree {record['tree_sha256'][:12]})"
     if source == "mirror":

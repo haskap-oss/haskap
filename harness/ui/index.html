@@ -6853,7 +6853,9 @@ function updateComposerNow(){
       // The plan flow on the catalog (harness.ui.plan_runs): said once, before the first message.
       if ((po.catalog || {}).connection) { const cat = el('span', 'dim', ' It plans with the catalog’s open-source projects; a plan runs under Haskap’s controls.');
         cat.id = 'planner-catalog'; cat.dataset.part = 'planner-catalog'; line.append(cat); }
-      if (onBackup && ps.primary_note) { const pn = el('span', 'dim', ' ' + ps.primary_note + '.'); pn.id = 'planner-primary'; line.append(pn); }
+      // On a backup, why, in one plain line ("Claude isn't connected, so this uses GPT-6.1 Sol."):
+      // the model never changes without saying so.
+      if (onBackup && (ps.fallback_note || ps.primary_note)) { const pn = el('span', null, ' ' + (ps.fallback_note || ps.primary_note + '.')); pn.id = 'planner-primary'; pn.dataset.part = 'planner-fallback'; line.append(pn); }
       const ta = planLimit(); if (ta) line.append(' ', ta); }
     else if (plannerOpts) {
       // The sentence says where to go; the words "Agents and workflows" in it are the link.

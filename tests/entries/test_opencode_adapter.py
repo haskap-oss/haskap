@@ -341,7 +341,11 @@ def test_a_platforms_extra_downloads_need_its_release_and_move_no_other_pin():
     if e is None:
         pytest.skip("OpenCode is not listed in this checkout")
     doc = e.manifest.model_dump(by_alias=True, exclude_none=True)
-    doc["install"]["extra"]["windows-x64"] = doc["install"]["extra"]["linux-x64"]
+    # (windows-arm64 has a release and an extra now: drop both, then name its extra alone.)
+    doc["install"]["release"].pop("windows-arm64")
+    doc["install"]["extra"].pop("windows-arm64")
+    doc["install"]["programs"].pop("windows-arm64")
+    doc["install"]["extra"]["windows-arm64"] = doc["install"]["extra"]["linux-x64"]
     with pytest.raises(ValueError, match="no release"):
         manifest.EntryManifest.model_validate(doc)
     gitleaks = registry.get("gitleaks")
