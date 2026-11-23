@@ -17,7 +17,7 @@ def _has(cmd, pair):
 
 
 def _command(monkeypatch, opts, inner, *, here=True, netjail=None):
-    monkeypatch.setattr(host_view, "outside_tools", lambda: [])
+    monkeypatch.setattr(host_view, "outside_tools", list)
     monkeypatch.setattr(host_view, "runtime_args", lambda: ["--ro-bind", "/usr", "/usr"])
     monkeypatch.setattr(host_view, "resolver_dirs", lambda: [RESOLVER] if here else [])
     monkeypatch.setattr(shutil, "which", lambda name, *a, **k: "/usr/bin/bwrap")

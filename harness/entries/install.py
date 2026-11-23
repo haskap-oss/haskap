@@ -1717,13 +1717,12 @@ def _check_mac_program(entry: Entry, prog: Path, work: Path) -> None:
     procs = mach_o_processors(head)
     if procs is None:
         return
-    if here not in procs:
-        if not (here == "arm64" and "x64" in procs and _rosetta()):
-            built = ", ".join(sorted(procs)) or "another processor"
-            _refuse(f"refused: {entry.manifest.name}'s {rel} is built for {built}, not this "
-                    f"Mac's {here}" + (" (and Rosetta, which runs Intel programs here, is not "
-                                       "installed)" if here == "arm64" and "x64" in procs
-                                       else ""))
+    if here not in procs and not (here == "arm64" and "x64" in procs and _rosetta()):
+        built = ", ".join(sorted(procs)) or "another processor"
+        _refuse(f"refused: {entry.manifest.name}'s {rel} is built for {built}, not this "
+                f"Mac's {here}" + (" (and Rosetta, which runs Intel programs here, is not "
+                                   "installed)" if here == "arm64" and "x64" in procs
+                                   else ""))
     if here == "arm64":
         why = _codesign_problem(prog)
         if why:

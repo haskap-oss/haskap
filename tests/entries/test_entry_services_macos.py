@@ -15,8 +15,15 @@ from types import SimpleNamespace
 
 import pytest
 
-from harness.entries import (agent_jails, ask_person, meter_service, rendered_skills,
-                             risk_service, signin_hold, vendor_signin_session)
+from harness.entries import (
+    agent_jails,
+    ask_person,
+    meter_service,
+    rendered_skills,
+    risk_service,
+    signin_hold,
+    vendor_signin_session,
+)
 from harness.runtime import proxy_socket, socket_path
 
 
@@ -47,9 +54,9 @@ def test_a_socket_too_long_for_macos_is_refused_in_words_before_anything_is_made
     parent = _deep(tmp_path, 95)
     monkeypatch.setattr(sys, "platform", "darwin")
     before = sorted(parent.iterdir())
-    with pytest.raises(ValueError, match="macOS takes at most 103"):
-        with _starts(tmp_path)[name](parent):
-            pass
+    with pytest.raises(ValueError, match="macOS takes at most 103"), \
+            _starts(tmp_path)[name](parent):
+        pass
     assert sorted(parent.iterdir()) == before
 
 
