@@ -236,7 +236,11 @@ class _Runner:
         # as its prompt.
         first = (["--input-format", "stream-json", "--replay-user-messages"] if plan
                  else [Path(task).read_text(encoding="utf-8")])
-        inner = [str(found["binary"]), "-p", *first,
+        # (On a Mac the program where it really is: an official install's ~/.local/bin/claude
+        # is a link into ~/.local/share/claude/versions, and only its own folder is bound.)
+        program = Path(found["binary"]).resolve() if found.get("native_macos") \
+            else Path(found["binary"])
+        inner = [str(program), "-p", *first,
                  "--output-format", "stream-json", "--verbose", "--model", bare,
                  "--setting-sources", "", "--settings", json.dumps(settings),
                  *mcp_args[:2], "--strict-mcp-config", "--permission-mode", "dontAsk",
@@ -312,7 +316,7 @@ class _Runner:
         # On a Mac the pinned Claude Code is Haskap's own copy under the person's home
         # (backend-data/toolchains/native-claude/<version>), which the jail otherwise hides:
         # its own version folder, read-only, at its own path, so the program can be started.
-        own = (Path(found["binary"]).parent,) if found.get("native_macos") else ()
+        own = (Path(found["binary"]).resolve().parent,) if found.get("native_macos") else ()
         return LaunchPlan(argv=tuple(argv), env=env, chdir=ctx.workspace,
                           ro=(ctx.install_dir, shared, *own, *pack_ro), rw=tuple(rw),
                           sealed=((ctx.scratch / PACK_PLUGIN,

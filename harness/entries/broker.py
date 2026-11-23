@@ -841,6 +841,15 @@ class Broker:
             from harness.runtime import toolchains
 
             readable.append(toolchains.pinned_tool_home(name).resolve())
+        if getattr(getattr(entry.manifest, "install", None), "toolchain", "") == "claude-code":
+            # On a Mac the pinned Claude Code is the native one (harness.subscription.
+            # native_claude: Haskap's own copy, or the official install), read-only: the
+            # folder its program really is in, which is what its adapter binds.
+            from harness.subscription import native_claude
+
+            found = native_claude.installed()
+            if found and found.get("binary"):
+                readable.append(Path(found["binary"]).resolve().parent)
         interpreter = install.interpreter_root(installed)
         if interpreter is not None:
             # The interpreter its installed environment was made from (its python is a
