@@ -16,7 +16,10 @@ LINUX_ONLY = re.compile(r"setup\.sh|sudo apt|apt-get|execution computer|computer
 
 def _help_paragraphs_with_setup_sh() -> list[str]:
     html = (ROOT / "harness/ui/index.html").read_text()
-    block = html[html.index("const HELP = ["):html.index("// Draws Help one topic at a time")]
+    block = html[html.index("const HELP = ["):html.index("// The paragraphs of Help question x")]
+    # A question with desk paragraphs (Using a terminal) shows those behind every desktop app,
+    # the Mac app included (index.html helpParas), never its source-checkout steps.
+    block = "".join(q for q in block.split("\n  {id: '") if "desk: [" not in q)
     return [m.group(1) for m in re.finditer(r"'((?:[^'\\]|\\.)*setup\.sh(?:[^'\\]|\\.)*)'", block)]
 
 

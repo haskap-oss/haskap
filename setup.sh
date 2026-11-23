@@ -78,10 +78,13 @@ Commands:
   recover-owner      print a link, for a browser on this computer, that sets a new
                      password for the owner after a code emailed to the owner
                      (it can also repair the mail settings)
-  install NAME...    install one part again: node, codex, kimi-code, claude-code, pnpm, chrome,
-                     cad (the CAD tools), documents (the document readers),
-                     git (Haskap's own git, built where this computer's is too old)
-                     tool-search (the search model for the catalog's skills)
+  install NAME...    install one part again: node, codex, kimi-code, claude-code, pnpm,
+                     copilot (the model clients), chrome, cad (the CAD tools),
+                     documents (the document readers), writing (offline LaTeX,
+                     Graphviz and Mermaid), tool-search (the search model for the
+                     catalog's skills), voice (the speech engine for voice input),
+                     ffmpeg, git (Haskap's own git, built where this computer's is
+                     too old), incus and ansible (for machines)
                      (claude-code --wait SECONDS: first wait for its running sessions)
                      entry:<id> (one catalog entry, exactly as pinned; harness entries list
                      names them), entries:popular (the ones setup installs),
