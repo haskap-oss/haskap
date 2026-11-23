@@ -1,8 +1,9 @@
 # macOS
 
-The Haskap Mac app runs Haskap as a native macOS process. It does not use a virtual
-machine, Docker, Homebrew or administrator rights. Agent commands and catalog entries run
-inside a macOS sandbox. If the sandbox checks fail on your Mac, agent commands stay off and
+The Haskap Mac app runs Haskap as a native macOS process. It does not use Docker, Homebrew
+or administrator rights, and it starts no virtual machine unless you set up the optional
+[Linux VM](#linux-vm-optional). Agent commands and catalog entries run inside a macOS
+sandbox. If the sandbox checks fail on your Mac, agent commands stay off and
 chat still works.
 
 The Mac app is alpha, like the rest of Haskap.
@@ -70,13 +71,16 @@ If one of the checks fails, agent commands stay off. Nothing runs without the sa
 ## What does not run on a Mac
 
 Some catalog entries need a Linux feature that macOS does not have. Haskap does not give
-these a weaker form. Each entry that needs one of these is refused on the Mac, with the
-reason shown.
+these a weaker form. Natively, each entry that needs one of these is refused on the Mac,
+with the reason shown. With the optional [Linux VM](#linux-vm-optional) set up, an entry
+that needs a virtual display, Linux containers, commands checked before each one runs, the
+public web or interception, or that is built only for Linux, runs in the VM instead. A live
+preview, a GPU and a plan's own sign-in stay refused.
 
 * **A virtual display** (Xvfb). It needs XQuartz, and XQuartz needs an administrator to
   install.
 * **Linux containers**, a container engine, or a container daemon (Podman). macOS runs
-  Linux containers only in a virtual machine. Haskap does not use one.
+  Linux containers only in a virtual machine. The native sandbox does not use one.
 * **A server stack** on Linux container images.
 * **A GPU** passed into the sandbox. A sandboxed process gets no GPU device on macOS.
 * **Public web pages read by the entry's own tools** (`network.web: public`). These tools
@@ -157,5 +161,10 @@ place. If you installed the optional helper, remove it with
 
 ## Linux VM (optional)
 
-TODO: A Linux virtual machine for entries that the Mac sandbox cannot run. Another agent is
-building it. Describe how it starts, what it runs, and which entries use it when it lands.
+What macOS cannot hold natively can run in a small Linux VM on the Mac (vfkit on Apple's
+Virtualization.framework, with Debian 13). It needs no password and installs nothing on the
+Mac. It is never started with the app: it starts when a step needs it, stops by itself five
+minutes after its last step and when you quit Haskap. Set it up, stop it, remove it, and set
+its memory and CPU cores in **Settings > Machines**. Until it is set up, an entry that needs
+it says so instead of running. [Machines](machines.md#this-macs-linux-vm) describes what it
+pins, how Haskap reaches it, how a step runs there, and what it cannot run.

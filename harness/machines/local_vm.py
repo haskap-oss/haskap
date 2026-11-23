@@ -864,15 +864,47 @@ def run(command: str, *, timeout: float = 120.0, input=None, stdin=None, stdout=
 # ---------------------------------------------------------------- Haskap's Linux side there
 
 
+# Returns: What of Haskap's checkout ``root`` is never sent to the guest, as paths relative to
+#   it: Haskap's own data, settings and state folders wherever they are inside it (HASKAP_HOME,
+#   HASKAP_DATA_HOME: provider keys, sign-ins, runs), the backups a move of them leaves beside
+#   them (haskap-data.*), and its top-level dotenv files (credentials.dotenv_files_in, which
+#   the run's sandbox masks too). Nothing of the person's is the guest's.
+def _private_parts(root: Path) -> set[str]:
+    from harness import paths
+    from harness.runtime.credentials import dotenv_files_in
+
+    real = Path(os.path.realpath(root))
+    out = {p.name for p in dotenv_files_in(real)}
+    out |= {n for n in os.listdir(real) if n.startswith("haskap-data")}
+    for where in (paths.haskap_home, paths.data_dir, paths.config_dir, paths.state_dir):
+        try:
+            place = Path(os.path.realpath(where()))
+        except Exception:  # noqa: BLE001, S112 - a folder that cannot be named is not in it
+            continue
+        if place == real:
+            raise MachineError("Haskap's own data folder is its checkout itself, so its copy "
+                               "cannot be sent to the Linux VM without the person's data.")
+        if real in place.parents:
+            out.add(place.relative_to(real).as_posix())
+    return out
+
+
 @contextlib.contextmanager
 def _source_archive(root: Path):
     import tempfile
 
     skip = {".git", ".venv", "node_modules", "__pycache__", "haskap-data", ".pytest_cache",
             ".ruff_cache", "dist", ".DS_Store"}
+    private = _private_parts(root)
 
     def keep(info: tarfile.TarInfo):
-        return None if set(Path(info.name).parts) & skip else info
+        rel = Path(info.name)
+        if set(rel.parts) & skip:
+            return None
+        rel_s = rel.as_posix().removeprefix("./")
+        if any(rel_s == p or rel_s.startswith(p + "/") for p in private):
+            return None
+        return info
 
     with tempfile.TemporaryFile() as fh:
         with tarfile.open(fileobj=fh, mode="w:gz", compresslevel=1) as tar:

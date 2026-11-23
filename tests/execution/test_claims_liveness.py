@@ -94,3 +94,15 @@ def test_release_is_idempotent_and_the_file_stays(tmp_path):
     claim.release()
     claim.release()
     assert claim.path.exists(), "removing a lock file lets two runs lock two files"
+
+
+# Windows Python has no os.pwrite: a claim is still taken and its record written there.
+def test_a_claim_is_recorded_without_pwrite(tmp_path, monkeypatch):
+    import os
+
+    monkeypatch.delattr(os, "pwrite", raising=False)
+    held = claim_ticket(root=tmp_path, ticket_id="T-1", run_id="run-a")
+    try:
+        assert json.loads(held.path.read_text(encoding="utf-8"))["run_id"] == "run-a"
+    finally:
+        held.release()

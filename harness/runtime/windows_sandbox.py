@@ -96,10 +96,11 @@ JOB_OBJECT_UILIMIT_DISPLAYSETTINGS = 0x00000010
 JOB_OBJECT_UILIMIT_GLOBALATOMS = 0x00000020
 JOB_OBJECT_UILIMIT_DESKTOP = 0x00000040
 JOB_OBJECT_UILIMIT_EXITWINDOWS = 0x00000080
+JOB_OBJECT_UILIMIT_HANDLES = 0x00000001
 UI_RESTRICTIONS = (JOB_OBJECT_UILIMIT_DESKTOP | JOB_OBJECT_UILIMIT_GLOBALATOMS
                    | JOB_OBJECT_UILIMIT_READCLIPBOARD | JOB_OBJECT_UILIMIT_WRITECLIPBOARD
                    | JOB_OBJECT_UILIMIT_SYSTEMPARAMETERS | JOB_OBJECT_UILIMIT_DISPLAYSETTINGS
-                   | JOB_OBJECT_UILIMIT_EXITWINDOWS)
+                   | JOB_OBJECT_UILIMIT_EXITWINDOWS | JOB_OBJECT_UILIMIT_HANDLES)
 JobObjectBasicProcessIdList = 3
 JobObjectBasicUIRestrictions = 4
 JobObjectExtendedLimitInformation = 9
@@ -479,6 +480,11 @@ def ace_plan(access: str, folder: bool) -> AcePlan:
         # Each file is deletable through its own inherited DELETE instead.
         return AcePlan(GRANT_ACCESS, ACCESS_ALLOWED_ACE_TYPE,
                        read | FILE_GENERIC_WRITE | DELETE, inherit)
+    if access == "use":
+        # A single file used in place (the way out's socket): read and write it, never delete
+        # or rename it, so it cannot be swapped for another.
+        return AcePlan(GRANT_ACCESS, ACCESS_ALLOWED_ACE_TYPE, read | FILE_GENERIC_WRITE,
+                       NO_INHERITANCE)
     if access == "deny":
         return AcePlan(DENY_ACCESS, ACCESS_DENIED_ACE_TYPE, FILE_ALL_ACCESS, inherit)
     if access == "seal":
@@ -489,7 +495,7 @@ def ace_plan(access: str, folder: bool) -> AcePlan:
         # A folder on the way from a writable place to a sealed one: it cannot be deleted or
         # renamed (and so the sealed place cannot be moved away and replaced); this folder only.
         return AcePlan(DENY_ACCESS, ACCESS_DENIED_ACE_TYPE, DELETE, NO_INHERITANCE)
-    raise ValueError(f"unknown access {access!r} (read, write, deny, seal or pin)")
+    raise ValueError(f"unknown access {access!r} (read, write, use, deny, seal or pin)")
 
 
 @contextlib.contextmanager
@@ -739,6 +745,12 @@ def process_alive(pid: int) -> bool:
 
 
 # ---- Starting a program ----
+# Returns: Whether ``program`` names a batch file, which Windows runs through cmd.exe (as it
+#   reads the name: case and trailing dots or spaces ignored).
+def is_batch(program: str) -> bool:
+    return str(program).rstrip(". ").lower().endswith((".bat", ".cmd"))
+
+
 # Returns: ``argv`` as one Windows command line (subprocess.list2cmdline, what the C runtime
 #   and CommandLineToArgvW read back as the same list).
 # Errors: ValueError for an empty argv or an argument holding a NUL.
@@ -747,6 +759,10 @@ def command_line(argv: list[str]) -> str:
         raise ValueError("nothing to run (empty argv)")
     if any("\0" in a for a in argv):
         raise ValueError("an argument holds a NUL character")
+    if is_batch(argv[0]):
+        # CreateProcess hands a .bat or .cmd to cmd.exe, which reads its own metacharacters
+        # (& | < > ^ %) in the arguments however they are quoted (CVE-2024-24576).
+        raise ValueError(f"a batch file cannot be started in the jail: {argv[0]}")
     return subprocess.list2cmdline([str(a) for a in argv])
 
 
@@ -1181,7 +1197,7 @@ def _probe() -> dict:
             raise _ProbeFailed("the temporary folder's path is too long for a Unix socket")
         unix = _UnixListener(sock_path)
         stack.callback(unix.close)
-        give(sock_path, "write")
+        give(sock_path, "use")
 
         cfg = {"secret": os.path.join(base, "secret.txt"),
                "ro_dir": paths["ro"], "ro_file": os.path.join(paths["ro"], "file.txt"),

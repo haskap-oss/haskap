@@ -240,16 +240,18 @@ def checked(argv: list[str], plan: dict, home: str, scratch: Path) -> list[str]:
     grants = plan.get("grants") or []
     bad = set(_forbidden(home))
     for path, access in grants:
-        if access in ("read", "write") and _norm(path) in bad:
+        if access in ("read", "write", "use") and _norm(path) in bad:
             found.append(f"it grants {path}, which no entry's jail may have")
     writes = {_norm(p) for p, a in grants if a == "write"}
     for need in ("home", "tmp"):
         if _norm(str(scratch / need)) not in writes:
             found.append(f"its own {'empty home' if need == 'home' else 'temporary folder'} "
                          "is not writable in it")
-    if _norm(str(scratch / "run")) in writes:
+    # A write grant is inherited by everything below it, so one on a folder around these is
+    # one on them too.
+    if any(_within(str(scratch / "run"), w) for w in writes):
         found.append("it could change the folder that stands for the places it is shown")
-    if _norm(str(scratch)) in writes:
+    if any(_within(str(scratch), w) for w in writes):
         found.append("it could change its own launch plan")
     if plan.get("capabilities"):
         found.append("its container would be given capabilities (a network, a device)")
@@ -276,6 +278,10 @@ def build(layout: JailSpec, inner: Sequence[str], *, home: str | None = None,
         raise Unsupported("reaching the public web through the jail's own network needs a "
                           "network namespace, which Windows does not give a program without "
                           "an administrator")
+    if inner and str(inner[0]).rstrip(". ").lower().endswith((".bat", ".cmd")):
+        # Windows runs a batch file through cmd.exe, which reads its own metacharacters in the
+        # arguments however they are quoted (CVE-2024-24576); run the program it wraps instead.
+        raise Unsupported(f"a batch file cannot be the jail's program: {inner[0]}")
     home = os.path.realpath(home or os.path.expanduser("~"))
     parent = Path(scratch_parent) if scratch_parent else scratch_root()
     parent.mkdir(parents=True, exist_ok=True)
@@ -303,7 +309,7 @@ def _build(layout: JailSpec, inner: Sequence[str], home: str, scratch: Path, nam
         d.mkdir()
     for parts in APPDATA_VARS.values():
         (scratch / "home").joinpath(*parts).mkdir(parents=True, exist_ok=True)
-    # Path -> "read" | "write" | "deny", in the order given (a later group wins, as the later
+    # Path -> "read" | "write" | "use" | "deny", in the order given (a later group wins, as the later
     # mount does on Linux).
     grants: dict[str, str] = {}
     shown: dict[str, str] = {}
@@ -420,7 +426,7 @@ def _build(layout: JailSpec, inner: Sequence[str], home: str, scratch: Path, nam
         if len(sock.encode("utf-8")) > 107:
             raise Unsupported(f"its way out's socket path is longer than Windows allows "
                               f"(107 bytes): {sock}")
-        grant(sock, "write")
+        grant(sock, "use")
         script = os.path.realpath(windows_forward.__file__)
         grant(os.path.dirname(script), "read")
         port = free_port()
@@ -566,9 +572,13 @@ def popen(made: WinJail, env_fd: int, *, env: dict[str, str], stdin, stdout, std
         if p)
     info = subprocess.STARTUPINFO()
     info.lpAttributeList = {"handle_list": [handle]}
-    proc = subprocess.Popen(made.argv, env=start_env, stdin=stdin, stdout=stdout, stderr=stderr,
-                            close_fds=True, startupinfo=info,
-                            creationflags=subprocess.CREATE_NEW_PROCESS_GROUP
-                            | subprocess.CREATE_NO_WINDOW)
+    try:
+        proc = subprocess.Popen(made.argv, env=start_env, stdin=stdin, stdout=stdout,
+                                stderr=stderr, close_fds=True, startupinfo=info,
+                                creationflags=subprocess.CREATE_NEW_PROCESS_GROUP
+                                | subprocess.CREATE_NO_WINDOW)
+    finally:
+        # Only the launcher was to inherit it; no later process of this one may.
+        os.set_handle_inheritable(handle, False)
     started(proc.pid, made.job_name)
     return proc

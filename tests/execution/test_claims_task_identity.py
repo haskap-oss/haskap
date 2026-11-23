@@ -97,7 +97,7 @@ def test_a_tasks_identity_is_its_file_or_its_content():
 
 # A write that fails after the lock is taken closes the descriptor: the lock is let go (the
 # task can be claimed again at once) and no descriptor is left open.
-@pytest.mark.parametrize("step", ["ftruncate", "pwrite"])
+@pytest.mark.parametrize("step", ["ftruncate", "write"])
 def test_a_failed_claim_write_lets_the_lock_go(tmp_path, monkeypatch, step):
     fds = set(os.listdir("/proc/self/fd"))
 
