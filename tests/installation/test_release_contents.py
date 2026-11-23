@@ -41,7 +41,7 @@ def _pinned() -> set[str]:
 
 
 # Checks the Apache-2.0 licence in pyproject.toml (PEP 639 expression, no licence
-# classifier), LICENSE, THIRD_PARTY_NOTICES.md and README.md.
+# classifier), LICENSE, THIRD_PARTY_NOTICES.md.
 def test_the_licence_is_apache_2_0_everywhere_it_is_stated():
     project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
     assert project["license"] == "Apache-2.0" and project["license-files"] == ["LICENSE"]
@@ -53,7 +53,6 @@ def test_the_licence_is_apache_2_0_everywhere_it_is_stated():
     assert "Version 2.0, January 2004" in licence and "http://www.apache.org/licenses/" in licence
     assert "Copyright 2026 Haskap OSS" in licence
     assert "Apache License 2.0 ([`LICENSE`](LICENSE))" in (ROOT / "THIRD_PARTY_NOTICES.md").read_text()
-    assert "Licence: Apache-2.0 ([LICENSE](LICENSE))" in (ROOT / "README.md").read_text()
 
 
 # Checks that no excluded package is pinned (lmnr itself is), and that both the

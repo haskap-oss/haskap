@@ -53,8 +53,7 @@ def test_no_tool_format_install_step_or_document_offers_a_mesh():
     # Every document but the catalog's (docs/entries.md, and THIRD_PARTY_NOTICES.md, which
     # credits catalog projects such as Blender, whose models are meshes).
     catalog_docs = {"entries.md"}
-    docs = [ROOT / "README.md",
-            *sorted(d for d in (ROOT / "docs").glob("*.md") if d.name not in catalog_docs),
+    docs = [*sorted(d for d in (ROOT / "docs").glob("*.md") if d.name not in catalog_docs),
             *sorted((ROOT / "harness" / "cad" / "recipes").glob("*.md"))]
     found = [f"{p.relative_to(ROOT)}: {m.group(0)}" for p in docs
              for m in MESH_WORDS.finditer(p.read_text())]

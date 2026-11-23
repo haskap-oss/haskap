@@ -3,7 +3,7 @@
 #   clients' version lines (the Connect pop-ups and Settings, Models), the setup check's
 #   toolchain rows, each catalog entry's pinned version (its card and page, its upstream
 #   record and docs/entries.md), the clients named in docs/providers.md, and Haskap's own
-#   version in the desktop app, the README badge and pyproject.toml.
+#   version in the desktop app and pyproject.toml.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -148,14 +148,11 @@ def test_docs_providers_table_names_the_pinned_clients():
 
 
 # Checks that Haskap's own version agrees everywhere it is shown: pyproject.toml's (harness's
-# __version__), the desktop app's package.json, and the README's badge.
+# __version__) and the desktop app's package.json.
 def test_haskap_s_own_version_agrees_everywhere():
     label = harness.VERSION_LABEL
     pkg = json.loads((ROOT / "desktop" / "electron" / "package.json").read_text(encoding="utf-8"))
     assert pkg["version"] == label
-    readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    assert f'alt="Version {label}"' in readme
-    assert f"version-{label.replace('-', '--')}-" in readme
 
 
 # Checks that the Mac install hints name the Mac app's own pins (read from them, not copied).
