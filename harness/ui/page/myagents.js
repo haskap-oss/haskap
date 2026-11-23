@@ -576,22 +576,31 @@ function awRoster(a, sheetEl, onSaved){
   const said = el('p', 'aw-roster-said'); said.setAttribute('role', 'status'); said.dataset.part = 'agent-roster-said';
   const add = el('button', 'ghost small', 'Add a model'); add.type = 'button'; add.dataset.part = 'agent-roster-add';
   add.setAttribute('aria-haspopup', 'dialog'); add.setAttribute('aria-expanded', 'false');
-  let rows = (a.roster || []).slice(), busy = false, dragFrom = -1;
+  let rows = (a.roster || []).slice(), busy = false, dragFrom = -1, saves = 0;
   const key = r => r.route + '|' + r.model;
   // Saves `next` (the whole list in order; null: back to a built-in agent's default); the
-  // answer's list is drawn, a refusal said.
+  // answer's list is drawn, a refusal said. The section's data-state is "saving" until the
+  // save's library row has been given to onSaved and no other save is under way ("saved"), or
+  // "refused". Only the latest save's library row is given: an earlier one answered late never
+  // draws an older Model line.
   async function save(next, focusAt){
     if (busy) return {ok: false, error: ''};
-    busy = true; said.textContent = '';
+    busy = true; said.textContent = ''; sec.dataset.state = 'saving';
     const r = await customSend('/api/agents/' + encodeURIComponent(a.id) + '/roster', 'POST',
       next === null ? {default: true} : {models: next.map(x => ({route: x.route, model: x.model}))});
     busy = false;
-    if (!r || !r.ok) { said.textContent = customWhy(r) || 'Not saved. Try again.'; draw(); return {ok: false, error: said.textContent}; }
+    if (!r || !r.ok) {
+      said.textContent = customWhy(r) || 'Not saved. Try again.'; draw();
+      sec.dataset.state = 'refused'; return {ok: false, error: said.textContent};
+    }
+    const mine = ++saves;
     rows = r.roster || []; a.roster = rows; a.follows_default = !!r.follows_default; draw(focusAt);
     said.textContent = 'Saved.';
     const lib = await api('/api/agents/library').catch(() => null);
+    if (mine !== saves) return {ok: true};
     const x = ((lib && lib.agents) || []).find(y => y.id === a.id);
     if (x && typeof onSaved === 'function') onSaved(x);
+    if (!busy && sec.dataset.state === 'saving') sec.dataset.state = 'saved';
     return {ok: true};
   }
   const move = (i, j, focus) => { if (j < 0 || j >= rows.length || i === j) return;
