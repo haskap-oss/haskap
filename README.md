@@ -38,7 +38,8 @@
 ## Install
 
 On Linux you need x86-64 with kernel 6.12 or later. ARM64 works from source but has not
-been verified end to end. For the Mac app, see [macOS](docs/macos.md).
+been verified end to end. For the Mac app, see [macOS](docs/macos.md). Native Windows
+support is experimental and opt-in; see [Windows](docs/windows.md).
 
 ### Desktop app (.deb)
 
@@ -86,6 +87,7 @@ installation. `./setup.sh --required-only` skips the catalog entries, and
 - [Billing and limits](docs/billing-and-limits.md)
 - [Security](docs/security.md)
 - [macOS](docs/macos.md)
+- [Windows (experimental)](docs/windows.md)
 - [Troubleshooting](docs/troubleshooting.md)
 - [All documentation](docs/README.md)
 
