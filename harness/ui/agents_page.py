@@ -121,6 +121,8 @@ def _model_line(v: dict | None) -> str:
 GUEST_MODEL = "Another model family than Haskap's, chosen when you invite it"
 # A guest's model when its default list is empty: no plan or local model is connected.
 GUEST_NONE = "No plan or local model connected yet"
+# The same, when only paid API keys are connected: a guest's default never runs on those.
+GUEST_API_ONLY = "Not on your API keys by default; connect a plan or local model"
 
 
 # Returns: Agent ``aid``'s roster of models as View agent shows it
@@ -137,10 +139,13 @@ def _roster(aid: str, options=None) -> list[dict]:
 
 # Returns: A guest's model line from its roster ``rows``: its first model and its plan ("; then
 #   N more" when it has more), else GUEST_NONE while its default follows what is connected
-#   (``default``), else GUEST_MODEL.
-def _guest_model(rows: list[dict], default: bool = False) -> str:
+#   (``default``; GUEST_API_ONLY when ``api_only``: paid API keys are connected, which a default
+#   never uses), else GUEST_MODEL.
+def _guest_model(rows: list[dict], default: bool = False, api_only: bool = False) -> str:
     if not rows:
-        return GUEST_NONE if default else GUEST_MODEL
+        if default:
+            return GUEST_API_ONLY if api_only else GUEST_NONE
+        return GUEST_MODEL
     more = len(rows) - 1
     return f"{rows[0]['name']} · {rows[0]['plan']}" + (f"; then {more} more" if more else "")
 
@@ -268,13 +273,14 @@ def library(state) -> dict:
 
     # The models the guests' default lists are built from, read once for the page.
     options = spread.default_options()
+    api_only = any(getattr(o, "available", False) for o in options)
     for g in agent_trash.guests():
         rows, default = _roster(g.id, options), _follows(g.id)
         agents.append({
             "id": g.id, "name": g.name, "by": MAKER, "version": 0, "does": g.does,
-            "model": _guest_model(rows, default), "runs": _guest_runs(g),
+            "model": _guest_model(rows, default, api_only), "runs": _guest_runs(g),
             "joins": True, "handle": handle_of(g), "profile": "", "own": False,
-            "deletable": True, "roster": rows, "follows_default": default,
+            "deletable": True, "roster": rows, "follows_default": default, "api_only": api_only,
             "spread": _pill(g.id)})
     you = YOU
     try:
