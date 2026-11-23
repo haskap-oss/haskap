@@ -1,4 +1,4 @@
-# harness/workflow/saved_workflows.py
+# harness/record/saved_workflows.py
 # Purpose: The person's saved workflows: reusable recipes kept in the plan workflow's own format
 #   (haskap-host/1, harness.host.workflow), each with its name, one-line description, its steps
 #   (a plan's steps, as Haskap's planner proposes them), the inputs it asks for each time it is
@@ -289,6 +289,24 @@ def find(key: str) -> dict | None:
         want = _line(key).lower()
         hit = next((r for r in rows if _line(r["name"]).lower() == want), None)
     return hit
+
+
+# Returns: Whether workflow record ``r`` (every's shape) has the person's saved agent ``aid`` do
+#   a step: one of its steps names it, or an agent node of its workflow does.
+def uses_agent(r: dict, aid: str) -> bool:
+    aid = str(aid or "")
+    if not aid:
+        return False
+    steps = [s.get("saved_agent") for s in r.get("steps") or [] if isinstance(s, dict)]
+    nodes = [n.get("saved_agent") for n in (r.get("workflow") or {}).get("nodes") or []
+             if isinstance(n, dict) and n.get("type") == "agent"]
+    return any(isinstance(x, dict) and x.get("id") == aid for x in steps + nodes)
+
+
+# Returns: The names of the saved and imported workflows that have the person's saved agent
+#   ``aid`` do a step (uses_agent), in every's order.
+def users_of(aid: str) -> list[str]:
+    return [r["name"] for r in every() if uses_agent(r, aid)]
 
 
 # Records that conversation ``cid`` used workflow ``wid`` for a plan (each conversation once);

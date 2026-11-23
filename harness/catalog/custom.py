@@ -6,7 +6,8 @@
 # A custom agent is a person's own agent: a name, a purpose, instructions, the skills it
 # carries from installed skill packs (skills: [{entry, skill}], only skills a pack's manifest
 # offers, harness.haskap_agents.catalog_view.skill_problem; given to it when it runs as a
-# guest's skill is, harness.workflow.v4.custom_addition) and the capabilities it may use (harness.catalog.enforcement.CAPABILITIES_SELECTABLE: read
+# guest's skill is, harness.workflow.v4.custom_addition, and as a host workflow's step,
+# harness.host.saved_agents, which pins its version from history) and the capabilities it may use (harness.catalog.enforcement.CAPABILITIES_SELECTABLE: read
 # files, edit files, run commands, web access, project context, run records, see images, use the
 # app in a browser, and the like). It has no fixed role: the slot or step it
 # fills chooses the executor (environment, sandbox, permissions, authority, output), and

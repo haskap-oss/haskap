@@ -10,7 +10,9 @@
 #   {"format": "haskap-host/1", "name": ..., "description": ..., "start": <node id>,
 #    "max_steps": <bound on node runs>,
 #    "nodes": [{"id", "type": entry|agent|extracted|person|check|end, ...}],
-#    (an entry, agent or extracted node may name its "machine": a machine, or "local")
+#    (an entry, agent or extracted node may name its "machine": a machine, or "local"; an
+#    agent node done by a person's saved agent names it: "saved_agent": {"id", "version",
+#    "name"}, the version pinned when the workflow was made)
 #    "edges": [{"from", "to": <node id or "end">, "when": [<outcome>...], "max": <n>}]}
 # A node's outcome is one word of OUTCOMES: an entry, agent turn or extracted agent ends
 # completed, failed
@@ -54,6 +56,9 @@ HARD_MAX_EDGE = 20
 DEFAULT_MAX_STEPS = 50
 # The host agents a composed workflow's agent steps run as by default.
 DEFAULT_HOST_AGENT = "claude-code"
+# The host agent a person's saved agent runs on: the one whose adapter narrows its tools to the
+# agent's capabilities (adapters/claude_code_adapter/runner.py); it works on every connection.
+SAVED_AGENT_HOST = "claude-code"
 # The file a reviewing agent turn writes its verdict to, in its working copy.
 VERDICT_FILE = "haskap-verdict.json"
 _ID = re.compile(r"[a-z0-9][a-z0-9_-]{0,47}")
@@ -118,8 +123,22 @@ class EntryNode(_Strict):
     library: list[LibraryInput] | None = None
 
 
+# A person's saved agent (harness.catalog.custom) that does an agent node's turn: its id and the
+# version of it pinned when the workflow was made or saved, with its name then (for the words when
+# it is gone). The host runs that version (harness.host.saved_agents): its purpose, instructions
+# and skills given to the turn, its capabilities narrowing the turn's tools, its limits lowering
+# the step's, never raising one.
+class SavedAgentRef(_Strict):
+    id: Annotated[StrictStr, Field(pattern=r"^ca-[0-9a-f]{10}$")]
+    version: Annotated[StrictInt, Field(ge=1)]
+    name: StrictStr = ""
+
+
 # One turn of a host agent (a catalog entry of kind host-agent: Claude Code, Codex) given a
 # task. On a plan whose own client is not this agent, the entry is re-hosted by the proxy.
+# With ``saved_agent`` the turn is done by a person's saved agent (SavedAgentRef): the node type
+# a saved agent is in this format, run on SAVED_AGENT_HOST, which narrows its tools to the
+# agent's capabilities.
 class AgentNode(_Strict):
     type: Literal["agent"]
     id: StrictStr
@@ -143,6 +162,8 @@ class AgentNode(_Strict):
     skills_from_workspace: list[StrictStr] | None = None
     # Project notes from Haskap's memory, as an entry node's.
     notes: StrictStr | None = None
+    # The person's saved agent that does this turn (None: the host agent itself).
+    saved_agent: SavedAgentRef | None = None
 
 
 # An agent extracted from a catalog entry (its Open Agent Spec, adapters/<entry>_adapter/
@@ -376,6 +397,13 @@ def problems(wf: HostWorkflow) -> list[str]:
 
             out += [f"node {n.id}: {p}" for p in workspace_skills.name_problems(
                 n.skills_from_workspace, n.agent)]
+        if n.type == "agent" and n.saved_agent is not None:
+            if n.agent != SAVED_AGENT_HOST:
+                out.append(f"node {n.id}: a saved agent runs on {SAVED_AGENT_HOST}, not "
+                           f"{n.agent!r}")
+            if n.skills_from_workspace is not None or n.entry_point:
+                out.append(f"node {n.id}: a saved agent carries its own skills and runs as "
+                           "itself: no skills_from_workspace or entry_point")
         if n.type == "check" and not n.of:
             out.append(f"node {n.id}: a check names the nodes whose outputs it checks")
         if n.type == "check":

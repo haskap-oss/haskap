@@ -215,7 +215,9 @@ def check_refusal(entry_id: str, entry_point: str, base: Path | None = None) -> 
 
 # Checks a proposed plan's steps: each names a listed entry and one of its entry points (the
 #   only one is taken when none is given); ``uses`` names only earlier steps; a step run as a
-#   check (``check``: {"fail_at"}) names an entry point that can act as one.
+#   check (``check``: {"fail_at"}) names an entry point that can act as one; a step done by one
+#   of the person's saved agents (``saved_agent``) names one that is stored, turned on and usable,
+#   at a version it still has (_saved_agent_step).
 # Returns: (the steps, numbered from 1, with each one's credit and whether it works on
 #   ``connection``; the problems, [] when there are none).
 def check_plan(steps, connection: str | None = None,
@@ -227,7 +229,19 @@ def check_plan(steps, connection: str | None = None,
         if not isinstance(s, dict):
             problems.append(f"step {n} is not an object")
             continue
+        if s.get("saved_agent"):
+            # A step done by one of the person's saved agents, on the host agent that runs them.
+            row, why = _saved_agent_step(n, s, connection, base)
+            if why:
+                problems.append(f"step {n}: {why}")
+            else:
+                out.append(row)
+            continue
         eid, ep = str(s.get("entry") or ""), str(s.get("entry_point") or "")
+        if not eid:
+            problems.append(f"step {n} names no entry: give a catalog entry's id, or "
+                            "saved_agent for one of the person's agents (list_saved_agents)")
+            continue
         if s.get("agent"):
             # A step done by an agent extracted from the entry.
             agent = str(s["agent"])
@@ -284,6 +298,98 @@ def check_plan(steps, connection: str | None = None,
     return out, problems
 
 
+# ----------------------------------------------------------------- the person's saved agents
+# A step may be done by one of the person's saved agents (harness.catalog.custom): it runs as a
+# turn of the host agent that runs saved agents (harness.host.workflow.SAVED_AGENT_HOST), its
+# version pinned when the plan or workflow is made (harness.host.saved_agents).
+
+# Returns: The person's saved agents as Haskap is told them (list_saved_agents): [{"id", "name",
+#   "handle", "version", "purpose", "description", "capabilities" (their labels), "skills"
+#   ([{"entry", "skill"}]), "usable" (it can do a step now), "why" (why not)}], in the order they
+#   were made; [] when the store cannot be read.
+def saved_agents() -> list[dict]:
+    from harness.catalog import custom
+    from harness.catalog.enforcement import CAPABILITIES_SELECTABLE as caps
+    from harness.haskap_agents.groupchat import agent_handle
+    from harness.host import saved_agents as sa
+
+    try:
+        rows = list((custom.listing().get("agents") or {}).values())
+    except Exception:  # noqa: BLE001 - an unreadable store: none listed
+        return []
+    out = []
+    for a in rows:
+        why = sa.problem(a.id, a.version, a.name)
+        out.append({"id": a.id, "name": a.name, "handle": agent_handle(a.name),
+                    "version": a.version, "purpose": a.purpose or a.description,
+                    "description": a.description,
+                    "capabilities": [caps[c].label for c in a.capabilities if c in caps],
+                    "skills": [{"entry": r.entry, "skill": r.skill} for r in a.skills],
+                    "usable": not why, **({"why": why} if why else {})})
+    return out
+
+
+# Returns: (saved agent ``key`` names: {"id", "version", "name"} (its version now, or the one
+#   ``version`` pins), the problem in words, "" when there is none). ``key`` is its id, name or
+#   @handle (any case).
+def saved_agent_ref(key, version=None) -> tuple[dict | None, str]:
+    from harness.catalog import custom
+    from harness.haskap_agents.groupchat import agent_handle
+    from harness.host import saved_agents as sa
+
+    k = str(key or "").strip().lstrip("@").lower()
+    try:
+        rows = list((custom.listing().get("agents") or {}).values())
+    except Exception:  # noqa: BLE001 - an unreadable store: no agent
+        rows = []
+    a = next((x for x in rows if k in (x.id.lower(), x.name.lower(), agent_handle(x.name))), None)
+    if a is None:
+        names = ", ".join(f"{x.name} ({x.id})" for x in rows) or "none"
+        return None, (f"the person has no saved agent {key!r} (call list_saved_agents; their "
+                      f"agents: {names})")
+    pinned = version if isinstance(version, int) and not isinstance(version, bool) \
+        and version >= 1 else a.version
+    why = sa.problem(a.id, pinned, a.name)
+    if why:
+        return None, why
+    named = sa.at_version(a.id, pinned)
+    return {"id": a.id, "version": pinned, "name": named.name if named else a.name}, ""
+
+
+# Returns: (plan step ``s`` (number ``n``) done by a saved agent as check_plan keeps it: {"n",
+#   "entry" (the host agent that runs it), "entry_point", "saved_agent": {"id", "version",
+#   "name"}, "does", "uses", "credit"}, the problem). Its saved_agent is the agent's id, name or
+#   handle (its version now), or {"id", "version"} as a saved workflow keeps it (that version).
+def _saved_agent_step(n: int, s: dict, connection: str | None,
+                      base: Path | None) -> tuple[dict | None, str]:
+    from harness.host import workflow as hw
+
+    raw = s["saved_agent"]
+    key, version = (raw.get("id"), raw.get("version")) if isinstance(raw, dict) else (raw, None)
+    if s.get("agent") or s.get("check") is not None:
+        return None, ("a step done by one of the person's agents names no extracted agent and "
+                      "is not run as a check")
+    if s.get("entry") and s["entry"] != hw.SAVED_AGENT_HOST:
+        return None, (f"a step done by one of the person's agents runs on "
+                      f"{hw.SAVED_AGENT_HOST}: leave its entry out")
+    uses = s.get("uses") or []
+    if not isinstance(uses, list) or not all(isinstance(u, int) and 0 < u < n for u in uses):
+        return None, "'uses' must list earlier step numbers"
+    ref, why = saved_agent_ref(key, version)
+    if why:
+        return None, why
+    e = registry.get(hw.SAVED_AGENT_HOST, base)
+    if e is None:
+        return None, f"{hw.SAVED_AGENT_HOST}, which runs the person's agents, is not listed"
+    point = (e.manifest.entry_points[0].id if e.manifest.entry_points else "")
+    row = {"n": n, "entry": e.manifest.id, "entry_point": point, "saved_agent": ref,
+           "does": str(s.get("does") or ""), "uses": list(uses),
+           "credit": {**credit(e), "saved_agent": dict(ref)}}
+    if connection:
+        row["works_here"] = works_on(e.manifest, connection)
+    return row, ""
+
+
 # Returns: The problems of a host workflow's catalog references: each entry node names a
 #   listed entry and one of its entry points (one that can act as a check, for an entry node
 #   run as one); each agent node a listed host agent; each
@@ -311,6 +417,14 @@ def workflow_problems(wf, base: Path | None = None) -> list[str]:
                                 f"catalog ({', '.join(hosts)})")
             elif node.entry_point:
                 why = step_refusal(node.agent, node.entry_point, base)
+                if why:
+                    problems.append(f"node {node.id}: {why}")
+            if node.saved_agent is not None:
+                # One of the person's saved agents: still stored, at the version pinned.
+                from harness.host import saved_agents as sa
+
+                ref = node.saved_agent
+                why = sa.problem(ref.id, ref.version, ref.name)
                 if why:
                     problems.append(f"node {node.id}: {why}")
     return problems

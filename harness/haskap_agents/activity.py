@@ -94,6 +94,7 @@ KINDS = {
     "inspect_archive": ("archive", "read"),
     "list_entries": ("list_entries", "look"), "read_entry": ("read_entry", "look"),
     "search_tools": ("search_tools", "look"), "list_agents": ("list_agents", "look"),
+    "list_saved_agents": ("list_agents", "look"),
     "list_machines": ("list_machines", "look"), "check_fit": ("check_fit", "look"),
     "find_library": ("library", ""), "search_memory": ("memory", ""),
     "web_search": ("web_search", "web"), "read_page": ("read_page", "web"),
@@ -452,6 +453,8 @@ def _target(tool: str, a: dict) -> str:
         return "catalog entries"
     if tool == "list_agents":
         return "agents in the catalog"
+    if tool == "list_saved_agents":
+        return "your saved agents"
     if tool == "list_machines":
         return "machines"
     if tool == "find_library":
@@ -532,14 +535,14 @@ def _result(tool: str, args: dict, text: str, error: bool) -> dict:
         elif tool == "inspect_archive":
             m = re.search(r"(\d[\d,]*) (?:entries|files)", text)
             out["meta"] = f"{m.group(1)} entries" if m else ""
-        elif tool in ("list_entries", "list_agents", "list_machines"):
+        elif tool in ("list_entries", "list_agents", "list_machines", "list_saved_agents"):
             d = json.loads(text)
             rows = d if isinstance(d, list) else (d.get("entries") or d.get("machines")
                                                    or d.get("agents") or []) \
                 if isinstance(d, dict) else []
             n = len(rows) if isinstance(rows, list) else 0
             word = {"list_entries": "entries", "list_agents": "agents",
-                    "list_machines": "machines"}[tool]
+                    "list_saved_agents": "agents", "list_machines": "machines"}[tool]
             out["meta"] = f"{n} {word}" if n else ""
         elif tool == "read_entry":
             d = json.loads(text)

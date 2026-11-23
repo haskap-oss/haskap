@@ -168,6 +168,8 @@ def _refused(detail: str, cause: str) -> dict:
 # ``workspace_skills``, when given, are skills an earlier host step wrote into the working
 # copy, already copied read-only by Haskap (harness.host.workspace_skills): (name, folder)
 # pairs a host agent is offered as a skill pack's are.
+# ``capabilities``, when given, are a person's saved agent's (harness.host.saved_agents): the
+# host agent's tools narrowed to them (harness.entries.run.run_entry).
 # Returns: The record described at run_state (without its step); refused, naming why,
 #   when an input is not one the entry point declares or is missing.
 def run_in(*, run_dir: Path, folder: Path, entry: str, entry_point: str, workspace: Path,
@@ -177,7 +179,8 @@ def run_in(*, run_dir: Path, folder: Path, entry: str, entry_point: str, workspa
            documents: Path | None = None, inputs: dict[str, Path] | None = None,
            runner=None, machine: str = "", second_model: str = "",
            workspace_skills: tuple = (), notes: str = "", timeout_s: int | None = None,
-           cap: dict | None = None, stops: tuple[str, ...] = ()) -> dict:
+           cap: dict | None = None, stops: tuple[str, ...] = (),
+           capabilities: frozenset[str] | None = None) -> dict:
     from harness.record import events
     from harness.runtime import proxy as proxy_mod
 
@@ -280,6 +283,7 @@ def run_in(*, run_dir: Path, folder: Path, entry: str, entry_point: str, workspa
             **({"second": (second_model.split("/", 1)[0], second_model)}
                if second_model else {}),
             **({"workspace_skills": tuple(workspace_skills)} if workspace_skills else {}),
+            **({"capabilities": frozenset(capabilities)} if capabilities is not None else {}),
             steering=mailbox, timeout_s=timeout_s, cap=cap, stops=tuple(stops))
     except entry_run.EntryRefused as exc:
         return _refused(str(exc), "environment")

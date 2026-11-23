@@ -189,7 +189,7 @@ class World:
         review = "You are an independent reviewer" in task
         self.calls.append({"entry": entry_id, "entry_point": entry_point_id, "task": task,
                            "call_id": call_id, "model": model, "workspace": Path(workspace),
-                           "review": review})
+                           "review": review, "inputs": dict(inputs), "kw": dict(_kw)})
         if review:
             from harness.host import checks
 

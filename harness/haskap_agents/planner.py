@@ -93,7 +93,9 @@ def _nid(s: dict) -> str:
 
 # Returns: The host workflow (haskap-host/1, as data) that runs a plan: each step in order (an
 #   entry's entry point, or the agent extracted from it the step names; a step run as a check
-#   checks the steps it uses, or the working copy, and must pass to go on), each given the goal,
+#   checks the steps it uses, or the working copy, and must pass to go on; a step done by one of
+#   the person's saved agents is a turn of the host agent that runs it, naming the agent and the
+#   version the step pinned: harness.host.saved_agents), each given the goal,
 #   what it does, what a finished result shows, the earlier steps it uses and the person's note;
 #   then Haskap's checks of what they made (with the task's kill criteria); then the person's
 #   decision (as the approval mode decides). A failed or stopped step, or checks that do not
@@ -122,7 +124,17 @@ def plan_to_workflow(task: dict, plan: list[dict], *, shared: bool = True, code:
                 "entry": s["entry"], "entry_point": s["entry_point"], "task": text,
                 "inputs": [ids[u] for u in s.get("uses") or [] if u in ids] + ["approve"],
                 "workspace": "shared" if shared else "own"}
-        if s.get("agent"):
+        if s.get("saved_agent"):
+            # One of the person's saved agents, at the version the plan pinned: a turn of the
+            # host agent that runs saved agents (harness.host.saved_agents).
+            ref = s["saved_agent"]
+            node.update(type="agent", agent=s["entry"],
+                        label=s.get("does") or str(ref.get("name") or ""),
+                        saved_agent={"id": str(ref["id"]), "version": int(ref["version"]),
+                                     "name": str(ref.get("name") or "")})
+            node.pop("entry")
+            node.pop("entry_point")
+        elif s.get("agent"):
             node.update(type="extracted", agent=s["agent"])
             node.pop("entry_point")
         elif s.get("check") is not None:
@@ -221,6 +233,13 @@ def entries_of(wf: dict) -> set[str]:
         elif n.get("type") == "agent" and n.get("agent"):
             out.add(str(n["agent"]))
     return out
+
+
+# Returns: The ids of the person's saved agents host workflow ``wf`` (as data) has do a turn.
+def saved_agents_of(wf: dict) -> set[str]:
+    return {str(n["saved_agent"].get("id")) for n in wf.get("nodes") or []
+            if isinstance(n, dict) and n.get("type") == "agent"
+            and isinstance(n.get("saved_agent"), dict)}
 
 
 # Puts on each checked step of ``steps`` where its raw step says it runs ("machine": a machine's
@@ -749,7 +768,7 @@ class Planner(Conversation):
             self.doc["state"] = "proposed"
         if use:
             with contextlib.suppress(Exception):   # a count, never a reason a plan fails
-                from harness.workflow import saved_workflows
+                from harness.record import saved_workflows
 
                 saved_workflows.mark_used(use["rec"]["id"], self.id)
         notes = [f"step {s['n']} ({s['entry']}): {s['works_here']}" for s in steps
@@ -782,6 +801,8 @@ class Planner(Conversation):
             return "Not recorded: " + "; ".join(problems) + ". Fix these and call again.", True
         planned = {s["entry"] for s in self.doc.get("plan") or []}
         extra = sorted(entries_of(wf) - planned)
+        extra += sorted(saved_agents_of(wf) - {(s.get("saved_agent") or {}).get("id")
+                                               for s in self.doc.get("plan") or []})
         if extra:
             return ("Not recorded: the workflow uses " + ", ".join(extra) + ", which no step "
                     "of the plan names. Add a step for each to the plan with propose_task "
@@ -1025,7 +1046,9 @@ INTENTS = {"agent": (
     "The person opened this conversation from New workflow: they want a workflow they can use "
     "again, catalog entries and skill packs chained into steps. Their message describes it. "
     "Call search_tools and list_entries for the skill packs and entries that fit each part of "
-    "the job, ask only what matters, then call propose_reusable_workflow (not propose_task): "
+    "the job, and list_saved_agents for the person's own agents: a step may be done by one of "
+    "them (saved_agent) when they ask for it or have one that fits. Ask only what matters, "
+    "then call propose_reusable_workflow (not propose_task): "
     "its name, a one-line description, its steps in order, the inputs it asks for each time it "
     "is used (the parts that change, such as what to fix or the question), its checks and what "
     "it delivers. The person saves it with Save workflow, and it is kept on the Workflows tab "
@@ -1781,17 +1804,25 @@ def modifiers_of(doc: dict, wf: dict | None = None) -> list[dict]:
     on = spread.is_on(doc)
     if on:
         out.append({"kind": "spread_reviewers", "settings": {"models": []}})
-    nodes = [n for n in (wf or {}).get("nodes") or [] if n.get("type") in ("entry", "extracted")]
+    nodes = [n for n in (wf or {}).get("nodes") or [] if n.get("type") in ("entry", "extracted")
+             or n.get("type") == "agent" and isinstance(n.get("saved_agent"), dict)]
 
     def node_of(st: dict) -> str:
         node = _nid(st)
         if wf is not None and not any(n.get("id") == node for n in nodes):
-            same = [n["id"] for n in nodes if n.get("entry") == st["entry"]]
+            mine = (st.get("saved_agent") or {}).get("id")
+            same = [n["id"] for n in nodes if (n.get("saved_agent") or {}).get("id") == mine] \
+                if mine else [n["id"] for n in nodes if n.get("entry") == st["entry"]]
             return same[0] if len(same) == 1 else ""
         return node
 
     for st in doc.get("plan") or []:
-        if on and st.get("spread") and st.get("model"):
+        if st.get("saved_agent") and st.get("model"):
+            # One of the person's saved agents: the model its own roster gave the step.
+            node = node_of(st)
+            if node:
+                out.append({"kind": "model", "step": node, "settings": {"model": st["model"]}})
+        elif on and st.get("spread") and st.get("model"):
             node = node_of(st)
             if node:
                 out.append({"kind": "model", "step": node, "settings": {"model": st["model"]}})

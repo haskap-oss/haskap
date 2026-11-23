@@ -19,7 +19,7 @@ import json
 import pytest
 
 from harness.haskap_agents import conversation, planner, tools, workflow_recipes
-from harness.workflow import saved_workflows
+from harness.record import saved_workflows
 from tests.haskap_agents.test_haskap_agents import CLAUDE, _error, opener
 
 STEPS = [{"entry": "superpowers", "does": "builds the fix"},
@@ -69,7 +69,8 @@ def test_the_reusable_workflow_tools_and_their_schema(tmp_path):
     assert set(s["properties"]) == {"name", "description", "steps", "inputs", "checks",
                                     "delivers", "workflow"}
     step = s["properties"]["steps"]["items"]
-    assert step["required"] == ["entry", "does"] and "check" in step["properties"]
+    assert step["required"] == ["does"] and "check" in step["properties"]
+    assert "saved_agent" in step["properties"]
     ins = s["properties"]["inputs"]
     assert ins["maxItems"] == saved_workflows.MAX_INPUTS
     assert ins["items"]["required"] == ["name", "hint"] and "default" in ins["items"]["properties"]

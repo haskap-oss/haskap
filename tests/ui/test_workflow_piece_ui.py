@@ -19,7 +19,7 @@ from __future__ import annotations
 import pytest
 
 from harness.haskap_agents import planner
-from harness.workflow import saved_workflows as sw
+from harness.record import saved_workflows as sw
 from tests.haskap_agents.test_haskap_agents import CLAUDE, TASK, opener
 from tests.haskap_agents.test_workflow_recipes import RECIPE, STEPS, USE
 from tests.support import signin

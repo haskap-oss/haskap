@@ -45,7 +45,10 @@
 #   * skills: an agent node is offered only the skills Haskap gives its host agent, and those
 #     an earlier step wrote into the working copy that it names (skills_from_workspace),
 #     copied read-only, only skill text, each file's sha256 recorded (host_skills_offered;
-#     harness.host.workspace_skills).
+#     harness.host.workspace_skills);
+#   * a person's saved agent: an agent node naming one runs the version it pins, checked again
+#     before the turn (harness.host.saved_agents), with fewer tools (its capabilities), the run's
+#     working copy only with Edit files, and its limits lowering the step's, never raising one.
 # Entries that change code work in the run's own copy of the person's repository
 # (host/workspace), and what changed is listed in host/changes.json; the person's
 # repository is written only by an approved change's branch (harness.host.apply).
@@ -389,8 +392,14 @@ def host_agent_for(route: str) -> str:
 # harness.entries.step.run_in. A finished run journalled earlier is taken up instead. A step
 # the run's allowance does not admit waits for it (wait_for_allowance). A step its model
 # declined under its own safety rules is moved, this once, to a connected provider of another
-# model family (harness.host.refusals; ``_moved``: that move, for the step run again).
-# Returns: The node's result (for an extracted agent, with its credit and typed outputs).
+# model family (harness.host.refusals; ``_moved``: that move, for the step run again). An agent
+# node done by a person's saved agent (its "saved_agent") runs the version the workflow pinned,
+# checked again first (harness.host.saved_agents: a deleted or turned-off agent fails the step,
+# said plainly): its words and skills as the turn's notes, its capabilities narrowing the turn's
+# tools, the run's working copy only with Edit files (else its own copy of the work), and its
+# limits lowering the step's time limit and requests.
+# Returns: The node's result (for an extracted agent, with its credit and typed outputs; for a
+#   saved agent, "saved_agent": {"id", "version", "name"}).
 def _run_entry(run: HostRun, journal, node, visit: int, results: dict,
                _moved: dict | None = None) -> dict:
     from harness.entries import registry, support
@@ -409,6 +418,22 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict,
     m = e.manifest
     if node.type == "agent" and m.kind != "host-agent":
         return _failed(f"{m.name} is not a host agent (its kind is {m.kind})")
+    mine = None
+    if node.type == "agent" and node.saved_agent is not None:
+        # A person's saved agent does this turn: the version the workflow pinned, checked again
+        # now (it may have been deleted or turned off since the run was started).
+        from harness.host import saved_agents
+
+        ref = node.saved_agent
+        why = saved_agents.problem(ref.id, ref.version, ref.name)
+        if why:
+            return _failed(why, saved_agent={"id": ref.id, "version": ref.version,
+                                             "name": ref.name, "missing": True})
+        mine = saved_agents.at_version(ref.id, ref.version)
+        try:
+            mine_notes = saved_agents.notes(mine)
+        except ValueError as exc:
+            return _failed(str(exc))
     agent = None
     if node.type == "extracted":
         from harness.host import extracted as hx
@@ -441,11 +466,25 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict,
     if as_check is not None:
         # A check of the run's working copy works in it; one of results, on their copies.
         shared = not as_check.of
+    if mine is not None:
+        # A saved agent changes the run's working copy only with Edit files.
+        shared = saved_agents.shares_copy(mine, node.workspace)
     folder = run.host_dir / "nodes" / f"{node.id}-{visit}{'-moved' if _moved else ''}"
     if shared and run.workspace is None:
         return _failed(f"{node.id} works in the run's copy of the repository, and this run "
                        "has none")
     workspace = run.workspace if shared else folder / "workspace"
+    if mine is not None and not shared and saved_agents.READS in mine.capabilities \
+            and run.workspace is not None and Path(run.workspace).is_dir() \
+            and not workspace.exists():
+        # Read files without Edit files: its own copy of the work, which the run never takes. A
+        # link stays a link (never what it points to), so nothing outside the copy is copied in.
+        import shutil
+
+        try:
+            shutil.copytree(Path(run.workspace), workspace, symlinks=True)
+        except OSError as exc:
+            return _failed(f"{node.id}: its copy of the work could not be made: {exc}")
     workspace.mkdir(parents=True, exist_ok=True)
     if as_check is not None and as_check.of:
         why = _copy_results(run, as_check.of, results, workspace)
@@ -462,11 +501,25 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict,
     limit = (mods.of(run, "time_limit", node.id) or {}).get("seconds")
     cap = mods.of(run, "spending_cap", node.id)
     stops = tuple(s for s in [(mods.of(run, "checkpoint", node.id) or {}).get("after_own")] if s)
+    notes = getattr(node, "notes", None) or ""
+    if mine is not None:
+        # Its own limits lower the step's (a time limit or a spending cap of its own stays when
+        # it is lower), and its words come before the project's notes.
+        mine_requests, mine_seconds = saved_agents.limits(mine)
+        if mine_seconds:
+            limit = min(int(limit), mine_seconds) if limit else mine_seconds
+        if mine_requests:
+            cap = dict(cap or {})
+            cap["max_requests"] = min(int(cap.get("max_requests") or mine_requests),
+                                      mine_requests)
+        notes = "\n\n".join(x for x in (mine_notes.strip(), notes.strip()) if x)
     oid = journal_mod.op_id(root_run_id=run.run_id, phase="host", state=node.id,
                             iteration=visit, kind="entry",
                             inputs={"entry": entry_id, "entry_point": point.id,
                                     **({"agent": agent.id, "spec_sha256": agent.sha256}
-                                       if agent is not None else {})})
+                                       if agent is not None else {}),
+                                    **({"saved_agent": mine.id, "version": mine.version}
+                                       if mine is not None else {})})
     done = journal.take_up(oid)
     if isinstance(done, dict):
         return {**done, "taken_up": True}
@@ -530,8 +583,12 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict,
                 # Items from the person's Library, each a read-only copy under the input that
                 # takes its kind.
                 **({"inputs": given} if given else {}),
-                # Project notes from Haskap's memory: never in the working copy.
-                **({"notes": node.notes} if getattr(node, "notes", None) else {}),
+                # Project notes from Haskap's memory (and a saved agent's own words and
+                # skills): never in the working copy.
+                **({"notes": notes} if notes else {}),
+                # A saved agent's capabilities: the turn's tools narrowed to them.
+                **({"capabilities": saved_agents.capabilities(mine)}
+                   if mine is not None else {}),
                 # Its step's modifiers: a time limit, a spending cap, a hold after its own step.
                 **({"timeout_s": int(limit)} if limit else {}),
                 **({"cap": dict(cap)} if cap else {}),
@@ -573,6 +630,8 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict,
               and m.models.connections.get(support.connection_of(route)) == "rehost"}
     if _moved:
         result["moved"] = {k: _moved[k] for k in ("from_model", "model", "reason")}
+    if mine is not None:
+        result["saved_agent"] = {"id": mine.id, "version": mine.version, "name": mine.name}
     if agent is not None:
         result["agent"] = agent.id
         result["credit"] = hx.credit(agent)

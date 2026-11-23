@@ -604,7 +604,12 @@ def choose_guest(doc: dict, gid: str, available: list[str] | None = None,
 def assign_steps(doc: dict, available: list[str] | None = None, *,
                  works: Callable[[dict, str], bool] = _step_works,
                  calls: Callable[[dict], bool] = _step_calls_model) -> None:
-    plan = [s for s in doc.get("plan") or [] if isinstance(s, dict)]
+    every = [s for s in doc.get("plan") or [] if isinstance(s, dict)]
+    for s in every:
+        if isinstance(s.get("saved_agent"), dict) and s["saved_agent"].get("id"):
+            _assign_saved(doc, s, available, works=works, calls=calls)
+    # The other steps are Haskap's: they follow its own pill.
+    plan = [s for s in every if not isinstance(s.get("saved_agent"), dict)]
     if not takes_part(HASKAP):
         for s in plan:
             if s.pop("spread", None):
@@ -640,6 +645,40 @@ def assign_steps(doc: dict, available: list[str] | None = None, *,
         else:
             s.update(model=got.connection, model_why=got.why, spread=True,
                      **({"stays": True} if got.stays else {}))
+
+
+# Records on plan step ``s`` of ``doc``, done by one of the person's saved agents, the model its
+# own roster gives it (its agent profile's chain, as every agent's roster): with its own Spread
+# models pill on, the first model of the roster (then of the other connected plans) whose family
+# no other agent here uses ("spread": True); with it off, its first model that is available
+# ("spread_off": True and why). The step's "model" is that model (none: the run's), with
+# "model_why"; a roster with nothing available leaves it on the run's model, said.
+def _assign_saved(doc: dict, s: dict, available: list[str] | None, *,
+                  works: Callable[[dict, str], bool],
+                  calls: Callable[[dict], bool]) -> None:
+    aid = str(s["saved_agent"]["id"])
+    keep = str(s.get("model") or "")
+    for k in ("spread", "spread_off", "model", "model_why", "stays"):
+        s.pop(k, None)
+    if not calls(s):
+        return
+    on = takes_part(aid)
+    planner = str(doc.get("connection") or "")
+    usable, avail = _usable(planner, available)
+    got = pick(roster(aid, planner), _others(doc, step=s, calls=calls),
+               usable=lambda r: usable(r) and works(s, r), extra=avail if on else (),
+               spread=on, keep=keep)
+    mark = {"spread": True} if on else {"spread_off": True}
+    if got is None:
+        s.update(model_why="none of its own models is available, so it uses the run's model",
+                 **mark)
+        return
+    why = got.why if on else f"{OFF_FOR_AGENT}: {got.why}"
+    if got.connection == planner:
+        s.update(model_why=why, stays=True, **mark)
+    else:
+        s.update(model=got.connection, model_why=why, **mark,
+                 **({"stays": True} if got.stays else {}))
 
 
 # Everyone in conversation ``conv`` (a harness.haskap_agents.conversation.Conversation) picks

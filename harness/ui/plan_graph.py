@@ -6,7 +6,10 @@
 #   checks and your decision are one card each; the workflow's moves join the entries' first
 #   and last steps, a move back is a revision with how many times at most; what it ends with
 #   is the Deliverables. A step given items from the person's Library names each in its Takes
-#   ("report.pdf from your Library"; harness.record.library_inputs).
+#   ("report.pdf from your Library"; harness.record.library_inputs). A step done by one of the
+#   person's saved agents is an agent card with the agent's name and "Your agent" (its row
+#   "Your agent"); one deleted, turned off or without the version it pins says "Your agent ·
+#   missing", blocked, with why (harness.host.saved_agents.problem).
 # Used by: harness.ui.plan_runs (the start form's workflows: "graph"),
 #   tests/ui/test_graph_overlaps_ui.py.
 
@@ -76,6 +79,31 @@ def _entry_graph(entry: str, point: str):
         return entry_graph.graph_object(e.manifest, point or ""), e
     except KeyError:
         return None, e
+
+
+# The second line of a step done by one of the person's saved agents, and of one that is gone.
+YOUR_AGENT = "Your agent"
+MISSING = "Your agent · missing"
+
+
+# Returns: (the card's label, its row's label, its other fields) for a step done by the person's
+#   saved agent ``ref`` ({"id", "version", "name"}) in node ``n``: its name and "Your agent" (the
+#   step's own words as its assignment, beside the agent's version); for one a step cannot use
+#   now (harness.host.saved_agents.problem: deleted, that version gone, turned off), "Your agent ·
+#   missing", the blocked state and why, in the person's words.
+def _saved_agent_card(ref: dict, n: dict) -> tuple[str, str, dict]:
+    from harness.host import saved_agents
+
+    name = str(ref.get("name") or n.get("label") or "Your agent")
+    version = int(ref.get("version") or 0)
+    why = saved_agents.problem(str(ref.get("id") or ""), version, name)
+    out = {"line": MISSING if why else YOUR_AGENT,
+           "sub": f"Your agent, version {version}" if version else YOUR_AGENT,
+           "saved_agent": {"id": str(ref.get("id") or ""), "version": version, "name": name,
+                           **({"missing": why} if why else {})}}
+    if why:
+        out.update(state="blocked", detail=why, result="Missing")
+    return name, "Your agent", out
 
 
 # Returns: The graph object of host workflow ``wf`` (haskap-host/1, as data) for graph.js: rows,
@@ -165,7 +193,17 @@ def of_workflow(wf: dict, states: dict | None = None) -> dict:
         # One card: a host agent's turn, an extracted agent, an entry with no drawn graph,
         # Haskap's checks, your decision.
         label, line, card_kind, rlabel = n.get("label") or n.get("entry") or nid, "", "agent", "Step"
-        if kind == "agent":
+        mine = n.get("saved_agent") if kind == "agent" else None
+        extra: dict = {}
+        if isinstance(mine, dict):
+            # One of the person's saved agents: a step with its name and "Your agent", in the
+            # host agents' lane; one deleted (or without the version it pins, or turned off)
+            # says it is missing, and why.
+            label, rlabel, extra = _saved_agent_card(mine, n)
+            line = extra.pop("line")
+            if extra.get("state"):
+                state = extra.pop("state")
+        elif kind == "agent":
             line, rlabel = f"A turn of {n.get('agent')}", "Host agent"
         elif kind == "extracted":
             line, rlabel = f"{n.get('entry')}'s agent {n.get('agent')}", "Agent"
@@ -185,7 +223,7 @@ def of_workflow(wf: dict, states: dict | None = None) -> dict:
                            haskap=kind == "check", assignment=n.get("task") or "",
                            # What it takes from the person's Library (its Takes).
                            **({"takes": library_inputs.takes_words(n["library"])}
-                              if n.get("library") else {})))
+                              if n.get("library") else {}), **extra))
         ends[nid] = {"firsts": [cid], "lasts": [cid]}
     nodes.append(_card(id="wf:out", kind="io", label="Deliverables", line="Checked, for your decision",
                        row=row("wf:row:out", "Deliverables"), order=(order + 1) * 100))

@@ -2480,6 +2480,9 @@ body.g-full-open{overflow:hidden}
       n.fault ? n.fault.summary : '', n.preflight_tab || '', n.context && n.context.tab ? 'context: ' + n.context.tab : '', n.loop || '', n.not_started ? 'not started' : '', m.name ? (n.planned ? 'planned on ' : 'on ') + m.name : '',
       c.name ? 'via ' + c.name : '', moved ? 'moved to another model' : ''].filter(Boolean).join(', '));
     g.setAttribute('aria-haspopup', 'dialog');
+    // A step done by one of the person's saved agents (harness/ui/plan_graph.py): an agent card
+    // like any other, naming the agent and "Your agent" ("Your agent · missing" when it is gone).
+    if (n.saved_agent) { g.dataset.savedAgent = n.saved_agent.id || ''; if (n.saved_agent.missing) g.dataset.missing = 'true'; }
     const round = n.kind === 'check' || n.kind === 'human' ? 20 : 10;
     s('rect', {class: 'g-halo', x: -3, y: -3, width: p.w + 6, height: p.h + 6, rx: round + 2}, g);
     s('rect', {class: 'g-focus', x: -4, y: -4, width: p.w + 8, height: p.h + 8, rx: round + 3}, g);

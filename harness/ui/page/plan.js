@@ -161,12 +161,16 @@ function hostWorkflowWords(wf){
     if (nodes.get(id).type !== 'end') order.push(id); for (const e of edges) if (e.from === id) queue.push(e.to); }
   for (const [id, n] of nodes) if (!seen.has(id) && n.type !== 'end') order.push(id);
   const num = new Map(order.map((id, i) => [id, i + 1]));
+  // (A step done by one of the person's saved agents names it: "your agent Security Reviewer".)
   const kind = n => n.type === 'entry' ? (n.check ? 'checks with ' : '') + n.entry + (n.entry_point ? ' · ' + n.entry_point : '')
-    : n.type === 'extracted' ? n.entry + '’s agent ' + n.agent : n.type === 'agent' ? 'a turn of ' + n.agent
+    : n.type === 'extracted' ? n.entry + '’s agent ' + n.agent
+    : n.type === 'agent' && n.saved_agent ? 'your agent ' + (n.saved_agent.name || n.saved_agent.id)
+    : n.type === 'agent' ? 'a turn of ' + n.agent
     : n.type === 'check' ? 'Haskap’s checks' : n.type === 'person' ? 'you decide' : n.type;
   const ol = el('ol', 'plan-wf');
   order.forEach((id, i) => {
     const n = nodes.get(id), li = el('li'); li.dataset.node = id;
+    if (n.saved_agent) li.dataset.savedAgent = n.saved_agent.id || '';
     li.append(el('b', null, n.label || kind(n)));
     // What it is, unless its label already says so (Haskap's checks, your decision).
     const same = x => String(x || '').toLowerCase().replace(/[’']/g, "'");
@@ -246,8 +250,18 @@ async function hostPlanFill(v, node, loading, {say, scope = '', picture = false}
     li.append(el('b', null, st.name), ' ' + (st.does || st.entry_point));
     const c = st.credit || {}, cr = el('div', 'plan-credit');
     if (c.repo) { const a = el('a', null, c.repo); a.href = c.repo; a.target = '_blank'; a.rel = 'noopener noreferrer'; cr.append(a); }
-    cr.append([typeof catalogVersion === 'function' ? catalogVersion(c) : c.version, c.licence_line || c.licence, st.agent ? 'its extracted agent ' + st.agent : 'run unmodified'].filter(Boolean).map(x => ' · ' + x).join(''));
-    li.append(cr);
+    if (st.saved_agent) {
+      // One of the person's saved agents: "Your agent, version 2", run on Claude Code; one that is
+      // gone says why (Start waits, in the card's blockers).
+      li.dataset.savedAgent = st.saved_agent.id || '';
+      const sa = el('div', 'plan-credit'); sa.dataset.part = 'plan-step-saved-agent';
+      sa.append('Your agent, version ' + (st.saved_agent.version || 1) + ' · runs on ' + (c.name || st.entry));
+      li.append(sa);
+      if (st.saved_agent.missing) { const m = el('div', 'warn-note', st.saved_agent.missing); m.dataset.part = 'plan-step-agent-missing'; li.append(m); }
+    } else {
+      cr.append([typeof catalogVersion === 'function' ? catalogVersion(c) : c.version, c.licence_line || c.licence, st.agent ? 'its extracted agent ' + st.agent : 'run unmodified'].filter(Boolean).map(x => ' · ' + x).join(''));
+      li.append(cr);
+    }
     // Where the plan places it, and what Haskap inferred it needs: said as Haskap's inference,
     // which the person changes by asking Haskap in the conversation.
     // A standing request it follows, quietly: "· you asked on Tuesday" (page/graph.js askedWords).
@@ -271,7 +285,8 @@ async function hostPlanFill(v, node, loading, {say, scope = '', picture = false}
       const md = el('div', 'plan-credit'); md.dataset.part = 'plan-step-model';
       const r = el('span', 'dim', (st.model_name ? ' · ' : '') + (st.model_why || 'Spread off for this agent'));
       r.dataset.part = 'plan-step-spread-off';
-      r.title = 'Haskap’s Spread models pill is off (its View agent in Agents and workflows), so this step uses Haskap’s model.';
+      r.title = st.saved_agent ? 'This agent’s Spread models pill is off (its View agent in Agents and workflows), so this step uses the first model of its own list that is available.'
+        : 'Haskap’s Spread models pill is off (its View agent in Agents and workflows), so this step uses Haskap’s model.';
       if (st.model_name) md.append('Model: ' + st.model_name);
       md.append(r);
       li.append(md);
