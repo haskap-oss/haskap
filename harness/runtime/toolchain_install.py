@@ -318,6 +318,11 @@ def install_pinned_tool(name: str) -> Path:
 # Errors: Through _install_package.
 # Side effects: Through _install_package.
 def install_codex() -> str:
+    from harness.subscription import native_codex
+
+    if native_codex.enabled():
+        # The native Mac app's Codex is the publisher-verified one (its in-app installer).
+        return native_codex.install()
     decl = toolchains.declared().get("codex") or {}
     if toolchains.codex():
         return f"Codex {decl['version']} is installed at {toolchains.codex_home_dir(decl)}"

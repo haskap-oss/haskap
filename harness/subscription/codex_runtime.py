@@ -178,6 +178,11 @@ def _base_env(home: Path, **extra: str) -> dict[str, str]:
     for name in ("SSL_CERT_FILE", "SSL_CERT_DIR", "TZ"):
         if os.environ.get(name):
             env[name] = os.environ[name]
+    from harness.subscription import native_codex
+    if native_codex.enabled():
+        # Certificates checked in-process against macOS's own bundle, never through the
+        # keychain daemons its Seatbelt policy withholds (native_codex.TLS_ENVIRONMENT).
+        env = native_codex.tls_environment(env)
     return subprocess_env({**env, **extra}, harness_tools=False)
 
 

@@ -26,7 +26,8 @@
 #   ``/bin/sh -c`` before the program, since sandbox-exec has no --chdir.
 # * A folder covered empty and read-only (``--tmpfs X --remount-ro X``: a hidden skills folder,
 #   the computer's own build tools) is denied outright: it cannot be read, written or run.
-#   Linux shows it empty; here it is unreadable.
+#   Linux shows it empty; here it is unreadable. One that does not exist, inside a writable
+#   folder, is made as an empty folder and sealed instead, so it reads empty as on Linux.
 # * A sealed folder bound again read-only inside a writable one is a protected path
 #   (macos_seatbelt: writes and the unlinking of every folder on the way to it denied).
 # * No network ("--unshare-net", or no way out): the policy allows no socket at all. The way
@@ -42,10 +43,16 @@
 #   own, so the port is reachable by this user's other programs too: the relay therefore
 #   carries a connection only when it belongs to a process of the jail itself (``owner``,
 #   read from libproc), and refuses every other.
-# * Other processes stay invisible (process-info and the kern.proc sysctls denied), and the
-#   jail cannot leave its process group (setsid and setpgid denied): macos_seatbelt's rules.
-#   So a pause, a resume and a stop reach every process of the jail through its group
-#   (``process_tree``, harness.entries.broker._signal_tree).
+# * Other processes stay invisible (process-info and the kern.proc sysctls denied), and
+#   setsid and setpgid are denied: macos_seatbelt's rules. A child posix_spawned with the
+#   SETSID or SETPGROUP flag still leaves the jail's process group (Seatbelt has no rule for
+#   those flags), and once its parent exits no parent-pid walk finds it. So every policy here
+#   is marked (``MacJail.mark``, macos_seatbelt.mark_rules), and a pause, a resume and a stop
+#   reach the jail's tree and every process under its mark (``members``,
+#   harness.entries.broker._signal_tree); when the launch ends, ``MacJail.sweep`` kills every
+#   process under the mark before its end is reported. Its way out (``LoopbackRelay``) carries
+#   only the jail's own tree: a process that left it is refused there, never carried, as a
+#   mark is a name another program of this user could copy into a policy of its own.
 # Every jail built here is checked as the sandbox it must be before it is returned
 # (``checked``, the macOS side of harness.runtime.confine_check.jailed).
 # What has no macOS form is refused here, never approximated: a container's image as the root,
@@ -104,8 +111,9 @@ def problem() -> str:
 
 # Returns: pid to its row (harness.runtime.macos_process.stat: ppid, pgrp, start time) for
 #   ``root`` and every process below it on this Mac: each descendant, and every process left in
-#   ``root``'s own process group (a jail cannot leave it: setsid and setpgid are denied, so a
-#   descendant whose parent died is still found). {} where there is no root.
+#   ``root``'s own process group (setsid and setpgid are denied, so a descendant whose parent
+#   died is found while it stays in the group; one spawned out of it is found by its mark
+#   only: ``members``). {} where there is no root.
 def process_tree(root: int) -> dict[int, dict]:
     from harness.runtime import macos_process
 
@@ -127,6 +135,17 @@ def process_tree(root: int) -> dict[int, dict]:
         if int(row["pgrp"]) == root:
             out.setdefault(pid, row)
     return out
+
+
+# Returns: pid to its row for every live process under the policy marked ``mark`` (the jail's
+#   own, wherever its group or parent went: macos_process.jail_members); {} off macOS or
+#   without a mark.
+def members(mark: str) -> dict[int, dict]:
+    if sys.platform != "darwin" or not mark:
+        return {}
+    from harness.runtime import macos_process
+
+    return macos_process.jail_members(mark)
 
 
 # Returns: Whether the loopback connection from port ``peer_port`` to ``local_port`` is held by
@@ -296,6 +315,20 @@ class MacJail:
     relay: LoopbackRelay | None = None
     # What the jail's own groups set ("--setenv"), rewritten; never over the program's own.
     setenv: dict[str, str] = field(default_factory=dict)
+    # Its policy's mark (macos_seatbelt.mark_rules): what finds every process of it.
+    mark: str = ""
+    # What ``sweep`` could not end (none, unless the kernel refused a kill).
+    left_running: list[int] = field(default_factory=list)
+
+    # Kills every process under this jail's mark until none is left (macos_process.sweep):
+    #   nothing of a launch outlives it. Returns: the pids still running, [] off macOS.
+    def sweep(self) -> list[int]:
+        if sys.platform != "darwin" or not self.mark:
+            return []
+        from harness.runtime import macos_process
+
+        self.left_running = macos_process.sweep(self.mark)
+        return self.left_running
 
     # Returns: ``value`` with every named place a jail shows elsewhere (``aliases``, the
     #   longest first) replaced by where it really is on this Mac.
@@ -314,7 +347,10 @@ class MacJail:
         out.setdefault("TMPDIR", str(self.scratch / "tmp"))
         return out
 
+    # Ends every process still under its mark, then its relay and its private folders.
     def close(self) -> None:
+        with contextlib.suppress(Exception):
+            self.sweep()
         if self.relay is not None:
             self.relay.close()
             self.relay = None
@@ -340,11 +376,12 @@ def _under(path: str, parent: str) -> bool:
 
 # Checks a jail built here as the sandbox it must be, as harness.runtime.confine_check.jailed
 # checks a bubblewrap one: sandbox-exec starts it, its policy denies by default, other
-# processes are invisible, it cannot leave its process group, nothing of the real home or the
+# processes are invisible, it cannot call setsid or setpgid, it is marked, nothing of the real home or the
 # whole root is granted, and its own empty home is the writable place it gets.
 # Returns: ``argv`` unchanged when every check passes.
 # Errors: confine_check.ConfinementRefused("runtime", ...) naming what is wrong (nothing runs).
-def checked(argv: list[str], policy: str, home: str, scratch: Path) -> list[str]:
+def checked(argv: list[str], policy: str, home: str, scratch: Path,
+            mark: str | None = None) -> list[str]:
     found: list[str] = []
     if not argv or os.path.basename(argv[0]) != os.path.basename(SANDBOX_EXEC):
         found.append(f"it would start {argv[0] if argv else 'nothing'!r}, not sandbox-exec")
@@ -358,6 +395,9 @@ def checked(argv: list[str], policy: str, home: str, scratch: Path) -> list[str]
     for number, what in ((147, "setsid"), (82, "setpgid")):
         if f"(deny syscall-unix (syscall-number {number}))" not in lines:
             found.append(f"its policy would let it leave its process group ({what})")
+    if mark is not None and macos_seatbelt.policy_mark(policy) != mark:
+        found.append("its policy does not carry its mark, so a process that left its group "
+                      "could outlive it")
     for grant in (home, "/"):
         if f'(allow file-read* (subpath "{grant}"))' in lines or \
                 f'(allow file-write* (subpath "{grant}"))' in lines:
@@ -506,9 +546,17 @@ def _build(layout: JailSpec, inner: Sequence[str], home: str, scratch: Path, rel
         elif op == "--tmpfs" and len(g) == 2:
             nxt = tuple(str(x) for x in groups[i + 1]) if i + 1 < len(groups) else ()
             if nxt == ("--remount-ro", g[1]):
-                # Covered empty and read-only (hidden): denied outright.
-                denied.append(g[1])
-                no_exec.append(os.path.realpath(g[1]))
+                if not os.path.lexists(g[1]) and any(_under(os.path.realpath(g[1]), w)
+                                                     for w in writable):
+                    # Hidden, but not there, in a writable folder: made empty and sealed, so
+                    # it reads as an empty folder as on Linux (a program that lists it is
+                    # not refused) and nothing can be put in it.
+                    os.makedirs(g[1], mode=0o700)
+                    sealed.append(os.path.realpath(g[1]))
+                else:
+                    # Covered empty and read-only (hidden): denied outright.
+                    denied.append(g[1])
+                    no_exec.append(os.path.realpath(g[1]))
                 i += 1
             elif any(_under(g[1], r) for r in roots):
                 dirs.append(mapped(g[1]))
@@ -566,10 +614,11 @@ def _build(layout: JailSpec, inner: Sequence[str], home: str, scratch: Path, rel
         apps = [f"127.0.0.1:{run_relay.port}"] if run_relay is not None else []
         apps += [e for e in endpoints if e not in apps]
         try:
+            mark = macos_seatbelt.new_mark()
             policy = macos_seatbelt.profile(
                 writable, readable=readable, denied=denied, protected=sealed,
                 sockets=list(dict.fromkeys(sockets)),
-                net="app" if apps else "none", app=tuple(apps))
+                net="app" if apps else "none", app=tuple(apps), mark=mark)
         except (ValueError, OSError) as exc:
             raise Unsupported(f"its sandbox could not be written: {exc}") from exc
         if no_exec:
@@ -585,9 +634,9 @@ def _build(layout: JailSpec, inner: Sequence[str], home: str, scratch: Path, rel
                 *run]
         # layout.root_ro ("--remount-ro /" on Linux) needs nothing here: a deny-by-default
         # policy grants no write anywhere but the places named above.
-        checked(argv, policy, home, scratch)
+        checked(argv, policy, home, scratch, mark)
         return MacJail(argv=argv, policy=policy, scratch=scratch, aliases=ordered,
-                       relay=run_relay,
+                       relay=run_relay, mark=mark,
                        setenv={k: _rewrite(v, ordered) for k, v in env.items()})
     except BaseException:
         if run_relay is not None:

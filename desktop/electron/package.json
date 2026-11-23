@@ -32,6 +32,12 @@
     "appId": "org.haskap.desktop",
     "productName": "Haskap OSS",
     "asar": true,
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "onlyLoadAppFromAsar": true
+    },
     "electronLanguages": [
       "en",
       "en-US",

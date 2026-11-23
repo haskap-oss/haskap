@@ -21,7 +21,9 @@
 # Chrome under Seatbelt's Chrome policy, held to a polled limit), and network.hosts through
 # the way out (its Unix socket carried to loopback, macos_jail.LoopbackRelay); a display, a
 # container, a container engine or daemon, a service stack, a GPU, the public web and
-# interception are refused, each with its reason.
+# interception cannot be given natively, each for its reason. An entry that needs one of them
+# (but a GPU) runs in this Mac's Linux VM instead (harness.machines.local_vm, which
+# harness.entries.support asks before these reasons are reached).
 #
 # On Windows (``windows_problem``, ``network_problem``): network.hosts go through the way out
 # (its Unix socket, reached from the entry's AppContainer by the in-container forwarder,
@@ -104,23 +106,21 @@ def problem(need: str) -> str:
 
 
 # Why each need cannot be given on a Mac, plainly: what it is built from on Linux and why
-# macOS has no unprivileged equivalent. Haskap never uses root, a privileged helper or a VM,
-# and never weakens a jail to give a need.
+# macOS has no unprivileged equivalent. Haskap never uses root or a privileged helper, and
+# never weakens a jail to give a need: what macOS cannot hold natively runs in this Mac's
+# Linux VM (harness.machines.local_vm), started as the person.
 MAC_REFUSALS = {
     "display": ("needs a virtual X display, which macOS does not have: Xvfb comes only with "
                 "XQuartz, whose installer needs an administrator, and Haskap installs nothing "
                 "with administrator rights"),
     "container": ("needs its pinned Linux container image as its sandbox, and macOS cannot run "
-                  "a Linux container without a virtual machine, which Haskap does not use"),
+                  "a Linux container natively"),
     "container-engine": ("needs a container engine for the Linux containers it starts, and "
-                         "macOS cannot run Linux containers without a virtual machine, which "
-                         "Haskap does not use"),
+                         "macOS cannot run Linux containers natively"),
     "container-daemon": ("needs a container daemon (Podman) for the Linux containers its skills "
-                         "build and run, and macOS cannot run one without a virtual machine, "
-                         "which Haskap does not use"),
+                         "build and run, and macOS cannot run one natively"),
     "service-stack": ("needs a server stack on its pinned Linux container images, and macOS "
-                      "cannot run Linux containers without a virtual machine, which Haskap does "
-                      "not use"),
+                      "cannot run Linux containers natively"),
     "gpu": ("needs a GPU passed into its sandbox, and macOS gives a sandboxed process no GPU "
             "device of its own (Haskap's macOS sandbox grants no GPU access)"),
 }

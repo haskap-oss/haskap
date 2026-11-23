@@ -13,8 +13,9 @@ KERN_PROCARGS2/KERN_PROCARGS (other same-user processes' argv and
 environment), which `macos_seatbelt.PROCESS_INFO_RULES` close: the
 process-info deny and the `kern.procargs` sysctl prefix together. So native
 agent runs are ready on the same-user boundary with no helper. See
-[docs/macos-electron.md](../../../docs/macos-electron.md#same-user-process-visibility-november-2)
-for the experiments. The helper would only matter if the argument controls
+docs/macos-electron.md ("Same-user process visibility", removed from the docs in
+commit 59c2a353; read it there with `git show 59c2a353^:docs/macos-electron.md`) for the
+experiments. The helper would only matter if the argument controls
 failed again. Workspace staging into worker run roots is built (below) and
 tested as the same user only.
 

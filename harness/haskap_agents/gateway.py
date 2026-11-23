@@ -125,7 +125,12 @@ def refusal(route: str) -> str:
                 f"{name} cannot be its client")
     if host == CODEX:
         from harness.runtime import toolchains
+        from harness.subscription import native_codex
 
+        if native_codex.enabled():
+            # As CodexGatewayRuntime._jail refuses it, said before anything starts.
+            return (f"Haskap's agents run on {a.name} through Codex and Haskap's proxy, which "
+                    "is not ported to the Mac's native Codex runtime yet")
         try:
             found = toolchains.codex()
         except Exception:  # noqa: BLE001 - an unreadable installation is not one

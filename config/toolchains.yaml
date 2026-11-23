@@ -1131,6 +1131,41 @@ voice:
     # and slides in one deck.
     ink_per_turn: 12
     slides_per_deck: 10
+# This Mac's Linux VM (harness/machines/local_vm.py, docs/machines.md "This Mac's Linux VM"): what
+# the Mac app runs the catalog entries in that macOS cannot hold natively (a virtual display,
+# Linux containers, the per-command exec check, the public web and interception, Linux-only
+# builds). Started as the person, no sudo, only when such an entry runs.
+# * vfkit (Apache-2.0, crc-org/vfkit): the program that starts the VM on Apple's
+#   Virtualization.framework (never QEMU). The release's own "vfkit" file, a universal binary,
+#   pinned by sha256 and size; before it is used its code signature must verify and carry the
+#   com.apple.security.virtualization entitlement (codesign; when the published file has no
+#   such entitlement the installed copy is signed ad hoc with that one entitlement, as vfkit's
+#   own Makefile does, and the record says so).
+# * the guest: Debian 13's own arm64 (Intel Macs: amd64) "genericcloud" image from
+#   cloud.debian.org, the dated build's .tar.xz (one sparse disk.raw), pinned by sha256 and
+#   size, with the sha512 its SHA512SUMS gives recorded beside it.
+# The pins between the two marker lines are written by scripts/macos_vm_pin.py, which downloads
+# each file, checks it against its publisher's digest (GitHub's asset digest for vfkit, Debian's
+# SHA512SUMS for the image) and only then writes url, sha256, size and "checked". A block that
+# still says "unavailable" is not pinned: nothing is downloaded for it and the VM cannot be set
+# up (the Mac app says so).
+# >>> mac-vm pins (scripts/macos_vm_pin.py)
+vfkit:
+  licence: Apache-2.0
+  binary: vfkit
+  unpack: file
+  darwin-arm64:
+    unavailable: "this Mac's Linux VM is not pinned yet (scripts/macos_vm_pin.py writes its pins)"
+  darwin-x64:
+    unavailable: "this Mac's Linux VM is not pinned yet (scripts/macos_vm_pin.py writes its pins)"
+mac_vm_image:
+  licence: "Debian 13 (its packages' own licences; cloud-init Apache-2.0 / GPL-3.0)"
+  member: disk.raw
+  darwin-arm64:
+    unavailable: "this Mac's Linux VM is not pinned yet (scripts/macos_vm_pin.py writes its pins)"
+  darwin-x64:
+    unavailable: "this Mac's Linux VM is not pinned yet (scripts/macos_vm_pin.py writes its pins)"
+# <<< mac-vm pins
 # Machines (harness/machines, docs/machines.md): the steps of a run can be placed on this PC's
 # own Incus or on another machine's, each in an Incus instance of its own with the same controls
 # as here. Incus (Apache-2.0, github.com/lxc/incus; its source at this tag in

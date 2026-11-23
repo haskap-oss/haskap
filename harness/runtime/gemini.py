@@ -82,7 +82,7 @@ class Request:
 def read(model: str, body: bytes) -> Request:
     try:
         doc = json.loads(body or b"{}")
-    except ValueError as exc:
+    except (ValueError, RecursionError) as exc:
         raise GeminiError("the request is not JSON") from exc
     if not isinstance(doc, dict):
         raise GeminiError("the request is not a JSON object")

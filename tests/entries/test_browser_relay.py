@@ -402,6 +402,81 @@ def test_what_counts_as_a_login_a_payment_or_a_purchase():
     assert s("GET", "https://a.example/login?password=x", "") == ""
 
 
+
+def test_a_body_is_read_as_its_content_type_says_and_one_unread_is_held():
+    s = browser_relay.sensitive_request
+    url = "https://bank.example/login"
+    # A form-encoded body with name="..." in a value is not read as multipart.
+    assert s("POST", url, 'password=hunter2&note=name="x"') == "login"
+    assert s("POST", url, 'password=hunter2&note=name="x"',
+             "application/x-www-form-urlencoded") == "login"
+    # Filler before the password does not hide it.
+    filler = "&".join(f"f{i}=v" for i in range(200))
+    assert s("POST", url, filler + "&password=x") == "login"
+    # Too many fields to read is held, not passed.
+    assert s("POST", url, "&".join(f"f{i}=v" for i in range(5000))) == "login"
+    # Multipart only with its boundary, read part by part.
+    form = ('--XB\r\nContent-Disposition: form-data; name="user"\r\n\r\nann\r\n'
+            '--XB\r\nContent-Disposition: form-data; name="password"\r\n\r\nhunter2\r\n'
+            '--XB--\r\n')
+    assert s("POST", url, form, 'multipart/form-data; boundary="XB"') == "login"
+    assert s("POST", url, form.replace("hunter2", ""), "multipart/form-data; boundary=XB") == ""
+    assert s("POST", url, form, "multipart/form-data") == "login"  # no boundary: unread
+    # JSON as its type says; JSON that is not JSON is held; a long list hides nothing.
+    assert s("POST", url, '{"user": "ann"}', "application/json") == ""
+    assert s("POST", url, '{"password": "x"', "application/json") == "login"
+    assert s("POST", url, '{"a": [' + "0," * 60 + '{"password": "x"}]}',
+             "text/plain;charset=UTF-8") == "login"
+    # The relay reads the type from the paused request's headers.
+    assert browser_relay._content_type({"headers": {"content-TYPE": "application/json"}}) \
+        == "application/json"
+
+
+def _service(tmp_path, uploads=()):
+    svc = browser_relay.BrowserService(tmp_path / "chrome", record=None,
+                                       downloads=tmp_path / "dl", uploads=uploads,
+                                       local=True, parent=tmp_path)
+    sent = []
+    svc._send = lambda method, params=None, session="", **_k: sent.append((method, params))
+    return svc, sent
+
+
+def test_one_approval_passes_only_that_actions_own_requests(tmp_path):
+    svc, sent = _service(tmp_path)
+
+    def pause(rid, url, body="password=x"):
+        svc._paused({"requestId": rid, "resourceType": "XHR", "request": {
+            "method": "POST", "url": url, "postData": body,
+            "headers": {"Content-Type": "application/x-www-form-urlencoded"}}})
+
+    pause("r1", "https://bank.example/login")
+    (aid,) = [w["id"] for w in svc.waiting()]
+    assert svc.answer(aid, True)
+    sent.clear()
+    pause("r2", "https://bank.example/login")  # the approved login's own request passes
+    pause("r3", "https://evil.example/login")  # another site's login is asked again
+    pause("r4", "https://bank.example:8443/login")
+    pause("r5", "https://bank.example/pay", '{"card_number": "4242"}')  # another action
+    assert [m for m, p in sent] == ["Fetch.continueRequest"]
+    assert sent[0][1] == {"requestId": "r2"}
+    assert {w["url"] for w in svc.waiting()} == {"https://evil.example/login",
+                                                  "https://bank.example:8443/login",
+                                                  "https://bank.example/pay"}
+
+
+def test_a_file_reaches_a_page_only_from_inside_the_upload_folders(tmp_path):
+    up = tmp_path / "up"
+    up.mkdir()
+    (up / "ok.txt").write_text("ok")
+    (tmp_path / "secret").write_text("no")
+    (up / "link").symlink_to(tmp_path / "secret")
+    svc, _sent = _service(tmp_path, uploads=(up,))
+    for method, params in (("DOM.setFileInputFiles", lambda f: {"files": [f]}),
+                           ("Input.dispatchDragEvent", lambda f: {"data": {"files": [f]}})):
+        assert svc._refusal(None, "", method, params(str(up / "ok.txt"))) == ""
+        for bad in (str(up / "link"), str(up / ".." / "secret"), "ok.txt"):
+            assert "upload folders" in svc._refusal(None, "", method, params(bad)), bad
+
 def test_the_run_page_shows_the_pages_and_asks_for_the_approval(tmp_path, monkeypatch):
     from harness.ui import host_runs
 

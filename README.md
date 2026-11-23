@@ -5,7 +5,7 @@
 <h1 align="center">Haskap</h1>
 
 <p align="center">
-  Popular open-source AI agents and workflows, run unmodified on your own Linux computer,
+  Popular open-source AI agents and workflows, run unmodified on your own Linux or Mac computer,
   each inside the same controls: its own sandbox, your spending limit, and nothing kept
   until you approve it.
 </p>
@@ -13,11 +13,11 @@
 <p align="center">
   <img alt="Version 0.6.0-alpha.1" src="https://img.shields.io/badge/version-0.6.0--alpha.1-526B98">
   <img alt="Status: alpha" src="https://img.shields.io/badge/status-alpha-c9822b">
-  <img alt="Platform: Linux" src="https://img.shields.io/badge/platform-Linux-5c6670">
+  <img alt="Platform: Linux and macOS" src="https://img.shields.io/badge/platform-Linux%20and%20macOS-5c6670">
   <img alt="Licence: Apache-2.0" src="https://img.shields.io/badge/licence-Apache--2.0-5c6670">
 </p>
 
-> **Alpha.** Haskap runs on Linux only. Expect bugs and changes.
+> **Alpha.** Haskap runs on Linux and macOS. Expect bugs and changes.
 
 ## What it does
 
@@ -37,8 +37,8 @@
 
 ## Install
 
-You need Linux on x86-64 with kernel 6.12 or later. ARM64 works from source but has not
-been verified end to end.
+On Linux you need x86-64 with kernel 6.12 or later. ARM64 works from source but has not
+been verified end to end. For the Mac app, see [macOS](docs/macos.md).
 
 ### Desktop app (.deb)
 
@@ -48,8 +48,15 @@ Download the `.deb` from [Releases](https://github.com/haskap-oss/haskap/release
 sudo apt install ./Haskap-0.6.0-alpha.1-linux-amd64.deb
 ```
 
-Open **Haskap OSS** from your application menu. On first start it installs what Haskap
-needs, then asks you to set up the owner. To remove it: `sudo apt remove haskap-desktop`.
+Open **Haskap OSS** from your application menu. On first start it checks this computer and
+asks which size to install (**Light**, **Medium** or **Full**); nothing is installed until you
+choose. Then it asks you to set up the owner. To remove it: `sudo apt remove haskap-desktop`.
+
+### Mac app
+
+The Mac app runs natively, with no virtual machine. Download it from
+[Releases](https://github.com/haskap-oss/haskap/releases), then read [macOS](docs/macos.md)
+for the first open, what runs on a Mac and how runs are confined.
 
 ### From source
 
@@ -66,8 +73,8 @@ installation. `./setup.sh --required-only` skips the catalog entries, and
 
 ## First start
 
-1. Become the owner: your email address, a password and an emailed code
-   ([Signing in](docs/access.md)).
+1. Become the owner: your Gmail address, a Haskap password, a Gmail app password, then the
+   code Haskap emails you ([Signing in](docs/access.md)).
 2. Connect a model in **Settings, Models**.
 3. Describe what you want in a new conversation.
 
@@ -78,6 +85,7 @@ installation. `./setup.sh --required-only` skips the catalog entries, and
 - [Model providers](docs/providers.md) and [provider rules](docs/providers-policy.md)
 - [Billing and limits](docs/billing-and-limits.md)
 - [Security](docs/security.md)
+- [macOS](docs/macos.md)
 - [Troubleshooting](docs/troubleshooting.md)
 - [All documentation](docs/README.md)
 

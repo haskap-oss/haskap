@@ -31,6 +31,7 @@
 
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import json
 import os
@@ -69,6 +70,32 @@ BINARIES = {
 }
 # Each binary's entry in config/toolchains.yaml.
 _DECLARED = {"codex": "codex", "kimi-code": "kimi_code", "claude-code": "claude_code"}
+
+
+# Returns: The installed copy of pinned binary ``toolchain`` ({"home", "binary", "version"}), or
+#   None. In the native Mac app with its workflows on, Codex is the publisher-verified native
+#   Codex (harness.subscription.native_codex), the one Haskap's own ChatGPT workflows run there;
+#   everywhere else the toolchain's own (BINARIES).
+def binary_found(toolchain: str) -> dict | None:
+    if toolchain == "codex":
+        from harness.subscription import native_codex
+
+        if native_codex.enabled():
+            return native_codex.installed()
+    return BINARIES[toolchain]()
+
+
+# Returns: Why ``entry`` is not installed as pinned, in the words a run's refusal gives.
+def not_installed(entry: Entry) -> str:
+    m = entry.manifest.install
+    if m.method == "binary" and m.toolchain == "codex":
+        from harness.subscription import native_codex
+
+        if native_codex.enabled():
+            return (f"{entry.manifest.name} runs on this Mac as the verified native Codex "
+                    f"{native_codex.VERSION}, which is not installed: choose Install for it "
+                    "in Settings > System > Tools on this Mac")
+    return f"{entry.manifest.name} is not installed as pinned"
 
 
 # Returns: The version config/toolchains.yaml pins for binary ``toolchain``, or "".
@@ -274,23 +301,65 @@ def _data_of(entry: Entry) -> list:
 # Writes the marker of ``entry``'s new installation ``work``: what it holds (_marker) and,
 # when anything was downloaded, where each download came from (``fetched``: sha256 to
 # "upstream", "mirror" or "store").
+# Errors: InstallError when a link stands where the marker goes (what is unpacked or built
+#   never makes the marker land outside ``work``).
 def _write_marker(entry: Entry, work: Path, fetched: dict[str, str]) -> None:
     marker = _marker(entry)
     if fetched:
         marker[FETCHED] = {"downloads": dict(fetched)}
-    (work / MARKER).write_text(json.dumps(marker, indent=2) + "\n")
+    _marker_write(work, json.dumps(marker, indent=2) + "\n")
 
 
 # Adds to the marker of the installation ``dest`` just made where its source was fetched
-# from (``source``: "upstream" or "mirror"). Nothing else in the marker changes.
+# from (``source``: "upstream" or "mirror"). Nothing else in the marker changes; a marker
+# that is a link is neither read nor written.
 def _note_source(dest: Path, source: str) -> None:
     path = Path(dest) / MARKER
     try:
+        if path.is_symlink():
+            return
         marker = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return
     marker.setdefault(FETCHED, {})["source"] = source
-    path.write_text(json.dumps(marker, indent=2) + "\n")
+    _marker_write(Path(dest), json.dumps(marker, indent=2) + "\n")
+
+
+# Writes ``text`` as the marker of installation folder ``folder``, never through a link (the
+# marker itself or the folder).
+# Errors: InstallError when either is a link.
+def _marker_write(folder: Path, text: str) -> None:
+    path = folder / MARKER
+    if folder.is_symlink() or path.is_symlink():
+        _refuse(f"refused: {path} is a link, which the installation never writes through")
+    with _open_new(path) as out:
+        out.write(text.encode())
+
+
+# Puts ``entry``'s new installation ``work`` in place at ``dest`` (its install_dir), holding
+# the entry's lock (_entry_lock), so two processes installing it never remove and rename over
+# each other. When ``dest`` already holds it as pinned (another process installed it while
+# this one was working), that one is kept and ``work`` is left to its temporary folder.
+def _replace(entry: Entry, work: Path, dest: Path) -> None:
+    with _entry_lock(entry):
+        if installed(entry) == dest:
+            return
+        shutil.rmtree(dest, ignore_errors=True)
+        work.rename(dest)
+
+
+# Holds ``entry``'s installation lock: an flock on .lock-<id> in the entries folder, beside
+# its own folder (which an uninstall renames aside), released when the block ends.
+@contextmanager
+def _entry_lock(entry: Entry):
+    lock = install_dir(entry).parent.parent / f".lock-{entry.id}"
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(lock, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
 
 
 # Returns: The installation of ``entry`` as pinned (its folder), or None when it is not
@@ -307,7 +376,7 @@ def installed(entry: Entry) -> Path | None:
             return None
         return entry.source_dir
     if m.method == "binary":
-        found = BINARIES[m.toolchain]()
+        found = binary_found(m.toolchain)
         return Path(found["home"]) if found else None
     if m.method == "release" and platform_key() not in m.release:
         return None
@@ -519,8 +588,7 @@ def _pip_venv(entry: Entry, *, index_url: str = "", data_url: str = "") -> str:
             _adapter_node_packages(entry, work, Path(tmp))
         _settle_for_mac(entry, work)
         _write_marker(entry, work, fetched)
-        shutil.rmtree(dest, ignore_errors=True)
-        work.rename(dest)
+        _replace(entry, work, dest)
     return (f"{entry.manifest.name} installed at {dest} (every dependency checked against "
             "the lockfile's hashes" + (", every data file against its sha256"
                                        if entry.manifest.install.data else "") + ")")
@@ -753,8 +821,7 @@ def _npm_ci(entry: Entry, *, index_url: str = "", data_url: str = "") -> str:
             _fetch_data(entry, work, Path(tmp), data_url, fetched)
         _settle_for_mac(entry, work)
         _write_marker(entry, work, fetched)
-        shutil.rmtree(dest, ignore_errors=True)
-        work.rename(dest)
+        _replace(entry, work, dest)
     built = (f", then built by {', '.join('npm run ' + s for s in m.build)}"
              if m.build else "")
     return (f"{entry.manifest.name} installed at {dest} (every package checked against the "
@@ -1193,10 +1260,13 @@ def _fetch_data(entry: Entry, work: Path, tmp: Path, data_url: str = "",
 #   only regular files and folders, each inside ``dest`` (no absolute path, no ".."),
 #   owner-writable, executable as recorded, and relative symbolic links that lead to a place
 #   inside what is unpacked (a macOS app's framework Versions/Current, as a Mac app's zip
-#   carries it), made last.
+#   carries it), made last. Nothing is placed where its folder, links followed, is not inside
+#   ``dest``, and no file is written through a link.
 #   With ``only``, just those members (and what is inside them) are unpacked.
 # Errors: InstallError naming the first member that is refused (nothing is written then).
 def _unzip(archive: Path, dest: Path, strip: int = 0, only: tuple[str, ...] = ()) -> None:
+    dest.mkdir(parents=True, exist_ok=True)
+    real = dest.resolve()
     with zipfile.ZipFile(archive) as z:
         members = [i for i in z.infolist() if _wanted(i.filename, only)]
         if only and not members:
@@ -1230,18 +1300,69 @@ def _unzip(archive: Path, dest: Path, strip: int = 0, only: tuple[str, ...] = ()
                 continue
             out = dest.joinpath(*parts)
             if info.is_dir():
+                _within(real, out, archive, parts)
                 out.mkdir(parents=True, exist_ok=True)
                 continue
+            _within(real, out.parent, archive, parts)
             out.parent.mkdir(parents=True, exist_ok=True)
-            with z.open(info) as src, out.open("wb") as dst:
+            with z.open(info) as src, _open_new(out) as dst:
                 shutil.copyfileobj(src, dst)
-            out.chmod(0o755 if (info.external_attr >> 16) & 0o111 else 0o644)
+                os.fchmod(dst.fileno(), 0o755 if (info.external_attr >> 16) & 0o111 else 0o644)
         for parts, target in links:
             out = dest.joinpath(*parts)
+            _within(real, out.parent, archive, parts)
             out.parent.mkdir(parents=True, exist_ok=True)
+            _within(real, out.parent, archive, parts)
             if out.is_symlink() or out.exists():
                 _refuse(f"refused: {archive.name} holds {'/'.join(parts)!r} twice")
+            # Where it leads from the folder it is really made in (an earlier link followed).
+            if not _inside(real, Path(os.path.realpath(out.parent)) / target):
+                _refuse(f"refused: {archive.name} holds {'/'.join(parts)!r}, a link that "
+                        "leads out of it")
             os.symlink(target, out)
+        # Each link, once all are made, still leads inside (a later one never turns it out).
+        for parts, _target in links:
+            if not _inside(real, dest.joinpath(*parts)):
+                _refuse(f"refused: {archive.name} holds {'/'.join(parts)!r}, a link that "
+                        "leads out of it")
+
+
+# Returns: Whether ``path``, every link on its way followed, is ``root`` (a real path) or
+#   inside it.
+def _inside(root: Path, path) -> bool:
+    found = os.path.realpath(path)
+    return found == str(root) or found.startswith(str(root) + os.sep)
+
+
+# Refuses member ``parts`` of ``archive`` when ``path`` (where it goes, or its folder), links
+# followed, is not inside ``root``: an earlier member's link never carries a later one out.
+# Errors: InstallError.
+def _within(root: Path, path: Path, archive: Path, parts) -> None:
+    if not _inside(root, path):
+        _refuse(f"refused: {archive.name} holds {'/'.join(parts)!r}, which a link in it "
+                "carries out of it")
+
+
+# Returns: File ``path`` opened for writing (created, or emptied), never through a link at
+#   ``path`` itself.
+# Errors: OSError (ELOOP when ``path`` is a link).
+def _open_new(path: Path):
+    return os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW,
+                             0o644), "wb")
+
+
+# Sets the mode of file ``path`` in installation folder ``work`` to ``mode``, never through a
+# link: neither ``path`` itself nor a folder on its way that leads out of ``work``.
+# Errors: InstallError when one would be followed out; OSError when ``path`` is a link.
+def _chmod_inside(work: Path, path: Path, mode: int) -> None:
+    if not _inside(work.resolve(), path.parent):
+        _refuse(f"refused: {path.relative_to(work)} is reached through a link that leads out of "
+                "its installation")
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    try:
+        os.fchmod(fd, mode)
+    finally:
+        os.close(fd)
 
 
 # Returns: Whether archive member ``name`` is one of ``only`` or inside one (every member
@@ -1257,7 +1378,14 @@ def _wanted(name: str, only: tuple[str, ...]) -> bool:
 #   out (and, with ``only``, just those members): tarfile's "data" filter (no absolute
 #   path, nothing leading out by a path or a link, no special file), applied again after a
 #   member is renamed, so a link is checked where it lands.
+# Errors: InstallError when this Python lacks os.path.ALLOW_MISSING: its tarfile data filter has
+#   bypasses (CVE-2025-4517, CVE-2025-4138, CVE-2025-4330) that the fixed patch releases close.
 def _tar_filter(strip: int, only: tuple[str, ...] = ()):
+    if not hasattr(os.path, "ALLOW_MISSING"):
+        _refuse("refused: this Python's tarfile data filter has known bypasses (CVE-2025-4517, "
+                "CVE-2025-4138, CVE-2025-4330); update Python to its latest patch release and "
+                "run this again")
+
     def keep(member: tarfile.TarInfo, dest: str) -> tarfile.TarInfo | None:
         if not _wanted(member.name, only):
             return None
@@ -1308,7 +1436,7 @@ def _release(entry: Entry, *, index_url: str = "") -> str:
         if not prog.is_file() or prog.is_symlink():
             _refuse(f"refused: {entry.manifest.name}'s download holds no "
                     f"{prog.relative_to(work)}")
-        prog.chmod(0o755)
+        _chmod_inside(work, prog, 0o755)
         # Each program it gives its host as a pack tool too: a helper published as a bare
         # program (VHS's ttyd) is kept as a plain file, which could not be run.
         for tool in _pack_tools(entry, work, here):
@@ -1332,8 +1460,7 @@ def _release(entry: Entry, *, index_url: str = "") -> str:
             _environments_into(entry, uv, work, Path(tmp), "", index_url)
         _settle_for_mac(entry, work, programs=[prog, *_pack_tools(entry, work, here)])
         _write_marker(entry, work, sources)
-        shutil.rmtree(dest, ignore_errors=True)
-        work.rename(dest)
+        _replace(entry, work, dest)
     return (f"{entry.manifest.name} {entry.manifest.upstream.tag} installed at {dest} "
             "(every download checked against its pinned sha256)")
 
@@ -1640,20 +1767,22 @@ def uninstall(entry: Entry) -> Path | None:
     folder = install_dir(entry).parent
     if folder.name != entry.id or folder.parent.name != "entries" or folder.is_symlink():
         _refuse(f"refused: {folder} is not where {name}'s installation is kept")
-    if not folder.exists():
+    # Held under the entry's lock (as _replace holds it), so no install is replacing the folder.
+    with _entry_lock(entry):
+        if not folder.exists():
+            _prune_data(entry, folder.parent)
+            return None
+        if not folder.is_dir():
+            _refuse(f"refused: {folder} is not a folder")
+        real = folder.resolve()
+        if entry.source_dir is not None:
+            src = Path(entry.source_dir).resolve()
+            if src == real or real in src.parents or src in real.parents:
+                _refuse(f"refused: {folder} holds {name}'s pinned source, which is never removed")
+        aside = folder.with_name(f".removing-{entry.id}-{os.urandom(4).hex()}")
+        folder.rename(aside)
+        _remove_tree(aside)
         _prune_data(entry, folder.parent)
-        return None
-    if not folder.is_dir():
-        _refuse(f"refused: {folder} is not a folder")
-    real = folder.resolve()
-    if entry.source_dir is not None:
-        src = Path(entry.source_dir).resolve()
-        if src == real or real in src.parents or src in real.parents:
-            _refuse(f"refused: {folder} holds {name}'s pinned source, which is never removed")
-    aside = folder.with_name(f".removing-{entry.id}-{os.urandom(4).hex()}")
-    folder.rename(aside)
-    _remove_tree(aside)
-    _prune_data(entry, folder.parent)
     return folder
 
 

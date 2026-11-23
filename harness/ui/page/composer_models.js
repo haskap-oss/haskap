@@ -35,7 +35,8 @@
 //                                 the list names it (else the name Haskap kept; never its id), or
 //                                 '' until the last lists were read (load(cid) reads them, cheaply)
 //   title(cid) -> string          the chip's tooltip: the plan's full name and the model's id
-//                                 ("Claude Max 20x · claude-opus-5-5")
+//                                 ("Claude Max 20x · claude-opus-5-5"), then, on a backup, why
+//                                 (the answer's "note"; also the first line under the list)
 //   modelId(cid) -> string        the model's id ("claude-opus-5-5")
 //   load(cid) -> Promise          reads the last lists (no client asked) for the label
 //   fill(holder, {cid, close, extra, onChange, profile, save, effort})   draws the pop-up into
@@ -134,6 +135,7 @@
 .cmp-mm-extra{font-size:12px;color:var(--dim);overflow-wrap:anywhere}.cmp-mm-extra:empty{display:none}
 .cmp-mm-extra a{display:inline-block}
 .cmp-mm-said{margin:0;font-size:12px;color:var(--st-failed)}.cmp-mm-said:empty{display:none}
+.cmp-mm-note{margin:0 0 4px;font-size:12px;color:var(--ink)}
 @media (max-width:620px){.cmp-models .cmp-mm-search{font-size:16px}}
 @media (max-width:420px){.cmp-mm-seg button{padding:0 7px}.cmp-mm-effort-head{width:100%}}
 `;
@@ -207,7 +209,7 @@
   function title(cid) {
     const v = seen.get(cid || ''), at = v ? rowOfView(v) : null;
     const plan = (at && at.sec && at.sec.name) || ((v && v.current) || {}).plan || '';
-    return [plan, modelId(cid)].filter(Boolean).join(' · ');
+    return [plan, modelId(cid)].filter(Boolean).join(' · ') + (v && v.note ? '\n' + v.note : '');
   }
   const loading = new Map();
   // Conversations whose last read failed ('' is the home).
@@ -631,6 +633,9 @@
         if (off.length > 12) ul.append(make('li', null, 'And ' + (off.length - 12) + ' more: each one’s reason is in its row’s tooltip.'));
         d.append(ul); foot.append(d);
       }
+      // Haskap's own model can't be used now and a backup answers instead: why, in one line
+      // ("Claude isn't connected, so this uses GPT-6.1 Sol."; harness.ui.model_picker.models).
+      if (v.note && !adding) { const n = make('p', 'cmp-mm-note', v.note); n.dataset.part = 'composer-model-fallback'; foot.prepend(n); }
       if (o.extra) { o.extra.classList.add('cmp-mm-extra'); foot.append(o.extra); }
       foot.append(said);
     }

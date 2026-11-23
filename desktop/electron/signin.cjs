@@ -103,9 +103,15 @@ async function openTerminal({platform=process.platform,backend,tmpdir=os.tmpdir(
     fsApi.writeFileSync(file,spec.content,{mode:spec.mode,flag:'wx'});fsApi.chmodSync(file,spec.mode);
     const [command,args,options]=spec.kind==='mac'?['/usr/bin/open',['-a','Terminal',file],{}]:spec.kind==='linux'?linuxTerminal(file,fsApi):['cmd.exe',['/d','/s','/c','start "" "'+file+'"'],{windowsVerbatimArguments:true}];
     const child=spawnFn(command,args,{stdio:'ignore',detached:true,shell:false,...options});
-    await new Promise((resolve,reject)=>{child.once('error',reject);child.once('exit',code=>code?reject(Error('The terminal could not be opened (exit '+code+').')):resolve());});
+    // Opened means the terminal process started; how the sign-in then went is a separate answer (exited), because a failed
+    // or cancelled `claude auth login` makes the terminal exit non-zero and that is not a failure to open it.
+    // On macOS and Windows the command is a launcher (open, start) that returns at once: its exit code is whether
+    // the terminal opened, so a non-zero one is still a failure to open it.
+    let started=false,finish;const exited=new Promise(resolve=>{finish=resolve;});
+    if(spec.kind!=='linux')await new Promise((resolve,reject)=>{child.once('error',reject);child.once('exit',code=>code?reject(Error('The terminal could not be opened (exit '+code+').')):(finish({code:0}),resolve()));});
+    else await new Promise((resolve,reject)=>{child.once('spawn',()=>{started=true;resolve();});child.once('error',error=>{if(started)finish({code:null,error});else reject(error);});child.once('exit',(code,signal)=>finish({code,signal}));});
     child.unref?.();
-    return{directory,file,kind:spec.kind};
+    return{directory,file,kind:spec.kind,exited};
   }catch(error){try{fsApi.rmSync(directory,{recursive:true,force:true});}catch(_){}throw error;}
 }
 module.exports={SUPPORTED_VERSION,DOCKER_COMMAND,MAC_CANDIDATES,APP_CANDIDATE,MAC_ARGS,PUBLISHED_SHA256,shellQuote,macClaudeBinary,macScript,windowsScript,plan,available,linuxTerminal,openTerminal};

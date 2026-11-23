@@ -49,3 +49,76 @@ def test_no_scope_outside_the_users_manager(monkeypatch):
 def test_only_haskaps_own_units_are_read():
     assert memory_limit._cgroup("sshd") is None
     assert memory_limit._cgroup("haskap-entry-x-../../etc") is None
+
+
+def test_the_managers_variables_reach_systemd_run_alone_not_the_entry(monkeypatch):
+    import dataclasses
+    import os
+    import socket
+    from types import SimpleNamespace
+
+    from harness.entries import broker
+
+    bus = {"XDG_RUNTIME_DIR": "/run/user/1000", "DBUS_SESSION_BUS_ADDRESS": "unix:path=/bus"}
+    monkeypatch.setattr(memory_limit, "argv", lambda *_a, **_k: ["systemd-run", "--"])
+    monkeypatch.setattr(memory_limit, "Watch", lambda *_a: object())
+    monkeypatch.setattr(memory_limit, "bus_env", lambda: dict(bus))
+    seen: dict = {}
+
+    class Started(Exception):
+        pass
+
+    def popen(cmd, env, **_k):
+        seen["start"] = env
+        return SimpleNamespace(pid=1)
+
+    def write_env(fd, env):
+        os.close(fd)
+        seen["entry"] = env
+        raise Started
+
+    monkeypatch.setattr(broker.subprocess, "Popen", popen)
+    monkeypatch.setattr(broker, "_write_env", write_env)
+
+    @dataclasses.dataclass
+    class Layout:
+        env_fd: int = -1
+        env_python: str = ""
+
+    got = SimpleNamespace(layout=Layout(), cmd=lambda: ["/bin/true"], env={"A": "1"},
+                          tokens={"T": "hx-t"}, memory_mb=64, tasks_max=0,
+                          entry=SimpleNamespace(id="e"), signin=None, stack=None, mac=None,
+                          program_env=lambda env: env)
+    b = object.__new__(broker.Broker)
+    b.display_for = lambda _r: None
+    b.browser_for = lambda _r, _e: None
+    b._exec_guard = lambda _g, _r: None
+    b._launch = lambda _r, **_k: got
+    ours, theirs = socket.socketpair()
+    with ours:
+        ours.sendall(b'{"op": "launch"}\n')
+        with pytest.raises(Started):
+            b._serve(theirs)
+    # systemd-run is given the bus; the entry's own environment (its descriptor) is not.
+    assert seen["start"] == {**broker.START_ENV, **bus}
+    assert seen["entry"]["T"] == "hx-t"
+    assert not set(seen["entry"]) & set(memory_limit.BUS_VARS)
+
+
+# A browser process spawned out of its jail's groups (posix_spawn with SETSID) is still held to
+# the polled limit: the jail's policy mark finds it.
+def test_polled_limit_counts_marked_processes():
+    from harness.runtime.memory_limit import PolledLimit
+
+    rows = {50: {"ppid": 1, "pgrp": 50, "state": "S"},
+            51: {"ppid": 50, "pgrp": 50, "state": "S"},
+            60: {"ppid": 1, "pgrp": 60, "state": "S"}}      # left the group, parent gone
+    asked: list = []
+
+    def marked(mark, got):
+        asked.append(mark)
+        return {60: got[60]}
+
+    limit = PolledLimit(50, 100, table=lambda: rows, mark="e" * 32, marked=marked)
+    assert limit.members() == {50, 51, 60} and asked == ["e" * 32]
+    assert PolledLimit(50, 100, table=lambda: rows).members() == {50, 51}

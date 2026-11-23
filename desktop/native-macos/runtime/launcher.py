@@ -262,6 +262,24 @@ def serve(source: Path, data: Path, port: int, output) -> int:
 MARKS = {"ok": "[ok]  ", "warn": "[!!]  ", "missing": "[--]  "}
 
 
+def chatgpt_connection_check() -> tuple[str, str, str, str]:
+    """The ChatGPT plan's connection row: one TLS handshake inside Codex's own policy.
+
+    ``native_codex.tls_control`` (fresh; nothing but the handshake is sent). A
+    warning, never a blocking item: it decides ChatGPT turns, not agent isolation.
+    """
+    name = "ChatGPT plan connection"
+    try:
+        from harness.subscription import native_codex
+
+        why = native_codex.tls_control(fresh=True)
+    except Exception as exc:  # noqa: BLE001 - report the failure type only
+        why = f"the connection check failed ({type(exc).__name__})"
+    if not why:
+        return ("ok", name, "a secure connection to chatgpt.com works inside Codex's sandbox", "")
+    return ("warn", name, why, "ChatGPT turns would fail to connect; run scripts/macos_tls_probe.py")
+
+
 def doctor(source: Path, output) -> int:
     """Run the real native isolation probes and print a READINESS report.
 
@@ -280,6 +298,8 @@ def doctor(source: Path, output) -> int:
         print(f"NATIVE ISOLATION CHECK FAILED ({type(exc).__name__}); agent execution stays blocked",
               file=output)
         return 2
+    if sys.platform == "darwin":
+        checks = [*checks, chatgpt_connection_check()]
     print("READINESS", file=output)
     for status, name, detail, *action in checks:
         print(f"  {MARKS[status]}{name:<34} {detail}", file=output)

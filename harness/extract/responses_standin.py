@@ -246,7 +246,10 @@ class ResponsesStandIn:
 
             # Answers a Responses request with the script's next reply.
             def do_POST(self):
-                length = int(self.headers.get("Content-Length") or 0)
+                try:
+                    length = max(0, int(self.headers.get("Content-Length") or 0))
+                except ValueError:
+                    length = 0
                 raw = self.rfile.read(length) if length else b""
                 if (self.headers.get("Content-Encoding") or "").lower() == "zstd":
                     import zstandard
@@ -257,7 +260,7 @@ class ResponsesStandIn:
                     return
                 try:
                     body = json.loads(raw or b"{}")
-                except ValueError:
+                except (ValueError, RecursionError):
                     body = {"_raw": raw[:200].decode(errors="replace")}
                 headers = {k.lower(): v for k, v in self.headers.items()
                            if k.lower() != "authorization"}

@@ -146,6 +146,11 @@ def _start(state, e, point: str, jobs: list, doc: dict, now: float) -> tuple[str
     from harness.entries import services
     from harness.ui import host_runs
 
+    # One scheduled run at a time: a second would be given all that is left of the one
+    # limit while the first still spends from it. The job stays due and goes in the next run.
+    if any((services._describe(state, r) or {}).get("state") == "running"
+           for r in doc["runs"][-5:]):
+        return (e.id, "", "an earlier scheduled run is still going")
     name = services.short_name(e)
     first = min(str(j.get("next")) for j in jobs)
     at = plain_time(_when(first), now).split(" ")[-1] or first

@@ -1,8 +1,10 @@
 # tests/entries/test_pkg_unpack.py
 # Purpose: Checks unpacking a macOS installer package (harness.entries.pkg_unpack, manifest
 #   unpack "pkg"): each Payload's files (gzip or pbzx cpio, odc and newc) written into the
-#   target with ``strip`` and ``only``, a link inside kept, a hard link kept as a copy, and a
-#   path or link leading out, or a special file, refused; its scripts never read.
+#   target with ``strip`` and ``only`` (named before ``strip``; one it holds none of refused),
+#   a link inside kept, a hard link kept as a copy (its data on its first name, odc, or its
+#   last, newc), and a path or link leading out (by a chain of links too), or a special file,
+#   refused; its scripts never read.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -74,8 +76,9 @@ def test_each_payload_is_unpacked_with_strip_and_only(tmp_path):
     b = _pbzx(_newc([("./Editor/Data/x.txt", FILE, b"newc", 5, 1)]))
     pkg = tmp_path / "a.pkg"
     pkg.write_bytes(_xar([a, b]))
-    n = pkg_unpack.unpack(pkg, tmp_path / "out", strip=1, only=("Unity", "Current", "Data",
-                                                                 "Unity-copy"))
+    n = pkg_unpack.unpack(pkg, tmp_path / "out", strip=1,
+                          only=("Editor/Unity", "./Editor/Current", "Editor/Data",
+                                "Editor/Unity-copy"))
     out = tmp_path / "out"
     assert (out / "Unity").read_bytes() == b"ELF" and (out / "Unity-copy").read_bytes() == b"ELF"
     assert (out / "Current").is_symlink() and (out / "Current").read_bytes() == b"ELF"
@@ -103,3 +106,49 @@ def test_a_file_that_is_not_a_package_is_refused(tmp_path):
     f.write_bytes(b"PK\x03\x04 not a xar")
     with pytest.raises(pkg_unpack.PkgError, match="xar"):
         pkg_unpack.unpack(f, tmp_path / "out")
+
+
+def test_only_names_members_before_strip_and_one_it_holds_none_of_is_refused(tmp_path):
+    pkg = tmp_path / "d.pkg"
+    pkg.write_bytes(_xar([gzip.compress(_odc([("./Editor/Unity", FILE, b"ELF", 1, 1),
+                                              ("./Unity", FILE, b"top", 2, 1)]))]))
+    out = tmp_path / "out"
+    assert pkg_unpack.unpack(pkg, out, strip=1, only=("Editor/Unity",)) == 1
+    assert (out / "Unity").read_bytes() == b"ELF"
+    with pytest.raises(pkg_unpack.PkgError, match="none of"):
+        pkg_unpack.unpack(pkg, tmp_path / "out2", strip=1, only=("Editor/Nothing",))
+
+
+def test_a_newc_hard_link_gets_its_data_from_its_last_name(tmp_path):
+    pkg = tmp_path / "e.pkg"
+    pkg.write_bytes(_xar([gzip.compress(_newc([("first", FILE, b"", 7, 2),
+                                               ("second", FILE, b"payload", 7, 2),
+                                               ("empty-a", FILE, b"", 8, 2),
+                                               ("empty-b", FILE, b"", 8, 2)]))]))
+    out = tmp_path / "out"
+    assert pkg_unpack.unpack(pkg, out) == 4
+    assert (out / "first").read_bytes() == b"payload" == (out / "second").read_bytes()
+    assert (out / "empty-a").read_bytes() == b"" == (out / "empty-b").read_bytes()
+
+
+@pytest.mark.parametrize("last", [("a/b/c/evil", FILE, b"pwned", 4, 1),
+                                  ("a/b/c/link", LINK, b"evil", 4, 1),
+                                  ("a/b/c/dir", DIR, b"", 4, 1)])
+def test_a_chain_of_links_never_carries_a_member_out(tmp_path, last):
+    pkg = tmp_path / "f.pkg"
+    pkg.write_bytes(_xar([gzip.compress(_odc([("a", DIR, b"", 1, 1),
+                                              ("a/b", LINK, b"..", 2, 1),
+                                              ("a/b/c", LINK, b"..", 3, 1), last]))]))
+    target = tmp_path / "out" / "target"
+    with pytest.raises(pkg_unpack.PkgError):
+        pkg_unpack.unpack(pkg, target)
+    assert sorted(p.name for p in (tmp_path / "out").iterdir()) == ["target"]
+
+
+def test_a_link_turned_out_by_a_later_link_is_refused(tmp_path):
+    pkg = tmp_path / "g.pkg"
+    pkg.write_bytes(_xar([gzip.compress(_odc([("L", LINK, b"x/..", 1, 1),
+                                              ("x", LINK, b".", 2, 1),
+                                              ("L2", LINK, b"L/..", 3, 1)]))]))
+    with pytest.raises(pkg_unpack.PkgError, match="leads outside"):
+        pkg_unpack.unpack(pkg, tmp_path / "out")

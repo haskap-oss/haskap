@@ -253,7 +253,7 @@ class PolledLimit:
 
     def __init__(self, root: int, limit_mb: int, *, tasks_max: int | None = None,
                  interval: float = POLL_S, table=None, footprint=None, kill=None,
-                 killpg=None, on_exceeded=None) -> None:
+                 killpg=None, on_exceeded=None, mark: str = "", marked=None) -> None:
         import os
 
         self.root, self.limit_mb = int(root), int(limit_mb)
@@ -267,6 +267,11 @@ class PolledLimit:
         self._footprint = footprint or globals()["footprint"]
         self._kill, self._killpg = kill or os.kill, killpg or os.killpg
         self.on_exceeded = on_exceeded
+        # The jail's policy mark (macos_seatbelt.mark_rules) and what reads the processes under
+        # it (macos_process.jail_members): one posix_spawned out of the jail's groups is still
+        # held to the limit.
+        self.mark = mark
+        self._marked = marked
         self.peak_mb = 0
         self.oom = False
         self.too_many = False
@@ -297,6 +302,13 @@ class PolledLimit:
                 self._groups.add(pg)
         found |= {pid for pid, row in rows.items()
                   if int(row.get("pgrp") or 0) in self._groups and row.get("state") != "Z"}
+        if self.mark:
+            marked = self._marked
+            if marked is None:
+                from harness.runtime import macos_process
+
+                marked = macos_process.jail_members
+            found |= set(marked(self.mark, rows))
         return found
 
     # Reads the jail once: its footprint and number of processes, and ends it when either is

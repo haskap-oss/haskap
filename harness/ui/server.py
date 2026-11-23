@@ -3391,6 +3391,14 @@ def classify_turn_failure(code: int, err: str, session, allowance: float | None)
     return out("failed", "The agent's turn failed.", recovery="Retry this saved message.")
 
 
+# Returns: The request's Content-Length, 0 when it is missing, not a number or negative.
+def _content_length(headers) -> int:
+    try:
+        return max(0, int(headers.get("Content-Length") or 0))
+    except ValueError:
+        return 0
+
+
 # Answers one HTTP request. Every request is checked for a loopback Host header (or the
 # remote-access address through the gateway) first, then the few public routes are
 # answered, and everything else only with the owner's session (_locked); a POST, PUT or
@@ -3399,6 +3407,10 @@ def classify_turn_failure(code: int, err: str, session, allowance: float | None)
 class Handler(BaseHTTPRequestHandler):
     server_version = "haskap-ai-ui"
     state: UIState
+    # Seconds a read or write may stall before the connection is dropped, so a client that
+    # stops sending cannot hold a thread for ever. The UI has no event streams or long polls
+    # (answers are sent whole), so no route needs longer.
+    timeout = 60
 
     # ---- plumbing --------------------------------------------------------
 
@@ -3539,12 +3551,12 @@ class Handler(BaseHTTPRequestHandler):
     # Returns the request's JSON object, or {} when there is none, it is over ``limit`` bytes
     # (MAX_BODY unless a route reads more), or it is not a JSON object.
     def _body(self, limit: int = MAX_BODY) -> dict:
-        length = int(self.headers.get("Content-Length") or 0)
+        length = _content_length(self.headers)
         if length <= 0 or length > limit:
             return {}
         try:
             obj = json.loads(self.rfile.read(length))
-        except ValueError:
+        except (ValueError, RecursionError):   # deeply nested JSON overflows the parser's stack
             return {}
         return obj if isinstance(obj, dict) else {}
 
@@ -3561,11 +3573,11 @@ class Handler(BaseHTTPRequestHandler):
         return self.headers.get(sr.SETUP_HEADER)
 
     # Returns the browser's address for the sign-in rate limits: the gateway's
-    # X-Forwarded-For for a request it forwarded to the remote-access address, else the
+    # X-Forwarded-For (its last entry, the one the gateway wrote) for a request it forwarded to the remote-access address, else the
     # connection's; for the sign-in steps and forwarded requests the caller's PID namespace
     # is appended, so a sandboxed caller's failed sign-ins count against itself.
     def _client(self) -> str:
-        fwd = (self.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
+        fwd = (self.headers.get("X-Forwarded-For") or "").split(",")[-1].strip()
         if fwd and self._via_gateway():
             return fwd
         address = self.client_address[0]
@@ -4315,14 +4327,14 @@ class Handler(BaseHTTPRequestHandler):
             # it), with the file base64-encoded; read here, before the small
             # JSON body parser, and only up to the configured size.
             return self._json(*self.state.upload_attachment(
-                int(self.headers.get("Content-Length") or 0), self.rfile))
+                _content_length(self.headers), self.rfile))
         if path == "/api/voice/transcribe":
             # Voice input (harness.voice.route): JSON like every other write, the clip
             # base64-encoded; read there, before the small JSON body parser, up to its limit.
             from harness.voice import route as voice_route
 
             return self._json(*voice_route.answer(
-                int(self.headers.get("Content-Length") or 0), self.rfile))
+                _content_length(self.headers), self.rfile))
         if path in ("/api/voice/call", "/api/voice/voices"):
             # The voice call (harness.voice.call_route): JSON like every other write, the
             # microphone's pieces base64-encoded; read there, before the small JSON body
@@ -4330,7 +4342,7 @@ class Handler(BaseHTTPRequestHandler):
             from harness.voice import call_route
 
             return self._json(*call_route.post(
-                path, int(self.headers.get("Content-Length") or 0), self.rfile, self.state))
+                path, _content_length(self.headers), self.rfile, self.state))
         if path == "/api/agents/import-workflows":
             # Import a workflow (Agents and workflows): read before the small JSON body parser,
             # as an import file may be larger (harness.ui.agents_page.import_workflows).
@@ -4881,6 +4893,11 @@ class _UIServer(ThreadingHTTPServer):
             state.stop_turns()
         if state is not None and hasattr(state, "stop_control"):
             state.stop_control()
+        if sys.platform == "darwin":
+            # This Mac's Linux VM stops with the app (it starts again when a step needs it).
+            from harness.machines import local_vm
+
+            local_vm.stop_on_quit()
 
     # Stops serving, then releases the runs.
     def shutdown(self) -> None:

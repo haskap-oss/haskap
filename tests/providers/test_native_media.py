@@ -182,3 +182,9 @@ def test_what_cannot_be_priced_or_paid_is_refused_unsent(tmp_path, monkeypatch, 
     assert up.seen == [] and code in (400, 403, 502)
     assert {"no-price": "no price is pinned", "no-key": "no upstream key for glm"}[case] in \
         json.loads(out)["error"]["message"]
+
+
+def test_a_media_request_nested_past_the_parser_is_refused_as_not_json():
+    deep = b"[" * 100000 + b"]" * 100000
+    with pytest.raises(nm.MediaError):
+        nm.read("dashscope", "image", deep)

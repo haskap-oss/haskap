@@ -161,21 +161,72 @@ def _relative(name: str, strip: int) -> str | None:
     return "/".join(parts[strip:])
 
 
-# Returns: Whether ``rel`` (already stripped) is one of ``only`` or inside one.
+# Returns: Whether ``rel`` (before ``strip``) is one of ``only`` or inside one.
 def _wanted(rel: str, only: tuple[str, ...]) -> bool:
-    return not only or any(rel == o or rel.startswith(o.rstrip("/") + "/") for o in only)
+    parts = PurePosixPath(rel).parts
+    return not only or any(parts[:len(PurePosixPath(o).parts)] == PurePosixPath(o).parts
+                           for o in only)
+
+
+# Returns: Whether ``path``, every link on its way followed, is ``target`` or inside it.
+def _inside(target: Path, path) -> bool:
+    real = os.path.realpath(path)
+    return real == str(target) or real.startswith(str(target) + os.sep)
+
+
+# Refuses ``dest`` (member ``name``) when its folder, every link already made on its way
+# followed, is not inside ``target``: a link made by an earlier member never carries a
+# later one out.
+# Errors: PkgError.
+def _check_parent(target: Path, dest: Path, name: str) -> None:
+    if not _inside(target, dest.parent):
+        raise PkgError(f"it names a path outside its folder (through a link): {name!r}")
+
+
+# Writes file ``dest`` (member ``name``) with mode ``mode`` from ``size`` bytes of stream
+# ``s``, or, with ``copy_of``, as a copy of that file written before; its folder checked
+# (_check_parent), and never written through a link at ``dest`` itself.
+# Errors: PkgError.
+def _write(target: Path, dest: Path, name: str, mode: int, s=None, size: int = 0,
+           copy_of: Path | None = None) -> None:
+    _check_parent(target, dest, name)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    _check_parent(target, dest, name)
+    if dest.is_symlink():
+        dest.unlink()
+    fd = os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "wb") as out:
+        if copy_of is not None:
+            with open(copy_of, "rb") as src:
+                shutil.copyfileobj(src, out, CHUNK)
+        else:
+            left = size
+            while left:
+                b = s.read(min(CHUNK, left))
+                if not b:
+                    raise PkgError("its Payload ends early")
+                out.write(b)
+                left -= len(b)
+        os.fchmod(out.fileno(), (mode & 0o755) | 0o600)
 
 
 # Unpacks every Payload of package ``pkg`` into ``target``, each path with its first ``strip``
-# folders left out and only the members ``only`` names (paths after ``strip``; () is all).
+# folders left out and only the members ``only`` names (paths as the package names them,
+# before ``strip``; () is all). Every folder, link and file is placed only where the folder
+# it goes in, links followed, is inside ``target``, and a link only when it leads inside from
+# there. A hard link's data comes on its first name (odc) or its last (newc): a name without
+# it waits for the one with it.
 # Returns: The number of files written.
-# Errors: PkgError for a package that cannot be read, or a path or file it refuses.
+# Errors: PkgError for a package that cannot be read, a path or file it refuses, or an
+#   ``only`` it holds none of.
 def unpack(pkg: Path, target: Path, strip: int = 0, only: tuple[str, ...] = ()) -> int:
     target = target.resolve()
     target.mkdir(parents=True, exist_ok=True)
     written = 0
+    matched = False
     links: dict[tuple[int, int], Path] = {}
-    links_made: list[tuple[Path, str, str]] = []
+    waiting: dict[tuple[int, int], list[tuple[Path, str, int]]] = {}
+    made: list[tuple[Path, str]] = []
     with pkg.open("rb") as f:
         for offset, length, _enc in _payloads(f):
             s = _decompressed(_Window(f, offset, length))
@@ -184,70 +235,68 @@ def unpack(pkg: Path, target: Path, strip: int = 0, only: tuple[str, ...] = ()) 
                 if rel is None:
                     raise PkgError(f"it names a path outside its folder: {name!r}")
                 kind = mode & 0o170000
-                if not rel or not _wanted(rel, only):
+                if not _wanted(_relative(name, 0), only):
+                    _skip(s, size + pad)
+                    continue
+                matched = True
+                if not rel:
                     _skip(s, size + pad)
                     continue
                 dest = target / rel
                 if target not in dest.parents:
                     raise PkgError(f"it names a path outside its folder: {name!r}")
                 if kind == 0o040000:
+                    if not _inside(target, dest):
+                        raise PkgError(f"it names a path outside its folder (through a link): "
+                                       f"{name!r}")
                     dest.mkdir(parents=True, exist_ok=True)
                     _skip(s, size + pad)
                 elif kind == 0o120000:
                     link = _exactly(s, size).decode("utf-8", "surrogateescape")
                     _skip(s, pad)
-                    lead = (dest.parent / link)
-                    if link.startswith("/") or target not in Path(
-                            os.path.normpath(lead)).parents and Path(
-                            os.path.normpath(lead)) != target:
+                    _check_parent(target, dest, name)
+                    lead = Path(os.path.realpath(dest.parent)) / link
+                    if link.startswith("/") or not _inside(target, lead):
                         raise PkgError(f"its link {name!r} leads outside its folder")
-                    # Made last (_links), so no file is ever written through a link.
-                    links_made.append((dest, link, name))
-                elif kind == 0o100000:
                     dest.parent.mkdir(parents=True, exist_ok=True)
-                    if dest.is_symlink():
+                    _check_parent(target, dest, name)
+                    if dest.is_symlink() or dest.is_file():
                         dest.unlink()
+                    elif dest.exists():
+                        raise PkgError(f"its link {name!r} is also a folder")
+                    dest.symlink_to(link)
+                    made.append((dest, name))
+                elif kind == 0o100000:
                     if size == 0 and nlink > 1 and key in links:
-                        shutil.copyfile(links[key], dest)
+                        _write(target, dest, name, mode, copy_of=links[key])
+                    elif size == 0 and nlink > 1:
+                        # newc: its data comes on a later name of the same file.
+                        waiting.setdefault(key, []).append((dest, name, mode))
+                        _skip(s, pad)
+                        continue
                     else:
-                        with dest.open("wb") as out:
-                            left = size
-                            while left:
-                                b = s.read(min(CHUNK, left))
-                                if not b:
-                                    raise PkgError("its Payload ends early")
-                                out.write(b)
-                                left -= len(b)
+                        _write(target, dest, name, mode, s, size)
                         if nlink > 1:
                             links[key] = dest
+                            for w_dest, w_name, w_mode in waiting.pop(key, ()):
+                                _write(target, w_dest, w_name, w_mode, copy_of=dest)
+                                written += 1
                     _skip(s, pad)
-                    dest.chmod((mode & 0o755) | 0o600)
                     written += 1
                 else:
                     raise PkgError(f"it holds a special file, which is refused: {name!r}")
-    _links(target, links_made)
-    return written
-
-
-# Makes each symbolic link ``made`` names ((where, its text, its name in the package)) inside
-# ``target``, after every file is written: each where no link already leads (its folder is
-# the folder its path names), and each, once all are made, leading to a place inside
-# ``target`` even through the others (a link to a link that leads out is refused too).
-# Errors: PkgError naming the first that would lead out or be placed through another link.
-def _links(target: Path, made: list[tuple[Path, str, str]]) -> None:
-    for dest, link, name in made:
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        if os.path.realpath(dest.parent) != os.path.normpath(dest.parent):
-            raise PkgError(f"its link {name!r} would be made through another link")
-        if dest.is_symlink() or dest.is_file():
-            dest.unlink()
-        elif dest.exists():
-            raise PkgError(f"its link {name!r} is also a folder")
-        dest.symlink_to(link)
-    for dest, _link, name in made:
-        real = Path(os.path.realpath(dest))
-        if real != target and target not in real.parents:
+    # A hard link whose every name came without data is an empty file.
+    for names in waiting.values():
+        for w_dest, w_name, w_mode in names:
+            _write(target, w_dest, w_name, w_mode)
+            written += 1
+    if only and not matched:
+        raise PkgError(f"it holds none of {', '.join(only)}")
+    # Each link, once all are made, still leads inside (a later link never turns it out).
+    for dest, name in made:
+        if dest.is_symlink() and not _inside(target, dest):
             raise PkgError(f"its link {name!r} leads outside its folder")
+    return written
 
 
 def _skip(s, n: int) -> None:

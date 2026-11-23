@@ -176,6 +176,8 @@ select,input[type=text],input[type=email],input[type=number],input[type=search]{
 textarea{resize:none;line-height:1.5}
 textarea:focus,select:focus,input:focus{outline:none;border-color:var(--faint)}
 :focus-visible{outline:2px solid var(--link)!important;outline-offset:2px}
+/* A heading is focused by script when a page opens, so a screen reader starts there; it is not a control, so no ring. */
+h1[tabindex="-1"]:focus-visible,h2[tabindex="-1"]:focus-visible,h3[tabindex="-1"]:focus-visible,h4[tabindex="-1"]:focus-visible{outline:none!important}
 /* The shell is exactly the viewport: one row that cannot grow with its content,
    so the sidebar list and the transcript each scroll inside their own region
    and the page itself never does. */
@@ -291,9 +293,9 @@ textarea:focus,select:focus,input:focus{outline:none;border-color:var(--faint)}
 .side .repo-switch{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:1px;
   padding:6px 8px;border-radius:var(--r-box);text-align:left}
 .side .repo-switch .rs-name{font-size:13px;font-weight:500;color:var(--ink);max-width:100%;
-  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.side .repo-switch .rs-who{font-size:12px;color:var(--faint);max-width:100%;white-space:nowrap;
-  overflow:hidden;text-overflow:ellipsis}
+  overflow-wrap:anywhere;line-height:1.25}
+.side .repo-switch .rs-who{font-size:12px;color:var(--faint);max-width:100%;
+  overflow-wrap:anywhere;line-height:1.25}
 .side .repo-switch.needs .rs-who{color:var(--st-warning,#9a5b00)}
 .side .settings-link{display:flex;align-items:center;gap:6px;padding:6px 10px;border-radius:var(--r-box);
   color:var(--dim);text-decoration:none;font-size:13px}
@@ -978,7 +980,7 @@ table.spec-asserts tr.withdrawn td{color:var(--dim)}
 .settings-body.access .pcard > p{margin:0}
 @media (max-width:760px){.settings{grid-template-columns:minmax(0,1fr);gap:12px;padding-top:10px}
   .settings-nav{position:static}
-  .settings-nav ul{flex-direction:row;align-items:center;overflow-x:auto;gap:4px;padding-bottom:4px}
+  .settings-nav ul{flex-direction:row;flex-wrap:wrap;align-items:center;gap:4px;padding-bottom:4px}
   .settings-nav a{white-space:nowrap}
   .settings-nav li.sep{margin:0;padding:0;border:0;display:flex;gap:4px}
   .settings-nav li.sep .k{display:none}}
@@ -1284,7 +1286,7 @@ textarea,input{caret-color:var(--accent)}
 :focus-visible{outline-color:var(--link)!important;outline-offset:3px}a{text-underline-offset:3px}::selection{background:var(--accent-soft);color:var(--ink)}
 @media(max-width:1100px){.app{grid-template-columns:224px minmax(0,1fr);gap:16px;padding:14px}.thread{padding:0 30px}.composer{padding:10px 30px 18px}.empty h2{font-size:56px}.empty .step{min-width:130px}.empty .step .what .dim{font-size:10px}}
 @media(max-width:860px){.app{grid-template-columns:minmax(0,1fr);padding:10px;gap:0}.hdr{min-height:48px;padding:0 12px}.hdr .menu{border:0;background:var(--chrome);border-radius:min(9px,var(--r-cap))}body .side{inset:10px auto 10px 10px;width:min(284px,86vw);border-radius:min(18px,var(--r-cap));background:linear-gradient(135deg,var(--pearl-sheen),transparent 60%),var(--chrome)}.thread{padding:0 30px}.composer{padding:10px 30px 16px}.main:has([data-part=welcome]) .thread{max-width:690px}.empty h2{font-size:59px}.settings{grid-template-columns:150px minmax(0,1fr);gap:22px}}
-@media(max-width:620px){.chat{padding-top:24px}.settings{grid-template-columns:minmax(0,1fr);gap:18px}.settings-nav ul{display:flex;flex-wrap:nowrap;overflow-x:auto;gap:2px}.settings-nav a{padding:7px 9px}.thread{padding:0 18px}.composer{padding:10px 18px 12px}.empty h2{font-size:48px;max-width:14ch;margin-bottom:18px}.empty .welcome-copy{font-size:13px;max-width:36ch}.empty .steps{margin-top:25px;display:flex;flex-direction:column}.empty .step{flex:none;width:100%;min-width:0;padding:10px 0;gap:10px;align-items:center}.empty .step .what{display:flex;flex-direction:column;align-items:flex-start;gap:2px}.empty .step .what .dim{font-size:11px;margin:0;flex:none;line-height:1.55}.empty .step .step-title{font-size:11px}.empty .step > button{align-self:center}.prompt-ideas{margin-top:14px;gap:8px 0}.prompt-ideas button{font-size:11px;padding:0 9px;min-height:36px}.composer .box{border-radius:min(16px,var(--r-cap));padding:12px}.composer textarea{font-size:16px;min-height:46px}input[type=text],input[type=email],input[type=password],input[type=url],input[type=search],select{font-size:16px}.composer .opts,.composer .hint{font-size:10px}.main:has([data-part=welcome]) .chat{align-items:safe center}.empty{padding:26px 0 18px}.modal.signin .sheet{border-radius:min(18px,var(--r-cap))}}
+@media(max-width:620px){.chat{padding-top:24px}.settings{grid-template-columns:minmax(0,1fr);gap:18px}.settings-nav ul{display:flex;flex-wrap:wrap;gap:2px}.settings-nav a{padding:7px 9px}.thread{padding:0 18px}.composer{padding:10px 18px 12px}.empty h2{font-size:48px;max-width:14ch;margin-bottom:18px}.empty .welcome-copy{font-size:13px;max-width:36ch}.empty .steps{margin-top:25px;display:flex;flex-direction:column}.empty .step{flex:none;width:100%;min-width:0;padding:10px 0;gap:10px;align-items:center}.empty .step .what{display:flex;flex-direction:column;align-items:flex-start;gap:2px}.empty .step .what .dim{font-size:11px;margin:0;flex:none;line-height:1.55}.empty .step .step-title{font-size:11px}.empty .step > button{align-self:center}.prompt-ideas{margin-top:14px;gap:8px 0}.prompt-ideas button{font-size:11px;padding:0 9px;min-height:36px}.composer .box{border-radius:min(16px,var(--r-cap));padding:12px}.composer textarea{font-size:16px;min-height:46px}input[type=text],input[type=email],input[type=password],input[type=url],input[type=search],select{font-size:16px}.composer .opts,.composer .hint{font-size:10px}.main:has([data-part=welcome]) .chat{align-items:safe center}.empty{padding:26px 0 18px}.modal.signin .sheet{border-radius:min(18px,var(--r-cap))}}
 @media(max-height:740px) and (min-width:861px){.empty{padding:12px 0}.empty h2{font-size:52px;margin-bottom:16px}.empty .steps{margin-top:23px}.prompt-ideas{margin-top:12px}.composer{padding-bottom:12px}}
 @media(max-height:600px) and (min-width:861px){.side .top{padding:8px 12px 2px}.brand{padding-bottom:10px}.side .mainnav{margin:6px 0 4px}.side-search{padding-top:2px;padding-bottom:2px;min-height:44px}.side .foot{margin-bottom:6px;padding-top:6px}}
 @supports not(backdrop-filter:blur(1px)){.side,.composer .box,.modal.signin .sheet{background:var(--raised)}}
@@ -6851,7 +6853,9 @@ function updateComposerNow(){
       // The plan flow on the catalog (harness.ui.plan_runs): said once, before the first message.
       if ((po.catalog || {}).connection) { const cat = el('span', 'dim', ' It plans with the catalog’s open-source projects; a plan runs under Haskap’s controls.');
         cat.id = 'planner-catalog'; cat.dataset.part = 'planner-catalog'; line.append(cat); }
-      if (onBackup && ps.primary_note) { const pn = el('span', 'dim', ' ' + ps.primary_note + '.'); pn.id = 'planner-primary'; line.append(pn); }
+      // On a backup, why, in one plain line ("Claude isn't connected, so this uses GPT-6.1 Sol."):
+      // the model never changes without saying so.
+      if (onBackup && (ps.fallback_note || ps.primary_note)) { const pn = el('span', null, ' ' + (ps.fallback_note || ps.primary_note + '.')); pn.id = 'planner-primary'; pn.dataset.part = 'planner-fallback'; line.append(pn); }
       const ta = planLimit(); if (ta) line.append(' ', ta); }
     else if (plannerOpts) {
       // The sentence says where to go; the words "Agents and workflows" in it are the link.

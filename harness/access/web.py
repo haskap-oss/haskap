@@ -69,10 +69,20 @@ def _error(exc: LoginError) -> Result:
     return Result(exc.status, exc.body())
 
 
-# Returns: source[name] when it is a string, else "".
+# Returns: False for a string with a lone surrogate (valid JSON, but no UTF-8), else True.
+def _encodable(value) -> bool:
+    try:
+        if isinstance(value, str):
+            value.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+# Returns: source[name] when it is an encodable string, else "".
 def _one(source: dict | None, name: str) -> str:
     value = (source or {}).get(name, "")
-    return value if isinstance(value, str) else ""
+    return value if isinstance(value, str) and _encodable(value) else ""
 
 
 # Returns: The 401 Result for a request without a valid session.
@@ -122,6 +132,9 @@ class Access:
     # Step one of a sign-in (login.Logins.sign_in()).
     # Returns: 200 with the challenge view and binding, or the LoginError's Result.
     def sign_in(self, body: dict, *, client: str, origin: str) -> Result:
+        if not all(_encodable(v) for v in (body or {}).values()):
+            return Result(400, {"error": "That sign-in has characters that cannot be sent.",
+                                "reason": "input"})
         try:
             out = self.logins.sign_in(_one(body, "email"), _one(body, "password"),
                                       client=client, origin=origin)
