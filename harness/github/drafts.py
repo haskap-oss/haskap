@@ -63,6 +63,7 @@ import os
 import re
 import shutil
 import stat
+import sys
 import threading
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -1052,7 +1053,15 @@ def _in_flight(run_id: str, cid: str, rec: Mapping) -> bool:
         return False
     try:
         since = datetime.fromisoformat(str(by.get("since"))).timestamp()
-        os.kill(pid, 0)
+        if sys.platform == "win32":
+            # Never os.kill(pid, 0) there: it is no liveness check on Windows (signal 0 is
+            # CTRL_C_EVENT, and any other number ends the process).
+            from harness.runtime import windows_sandbox
+
+            if not windows_sandbox.process_alive(pid):
+                return False
+        else:
+            os.kill(pid, 0)
     except (ValueError, OSError):
         return False
     return datetime.now(UTC).timestamp() - since < DRAFT_SECONDS + 60

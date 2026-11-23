@@ -47,6 +47,10 @@ def test_ace_plan_read_write_deny():
     seal = ws.ace_plan("seal", True)
     assert seal.mode == ws.DENY_ACCESS and seal.mask & ws.DELETE and seal.mask & 0x2
     assert not seal.mask & 0x1                        # reading stays allowed
+    use = ws.ace_plan("use", False)
+    assert use.mode == ws.GRANT_ACCESS and use.inheritance == ws.NO_INHERITANCE
+    assert use.mask & ws.FILE_GENERIC_WRITE == ws.FILE_GENERIC_WRITE
+    assert not use.mask & (ws.DELETE | ws.FILE_DELETE_CHILD)
     pin = ws.ace_plan("pin", True)
     assert pin.mask == ws.DELETE and pin.inheritance == ws.NO_INHERITANCE
     deny = ws.ace_plan("deny", True)
@@ -57,6 +61,15 @@ def test_ace_plan_read_write_deny():
         assert plan.mask & 0xF0000000 == 0
     with pytest.raises(ValueError):
         ws.ace_plan("execute", True)
+
+
+def test_a_batch_file_is_never_started():
+    for program in ("npm.cmd", "x.BAT", "y.cmd. ", "z.bat."):
+        assert ws.is_batch(program)
+        with pytest.raises(ValueError, match="batch file"):
+            ws.command_line([program, "a & calc"])
+    assert not ws.is_batch("node.exe") and not ws.is_batch("cmd.exe.bak")
+    assert ws.command_line(["node.exe", "a b"]) == 'node.exe "a b"'
 
 
 def test_limits_become_extended_limit_information():
@@ -81,7 +94,8 @@ def test_limits_become_extended_limit_information():
 def test_ui_restrictions_cover_the_contract():
     for flag in (ws.JOB_OBJECT_UILIMIT_DESKTOP, ws.JOB_OBJECT_UILIMIT_GLOBALATOMS,
                  ws.JOB_OBJECT_UILIMIT_READCLIPBOARD, ws.JOB_OBJECT_UILIMIT_WRITECLIPBOARD,
-                 ws.JOB_OBJECT_UILIMIT_SYSTEMPARAMETERS, ws.JOB_OBJECT_UILIMIT_EXITWINDOWS):
+                 ws.JOB_OBJECT_UILIMIT_SYSTEMPARAMETERS, ws.JOB_OBJECT_UILIMIT_EXITWINDOWS,
+                 ws.JOB_OBJECT_UILIMIT_HANDLES):
         assert ws.UI_RESTRICTIONS & flag
 
 

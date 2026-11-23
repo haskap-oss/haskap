@@ -242,11 +242,15 @@ def is_in_use(copy_path: Path) -> bool | None:
         try:
             file_lock.flock(fd, file_lock.SH)
         except BlockingIOError:
+            os.close(fd)
             return True
         except OSError:
-            return None
-        finally:
             os.close(fd)
+            return None
+        # Let it go before closing: Windows expects a locked byte unlocked first.
+        with contextlib.suppress(OSError):
+            file_lock.flock(fd, file_lock.UN)
+        os.close(fd)
         return False
     if holder is None:
         # A lock file that will not parse. "No readable holder" is not "no
