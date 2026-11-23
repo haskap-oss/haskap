@@ -143,15 +143,16 @@ def detect_test_command(repo: Path, default: str) -> dict:
         evidence.append("pyproject.toml [tool.pytest]")
     if "[tool:pytest]" in _read(repo / "setup.cfg"):
         evidence.append("setup.cfg [tool:pytest]")
+    # Configured for pytest (its own files or sections), as against only Python test files or
+    # pytest named in a requirements file, which a JavaScript project may also carry.
+    configured = bool(evidence)
     for req in sorted(repo.glob("requirements*.txt"))[:5]:
         if "pytest" in _read(req).lower():
             evidence.append(f"pytest in {req.name}")
     if f["test_files"] and "Python" in f["languages"]:
         n = f["test_files"]
         evidence.append(f"{n} test file{'' if n == 1 else 's'} named test_*.py or *_test.py")
-    if evidence:
-        return {"command": default, "runner": "pytest", "source": "detected",
-                "evidence": evidence, "runtime": "python3"}
+    js = None
     pkg = _read(repo / "package.json")
     if pkg:
         try:
@@ -161,8 +162,16 @@ def detect_test_command(repo: Path, default: str) -> dict:
         if script and script.strip() != _NPM_PLACEHOLDER:
             _, runner, command = next(
                 (m for m in _JS_MANAGERS if (repo / m[0]).exists()), (None, "npm", "npm test"))
-            return {"command": command, "runner": runner, "source": "detected",
-                    "evidence": [f"package.json scripts.test: {script[:80]}"], "runtime": runner}
+            js = {"command": command, "runner": runner, "source": "detected",
+                  "evidence": [f"package.json scripts.test: {script[:80]}"], "runtime": runner}
+    # A project's own test script wins over Python files that are not set up for pytest.
+    if js is not None and not configured:
+        return js
+    if evidence:
+        return {"command": default, "runner": "pytest", "source": "detected",
+                "evidence": evidence, "runtime": "python3"}
+    if js is not None:
+        return js
     if (repo / "go.mod").exists():
         return {"command": "go test ./...", "runner": "go", "source": "detected",
                 "evidence": ["go.mod"], "runtime": "go"}

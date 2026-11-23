@@ -65,3 +65,17 @@ def test_a_missing_program_is_named():
     assert runner_error(127, "FOO=1 npm test") == (
         "npm is not installed on this computer, or not on the run's PATH")
     assert runner_error(127) == "the command was not found"
+
+
+# A JavaScript project with a few Python scripts and their tests (or pytest in a requirements
+# file) is tested with its own test script; one set up for pytest keeps pytest.
+def test_a_js_projects_own_script_wins_over_stray_python_tests(tmp_path):
+    from harness.decide.environment import detect_test_command
+
+    (tmp_path / "package.json").write_text('{"scripts": {"test": "node --test"}}')
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "scripts" / "test_tool.py").write_text("def test_x():\n    pass\n")
+    (tmp_path / "requirements-dev.txt").write_text("pytest\n")
+    assert detect_test_command(tmp_path, "pytest -q")["command"] == "npm test"
+    (tmp_path / "pytest.ini").write_text("[pytest]\n")
+    assert detect_test_command(tmp_path, "pytest -q")["command"] == "pytest -q"

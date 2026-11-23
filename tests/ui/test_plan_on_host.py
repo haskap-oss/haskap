@@ -272,6 +272,8 @@ def test_start_gives_the_run_the_projects_test_command(ui, world, monkeypatch): 
     # The command chosen with the project (the project picker's), when it is this window's.
     monkeypatch.setattr(state, "target_override", world["project"])
     monkeypatch.setattr(state, "test_command_override", "make check -- --fast")
+    # (The first run counted as ended, so this start is a new run.)
+    monkeypatch.setattr(plan_runs, "_live_run_of_plan", lambda *a: "")
     status, out = call(ui, "POST", f"/api/agents/c/{cid}/start", {**body, "request_id": "t-2"})
     assert status == 202, out
     argv = world["started"][-1]
@@ -375,11 +377,12 @@ def test_new_empty_project_runs_in_a_fresh_project_not_the_conversations(ui, wor
     assert (repo / ".git").exists() and not any(world["project"].iterdir())
     files = subprocess.run(["git", "-C", str(repo), "ls-files"], capture_output=True, text=True, check=False).stdout
     assert "README.md" in files and "snake" not in files
-    # A second run is a project of its own again.
+    # Started again while that run has not ended: the same run, and no other new project.
+    before = len(world["started"])
     status, out = call(ui, "POST", f"/api/agents/c/{cid}/start",
                        {"task_version": 1, "model": CLAUDE, "request_id": "start-empty-2"})
     assert status == 202, out
-    assert Path(_arg(world["started"][-1], "--repo")) not in (repo, world["project"])
+    assert len(world["started"]) == before
 
 
 # Refusals start nothing: a plan revised since it was read, a connection a step cannot use, a
