@@ -49,6 +49,10 @@ ROUTES = {
     "kimi-plan": ("kimi_sub", "kimi-code", "kimi-code/kimi-for-coding"),
     "glm-plan": ("glm_sub", "glm-coding", "glm-coding/glm-5.3"),
     "local": ("local", "local", "local/qwen3-coder:30b"),
+    # The two plans: each entry's own way (native for the plan's own client, otherwise
+    # re-hosted through the plan's runtime).
+    "claude-plan": ("claude_sub", "claude-code", "claude-code/claude-haiku-5-5"),
+    "chatgpt-plan": ("chatgpt_sub", "chatgpt", "chatgpt/gpt-6-luna"),
 }
 # One entry of each kind, on each route (Codex for the OpenAI key: Claude Code speaks only
 # Messages, which an OpenAI key does not).
@@ -59,12 +63,15 @@ CASES = [(kind, entry_id if not (route == "openai-key" and kind == "host-agent")
 # On a key whose provider speaks only Chat Completions (the GLM API, the Kimi Platform), Codex
 # too: Haskap's proxy translates its Responses requests, as it does Claude Code's Messages.
 CASES += [("host-agent", "codex", "glm-key"), ("host-agent", "codex", "kimi-key")]
+# Codex on the plans (its own client on the ChatGPT plan; re-hosted on the Claude plan).
+CASES += [("host-agent", "codex", "claude-plan"), ("host-agent", "codex", "chatgpt-plan")]
 
 
 # The stand-in for every provider at once: Messages, Chat Completions and the Responses API,
 # each answered in its own shape; every request is kept.
 class Provider(BaseHTTPRequestHandler):
     seen: ClassVar[list[dict]] = []
+    base: ClassVar[str] = ""
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
@@ -111,6 +118,7 @@ def stand_in(monkeypatch):
     srv = ThreadingHTTPServer(("127.0.0.1", 0), Provider)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{srv.server_address[1]}"
+    Provider.base = base
     for route, path in (("anthropic", ""), ("openai", "/v1"), ("openrouter", "/api/v1"),
                         ("glm", "/api/paas/v4"), ("kimi", "/v1")):
         monkeypatch.setitem(proxy.UPSTREAM, route, base + path)
@@ -149,16 +157,24 @@ def _installed(entry_id: str) -> bool:
 # Returns: The entry that makes the run's requests (a pack's chosen host) and its RunContext.
 def _context(entry_id: str, connection: str, model: str, tmp_path: Path, token: str):
     entry, pack = registry.entries()[entry_id], None
+    point = entry.manifest.entry_points[0]
     if entry.manifest.kind == "skill-pack":
         pack, entry = entry, packs.choose_host(entry, connection, model)
+        # The host's entry point the pack's first one runs as.
+        point = next(p for p in entry.manifest.entry_points if p.id == point.uses)
     for d in ("ws", "out", "scratch"):
         (tmp_path / d).mkdir(exist_ok=True)
-    task = tmp_path / "task.md"
-    task.write_text("Write hello.txt.\n")
+    # Each input the entry point needs, as a file the run is given.
+    inputs = {}
+    for port in point.inputs:
+        if port.required or port.name == "task":
+            f = tmp_path / f"in-{port.name}.md"
+            f.write_text("Write hello.txt.\n")
+            inputs[port.name] = f
     return entry, RunContext(
-        entry=entry, entry_point=entry.manifest.entry_points[0],
+        entry=entry, entry_point=point,
         install_dir=install.installed(entry), workspace=tmp_path / "ws",
-        outputs_dir=tmp_path / "out", scratch=tmp_path / "scratch", inputs={"task": task},
+        outputs_dir=tmp_path / "out", scratch=tmp_path / "scratch", inputs=inputs,
         connection=connection, model=model, proxy_port=broker.PROXY_PORT, proxy_token=token,
         risk_socket=broker.RISK_INSIDE, skills=packs.skills(pack) if pack else (),
         pack=pack.id if pack else "")
@@ -192,27 +208,58 @@ def _request(protocol: str, model: str) -> tuple[str, dict]:
                                  "messages": [{"role": "user", "content": "hi"}]}
 
 
-@pytest.mark.parametrize("kind,entry_id,route", CASES)
-def test_each_route_works_offline_for_each_kind(stand_in, tmp_path, kind, entry_id, route):
-    if not _installed(entry_id):
-        pytest.skip(f"{entry_id} is not installed here")
+PLAN_TOKEN = "plan-token-fixture-never-real-0123456789"
+
+
+# Makes the plans' native paths answer offline: Claude Code is signed in with a Claude account
+# (its own sign-in, which no request of Haskap's carries), and the ChatGPT plan has a token and
+# a base, to which the proxy relays Responses requests (harness.runtime.proxy.PLAN_RELAY).
+def _plans_signed_in(monkeypatch) -> None:
+    from harness.subscription import claude_code as cc
+
+    monkeypatch.setattr(cc, "auth_status", lambda *a, **k: {
+        "loggedIn": True, "authMethod": cc.SUBSCRIPTION_METHOD, "apiKeySource": None})
+    monkeypatch.setattr(proxy, "plan_token",
+                        lambda route: PLAN_TOKEN if route == "chatgpt" else None)
+    monkeypatch.setattr(proxy, "plan_base",
+                        lambda route: Provider.base + "/backend-api/codex"
+                        if route == "chatgpt" else "")
+
+
+# Checks one cell: entry ``entry_id`` on ``route`` (a key of ROUTES), offline. The support
+# matrix says yes (on this computer and on a machine, but a cell its manifest lists under
+# exceptions); its adapter prepares the run with the client at the proxy, holding the grant
+# token and no provider key; a request in the client's own protocol goes through the real
+# proxy to the route's stand-in and comes back.
+def check_cell(stand_in, tmp_path, monkeypatch, entry_id: str, route: str) -> None:
     connection, provider, model = ROUTES[route]
     listed = registry.entries()[entry_id].manifest
-    assert support.adapter_refusal(listed, connection, "local") == "", (kind, route)
+    for compute in ("local", "machine"):
+        why = support.adapter_refusal(listed, connection, compute)
+        assert not why or listed.exception(connection, compute) is not None, (entry_id, route, why)
+    if listed.exception(connection, "local") is not None:
+        pytest.skip(f"{entry_id} lists {connection} as an exception")
+    _plans_signed_in(monkeypatch)
     with proxy.Proxy(dict(KEYS), generations={}) as p:
         host = registry.entries()[entry_id]
         if host.manifest.kind == "skill-pack":
             host = packs.choose_host(host, connection, model)
+        way = host.manifest.models.connections.get(connection)
         token, _gid = entry_run._model_grant(host.manifest, p.state, host.id, provider,
                                             connection, "call-1")
         entry, ctx = _context(entry_id, connection, model, tmp_path, token)
         plan = entry_run.load_runner(entry).prepare(ctx)
-        # Its client is pointed at the proxy with the grant token, never a provider key.
+        # Its client is pointed at the proxy with the grant token, never a provider key. (A
+        # client of the Claude plan holds its own sign-in instead: no request of it passes the
+        # proxy, so nothing is sent below.)
         written = json.dumps(plan.env) + "".join(
             f.read_text(errors="replace") for f in (tmp_path / "scratch").rglob("*")
             if f.is_file() and f.stat().st_size < 1 << 20)
-        assert token in written, (kind, route)
-        assert not any(k in written for k in KEYS.values()), (kind, route)
+        assert not any(k in written for k in (*KEYS.values(), PLAN_TOKEN)), (entry_id, route)
+        if way == "native" and connection == "claude_sub":
+            assert not Provider.seen and not stand_in
+            return
+        assert token in written, (entry_id, route)
         path, body = _request(_protocol(entry, ctx), model)
         req = urllib.request.Request(p.base_url + path, data=json.dumps(body).encode(),
                                      headers={"Authorization": f"Bearer {token}",
@@ -223,7 +270,7 @@ def test_each_route_works_offline_for_each_kind(stand_in, tmp_path, kind, entry_
         call = p.state.calls[-1]
     assert "stand-in ok" in answer, answer
     assert call.provider == provider and call.status == 200, call
-    if connection in ("kimi_sub", "glm_sub"):
+    if way == "rehost" and connection in support.REHOST_PLANS:
         # Re-hosted: answered by a turn of the plan's own runtime, which got the request.
         assert stand_in and call.billing == "subscription"
         assert not Provider.seen
@@ -236,14 +283,25 @@ def test_each_route_works_offline_for_each_kind(stand_in, tmp_path, kind, entry_
     assert token not in json.dumps(sent)
     want = {"anthropic": KEYS["ANTHROPIC_API_KEY"], "openai": KEYS["OPENAI_API_KEY"],
             "openrouter": OPENROUTER_KEY, "glm": KEYS["ZAI_API_KEY"],
-            "kimi": KEYS["KIMI_API_KEY"], "local": ""}[provider]
+            "kimi": KEYS["KIMI_API_KEY"], "chatgpt": PLAN_TOKEN, "local": ""}[provider]
     assert (want in auth) if want else auth == "", (route, auth)
     if provider in ("openrouter", "local", "glm", "kimi"):
         assert sent["path"].endswith("/chat/completions")
+    if provider == "chatgpt":
+        # The plan's own client's request, relayed with the plan's token.
+        assert sent["path"].endswith("/responses") and "/backend-api/codex" in sent["path"]
     if provider == "glm":
         # Z.ai's endpoint, its output limit as max_tokens (the only field Z.ai documents).
         assert sent["path"] == "/api/paas/v4/chat/completions", sent["path"]
         assert "max_completion_tokens" not in sent["body"], sent["body"]
+
+
+@pytest.mark.parametrize("kind,entry_id,route", CASES)
+def test_each_route_works_offline_for_each_kind(stand_in, tmp_path, monkeypatch, kind, entry_id,
+                                                route):
+    if not _installed(entry_id):
+        pytest.skip(f"{entry_id} is not installed here")
+    check_cell(stand_in, tmp_path, monkeypatch, entry_id, route)
 
 
 # The GLM API is an API key connection like any other: the support matrix's api_key cell
