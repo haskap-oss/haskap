@@ -483,16 +483,23 @@ WantedBy=sockets.target
 _SSH_SERVICE = """[Unit]
 Description=Haskap's SSH server (one connection)
 [Service]
-ExecStart=-/usr/sbin/sshd -i -e -f /etc/ssh/haskap_sshd_config
+ExecStart=-/usr/sbin/sshd -i -f /etc/ssh/haskap_sshd_config
 StandardInput=socket
+# Never on the connection itself (its standard output is the socket): a log line there
+# would break the SSH stream. To the journal and the VM's console (console.log on the Mac).
+StandardError=journal+console
 RuntimeDirectory=sshd
+RuntimeDirectoryMode=0755
 RuntimeDirectoryPreserve=yes
 """
 
 _IDLE_SCRIPT = f"""#!/bin/sh
 # Powers this VM off when nobody has been logged in for {GUEST_IDLE_MIN} minutes.
 f=/run/haskap-idle
-if pgrep -u {USER} -f 'sshd' >/dev/null 2>&1; then echo 0 > "$f"; exit 0; fi
+if pgrep -u {USER} -f 'sshd' >/dev/null 2>&1; then echo 0 > "$f"; touch /run/haskap-used; exit 0; fi
+# Not before Haskap's first login since boot: its first start (packages installing) is
+# Haskap's to time out, not this check's.
+[ -e /run/haskap-used ] || exit 0
 n=$(( $(cat "$f" 2>/dev/null || echo 0) + 1 ))
 echo "$n" > "$f"
 [ "$n" -lt {GUEST_IDLE_MIN} ] || systemctl poweroff
@@ -688,7 +695,8 @@ def wait_ssh(seconds: float, proc=None) -> None:
             tail = ""
             with contextlib.suppress(OSError):
                 tail = _paths()["log"].read_text(errors="replace").strip().splitlines()[-1]
-            raise MachineError(f"The Linux VM did not start: {tail[:300] or 'its runner ended'}")
+            raise MachineError(f"The Linux VM did not start: {tail[:300] or 'its runner ended'}"
+                               + (f" (its last SSH answer: {last[:200]})" if last else ""))
         if _paths()["ssh"].exists():
             try:
                 r = run("true", timeout=20)
