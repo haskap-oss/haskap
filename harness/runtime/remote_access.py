@@ -218,6 +218,8 @@ def caddyfile(origin: str, upstream_port: int) -> str:
 \t\thealth_interval {HEALTH_INTERVAL}
 \t\thealth_timeout {HEALTH_TIMEOUT}
 \t\thealth_fails {HEALTH_FAILS}
+\t\t# The client's own address, not a list the client wrote: the sign-in limits key on it.
+\t\theader_up X-Forwarded-For {{remote_host}}
 \t}}
 \thandle_errors 502 503 504 {{
 \t\trespond "Haskap is not responding on the execution computer. If that computer is on, start Haskap again there; work already running on it is not affected by this page." 503

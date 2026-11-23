@@ -61,12 +61,12 @@ The generated gateway:
 
 * serves HTTPS with Caddy's own local certificate authority (`tls internal`);
 * refuses connections from outside private network ranges;
-* forwards to `127.0.0.1:<port>`;
+* forwards to `127.0.0.1:<port>`, and sets `X-Forwarded-For` to the address the browser connected from, replacing any value the browser sent;
 * checks `/healthz` every 10 seconds. A check fails when Haskap does not answer it in 5 seconds. One slow answer from a busy Haskap does not stop access: the gateway shows Haskap as stopped at the second failed check since Haskap last became available. One good check makes it available again;
 * answers "Haskap is not responding on the execution computer" when Haskap is not running;
 * keeps no access log.
 
-To use a reverse proxy you already run instead, forward the address to `http://127.0.0.1:<port>`, keep the `Host` header, and set `X-Forwarded-For` and `X-Forwarded-Proto`.
+To use a reverse proxy you already run instead, forward the address to `http://127.0.0.1:<port>`, keep the `Host` header, and set `X-Forwarded-Proto`. Set `X-Forwarded-For` to the browser's address, overwriting any value the browser sent: the sign-in limits use its last entry.
 
 ### On the other device
 

@@ -399,3 +399,13 @@ def test_an_empty_default_roster_says_why(six, tmp_path, monkeypatch):  # noqa: 
         assert not page.errors, page.errors
     finally:
         page.close()
+
+
+# Only paid API keys connected: a default list never uses them, so the card says that instead of
+# claiming nothing is connected.
+def test_api_keys_only_say_so_on_a_guests_card():
+    from harness.ui import agents_page
+
+    assert agents_page._guest_model([], True, True) == agents_page.GUEST_API_ONLY
+    assert agents_page._guest_model([], True, False) == agents_page.GUEST_NONE
+    assert agents_page._guest_model([], False, True) == agents_page.GUEST_MODEL

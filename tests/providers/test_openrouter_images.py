@@ -245,3 +245,11 @@ def test_openrouter_s_public_listings_are_read_without_a_key(tmp_path, monkeypat
         ("/api/v1/images/models", None),
         ("/api/v1/images/models/black-forest-labs/flux.2-pro/endpoints", None)]
     assert refused == 404 and outside == 404
+
+
+def test_an_openrouter_picture_request_nested_past_the_parser_is_refused_as_not_json():
+    deep = b"[" * 100000 + b"]" * 100000
+    with pytest.raises(ori.ImageError):
+        ori.read_native(deep)
+    with pytest.raises(ori.ImageError):
+        ori.plan(None, deep, "application/json", "openai/gpt-image-1")

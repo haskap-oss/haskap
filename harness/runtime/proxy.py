@@ -85,6 +85,15 @@ PLAN_RELAY = {"chatgpt": {"/responses": wire.OPENAI_RESPONSES}}
 LOCAL = "local"
 
 
+# Returns: the request's Content-Length as a byte count: 0 when it is missing, not a number
+#   or negative (a malformed request is read as having no body, not as a crash).
+def _content_length(headers) -> int:
+    try:
+        return max(0, int(headers.get("Content-Length") or 0))
+    except ValueError:
+        return 0
+
+
 # Returns: The protocol of a request on ``route`` relayed for ``grant`` (PLAN_RELAY), or None
 #   when the grant is not an entry's on a relayed plan, or the path is not one it relays.
 def relayed_protocol(grant, route: str) -> str | None:
@@ -244,7 +253,7 @@ HOSTED_TOOLS = ("web_search", "web_fetch", "code_execution", "file_search",
 def hosted_tools_in(protocol: str, body: bytes, provider: str = "") -> list[str]:
     try:
         doc = json.loads(body or b"{}")
-    except ValueError:
+    except (ValueError, RecursionError):
         return []
     if not isinstance(doc, dict):
         return []
@@ -382,21 +391,21 @@ def instructions_in(role: str, body: bytes) -> str:
     try:
         told = system_prompt(known)
         doc = json.loads(body)
-    except (KeyError, ValueError, TypeError):
+    except (KeyError, ValueError, TypeError, RecursionError):
         return ""
     texts: list[str] = []
 
-    # Collects every string in a decoded JSON value into texts, depth first.
-    def walk(v):
+    # Collects every string in a decoded JSON value into texts, depth first; a stack, not
+    # recursion, so JSON nested past the recursion limit is not a crash.
+    stack = [doc]
+    while stack:
+        v = stack.pop()
         if isinstance(v, str):
             texts.append(v)
         elif isinstance(v, list):
-            for x in v:
-                walk(x)
+            stack.extend(reversed(v))
         elif isinstance(v, dict):
-            for x in v.values():
-                walk(x)
-    walk(doc)
+            stack.extend(reversed(list(v.values())))
     sent = "\n".join(texts)
     if told in sent:
         return "present"
@@ -914,7 +923,7 @@ def _named_model(grant: Grant, body: bytes) -> bytes:
         return body
     try:
         doc = json.loads(body)
-    except ValueError:
+    except (ValueError, RecursionError):
         return body
     if not isinstance(doc, dict) or doc.get("model") not in grant.model_names:
         return body
@@ -927,7 +936,7 @@ def _named_model(grant: Grant, body: bytes) -> bytes:
 def _model_named(a, body: bytes) -> str:
     try:
         doc = json.loads(body or b"{}")
-    except ValueError:
+    except (ValueError, RecursionError):
         return ""
     model = doc.get("model") if isinstance(doc, dict) else None
     if not isinstance(model, str) or not model:
@@ -973,7 +982,7 @@ def _without_fields(body: bytes, names: tuple[str, ...]) -> bytes:
         return body
     try:
         doc = json.loads(body)
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         return body
     if not isinstance(doc, dict) or not any(n in doc for n in names):
         return body
@@ -996,7 +1005,7 @@ def _stream_request(protocol: str, body: bytes, ask_usage: bool = True,
         return False, body
     try:
         doc = json.loads(body)
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         return False, body
     if not wire.asks_for_stream(protocol, doc):
         return False, body
@@ -1038,7 +1047,7 @@ class _Answer:
 def _documented_tool_outputs(body: bytes) -> bytes:
     try:
         doc = json.loads(body)
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         return body
     return json.dumps(doc).encode("utf-8") if one_output_per_call(doc) else body
 
@@ -1099,11 +1108,11 @@ class _Handler(BaseHTTPRequestHandler):
         from harness.subscription import request_limit
         from harness.subscription.broker import PlanSessionError
 
-        length = int(self.headers.get("Content-Length") or 0)
+        length = _content_length(self.headers)
         body = self.rfile.read(length) if length else b""
         try:
             doc = json.loads(body or b"{}")
-        except ValueError:
+        except (ValueError, RecursionError):
             doc = None
         if not isinstance(doc, dict):
             return self._reject(400, "the request is not a JSON object", call)
@@ -1448,7 +1457,7 @@ class _Handler(BaseHTTPRequestHandler):
                     if op == rt.TEXT:
                         try:
                             doc = json.loads(data)
-                        except ValueError:
+                        except (ValueError, RecursionError):
                             doc = None
                         if isinstance(doc, dict):
                             out = meter.client(doc)
@@ -1772,7 +1781,7 @@ class _Handler(BaseHTTPRequestHandler):
         elif not key:
             return self._reject(502, f"no upstream key for {provider}", call)
 
-        length = int(self.headers.get("Content-Length") or 0)
+        length = _content_length(self.headers)
         body = _named_model(grant, self.rfile.read(length) if length else b"")
         # The model it names, recorded even for a request refused before it is priced.
         call.model = _model_named(a, body)
@@ -1788,7 +1797,7 @@ class _Handler(BaseHTTPRequestHandler):
             try:
                 doc = json.loads(body or b"{}")
                 translated_req = chat_messages.request(doc if isinstance(doc, dict) else {})
-            except (ValueError, TypeError) as exc:
+            except (ValueError, TypeError, RecursionError) as exc:
                 return self._reject(400, f"the request could not be read: {exc}", call)
             opts = doc.get("stream_options") if isinstance(doc.get("stream_options"), dict) \
                 else {}
@@ -1838,7 +1847,7 @@ class _Handler(BaseHTTPRequestHandler):
             try:
                 doc = json.loads(body or b"{}")
                 translated = rehost.parse(protocol, doc if isinstance(doc, dict) else {})
-            except (ValueError, rehost.RehostError) as exc:
+            except (ValueError, RecursionError, rehost.RehostError) as exc:
                 return self._reject(400, f"the request could not be read: {exc}", call)
             body = json.dumps(rehost.to_chat(translated, doc)).encode()
             protocol, self.path = wire.OPENAI_CHAT, "/chat/completions"
@@ -1990,7 +1999,7 @@ class _Handler(BaseHTTPRequestHandler):
                                                            else ""), call)
         call.provider = provider
         call.billing = "api"
-        length = int(self.headers.get("Content-Length") or 0)
+        length = _content_length(self.headers)
         raw = self.rfile.read(length) if length else b""
         kind = str(self.headers.get("Content-Type") or "application/json")
         if "\r" in kind or "\n" in kind:
@@ -2115,7 +2124,7 @@ class _Handler(BaseHTTPRequestHandler):
             return self._reject(403, speech_mod.CONNECT if refusal == images_mod.CONNECT
                                 else refusal, call)
         call.billing = "api"
-        length = int(self.headers.get("Content-Length") or 0)
+        length = _content_length(self.headers)
         raw = self.rfile.read(length) if length else b""
         try:
             req = speech_mod.read(raw)
@@ -2233,7 +2242,7 @@ class _Handler(BaseHTTPRequestHandler):
         if not key or provider in self.state.dropped:
             return self._reject(502, f"no upstream key for {provider}", call)
         call.billing = "api"
-        length = int(self.headers.get("Content-Length") or 0)
+        length = _content_length(self.headers)
         raw = self.rfile.read(length) if length else b""
         region = str(self.state.settings_of(provider, key).get("region") or "")
         try:
@@ -2339,7 +2348,7 @@ class _Handler(BaseHTTPRequestHandler):
             return self._reject(403, ct.CONNECT if refusal == images_mod.CONNECT else refusal,
                                 call)
         call.billing = "api"
-        length = int(self.headers.get("Content-Length") or 0)
+        length = _content_length(self.headers)
         raw = self.rfile.read(length) if length else b""
         try:
             req = ct.read(raw)
@@ -2487,7 +2496,7 @@ class _Handler(BaseHTTPRequestHandler):
         refusal = self._picture_payer_refusal(grant, "openrouter")
         if refusal:
             return self._reject(403, refusal, call)
-        length = int(self.headers.get("Content-Length") or 0)
+        length = _content_length(self.headers)
         raw = self.rfile.read(length) if length else b""
         try:
             req = ori.read_native(raw)
@@ -2668,7 +2677,7 @@ class _Handler(BaseHTTPRequestHandler):
             return self._reject(403, gm.CONNECT + (f" ({why})" if why else ""), call)
         call.billing = "api"
         call.model = f"{gm.PAYER}/{model}"
-        length = int(self.headers.get("Content-Length") or 0)
+        length = _content_length(self.headers)
         raw = self.rfile.read(length) if length else b""
         try:
             req = gm.read(model, raw)
@@ -3057,7 +3066,7 @@ class _Handler(BaseHTTPRequestHandler):
 
         try:
             doc = json.loads(body) if body else {}
-        except ValueError:
+        except (ValueError, RecursionError):
             doc = {}
         size = prices.measure(provider, doc)
         ledger = self.state.ledger
@@ -3268,7 +3277,7 @@ class _Handler(BaseHTTPRequestHandler):
 
         try:
             doc = json.loads(body) if body else {}
-        except ValueError:
+        except (ValueError, RecursionError):
             doc = {}
         size = prices.measure(a.id, doc)
         call.model = f"{a.serves}/{size.model}" if size.model else ""

@@ -32,14 +32,17 @@ _TOO_LARGE = "__too_large__"
 # Returns: The request's JSON object; {} when there is none or it is not an object;
 #   {_TOO_LARGE: True} when it is over MAX_READ (not read).
 def read_body(headers, rfile) -> dict:
-    length = int(headers.get("Content-Length") or 0)
+    try:
+        length = int(headers.get("Content-Length") or 0)
+    except ValueError:
+        length = 0
     if length > MAX_READ:
         return {_TOO_LARGE: True}
     if length <= 0:
         return {}
     try:
         obj = json.loads(rfile.read(length))
-    except ValueError:
+    except (ValueError, RecursionError):   # deeply nested JSON overflows the parser's stack
         return {}
     return obj if isinstance(obj, dict) else {}
 

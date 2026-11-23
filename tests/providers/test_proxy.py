@@ -315,3 +315,31 @@ def test_a_stopping_proxy_waits_for_its_request_threads_not_only_their_records(t
     finally:
         release.set()
         upstream.shutdown()
+
+
+def test_a_bad_content_length_or_deep_json_in_a_request_body_is_not_a_crash():
+    # A non-numeric or negative Content-Length reads as 0; JSON nested past the parser's
+    # stack (RecursionError) is read as not JSON, as a malformed body is.
+    from types import SimpleNamespace
+
+    from harness.models import Role
+    from harness.providers import wire
+    from harness.runtime import proxy as px
+
+    deep = b"[" * 100000 + b"]" * 100000
+    assert px._content_length({"Content-Length": "abc"}) == 0
+    assert px._content_length({"Content-Length": "-5"}) == 0
+    assert px._content_length({"Content-Length": "12"}) == 12
+    assert px.hosted_tools_in(wire.OPENAI_CHAT, deep) == []
+    assert px._model_named(SimpleNamespace(serves=""), deep) == ""
+    grant = SimpleNamespace(model_names={"a": "b"})
+    assert px._named_model(grant, deep) == deep
+    assert px._without_fields(b"[" * 100000 + b'"x"' + b"]" * 100000, ("x",)) \
+        == b"[" * 100000 + b'"x"' + b"]" * 100000
+    assert px._documented_tool_outputs(deep) == deep
+    stream_body = b"[" * 100000 + b'"stream"' + b"]" * 100000
+    assert px._stream_request(wire.OPENAI_CHAT, stream_body)[0] is False
+    assert px.instructions_in(next(iter(Role)).value, deep) == ""
+    # Nested past the walk's depth but not the parser's: still read (as no told text).
+    shallow = b"[" * 3000 + b"]" * 3000
+    assert px.instructions_in(next(iter(Role)).value, shallow) == "absent"

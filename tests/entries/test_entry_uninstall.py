@@ -20,6 +20,7 @@ import os
 import re
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -115,8 +116,9 @@ def test_uninstall_removes_only_the_entry_s_own_installation(two_installed):
     # Nothing beside it: the other entry, its pinned source, nothing renamed aside left over.
     assert install.installed(w["talk"]) is not None
     assert (w["src"] / "main.py").is_file() and not upstream.missing_source(w["src"])
-    assert sorted(p.name for p in (w["toolchains"] / "entries").iterdir()) == [".data",
-                                                                                 "talk-agent"]
+    # Its lock file stays (as _replace leaves it): removing it under a waiting process is unsafe.
+    assert sorted(p.name for p in (w["toolchains"] / "entries").iterdir()) == [
+        ".data", ".lock-echo-agent", "talk-agent"]
     # Its data file, which nothing links any more and no other entry pins, goes from the store.
     assert not w["store_file"].exists()
     # Uninstalling it again removes nothing and says so.
@@ -153,6 +155,28 @@ def test_its_pinned_source_is_never_removed(two_installed, monkeypatch):
     with pytest.raises(InstallError):
         install.uninstall(w["echo"])
     assert (w["src"] / "main.py").is_file()
+
+
+def test_uninstall_waits_for_the_entry_lock_an_install_holds(two_installed):
+    # _replace holds the entry's lock while it replaces the folder; an uninstall must wait for it
+    # rather than remove the folder under it.
+    w = two_installed
+    folder = install.install_dir(w["echo"]).parent
+    done = threading.Event()
+    result = {}
+
+    def uninstall_now():
+        result["removed"] = install.uninstall(w["echo"])
+        done.set()
+
+    with install._entry_lock(w["echo"]):
+        t = threading.Thread(target=uninstall_now, daemon=True)
+        t.start()
+        assert not done.wait(0.5)
+        assert folder.is_dir() and install.installed(w["echo"]) is not None
+    assert done.wait(10) and result["removed"] == folder
+    assert not folder.exists()
+    t.join(10)
 
 
 @pytest.mark.parametrize("entry_id", ["claude-code", "explain-simply"])

@@ -149,3 +149,9 @@ def test_what_may_not_be_sent_is_refused_unsent(tmp_path, monkeypatch, case):
     assert up.seen == [] and code in (400, 403)
     assert {"not-google": "does not use Google's services",
             "no-key": ct.CONNECT}[case] in out["error"]["message"]
+
+
+def test_a_speech_request_nested_past_the_parser_is_refused_as_not_json():
+    deep = b"[" * 100000 + b"]" * 100000
+    with pytest.raises(ct.TTSError):
+        ct.read(deep)

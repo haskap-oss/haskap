@@ -130,10 +130,13 @@ class StandIn:
         class Handler(BaseHTTPRequestHandler):
 
             def do_POST(self):
-                length = int(self.headers.get("Content-Length") or 0)
+                try:
+                    length = max(0, int(self.headers.get("Content-Length") or 0))
+                except ValueError:
+                    length = 0
                 try:
                     body = json.loads(self.rfile.read(length) or b"{}")
-                except ValueError:
+                except (ValueError, RecursionError):
                     body = {}
                 status, out = outer._answer(self.path, self.headers.get("Authorization"), body)
                 data = json.dumps(out).encode()

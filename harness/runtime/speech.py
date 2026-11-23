@@ -75,7 +75,7 @@ class Request:
 def read(body: bytes) -> Request:
     try:
         doc = json.loads(body or b"{}")
-    except ValueError as exc:
+    except (ValueError, RecursionError) as exc:
         raise SpeechError("a speech request is not JSON") from exc
     if not isinstance(doc, dict):
         raise SpeechError("a speech request is not a JSON object")

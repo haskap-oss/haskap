@@ -153,7 +153,7 @@ def answer(length: int, stream) -> tuple[int, dict]:
         if op != "transcribe":
             raise ValueError(op)
         data = base64.b64decode(str(body.get("audio") or ""), validate=True)
-    except (ValueError, TypeError, binascii.Error):
+    except (ValueError, TypeError, RecursionError, binascii.Error):
         return 400, {"error": "The recording could not be read.", "kind": "voice"}
     if not data:
         return 400, {"error": "The recording is empty.", "kind": "voice"}
