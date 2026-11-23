@@ -80,6 +80,7 @@ import threading
 import time
 import uuid
 from datetime import UTC, datetime
+from email.message import Message
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
 
@@ -221,44 +222,78 @@ def navigation_refusal(url: str, *, local: bool) -> str:
     return url_refusal(url, local=local)
 
 
-# Returns: The field names a request body ``body`` names (form-encoded, JSON or multipart),
-#   with whether each has a value: [(name, filled)], at most 200.
-def _fields(body: str) -> list[tuple[str, bool]]:
+# The most fields a request body is read for; a body naming more is held as sensitive.
+FIELD_LIMIT = 1000
+
+
+# Returns: The field names a request body ``body`` names, read as its ``content_type`` says
+#   (multipart/form-data with its boundary, application/json, else form-encoded, and JSON too
+#   when the body is a JSON object or list), with whether each has a value: [(name, filled)];
+#   None for a body that cannot be read so, or that names more than FIELD_LIMIT fields.
+def _fields(body: str, content_type: str = "") -> list[tuple[str, bool]] | None:
     body = body or ""
+    msg = Message()
+    msg["content-type"] = content_type or "application/x-www-form-urlencoded"
+    kind = msg.get_content_type()
     out: list[tuple[str, bool]] = []
+    if kind == "multipart/form-data":
+        boundary = msg.get_param("boundary")
+        if not isinstance(boundary, str) or not boundary:
+            return None
+        parts = body.split("--" + boundary)
+        if len(parts) < 2 and body.strip():
+            return None
+        for part in parts[1:]:
+            if part.startswith("--"):
+                break
+            head, sep, value = part.lstrip("\r\n").partition("\r\n\r\n")
+            if not sep:
+                head, sep, value = part.lstrip("\n").partition("\n\n")
+            name = re.search(r'(?im)^content-disposition:.*?;\s*name="([^"]*)"', head)
+            if not sep or not name:
+                return None
+            out.append((name.group(1), bool(value.rstrip("\r\n"))))
+            if len(out) > FIELD_LIMIT:
+                return None
+        return out
     text = body.strip()
-    if text.startswith(("{", "[")):
+    if kind == "application/json" or text.startswith(("{", "[")):
         try:
-            doc = json.loads(text)
+            todo = [json.loads(text)] if text else []
         except ValueError:
-            doc = None
-        todo = [doc]
-        while todo and len(out) < 200:
+            if kind == "application/json":
+                return None
+            todo = []
+        while todo:
             d = todo.pop()
             if isinstance(d, dict):
                 for k, v in d.items():
                     out.append((str(k), v not in (None, "", [], {})))
                     todo.append(v)
             elif isinstance(d, list):
-                todo.extend(d[:50])
-        return out
-    for name in re.findall(r'name="([^"]{1,200})"', body)[:200]:
-        out.append((name, True))
-    if out:
-        return out
-    with contextlib.suppress(ValueError):
-        out = [(k, bool(v)) for k, v in parse_qsl(body, keep_blank_values=True)[:200]]
-    return out
+                todo.extend(d)
+            if len(out) + len(todo) > FIELD_LIMIT:
+                return None
+        if kind == "application/json":
+            return out
+    try:
+        pairs = parse_qsl(body, keep_blank_values=True, max_num_fields=FIELD_LIMIT)
+    except ValueError:
+        return None
+    return out + [(k, bool(v)) for k, v in pairs]
 
 
 # Returns: "login", "payment", "purchase" or "" for a request the browser is about to send:
-#   one that is not a GET, HEAD or OPTIONS whose body names a password field with a value
-#   (login) or a card field (payment), or that goes to a checkout, order, payment or purchase
-#   address (purchase).
-def sensitive_request(method: str, url: str, body: str) -> str:
+#   one that is not a GET, HEAD or OPTIONS whose body (read as its ``content_type`` says)
+#   names a password field with a value (login) or a card field (payment), or that goes to a
+#   checkout, order, payment or purchase address (purchase). A body that cannot be read, or
+#   names too many fields to read, counts as a login.
+def sensitive_request(method: str, url: str, body: str, content_type: str = "") -> str:
     if (method or "GET").upper() in ("GET", "HEAD", "OPTIONS"):
         return ""
-    names = _fields(body)
+    names = _fields(body, content_type)
+    if names is None:
+        return "login"
     if any(filled and CARD_FIELD.search(n) for n, filled in names):
         return "payment"
     if any(filled and PASSWORD_FIELD.search(n) for n, filled in names):
@@ -270,6 +305,27 @@ def sensitive_request(method: str, url: str, body: str) -> str:
     if PURCHASE_PATH.search(path or ""):
         return "purchase"
     return ""
+
+
+# Returns: A paused request's Content-Type header ("" for none).
+def _content_type(request: dict) -> str:
+    headers = request.get("headers")
+    if not isinstance(headers, dict):
+        return ""
+    return next((str(v) for k, v in headers.items() if str(k).lower() == "content-type"), "")
+
+
+# Returns: ``url``'s origin (scheme, host and port), or "" for one that cannot be read.
+def _origin(url: str) -> str:
+    try:
+        u = urlsplit(url)
+        scheme = u.scheme.lower()
+        port = u.port or {"http": 80, "https": 443}.get(scheme, 0)
+    except ValueError:
+        return ""
+    if not scheme or not u.hostname:
+        return ""
+    return f"{scheme}://{u.hostname.lower()}:{port}"
 
 
 # Returns: The text of a paused request's body, from its postDataEntries or postData ("" for
@@ -420,7 +476,7 @@ class BrowserService:
         self._answered: set[str] = set()
         self._downloads: dict[str, dict] = {}
         self._approvals: dict[str, dict] = {}
-        self._approved_until = 0.0
+        self._passes: dict[tuple[str, str], float] = {}  # (action, origin): until when
         self._clients: set[_Client] = set()
         self._server = None
         self._tail: list[bytes] = []
@@ -908,8 +964,9 @@ class BrowserService:
             elif not page and net not in self._framed:
                 self._framed.add(net)
                 self.record.add({"kind": "frame", "status": "opened", "url": url, "request": net})
-        action = sensitive_request(str(req.get("method") or "GET"), url, _body(req))
-        if action and time.monotonic() > self._approved_until:
+        action = sensitive_request(str(req.get("method") or "GET"), url, _body(req),
+                                   _content_type(req))
+        if action and time.monotonic() > self._passes.get((action, _origin(url)), 0.0):
             return self._ask({"type": "request", "requestId": rid}, action, url,
                              f"{str(req.get('method') or '').upper()} {url}"[:300], url)
         self._send("Fetch.continueRequest", {"requestId": rid})
@@ -934,7 +991,8 @@ class BrowserService:
     def _ask(self, held: dict, action: str, url: str, what: str, target: str) -> None:
         with self._lock:
             aid = f"b{len(self._approvals) + 1}-{uuid.uuid4().hex[:6]}"
-            self._approvals[aid] = {**held, "action": action, "url": url}
+            self._approvals[aid] = {**held, "action": action, "url": url,
+                                    "origin": _origin(target or url)}
         row = {"kind": "approval", "status": "asked", "id": aid, "action": action,
                "url": url, "what": what, "target": target}
         self.record.add(row)
@@ -980,8 +1038,9 @@ class BrowserService:
         threading.Thread(target=loop, name=f"browser-screen-{aid}", daemon=True).start()
 
     # The person's answer to approval ``aid``: approved, what it held is sent on (a page's
-    # action done again as it was asked; a held request continued), and the action's own
-    # requests pass for APPROVED_FOR_S seconds; refused, nothing is sent.
+    # action done again as it was asked; a held request continued), and that action's own
+    # requests (the same kind, to the origin it was asked for) pass for APPROVED_FOR_S
+    # seconds; refused, nothing is sent.
     # Returns: Whether there was such an approval waiting.
     def answer(self, aid: str, approved: bool, *, by: str = "owner") -> bool:
         with self._lock:
@@ -990,8 +1049,8 @@ class BrowserService:
             return False
         self.record.add({"kind": "approval", "status": "approved" if approved else "declined",
                          "id": aid, "action": held["action"], "url": held["url"], "by": by})
-        if approved:
-            self._approved_until = time.monotonic() + APPROVED_FOR_S
+        if approved and held["origin"]:
+            self._passes[(held["action"], held["origin"])] = time.monotonic() + APPROVED_FOR_S
         if held["type"] == "request":
             if approved:
                 self._send("Fetch.continueRequest", {"requestId": held["requestId"]})
@@ -1156,6 +1215,15 @@ class BrowserService:
                 self._waiting.pop(n, None)
             c.send({"id": cid, "error": {"code": -32000, "message": "the browser is closed"}})
 
+    # Returns: Whether ``path`` is a file a page may be given: absolute, and, links resolved,
+    #   inside one of the run's upload folders (theirs resolved too).
+    def _uploadable(self, path: str) -> bool:
+        if not os.path.isabs(path):
+            return False
+        p = Path(os.path.realpath(path))
+        return any(u == p or u in p.parents for u in (Path(os.path.realpath(r))
+                                                      for r in self.uploads))
+
     # Returns: Why the entry's command may not be sent, or "".
     def _refusal(self, c: _Client, sid: str, method: str, params: dict) -> str:
         if method in REFUSED:
@@ -1166,8 +1234,7 @@ class BrowserService:
             return ""
         if method == "DOM.setFileInputFiles":
             for f in params.get("files") or []:
-                p = Path(os.path.normpath(str(f)))
-                if not p.is_absolute() or not any(u == p or u in p.parents for u in self.uploads):
+                if not self._uploadable(str(f)):
                     return "a page is given files only from the run's own upload folders"
             return ""
         if method.startswith("Fetch.") or method in _INTERCEPTION:
@@ -1177,8 +1244,7 @@ class BrowserService:
             return "the browser's way out is Haskap's; a context sets no proxy of its own"
         if method == "Input.dispatchDragEvent":
             for f in ((params.get("data") or {}).get("files") or []):
-                p = Path(os.path.normpath(str(f)))
-                if not p.is_absolute() or not any(u == p or u in p.parents for u in self.uploads):
+                if not self._uploadable(str(f)):
                     return "a page is given files only from the run's own upload folders"
             return ""
         if method in ("Page.createIsolatedWorld", "Page.addScriptToEvaluateOnNewDocument") \

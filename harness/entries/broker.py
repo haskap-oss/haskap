@@ -1737,8 +1737,9 @@ class Broker:
                 # macOS: the way out's relay carries this jail's connections only, now that
                 # there is a process to recognise them by (macos_jail.LoopbackRelay).
                 got.mac.relay.owned_by(proc.pid)
+            # The bus is systemd-run's alone (memory_limit.BUS_VARS): never the program's.
             _write_env(env_w, got.program_env(
-                {**subprocess_env(asked, harness_tools=False), **tokens, **bus}))
+                {**subprocess_env(asked, harness_tools=False), **tokens}))
             if guard is not None:
                 try:
                     guard.start()

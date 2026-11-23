@@ -6,7 +6,9 @@ same controls as every other entry: a sandbox, your connections and limits, a ch
 every command, checks on what it produced, your approval, and credit to the project.
 
 `harness entries list` lists the 91 catalog entries in `adapters/index.yaml`; the table below
-also names the adapters kept but not listed. The catalog puts each listed one on the shelf (and group) its
+also names four of the six adapters kept but not listed. The other two are gastown, replaced on
+the teams shelf by its successor Gas City (its polecats would be Codex's interactive terminal on
+the ChatGPT plan), and ai-scientist-v3, which is not in `adapters/index.yaml`. The catalog puts each listed one on the shelf (and group) its
 manifest names; within a group the cards are ordered by their GitHub stars, most first
 (`config/entry-stars.json`), `adapters/index.yaml`'s order only where stars are not known.
 
@@ -20,7 +22,7 @@ manifest names; within a group the cards are ordered by their GitHub stars, most
 | [Codex CLI](https://github.com/openai/codex) 0.171.0 | OpenAI's coding agent, run as itself | Apache-2.0 | Yes |
 | [Claude Code](https://github.com/anthropics/claude-code) 2.1.328 | Anthropic's coding agent, run as itself | Proprietary: pinned by its binary's hash, never copied | Yes |
 | [OpenCode](https://github.com/anomalyco/opencode) v2.2.7 | An open-source coding agent for any provider, run as itself; also a host for skill packs | MIT | Yes |
-| [Playwright Test](https://github.com/microsoft/playwright) v1.64.1 (tools pack) | Test my app in a browser: tests written and run headless against the app, with a report and screenshots | Apache-2.0 | Yes (Linux x86-64) |
+| [Playwright Test](https://github.com/microsoft/playwright) v1.64.1 (tools pack) | Test my app in a browser: tests written and run headless against the app, with a report and screenshots | Apache-2.0 | Yes (Linux x86-64 and arm64) |
 | [GPT Researcher](https://github.com/assafelovic/gpt-researcher) v3.7.0 | Researches a question on the web (through Haskap's search, each search recorded) and in the documents you give it, and writes a cited report | Apache-2.0 | Yes |
 | [Vane](https://github.com/ItzCrazyKns/Vane) v1.12.1 | Answers a question from the web like Perplexity: a short answer with numbered citations and its sources, from Haskap's search (each search recorded); run headless on its own API, never its web UI. The Researcher agent uses it for quick answers | MIT | Yes |
 | [PaperQA](https://github.com/Future-House/paper-qa) v2026.08.12 | Answers a question from your papers and the web pages one search finds (through Haskap, within your run's limits), citing the passages it used | Apache-2.0 | Yes |
@@ -37,7 +39,7 @@ manifest names; within a group the cards are ordered by their GitHub stars, most
 | [Docling](https://github.com/docling-project/docling) v2.150.1 | Reads your documents (PDF with its layout, tables and scanned pages, Word, PowerPoint, Excel, HTML, Markdown, CSV, AsciiDoc) and writes each as Markdown and structured JSON | MIT (its layout model Apache-2.0, TableFormer CDLA-Permissive-2.0, Tesseract Apache-2.0) | Yes |
 | [PDFMathTranslate](https://github.com/PDFMathTranslate/PDFMathTranslate) v1.9.11 | Translates a PDF into another language, keeping its layout, formulas and figures | AGPL-3.0 (copyleft; run unmodified, source kept beside it) | Yes |
 | [D2](https://github.com/d2lang/d2) v0.9.0 | Draws diagrams written in D2 as SVG and PNG, with D2's icon library | MPL-2.0 | Yes |
-| [Mermaid](https://github.com/mermaid-js/mermaid-cli) (mermaid-cli 12.2.0) | Draws diagrams written in Mermaid as SVG, PNG and PDF | MIT (Chrome Headless Shell and Node run unmodified) | Yes (Linux x86-64) |
+| [Mermaid](https://github.com/mermaid-js/mermaid-cli) (mermaid-cli 12.2.0) | Draws diagrams written in Mermaid as SVG, PNG and PDF | MIT (Chrome Headless Shell and Node run unmodified) | Yes (Linux x86-64 and arm64) |
 | [Graphviz](https://gitlab.com/graphviz/graphviz) 16.1.1 | Draws graphs written in DOT as SVG, PNG and PDF, with every Graphviz layout | EPL-2.0 (GTS LGPL-2.0-or-later) | Yes (Linux x86-64; built for Ubuntu 26.04) |
 | [Spec Kit](https://github.com/github/spec-kit) v1.4.0 | Sets up your project for spec-driven development: templates, scripts and /speckit commands for Claude Code, Codex or OpenCode | MIT | Yes |
 | [TradingAgents](https://github.com/TauricResearch/TradingAgents) v0.7.1 | Analyses a stock with a team of analyst agents and rates it (research and testing, not financial advice; places no orders) | Apache-2.0 | No: kept, not listed (finance is not Haskap's) |
@@ -54,7 +56,7 @@ manifest names; within a group the cards are ordered by their GitHub stars, most
 | [Godot AI](https://github.com/hi-godot/godot-ai) v4.4.1 (skill pack) | Build Godot scenes in a live Godot 4.7.2 editor: scenes, nodes, scripts, materials, UI, animation, screenshots | MIT (Godot MIT) | Yes |
 | [text-to-cad](https://github.com/earthtojake/text-to-cad) v0.11.10 (skill pack) | Design a part: a parametric build123d model built in its own CAD server, checked for machining, sheet metal, molding or printing when asked, exported as STEP, GLB and STL with a rendered view | MIT (build123d and OCP Apache-2.0, OpenCASCADE LGPL-2.1 with its exception) | Yes |
 | [ppt-master](https://github.com/hugohe3/ppt-master) v6.9.0 (skill pack) | Make a slide deck: a native, editable PowerPoint deck designed slide by slide as SVG and turned into PowerPoint shapes, text, charts and tables by its own scripts; each slide shown on the run page | MIT | Yes |
-| [claude-seo](https://github.com/AgriciDaniel/claude-seo) v2.6.1 (skill pack, seo-page only) | Review a page's SEO: the page read through Haskap's fetch, claude-seo's own 47 on-page checks and HTML parser run on it, a report with evidence and what was not checked | MIT | Yes |
+| [claude-seo](https://github.com/AgriciDaniel/claude-seo) v2.6.1 (skill pack, 10 skills) | Review a page's SEO: the page read through Haskap's fetch, claude-seo's own 47 on-page checks and HTML parser run on it, a report with evidence and what was not checked | MIT | Yes |
 | [auto-editor](https://github.com/WyattBlue/auto-editor) 31.9.0 | Cut the silence out of a video: cuts the parts quieter than a threshold (or without motion), keeping some padding, and writes the edited MP4; no model | Unlicense (its builds link FFmpeg with x264 and x265, GPL, run unmodified) | Yes (Linux x86-64 and arm64) |
 | [AIDE](https://github.com/WecoAI/aideml) v0.2.2 | Build a model for my data: drafts, runs, debugs and improves solution scripts, keeps the best with its journal and report | MIT | Yes |
 | [browser-use](https://github.com/browser-use/browser-use) 1.0.5 | Do this on a website for me: its model does the task in a real, headless browser by writing Python against the browser's DevTools Protocol, and answers with what it found or did; every page it opens is checked, counted and recorded, and a login, payment or purchase waits for your approval | MIT (Chrome Headless Shell run unmodified) | Yes (Linux x86-64) |
@@ -73,9 +75,9 @@ manifest names; within a group the cards are ordered by their GitHub stars, most
 | [VHS](https://github.com/charmbracelet/vhs) v0.12.1 (skill pack) | Record a terminal demo: a tape written for the demo (what to type, the waits, the terminal's size, font and theme) and recorded by VHS in a real terminal as a GIF and an MP4, with stills, offline | MIT (ttyd MIT; its FFmpeg build GPL-3.0; Chrome Headless Shell run unmodified) | Yes (Linux x86-64) |
 | [UI/UX Pro Max](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill) v2.15.0 (skill pack, part) | Make my app look professional: its design rules and its offline search of styles, palettes, font pairings and UX guidelines | MIT | Yes |
 | [Impeccable](https://github.com/pbakaus/impeccable) skill-v4.10.0 (skill pack, part) | Design or polish my app's interface: its design director's playbooks (shape, critique, audit, polish, bolder, quieter, typography, layout, colour, motion, UX copy, responsive, hardening) and its craft floor, with its whole engine (installed from its release, pinned by sha256): live mode, variants, its detector, screenshots, saved reports, direction roll, image generation and the comp-led build. Risk: High (it reaches Impeccable's service, Google Fonts and public pages) | Apache-2.0 (its engine Apache-2.0; Chrome Headless Shell BSD-3-Clause) | Yes |
-| [Marketing Skills](https://github.com/coreyhaines31/marketingskills) v2.14.12 (skill pack) | Write marketing copy; fix my landing page; research competitors and growth (51 skills, web research through Haskap) | MIT | Yes |
-| [Scientific Skills](https://github.com/K-Dense-AI/scientific-agent-skills) 2d2065f (skill pack, its account-free part) | 114 scientific skills: writing and review, public databases, and scientific Python (single-cell, chemistry, materials, astronomy, quantum, statistics, machine learning on the CPU) | MIT | Yes (Linux x86-64) |
-| [Scientific Writer](https://github.com/K-Dense-AI/claude-scientific-writer) v2.9.1 (skill pack, its account-free part) | Write a paper, a grant proposal or a literature review, with LaTeX posters and slides, citation lookups, document conversion and clinical writing (14 skills) | MIT (TinyTeX: TeX Live's free licences) | Yes (Linux x86-64) |
+| [Marketing Skills](https://github.com/coreyhaines31/marketingskills) v2.14.12 (skill pack) | Write marketing copy; fix my landing page; research competitors and growth (53 skills, web research through Haskap) | MIT | Yes |
+| [Scientific Skills](https://github.com/K-Dense-AI/scientific-agent-skills) 2d2065f (skill pack, its account-free part) | 155 scientific skills: writing and review, public databases, and scientific Python (single-cell, chemistry, materials, astronomy, quantum, statistics, machine learning on the CPU) | MIT | Yes (Linux x86-64) |
+| [Scientific Writer](https://github.com/K-Dense-AI/claude-scientific-writer) v2.9.1 (skill pack, its account-free part) | Write a paper, a grant proposal or a literature review, with LaTeX posters and slides, citation lookups, document conversion and clinical writing (18 skills) | MIT (TinyTeX: TeX Live's free licences) | Yes (Linux x86-64) |
 | [Academic Research Skills](https://github.com/Imbad0202/academic-research-skills) v3.24.3 (skill pack) | Research, write and review an academic paper: its research team, paper team and five-reviewer panel, the whole pipeline with a checkpoint at each stage and integrity checks before and after review, and screening for a systematic review (5 skills; on Claude Code also its plugin agents and hooks) | CC BY-NC 4.0 · non-free (free for non-commercial use only; kept in `nonfree_upstream/`) | Yes |
 | [Legal (Knowledge Work)](https://github.com/anthropics/knowledge-work-plugins) e91a134 (skill pack, part) | Review a contract or an NDA: playbook review, NDA triage, legal risk, compliance checks, legal responses and briefs, vendor checks (7 skills; not legal advice) | Apache-2.0 | No: kept, not listed (finance is not Haskap's) |
 | [Finance (Knowledge Work)](https://github.com/anthropics/knowledge-work-plugins) e91a134 (skill pack, part) | Close the books: journal entries, reconciliations, variance analysis, financial statements, close management, audit support, SOX testing (8 skills) | Apache-2.0 | No: kept, not listed (finance is not Haskap's) |
@@ -85,12 +87,12 @@ manifest names; within a group the cards are ordered by their GitHub stars, most
 | [Premortem](https://github.com/PabloNAX/premortem-skill) c43a394 (skill pack) | Is this a good plan? A pre-mortem critique | MIT | Yes |
 | [Frontend Slides](https://github.com/zarazhangrui/frontend-slides) 9906a34 (skill pack) | Make a slide deck | MIT | Yes |
 | [Superpowers](https://github.com/obra/superpowers) v7.0.2 (skill pack, part) | Plan, test first, debug systematically, verify before calling it done | MIT | Yes |
-| [Anthropic Skills](https://github.com/anthropics/skills) e4bb5d9 (skill pack, part) | Design a page or a poster; write an internal update: frontend-design, canvas-design (PDF or PNG, on its own Python with Pillow and reportlab), algorithmic-art, theme-factory and internal-comms. Not its document skills (they need LibreOffice, pandoc and Node packages) | Apache-2.0 (each skill's own LICENSE.txt) | Yes |
+| [Anthropic Skills](https://github.com/anthropics/skills) e4bb5d9 (skill pack, part) | Design a page or a poster; write an internal update; work with Word, PowerPoint, Excel and PDF files: its 18 skills (frontend-design, canvas-design (PDF or PNG, on its own Python with Pillow and reportlab), algorithmic-art, theme-factory, internal-comms, docx, pptx, xlsx, pdf and the rest), with the LibreOffice, pandoc and Node packages they need pinned | Apache-2.0 (each skill's own LICENSE.txt) | Yes |
 | [Humanizer](https://github.com/blader/humanizer) a32f244 (skill pack) | Make this text sound less like AI: its catalogue of machine-writing tells found and rewritten, keeping what the text says | MIT | Yes |
-| [PM Skills](https://github.com/phuryn/pm-skills) v2.3.0 (skill pack, part) | Write a PRD; plan my product: 67 product management skills (discovery, strategy, PRDs and stories, OKRs, research, analytics, go-to-market). Not its live polls (the author's hosted service) | MIT | Yes |
-| [Knowledge Work Data](https://github.com/anthropics/knowledge-work-plugins) 0e0fcac (skill pack, part) | Analyse my data and chart it: 9 data skills on the files in your project, with its own Python (pandas, scipy, statsmodels, matplotlib, seaborn, plotly, DuckDB); no connector given | Apache-2.0 | Yes |
-| [Cloud and DevOps Skills](https://github.com/wshobson/agents) 4220308 (skill pack, part) | Write my Kubernetes, Terraform or CI setup: 23 skills of its cloud, Kubernetes, CI/CD, observability and incident plugins, written in your project, never applied to a cloud or cluster | MIT | Yes |
-| [Trail of Bits Skills](https://github.com/trailofbits/skills) 149d7b2 (skill pack, part) | Review my code's security: 7 of its review methods (differential review, false-positive check, sharp edges, variant analysis, property-based testing, CVSS, triage) | CC BY-SA 4.0 (free, copyleft; run unmodified) | Yes |
+| [PM Skills](https://github.com/phuryn/pm-skills) v2.3.0 (skill pack, part) | Write a PRD; plan my product: 69 product management skills (discovery, strategy, PRDs and stories, OKRs, research, analytics, go-to-market). Its live polls and live Q&A prepare the poll for you to run on the author's hosted service (AskOne); the run does not run it there | MIT | Yes |
+| [Knowledge Work Data](https://github.com/anthropics/knowledge-work-plugins) 0e0fcac (skill pack, part) | Analyse my data and chart it: all 10 data skills on the files in your project, with its own Python (pandas, scipy, statsmodels, matplotlib, seaborn, plotly, DuckDB); no connector given | Apache-2.0 | Yes |
+| [Cloud and DevOps Skills](https://github.com/wshobson/agents) 4220308 (skill pack) | Write my Kubernetes, Terraform or CI setup: all 185 skills of its plugins (cloud, Kubernetes, CI/CD, observability and incident response, and its other plugins' guides), written in your project, never applied to a cloud or cluster | MIT | Yes |
+| [Trail of Bits Skills](https://github.com/trailofbits/skills) 149d7b2 (skill pack) | Review my code's security: all 97 of its skills (differential review, false-positive check, sharp edges, variant analysis, property-based testing, CVSS, triage and the rest), with the tools they run | CC BY-SA 4.0 (free, copyleft; run unmodified) | Yes |
 | [Hermes Agent](https://github.com/NousResearch/hermes-agent) v0.23.3 | Nous Research's general agent: works in its terminal, files, a browser and the web, delegates to sub-agents, and keeps memories and skills from run to run | MIT | Yes |
 | [Codex Security](https://github.com/openai/codex-security) npm-v0.8.3 | Scan my code for vulnerabilities: each finding validated with a model, reported as SARIF with severity and evidence | Apache-2.0 | Yes |
 | [OWASP ZAP](https://github.com/zaproxy/zaproxy) v2.17.0 | Check my web app for vulnerabilities: ZAP's passive baseline scan (missing security headers, insecure cookies, information leaks), no active attacks | Apache-2.0 | Yes |
@@ -279,9 +281,9 @@ Some refusals are not a cell, and each is declared and shown on the entry page t
 * **A second connection:** Ralph's "Build in milestones" takes one (its own code-assist hats
   all use one backend), and on a machine an orchestrator takes one (with two, its
   agents each need a jail of their own, given only on this computer so far).
-* **Platforms:** promptfoo, axe-core and Lighthouse CI run only on Linux x86-64 (their pinned
-  Node, Chrome Headless Shell, libsql and esbuild are Linux x86-64 builds), as do the release
-  entries built for it alone. On another computer the matrix says so.
+* **Platforms:** promptfoo runs only on Linux x86-64 (its pinned Node, libsql and esbuild are
+  Linux x86-64 builds), as do the release entries built for it alone. axe-core and Lighthouse CI
+  pin Linux arm64 builds of their Node and Chrome Headless Shell too. On another computer the matrix says so.
 
 What this computer lacks is never counted as an adapter's gap: no machine set up here,
 no Xvfb, a kernel without seccomp user notification. The matrix names it, and
@@ -971,25 +973,30 @@ packages) install at build time from the package registries the pack declares as
 (index.crates.io, static.crates.io, registry.npmjs.org, api.nuget.org: the owner's decision),
 through its host's one way out, each connection recorded and every install command checked.
 
-**Marketing Skills** offers 51 of its 53 skills. Those that research the web (competitor
+**Marketing Skills** offers all 53 of its skills. Those that research the web (competitor
 profiles, SEO and AI-search audits, prospecting, app-store listings) use their host's web
 search and page reading, which are Haskap's. reverse-engineer-marketing's own collector
 (`teardown.mjs`: sitemaps, the Wayback Machine, public job boards and ad libraries) runs on
 the pack's pinned Node.js through the public-web way out, each connection recorded and
 counted against the run's web limit. Each skill's optional connectors (ads platforms,
 analytics, SEO data providers, Firecrawl) need an account and stay unavailable; the skills
-say how they work without them. image and video are not offered: making them needs a
-generation service's key.
+say how they work without them. image makes its pictures with OpenAI's image models through
+Haskap's proxy (paid by your OpenAI API key, within the run's spending limit) or in code, and
+video makes its videos in code (Remotion or Hyperframes); the AI video and avatar services it
+names need your own account with each, which Haskap cannot connect yet.
 
-**Scientific Writer** offers 14 skills: its writing skills, and since its re-import at the
+**Scientific Writer** offers 18 skills: its writing skills, and since its re-import at the
 same pin, LaTeX posters and slides on its pinned TinyTeX (TeX Live 2026, with tikzposter,
 beamerposter, a0poster, pgfplots, qrcode and the rest from TeX Live 2025's frozen archive, in
 a TeX tree of its own; fonts it draws go to its host's home), pdftoppm for slide pictures,
 citation lookups (CrossRef, DataCite, doi.org, PubMed, arXiv, its declared hosts), markitdown,
 and clinical decision support, reports and treatment plans. Its scripts' Python is a
-hash-locked environment first on its host's PATH. Not offered: research-lookup, generate-image,
-scientific-schematics and paper-2-web (keys), document-skills (a proprietary licence), and
-scholar-evaluation (no front matter; Scientific Skills offers its own).
+hash-locked environment first on its host's PATH. research-lookup, generate-image and
+scientific-schematics call OpenRouter through Haskap's proxy on the run's OpenRouter connection,
+within its spending limit; no key enters the jail. scholar-evaluation has no front matter of its
+own, so Haskap derives its name and description from its first heading and paragraph. Not
+offered: paper-2-web (the project it installs at run time has no licence) and document-skills
+(a proprietary licence).
 
 **Academic Research Skills** (non-free: CC BY-NC 4.0, kept in `nonfree_upstream/`, and
 Haskap asks before a plan uses it) offers its five skills, unmodified at v3.24.3: Deep
@@ -1013,7 +1020,7 @@ verification (`ARS_CROSS_MODEL` stays unset: a pack's run holds one connection, 
 transports need keys of their own), DOCX (no Pandoc is pinned) and PDF (Haskap's tectonic is
 its writing tools' own, offline, without ARS's `apa7` class and fonts): it writes Markdown.
 
-**Scientific Skills** offers 114 of its 177 skills: every one that needs no account and whose
+**Scientific Skills** offers 155 of its 177 skills: every one that needs no account and whose
 packages install from wheels. Their scripts run on one hash-locked scientific Python
 environment (451 wheels: RDKit, scanpy,
 Biopython, Astropy, pymatgen, Qiskit, PennyLane, QuTiP, PyMC, Cantera, OpenMM, pyOpenMS,
@@ -1164,10 +1171,13 @@ pack asks for the exec check over its host's whole sandbox too (`pack.exec_check
 program a typed command starts is checked by Haskap's command check before it runs, and a
 refused one fails with the reason on the recording, and is recorded.
 
-**UI/UX Pro Max** gives its host its one design skill: its rules for layout, colour,
-typography and accessibility, and its search tool (Python's standard library only) over its
-own data of styles, palettes, font pairings and UX guidelines, run offline. Its other skills
-(brand, banners, slides) are not offered.
+**UI/UX Pro Max** gives its host seven of its skills. ui-ux-pro-max holds its rules for layout, colour,
+typography and accessibility, and its search tool (Python's standard library only) searches
+its own data of styles, palettes, font pairings and UX guidelines, run offline. The others are
+design (logos, icons, identity, slides, banners, social images), design-system (tokens,
+components), brand, banner-design, slides and ui-styling (shadcn/ui components, through
+shadcn's own CLI). banner-design and design name skills for AI pictures and screenshots that
+are not in the repository, so without them a banner is written as HTML and CSS.
 
 **Godot AI** offers 46 of its editor tools in a Godot 4.7.2 editor on the virtual display:
 scenes, nodes, scripts, materials, UI, animation and the project, running the game, its own

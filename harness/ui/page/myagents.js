@@ -915,7 +915,9 @@ function awRoster(a, sheetEl, onSaved){
     ol.textContent = '';
     if (!rows.length) {
       const li = el('li', 'aw-roster-none', a.joins && a.follows_default
-        ? 'None yet: no plan or local model is connected, so it runs on Haskap’s own model. Connect one in Settings, or add a model here.'
+        ? (a.api_only
+          ? 'None yet: only API keys are connected, which a default list never uses, so it runs on Haskap’s own model. Connect a plan or local model in Settings, or add a model here.'
+          : 'None yet: no plan or local model is connected, so it runs on Haskap’s own model. Connect one in Settings, or add a model here.')
         : a.joins ? 'None: you removed them all, so it runs on another model family than Haskap’s, chosen when it joins.'
           : 'None yet.');
       li.dataset.part = 'agent-roster-none'; ol.append(li);

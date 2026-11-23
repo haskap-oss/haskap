@@ -270,7 +270,7 @@ class Mailbox:
             return body, [], []
         try:
             doc = json.loads(body or b"{}")
-        except ValueError:
+        except (ValueError, RecursionError):
             return body, [], []
         if not isinstance(doc, dict):
             return body, [], []

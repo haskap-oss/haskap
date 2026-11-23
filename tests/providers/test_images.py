@@ -247,3 +247,9 @@ def test_the_providers_own_image_tool_is_only_for_an_entry_that_makes_images():
     tok2, _ = entry_run._model_grant(M, state, "codex", "openai", "api_key", "c")
     assert "image_generation" not in state.grant_for(tok2).hosted_tools
     assert images.hosted_bound()["taken"] == images.table()["max_images_per_request"]
+
+
+def test_an_image_request_nested_past_the_parser_is_refused_as_not_json():
+    deep = b"[" * 100000 + b"]" * 100000
+    with pytest.raises(images.ImageError):
+        images.read(deep, "application/json")

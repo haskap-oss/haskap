@@ -179,9 +179,20 @@ class Window:
     def add(self, key: str, now: float) -> None:
         self._q(key, now).append(now)
 
+    # Forgets key's latest event (a reserved one that turned out not to count).
+    def refund(self, key: str) -> None:
+        q = self._events.get(key)
+        if q:
+            q.pop()
+
     # Forgets every event of key.
     def clear(self, key: str) -> None:
         self._events.pop(key, None)
+
+
+# Password hashes (scrypt, about 128 MiB each) run at most this many at a time, so a burst
+# of sign-ins cannot allocate memory without bound.
+_HASHING = threading.BoundedSemaphore(2)
 
 
 # Every open challenge of this process, and the rate limits on wrong passwords
@@ -471,27 +482,31 @@ class Logins:
             keys = (_h(f"fail:{client}:{account}"), _h(f"fail:{client}"))
             wait = max(self._fails.wait(keys[0], now, FAILS_PER_ACCOUNT),
                        self._fails.wait(keys[1], now, FAILS_PER_CLIENT))
+            if not wait:
+                # The failure is counted before the hash is computed, in the same step as
+                # the check, so a burst of requests cannot all pass it; a right password
+                # gives it back below.
+                for k in keys:
+                    self._fails.add(k, now)
         if wait:
             raise LoginError("throttled", "Too many unsuccessful sign-ins from here. Try again "
                              f"in {_minutes(wait)}.", 429, wait=wait)
         current = owner.load()
         good = False
-        if current is None:
-            passwords.burn(password)
-        else:
-            right_address = hmac.compare_digest(current.email.lower().encode(),
-                                                account.encode())
-            right_password = passwords.verify(password or "", current.password_hash)
-            good = right_address and right_password
+        with _HASHING:
+            if current is None:
+                passwords.burn(password)
+            else:
+                right_address = hmac.compare_digest(current.email.lower().encode(),
+                                                    account.encode())
+                right_password = passwords.verify(password or "", current.password_hash)
+                good = right_address and right_password
         if not good:
-            with self._lock:
-                now = self.clock()
-                for k in keys:
-                    self._fails.add(k, now)
             log.info("sign-in refused")
             raise LoginError("wrong", WRONG, 401)
         with self._lock:
             self._fails.clear(keys[0])
+            self._fails.refund(keys[1])
         if passwords.needs_rehash(current.password_hash):
             # Stored under weaker parameters than this version's: the same
             # password stored again, now that it is known to be right.

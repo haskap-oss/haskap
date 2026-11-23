@@ -150,3 +150,25 @@ def test_what_the_executor_refuses(doc, tmp_path):
     bad["control_flow_connections"].pop()
     with pytest.raises(executor.SpecError, match="not valid"):
         executor.Executor(bad, model)
+
+
+def test_the_stand_ins_answer_a_bad_length_or_deep_json_instead_of_dropping_the_request():
+    import http.client
+
+    from harness.extract import responses_standin
+
+    deep = b"[" * 100000 + b"]" * 100000
+    with standin.StandIn([], MODEL) as chat, responses_standin.ResponsesStandIn([]) as resp:
+        for port, path, body in ((chat.port, "/v1/chat/completions", b"{}"),
+                                 (resp.port, "/v1/responses", deep)):
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=20)
+            conn.putrequest("POST", path)
+            conn.putheader("Content-Type", "application/json")
+            conn.putheader("Content-Length", "abc" if body == b"{}" else str(len(body)))
+            conn.endheaders()
+            if body != b"{}":
+                conn.send(body)
+            reply = conn.getresponse()
+            reply.read()
+            assert reply.status >= 200
+            conn.close()

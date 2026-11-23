@@ -45,11 +45,13 @@ _VERSION = ("--version", "-v", "-V", "-h", "--help")
 
 # Returns: ``args`` without the options an orchestrator may not pass to ``host``, because
 #   they would replace a control its adapter set (host_agents._OVERRIDES): each valued option
-#   with its value (written apart or as --opt=value), and each option alone.
+#   with its value (written apart, as --opt=value, or attached to its short form: -cvalue),
+#   and each option alone.
 def drop_overrides(host: str, args: list[str]) -> list[str]:
     from adapters._shared.host_agents import _OVERRIDES
 
     valued, alone = _OVERRIDES[host]
+    short = tuple(v for v in valued if len(v) == 2 and v[0] == "-" and v[1] != "-")
     out, skip = [], False
     for a in args:
         if skip:
@@ -58,7 +60,8 @@ def drop_overrides(host: str, args: list[str]) -> list[str]:
         if a in valued:
             skip = True
             continue
-        if a in alone or any(a.startswith(v + "=") for v in valued):
+        if a in alone or any(a.startswith(v + "=") for v in valued) \
+                or any(a.startswith(v) for v in short):
             continue
         out.append(a)
     return out

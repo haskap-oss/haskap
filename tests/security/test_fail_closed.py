@@ -653,3 +653,56 @@ def test_a_readable_place_removed_before_its_rule_still_confines(tmp_path):
                           env={**os.environ, "PYTHONPATH": str(ROOT)})
     assert proc.returncode == 0, proc.stderr
     assert proc.stdout.strip() == "confined" and (work / "ok").read_text() == "1"
+
+
+SWAPPED = r"""
+import os, sys
+from harness.runtime import confine
+hidden, place, link = sys.argv[1], sys.argv[2], sys.argv[3]
+real_open, swapped = os.open, []
+
+
+# Another program of the agent's, between the listing and the rules: the readable place
+# and the link to it are made links to the hidden folder before the first is opened.
+def opened(path, flags, *args, **kw):
+    if not swapped and flags & os.O_PATH and str(path) in (place, link):
+        swapped.append(1)
+        os.rename(place, place + ".old")
+        os.symlink(hidden, place)
+        os.unlink(link)
+        os.symlink(hidden, link)
+    return real_open(path, flags, *args, **kw)
+
+
+os.open = opened
+confine.restrict([], hidden=[hidden])
+os.open = real_open
+said = []
+for p in (os.path.join(hidden, "secret"), os.path.join(link, "secret"),
+          os.path.join(place, "secret")):
+    try:
+        said.append(open(p).read())
+    except OSError as e:
+        said.append(type(e).__name__)
+print(swapped, said)
+"""
+
+
+# Checks that a link changed between the judging of a readable place and its rule cannot
+# give the rule to a hidden folder: each rule goes on the place where it was judged
+# (readable_roots), and a descriptor that no longer names it gets none.
+def test_a_place_turned_into_a_link_to_a_hidden_folder_gets_no_rule(tmp_path):
+    if confine.abi() < 1:
+        pytest.skip("this kernel offers no Landlock")
+    hidden = tmp_path / "hidden"
+    hidden.mkdir()
+    (hidden / "secret").write_text("SECRET")
+    place = tmp_path / "place"
+    place.mkdir()
+    (tmp_path / "zlink").symlink_to(place)
+    proc = subprocess.run([sys.executable, "-c", SWAPPED, str(hidden), str(place),
+                           str(tmp_path / "zlink")],
+                          capture_output=True, text=True, timeout=60, cwd=ROOT, check=False,
+                          env={**os.environ, "PYTHONPATH": str(ROOT)})
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout.strip() == "[1] ['PermissionError', 'PermissionError', 'PermissionError']"

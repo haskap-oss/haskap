@@ -231,3 +231,9 @@ def test_a_key_in_the_query_is_the_grant_and_is_never_sent_on(tmp_path, monkeypa
         up.close()
     assert up.seen[0][0] == "/v1beta/models/gemini-3-flash-preview:generateContent"
     assert up.seen[0][1] == KEY
+
+
+def test_a_gemini_request_nested_past_the_parser_is_refused_as_not_json():
+    deep = b"[" * 100000 + b"]" * 100000
+    with pytest.raises(gemini.GeminiError):
+        gemini.read("gemini-2.5-flash", deep)

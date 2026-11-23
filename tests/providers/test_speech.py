@@ -171,3 +171,9 @@ def test_what_may_not_be_sent_is_refused_unsent(tmp_path, monkeypatch, case):
     words = json.loads(out)["error"]["message"]
     assert {"not-speech": "does not make speech", "no-price": "no price is pinned",
             "no-key": speech.CONNECT}[case] in words
+
+
+def test_a_speech_request_nested_past_the_parser_is_refused_as_not_json():
+    deep = b"[" * 100000 + b"]" * 100000
+    with pytest.raises(speech.SpeechError):
+        speech.read(deep)

@@ -283,3 +283,93 @@ def test_the_routes_of_earlier_google_sign_in_do_nothing(enrolled):
     st, body, _ = call(w.base, "/?state=a&code=b")
     assert st == 200 and "_text" in body
     assert owner.load().email == EMAIL
+
+
+# Sends a sign-in POST with a raw body and headers, so a malformed request can be made.
+# Returns: the status, or None when the server closed the connection without answering.
+def _raw_post(w, body: bytes, headers: dict) -> int | None:
+    import http.client
+
+    conn = http.client.HTTPConnection("127.0.0.1", w.port, timeout=30)
+    try:
+        conn.putrequest("POST", "/api/auth/sign-in")
+        for k, v in {"Content-Type": "application/json", **headers}.items():
+            conn.putheader(k, v)
+        conn.endheaders(body)
+        return conn.getresponse().status
+    except (OSError, http.client.HTTPException):
+        return None
+    finally:
+        conn.close()
+
+
+# Proves the failure count is taken before the password is hashed: a burst of wrong
+# passwords sent together gets no more tries than the limit, and no more than two
+# hashes run at once.
+def test_a_burst_of_wrong_passwords_cannot_outrun_the_failure_limit(enrolled, monkeypatch):
+    import threading
+    import time
+
+    w = enrolled
+    running, peak, lock = 0, 0, threading.Lock()
+
+    def slow_verify(password, stored):
+        nonlocal running, peak
+        with lock:
+            running += 1
+            peak = max(peak, running)
+        time.sleep(0.2)
+        with lock:
+            running -= 1
+        return False
+
+    monkeypatch.setattr(login.passwords, "verify", slow_verify)
+    results = []
+    threads = [threading.Thread(target=lambda: results.append(w.password(password="wrong")[0]))
+               for _ in range(login.FAILS_PER_ACCOUNT + 8)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert results.count(401) == login.FAILS_PER_ACCOUNT
+    assert results.count(429) == 8
+    assert peak <= 2
+
+
+# Proves a right password gives its reserved failure back: nothing stays counted.
+def test_a_right_password_leaves_no_failure_counted(enrolled):
+    assert enrolled.password()[0] == 200
+    events = enrolled.access().logins._fails._events
+    assert not any(events.values())
+
+
+# Proves a lone surrogate in a JSON string is a 400, and verify() says False.
+def test_a_lone_surrogate_in_a_password_is_a_400(enrolled):
+    from harness.access import passwords
+
+    st, _ = enrolled.password(password="x\ud800")
+    assert st == 400
+    assert passwords.verify("x\ud800", passwords.hash_password("right one")) is False
+
+
+# Proves deeply nested JSON and a non-numeric Content-Length are answered, not dropped.
+def test_malformed_bodies_get_an_answer(enrolled):
+    nested = b"[" * 200_000
+    assert _raw_post(enrolled, nested, {"Content-Length": str(len(nested))}) is not None
+    assert _raw_post(enrolled, b"{}", {"Content-Length": "abc"}) is not None
+
+
+# Proves a client that stalls is dropped after the handler's timeout rather than held.
+def test_a_stalled_connection_is_dropped(enrolled, monkeypatch):
+    import socket
+
+    from harness.ui import server
+
+    assert server.Handler.timeout == 60
+    monkeypatch.setattr(server.Handler, "timeout", 0.5)
+    s = socket.create_connection(("127.0.0.1", enrolled.port), timeout=10)
+    try:
+        s.sendall(b"GET /healthz HTTP/1.1\r\nHost: 127.0.0.1\r\n")    # the headers never end
+        assert s.recv(1024)[:12] in (b"", b"HTTP/1.0 408")   # not this test's own timeout
+    finally:
+        s.close()

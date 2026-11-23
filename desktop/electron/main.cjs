@@ -91,7 +91,8 @@ async function runWorkspaceCommand(command){
   return false;
 }
 // Opens the person's own terminal on Claude Code's sign-in (signin.cjs: fixed command, verified binary; nothing from a page).
-async function claudeSignInInTerminal(){try{await signin.openTerminal({backend,dataHome,root:nativeRoot});}catch(error){await dialog.showMessageBox(workspace&&!workspace.isDestroyed()?workspace:startup,{type:'error',message:'Could not open the Claude sign-in terminal',detail:policy.redact(String(error.message||error)),buttons:['OK']});}}
+// The menu action returns once the terminal is open; a sign-in that ends without success is reported afterwards, separately.
+async function claudeSignInInTerminal(){try{const opened=await signin.openTerminal({backend,dataHome,root:nativeRoot});void opened.exited.then(({code})=>{if(code)void dialog.showMessageBox(workspace&&!workspace.isDestroyed()?workspace:startup,{type:'warning',message:'Claude sign-in did not complete',detail:'The sign-in terminal closed with exit code '+code+'. Choose Sign in to Claude in Terminal again to retry.',buttons:['OK']}).catch(()=>{});});}catch(error){await dialog.showMessageBox(workspace&&!workspace.isDestroyed()?workspace:startup,{type:'error',message:'Could not open the Claude sign-in terminal',detail:policy.redact(String(error.message||error)),buttons:['OK']});}}
 // The workspace's own loopback origin is trusted (policy.backendURL already refuses
 // anything but 127.0.0.1), so it opens in the system browser without the external-link
 // confirmation. The browser keeps its own session and signs in as the owner.
@@ -103,7 +104,8 @@ async function openWorkspaceInBrowser(){
 // haskap://app address (never renderer data beyond the fixed action name, and for a
 // notification its validated words). from: the window that asked and its referrer.
 async function runAppAction(action,from){
-  if(action.name==='notify'||action.name==='tray'){if(!fromWorkspace(from))return false;return action.name==='notify'?notify(action.notification):setTray(action.on);}
+  if(!fromWorkspace(from))return false;
+  if(action.name==='notify'||action.name==='tray'){return action.name==='notify'?notify(action.notification):setTray(action.on);}
   try{
     if(action.name==='open-browser')return await openWorkspaceInBrowser();
     if(action.name==='remove')return void await beginRemoval(action.mode);
@@ -120,26 +122,29 @@ async function beginRemoval(mode){
 }
 async function performRemoval(mode){
   if(busy)throw Error('Finish the current Haskap action before removing the app.');
-  busy=true;updateApplicationMenu();
+  busy=true;updateApplicationMenu();let stopped=false;
   status('Checking the removal request…');
   try{
     const root=nativeRoot||(backend==='native'?runtime.prepareRoot(source,app.getPath('userData'),{backend}):source);
     const spec=removal.request({mode,userData:app.getPath('userData'),source:root});
     const prepared=removal.prepare(spec,root);
     await removal.preflight(prepared);
-    status('Stopping Haskap’s backend for removal…');
+    status('Stopping Haskap’s backend for removal…');stopped=true;
     if(backend==='native-macos')await runtime.stopLocal();
     else if(backend!=='native'||fs.existsSync(path.join(root,'.venv','bin','python')))await runtime.launch(root,'stop',{backend,dataHome});
     await removal.launch(prepared);
     status('Removing Haskap. This window closes now; the receipt appears in your home folder afterwards.');
     setTimeout(()=>app.quit(),1500);
-  }catch(error){busy=false;updateApplicationMenu();status('Removal could not start: '+String(error.message||error));throw error;}
+  }catch(error){busy=false;updateApplicationMenu();status('Removal could not start: '+String(error.message||error));
+    // The backend may already be stopped: bring it back as Start / reconnect does (it reports its own result).
+    if(stopped)void startBackend();
+    throw error;}
 }
 function updateApplicationMenu(){
   const workspaceItem=(id,label,command,accelerator)=>({id,label,enabled:workspaceAvailable(),...(accelerator?{accelerator}:{}),click:()=>runWorkspaceCommand(command)});
   const settings=()=>workspaceItem('workspace-settings','Settings…','settings','CmdOrCtrl+,');
   const file={label:'File',submenu:[workspaceItem('workspace-new','New conversation','newConversation','CmdOrCtrl+N'),workspaceItem('workspace-home','Home','home'),...(process.platform==='darwin'?[]:[{type:'separator'},settings()]),{type:'separator'},{role:'close'},...(process.platform==='darwin'?[]:[{role:'quit'}])]};
-  const backendMenu={label:'Backend',submenu:[{label:'Start / reconnect',click:()=>void startBackend()},{label:'Open workspace in browser',enabled:Boolean(allowedOrigin)&&!busy,click:()=>void runAppAction({name:'open-browser'})},{label:'Copy workspace address',enabled:Boolean(allowedOrigin),click:()=>copyWorkspaceAddress()},{label:'Owner recovery',click:()=>void startBackend('recover-owner')},{label:'Startup and requirements',click:()=>createStartup()},...(backend==='native'?[{id:'install-more',label:'Install more…',enabled:!busy&&Boolean(setupState&&setupState.mode==='installed'),click:()=>openInstallMore()}]:[]),{type:'separator'},{label:'Check backend sandbox',click:()=>void startBackend('doctor')},{label:'Stop backend…',click:()=>void confirmedStop()},{label:'Remove Haskap…',enabled:!busy,click:()=>void beginRemoval('app')},...(['native','native-macos'].includes(backend)?[]:[{label:'Rebuild backend…',click:()=>void confirmedRebuild()}])]};
+  const backendMenu={label:'Backend',submenu:[{label:'Start / reconnect',click:()=>void startBackend()},{label:'Open workspace in browser',enabled:Boolean(allowedOrigin)&&!busy,click:()=>void openWorkspaceInBrowser().catch(()=>{})},{label:'Copy workspace address',enabled:Boolean(allowedOrigin),click:()=>copyWorkspaceAddress()},{label:'Owner recovery',click:()=>void startBackend('recover-owner')},{label:'Startup and requirements',click:()=>createStartup()},...(backend==='native'?[{id:'install-more',label:'Install more…',enabled:!busy&&Boolean(setupState&&setupState.mode==='installed'),click:()=>openInstallMore()}]:[]),{type:'separator'},{label:'Check backend sandbox',click:()=>void startBackend('doctor')},{label:'Stop backend…',click:()=>void confirmedStop()},{label:'Remove Haskap…',enabled:!busy,click:()=>void beginRemoval('app')},...(['native','native-macos'].includes(backend)?[]:[{label:'Rebuild backend…',click:()=>void confirmedRebuild()}])]};
   const macApp={label:'Haskap OSS',submenu:[{role:'about'},{type:'separator'},settings(),{type:'separator'},{role:'services'},{type:'separator'},{role:'hide'},{role:'hideOthers'},{role:'unhide'},{type:'separator'},{role:'quit'}]};
   const view={label:'View',submenu:[{role:'resetZoom'},{role:'zoomIn'},{role:'zoomOut'},{type:'separator'},{role:'togglefullscreen'}]};
   const account={label:'Account',submenu:[{id:'claude-signin-terminal',label:'Sign in to Claude in Terminal…',click:()=>void claudeSignInInTerminal()}]};
