@@ -1202,7 +1202,8 @@ def _join_in(cid: str, text: str, said_at, before: tuple, carried, epoch: int, *
 #   the agents answer this message instead.
 # Returns: The view.  Errors: as the action taken.
 def post(cid: str, text: str, *, spoken: bool = False, root: Path | None = None,
-         opener=None, available: list[str] | None = None, files: dict | None = None) -> dict:
+         opener=None, available: list[str] | None = None, files: dict | None = None,
+         answers: bool = True) -> dict:
     text = str(text or "").strip()
     # A saved agent whose "Available to @mention in chats" is off cannot be brought in: said so.
     off = unmentionable_in(text)
@@ -1223,13 +1224,13 @@ def post(cid: str, text: str, *, spoken: bool = False, root: Path | None = None,
     fl.round_start()
     try:
         return _person_round(cid, text, epoch, spoken=spoken, root=root, opener=opener,
-                             files=files)
+                             files=files, answers=answers)
     finally:
         fl.round_end()
 
 
 def _person_round(cid: str, text: str, epoch: int, *, spoken: bool, root: Path | None,
-                  opener, files: dict | None) -> dict:
+                  opener, files: dict | None, answers: bool = True) -> dict:
     fl = floor.of(cid)
     stopped, carried = fl.take_stopped(), fl.take_carried()
     if stopped:
@@ -1264,7 +1265,8 @@ def _person_round(cid: str, text: str, epoch: int, *, spoken: bool, root: Path |
     fl.begin(floor.HASKAP)
     try:
         v = (conv.run(rest, opener) if recorded else
-             _planner_say(cid, rest, spoken=spoken, root=root, opener=opener, files=files))
+             _planner_say(cid, rest, spoken=spoken, root=root, opener=opener, files=files,
+                         answers=answers))
     finally:
         fl.end(floor.HASKAP)
     said_at = next((m.get("at") for m in reversed(v.get("messages") or [])

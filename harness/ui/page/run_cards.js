@@ -437,7 +437,7 @@ async function rcProposeFix(v, fl, ctx, b){
     return;
   }
   b.disabled = true; ctx.say.textContent = 'Asking Haskap for a fix…';
-  const r = await post('/api/agents/c/' + encodeURIComponent(cid) + '/say', {text}).catch(e => reachError(e));
+  const r = await post('/api/agents/c/' + encodeURIComponent(cid) + '/say', {text, answers: false}).catch(e => reachError(e));
   b.disabled = false;
   if (!r || !r.accepted) { ctx.say.textContent = sentence((r && r.error) || 'Haskap could not be asked.'); return; }
   ctx.say.textContent = 'Haskap is finding a fix. It will propose a changed plan for you to approve.';
