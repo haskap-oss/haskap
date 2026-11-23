@@ -461,6 +461,11 @@ def get(handler, path: str, query: dict) -> bool:
             or entry_accounts_routes.get(handler, path, query) \
             or entry_setup_routes.get(handler, path, query):
         return True
+    # A proposed workflow's graph (harness.ui.saved_workflow_routes).
+    from harness.ui import saved_workflow_routes
+
+    if saved_workflow_routes.get(handler, path, query):
+        return True
     if path == "/api/agents":
         handler._json(200, overview())
         return True
@@ -582,6 +587,11 @@ def post(handler, path: str, body: dict) -> bool:
             or model_picker.post(handler, path, body) \
             or entry_accounts_routes.post(handler, path, body) \
             or entry_setup_routes.post(handler, path, body):
+        return True
+    # Save workflow, and a plan's Save as workflow (harness.ui.saved_workflow_routes).
+    from harness.ui import saved_workflow_routes
+
+    if saved_workflow_routes.post(handler, path, body):
         return True
     text = lambda k: str(body.get(k) or "").strip()  # one field as text
     if path == "/api/agents/planner/call":

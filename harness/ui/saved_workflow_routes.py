@@ -1,0 +1,109 @@
+# harness/ui/saved_workflow_routes.py
+# Purpose: The routes of reusable workflows in a conversation with Haskap (harness.haskap_agents.
+#   workflow_recipes): the graph of the workflow Haskap proposed, drawn as a plan's workflow is
+#   (harness.ui.plan_graph); its Save workflow; and Save as workflow on the Proposed plan card,
+#   which saves the plan's workflow (the one the card shows) as a workflow of the person's, its
+#   inputs from the plan's answers, no model called.
+# Used by: harness.ui.agents_routes (its GET and POST chains), page/new_planner.js
+#   (npWorkflowPiece), page/plan.js (hostPlanSaveWorkflow).
+#
+# GET  /api/agents/c/<id>/workflow-piece                 {"version", "graph"} of the proposal
+# POST /api/agents/c/<id>/save-workflow {version}        the conversation's view, once saved
+# POST /api/agents/c/<id>/save-plan-workflow {task_version, workflow: "plan" | "haskap"}
+#                                                       {"ok", "saved": {"id", "name"}}
+# Nothing here starts a run: a saved workflow runs only as a plan Haskap proposes from it.
+
+from __future__ import annotations
+
+import re
+
+_PIECE = re.compile(r"^/api/agents/c/(planner-[0-9a-f]{16})/"
+                    r"(workflow-piece|save-workflow|save-plan-workflow)$")
+
+
+# Returns: (status, answer) for an AgentError ``exc``: 404 for no such conversation, else 409.
+def _refused(exc: Exception) -> tuple[int, dict]:
+    missing = "cannot be read" in str(exc) or "is not a" in str(exc)
+    return (404 if missing else 409), {"error": str(exc), "kind": "agent"}
+
+
+# Returns: (status, {"version", "graph"}) for the workflow Haskap proposed in conversation
+#   ``cid``; 404 when it proposed none.
+def piece(cid: str) -> tuple[int, dict]:
+    from harness.haskap_agents import conversation, planner
+    from harness.ui import plan_graph
+
+    try:
+        v = planner.get(cid)
+    except conversation.AgentError as exc:
+        return _refused(exc)
+    r = v.get("recipe") if isinstance(v.get("recipe"), dict) else None
+    if not r or not isinstance(r.get("workflow"), dict):
+        return 404, {"error": "Haskap has not proposed a workflow here."}
+    try:
+        graph = plan_graph.of_workflow(r["workflow"])
+    except Exception:  # noqa: BLE001 - the words below the graph still say the workflow
+        graph = None
+    return 200, {"version": r.get("version"), "graph": graph}
+
+
+# Save as workflow on the Proposed plan card: saves the workflow the card shows (``workflow``:
+#   "plan", its steps in order; "haskap", Haskap's own for it, or the saved workflow it came
+#   from) of plan version ``task_version``, with the inputs its answers give.
+# Returns: (status, {"ok", "saved": {"id", "name"}} | {"error"}).
+def save_plan(state, cid: str, body: dict) -> tuple[int, dict]:
+    from harness.haskap_agents import conversation, planner, workflow_recipes
+    from harness.ui import plan_runs
+
+    status, form = plan_runs.plan_form(state, cid)
+    if status != 200:
+        return status, form
+    version = body.get("task_version")
+    if version != form["task_version"]:
+        return 409, {"error": "The plan changed since you read it. Read the new plan, then save "
+                              "it.", "kind": "stale"}
+    which = str(body.get("workflow") or "plan")
+    chosen = next((w for w in form["workflows"] if w["id"] == which), None)
+    if chosen is None or not chosen["current"]:
+        return 409, {"error": (chosen or {}).get("text") or "Choose the workflow the plan shows.",
+                     "kind": "stale"}
+    works = any(s.get("workspace") not in (None, "none") for s in form["steps"])
+    try:
+        rec = workflow_recipes.save_plan(
+            cid, version, which, chosen["workflow"],
+            workflow_recipes.inputs_of_plan(planner.get(cid), works_on_project=works))
+    except conversation.AgentError as exc:
+        return _refused(exc)
+    return 200, {"ok": True, "saved": {"id": rec["id"], "name": rec["name"]}}
+
+
+# Answers the GETs this module owns. Returns: True when it answered.
+def get(handler, path: str, query: dict) -> bool:
+    m = _PIECE.match(path)
+    if not m or m.group(2) != "workflow-piece":
+        return False
+    handler._json(*piece(m.group(1)))
+    return True
+
+
+# Answers the POSTs this module owns (body already parsed). Returns: True when it answered.
+def post(handler, path: str, body: dict) -> bool:
+    from harness.haskap_agents import conversation, workflow_recipes
+
+    m = _PIECE.match(path)
+    if not m or m.group(2) == "workflow-piece":
+        return False
+    cid, action = m.groups()
+    body = body if isinstance(body, dict) else {}
+    if action == "save-plan-workflow":
+        handler._json(*save_plan(handler.state, cid, body))
+        return True
+    version = body.get("version")
+    if not isinstance(version, int) or isinstance(version, bool):
+        handler._json(400, {"error": "Say which version of the workflow you read."})
+        return True
+    try:
+        handler._json(200, workflow_recipes.save(cid, version))
+    except conversation.AgentError as exc:
+        handler._json(*_refused(exc))
+    return True

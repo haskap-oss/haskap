@@ -249,7 +249,9 @@ def test_new_agent_and_new_workflow_open_with_haskaps_message(world, tmp_path):
         _reply(page, w["ideas"][0])
         page.js("await until(() => view.kind === 'planner' && view.id, 30000); return 1")
         told = _told(world)
-        assert "they want a workflow they can run again" in told and w["ideas"][0] in told
+        # Haskap is told to propose a reusable workflow, not a task (workflow_recipes).
+        assert "they want a workflow they can use again" in told and w["ideas"][0] in told
+        assert "propose_reusable_workflow (not propose_task)" in told
         assert not page.errors, page.errors
     finally:
         page.close()

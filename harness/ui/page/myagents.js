@@ -831,6 +831,38 @@ function awCard(x, kind){
   c.append(acts); return c;
 }
 
+// ---- The Workflows tab: the person's saved workflows and the imported ones ----
+
+// Opens Agents and workflows on the Workflows tab with workflow id's graph open (its "Open in
+// Workflows" in a conversation, and a plan's "From your workflow"): the page is drawn, then the
+// graph (awWorkflowsInto reads awState.showWorkflow).
+function awOpenWorkflow(id){
+  awState.tab = 'workflows'; awState.showWorkflow = id || null;
+  if (view.kind === 'profiles') render(); else open('profiles');
+}
+
+// Fills the Workflows tab's panel with workflows (GET /api/agents/library's: saved and imported
+// only), each card with what it asks for each time and how often it was used; a click on a card
+// (not on its buttons) opens its graph, as View graph does. Then the graph awOpenWorkflow asked for.
+function awWorkflowsInto(panel, workflows){
+  for (const w of workflows) {
+    const c = awCard(w, 'workflow');
+    const facts = [w.asks && w.asks.length ? 'Asks for: ' + w.asks.join(', ') : '',
+      w.used ? 'Used ' + w.used + (w.used === 1 ? ' time' : ' times') : (w.saved ? 'Not used yet' : '')].filter(Boolean);
+    if (facts.length) { const p = el('p', 'aw-model', facts.join(' · ')); p.dataset.part = 'workflow-card-facts'; c.insertBefore(p, c.querySelector('.aw-acts')); }
+    c.dataset.kind = w.imported ? 'imported' : 'saved'; c.style.cursor = 'pointer';
+    c.addEventListener('click', e => { if (!e.target.closest('button, a, input, select, textarea')) awViewGraph(w); });
+    panel.append(c);
+  }
+  if (!workflows.length) {
+    const p = el('p', 'aw-empty', 'No workflows yet. Ask Haskap for a workflow with New workflow, or save a plan’s workflow with Save as workflow on its card.');
+    p.dataset.part = 'workflows-empty'; panel.append(p);
+  }
+  const want = awState.showWorkflow; awState.showWorkflow = null;
+  const one = want && workflows.find(x => x.id === want);
+  if (one) setTimeout(() => awViewGraph(one), 0);
+}
+
 // The split button: its main part makes the thing with Haskap; ▾ holds the other actions.
 function awSplit(page, rerender){
   const wrap = el('div', 'aw-split'); wrap.dataset.part = 'agents-new';
@@ -984,8 +1016,7 @@ async function drawAgentsAndWorkflows(page, rerender){
   const tools = el('div', 'aw-tools'); tools.append(awSpreadAll(), split.el);
   head.append(tabs, tools); page.append(head);
   for (const a of lib.agents) panels.agents.append(awCard(a, 'agent'));
-  for (const w of lib.workflows) panels.workflows.append(awCard(w, 'workflow'));
-  if (!lib.workflows.length) panels.workflows.append(el('p', 'aw-empty', 'No workflows yet. Ask Haskap for a plan: its workflow shows here.'));
+  awWorkflowsInto(panels.workflows, lib.workflows);
   page.append(panels.agents, panels.workflows);
   show(awState.tab);
   const want = awState.show; awState.show = null;

@@ -1296,6 +1296,8 @@ async function renderAgentConversation(cid){
       } else body.append(card);
     } else if (v.task) body.append(npTask(v));
     if (v.agent && v.agent.fields) body.append(npAgent(cid, v, refresh));
+    // A reusable workflow Haskap proposed: its own piece of the reply, with Save workflow.
+    if (v.recipe && v.recipe.workflow) npPlaceWorkflowPiece(cid, v, refresh, msgs);
     // (Project memory and guests are asked in Haskap's questions and by @mention, not here.)
     send.disabled = !!v.speaking;
     stop.hidden = !v.speaking; stop.disabled = false; stop.textContent = 'Stop';
@@ -1306,4 +1308,100 @@ async function renderAgentConversation(cid){
     if (typeof crDraw === 'function') crDraw(cid, v, page, msgs);
   };
   await refresh();
+}
+
+// ---- A reusable workflow Haskap proposed (harness.haskap_agents.workflow_recipes) ----
+
+// The Timeline's words for Haskap's tools for reusable workflows.
+Object.assign(NP_TL_WORDS, {
+  propose_reusable_workflow: ['Proposing a workflow', 'Proposed a workflow', 'propose a workflow'],
+  save_proposed_workflow: ['Saving the workflow', 'Saved the workflow', 'save the workflow'],
+  list_saved_workflows: ['Listing your workflows', 'Listed your workflows', 'list your workflows'],
+  read_saved_workflow: ['Reading your workflow', 'Read your workflow', 'read your workflow']});
+Object.assign(NP_TL_OWN, {propose_reusable_workflow: 'proposed a workflow', save_proposed_workflow: 'saved the workflow'});
+NP_TL_LOOK.add('list_saved_workflows'); NP_TL_LOOK.add('read_saved_workflow');
+
+// The graph drawn in each conversation's workflow piece (its key), unmounted when it is drawn
+// again; and each conversation's graph as read (GET /api/agents/c/<id>/workflow-piece), by version.
+const npPieceGraphs = new Map(), npPieceRead = new Map();
+const NP_FLOW_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="7" height="6" rx="1.5"/><rect x="14" y="14" width="7" height="6" rx="1.5"/><path d="M6.5 10v4a3 3 0 0 0 3 3H14"/></svg>';
+
+// Puts the workflow Haskap proposed in view v into the messages msgs, right after the reply of
+// Haskap's that proposed it (the first of its messages after it), or at the end while Haskap is
+// still answering.
+function npPlaceWorkflowPiece(cid, v, refresh, msgs){
+  const piece = npWorkflowPiece(cid, v, refresh), at = Number(v.recipe.at || 0);
+  piece.dataset.at = String(at);
+  const reply = [...msgs.children].find(k => k.dataset.who === 'planner' && Number(k.dataset.at) >= at);
+  if (reply) reply.after(piece); else msgs.append(piece);
+}
+
+// The workflow Haskap proposed (v.recipe: {version, name, description, steps, inputs, workflow,
+// saved}) as its own piece of Haskap's reply: a Workflow tag, its name and description, Haskap's own
+// workflow graph exactly as the Proposed plan card draws it (page/plan.js hostWorkflowGraphInto:
+// Preview, − and +, Fit, the side panel, Export PNG, Full screen, Key, "The workflow in words"),
+// "Each time, it asks for" with its inputs, then Save workflow (POST /api/agents/c/<id>/
+// save-workflow with the version read) and Change it (the chat box, for what to change). A
+// workflow is a recipe: no goal, no kill criteria and no Start run. Once saved: "✓ Saved · Open in
+// Workflows". Returns the element.
+function npWorkflowPiece(cid, v, refresh){
+  const r = v.recipe || {};
+  const sec = el('section', 'plan-card wf-piece'); sec.dataset.part = 'np-workflow'; sec.dataset.version = String(r.version || 0);
+  const tag = el('span', 'wf-kind'); tag.dataset.part = 'np-workflow-kind'; tag.innerHTML = NP_FLOW_ICON; tag.append('Workflow');
+  const h = el('h3', 'wf-title', r.name || ''); h.id = 'np-workflow-title-' + cid; sec.setAttribute('aria-labelledby', h.id);
+  sec.append(tag, h);
+  if (r.description) { const d = el('p', 'dim wf-sub', r.description); d.dataset.part = 'np-workflow-description'; sec.append(d); }
+  // Its graph: the plan card's own (read once a version; drawn again with each redraw).
+  const flow = el('section', 'plan-wf-sec'); flow.dataset.part = 'np-workflow-graph';
+  sec.append(flow);
+  const was = npPieceGraphs.get(cid);
+  if (was && window.HaskapGraph) { window.HaskapGraph.unmount(was); npPieceGraphs.delete(cid); }
+  const draw = graph => {
+    flow.textContent = '';
+    const slug = String(r.name || 'workflow').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'workflow';
+    const key = hostWorkflowGraphInto(flow, {workflow: r.workflow, graph}, {key: 'np-workflow-graph-' + cid,
+      steps: (r.steps || []).map(s => s.entry), file: slug});
+    if (key) npPieceGraphs.set(cid, key);
+  };
+  const read = npPieceRead.get(cid);
+  if (read && read.version === r.version) draw(read.graph);
+  else {
+    const wait = uiWorkingLine('div', 'Drawing the workflow…', 'plan-loading'); wait.setAttribute('role', 'status'); flow.append(wait);
+    api('/api/agents/c/' + encodeURIComponent(cid) + '/workflow-piece').then(g => {
+      const graph = g && !g.error ? g.graph : null;
+      npPieceRead.set(cid, {version: r.version, graph});
+      if (flow.isConnected) draw(graph);
+    }).catch(() => { if (flow.isConnected) draw(null); });
+  }
+  // What it asks for each time it is used.
+  if ((r.inputs || []).length) {
+    const ins = el('div', 'wf-inputs'); ins.dataset.part = 'np-workflow-inputs';
+    ins.append(el('span', null, 'Each time, it asks for'));
+    for (const i of r.inputs) {
+      const chip = el('span', 'wf-input'); chip.dataset.part = 'np-workflow-input'; if (i.hint) chip.title = i.hint;
+      chip.append(el('b', null, i.name)); if (i.default) chip.append(' · ' + i.default);
+      ins.append(chip);
+    }
+    sec.append(ins);
+  }
+  const acts = el('div', 'plan-acts'); acts.dataset.part = 'np-workflow-actions';
+  const out = el('div', 'dim'); out.setAttribute('role', 'status');
+  if (r.saved) acts.append(wfSavedLine(r.saved));
+  else {
+    const save = el('button', 'primary', 'Save workflow'); save.type = 'button'; save.dataset.part = 'np-workflow-save';
+    save.disabled = !!v.speaking;
+    save.onclick = async () => { save.disabled = true; out.textContent = 'Saving…';
+      const res = await post('/api/agents/c/' + encodeURIComponent(cid) + '/save-workflow', {version: r.version}).catch(e => reachError(e));
+      if (res && res.recipe && res.recipe.saved) { out.textContent = ''; refresh(); return; }
+      save.disabled = false; out.textContent = ''; out.append(el('p', 'np-problem', (res && res.error) || 'Not saved.')); };
+    // Change it: the chat box, ready for what to change; nothing is sent until the person sends it.
+    const change = el('button', null, 'Change it'); change.type = 'button'; change.dataset.part = 'np-workflow-change';
+    change.onclick = () => { const box = $('#input'); if (!box) return;
+      const words = 'Change the workflow: ', had = box.value.replace(/\s+$/, '');
+      if (!had.endsWith(words.trim())) box.value = had ? had + '\n\n' + words : words;
+      box.dispatchEvent(new Event('input', {bubbles: true})); box.focus(); box.setSelectionRange(box.value.length, box.value.length); };
+    acts.append(save, change);
+  }
+  sec.append(acts, out);
+  return sec;
 }

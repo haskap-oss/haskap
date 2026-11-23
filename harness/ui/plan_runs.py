@@ -304,7 +304,11 @@ def plan_form(state, cid: str) -> tuple[int, dict]:
                "It has a host agent's turn, but no step of the plan calls a model, so there is "
                "no connection to run it on: ask Haskap to change it."
                if turns and not needs_model else "")
-        workflows.append({"id": "haskap", "name": f"Haskap's workflow: {own.get('name') or ''}"
+        # (A plan from a saved workflow of the person's runs on that workflow: "Your workflow".)
+        mine = isinstance(v.get("from_workflow"), dict) \
+            and str(v.get("workflow_notes") or "").startswith("From your workflow")
+        workflows.append({"id": "haskap", "name": (f"Your workflow: {own.get('name') or ''}" if mine
+                                                   else f"Haskap's workflow: {own.get('name') or ''}")
                           .rstrip(": "), "version": version, "current": not why,
                           "text": why or str(v.get("workflow_notes") or "")
                           or "The workflow Haskap made for this plan.", "workflow": own})
@@ -373,6 +377,11 @@ def plan_form(state, cid: str) -> tuple[int, dict]:
     chosen = _chosen(v, working, default_model, compute, works_on, connections,
                      seconds if twos and needs_model else [])
     return 200, {"conversation": cid, "task_version": version, "title": task.get("title") or "",
+                 # The saved workflow it came from ({id, name, inputs}), and the saved workflow
+                 # this version was saved as ({task_version, id, name}), when there is one.
+                 "from_workflow": v.get("from_workflow") or None,
+                 "saved_as": (v.get("plan_saved") if (v.get("plan_saved") or {}).get(
+                     "task_version") == version else None),
                  "setup": chosen, "setup_line": _setup_line(chosen, connections, compute,
                                                             works_on, needs_model),
                  "chips": planner.chips_of(v), "modifiers": planner.modifiers_of(v),

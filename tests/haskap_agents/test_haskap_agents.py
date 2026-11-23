@@ -134,6 +134,9 @@ def test_the_planner_runs_on_the_plans_own_client_with_only_haskaps_tools(tmp_pa
                               "list_machines", "check_fit",
                               "ask_questions", "propose_task", "propose_workflow",
                               "propose_agent", "invite_guest", "ask_researcher",
+                              # Reusable workflows (harness.haskap_agents.workflow_recipes).
+                              "propose_reusable_workflow", "save_proposed_workflow",
+                              "list_saved_workflows", "read_saved_workflow",
                               "remember_request", "forget_request", "search_memory",
                               "show_deliverable", "propose_change", "tell_step",
                               "find_library",

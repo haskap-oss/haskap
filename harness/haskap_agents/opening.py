@@ -307,9 +307,11 @@ _CAN = {
                  "- The same controls on every step: the sandbox, risky-command checks, "
                  "recorded search and your spending limit.\n\n"
                  "**How it goes**\n"
-                 "Tell me the goal, what it starts from and what you expect at the end. I'll "
-                 "plan the steps and show you the plan before anything runs. It's kept on the "
-                 "Workflows tab."),
+                 "Tell me what it should do, what it starts from and what you expect at the "
+                 "end. I'll propose the workflow: its steps, what it asks for each time you use "
+                 "it, and its checks. Nothing is kept until you press Save workflow; then it's "
+                 "on the Workflows tab, ready to use on a task. Nothing runs until you start a "
+                 "plan."),
 }
 # The closing of a lead written for clickable suggestions ("…, or pick one:").
 _PICK = re.compile(r"\s*Tell me what (?:it should do|you need), or pick one:\s*$")
