@@ -468,7 +468,12 @@ UsePAM yes
 LogLevel VERBOSE
 AllowAgentForwarding no
 X11Forwarding no
-AllowTcpForwarding no
+# sshd gates Unix-socket forwards behind AllowTcpForwarding too ("no" refuses them, and
+# PermitOpen none refuses the local ones), so it is on, with no TCP port it may listen on.
+# Only Haskap's own ssh asks for forwards, and only Unix-socket ones.
+AllowTcpForwarding yes
+PermitListen none
+GatewayPorts no
 AllowStreamLocalForwarding yes
 StreamLocalBindUnlink yes
 StreamLocalBindMask 0177

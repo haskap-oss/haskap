@@ -282,7 +282,8 @@ def test_first_boot_gives_one_user_no_sudo_and_ssh_on_the_vms_own_socket(tmp_pat
         "/etc/systemd/system/haskap-ssh.socket"]
     conf = files["/etc/ssh/haskap_sshd_config"]
     assert "PasswordAuthentication no" in conf and "AllowUsers haskap" in conf
-    assert "PermitRootLogin no" in conf and "AllowTcpForwarding no" in conf
+    assert "PermitRootLogin no" in conf and "PermitListen none" in conf
+    assert "AllowStreamLocalForwarding yes" in conf and "PermitOpen none" not in conf.splitlines()
     assert "systemctl poweroff" in files["/usr/local/sbin/haskap-idle"]
     cmds = doc["runcmd"]
     # The network SSH server is off, and Haskap's own comes up last (a guest that answers
