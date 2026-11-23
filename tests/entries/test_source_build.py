@@ -4,7 +4,8 @@
 #   when it names a program by path, a setting that changes where programs come from, or
 #   nothing it makes; its builds are part of the installation's pin; its sandbox has no
 #   network, binds the installation at the path it will have, hides the computer's own
-#   compilers and gives only the build's own settings; and, where Trail of Bits Skills is
+#   compilers and gives only the build's own settings; a link the build leaves leading out of
+#   the installation is refused; and, where Trail of Bits Skills is
 #   installed, the real sandbox builds AFL++ 5.03c from its pinned source on the pack's own
 #   LLVM, its own build check (an afl-cc program's instrumentation seen by afl-showmap)
 #   passing, and installs afl-fuzz and afl-clang-fast; and Game Dev Skills' selene for Linux ARM
@@ -112,6 +113,51 @@ def test_a_build_that_makes_nothing_is_refused(tmp_path, monkeypatch):
     with pytest.raises(install.InstallError, match="did not make out/x"):
         source_build.build(_tob(), _build(), tmp_path / "work", tmp_path / "dest",
                            tmp_path / "scratch")
+
+
+@pytest.mark.parametrize("planted,ok", [
+    ({"out/lib.so": "x"}, True),                              # a library's soname link
+    ({"marker": "../../outside/victim"}, False),
+    ({"venv": "/tmp"}, False),
+    ({"out/deep": "../.."}, False),
+])
+def test_a_link_the_build_leaves_leading_out_of_the_installation_is_refused(
+        tmp_path, monkeypatch, planted, ok):
+    work = tmp_path / "work"
+    (work / "src").mkdir(parents=True)
+
+    def fake_run(cmd, **kw):
+        (work / "out").mkdir(exist_ok=True)
+        (work / "out" / "x").write_text("")
+        for where, to in planted.items():
+            (work / where).symlink_to(to)
+        return subprocess.CompletedProcess(cmd, 0)
+
+    monkeypatch.setattr(source_build.jail, "argv", lambda layout, argv, missing: argv)
+    monkeypatch.setattr(source_build.subprocess, "run", fake_run)
+    build = lambda: source_build.build(_tob(), _build(), work, tmp_path / "dest",
+                                       tmp_path / "scratch")
+    if ok:
+        build()
+    else:
+        with pytest.raises(install.InstallError, match="a link that leads out"):
+            build()
+
+
+@pytest.mark.skipif(shutil.which("bwrap") is None, reason="bubblewrap is not installed")
+def test_the_real_sandbox_s_link_leading_out_is_refused_and_one_inside_kept(tmp_path):
+    for name, link, ok in (("inside", "x", True), ("out", "/etc", False)):
+        work = tmp_path / name / "work"
+        (work / "src").mkdir(parents=True)
+        step = ["sh", "-c", f"mkdir -p ../out && : > ../out/x && ln -s {link} ../out/l"]
+        build = _build(steps=[step])
+        args = (_tob(), build, work, tmp_path / name / "dest", tmp_path / name / "scratch")
+        if ok:
+            source_build.build(*args)
+            assert (work / "out" / "l").is_symlink()
+        else:
+            with pytest.raises(install.InstallError, match="out/l, a link that leads out"):
+                source_build.build(*args)
 
 
 def _installed_tob() -> Path | None:

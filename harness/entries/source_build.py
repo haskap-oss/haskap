@@ -163,7 +163,29 @@ def build(entry, b, work: Path, dest: Path, scratch: Path,
     if missing_made:
         raise InstallError(f"refused: building {b.name} did not make {', '.join(missing_made)}: "
                            f"{_tail(log)}")
+    _no_link_out(work, b.name)
     shutil.rmtree(scratch, ignore_errors=True)
+
+
+# Refuses what build ``name`` left in installation folder ``work`` when any link in it leads
+# (links followed) out of ``work``: the installer writes into ``work`` after a build (its
+# marker, a program's mode, its Python and Node packages) and never through such a link. A
+# link leading inside (a library's soname link) is kept.
+# Errors: InstallError naming the first such link.
+def _no_link_out(work: Path, name: str) -> None:
+    root = os.path.realpath(work)
+    if Path(work).is_symlink():
+        raise InstallError(f"refused: building {name} left its folder a link")
+    for folder, dirs, files in os.walk(work):
+        for n in (*dirs, *files):
+            p = os.path.join(folder, n)
+            if not os.path.islink(p):
+                continue
+            real = os.path.realpath(p)
+            if real != root and not real.startswith(root + os.sep):
+                raise InstallError(f"refused: building {name} left "
+                                   f"{os.path.relpath(p, work)}, a link that leads out of its "
+                                   "folder")
 
 
 # Returns: The last lines of build log ``log``, for a refusal.
