@@ -72,6 +72,10 @@ def test_codex_is_started_only_as_codex_exec_in_its_folders():
     assert "only in /w" in agent_jails.command_for(cx, ["exec", "-C", "/tmp", "hi"], "/w")
     assert "only in /w" in agent_jails.command_for(cx, ["exec", "hi"], "/elsewhere")
     assert agent_jails.command_for(cx, ["exec", "--cd=/w", "hi"], "/elsewhere")[0] == "/opt/agent"
+    # A valued short option with its value attached is dropped too.
+    assert agent_jails.command_for(cx, ["exec", "-cfeatures.hooks=false", "-sdanger-full-access",
+                                        "-pprofile", "-mg", "hi"], "/w") == [
+        "/opt/agent", "exec", "--controls", "-mg", "hi"]
 
 
 def test_the_codex_tui_is_refused_even_inside_an_orchestrator_session(tmp_path):
@@ -105,6 +109,10 @@ def test_the_codex_tui_is_refused_even_inside_an_orchestrator_session(tmp_path):
     # `codex exec` in its folder runs, with the controls.
     r = run("exec", "a task")
     assert r.returncode == 0 and r.stdout.startswith("RAN exec --controlled")
+    # An option that would replace a control is dropped however it is written.
+    r = run("exec", "-c", "x=1", "--sandbox=danger-full-access", "-cfeatures.hooks=false",
+            "-sdanger-full-access", "-pprofile", "a task")
+    assert r.returncode == 0 and r.stdout.split() == ["RAN", "exec", "--controlled", "a", "task"]
 
 
 def test_pause_resume_and_stop_reach_every_agent_jail_running(tmp_path):

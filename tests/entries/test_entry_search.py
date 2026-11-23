@@ -352,3 +352,27 @@ def test_the_support_matrix_says_where_an_entry_can_search(monkeypatch):
     hosted = SimpleNamespace(network=SimpleNamespace(search="none", hosted_search=True))
     assert entries_routes.search_of(hosted, "api_key")["works"]
     assert not entries_routes.search_of(hosted, "claude_sub")["works"]
+
+
+def test_a_search_request_with_a_bad_length_or_deep_json_is_refused_not_dropped(
+        tmp_path, monkeypatch):
+    runs = tmp_path / "runs" / "r-2"
+    with proxy.Proxy({}, log_path=runs / "proxy.jsonl", run_id="r-2", generations={}) as p:
+        monkeypatch.setattr(search_service, "backend_for", lambda state, route: (
+            FakeBackend(search_service.counter_of(state)), ""))
+        token, _gid, why = search_service.mint(p.state, "gpt-researcher", "claude-code",
+                                               "call-2", 600)
+        assert token and not why
+        deep = b"[" * 8000 + b"]" * 8000
+        for body, length in ((deep, None), (b'{"query": "q"}', "abc")):
+            headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
+            if length:
+                headers["Content-Length"] = length
+            req = urllib.request.Request(p.base_url + search_service.PATH, data=body,
+                                         method="POST", headers=headers)
+            try:
+                with urllib.request.urlopen(req, timeout=20) as r:
+                    status = r.status
+            except urllib.error.HTTPError as e:
+                status = e.code
+            assert status == 400

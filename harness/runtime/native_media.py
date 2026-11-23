@@ -90,7 +90,7 @@ class Request:
 def read(provider: str, kind: str, body: bytes, region: str = "") -> Request:
     try:
         doc = json.loads(body or b"{}")
-    except ValueError as exc:
+    except (ValueError, RecursionError) as exc:
         raise MediaError("the request is not JSON") from exc
     if not isinstance(doc, dict) or not isinstance(doc.get("model"), str) or not doc["model"]:
         raise MediaError("the request names no model")

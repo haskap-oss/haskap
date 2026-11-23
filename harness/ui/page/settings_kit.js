@@ -159,6 +159,10 @@ details[open]>summary:not(:has(svg)):not(.no-chev):not(.er-dd>summary)::before{t
 #haskap-voice-row .vc-voice-said{flex-basis:100%;font-size:12.5px;color:var(--dim)}
 #haskap-voice-row .vc-voice-said:empty{display:none}
 @media(max-width:620px){.set-fold-body{padding-left:20px}.set-row,.set-fold-head{padding-left:16px;padding-right:16px}
+  /* A connection's row keeps its tag and switch on its line; the key under the name is cut with an ellipsis. */
+  .set-fold-head:has(.set-route-label){flex-wrap:nowrap}
+  .set-fold-head:has(.set-route-label) .set-fold-toggle{flex:1 1 0}
+  .set-route-label .set-t .set-mono{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;overflow-wrap:normal}
   .set-card>.set-hd{padding-left:16px;padding-right:16px}.set-card>.set-sub{padding-left:16px;padding-right:16px}
   .set-row.set-appearance{padding:14px 16px 16px}
   .set-pop-head{padding:14px 16px 4px}.modal.set-pop .sheet>.body{padding:8px 16px 16px}.modal.set-pop{padding:12px}}

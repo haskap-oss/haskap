@@ -48,8 +48,9 @@ Download the `.deb` from [Releases](https://github.com/haskap-oss/haskap/release
 sudo apt install ./Haskap-0.6.0-alpha.1-linux-amd64.deb
 ```
 
-Open **Haskap OSS** from your application menu. On first start it installs what Haskap
-needs, then asks you to set up the owner. To remove it: `sudo apt remove haskap-desktop`.
+Open **Haskap OSS** from your application menu. On first start it checks this computer and
+asks which size to install (**Light**, **Medium** or **Full**); nothing is installed until you
+choose. Then it asks you to set up the owner. To remove it: `sudo apt remove haskap-desktop`.
 
 ### From source
 
@@ -66,8 +67,8 @@ installation. `./setup.sh --required-only` skips the catalog entries, and
 
 ## First start
 
-1. Become the owner: your email address, a password and an emailed code
-   ([Signing in](docs/access.md)).
+1. Become the owner: your Gmail address, a Haskap password, a Gmail app password, then the
+   code Haskap emails you ([Signing in](docs/access.md)).
 2. Connect a model in **Settings, Models**.
 3. Describe what you want in a new conversation.
 

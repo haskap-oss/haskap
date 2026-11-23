@@ -242,3 +242,26 @@ def test_setup_installs_the_popular_entries_and_keeps_installed_ones(tmp_path, m
     first = listed[popular[0]].manifest.name
     assert f"  1 of 2: {first} (about 2.1 GB) ..." in out and "Installed 2 of 2." in out
     assert unpopular not in s.started
+
+
+def test_a_crash_outside_the_installer_fails_the_job_and_the_next_one_still_installs(
+        tmp_path, monkeypatch):
+    s = InstallStandIn(monkeypatch, tmp_path, [GODOGEN, TYPST], free=50_000_000_000)
+    real = sizes.room_problem
+    calls = []
+
+    # The room check fails once on its own (a disk that cannot be read), before the installer.
+    def flaky(ids, names, ahead=None):
+        # Only the worker's check passes no ``ahead``.
+        if ahead is None and not calls:
+            calls.append(ids)
+            raise OSError("disk unreadable")
+        return real(ids, names, ahead=ahead or ())
+
+    monkeypatch.setattr(sizes, "room_problem", flaky)
+    assert install_queue.request(GODOGEN)[0] == 202
+    assert install_queue.request(TYPST)[0] == 202
+    # Godogen's own turn: the check raises. It must end failed, not stay installing.
+    assert _until(lambda: install_queue.view(GODOGEN)["state"] == "failed")
+    s.release_all()
+    assert _until(lambda: install_queue.view(TYPST)["state"] == "installed")

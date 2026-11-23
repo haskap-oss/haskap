@@ -2,7 +2,7 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),os=require('node:os'),{EventEmitter}=require('node:events');
 const signin=require('../signin.cjs');
 const root=path.join(__dirname,'..','..','..');
-function fakeSpawn(log,{code=0}={}){return(command,args,options)=>{log.push({command,args,options});const child=new EventEmitter();child.unref=()=>{};setImmediate(()=>child.emit('exit',code));return child;};}
+function fakeSpawn(log,{code=0,error=null}={}){return(command,args,options)=>{log.push({command,args,options});const child=new EventEmitter();child.unref=()=>{};setImmediate(()=>{if(error){child.emit('error',error);return;}child.emit('spawn');setImmediate(()=>child.emit('exit',code));});return child;};}
 const posixOnly={skip:process.platform==='win32'&&'macOS-only path: POSIX file modes and ownership do not exist on Windows'};
 function scratch(){return fs.mkdtempSync(path.join(os.tmpdir(),'haskap-signin-test-'));}
 
@@ -63,6 +63,12 @@ test('macOS without the verified Claude Code writes nothing, opens nothing and s
  const tmp=scratch(),log=[];try{
   await assert.rejects(signin.openTerminal({platform:'darwin',backend:'native-macos',tmpdir:tmp,macBinary:async()=>null,spawnFn:fakeSpawn(log)}),/verified Claude Code 2\.1\.316/);
   assert.equal(log.length,0);assert.deepEqual(fs.readdirSync(tmp),[],'the temporary folder is removed');
+ }finally{fs.rmSync(tmp,{recursive:true,force:true});}
+});
+test('a non-zero exit after the terminal opened is a sign-in that did not complete, not a launch failure',async()=>{
+ const tmp=scratch();try{
+  const result=await signin.openTerminal({platform:'linux',backend:'native',root:'/r',dataHome:'/d',tmpdir:tmp,spawnFn:fakeSpawn([],{code:1}),fsApi:{...fs,accessSync(file){if(file==='/usr/bin/xterm')return;throw Error('no');}}});
+  assert.deepEqual((await result.exited).code,1);
  }finally{fs.rmSync(tmp,{recursive:true,force:true});}
 });
 test('a terminal that fails to open removes its folder',async()=>{

@@ -183,3 +183,16 @@ def test_the_demo_signs_a_person_in_through_its_mailbox_page_only(demo):
                              "code": code})
     assert st == 200
     assert call(base, "/api/sessions", session=done["session"])[0] == 200
+
+
+# Proves the gateway's own entry (the last of X-Forwarded-For) is the client: a caller
+# that writes a different first entry each time still reaches 429.
+def test_a_forged_first_forwarded_address_does_not_dodge_the_failure_limit(auth):
+    w = auth
+    w.enroll()
+    for i in range(login.FAILS_PER_ACCOUNT):
+        st, _ = w.password(password=f"wrong guess {i}",
+                           headers={**FWD, "X-Forwarded-For": f"198.51.100.{i}, 203.0.113.7"})
+        assert st == 401
+    st, _ = w.password(headers={**FWD, "X-Forwarded-For": "198.51.100.99, 203.0.113.7"})
+    assert st == 429

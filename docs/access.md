@@ -60,7 +60,7 @@ Rules for the code:
 * **Resend code** is available 30 seconds after the last code. An address receives at most 10 codes and 5 resends an hour.
 * A restart of Haskap ends every sign-in in progress.
 
-A wrong address or password gets the same message, whatever was wrong. After 5 failed tries for one account from one address in 15 minutes (or 20 from one address), sign-in from there waits.
+A wrong address or password gets the same message, whatever was wrong. After 5 failed tries for one account from one address in 15 minutes (or 20 from one address), sign-in from there waits. Each try is counted before its password is checked. A correct password clears that account's count and is not counted against the address. At most two password checks run at once; others wait their turn.
 
 A signed-in browser stays signed in until you sign it out or revoke it, until it is unused for 14 days, or until 90 days have passed. The session travels in a request header, never in a cookie. There is no other way in: no localhost exemption, no access link and no Google sign-in. A request from `127.0.0.1` gets no trust for its address.
 

@@ -65,6 +65,8 @@ def test_the_generated_gateway_is_https_private_only_and_answers_when_haskap_is_
     assert "reverse_proxy 127.0.0.1:8765" in conf and "health_uri /healthz" in conf
     assert "handle_errors 502 503 504" in conf and "not responding on the execution computer" in conf
     assert "output discard" in conf, "no access log that could hold a sign-in link"
+    # The forwarded address is the peer's, replacing any a client wrote.
+    assert "\t\theader_up X-Forwarded-For {remote_host}\n" in conf
     # One slow /healthz answer does not mark a busy Haskap down: two failed checks in a
     # row do, each allowed 5 seconds.
     assert "\t\thealth_fails 2\n" in conf and "\t\thealth_timeout 5s\n" in conf

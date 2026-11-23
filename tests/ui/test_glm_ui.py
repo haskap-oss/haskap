@@ -240,7 +240,10 @@ def test_a_key_is_saved_masked_replaced_and_disconnected_without_ever_being_show
         page.click("#key-glm-coding")
         page.type(CODING_KEY)
         _key(page, "Enter", vk=13, text="\r")
-        page.js("await until(() => document.getElementById('who-glm-coding')); return 1")
+        # The card can be drawn once by the page's own listing refresh before the save's note is
+        # set on it: wait for the note, which is what this test reads.
+        page.js("await until(() => document.getElementById('who-glm-coding')"
+                " && (document.getElementById('msg-glm-coding')?.innerText || '').startsWith('Saved.')); return 1")
         typed = page.js("return document.getElementById('key-glm-coding').value")
         masked = _text(page, "#who-glm-coding")
         chip = _text(page, "#state-glm-coding")

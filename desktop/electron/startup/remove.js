@@ -4,7 +4,7 @@ const status=document.getElementById('status');
 const buttons={app:document.getElementById('remove-app'),all:document.getElementById('remove-all')};
 const cancel=document.getElementById('cancel');
 let pending=false;
-window.haskapDesktop.onRemoveRequest(mode=>{if(buttons[mode])buttons[mode].focus();});
+window.haskapDesktop.onRemoveRequest(value=>{const mode=value&&typeof value==='object'?value.mode:value;if(buttons[mode])buttons[mode].focus();});
 for(const[mode,button]of Object.entries(buttons)){
   button.onclick=async()=>{
     if(pending)return;
