@@ -316,3 +316,69 @@ def test_support_names_what_a_mac_cannot_give(monkeypatch):
     assert support._mac_refusal(plain) == ""
     monkeypatch.setattr(macos_jail, "problem", lambda: "no sandbox-exec")
     assert "no sandbox-exec" in support._mac_refusal(plain)
+
+
+# On a Mac: the jail as the kernel keeps it. What it may read and write, the home it does not
+# see, a socket outside its way out, another process's arguments, and its way out working.
+@pytest.mark.skipif(os.sys.platform != "darwin" or not os.access(macos_jail.SANDBOX_EXEC,
+                                                                 os.X_OK),
+                    reason="needs macOS and sandbox-exec")
+def test_live_on_this_mac(tmp_path):
+    import subprocess
+    import sys
+
+    home = os.path.realpath(os.path.expanduser("~"))
+    inst, work = tmp_path / "inst", tmp_path / "work"
+    inst.mkdir()
+    work.mkdir()
+    (inst / "f").write_text("readable")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "secret").write_text("no")
+    sock = tmp_path / "p.sock"
+    srv = _unix_server(sock)
+    fw = jail.Forward(socket=sock, forwarder=Path("/f"), port=macos_jail.WANTED_PORT,
+                      python="/p")
+    layout = jail.JailSpec(chdir=work, mounts=(jail.ro(inst), jail.rw(work)), forward=fw)
+    code = r"""
+import json, os, socket, subprocess, sys
+r = {}
+def t(k, fn):
+    try:
+        fn(); r[k] = True
+    except Exception as e:
+        r[k] = False
+t("read_inst", lambda: open(sys.argv[1] + "/f").read())
+t("write_inst", lambda: open(sys.argv[1] + "/g", "w").write("x"))
+t("write_work", lambda: open("out", "w").write("x"))
+t("read_outside", lambda: open(sys.argv[2] + "/secret").read())
+t("list_home", lambda: os.listdir(sys.argv[3]))
+t("write_tmpdir", lambda: open(os.environ["TMPDIR"] + "/x", "w").write("x"))
+t("internet", lambda: socket.create_connection(("1.1.1.1", 443), timeout=3).close())
+t("dns", lambda: socket.getaddrinfo("example.com", 443))
+def relay():
+    c = socket.create_connection(("127.0.0.1", int(sys.argv[4])), timeout=3)
+    c.sendall(b"hi"); assert c.recv(16) == b"echo:hi"
+t("relay", relay)
+t("ps_others", lambda: subprocess.run(["/bin/ps", "-axo", "pid,args"], check=True,
+                                      capture_output=True).stdout.count(b"\n") > 5 or 1/0)
+t("setsid", lambda: os.setsid())
+print(json.dumps(r))
+"""
+    j = macos_jail.build(layout, [sys.executable, "-I", "-c", code, str(inst.resolve()),
+                                  str(outside.resolve()), home, "PORT"])
+    try:
+        argv = [a if a != "PORT" else str(j.relay.port) for a in j.argv]
+        out = subprocess.run(argv, capture_output=True, text=True, timeout=60,
+                             env=j.rewrite_env({"PATH": "/usr/bin:/bin"}))
+        assert out.returncode == 0, out.stderr
+        import json
+
+        got = json.loads(out.stdout.strip().splitlines()[-1])
+        assert got == {"read_inst": True, "write_inst": False, "write_work": True,
+                       "read_outside": False, "list_home": False, "write_tmpdir": True,
+                       "internet": False, "dns": False, "relay": True,
+                       "ps_others": False, "setsid": False}, got
+    finally:
+        j.close()
+        srv.close()
