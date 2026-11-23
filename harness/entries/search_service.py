@@ -312,12 +312,17 @@ def handle(handler) -> None:
         refusal = handler._wait_while_held(grant)
     if refusal:
         return handler._reject(403, refusal, call)
-    length = int(handler.headers.get("Content-Length") or 0)
+    try:
+        length = max(0, int(handler.headers.get("Content-Length") or 0))
+    except ValueError:
+        length = 0
     if length > MAX_BODY:
         return handler._reject(413, "the search request is too large", call)
     try:
         doc = json.loads(handler.rfile.read(length) if length else b"{}")
-    except ValueError:
+    except (ValueError, RecursionError):
+        doc = None
+    if not isinstance(doc, dict):
         doc = None
     query = " ".join(str((doc or {}).get("query") or "").split())[:MAX_QUERY] \
         if isinstance(doc, dict) else ""
@@ -619,7 +624,7 @@ def admit_hosted(state, grant, protocol: str, provider: str, body: bytes):
 
         try:
             doc = json.loads(body or b"{}")
-        except ValueError:
+        except (ValueError, RecursionError):
             return body, None, "the request is not JSON"
         counter = counter_of(state)
         left = counter.left
@@ -638,7 +643,7 @@ def admit_hosted(state, grant, protocol: str, provider: str, body: bytes):
                             "limit; it was not sent")
     try:
         doc = json.loads(body or b"{}")
-    except ValueError:
+    except (ValueError, RecursionError):
         return body, None, "the request is not JSON"
     counter = counter_of(state)
     left = counter.left
