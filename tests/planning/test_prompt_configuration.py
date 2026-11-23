@@ -5,7 +5,7 @@
 # Used by: pytest (scripts/run_tests.py collects it).
 # A run made without the role-instructions marker is unsupported and only read, never
 # rewritten (docs/architecture.md, Role instructions). Uses audit_fixture records, the
-# negative-control report, and scripts/demo_walkthrough.py in a subprocess.
+# negative-control report.
 
 from __future__ import annotations
 
@@ -88,21 +88,3 @@ def test_every_role_s_requests_are_checked_for_its_whole_instructions_and_judged
             assert v.invariant == "role-instructions-missing", v
             assert repr(role.value) in v.detail and bad in v.detail, v.detail
     assert instructions_in("<unknown>", _bodies("x", "y")["present"][0]) == ""
-
-
-# Starting the demo with --data on a directory holding a running demo's state refuses (exit 1)
-# and leaves that state in place.
-def test_a_second_demo_never_wipes_a_running_one(tmp_path):
-    import os
-    import subprocess
-    import sys
-
-    data = tmp_path / "demo"
-    data.mkdir()
-    (data / "demo.pid").write_text(str(os.getpid()))        # a live process holds it
-    (data / "keep").write_text("the running demo's state")
-    done = subprocess.run([sys.executable, str(ROOT / "scripts/demo_walkthrough.py"),
-                           "--port", "0", "--data", str(data)],
-                          capture_output=True, text=True, timeout=60, check=False)
-    assert done.returncode == 1 and "refusing" in done.stderr
-    assert (data / "keep").read_text() == "the running demo's state"

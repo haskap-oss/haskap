@@ -1,6 +1,6 @@
 # tests/support/plan_standin.py
 # Purpose: ChatGPT plan stand-ins for whole runs: the sign-in server and a scripted Responses API.
-# Used by: scripts/plan_check.py, scripts/plan_probe.py, scripts/demo_walkthrough.py,
+# Used by: scripts/plan_check.py, scripts/plan_probe.py,
 #   tests/support/planner_world.py, tests/support/correction_world.py and 52 other test modules.
 # The Responses API answers each role the way tests.support.standin's scripted model does. Runs
 # reach these through the real path: the run's supervisor starts the pinned Codex runtime with the

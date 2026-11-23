@@ -20,7 +20,6 @@
 # id a record names it by.
 # 6. The sentence about where a run stands says what the records show of its tests and
 # reviews, and never says reviews passed when none ran.
-# 7. The demo's end of preparation (scripts/demo_walkthrough.py) clears the
 # account-level usage limits the lanes recorded, through the product's own functions,
 # leaving the runs' own pause records.
 # Run folders are written by the harness's own writers; no provider is contacted.
@@ -31,12 +30,9 @@ import json
 import time
 from pathlib import Path
 
-import pytest
-
 from harness.record import checkpoints, events
 from tests.support import audit_fixture as af
 from tests.support import trouble_world as tw
-from tests.support.browser import CHROME
 from tests.support.chain_world import agent, definition, entry
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -252,81 +248,3 @@ def _gated(root: Path, run_id: str, *, verdicts=("pass", "pass"), tests: bool | 
     log.record(af.outcome("awaiting_approval"))
     log.record(af.run_end())
     return run_dir
-
-
-# ----------------------------------------------------- 7. the demo clears account-level limits
-
-# Provides the scripts/demo_walkthrough module, with scripts/ on sys.path for the test only.
-@pytest.fixture
-def demo(monkeypatch):
-    monkeypatch.syspath_prepend(str(ROOT / "scripts"))
-    import demo_walkthrough
-
-    return demo_walkthrough
-
-
-# Isolated Haskap state with a saved GLM Coding Plan key and a ChatGPT sign-in, with the
-# Codex and Claude Code runtimes declared present.
-@pytest.fixture
-def accounts_world(monkeypatch, tmp_path):
-    from harness.runtime import provider_keys, toolchains
-    from harness.subscription import claude_code, store
-
-    for name in ("XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME"):
-        monkeypatch.setenv(name, str(tmp_path / name.lower()))
-    monkeypatch.setenv("HASKAP_GLM_CODING_HOME", str(tmp_path / "glm-coding"))
-    monkeypatch.setattr(toolchains, "codex", lambda: {"version": "t", "home": tmp_path, "binary": tmp_path / "codex"})
-    monkeypatch.setattr(claude_code, "installed", lambda: {
-        "version": "2.1.285", "home": tmp_path, "binary": tmp_path / "claude"})
-    provider_keys.save("glm-coding", "0123456789abcdef0123456789abcdef.DemoStandinKey01")
-    store.save("openai", {"refresh_token": "r", "access_token": "a", "expires_at": time.time() + 3600,
-                          "email": "demo@example.test", "plan": "plus", "connected_at": time.time()})
-
-
-# The demo clears the GLM Coding Plan and ChatGPT account limits, notes it in its
-# manifest, and returns nothing when there is nothing to clear.
-def test_the_demo_clears_the_account_limits_its_lanes_recorded_and_says_so(demo, accounts_world, tmp_path):
-    from harness.providers import accounts
-    from harness.subscription import glm_coding, store
-
-    reset = time.time() + 3 * 3600
-    glm_coding.update_account(limit={"kind": "allowance_exhausted", "reset_at": reset, "at": time.time()})
-    store.update("openai", limit={"kind": "allowance_exhausted", "reset_at": reset, "at": time.time()})
-    before = accounts.routes()
-    assert before["glm-coding"].state == "limited" and before["chatgpt"].state == "limited"
-
-    manifest = demo.Manifest(tmp_path / "demo-lanes.json")
-    cleared = demo._clear_account_limits(manifest)
-    assert set(cleared) == {"GLM Coding Plan", "ChatGPT plan"}
-    after = accounts.routes()
-    assert after["glm-coding"].state == "ready" and after["chatgpt"].state == "ready"
-    manifest.save()
-    saved = json.loads((tmp_path / "demo-lanes.json").read_text())
-    assert saved["notes"] and "GLM Coding Plan" in saved["notes"][-1]
-    # Run again with nothing to clear: nothing is invented, and it says none was recorded.
-    assert demo._clear_account_limits(demo.Manifest(tmp_path / "x.json")) == []
-
-
-# In the demo's main(), the limits are cleared after the teams step and before
-# "prepared:" is printed (read from the source).
-def test_the_demos_main_clears_the_limits_after_every_lane_and_before_it_says_prepared():
-    src = (ROOT / "dev/tools/demo_walkthrough.py").read_text()
-    main = src[src.index("def main()"):]
-    assert main.index("_clear_account_limits(manifest)") < main.index('print("prepared: "')
-    assert main.index("_clear_account_limits(manifest)") > main.index('("teams", lambda: _saved_teams')
-
-
-# ------------------------------------------------------- the pause panel, in the real page
-
-BROWSER = pytest.mark.skipif(CHROME is None, reason="no headless Chrome here")
-SIZES = {"desktop": (1280, 900), "phone": (390, 844)}
-PANEL = """
-  const c = await until(() => document.getElementById('continuation'));
-  return {title: c.querySelector('h3').innerText,
-          keys: [...c.querySelectorAll('dt')].map(d => d.innerText),
-          routes: [...c.querySelectorAll('ol.pause-routes li')].map(l => l.innerText),
-          listed: c.querySelectorAll('dl dd > ol > li').length,
-          buttons: [...c.querySelectorAll('button')].map(b => b.id),
-          sideways: c.scrollWidth - c.clientWidth};"""
-
-

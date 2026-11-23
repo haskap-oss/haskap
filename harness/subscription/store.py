@@ -2,7 +2,7 @@
 # Purpose: Keeps subscription sign-ins (0600 files outside every sandbox) and the public view of them.
 # Used by: harness.subscription (openai_signin, broker, continuation, policy), harness.providers (accounts,
 #   connections, quota, quota_codex, usage_windows), harness.research.refusals, harness.ui.server,
-#   scripts.demo_walkthrough, scripts.plan_check, scripts.plan_probe.
+#   scripts.plan_check, scripts.plan_probe.
 # One file per provider (``PROVIDERS``) under ``paths.subscriptions_path()``, 0600 in
 # a 0700 directory beside the GitHub token, under the settings folder every sandbox
 # hides. API keys live elsewhere (``provider-keys.json``); nothing here reads or

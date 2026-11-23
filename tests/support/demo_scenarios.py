@@ -1,8 +1,7 @@
 # tests/support/demo_scenarios.py
 # Purpose: Run records for the demo walkthrough that its scripted agents cannot make (chain fallback and exhaustion, a picture).
 # Used by: tests/support/recovery_world.py (runs it as `python -m tests.support.demo_scenarios`),
-#   scripts/demo_walkthrough.py, tests/journeys/test_demo_walkthrough_lanes.py,
-#   tests/support/recovery_run_world.py, tests/execution/test_resume_reconnect_run.py and 3 other
+#   #   tests/support/recovery_run_world.py, tests/execution/test_resume_reconnect_run.py and 3 other
 #   test modules.
 # Chain fallback and exhaustion from the GLM Coding Plan, and a task with a picture. Each scenario
 # runs the production path against local stand-ins and leaves its records where the page reads

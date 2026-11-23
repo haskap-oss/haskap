@@ -3,7 +3,7 @@
 # Used by: tests/conftest.py (registers the world and ui fixtures), tests/support/standin.py,
 #   tests/support/workcopy_world.py, tests/github/test_github_publish.py,
 #   tests/github/test_git_stages.py, tests/github/test_git_stages_ui.py,
-#   tests/github/test_github_ui.py, scripts/demo_walkthrough.py (authorize_draft_pr) and 67
+#   tests/github/test_github_ui.py and 67
 #   other test modules.
 # A bare repository stands in for GitHub's git side; FakeGitHub answers the REST calls from that
 # repository's actual refs. `world` is a finished run whose candidate is awaiting approval, made

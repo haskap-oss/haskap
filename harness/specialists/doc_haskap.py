@@ -123,8 +123,6 @@ SCRIPTS: dict[str, object] = {
         "--write-seed": (SAFE, "rewrites the test timing seed inside the project"),
         None: (LONG_RUNNING, ("runs the test suite in parallel: much longer than one "
                               "example's time limit"))},
-    "scripts/demo_walkthrough.py": (LONG_RUNNING, ("prepares demo runs, then serves the demo "
-                                                   "UI until stopped")),
     "scripts/demo_ui.py": (LONG_RUNNING, "serves the demo UI until stopped"),
     "scripts/dev_ui.py": (LONG_RUNNING, "serves the UI on development state until stopped"),
 }

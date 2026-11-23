@@ -1,6 +1,6 @@
 # tests/support/kimi_world.py
 # Purpose: A stand-in Kimi account for the Kimi Code CLI: Kimi's authorization host and the Kimi Code API on 127.0.0.1.
-# Used by: tests/support/kimi_fixture.py, tests/support/planner_world.py, scripts/demo_walkthrough.py,
+# Used by: tests/support/kimi_fixture.py, tests/support/planner_world.py,
 #   tests/subscriptions/test_kimi_signin_run.py, tests/subscriptions/test_kimi_runtime.py and 25 other
 #   test modules.
 # In the shapes the pinned CLI (2.1.1) sends and reads. The real CLI is pointed here by its own

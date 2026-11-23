@@ -7,7 +7,7 @@
 #   harness.subscription.broker, harness.subscription.claude_runtime,
 #   harness.subscription.claude_signin, harness.subscription.glm_coding,
 #   harness.subscription.kimi_key, harness.subscription.kimi_server,
-#   harness.subscription.kimi_signin, harness.ui.server, scripts/demo_walkthrough.py.
+#   harness.subscription.kimi_signin, harness.ui.server.
 # Keys come from two places: exported in the shell that started a command (applies only to
 # commands started from that shell: run_env.subprocess_env strips every credential from work
 # the page starts), or saved from the Providers page in provider_keys_path(): a JSON file in

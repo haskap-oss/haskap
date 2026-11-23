@@ -1,6 +1,6 @@
 # harness/ui/server.py
 # Purpose: The owner's local HTTP server for the browser UI: serves the page and its API, reads run records, and starts runs, turns and publishes.
-# Used by: harness.cli (harness ui); scripts/demo_ui.py and scripts/demo_walkthrough.py through
+# Used by: harness.cli (harness ui); scripts/demo_ui.py through
 #   tests.support.standin; tests under tests/ui, tests/github, tests/journeys and others.
 #
 # The owner's local HTTP server: the page, its API over the run records, and the
@@ -289,7 +289,7 @@ class UIState:
         self.test_command_override: str = ""
         # What ``restore_target`` did at start: {"path", "restored", "why"}.
         self.target_restore: dict | None = None
-        # Set only by the demo scripts (scripts/demo_ui.py, scripts/demo_walkthrough.py,
+        # Set only by the demo scripts (scripts/demo_ui.py,
         # through tests.support.standin.start_ui): a sentence every page shows at the
         # top, so a screen built from simulated data can never be mistaken for
         # a real one.

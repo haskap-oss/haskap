@@ -1,6 +1,6 @@
 # tests/support/claude_standin.py
 # Purpose: A stand-in for Anthropic for the real, pinned Claude Code: its sign-in, account and model requests, all recorded.
-# Used by: scripts/demo_walkthrough.py, tests/support/claude_fixture.py,
+# Used by: tests/support/claude_fixture.py,
 #   tests/support/journey_world.py, tests/support/zai_coding_world.py and 72 other test modules.
 # For tests and the demo; none of it reaches Anthropic. Claude Code calls fixed Anthropic hosts
 # (claude.com, platform.claude.com, api.anthropic.com). It honours the proxy and certificate

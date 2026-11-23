@@ -2,7 +2,7 @@
 # Purpose: Stores Haskap (spec) conversation on disk and tracks its state, turns and ticket versions.
 # Used by: harness.agents.spec, harness.cli, harness.decide.{attachments,image_inspection,turn_stream},
 #   harness.runtime.record_scope, harness.subscription.planning_requests,
-#   harness.ui.{reader,server,troubleshooting}, harness.workflow.v4, scripts.demo_walkthrough.
+#   harness.ui.{reader,server,troubleshooting}, harness.workflow.v4.
 # A spec session is as durable as its file, not as the terminal or page it runs in: one JSON
 # Lines file per session under <tickets>/sessions/, rewritten in full after every turn by
 # write-then-replace, so a kill mid-write cannot truncate the work already recorded. States:

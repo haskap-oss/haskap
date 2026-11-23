@@ -388,7 +388,7 @@ SECRET_ENV = ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "ZAI_API_KEY", "ZAI_CODING_
 
 # The simulated service of both Claude Code routes in one: Z.ai's coding endpoint (api.z.ai) and
 # Anthropic's hosts (the sign-in page, the account and the Messages API), as
-# scripts/demo_walkthrough.py's DemoWorld. `zai_log` and `anthropic_log` hold what each service
+# the demo's DemoWorld. `zai_log` and `anthropic_log` hold what each service
 # was sent, with the credential of every request.
 class JourneyCoding:
     # Starts the combined world under `root`, answering both routes from `script`.

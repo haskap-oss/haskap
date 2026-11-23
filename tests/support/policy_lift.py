@@ -1,7 +1,7 @@
 # tests/support/policy_lift.py
 # Purpose: Lifts a provider rule (harness.providers.route_policy) for tests that exercise the path it closes, against stand-ins only.
 # Used by: tests/support/claude_fixture.py, tests/support/journey_world.py,
-#   scripts/demo_walkthrough.py, tests/delegation/test_delegation_routes.py and 50 other test modules.
+#   tests/delegation/test_delegation_routes.py and 50 other test modules.
 # The rules are documented in docs/providers-policy.md. A lift is HASKAP_POLICY_LIFT
 # (`<route>:<mode>,...`), which route_policy honours only in a test process (local-only, in a run
 # root the suite made) or an isolated local-only process with its egress socket guard installed;

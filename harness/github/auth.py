@@ -1,7 +1,7 @@
 # harness/github/auth.py
 # Purpose: Stores the GitHub token and gives it to git without putting it in an argv.
 # Used by: harness.cli, harness.ui.server, harness.github.stages, harness.github.client,
-#   harness.github.clones, harness.record.redaction, scripts.demo_walkthrough,
+#   harness.github.clones, harness.record.redaction,
 #   scripts.trial.seed_disposable_repo.
 #
 # The token is a credential like the provider keys and follows the same rules:

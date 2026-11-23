@@ -12,8 +12,6 @@ import os
 import subprocess
 from pathlib import Path
 
-import pytest
-
 from harness import paths
 from harness.runtime import root_move, storage
 
@@ -221,50 +219,3 @@ def test_ensure_home_makes_the_root_private(tmp_path, monkeypatch):
 
 
 # ------------------------------------------------------------------ the demo
-
-# Checks that, with no Haskap or XDG variable set, the installation's own root is refused
-#   under a test; that scripts/demo_walkthrough.py keeps its sessions under the home's state
-#   folder, outside the installation and the checkout; that a session's configuration loads
-#   there; and that isolate_early moves every Haskap place into the session.
-def test_the_demo_never_keeps_anything_in_the_installations_folder(tmp_path, monkeypatch):
-    import importlib.util
-
-    spec = importlib.util.spec_from_file_location("demo_walkthrough",
-                                                  ROOT / "scripts" / "demo_walkthrough.py")
-    demo = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(demo)
-    for name in [n for n in os.environ if n.startswith(("HASKAP_", "XDG_"))]:
-        if name != "HASKAP_TOOLCHAINS":
-            monkeypatch.delenv(name)
-    installation = paths.default_home()
-    # Named for the comparison only: under a test, using it is refused.
-    with paths.reference_only():
-        assert installation is not None and paths.haskap_home() == installation
-    with pytest.raises(paths.RealDataRefused):
-        paths.haskap_home()
-    monkeypatch.setenv("HOME", str(tmp_path / "home"))
-    sessions = demo.sessions_root()
-    assert installation not in sessions.parents and ROOT not in sessions.parents
-    assert sessions == tmp_path / "home" / ".local" / "state" / "haskap-demo" / "sessions"
-    # A session there holds the snapshots and archive of runs on the checkout:
-    # its configuration loads (inside the checkout, both would be refused).
-    from harness.config import load_config
-    from tests.support.standin import write_config
-
-    where = sessions / "8790-test"
-    where.mkdir(parents=True)
-    # The other roots are the installation's (this environment has no isolation): named only.
-    with paths.reference_only():
-        cfg = load_config(write_config(where), repo_path=ROOT)
-    assert ROOT not in cfg.resolved_snapshot_root.parents
-    assert ROOT not in cfg.resolved_archive_root.parents
-    session = tmp_path / "session"
-    saved = dict(os.environ)
-    try:
-        demo.isolate_early(session)
-        for place in (paths.config_dir(), paths.state_dir(), paths.data_dir(), paths.cache_dir(),
-                      paths.resolve("runs")):
-            assert session in place.parents, place
-    finally:
-        os.environ.clear()
-        os.environ.update(saved)

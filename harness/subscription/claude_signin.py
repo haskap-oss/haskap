@@ -1,8 +1,7 @@
 # harness/subscription/claude_signin.py
 # Purpose: The Claude subscription's sign-in (Claude Code's own ``claude auth login``), its account record, status and sign-out.
 # Used by: harness.ui.server, harness.cli, harness.install, harness.subscription (broker, claude_runtime, policy),
-#   harness.providers (accounts, connections, quota, quota_claude, usage_windows), harness.research.refusals,
-#   scripts.demo_walkthrough.
+#   harness.providers (accounts, connections, quota, quota_claude, usage_windows), harness.research.refusals.
 # Claude Code documents ``claude auth login`` (``--claudeai`` signs in with a Claude
 # subscription) and, where the browser cannot return to Claude Code's callback, a code
 # Anthropic's page shows that is pasted at Claude Code's prompt

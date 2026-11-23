@@ -1,8 +1,7 @@
 # harness/paths.py
 # Purpose: Resolves where Haskap keeps its settings, state, caches and data.
 # Used by: harness.cli, harness.ui.server, harness.github.publish, harness.access.config,
-#   harness.runtime.sandbox and 69 other modules; scripts.demo_walkthrough,
-#   scripts.live_check, scripts.plan_check, scripts.plan_probe.
+#   harness.runtime.sandbox and 69 other modules; #   scripts.live_check, scripts.plan_check, scripts.plan_probe.
 #
 # Where Haskap keeps everything it owns: settings and credentials, state
 # (runtime homes, logs), caches, and its data (projects, working copies, runs,

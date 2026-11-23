@@ -1,7 +1,6 @@
 # tests/support/demo_records.py
 # Purpose: Simulated run records for the demo walkthrough, written by the harness's own writers.
-# Used by: scripts/demo_walkthrough.py, tests/journeys/test_demo_walkthrough_lanes.py,
-#   tests/review_gate/test_truthful.py, tests/troubleshooting/test_troubleshooting_explain.py,
+# Used by: #   tests/review_gate/test_truthful.py, tests/troubleshooting/test_troubleshooting_explain.py,
 #   tests/ui/test_phone_layout.py.
 # Written through harness.record, never typed as JSON (except the schema 3 log, which no writer of
 # this version can write). The walkthrough prepares real runs wherever a stand-in can make one.

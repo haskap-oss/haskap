@@ -1,7 +1,7 @@
 # tests/support/zai_coding_world.py
 # Purpose: A stand-in for Z.ai's Anthropic-compatible coding endpoint, for the real pinned Claude Code on the GLM Coding Plan.
 # Used by: tests/support/glm_coding_fixture.py, tests/support/journey_world.py, tests/support/planner_world.py,
-#   scripts/demo_walkthrough.py, tests/subscriptions/test_glm_coding_runtime.py and 17 other test
+#   tests/subscriptions/test_glm_coding_runtime.py and 17 other test
 #   modules.
 # Every request Claude Code makes is recorded; none reaches Z.ai or Anthropic. It is built on
 # tests/support/claude_standin.py's proxy and certificate authority (a Unix-socket proxy that

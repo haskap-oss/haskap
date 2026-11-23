@@ -1,6 +1,6 @@
 # tests/support/kimi_cli_standin.py
 # Purpose: A stand-in for the Kimi Code CLI (`kimi`): its local server (`kimi web`) and its ACP mode (`kimi acp`).
-# Used by: tests/support/kimi_fixture.py and scripts/demo_walkthrough.py, which name this file in
+# Used by: tests/support/kimi_fixture.py and which name this file in
 #   HASKAP_KIMI_CLI so Haskap's kimi_server and kimi_runtime start it in place of the pinned CLI
 #   in a local-only process.
 # For the tests and the demo, in the shapes the pinned version (2.1.1) serves, signing in to and

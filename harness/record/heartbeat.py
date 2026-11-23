@@ -1,7 +1,6 @@
 # harness/record/heartbeat.py
 # Purpose: Writes and reads heartbeat.json, a running process saying it is alive.
-# Used by: harness.cli (prune), harness.github.drafts, harness.lifecycle, harness.ui.{reader,server},
-#   scripts.demo_walkthrough.
+# Used by: harness.cli (prune), harness.github.drafts, harness.lifecycle, harness.ui.{reader,server}.
 # The audit log gets a line at stage boundaries, so a builder inside a long turn and a
 # run killed outright both leave it silent. A thread rewrites one small file every few
 # seconds while the process is alive and marks it ended on the way out. A thread, not

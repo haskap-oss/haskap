@@ -1,7 +1,7 @@
 # harness/github/__init__.py
 # Purpose: Package for publishing to GitHub: token, client, clones, the candidate checks and the Git stages.
 # Used by: harness.cli, harness.ui.server, harness.ui.reader, harness.ui.story,
-#   harness.record.redaction, harness.github.stages and scripts.demo_walkthrough
+#   harness.record.redaction, harness.github.stages
 #   (`from harness.github import ...`),
 #   and every importer of one of its modules.
 #

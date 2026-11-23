@@ -1,6 +1,6 @@
 # tests/support/graph_world.py
 # Purpose: Run records for the Graph view (harness/ui/run_graph.py, harness/ui/page/graph.js), and the team the other worlds share.
-# Used by: scripts/demo_walkthrough.py, tests/support/context_world.py, tests/support/exec_world.py,
+# Used by: tests/support/context_world.py, tests/support/exec_world.py,
 #   tests/support/due_world.py, tests/ui/test_run_graph.py and 24 other test modules.
 # Written by the harness's own writers (AuditLog.record with the declared event classes, TraceLog
 # for spans, workflow.save for the definition). Every one is SIMULATED: no agent ran. The shapes

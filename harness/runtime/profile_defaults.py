@@ -3,7 +3,7 @@
 # Used by: harness.ui.server (Agent profiles page: summary, apply, restore; fills after a new
 #   connection and at server start; suggest_for_run for a run's setup), harness.cli (register:
 #   `harness profiles`), harness.runtime.agent_profiles (save calls note_owner),
-#   harness.providers.model_evidence (kind_of), scripts.demo_walkthrough (apply).
+#   harness.providers.model_evidence (kind_of).
 # Proposes the recommended setup of every agent profile (a primary and up to MAX_BACKUPS
 # backups per role), previews it as a diff, applies it on request after backing the profiles
 # file up, restores a backup, and fills profiles that are still empty when a subscription
