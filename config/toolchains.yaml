@@ -1151,20 +1151,32 @@ voice:
 # up (the Mac app says so).
 # >>> mac-vm pins (scripts/macos_vm_pin.py)
 vfkit:
+  version: "0.6.4"
   licence: Apache-2.0
   binary: vfkit
   unpack: file
   darwin-arm64:
-    unavailable: "this Mac's Linux VM is not pinned yet (scripts/macos_vm_pin.py writes its pins)"
+    url: https://github.com/crc-org/vfkit/releases/download/v0.6.4/vfkit
+    sha256: 0ed83fc8ca7aa708598835480dba1362406aa7cd1dab3b27464eb76327d9652d
+    size: 66431936
+    checked: "2026-11-23"        # against GitHub's asset digest for the release
   darwin-x64:
-    unavailable: "this Mac's Linux VM is not pinned yet (scripts/macos_vm_pin.py writes its pins)"
+    url: https://github.com/crc-org/vfkit/releases/download/v0.6.4/vfkit
+    sha256: 0ed83fc8ca7aa708598835480dba1362406aa7cd1dab3b27464eb76327d9652d
+    size: 66431936
+    checked: "2026-11-23"        # against GitHub's asset digest for the release
 mac_vm_image:
+  version: "20261123-2671"
   licence: "Debian 13 (its packages' own licences; cloud-init Apache-2.0 / GPL-3.0)"
   member: disk.raw
   darwin-arm64:
-    unavailable: "this Mac's Linux VM is not pinned yet (scripts/macos_vm_pin.py writes its pins)"
+    url: https://cloud.debian.org/images/cloud/trixie/20261123-2671/debian-13-genericcloud-arm64-20261123-2671.tar.xz
+    sha256: e1bb009857448031fefd41d1729c17dfa89310fbf0e9e0ec9818ea9451cf0322
+    sha512: 04b5d50a965ab917f444dba839a38056558c51409c473202f5ea746131d361888da3859821db4c55fe92a0122d0ebe20699f5b3e507f7af9435e7378e855e658
+    size: 213327424
+    checked: "2026-11-23"        # sha512 against https://cloud.debian.org/images/cloud/trixie/20261123-2671/SHA512SUMS
   darwin-x64:
-    unavailable: "this Mac's Linux VM is not pinned yet (scripts/macos_vm_pin.py writes its pins)"
+    unavailable: "this Mac's Linux VM is not pinned for this Mac yet (scripts/macos_vm_pin.py)"
 # <<< mac-vm pins
 # Machines (harness/machines, docs/machines.md): the steps of a run can be placed on this PC's
 # own Incus or on another machine's, each in an Incus instance of its own with the same controls

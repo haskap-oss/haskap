@@ -48,6 +48,13 @@ PACKAGE_URL = (
 PACKAGE_INTEGRITY = "sha512-6Znu97O7+Ie/cnUpsWLx6NlcPc7DNuj6sAs58xpt0/tKRgx4+xgE9zca1YrwqQUBjUQO1HexudyimmhpZjdWlA=="
 PACKAGE_MEMBER = "package/vendor/aarch64-apple-darwin/bin/codex"
 BINARY_SHA256 = "09fa44fdc37a5fc70dc1ace31235f90468a2e193d0e85f7552eab068ea2582be"
+# Programs Codex starts from its own folder, from the same package, each pinned: its
+# code-mode tool host (the catalogue's models run tools only through it). Verified
+# 2026-11-23 from the tarball above (PACKAGE_INTEGRITY).
+COMPANIONS = {
+    "codex-code-mode-host": ("package/vendor/aarch64-apple-darwin/bin/codex-code-mode-host",
+                             "6ac432b170e2c30f90de5af0da584def5201497a0d3d988d37dc58b951236b2f"),
+}
 # CFPreferences resolves the current UID through libinfo before synchronizing
 # managed policy. A live read-only forced-key→sync probe identifies this exact
 # dependency; neither cfprefsd, notification services nor preference writes are
@@ -156,6 +163,7 @@ def find() -> dict | None:
                 and os.access(binary, os.X_OK)
                 and (binary != app or _private(binary))
                 and file_sha256(binary) == BINARY_SHA256
+                and _companions_ok(binary.parent)
             ):
                 return {
                     "binary": binary.resolve(),
@@ -167,6 +175,21 @@ def find() -> dict | None:
         except OSError:
             continue
     return None
+
+
+# Returns: Whether every COMPANIONS program is beside the codex in ``folder``, executable and
+#   with its pinned sha256.
+def _companions_ok(folder: Path) -> bool:
+    from harness.runtime.toolchains import file_sha256
+
+    for name, (_member, sha) in COMPANIONS.items():
+        path = folder / name
+        try:
+            if not (path.is_file() and os.access(path, os.X_OK) and file_sha256(path) == sha):
+                return False
+        except OSError:
+            return False
+    return True
 
 
 def installed() -> dict | None:
@@ -190,8 +213,8 @@ def install() -> str:
     temporary folder beside the destination and its whole-file SHA-512 is compared
     with PACKAGE_INTEGRITY before any member is read; then only PACKAGE_MEMBER, a
     regular file, is copied out and must have BINARY_SHA256 before it is made
-    executable and renamed into place (``app_binary``). Nothing else from the
-    package is kept or run. No sudo, no sign-in, nothing outside the data folder.
+    executable and renamed into place (``app_binary``), with the COMPANIONS beside it,
+    each checked the same way. Nothing else from the package is kept or run. No sudo, no sign-in, nothing outside the data folder.
     Returns a line for the person. Raises toolchain_install.InstallError when
     refused (not Apple silicon, digest or member mismatch); network and OSError
     errors propagate.
@@ -249,6 +272,25 @@ def install() -> str:
             raise InstallError(f"refused: {PACKAGE_MEMBER} has sha256 {binary_digest.hexdigest()}, "
                                f"not the pinned {BINARY_SHA256}; nothing was installed")
         part.chmod(0o755)
+        with tarfile.open(archive) as tar:
+            for name, (member_name, sha) in COMPANIONS.items():
+                try:
+                    member = tar.getmember(member_name)
+                except KeyError:
+                    member = None
+                if member is None or not member.isreg() or member.size > _MEMBER_LIMIT:
+                    raise InstallError(f"refused: {archive.name} has no regular file "
+                                       f"{member_name}; nothing was installed")
+                out, got_sha = staged / name, hashlib.sha256()
+                with tar.extractfile(member) as source, open(out, "wb") as fh:
+                    while chunk := source.read(1 << 20):
+                        got_sha.update(chunk)
+                        fh.write(chunk)
+                if got_sha.hexdigest() != sha:
+                    raise InstallError(f"refused: {member_name} has sha256 "
+                                       f"{got_sha.hexdigest()}, not the pinned {sha}; nothing "
+                                       "was installed")
+                out.chmod(0o755)
         staged.chmod(0o755)
         shutil.rmtree(dest.parent, ignore_errors=True)
         staged.rename(dest.parent)
@@ -476,7 +518,10 @@ def _run_tls_control(host: str, port: int) -> dict | None:
                                    binary=found["binary"] if found else None)
         argv = [macos_seatbelt.SANDBOX_EXEC, "-p", policy, str(Path(sys.executable).resolve()),
                 "-I", "-S", "-c", TLS_CONTROL_CODE, host, str(port), TLS_CA_FILE]
-        env = tls_environment({"PATH": "/usr/bin:/bin", "HOME": str(home), "LANG": "C"})
+        from harness.runtime.run_env import subprocess_env
+
+        env = subprocess_env(tls_environment({"PATH": "/usr/bin:/bin", "HOME": str(home),
+                                              "LANG": "C"}), harness_tools=False)
         try:
             proc = subprocess.run(argv, cwd=workdir, env=env, stdin=subprocess.DEVNULL,
                                   capture_output=True, text=True, timeout=TLS_CONTROL_SECONDS,

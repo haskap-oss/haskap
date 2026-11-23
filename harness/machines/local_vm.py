@@ -462,9 +462,18 @@ AllowUsers {USER}
 PasswordAuthentication no
 KbdInteractiveAuthentication no
 PubkeyAuthentication yes
+# Its account has no password (locked, "!"): without PAM, sshd refuses every login to a
+# locked account, its key too. PAM only checks the account here (no password, no prompts).
+UsePAM yes
+LogLevel VERBOSE
 AllowAgentForwarding no
 X11Forwarding no
-AllowTcpForwarding no
+# sshd gates Unix-socket forwards behind AllowTcpForwarding too ("no" refuses them, and
+# PermitOpen none refuses the local ones), so it is on, with no TCP port it may listen on.
+# Only Haskap's own ssh asks for forwards, and only Unix-socket ones.
+AllowTcpForwarding yes
+PermitListen none
+GatewayPorts no
 AllowStreamLocalForwarding yes
 StreamLocalBindUnlink yes
 StreamLocalBindMask 0177
@@ -483,16 +492,23 @@ WantedBy=sockets.target
 _SSH_SERVICE = """[Unit]
 Description=Haskap's SSH server (one connection)
 [Service]
-ExecStart=-/usr/sbin/sshd -i -e -f /etc/ssh/haskap_sshd_config
+ExecStart=-/usr/sbin/sshd -i -f /etc/ssh/haskap_sshd_config
 StandardInput=socket
+# Never on the connection itself (its standard output is the socket): a log line there
+# would break the SSH stream. To the journal and the VM's console (console.log on the Mac).
+StandardError=journal+console
 RuntimeDirectory=sshd
+RuntimeDirectoryMode=0755
 RuntimeDirectoryPreserve=yes
 """
 
 _IDLE_SCRIPT = f"""#!/bin/sh
 # Powers this VM off when nobody has been logged in for {GUEST_IDLE_MIN} minutes.
 f=/run/haskap-idle
-if pgrep -u {USER} -f 'sshd' >/dev/null 2>&1; then echo 0 > "$f"; exit 0; fi
+if pgrep -u {USER} -f 'sshd' >/dev/null 2>&1; then echo 0 > "$f"; touch /run/haskap-used; exit 0; fi
+# Not before Haskap's first login since boot: its first start (packages installing) is
+# Haskap's to time out, not this check's.
+[ -e /run/haskap-used ] || exit 0
 n=$(( $(cat "$f" 2>/dev/null || echo 0) + 1 ))
 echo "$n" > "$f"
 [ "$n" -lt {GUEST_IDLE_MIN} ] || systemctl poweroff
@@ -529,6 +545,8 @@ def cloud_init(k: dict) -> tuple[str, str]:
              ("/etc/systemd/system/haskap-idle.timer", _IDLE_TIMER, "0644")]
     doc = {
         "hostname": HOST_ALIAS,
+        # Its first start's output on the VM's console too (console.log on the Mac).
+        "output": {"all": "| tee -a /var/log/cloud-init-output.log /dev/hvc0"},
         "users": [{"name": USER, "shell": "/bin/bash", "lock_passwd": True,
                    "ssh_authorized_keys": [k["login_pub"]]}],
         "ssh_deletekeys": True,
@@ -595,11 +613,19 @@ def pid() -> int:
     except (OSError, ValueError):
         return 0
     try:
-        out = subprocess.run(["/bin/ps", "-o", "comm=", "-p", str(n)], capture_output=True,
+        # Reaped first when it is an ended child of this process (a zombie still answers kill).
+        if os.waitpid(n, os.WNOHANG)[0] == n:
+            return 0
+    except ChildProcessError:
+        pass
+    except OSError:
+        return 0
+    try:
+        out = subprocess.run(["/bin/ps", "-o", "stat=,comm=", "-p", str(n)], capture_output=True,
                              text=True, timeout=10, check=False, env=subprocess_env()).stdout
     except (OSError, subprocess.TimeoutExpired):
         return n
-    return n if "vfkit" in out else 0
+    return n if "vfkit" in out and not out.strip().startswith("Z") else 0
 
 
 # Makes the VM (nothing is started): the runner installed, the image downloaded and checked,
@@ -680,7 +706,8 @@ def wait_ssh(seconds: float, proc=None) -> None:
             tail = ""
             with contextlib.suppress(OSError):
                 tail = _paths()["log"].read_text(errors="replace").strip().splitlines()[-1]
-            raise MachineError(f"The Linux VM did not start: {tail[:300] or 'its runner ended'}")
+            raise MachineError(f"The Linux VM did not start: {tail[:300] or 'its runner ended'}"
+                               + (f" (its last SSH answer: {last[:200]})" if last else ""))
         if _paths()["ssh"].exists():
             try:
                 r = run("true", timeout=20)

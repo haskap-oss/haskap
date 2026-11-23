@@ -546,12 +546,16 @@ def _build(layout: JailSpec, inner: Sequence[str], home: str, scratch: Path, rel
         elif op == "--tmpfs" and len(g) == 2:
             nxt = tuple(str(x) for x in groups[i + 1]) if i + 1 < len(groups) else ()
             if nxt == ("--remount-ro", g[1]):
-                if not os.path.lexists(g[1]) and any(_under(os.path.realpath(g[1]), w)
-                                                     for w in writable):
+                parent = os.path.dirname(g[1])
+                if (not os.path.lexists(g[1]) and os.path.isdir(parent)
+                        and not os.path.islink(parent)
+                        and any(_under(os.path.realpath(g[1]), w) for w in writable)):
                     # Hidden, but not there, in a writable folder: made empty and sealed, so
                     # it reads as an empty folder as on Linux (a program that lists it is
                     # not refused) and nothing can be put in it.
-                    os.makedirs(g[1], mode=0o700)
+                    os.mkdir(g[1], mode=0o700)
+                    if not any(_under(os.path.realpath(g[1]), w) for w in writable):
+                        raise Unsupported(f"{g[1]} moved out of its writable folder")
                     sealed.append(os.path.realpath(g[1]))
                 else:
                     # Covered empty and read-only (hidden): denied outright.
@@ -621,6 +625,11 @@ def _build(layout: JailSpec, inner: Sequence[str], home: str, scratch: Path, rel
                 net="app" if apps else "none", app=tuple(apps), mark=mark)
         except (ValueError, OSError) as exc:
             raise Unsupported(f"its sandbox could not be written: {exc}") from exc
+        for name in getattr(layout, "mac_grants", ()) or ():
+            grant = macos_seatbelt.NAMED_GRANTS.get(name)
+            if grant is None:
+                raise Unsupported(f"macOS has no grant named {name!r}")
+            policy += "\n" + grant.strip()
         if no_exec:
             policy += "\n" + "\n".join(
                 "(deny process-exec " + macos_seatbelt._path(p) + ")"

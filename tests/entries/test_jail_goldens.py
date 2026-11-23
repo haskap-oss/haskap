@@ -136,3 +136,21 @@ def test_jails_refuse_without_bwrap(monkeypatch, tmp_path):
                                 binary_dir=Path("/opt/codex"))
     with pytest.raises(kimi_server.ServerError):
         kimi_server.jail_argv(["kimi"], ro=[], home=tmp_path, workdir=tmp_path)
+
+
+# A jail with no network of its own gets no name lookups through the host's resolver
+# (systemd-resolved's socket is reached through the filesystem, not the network): its
+# folder is covered with an empty one. A jail sharing the network keeps it.
+def test_no_network_hides_the_host_resolver(host, tmp_path, monkeypatch):
+    from harness.runtime import jail
+
+    monkeypatch.setattr(host_view, "resolver_dirs", lambda: ["/run/systemd/resolve"])
+    work = tmp_path / "work"
+    work.mkdir()
+    off = jail.argv(jail.JailSpec(chdir=work, mounts=(("--unshare-net",),)), ["/bin/true"],
+                    missing=RuntimeError("no bwrap"))
+    on = jail.argv(jail.JailSpec(chdir=work), ["/bin/true"], missing=RuntimeError("no bwrap"))
+    pair = ["--tmpfs", "/run/systemd/resolve"]
+    assert any(off[i:i + 2] == pair for i in range(len(off)))
+    assert off.index("--tmpfs", off.index("--unshare-net")) < off.index("--chdir")
+    assert not any(on[i:i + 2] == pair for i in range(len(on)))

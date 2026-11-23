@@ -203,6 +203,8 @@ class JailSpec:
     env_fd: int | None = None
     env_python: str = "/usr/bin/python3"
     env_exec: str = ""
+    # macOS only: named extra Seatbelt grants (macos_seatbelt.NAMED_GRANTS); bubblewrap has none.
+    mac_grants: tuple[str, ...] = ()
 
 
 # Where env_exec is bound in a jail without a way out (JailSpec.env_fd).
@@ -264,6 +266,9 @@ def argv(layout: JailSpec, inner: Sequence[str], *, missing: Exception) -> list[
         from harness.runtime import env_exec
 
         cmd += ("--ro-bind", layout.env_exec or env_exec.__file__, ENV_EXEC_INSIDE)
+    if layout.root is None:
+        # No network of its own: no name lookups through the host's resolver either.
+        cmd += host_view.resolver_hidden(cmd)
     run = started(layout, inner)
     if layout.root_ro:
         # Last: bwrap makes the mount points of everything above on the root first.

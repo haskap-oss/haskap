@@ -125,7 +125,7 @@ def main() -> int:
 
         # One entry through Haskap's broker in the guest, its way out forwarded home.
         work, outputs, private = tmp / "work", tmp / "out", tmp / "tmp"
-        for d in (work, outputs, private):
+        for d in (work, outputs, private, tmp / "risk"):
             d.mkdir()
         (work / "probe.py").write_text(base.PROBE, encoding="utf-8")
         stop_way_out = base._way_out(private / "relay.sock")
@@ -137,14 +137,33 @@ def main() -> int:
             vm.places = [work, outputs]
             vm.push(vm.places)
             python = installed / "venv" / "bin" / "python"
-            plan = {"argv": [str(python), "-I", str(work / "probe.py"), "/home/haskap",
-                             "/home/haskap/haskap-data"],
+            # Its python links to the interpreter it was made from, which the jail reads
+            # too, as an adapter's plan names it (install.interpreter_root, in the guest).
+            cfg = local_vm.run("sed -n 's/^home *= *//p' "
+                               + __import__("shlex").quote(str(installed / "venv/pyvenv.cfg")))
+            home = (cfg.stdout or "").strip().splitlines()
+            interpreter = [str(Path(home[0]).parent)] if cfg.returncode == 0 and home else []
+            plan = {"argv": [str(python), "-I", str(work / "probe.py"),
+                             # In hex, as base.PROBE reads them.
+                             "/home/haskap".encode().hex(),
+                             # A guest folder with something in it that the jail is given
+                             # nothing under: its login keys' folder.
+                             "/home/haskap/.ssh".encode().hex()],
                     "env": {"HTTPS_PROXY": f"http://127.0.0.1:{broker.PROXY_PORT}",
                             "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"},
-                    "chdir": str(work), "ro": [str(installed)],
+                    "chdir": str(work), "ro": [str(installed), *interpreter],
                     "rw": [str(work), str(outputs)]}
             request = {"op": "launch", "entry": entry.id, "proxy_socket": "/tmp/relay.sock",
-                       "plan": plan}
+                       "plan": plan, "exec_record": str(outputs / "execs.jsonl")}
+            # Its safety check, as a real run gives one: an entry whose commands are
+            # checked at exec (risky_commands: execve-audit) is refused without it.
+            from harness.entries import risk_service
+            from harness.runtime import risk_checker
+
+            risk = risk_service.serve(risk_checker.RiskChecker(tmp / "risk"),
+                                      agent=entry.id, parent=private)
+            risk_sock = risk.__enter__()
+            request["risk_socket"] = "/tmp/" + str(risk_sock.relative_to(private))
             sock = vm.broker(request, private)
             sampler = threading.Thread(target=lambda: running.append(measure(pid, 8)))
             sampler.start()
@@ -153,6 +172,7 @@ def main() -> int:
             took = round(time.monotonic() - t0, 1)
             sampler.join()
             lost = vm.finish()
+            risk.__exit__(None, None, None)
         if first.get("event") != "started":
             good &= base._report("the entry started in the VM's sandbox", False,
                                  str(first.get("reason") or "the broker said nothing"))
@@ -163,15 +183,33 @@ def main() -> int:
             print(f"entry run: {took} s; probe: " + json.dumps(probe))
             good &= base._report("the entry started in the VM's sandbox", bool(probe),
                                  str(ended.get("output"))[-400:])
-            good &= base._report("the guest's own home is not readable from the jail",
+            good &= base._report("the guest's own files are not readable from the jail",
                                  str(probe.get("documents")).startswith("refused:"),
                                  str(probe.get("documents")))
             good &= base._report("no internet in the jail",
                                  str(probe.get("internet")).startswith("refused:"),
                                  str(probe.get("internet")))
-            good &= base._report("its way out reaches the Mac's relay",
-                                 "200" in str(probe.get("way_out")), str(probe.get("way_out")))
+            good &= base._report("no name lookups in the jail",
+                                 str(probe.get("dns")).startswith("refused:"),
+                                 str(probe.get("dns"))[:200])
+            # The broker gives no way out at all to an entry that calls no model and reaches
+            # no host of its own, whatever socket the run names.
+            offline = (entry.manifest.models.protocol == "none"
+                       and not broker._hosts(entry.manifest) and not broker._web(entry.manifest))
+            if offline:
+                good &= base._report("an entry with no network gets no way out",
+                                     str(probe.get("way_out")).startswith("refused:"),
+                                     str(probe.get("way_out")))
+            else:
+                good &= base._report("its way out reaches the Mac's relay",
+                                     "200" in str(probe.get("way_out")),
+                                     str(probe.get("way_out")))
             good &= base._report("what it wrote came back", not lost, lost)
+            execs = outputs / "execs.jsonl"
+            seen = execs.read_text(encoding="utf-8").count("\n") if execs.is_file() else 0
+            print(f"exec check: {seen} exec(s) recorded")
+            good &= base._report("the exec check saw its commands", seen > 0,
+                                 f"{seen} exec(s) recorded")
         if running:
             print(f"running: {running[0][0]} % CPU, {running[0][1]:.0f} MB resident")
     except Exception as exc:  # noqa: BLE001 - the check reports any failure and cleans up
