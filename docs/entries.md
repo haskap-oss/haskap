@@ -281,9 +281,9 @@ Some refusals are not a cell, and each is declared and shown on the entry page t
 * **A second connection:** Ralph's "Build in milestones" takes one (its own code-assist hats
   all use one backend), and on a machine an orchestrator takes one (with two, its
   agents each need a jail of their own, given only on this computer so far).
-* **Platforms:** promptfoo, axe-core and Lighthouse CI run only on Linux x86-64 (their pinned
-  Node, Chrome Headless Shell, libsql and esbuild are Linux x86-64 builds), as do the release
-  entries built for it alone. On another computer the matrix says so.
+* **Platforms:** promptfoo runs only on Linux x86-64 (its pinned Node, libsql and esbuild are
+  Linux x86-64 builds), as do the release entries built for it alone. axe-core and Lighthouse CI
+  pin Linux arm64 builds of their Node and Chrome Headless Shell too. On another computer the matrix says so.
 
 What this computer lacks is never counted as an adapter's gap: no machine set up here,
 no Xvfb, a kernel without seccomp user notification. The matrix names it, and
