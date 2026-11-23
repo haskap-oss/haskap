@@ -172,7 +172,7 @@ def test_new_agent_is_made_through_haskap_and_saved(journey, tmp_path, monkeypat
             const d = await until(() => document.querySelector('.modal.aw-details [data-part=agent-details-rows]'), 10000);
             r.details = {rows: [...d.querySelectorAll(':scope > dt')].map(x => x.innerText),
               tools: [...d.querySelectorAll('[data-part=details-tools] .aw-chip')].map(x => x.innerText),
-              used: d.querySelector('[data-part=details-used-in]').innerText};
+              used: !!d.querySelector('[data-part=details-used-in]')};
             document.getElementById('agent-show-instructions').click();
             const ins = await until(() => document.querySelector('.modal.aw-instructions'), 10000);
             r.instructions = {text: ins.querySelector('[data-part=agent-instructions-text]').innerText,
@@ -249,8 +249,8 @@ def test_new_agent_is_made_through_haskap_and_saved(journey, tmp_path, monkeypat
     assert "Read git history" in chat["agent"]["runs"] and chat["agent"]["sw"] is True, chat
     assert chat["agent"]["acts"] == ["View details"], chat
     assert chat["details"]["rows"] == ["Does", "Tools", "Skills", "Context", "Limits", "Can touch",
-                                       "Instructions", "Used in"], chat
-    assert "Read git history" in chat["details"]["tools"] and chat["details"]["used"] == "Not saved yet.", chat
+                                       "Instructions"], chat
+    assert "Read git history" in chat["details"]["tools"] and chat["details"]["used"] is False, chat
     assert chat["instructions"] == {"text": proposal["instructions"], "edit": False}, chat
     assert chat["box"] == "Change Changelog writer: ", chat
     # Saved: "✓ Saved · Open in Agents and workflows", and View agent is the saved agent's.

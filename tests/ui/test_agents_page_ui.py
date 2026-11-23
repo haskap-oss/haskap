@@ -270,20 +270,25 @@ def test_how_to_use_it_view_details_and_instructions(world, tmp_path, monkeypatc
               packs: [...m.querySelectorAll('[data-part=details-pack] .aw-pack-h')].map(p => p.innerText.replace(/\\s+/g, ' ')),
               chips: m.querySelectorAll('[data-part=details-pack]')[0].querySelectorAll('.aw-chip').length,
               more: more.innerText, hidden: m.querySelector('[data-part=details-skill-list]').hidden,
-              context: m.querySelector('[data-part=details-context]').innerText,
+              ctxParts: [...m.querySelectorAll('[data-part=details-context-part]')].map(f => [f.querySelector('summary').innerText.trim(), f.open]),
+              context: (m.querySelectorAll('[data-part=details-context-part]').forEach(f => { f.open = true; }), m.querySelector('[data-part=details-context]').innerText),
               limits: m.querySelector('[data-part=details-limits]').innerText,
               text: m.innerText};
             more.click(); r.open = m.querySelector('[data-part=details-skill-list]').innerText;
             r.fewer = more.innerText; r.overflow = document.documentElement.scrollWidth - innerWidth; return r""")
         assert det["title"] == "Login Auditor · details", det
         assert det["rows"] == ["Does", "Tools", "Skills", "Context", "Limits", "Can touch",
-                               "Instructions", "Used in"], det
+                               "Instructions"], det
+        assert "Used in" not in det["text"], det
         assert "Versions" not in det["text"] and "Version 1" not in det["text"], det
         assert det["tools"] == ["Read files", "Run commands"], det
         assert det["packs"] == ["Superpowers 6", "Premortem 1"], det
         assert det["chips"] == 4 and det["more"] == "+ 2 more" and det["hidden"], det
         assert det["fewer"] == "Show fewer" and "verification-before-completion" in det["open"], det
         assert "executing-plans" in det["open"] and "brainstorming" not in det["open"], det
+        # Context is folded: each part shows its name, and opens for its words.
+        assert len(det["ctxParts"]) >= 3 and all(c[0] for c in det["ctxParts"]), det
+        assert not any(c[1] for c in det["ctxParts"]), det
         assert "It never sees the rest of the conversation." in det["context"], det
         assert det["limits"].startswith("Up to 40 model requests and 90 minutes"), det
         assert det["overflow"] <= 1, det

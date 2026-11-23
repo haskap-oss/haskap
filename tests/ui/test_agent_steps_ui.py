@@ -4,7 +4,7 @@
 #   agent card like any other, with the agent's name and "Your agent" (page/graph.js, harness.ui.
 #   plan_graph); its side panel names it with its version; "The workflow in words" and the plan's
 #   steps name it ("your agent Secret Spotter", "Your agent, version 1 · runs on Claude Code").
-#   On Agents and workflows, View details' Used in lists the saved workflow with a step it does;
+#   On Agents and workflows, Delete names the saved workflow with a step it does;
 #   Delete names that workflow before deleting; once deleted, the workflow's View workflow and
 #   its graph show the step as missing. Nothing scrolls sideways.
 # Used by: pytest browser runs. Haskap's turns are the fake host sessions of tests/haskap_agents
@@ -100,11 +100,11 @@ def test_the_graph_draws_a_saved_agent_step(here, tmp_path, size):
     assert panel["wide"] <= panel["win"] + 1, panel
 
 
-# Agents and workflows: View details' Used in lists the saved workflow with a step the agent
-# does; Delete names that workflow before deleting it; once deleted, View workflow says the step
+# Agents and workflows: Delete names the saved workflow with a step the agent does before
+# deleting it; once deleted, View workflow says the step
 # is missing, and so does its graph.
 @pytest.mark.parametrize("size", ["desktop", "phone"])
-def test_used_in_delete_warns_and_the_workflow_shows_the_step_missing(here, tmp_path, size):
+def test_delete_warns_and_the_workflow_shows_the_step_missing(here, tmp_path, size):
     from tests.support.browser import Page
 
     mine = custom.create(AGENT)
@@ -118,12 +118,7 @@ def test_used_in_delete_warns_and_the_workflow_shows_the_step_missing(here, tmp_
     try:
         signin.open_signed_in(page, here, "/#agent-profiles")
         page.js("await until(() => document.getElementById('aw-tab-agents'), 30000); return 1")
-        page.js(f"""const c = await until(() => document.getElementById('agent-card-{mine.id}'), 15000);
-            c.querySelector('[data-part=view-details]').click();
-            await until(() => document.querySelector('[data-part=details-used-in]'), 15000); return 1""")
-        used = page.js("""const u = document.querySelector('[data-part=details-used-in]').innerText;
-            document.querySelector('.modal [data-part=pop-close]').click();
-            await until(() => !document.querySelector('.modal'), 5000); return u""")
+        page.js(f"""await until(() => document.getElementById('agent-card-{mine.id}'), 15000); return 1""")
         page.js(f"""document.querySelector('#agent-card-{mine.id} [data-part=view-agent]').click();
             await until(() => document.getElementById('agent-delete'), 10000); return 1""")
         page.click("#agent-delete")
@@ -146,7 +141,6 @@ def test_used_in_delete_warns_and_the_workflow_shows_the_step_missing(here, tmp_
         assert not page.errors, page.errors
     finally:
         page.close()
-    assert used == "Secret review (a workflow)", used
     assert dialog["used"] == ("The workflow “Secret review” uses it. Once it is deleted, that "
                               "workflow shows its step as missing and cannot be used until you "
                               "restore it."), dialog

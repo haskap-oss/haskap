@@ -174,6 +174,7 @@ const AW_CSS = `
 .aw-card .aw-model{margin:0;font-size:12.5px;color:var(--dim);overflow-wrap:anywhere}
 .aw-card .aw-acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
 .aw-empty{color:var(--dim);margin:14px 0 0}
+.aw-wf-empty{grid-column:1/-1}
 .modal.aw-doc .sheet{width:min(760px,100%)}
 .aw-doc .aw-by{margin:0 0 6px;color:var(--dim);font-size:13px}
 .aw-doc .aw-joins{margin:0 0 10px;padding:6px 10px;border-radius:var(--r-box);background:var(--accent-soft);color:var(--ink);font-size:13.5px}
@@ -577,7 +578,19 @@ const AW_VIEWS_CSS = `
 .aw-how .mono{font-family:var(--mono);font-size:12.5px;color:var(--ink)}
 .aw-how-always{font-size:13px;font-weight:600;color:var(--ink)}
 .modal.aw-pop.aw-details .sheet{width:min(640px,100%)}
-.aw-cv{display:grid;grid-template-columns:110px minmax(0,1fr);gap:14px 16px;margin:0;font-size:14px}
+.aw-cv{display:grid;grid-template-columns:110px minmax(0,1fr);gap:0 16px;margin:0;font-size:14px}
+/* A thin rule between rows, as a CV's sections. */
+.aw-cv > dt,.aw-cv > dd{padding:12px 0;border-top:1px solid var(--line-soft)}
+.aw-cv > dt:first-of-type,.aw-cv > dt:first-of-type + dd{border-top:0;padding-top:2px}
+/* Context: each part folded to its name. */
+.aw-ctx{border:0;padding:0;margin:0}
+.aw-ctx + .aw-ctx{margin-top:4px}
+.aw-ctx > summary{cursor:pointer;font-weight:500;list-style:none;display:flex;align-items:center;gap:6px;width:max-content;max-width:100%}
+.aw-ctx > summary::-webkit-details-marker{display:none}
+.aw-ctx > summary .ui-chev{flex:none;transition:transform .15s}
+.aw-ctx[open] > summary .ui-chev{transform:rotate(90deg)}
+.aw-ctx > p{margin:4px 0 6px 20px;color:var(--dim);font-size:13.5px}
+@media (prefers-reduced-motion:reduce){.aw-ctx > summary .ui-chev{transition:none}}
 .aw-cv > dt{color:var(--dim);font-weight:500}
 .aw-cv > dd{margin:0;min-width:0;overflow-wrap:anywhere}
 .aw-cv p{margin:0}.aw-cv p + p{margin-top:6px}
@@ -670,23 +683,13 @@ function awHowToUse(a, opts){
   return sec;
 }
 
-// "Used in", in words: the saved workflows that name it and the conversations it has been in.
-function awUsedIn(d){
-  const u = d.used_in || {}, n = u.conversations;
-  if (d.kind === 'proposed') return 'Not saved yet.';
-  const conv = typeof n === 'number' ? n + (n === 1 ? ' conversation' : ' conversations') : '';
-  if (d.kind === 'haskap') return 'Every conversation with Haskap' + (typeof n === 'number' ? ' (' + n + ')' : '') + '.';
-  const parts = (u.workflows || []).map(w => w + ' (a workflow)');
-  if (n) parts.push(conv);
-  return parts.length ? parts.join(' · ') : 'Not used yet.';
-}
 
 // An agent's View details (the approved design's "everything"): the View agent pop-up's look, its
 // rows Does, Tools (chips), Skills (by the pack they come from, each with a count: the first
 // four as chips, then "+ N more", which opens the rest as a list of each one's name and what it
 // does; Show fewer folds it), Context (what it sees each turn, its files, memory and long
 // conversations, as the server says them for that kind of agent: harness.ui.agent_details),
-// Limits, Can touch, Instructions (Show its instructions: awInstructions) and Used in. Read from
+// Limits, Can touch and Instructions (Show its instructions: awInstructions). Read from
 // GET /api/agents/<id>/details, or for the agent Haskap proposed in conversation opts.cid, GET
 // /api/agents/c/<cid>/agent-details (its proposed fields).
 async function awViewDetails(a, opts){
@@ -726,7 +729,10 @@ async function awViewDetails(a, opts){
     return box;
   });
   row('Skills', 'skills', ...(packs.length ? packs : [el('p', null, 'None of its own.')]), note(d.skills_note));
-  row('Context', 'context', ...(d.context || []).map(c => { const p = el('p'); p.append(el('b', null, c.label + ': '), c.text); return p; }));
+  // Context: each part folded to its name, opened for its words.
+  row('Context', 'context', ...(d.context || []).map(c => {
+    const f = el('details', 'aw-ctx'); f.dataset.part = 'details-context-part';
+    const sm = el('summary'); sm.append(uiChevron(), el('span', null, c.label)); f.append(sm, el('p', null, c.text)); return f; }));
   row('Limits', 'limits', el('p', null, d.limits || ''));
   const touch = el('ul', 'aw-touch'); for (const t of d.can_touch || []) touch.append(el('li', null, t));
   row('Can touch', 'can-touch', touch);
@@ -734,7 +740,6 @@ async function awViewDetails(a, opts){
   show.dataset.part = 'details-show-instructions'; show.setAttribute('aria-haspopup', 'dialog');
   show.onclick = () => awInstructions(d, a, o);
   row('Instructions', 'instructions', show, ' (the full text)');
-  row('Used in', 'used-in', el('p', null, awUsedIn(d)));
   s.body.append(dl);
   return s;
 }
@@ -1267,8 +1272,11 @@ function awWorkflowsInto(panel, workflows){
     panel.append(c);
   }
   if (!workflows.length) {
-    const p = el('p', 'aw-empty', 'No workflows yet. Ask Haskap for a workflow with New workflow, or save a plan’s workflow with Save as workflow on its card.');
-    p.dataset.part = 'workflows-empty'; panel.append(p);
+    // Empty: the Library's empty state (page/library.js .pcard.lib-empty).
+    const empty = el('section', 'pcard lib-empty aw-wf-empty'); empty.dataset.part = 'workflows-empty';
+    empty.append(el('h3', null, 'No workflows yet'),
+      el('p', null, 'Ask Haskap for one with New workflow, or keep a plan’s workflow with Save as workflow on its card.'));
+    panel.append(empty);
   }
   const want = awState.showWorkflow; awState.showWorkflow = null;
   const one = want && workflows.find(x => x.id === want);
