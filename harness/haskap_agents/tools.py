@@ -244,11 +244,21 @@ TASK_SCHEMA = _obj({
     "kill_criteria": {**_STRS, "minItems": 1,
                       "description": "Results that mean stop, not ship"},
     "assumptions": {**_STRS, "description": "What you assumed instead of asking"},
-    "plan": {"type": "array", "minItems": 1, "items": PLAN_STEP},
+    "plan": {"type": "array", "minItems": 1, "items": PLAN_STEP,
+             "description": "The steps; left out only with from_workflow"},
     "alternatives": {"type": "array", "items": _obj(
         {"summary": _STR, "tradeoff": _STR,
-         "plan": {"type": "array", "items": PLAN_STEP}}, ["summary"])}},
-    ["title", "goal", "kill_criteria", "plan"])
+         "plan": {"type": "array", "items": PLAN_STEP}}, ["summary"])},
+    # A saved workflow used on this task (harness.haskap_agents.workflow_recipes.taking).
+    "from_workflow": _obj({
+        "id": {**_STR, "description": "The saved workflow's id (list_saved_workflows)"},
+        "inputs": {"type": "object", "additionalProperties": {"type": "string"},
+                   "description": "Each input it asks for, by its name, filled from what the "
+                   "person said; one with a default may be left out"}}, ["id"]) | {
+        "description": "Use one of the person's saved workflows as the plan: its steps are the "
+                       "plan (leave plan out), its inputs filled; a missing input is asked with "
+                       "ask_questions first"}},
+    ["title", "goal", "kill_criteria"])
 
 GUEST_SCHEMA = _obj({"guest": _STR, "why": _STR}, ["guest", "why"])
 RESEARCH_SCHEMA = _obj({
@@ -343,7 +353,9 @@ def planner_tools(conv, connection: str | None) -> list[Spec]:
              "next message.", SURVEY_SCHEMA, conv.ask),
         Spec("propose_task", "Propose the task (goal, kill criteria, numbered assumptions) and "
              "its plan of catalog entries, with alternatives. Haskap builds the workflow that "
-             "runs its steps in order and shows it with the plan. Call again to revise it.",
+             "runs its steps in order and shows it with the plan. To use one of the person's "
+             "saved workflows on the task, give from_workflow instead of plan. Call again to "
+             "revise it.",
              TASK_SCHEMA, conv.propose_task),
         Spec("propose_workflow", "Only when the plan's steps in order are not enough (a loop, "
              "a host agent's turn, a person's look part way, a measured claim): propose your "

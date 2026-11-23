@@ -115,6 +115,7 @@ def plan_to_workflow(task: dict, plan: list[dict], *, shared: bool = True, code:
         nid = ids[s["n"]]
         text = (f"{task.get('goal') or ''}\n\nThis step: {s.get('does') or ''}"
                 + (f"\n\nA finished result shows: {done}" if done else "")
+                + (f"\n\n{_inputs_text(task)}" if task.get("inputs") else "")
                 + (f"\n\n{(memory or {})[s['n']]}" if (memory or {}).get(s["n"]) else "")
                 ).strip()
         node = {"id": nid, "type": "entry", "label": s.get("does") or s["entry"],
@@ -166,6 +167,28 @@ def plan_to_workflow(task: dict, plan: list[dict], *, shared: bool = True, code:
     return {"format": hw.FORMAT, "name": task.get("title") or "Planned task",
             "description": task.get("goal") or "", "start": every[0],
             "max_steps": min(steps, hw.HARD_MAX_STEPS), "nodes": nodes, "edges": edges}
+
+
+# Returns: The inputs a plan from a saved workflow was given (task ``task``'s "inputs"), as each
+#   step's task says them (harness.haskap_agents.workflow_recipes.inputs_text).
+def _inputs_text(task: dict) -> str:
+    from harness.haskap_agents import workflow_recipes
+
+    return workflow_recipes.inputs_text(task.get("inputs"))
+
+
+# Returns: The reusable workflow Haskap proposed in conversation document ``doc`` and the saved
+#   workflow its plan came from, as Haskap is told them with what it holds ({} for neither).
+def _recipe_held(doc: dict) -> dict:
+    r = doc.get("recipe") if isinstance(doc.get("recipe"), dict) else None
+    out = {}
+    if r:
+        out["your_reusable_workflow"] = {
+            "version": r.get("version"), "name": r.get("name"), "steps": r.get("plan"),
+            "inputs": r.get("inputs"), "saved": bool(r.get("saved"))}
+    if isinstance(doc.get("from_workflow"), dict):
+        out["plan_from_saved_workflow"] = doc["from_workflow"]
+    return out
 
 
 # Returns: (the workflow ``data`` checked (its shape, its bounds and its catalog names) as it is
@@ -256,6 +279,11 @@ class Planner(Conversation):
     def specs(self) -> list[tools.Spec]:
         out = tools.planner_tools(self, self.connection_kind())
         out.append(tools.agent_tool(self.propose_agent))
+        # Reusable workflows: propose one, save it on request, find and read the saved ones
+        # (harness.haskap_agents.workflow_recipes).
+        from harness.haskap_agents import workflow_recipes
+
+        out += workflow_recipes.specs(self)
         if self.uses_memory():
             out.append(tools.remember_tool(self.remember))
         # The person's standing requests, and the archive of the conversation
@@ -504,10 +532,11 @@ class Planner(Conversation):
         return (start + "\n\n" + text) if start else text
 
     def holding(self) -> str:
+        recipe = _recipe_held(self.doc)
         if not self.doc.get("task"):
-            return ""
+            return json.dumps(recipe, indent=1) if recipe else ""
         held = {"task": self.doc["task"], "plan": self.doc.get("plan"),
-                "alternatives": self.doc.get("alternatives")}
+                "alternatives": self.doc.get("alternatives"), **recipe}
         if self.doc.get("workflow_from") == "haskap":
             held["your_workflow"] = self.doc.get("workflow")
         return json.dumps(held, indent=1)
@@ -624,7 +653,12 @@ class Planner(Conversation):
     # propose_task: checks and records the task and its plan (a new version each time).
     # Returns: (what the agent is told, is_error).
     def propose_task(self, a: dict) -> tuple[str, bool]:
-        problems = []
+        from harness.haskap_agents import workflow_recipes as recipes
+
+        # A saved workflow used on this task: its steps are the plan, its inputs filled.
+        a, use, problems = recipes.taking(a)
+        if problems:
+            return "Not recorded: " + "; ".join(problems) + ". Fix these and call again.", True
         title, goal = str(a.get("title") or "").strip(), str(a.get("goal") or "").strip()
         if not title or not goal:
             problems.append("the task needs a title and a goal")
@@ -655,13 +689,16 @@ class Planner(Conversation):
         if problems:
             return "Not recorded: " + "; ".join(problems) + ". Fix these and call again.", True
         # The workflow that runs the plan, built and checked now, shown with the plan.
+        inputs = use["values"] if use else []
+        brief = {"title": title, "goal": goal, "done_when": _strings(a.get("done_when")),
+                 "kill_criteria": kill, "inputs": inputs}
         try:
-            wf, sha, why = checked(plan_to_workflow(
-                {"title": title, "goal": goal, "done_when": _strings(a.get("done_when")),
-                 "kill_criteria": kill}, steps))
+            wf, sha, why = checked(plan_to_workflow(brief, steps))
         except AgentError as exc:
             wf, sha, why = None, "", [str(exc)]
-        if wf is None:
+        own = recipes.for_run(use, brief, steps) if use else (None, "", [])
+        why += own[2]
+        if wf is None or own[2]:
             return ("Not recorded: the plan does not make a workflow: " + "; ".join(why)
                     + ". Fix these and call again."), True
         with self.mu:
@@ -671,7 +708,7 @@ class Planner(Conversation):
                 "version": version, "title": title, "goal": goal,
                 "request": self.doc.get("request", ""),
                 "done_when": _strings(a.get("done_when")),
-                "kill_criteria": kill,
+                "kill_criteria": kill, **({"inputs": inputs} if inputs else {}),
                 "assumptions": [{"n": n, "text": t}
                                 for n, t in enumerate(_strings(a.get("assumptions")), 1)],
                 "questions": [{"question": q["question"], "answer": q.get("answer")}
@@ -694,12 +731,19 @@ class Planner(Conversation):
             spread.assign_steps(self.doc)
             self.doc.update(workflow=wf, workflow_sha256=sha, workflow_from="plan",
                             workflow_task_version=version, workflow_notes="")
+            recipes.record_use(self.doc, use, own, version)
             self.doc["state"] = "proposed"
+        if use:
+            with contextlib.suppress(Exception):   # a count, never a reason a plan fails
+                from harness.workflow import saved_workflows
+
+                saved_workflows.mark_used(use["rec"]["id"], self.id)
         notes = [f"step {s['n']} ({s['entry']}): {s['works_here']}" for s in steps
                  if s.get("works_here", "yes") != "yes"]
         placed = [f"step {s['n']} on {s['machine_label']}" for s in steps if s.get("machine")]
         return (f"Recorded task version {version}; the person sees it now, with the workflow "
                 "that runs its steps in order."
+                + (f" It is from their workflow {use['rec']['name']}." if use else "")
                 + (" It shows " + ", ".join(placed) + " among the plan's modifiers; nothing runs "
                    "there until the person starts the plan." if placed else "")
                 + (" Your own workflow was for the earlier plan, so it is replaced: call "
@@ -952,11 +996,17 @@ INTENTS = {"agent": (
     "its job and the skills from installed packs that fit. The person saves it; you propose no "
     "task unless they ask for one."),
     "workflow": (
-    "The person opened this conversation from New workflow: they want a workflow they can run "
+    "The person opened this conversation from New workflow: they want a workflow they can use "
     "again, catalog entries and skill packs chained into steps. Their message describes it. "
     "Call search_tools and list_entries for the skill packs and entries that fit each part of "
-    "the job, ask only what matters, then call propose_task with its plan: Haskap builds the "
-    "workflow from it, and it is kept on the Workflows tab of Agents and workflows."),
+    "the job, ask only what matters, then call propose_reusable_workflow (not propose_task): "
+    "its name, a one-line description, its steps in order, the inputs it asks for each time it "
+    "is used (the parts that change, such as what to fix or the question), its checks and what "
+    "it delivers. The person saves it with Save workflow, and it is kept on the Workflows tab "
+    "of Agents and workflows. Propose a task from it only when they ask to use it on one. Once "
+    "it is saved, only confirm that it was saved and where; suggest a next step only in your "
+    "own words, and only when they already said what they are heading for. From there it is an "
+    "ordinary conversation."),
     "edit_agent": (
     "The person opened this conversation from Edit with Haskap on an agent of their own, shown "
     "below as it is saved now. They want to change it; their message says how. Ask only what "

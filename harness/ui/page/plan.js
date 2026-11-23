@@ -9,7 +9,10 @@
 //   in the same conversation: page/conversation_run.js); then the runs started from it. A step whose entry is not installed offers its
 //   install (the Catalog's: page/catalog.js entryInstall*) with its progress ("Installing
 //   Godogen… 40%"), and Start run waits until it is installed. Nothing here starts or answers a loop run any
-//   more (the removal of the old system: S3, and the run page with S4).
+//   more (the removal of the old system: S3, and the run page with S4). Beside Start run, Save as
+//   workflow keeps the card's workflow on the Workflows tab (hostPlanSaveWorkflow); a plan made from a
+//   saved workflow says "From your workflow <name>" under its title (hostPlanFromWorkflow). The
+//   workflow's graph and words (hostWorkflowGraphInto) are also Haskap's proposed workflow piece's.
 // Used by: inlined into the page by harness.ui.server.page_bytes; page/new_planner.js
 //   (renderAgentConversation: hostPlanCard); page/voice_call.js (the call's stage, and the
 //   pictures of the card on its slides: hostPlanCard with a scope of its own).
@@ -87,7 +90,21 @@ const PLAN_CSS = `
 .plan-card .plan-signin{display:grid;gap:6px;padding:10px 12px;border:1px solid color-mix(in srgb,var(--st-warning) 40%,var(--line));border-radius:var(--r-box);
   background:color-mix(in srgb,var(--st-warning) 7%,transparent);min-width:0}
 .plan-card .plan-confirm{display:flex;gap:8px;align-items:baseline;font-size:14px;overflow-wrap:anywhere;min-width:0}
-.plan-card .plan-confirm input{flex:none}`;
+.plan-card .plan-confirm input{flex:none}
+.plan-card .plan-from{margin:-6px 0 0;font-size:13.5px;overflow-wrap:anywhere}
+.plan-card .plan-save-wf{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px 10px;min-width:0}
+.plan-card .plan-save-wf .warn-note:empty{display:none}
+.wf-saved{font-size:14px;overflow-wrap:anywhere}.wf-saved-mark{color:var(--st-completed);font-weight:600}
+/* Haskap's proposed workflow, its own piece of the reply (page/new_planner.js npWorkflowPiece): the
+   plan card's look and its very graph, with a Workflow tag, the inputs it asks for, and Save. */
+.wf-piece .wf-kind{display:inline-flex;align-items:center;gap:6px;width:max-content;font-size:11.5px;font-weight:600;letter-spacing:.04em;
+  text-transform:uppercase;padding:2px 9px;border-radius:min(999px,var(--r-cap));color:var(--link);background:var(--accent-soft)}
+.wf-piece .wf-kind svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.wf-piece .wf-title{margin:0;font-size:17px;font-weight:600;overflow-wrap:anywhere}
+.wf-piece .wf-sub{margin:0;font-size:14px;overflow-wrap:anywhere}
+.wf-piece .wf-inputs{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13px;color:var(--dim)}
+.wf-piece .wf-input{font-size:12.5px;padding:2px 10px;border:1px dashed var(--line);border-radius:min(999px,var(--r-cap));color:var(--dim);overflow-wrap:anywhere}
+.wf-piece .wf-input b{color:var(--ink);font-weight:500}`;
 (() => { const s = document.createElement('style'); s.id = 'plan-css'; s.textContent = PLAN_CSS; document.head.append(s); })();
 
 // ---- The Proposed plan of a conversation with Haskap: the plan flow on the LangGraph host ----
@@ -113,7 +130,9 @@ function hostPlanCard(v, {say, scope = '', picture = false}){
   const head = el('div', 'plan-hd'); const h = el('h2', null, 'Proposed plan'); h.id = 'plan-heading';
   head.append(h, el('span', 'dim', 'Version ' + (t.version || 1)));
   const loading = uiWorkingLine('div', 'Reading the plan…', 'plan-loading'); loading.setAttribute('role', 'status');
-  node.append(head, loading);
+  node.append(head);
+  const from = hostPlanFromWorkflow(v); if (from) node.append(from);
+  node.append(loading);
   node.filled = hostPlanFill(v, node, loading, {say, scope, picture}).catch(e => { loading.remove(); node.append(el('div', 'problem', 'Could not show the plan: ' + String(e.message || e))); });
   return node;
 }
@@ -164,6 +183,40 @@ function hostWorkflowWords(wf){
   const ends = [...nodes.values()].filter(n => n.type === 'end' && n.detail).map(n => n.detail);
   if (ends.length) box.append(el('div', 'plan-wf-ends', 'It ends early when one of these happens: ' + ends.map(x => sentence(x).replace(/\.$/, '')).join('; ') + '.'));
   return box;
+}
+
+// Draws workflow w ({workflow: the haskap-host/1 document, graph: it drawn, harness.ui.plan_graph})
+// into holder, as the Proposed plan card's Workflow section draws it, and as Haskap's proposed
+// workflow piece in the chat does (page/new_planner.js npWorkflowPiece): the graph (page/graph.js:
+// Preview, − and +, Fit, the side panel, Export PNG, Full screen, Key), then "The workflow in words"
+// with Download workflow. key: the graph's key; steps: the plan's steps' entries in order; file: the
+// downloaded file's name, before "-workflow.json". Returns the graph's key ('' when none is drawn).
+function hostWorkflowGraphInto(holder, w, {key, steps = [], file = 'workflow'}){
+  let drawn = '';
+  if (w.graph && window.HaskapGraph) {
+    const gbox = el('div', 'plan-graph'); gbox.dataset.part = 'plan-workflow-graph';
+    // Which of its cards each step is (the voice call's ink points at them): the steps' entries
+    // in order, and each entry's cards (its open group, its folded card, its single card).
+    gbox.dataset.steps = JSON.stringify(steps);
+    const cards = {};
+    for (const n of w.workflow.nodes || []) if (n.entry && !cards[n.entry]) cards[n.entry] = ['grp:' + n.id, 'wf:' + n.id];
+    gbox.dataset.cards = JSON.stringify(cards);
+    holder.append(gbox);
+    gbox.dataset.graph = key;
+    // It fills its box inside the card (fill), never wider than the card, fitted (fit): Fit's
+    // view once the card has its size, and again whenever that changes.
+    window.HaskapGraph.mountGraph(gbox, w.graph, {key, preview: true, remember: false, poll: false, fill: true, fit: true});
+    drawn = key;
+  }
+  const words = el('details', 'plan-wf-words'); words.append(el('summary', null, 'The workflow in words'), hostWorkflowWords(w.workflow));
+  words.open = !(w.graph && window.HaskapGraph);
+  const dl = el('button', 'link small', 'Download workflow'); dl.type = 'button'; dl.dataset.part = 'plan-workflow-download';
+  dl.title = 'The workflow as it would run (haskap-host/1). Run it on this computer with harness host run <the file>.';
+  dl.onclick = () => { const url = URL.createObjectURL(new Blob([JSON.stringify(w.workflow, null, 1)], {type: 'application/json'})), a = el('a');
+    a.href = url; a.download = file + '-workflow.json'; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 30000); };
+  words.append(dl);
+  holder.append(words);
+  return drawn;
 }
 
 // Fills card node of conversation v from its start form (GET /api/agents/c/<id>/plan), as one
@@ -247,30 +300,9 @@ async function hostPlanFill(v, node, loading, {say, scope = '', picture = false}
     const w = flows.find(x => x.id === ch.workflow);
     if (!w || !w.workflow || picture) return;
     if (w.text && flows.length > 1) shownFlow.append(el('p', 'dim', w.text));
-    if (w.graph && window.HaskapGraph) {
-      const gbox = el('div', 'plan-graph'); gbox.dataset.part = 'plan-workflow-graph';
-      // Which of its cards each step is (the voice call's ink points at them): the steps' entries
-      // in order, and each entry's cards (its open group, its folded card, its single card).
-      gbox.dataset.steps = JSON.stringify((f.steps || []).map(s => s.entry));
-      const cards = {};
-      for (const n of w.workflow.nodes || []) if (n.entry && !cards[n.entry]) cards[n.entry] = ['grp:' + n.id, 'wf:' + n.id];
-      gbox.dataset.cards = JSON.stringify(cards);
-      shownFlow.append(gbox);
-      const key = 'plan-graph-' + (scope ? scope + '-' : '') + cid + '-' + w.id;
-      gbox.dataset.graph = key;
-      // It fills its box inside the card (fill), never wider than the card, fitted (fit): Fit's
-      // view once the card has its size, and again whenever that changes.
-      window.HaskapGraph.mountGraph(gbox, w.graph, {key, preview: true, remember: false, poll: false, fill: true, fit: true});
-      hostPlanGraphs.set(gkey, key);
-    }
-    const words = el('details', 'plan-wf-words'); words.append(el('summary', null, 'The workflow in words'), hostWorkflowWords(w.workflow));
-    words.open = !(w.graph && window.HaskapGraph);
-    const dl = el('button', 'link small', 'Download workflow'); dl.type = 'button'; dl.dataset.part = 'plan-workflow-download';
-    dl.title = 'The workflow as it would run (haskap-host/1). Run it on this computer with harness host run <the file>.';
-    dl.onclick = () => { const url = URL.createObjectURL(new Blob([JSON.stringify(w.workflow, null, 1)], {type: 'application/json'})), a = el('a');
-      a.href = url; a.download = cid + '-workflow.json'; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 30000); };
-    words.append(dl);
-    shownFlow.append(words);
+    const key = hostWorkflowGraphInto(shownFlow, w, {key: 'plan-graph-' + (scope ? scope + '-' : '') + cid + '-' + w.id,
+      steps: (f.steps || []).map(s => s.entry), file: cid});
+    if (key) hostPlanGraphs.set(gkey, key);
   };
   if (flows.length > 1) {
     const box = el('div', 'plan-choice'); box.setAttribute('role', 'radiogroup'); box.setAttribute('aria-label', 'Workflow');
@@ -351,6 +383,7 @@ async function hostPlanFill(v, node, loading, {say, scope = '', picture = false}
     if (typeof npRefresh === 'function' && npRefresh) npRefresh();
   };
   acts.append(go);
+  if (!picture) acts.append(hostPlanSaveWorkflow(v, f, ch));
   node.append(why, acts, out);
   for (const [i, a] of (v.alternatives || []).entries()) {
     const p = el('p', 'dim'); p.dataset.part = 'plan-alternative';
@@ -455,8 +488,8 @@ function hostPlanLibrary(f, cid, refill, picture){
 // so what stops it from starting is read again).
 function hostPlanRefill(v, node, {say, scope = '', picture = false}){
   if (!node.isConnected) return;
-  const head = node.querySelector('.plan-hd');
-  node.textContent = ''; if (head) node.append(head);
+  const head = node.querySelector('.plan-hd'), from = node.querySelector(':scope > .plan-from');
+  node.textContent = ''; if (head) node.append(head); if (from) node.append(from);
   const loading = uiWorkingLine('div', 'Reading the plan…', 'plan-loading'); loading.setAttribute('role', 'status');
   node.append(loading);
   node.filled = hostPlanFill(v, node, loading, {say, scope, picture}).catch(e => { loading.remove(); node.append(el('div', 'problem', 'Could not show the plan: ' + String(e.message || e))); });
@@ -476,5 +509,54 @@ function hostPlanStarted(r){
     if (typeof crOpenPanel === 'function' && typeof view !== 'undefined' && view.kind === 'planner') crOpenPanel(view.id, 'workflow', r.run_id);
     else open('entryrun', r.run_id); };
   box.append(what, el('span', 'dim', res.join(' · ')), go);
+  return box;
+}
+
+// ---- Saved workflows on the card (harness.haskap_agents.workflow_recipes) ----
+
+// The line under the card's title when the plan came from a saved workflow of the person's
+// (v.from_workflow: {id, name, inputs}): "From your workflow <name>", the name a link that opens it
+// on the Workflows tab (page/myagents.js awOpenWorkflow). Returns the element, or null.
+function hostPlanFromWorkflow(v){
+  const fw = v && v.from_workflow;
+  if (!fw || !fw.name) return null;
+  const p = el('p', 'dim plan-from'); p.dataset.part = 'plan-from-workflow';
+  const a = el('a', null, fw.name); a.href = '#agent-profiles'; a.dataset.part = 'plan-from-workflow-open';
+  a.onclick = e => { e.preventDefault(); if (typeof awOpenWorkflow === 'function') awOpenWorkflow(fw.id); else open('profiles'); };
+  p.append('From your workflow ', a);
+  return p;
+}
+
+// "✓ Saved · Open in Workflows" for saved workflow s ({id, name}): the link opens it on the
+// Workflows tab of Agents and workflows (page/myagents.js awOpenWorkflow). Returns the element.
+function wfSavedLine(s){
+  const line = el('span', 'wf-saved'); line.dataset.part = 'workflow-saved'; line.setAttribute('role', 'status');
+  const go = el('a', null, 'Open in Workflows'); go.href = '#agent-profiles'; go.dataset.part = 'workflow-saved-open';
+  go.setAttribute('aria-label', 'Open ' + (s.name || 'the workflow') + ' in Workflows');
+  go.onclick = e => { e.preventDefault(); if (typeof awOpenWorkflow === 'function') awOpenWorkflow(s.id); else open('profiles'); };
+  line.append(el('span', 'wf-saved-mark', '✓'), ' Saved · ', go);
+  return line;
+}
+
+// Save as workflow, a secondary button beside Start run: keeps the workflow the card shows (its
+// steps in order, or the workflow chosen above) as a workflow of the person's, on the Workflows
+// tab, asking each time for what the plan's answers were about (POST /api/agents/c/<id>/
+// save-plan-workflow with the version read; no model is called). Once saved, "✓ Saved · Open in
+// Workflows". Nothing runs from it. Returns the element.
+function hostPlanSaveWorkflow(v, f, ch){
+  const box = el('span', 'plan-save-wf'); box.dataset.part = 'plan-save-workflow';
+  if (f.saved_as) { box.append(wfSavedLine(f.saved_as)); return box; }
+  const b = el('button', null, 'Save as workflow'); b.type = 'button'; b.dataset.part = 'plan-save-workflow-button';
+  b.title = 'Keep this workflow on the Workflows tab of Agents and workflows, to use again on another task.';
+  const said = el('span', 'warn-note'); said.setAttribute('role', 'status');
+  b.onclick = async () => {
+    b.disabled = true; said.textContent = '';
+    const r = await post('/api/agents/c/' + encodeURIComponent(v.id) + '/save-plan-workflow',
+      {task_version: f.task_version, workflow: ch.workflow || 'plan'}).catch(e => reachError(e));
+    if (!r || !r.ok || !r.saved) { b.disabled = false; said.textContent = (r && r.error) || 'Not saved.'; return; }
+    box.textContent = ''; box.append(wfSavedLine(r.saved));
+    if (typeof npRefresh === 'function' && npRefresh) npRefresh();
+  };
+  box.append(b, said);
   return box;
 }

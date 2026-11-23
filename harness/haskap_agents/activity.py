@@ -106,6 +106,11 @@ KINDS = {
     "give_verdict": ("give_verdict", ""), "remember_request": ("standing", ""),
     "forget_request": ("standing", ""), "show_deliverable": ("show_deliverable", ""),
     "propose_change": ("propose_change", ""), "tell_step": ("tell_step", ""),
+    # Reusable workflows (harness.haskap_agents.workflow_recipes).
+    "propose_reusable_workflow": ("propose_reusable_workflow", ""),
+    "save_proposed_workflow": ("save_proposed_workflow", ""),
+    "list_saved_workflows": ("list_saved_workflows", "look"),
+    "read_saved_workflow": ("read_saved_workflow", "look"),
     # A voice call's: asking the person to approve an action, or to confirm one (Yes or No).
     "ask_person": ("ask_yes", ""), "ask_to_do": ("ask_yes", ""),
 }
