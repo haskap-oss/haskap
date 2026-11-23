@@ -94,6 +94,7 @@ entries:
   - duckdb
   - bambooai
   - knowledge-work-data
+  - pandoc
   # secure
   - gitleaks
   - opengrep
@@ -102,6 +103,8 @@ entries:
   - codeql
   - burp-suite
   - osv-scanner
+  - syft
+  - trivy
   - guarddog
   - codex-security
   - zaproxy

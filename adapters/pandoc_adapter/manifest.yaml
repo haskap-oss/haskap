@@ -1,0 +1,240 @@
+# pandoc: turns the working copy's Markdown (or a file the task names) into a Word document, a
+# self-contained HTML page or an EPUB book, run as itself from its project's own pinned release
+# build (jgm/pandoc, GPL-2.0-or-later), unmodified and offline. No PDF: that needs a LaTeX or
+# other PDF engine, which is not part of this entry. It calls no model.
+#
+# The build is one program (its Lua is built in); the runner uses only pandoc's own documented
+# options. It runs with `--sandbox`, which limits pandoc's reading to the files named on its
+# command line: nothing is fetched (no remote or local image is embedded: pandoc leaves each
+# one out with a warning, recorded in pandoc-log.json), no include or data file is read from
+# the computer, and no Lua filter or reference document of the working copy is ever used (the
+# runner passes none). The install is licensed GPL-2.0-or-later; the release binary is
+# downloaded at install, never bundled or copied into Haskap.
+#
+# Upstream publishes no checksums file for the release, so each sha256 below is the one computed
+# here from the downloaded archive (the install checks it again before it unpacks anything).
+schema: 1
+id: pandoc
+name: Pandoc
+summary: >-
+  A document converter: it turns the working copy's Markdown (or a file the task names) into a
+  Word document (.docx), a standalone HTML page with its styles built in, or an EPUB book.
+  It reads only that Markdown and fetches nothing; images the Markdown refers to are left
+  out, not embedded. No PDF, and no model.
+outcome: Turn my Markdown into a Word, web or e-book document
+kind: own-client
+shelf: docs
+group: documents
+upstream:
+  repo: https://github.com/jgm/pandoc
+  # A lightweight tag: the commit itself.
+  commit: 3dde36a9ddd68b8677397d9c59c891d9b8763b89
+  tag: "3.14"
+  licence: GPL-2.0-or-later
+  licence_files: [COPYING.md, COPYRIGHT]
+  authors: John MacFarlane and the pandoc contributors
+source:
+  path: catalog_upstream/pandoc
+install:
+  method: release
+  # The project's own builds. Only the program is kept (the archive's pandoc-lua and
+  # pandoc-server are links to it; its man pages are left out).
+  release:
+    linux-x64:
+      url: https://github.com/jgm/pandoc/releases/download/3.14/pandoc-3.14-linux-amd64.tar.gz
+      sha256: c5f4720cdefb3f7bdc5d07202ef579feef0d1370773c873804dd8fdaa8c4f1b8
+      unpack: tar.gz
+      strip: 1
+      only: [pandoc-3.14/bin/pandoc]
+      size: 36635549
+    linux-arm64:
+      url: https://github.com/jgm/pandoc/releases/download/3.14/pandoc-3.14-linux-arm64.tar.gz
+      sha256: c692f3d78a415741bbbac4cdbbbe26fa7edca1f43d2301b982fbf4009cc8cf7f
+      unpack: tar.gz
+      strip: 1
+      only: [pandoc-3.14/bin/pandoc]
+      size: 39208196
+    darwin-x64:
+      url: https://github.com/jgm/pandoc/releases/download/3.14/pandoc-3.14-x86_64-macOS.zip
+      sha256: 891708579061e7b1c1a6ce0df30ebb3cb2b6d0ca045ed3c8554ab830c1e0c270
+      unpack: zip
+      strip: 1
+      only: [pandoc-3.14-x86_64/bin/pandoc]
+      size: 27490795
+    darwin-arm64:
+      url: https://github.com/jgm/pandoc/releases/download/3.14/pandoc-3.14-arm64-macOS.zip
+      sha256: 58d6593884fec9d4424b641b92503c316d9c36decb2891ff8d73ae74dd3b6304
+      unpack: zip
+      strip: 1
+      only: [pandoc-3.14-arm64/bin/pandoc]
+      size: 43712865
+  program: bin/pandoc
+entry_points:
+  - id: docx
+    summary: Turns the Markdown into a Word document (.docx).
+    argv: [pandoc, --to, docx]
+    inputs:
+      # Optional lines: "file: docs/guide.md" (a Markdown file of the working copy; without it,
+      # every Markdown file of the working copy, README.md first) and "title: My report".
+      - {name: task, kind: task, required: false}
+    outputs:
+      - {name: document, kind: word, glob: "*.docx"}
+      # Pandoc's own log of what it warned about (an image it could not embed, a missing title).
+      - {name: log, kind: data, glob: pandoc-log.json}
+    timeout_s: 600
+  - id: html
+    summary: Turns the Markdown into one standalone HTML page, its styles built in.
+    argv: [pandoc, --to, html5, --standalone, --embed-resources]
+    inputs:
+      - {name: task, kind: task, required: false}
+    outputs:
+      - {name: document, kind: document, glob: "*.html"}
+      - {name: log, kind: data, glob: pandoc-log.json}
+    timeout_s: 600
+  - id: epub
+    summary: Turns the Markdown into an EPUB 3 e-book.
+    argv: [pandoc, --to, epub3]
+    inputs:
+      - {name: task, kind: task, required: false}
+    outputs:
+      - {name: document, kind: document, glob: "*.epub"}
+      - {name: log, kind: data, glob: pandoc-log.json}
+    timeout_s: 600
+models:
+  protocol: none
+  connections:
+    api_key: unsupported
+    openrouter: unsupported
+    local: unsupported
+    claude_sub: unsupported
+    chatgpt_sub: unsupported
+    kimi_sub: unsupported
+    glm_sub: unsupported
+    copilot_sub: unsupported
+network:
+  models: proxy-only
+  search: none
+sandbox:
+  workspace: ro
+compute:
+  local: true
+  machine: true
+  gpu: none
+  memory_mb: 1024
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search: blocked
+  risky_commands: no-commands
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R0
+  reasons:
+    - Reads the working copy read-only and writes only its document and log; calls no model, reaches no network and runs no command of its own.
+    - Pandoc's own sandbox mode (--sandbox) limits its reading to the Markdown it is given, and the runner passes no filter, reference document or data directory, so the working copy cannot make it fetch a resource or run a script.
+tests:
+  offline: [tests/entries/test_sbom_config_doc_entries.py]
+# Its own steps, from pandoc's conversion (pandoc-cli/src/pandoc.hs; src/Text/Pandoc/App.hs:
+# convertWithOpts; Readers/Markdown and Commonmark; Writers/Docx, HTML, EPUB; Class/Sandbox;
+# SelfContained for --embed-resources), as this adapter runs it (runner.py: GitHub-flavoured
+# Markdown in, --sandbox, no filters, the log written beside the document). No model; no
+# rounds.
+graph:
+  rows:
+    - id: read
+      label: Read
+      steps:
+        - id: reader
+          kind: tool
+          label: Markdown reader
+          note: GitHub-flavoured
+          does: Parses the Markdown (its YAML title block, footnotes and tables) into pandoc's document tree.
+    - id: write
+      label: Write
+      steps:
+        - id: writer
+          kind: tool
+          label: Word writer
+          note: Its default styles
+          does: Writes the document tree as a Word file with pandoc's own default styles and numbering.
+    - id: log
+      label: Log
+      steps:
+        - id: warnings
+          kind: tool
+          label: Warnings log
+          note: pandoc-log.json
+          does: Writes what pandoc warned about, such as an image it could not embed.
+  edges:
+    - {from: reader, to: writer}
+    - {from: writer, to: warnings}
+  entry_points:
+    html:
+      rows:
+        - id: read
+          label: Read
+          steps:
+            - id: reader
+              kind: tool
+              label: Markdown reader
+              note: GitHub-flavoured
+              does: Parses the Markdown (its YAML title block, footnotes and tables) into pandoc's document tree.
+        - id: write
+          label: Write
+          steps:
+            - id: writer
+              kind: tool
+              label: HTML writer
+              note: Standalone page
+              does: Writes the document tree as an HTML5 page from pandoc's default template, with its math as MathML.
+        - id: embed
+          label: Embed
+          steps:
+            - id: resources
+              kind: tool
+              label: Embeds styles
+              note: One file
+              does: Puts the page's styles and scripts inside it so it is one self-contained file.
+        - id: log
+          label: Log
+          steps:
+            - id: warnings
+              kind: tool
+              label: Warnings log
+              note: pandoc-log.json
+              does: Writes what pandoc warned about, such as an image it could not embed.
+      edges:
+        - {from: reader, to: writer}
+        - {from: writer, to: resources}
+        - {from: resources, to: warnings}
+    epub:
+      rows:
+        - id: read
+          label: Read
+          steps:
+            - id: reader
+              kind: tool
+              label: Markdown reader
+              note: GitHub-flavoured
+              does: Parses the Markdown (its YAML title block, footnotes and tables) into pandoc's document tree.
+        - id: write
+          label: Write
+          steps:
+            - id: writer
+              kind: tool
+              label: EPUB writer
+              note: EPUB 3
+              does: Splits the document tree into chapters at its headings and packs them as an EPUB 3 book with its contents list.
+        - id: log
+          label: Log
+          steps:
+            - id: warnings
+              kind: tool
+              label: Warnings log
+              note: pandoc-log.json
+              does: Writes what pandoc warned about, such as an image it could not embed.
+      edges:
+        - {from: reader, to: writer}
+        - {from: writer, to: warnings}

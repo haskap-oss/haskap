@@ -5,7 +5,7 @@ an adapter written and tested ahead of time. The project does the work; Haskap g
 same controls as every other entry: a sandbox, your connections and limits, a check before
 every command, checks on what it produced, your approval, and credit to the project.
 
-`harness entries list` lists the 91 catalog entries in `adapters/index.yaml`; the table below
+`harness entries list` lists the 94 catalog entries in `adapters/index.yaml`; the table below
 also names the adapters kept but not listed. The catalog puts each listed one on the shelf (and group) its
 manifest names; within a group the cards are ordered by their GitHub stars, most first
 (`config/entry-stars.json`), `adapters/index.yaml`'s order only where stars are not known.
@@ -27,6 +27,8 @@ manifest names; within a group the cards are ordered by their GitHub stars, most
 | [gitleaks](https://github.com/gitleaks/gitleaks) v8.30.1 | Finds leaked secrets in the working copy; secrets redacted | MIT | Yes |
 | [opengrep](https://github.com/opengrep/opengrep) v1.33.1 | Matches the code against a pinned set of security rules | LGPL-2.1-only, run unmodified | Yes |
 | [OSV-Scanner](https://github.com/google/osv-scanner) v2.7.0 | Known vulnerabilities in dependencies, from osv.dev's live database | Apache-2.0 | Yes |
+| [Syft](https://github.com/anchore/syft) v1.57.2 | The working copy's packages as a software bill of materials (SPDX JSON and CycloneDX JSON), read from its lockfiles and manifests; offline, update check off, no vulnerability lookup | Apache-2.0 | Yes |
+| [Trivy](https://github.com/aquasecurity/trivy) v0.76.2 | Insecure settings in Dockerfiles, Kubernetes manifests, Helm, Terraform and CloudFormation: its built-in misconfiguration checks only, offline (no database or check update); a pin well after its March 2026 supply-chain compromise; can act as a check | Apache-2.0 | Yes |
 | [lychee](https://github.com/lycheeverse/lychee) v0.24.2 | Broken links in the working copy's documents: between its own files, offline, or its web links too (public pages, within the run's web limit) | Apache-2.0 OR MIT | Yes |
 | [Bandit](https://github.com/PyCQA/bandit) 1.9.4 | Check my Python for security mistakes: every Python file checked with all its plugins; can act as a check | Apache-2.0 | Yes |
 | [GuardDog](https://github.com/DataDog/guarddog) v3.2.0 | Check my project's dependencies for malware: every dependency its dependency files name, downloaded from its registry, and each package the working copy holds, checked with its rules; can act as a check | Apache-2.0 | Yes |
@@ -65,6 +67,7 @@ manifest names; within a group the cards are ordered by their GitHub stars, most
 | [Lighthouse CI](https://github.com/GoogleChrome/lighthouse-ci) v0.16.1 | Check how my site performs and looks: Lighthouse's scores for each page, asserted against its recommended preset, offline; can act as a check | Apache-2.0 (Lighthouse 13.6.0 Apache-2.0) | Yes (Linux x86-64) |
 | [DuckDB](https://github.com/duckdb/duckdb) v2.0.0 | Ask my data with SQL: your SQL over the CSV, Parquet, JSON, Excel, SQLite, Avro, Delta, Iceberg, Lance, Vortex and spatial files you give it, the answer as result.csv; no model, offline | MIT | Yes (Linux x86-64 and arm64) |
 | [OCRmyPDF](https://github.com/ocrmypdf/OCRmyPDF) v17.14.1 | Make a scanned PDF searchable: a text layer added with Tesseract 5.5.0 (English by default, 16 more languages on request), and the text on its own; no model, offline | MPL-2.0 (Tesseract Apache-2.0, Leptonica BSD-2-Clause, fpdf2 and img2pdf LGPL-3.0) | Yes (Linux x86-64) |
+| [Pandoc](https://github.com/jgm/pandoc) 3.14 | Turn my Markdown into a Word, web or e-book document: the working copy's Markdown (or a file the task names) as .docx, one standalone .html page or .epub; in pandoc's own sandbox mode (nothing fetched, no filter run), no PDF, no model | GPL-2.0-or-later, run unmodified | Yes |
 | [Excalidraw](https://github.com/excalidraw/cli) d1e716f (Excalidraw CLI 0.3.0, skill pack) | Draw an editable diagram: written as Mermaid, turned into an editable .excalidraw scene by Excalidraw's own CLI and rendered as SVG and PNG, offline | MIT (Chrome Headless Shell and Node run unmodified) | Yes (Linux x86-64) |
 | [Manim](https://github.com/ManimCommunity/manim) v0.22.1 (skill pack) | Animate a math explainer video: the animation written as a Manim scene in Python (shapes, graphs, LaTeX equations, text, code, 3D, camera moves) and rendered to MP4 by Manim's own `manim` on Manim's official image (by digest), offline | MIT (its image: Python, Cairo, Pango, PyAV's FFmpeg libraries and TeX Live under their own free licences, run unmodified; ctex and Fandol from TeX Live, LPPL and GPL) | Yes (Linux x86-64, on this computer) |
 | [MLT](https://github.com/mltframework/mlt) v7.42.0 (skill pack) | Edit my footage on a timeline: the edit written as an MLT XML project (tracks, cuts, transitions, filters, titles, audio mixing) and rendered to MP4 by MLT's `melt` on the MLT project's own image (by digest), offline | LGPL-2.1 (its image: FFmpeg, frei0r, Rubber Band and its audio plugins GPL, Qt 6 LGPL-3.0, run unmodified) | Yes (Linux x86-64, on this computer) |
@@ -570,6 +573,12 @@ data from a pinned tessdata_fast commit. Ghostscript is not used. A task line `o
 repairs the file, declares PDF/A and validates what it wrote. Ghostscript (AGPL-3.0) is not
 installed, so a PDF that only Ghostscript's colour conversion or font embedding could make
 PDF/A fails plainly instead of being converted.
+
+**Pandoc** converts the Markdown of the working copy (a `file: docs/guide.md` task line names one file; `title:` sets the title) into `.docx`, a standalone `.html` page with its styles built in, or `.epub`. It runs with its own `--sandbox`, which limits it to reading the files it is given: nothing is fetched, no include or data file is read and no Lua filter runs (the adapter passes none, and a filter or reference document in the working copy is never named). Images the Markdown refers to, local or remote, are therefore left out with a warning, written to `pandoc-log.json`. PDF is not offered: it needs a LaTeX or other PDF engine, which is not installed.
+
+**Syft** lists the working copy's packages from its lockfiles and manifests as `sbom.spdx.json` and `sbom.cdx.json`, offline. Its update check is off (`SYFT_CHECK_FOR_APP_UPDATE=false`) and it is given a configuration file of its own, so a `.syft.yaml` in the working copy is not read. It does not look up vulnerabilities.
+
+**Trivy** runs only its misconfiguration scan (`trivy config`) with the checks built into the pinned release: no vulnerability database, check bundle or version information is fetched, and telemetry is off. The pin (v0.76.2) postdates the March 2026 compromise of Trivy's v0.69.4 release and `trivy-action` tags; its sha256 is upstream's checksums file's and was also computed here. The working copy's `trivy.yaml` and `.trivyignore` are not read; an inline `# trivy:ignore:<id>` comment in a scanned file is part of Trivy's own file format and is still honoured.
 
 **Spec Kit** runs `specify init` on the working copy: `.specify/` (templates, scripts,
 constitution) and its nine /speckit commands for the agent the task names
@@ -1259,7 +1268,7 @@ diagram, a 3D model, a game build) gets Haskap's general checks:
   "tolerance": 0.001}`.
 
 **Entries as checks.** An entry point whose manifest declares `check: {findings: <output>}`
-(gitleaks, Opengrep, OSV-Scanner and lychee today) can run as a check:
+(gitleaks, Opengrep, OSV-Scanner, lychee and Trivy today) can run as a check:
 `{"type": "entry", "entry": "lychee", "entry_point": "check", "check": {"of": ["report"],
 "fail_at": "warning"}}`. It checks the outputs of the steps in `of`, or the working copy when
 `of` is empty. Its SARIF findings decide: any finding at `fail_at` or above (error, warning

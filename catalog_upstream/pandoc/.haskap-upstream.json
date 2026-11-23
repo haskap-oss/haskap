@@ -1,0 +1,8 @@
+{
+  "repo": "https://github.com/jgm/pandoc",
+  "commit": "3dde36a9ddd68b8677397d9c59c891d9b8763b89",
+  "tag": "3.14",
+  "licence": "GPL-2.0-or-later",
+  "imported": "2026-11-23",
+  "tree_sha256": "bccfbe047c8213c357a444623915b6c990c3b53db29947a157f8e009cf3cc174"
+}

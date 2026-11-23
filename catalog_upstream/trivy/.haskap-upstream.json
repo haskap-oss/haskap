@@ -1,0 +1,8 @@
+{
+  "repo": "https://github.com/aquasecurity/trivy",
+  "commit": "3f6334d223b52188324af3b9923b4249cd206652",
+  "tag": "v0.76.2",
+  "licence": "Apache-2.0",
+  "imported": "2026-11-23",
+  "tree_sha256": "0a824b6f176edfa95ca5c41d675c7cbb5219caf3a35bffcd612f003a233a0447"
+}

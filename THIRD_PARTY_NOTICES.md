@@ -631,6 +631,18 @@ LangSmith tracing is never turned on.
 * **OSV-Scanner** 2.7.0. Google LLC. Apache-2.0. Its source is in catalog_upstream/osv-scanner
   (github.com/google/osv-scanner, commit bfe2f84abd2f09fe0b83ba7f6dad40d296762f40). It queries
   osv.dev at run time; no vulnerability data is pinned or redistributed.
+* **Syft** 1.57.2. Copyright (c) Anchore, Inc. Apache-2.0. The release binary is downloaded
+  from github.com/anchore/syft at install, not redistributed; its source is in
+  catalog_upstream/syft (commit 1a72047fd46c72e0a12ee77e24b23d2316753d08, the v1.57.2 tag).
+* **Trivy** 0.76.2. Copyright (c) Aqua Security Software Ltd. and the Trivy contributors.
+  Apache-2.0. The release binary is downloaded from github.com/aquasecurity/trivy at install,
+  not redistributed; its source is in catalog_upstream/trivy (commit
+  3f6334d223b52188324af3b9923b4249cd206652, the v0.76.2 tag, a release after its March 2026
+  supply-chain compromise).
+* **Pandoc** 3.14. Copyright (C) 2006-2024 John MacFarlane. GPL-2.0-or-later, run unmodified
+  as a separate program. The release binary is downloaded from github.com/jgm/pandoc at
+  install, not redistributed; the corresponding source is in catalog_upstream/pandoc (commit
+  3dde36a9ddd68b8677397d9c59c891d9b8763b89, the 3.14 tag).
 * **lychee** 0.24.2. Copyright (c) 2022 The lychee maintainers. Apache-2.0 OR MIT. Its source
   is in catalog_upstream/lychee (github.com/lycheeverse/lychee, commit
   2bba271688c1abb1503097a064e6c3bc1d1b6a9b, the lychee-v0.24.2 tag).
