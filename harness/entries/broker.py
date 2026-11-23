@@ -1856,8 +1856,13 @@ class Broker:
                 self._procs.discard(proc)
             if screen is not None:
                 self._close_display(screen)
+            browser_memory = None
             if browser is not None:
                 browser.close()
+                # On a Mac its browser is held to a memory and process limit Haskap's trusted
+                # side polls (browser_relay, memory_limit.PolledLimit): what that limit saw is
+                # recorded with the run, as a container entry's own limit is.
+                browser_memory = getattr(browser, "limit_result", None) or None
             stack_events, stack_problems = [], []
             if got.stack is not None:
                 # What its host made, exported by the stack's end jobs into the run's outputs
@@ -1881,6 +1886,7 @@ class Broker:
                      if stack_events or stack_problems else {}),
                   **({"self_update": updated} if updated else {}),
                   **({"why": ended["why"]} if ended["why"] else {}),
+                  **({"browser_memory": browser_memory} if browser_memory else {}),
                   **({"memory": memory} if memory is not None else {})})
 
     # Runs launch ``req`` on the machine it names (harness.machines.placement: an Incus
