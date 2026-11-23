@@ -1096,6 +1096,7 @@ body.g-full-open{overflow:hidden}
       if (source && typeof source !== 'string' && typeof source !== 'function') update(st, source);
       else if (source && source !== st.source) { st.source = source; st.version = ''; fetchGraph(st); }
       if (container && st.host.parentNode !== container) container.append(st.host);
+      startTimers(st);
       // Mounted again with fit (a pop-up opened again): fitted again once it has its size, though
       // that is the size it had (its canvas's ResizeObserver then says nothing).
       if (opts.fit && st.placed) { st.auto = 'fit'; requestAnimationFrame(() => { if (st.data && box(st).real) fitView(st, true); }); }
@@ -1119,9 +1120,19 @@ body.g-full-open{overflow:hidden}
     build(st);
     if (container) container.append(st.host);
     if (source && typeof source === 'object') update(st, source); else fetchGraph(st);
-    if (st.polls) st.timer = setInterval(() => poll(st), 2000);
-    st.tick = setInterval(() => ticks(st), 1000);
+    startTimers(st);
     return handle(st);
+  }
+  // A graph's 2 s poll (when it polls) and 1 s clock. They stop once the graph has been off the
+  // page for ten seconds (a run page left, a preview closed: the graph is kept for when it is shown again,
+  // without its timers waking the page), and a mount that shows it again starts them again.
+  function startTimers(st) {
+    st.offTicks = 0;
+    if (st.polls && !st.timer) st.timer = setInterval(() => poll(st), 2000);
+    if (!st.tick) st.tick = setInterval(() => ticks(st), 1000);
+  }
+  function stopTimers(st) {
+    clearInterval(st.timer); clearInterval(st.tick); st.timer = 0; st.tick = 0;
   }
   // The handle mountGraph returns for graph state st (see mountGraph).
   function handle(st) {
@@ -1141,6 +1152,7 @@ body.g-full-open{overflow:hidden}
       Object.assign(st.opts, opts);
       if (opts.source && opts.source !== st.source) { st.source = opts.source; st.version = ''; fetchGraph(st); }
       else if (stale(st)) { markStale(st); fetchGraph(st); }
+      startTimers(st);
       return st.host;
     }
     const source = opts.source || '/api/run/' + encodeURIComponent(key) + '/graph';
@@ -1149,7 +1161,7 @@ body.g-full-open{overflow:hidden}
   // Stops the graph's timers and observers, removes it and forgets its state.
   function unmount(key) {
     const st = graphs.get(key); if (!st) return;
-    clearInterval(st.timer); clearInterval(st.tick);
+    stopTimers(st);
     if (st.resize) st.resize.disconnect();
     if (st.host.parentNode) st.host.remove();
     graphs.delete(key);
@@ -1176,7 +1188,8 @@ body.g-full-open{overflow:hidden}
   // Fetches again while the graph is visible: each time while the run runs,
   // at most every 15 s otherwise.
   function poll(st) {
-    if (!st.host.isConnected) return;
+    if (!st.host.isConnected) { if (++st.offTicks > 10) stopTimers(st); return; }
+    st.offTicks = 0;
     if (!visible(st)) return;
     const running = !st.data || (st.data.run || {}).running;
     if (!running && Date.now() - st.lastFetch < 15000) return;
@@ -3988,6 +4001,8 @@ body.g-full-open{overflow:hidden}
   }
   // Every second while the graph is visible: the details panel's elapsed times, counted on.
   function ticks(st) {
+    if (!st.host.isConnected) { if (++st.offTicks > 10) stopTimers(st); return; }
+    st.offTicks = 0;
     if (!visible(st)) return;
     for (const e of st.panel.querySelectorAll('[data-since]')) e.textContent = dur((Date.now() - Date.parse(e.dataset.since)) / 1000);
     for (const e of st.panel.querySelectorAll('[data-since-words]')) e.textContent = durWords((Date.now() - Date.parse(e.dataset.sinceWords)) / 1000);
