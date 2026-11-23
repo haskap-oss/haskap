@@ -398,6 +398,11 @@ def profile(
     if net == "orchestrator":
         lines.append("(allow network-outbound (remote ip))")
         # DNS only: no wildcard mach-lookup, keychain, launchd or host daemon grants.
+        # Nor the trust daemons (com.apple.trustd, com.apple.SecurityServer) that
+        # Security.framework's certificate checks need: SecurityServer serves keychain
+        # items over IPC whatever the path denies say. A program here that checks
+        # certificates gets a CA bundle by name instead (/private/etc/ssl, readable in
+        # default_readable): native_codex.TLS_ENVIRONMENT explains it for Codex.
         lines.append(
             '(allow network-outbound (literal "/private/var/run/mDNSResponder"))'
         )

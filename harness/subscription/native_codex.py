@@ -96,6 +96,15 @@ def readiness() -> tuple[bool, str]:
         return False, f"{NOT_READY}: {why or 'no reason given'}."
     if not routed:
         return False, f"{NOT_READY}: agent tools would not run in leased worker slots."
+    # Last, and only once the sandbox is ready: Codex's own connection, checked under
+    # its policy (``tls_control``), so a broken certificate check is said here and not
+    # mid-turn.
+    try:
+        tls = tls_control()
+    except Exception as exc:  # noqa: BLE001 - a control that cannot run is not a ready connection
+        tls = f"the connection check failed ({type(exc).__name__})"
+    if tls:
+        return False, f"{NOT_READY}: {tls}."
     return True, ""
 
 
@@ -274,12 +283,7 @@ def command(
     real_home = Path.home().resolve()
     # Canonical runtime state only. Never accept the real CLI's home, even if
     # a caller accidentally supplies it while trying to reuse a CLI sign-in.
-    forbidden = [
-        real_home / ".codex",
-        real_home / ".claude",
-        real_home / ".ssh",
-        real_home / "Library/Keychains",
-    ]
+    forbidden = _forbidden(real_home)
     if (
         home in (Path("/"), real_home)
         or workdir in (Path("/"), real_home)
@@ -308,24 +312,199 @@ def command(
             r"haskap-tools-[A-Za-z0-9_-]{6,64}\.sock", Path(socket).name
         ):
             raise RuntimeUnavailable("Native Codex received an unscoped tool socket.")
-    # No inherited host grants, user auth files, keychain services or repository
-    # tree. This trusted model client may reach its provider; the actual agent
-    # tools use the separate confined executor and network policy.
+    policy = app_server_policy(home=home, workdir=workdir, binary=found["binary"],
+                               sockets=sockets)
+    return [macos_seatbelt.SANDBOX_EXEC, "-p", policy, *argv]
+
+
+# The places the app-server's policy hard-denies: the person's own Codex and Claude
+# sign-ins, SSH keys and keychain files.
+def _forbidden(real_home: Path) -> list[Path]:
+    return [
+        real_home / ".codex",
+        real_home / ".claude",
+        real_home / ".ssh",
+        real_home / "Library/Keychains",
+    ]
+
+
+# The app-server's Seatbelt policy (``command``), also the one ``tls_control`` checks
+# its connection under. ``binary`` (the verified Codex) is readable when given.
+# No inherited host grants, user auth files, keychain services or repository tree.
+# This trusted model client may reach its provider; the actual agent tools use the
+# separate confined executor and network policy. Certificates are checked without
+# any keychain or trust daemon: see TLS_ENVIRONMENT.
+def app_server_policy(*, home: Path, workdir: Path, binary: Path | None = None,
+                      sockets=()) -> str:
+    from harness.runtime import macos_seatbelt
+
+    real_home = Path.home().resolve()
     policy = macos_seatbelt.profile(
         [home, workdir],
         readable=[
-            found["binary"],
+            *([binary] if binary is not None else []),
             Path(sys.executable).resolve(),
             Path(sys.base_prefix),
         ],
         hidden=[real_home, Path("/private/tmp")],
-        denied=forbidden,
+        denied=_forbidden(real_home),
         net="orchestrator",
         sockets=sockets,
         trusted_outer=True,
     )
-    policy += PREFERENCES_POLICY
-    return [macos_seatbelt.SANDBOX_EXEC, "-p", policy, *argv]
+    return policy + PREFERENCES_POLICY
+
+
+# ---- Certificate checks inside the app-server's policy ----------------------
+#
+# The pinned Codex (0.160.1, codex-rs/http-client) builds every HTTP client through
+# ``build_reqwest_client_with_custom_ca``. With no CA bundle named it uses reqwest's
+# default backend, native-tls, which on macOS is Security.framework: the certificate
+# is parsed and the chain evaluated by Apple's trust daemons over Mach IPC. Under
+# this policy (no mach-lookup but DNS) that fails before any byte of HTTP is sent:
+# "Connection failed: error sending request" (http_connection_failed) in about
+# 100 ms. Measured on macOS 27.0.1 with /usr/bin/curl's Secure Transport backend
+# under the same policy: it needed com.apple.trustd, com.apple.trustd.agent AND
+# com.apple.SecurityServer; any two of them still failed.
+#
+# Not granted, deliberately. com.apple.SecurityServer is securityd: it holds the
+# file-based keychains open itself and hands items out over IPC, so the policy's
+# path deny of ~/Library/Keychains does not stop it. securityd decides by the
+# caller's code identity: an item whose ACL or partition list names OpenAI's team
+# (the person's own Codex CLI keeps its sign-in in the login keychain when set to)
+# would be given to this OpenAI-signed binary without a prompt, and any other item
+# asks the person in a dialog, which they may accept. trustd alone does not help
+# (curl failed with trustd and trustd.agent), and reading the trust store files
+# does not replace securityd: the legacy keychain search for roots and
+# intermediates goes through securityd, not through the files.
+#
+# Instead Codex is given a CA bundle by name. ``CODEX_CA_CERTIFICATE`` makes
+# 0.160.1 switch every client to rustls (``use_rustls_tls``) with that bundle as
+# extra roots, verified in-process by webpki; its websocket client builds the same
+# rustls roots from ``rustls_native_certs``, which with ``SSL_CERT_FILE`` set reads
+# only that file and never the platform store (SSL_CERT_DIR is removed for the same
+# reason). The bundle is macOS's own /private/etc/ssl/cert.pem (updated with the
+# OS, already readable in every policy through default_readable's /private/etc/ssl),
+# so the policy gains no grant at all: no Mach service, no new file. What is lost:
+# roots an administrator added to the System or login keychain (a company's TLS-
+# inspecting proxy) are not trusted here, and revocation is not checked online.
+# If the file is unreadable, Codex silently falls back to native-tls and fails as
+# before: ``tls_control`` checks this before any turn.
+TLS_CA_FILE = "/private/etc/ssl/cert.pem"
+TLS_ENVIRONMENT = {"CODEX_CA_CERTIFICATE": TLS_CA_FILE, "SSL_CERT_FILE": TLS_CA_FILE}
+TLS_REMOVED = ("SSL_CERT_DIR",)
+
+
+# Returns: ``env`` with TLS_ENVIRONMENT set and TLS_REMOVED dropped (a new dict).
+def tls_environment(env: dict[str, str]) -> dict[str, str]:
+    out = {k: v for k, v in env.items() if k not in TLS_REMOVED}
+    out.update(TLS_ENVIRONMENT)
+    return out
+
+
+# The readiness control: one TLS handshake, inside the app-server's own policy, to a
+# fixed provider host, verified against TLS_CA_FILE only. It sends nothing after the
+# handshake: no HTTP request, no token, no cookie (its environment has none). Its
+# result is kept TLS_KEEP_OK seconds (TLS_KEEP_FAILED after a failure) so the cards
+# can ask often. TLS_CONTROL False skips it (tests; the result is then "").
+TLS_CONTROL = True
+TLS_CONTROL_HOST = "chatgpt.com"
+TLS_CONTROL_PORT = 443
+TLS_CONTROL_SECONDS = 25
+TLS_KEEP_OK = 600
+TLS_KEEP_FAILED = 60
+# Run with -I -S. argv: host, port, CA file. Prints one JSON object: "ok", the
+# "stage" it reached (ca, dns, tcp, tls, done) and on failure the error's type
+# (and the certificate check's own message), never any data from the server.
+TLS_CONTROL_CODE = r"""import json,socket,ssl,sys
+host,port,ca=sys.argv[1],int(sys.argv[2]),sys.argv[3];r={'ok':False,'stage':'ca'}
+try:
+ c=ssl.create_default_context(cafile=ca)
+ r['stage']='dns';a=socket.getaddrinfo(host,port,type=socket.SOCK_STREAM)[0]
+ r['stage']='tcp';s=socket.socket(a[0],a[1],a[2]);s.settimeout(10);s.connect(a[4])
+ r['stage']='tls';t=c.wrap_socket(s,server_hostname=host);r['version']=t.version();t.close()
+ r['stage']='done';r['ok']=True
+except Exception as e:
+ r['error']=type(e).__name__
+ if isinstance(e,ssl.SSLCertVerificationError):r['verify']=str(e.verify_message)[:120]
+print(json.dumps(r))
+"""
+_TLS_STAGES = {
+    "ca": f"this Mac's certificate list ({TLS_CA_FILE}) could not be read inside Codex's sandbox",
+    "dns": "{host} could not be looked up from inside Codex's sandbox",
+    "tcp": "{host} could not be reached from inside Codex's sandbox",
+    "tls": "the secure connection to {host} failed inside Codex's sandbox",
+}
+_tls_seen: tuple[float, str] | None = None
+
+
+# Returns: the reason ChatGPT turns would fail to connect, as one plain clause, from
+#   ``result`` (the control's JSON object, or None when it printed none); "" when the
+#   handshake completed.
+def tls_reason(result: dict | None, host: str = TLS_CONTROL_HOST) -> str:
+    if not isinstance(result, dict):
+        return f"the connection check to {host} inside Codex's sandbox did not finish"
+    if result.get("ok") is True and result.get("stage") == "done":
+        return ""
+    why = _TLS_STAGES.get(str(result.get("stage")), _TLS_STAGES["tls"]).format(host=host)
+    detail = str(result.get("verify") or result.get("error") or "").strip()
+    return f"{why} ({detail})" if detail else why
+
+
+# Runs TLS_CONTROL_CODE under the app-server's policy (sandbox-exec, as ``command``).
+# Returns: its JSON object, or None when it printed none or did not finish.
+def _run_tls_control(host: str, port: int) -> dict | None:
+    import shutil
+    import subprocess
+    import tempfile
+
+    from harness.runtime import macos_seatbelt
+
+    found = find()
+    place = Path(tempfile.mkdtemp(prefix="haskap-codex-tls-")).resolve()
+    try:
+        home, workdir = place / "home", place / "work"
+        home.mkdir(mode=0o700)
+        workdir.mkdir(mode=0o700)
+        policy = app_server_policy(home=home, workdir=workdir,
+                                   binary=found["binary"] if found else None)
+        argv = [macos_seatbelt.SANDBOX_EXEC, "-p", policy, str(Path(sys.executable).resolve()),
+                "-I", "-S", "-c", TLS_CONTROL_CODE, host, str(port), TLS_CA_FILE]
+        env = tls_environment({"PATH": "/usr/bin:/bin", "HOME": str(home), "LANG": "C"})
+        try:
+            proc = subprocess.run(argv, cwd=workdir, env=env, stdin=subprocess.DEVNULL,
+                                  capture_output=True, text=True, timeout=TLS_CONTROL_SECONDS,
+                                  check=False)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        for line in reversed(proc.stdout.splitlines()):
+            try:
+                out = json.loads(line)
+            except ValueError:
+                continue
+            return out if isinstance(out, dict) else None
+        return None
+    finally:
+        shutil.rmtree(place, ignore_errors=True)
+
+
+# Returns: "" when a TLS handshake to TLS_CONTROL_HOST verifies inside the app-server's
+#   policy (or TLS_CONTROL is off), else the plain reason (``tls_reason``). Kept for
+#   TLS_KEEP_OK / TLS_KEEP_FAILED seconds unless ``fresh``.
+def tls_control(*, fresh: bool = False) -> str:
+    import time
+
+    global _tls_seen
+    if not TLS_CONTROL:
+        return ""
+    now = time.monotonic()
+    if not fresh and _tls_seen is not None:
+        at, why = _tls_seen
+        if now - at < (TLS_KEEP_FAILED if why else TLS_KEEP_OK):
+            return why
+    why = tls_reason(_run_tls_control(TLS_CONTROL_HOST, TLS_CONTROL_PORT), TLS_CONTROL_HOST)
+    _tls_seen = (time.monotonic(), why)
+    return why
 
 
 def verify_configuration(server) -> None:
