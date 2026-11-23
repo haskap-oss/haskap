@@ -476,7 +476,10 @@ def _run_tls_control(host: str, port: int) -> dict | None:
                                    binary=found["binary"] if found else None)
         argv = [macos_seatbelt.SANDBOX_EXEC, "-p", policy, str(Path(sys.executable).resolve()),
                 "-I", "-S", "-c", TLS_CONTROL_CODE, host, str(port), TLS_CA_FILE]
-        env = tls_environment({"PATH": "/usr/bin:/bin", "HOME": str(home), "LANG": "C"})
+        from harness.runtime.run_env import subprocess_env
+
+        env = subprocess_env(tls_environment({"PATH": "/usr/bin:/bin", "HOME": str(home),
+                                              "LANG": "C"}), harness_tools=False)
         try:
             proc = subprocess.run(argv, cwd=workdir, env=env, stdin=subprocess.DEVNULL,
                                   capture_output=True, text=True, timeout=TLS_CONTROL_SECONDS,
