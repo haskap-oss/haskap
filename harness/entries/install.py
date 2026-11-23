@@ -1347,7 +1347,14 @@ def _wanted(name: str, only: tuple[str, ...]) -> bool:
 #   out (and, with ``only``, just those members): tarfile's "data" filter (no absolute
 #   path, nothing leading out by a path or a link, no special file), applied again after a
 #   member is renamed, so a link is checked where it lands.
+# Errors: InstallError when this Python lacks os.path.ALLOW_MISSING: its tarfile data filter has
+#   bypasses (CVE-2025-4517, CVE-2025-4138, CVE-2025-4330) that the fixed patch releases close.
 def _tar_filter(strip: int, only: tuple[str, ...] = ()):
+    if not hasattr(os.path, "ALLOW_MISSING"):
+        _refuse("refused: this Python's tarfile data filter has known bypasses (CVE-2025-4517, "
+                "CVE-2025-4138, CVE-2025-4330); update Python to its latest patch release and "
+                "run this again")
+
     def keep(member: tarfile.TarInfo, dest: str) -> tarfile.TarInfo | None:
         if not _wanted(member.name, only):
             return None
