@@ -1024,6 +1024,7 @@ def relaunch(state, rid: str, *, note: str = "", node: str = "", model: str = ""
         elif works in ("project", "empty"):
             repo = str(settings_.get("repo") or "")
     except OSError as exc:
+        _failed_start(ui)
         return 500, {"error": f"The round could not be prepared: {type(exc).__name__}."}
     compute = str(record.get("compute") or "local")
     extra: tuple[str, ...] = ()
@@ -1037,6 +1038,8 @@ def relaunch(state, rid: str, *, note: str = "", node: str = "", model: str = ""
         machine="" if compute in ("", "local", "this_pc") else compute,
         search=record.get("search") is not False, modifiers=record.get("modifiers") or None,
         test_command=str(record.get("test_command") or ""), extra=extra)
+    if code != 202:
+        _failed_start(ui)    # so the next press starts a round, not "already being tried"
     plan = record.get("plan") if isinstance(record.get("plan"), dict) else None
     if code == 202 and plan and plan.get("conversation"):
         with contextlib.suppress(Exception):    # the round runs even when it is not recorded
@@ -1197,6 +1200,16 @@ def schedule(state, rid: str, at) -> tuple[int, dict]:
     return 200, {"ok": True, "scheduled": sch}
 
 
+# Marks the round whose folder is ``ui`` as one that never started (live_again passes over it).
+def _failed_start(ui: Path) -> None:
+    rec = _read(ui / "started.json")
+    if isinstance(rec, dict):
+        with contextlib.suppress(OSError):
+            from harness.ui import host_runs
+
+            host_runs._write(ui / "started.json", {**rec, "failed": True})
+
+
 # Returns: The id of a round started again from run ``rid`` (its started.json's again_of) that is
 #   still starting or under way (running, waiting, paused; or its process not yet seen, for its
 #   first minute), or "".
@@ -1211,7 +1224,7 @@ def live_again(state, rid: str) -> str:
         return ""
     for d in dirs[:200]:
         rec = _read(d / "started.json")
-        if not isinstance(rec, dict) or rec.get("again_of") != rid:
+        if not isinstance(rec, dict) or rec.get("again_of") != rid or rec.get("failed"):
             continue
         if rec.get("prepared") is False and _now() - float(rec.get("at") or 0) < 60:
             return d.name

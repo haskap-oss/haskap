@@ -172,12 +172,13 @@ def _context(entry_id: str, connection: str, model: str, tmp_path: Path, token: 
     for d in ("ws", "out", "scratch"):
         (tmp_path / d).mkdir(exist_ok=True)
     # What entries read from their working copy: an image, a clip, a paper, an evaluator, a
-    # data file, a Python module and a D2 file; and each input the entry point needs, as a file.
+    # data file, a Python module, a D2 file, a Mermaid file and a page; and each input the entry point needs, as a file.
     for name, text in (("image.png", "x"), ("clip.mp4", "x"), ("paper.md", "A paper.\n"),
                        ("evaluate.py", "def evaluate():\n    return 1\n"),
                        ("initial.py", "def solve():\n    return 1\n"),
                        ("data.csv", "a,b\n1,2\n"), ("mod.py", "def f():\n    return 1\n"),
-                       ("g.d2", "a -> b\n")):
+                       ("g.d2", "a -> b\n"), ("g.mmd", "graph TD\n  a --> b\n"),
+                       ("index.html", "<!doctype html><title>t</title><p>Hello</p>\n")):
         (tmp_path / "ws" / name).write_text(text)
     inputs = {}
     for port in point.inputs:
@@ -185,13 +186,18 @@ def _context(entry_id: str, connection: str, model: str, tmp_path: Path, token: 
             f = tmp_path / f"in-{port.name}.md"
             f.write_text(SETTINGS_TASK.get(entry_id, "Write hello.txt.\n"))
             inputs[port.name] = f
+    # A run mints a search grant for an entry whose network asks for Haskap's search or
+    # fetch (harness.entries.run); the cell gets a stand-in token the same way.
+    nets = [entry.manifest.network, *([pack.manifest.network] if pack else [])]
+    web = any(getattr(n, "search", "none") == "haskap" or getattr(n, "fetch", "none") == "haskap"
+              for n in nets)
     return entry, RunContext(
         entry=entry, entry_point=point,
         install_dir=install.installed(entry), workspace=tmp_path / "ws",
         outputs_dir=tmp_path / "out", scratch=tmp_path / "scratch", inputs=inputs,
         connection=connection, model=model, proxy_port=broker.PROXY_PORT, proxy_token=token,
         risk_socket=broker.RISK_INSIDE, skills=packs.skills(pack) if pack else (),
-        pack=pack.id if pack else "")
+        pack=pack.id if pack else "", search_token="search-fixture-token" if web else "")
 
 
 # Returns: The client protocol of the requests ``entry`` makes on ``ctx``'s run (an

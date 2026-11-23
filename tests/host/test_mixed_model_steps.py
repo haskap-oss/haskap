@@ -84,3 +84,11 @@ def test_a_step_set_to_a_model_its_agent_cannot_use_moves_too(tmp_path, monkeypa
     status = w.host(plan).start()
     assert status["outcome"] == "completed", status
     assert [c["model"] for c in w.calls] == [MODEL, CHATGPT]
+
+
+def test_a_second_model_that_is_no_longer_connected_is_not_chosen(monkeypatch):
+    m = SimpleNamespace(models=SimpleNamespace(protocol="none", connections={}))
+    monkeypatch.setattr(step_model, "_route_available", lambda route: False)
+    assert step_model.alternative(m, pool=["gone/model"], connected=[CHATGPT]) == CHATGPT
+    monkeypatch.setattr(step_model, "_route_available", lambda route: True)
+    assert step_model.alternative(m, pool=["gone/model"], connected=[CHATGPT]) == "gone/model"

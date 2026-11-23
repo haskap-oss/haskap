@@ -1074,10 +1074,11 @@ class Planner(Conversation):
         return msg
 
     # Records what the person said; an open question takes it as its answer.
-    def person_says(self, text: str, spoken: bool = False) -> None:
+    # answers=False: a message that is not an answer (Fix it and try again) leaves it open.
+    def person_says(self, text: str, spoken: bool = False, answers: bool = True) -> None:
         with self.mu:
             qs = self.doc.get("questions") or []
-            if qs and qs[-1].get("answer") is None:
+            if answers and qs and qs[-1].get("answer") is None:
                 qs[-1]["answer"] = text
         msg = self.add("person", text, **({"spoken": True} if spoken else {}))
         # A standing request it sets or ends (harness.haskap_agents.standing).
@@ -1413,16 +1414,16 @@ def record_run(cid: str, rec: dict, *, root: Path | None = None) -> dict:
 #   conversation's files folder, their text given with the message and their pictures as
 #   images; the session is opened anew for the turn, so its readers cover them.
 def say(cid: str, text: str, *, spoken: bool = False, root: Path | None = None,
-        opener=None, files: dict | None = None) -> dict:
+        opener=None, files: dict | None = None, answers: bool = True) -> dict:
     text = str(text or "").strip()
     if not text:
         raise AgentError("say something")
     conv = _load(Planner, cid, root)
     open_q = (conv.doc.get("questions") or [{}])[-1]
-    waiting = bool(open_q.get("n")) and open_q.get("answer") is None
+    waiting = answers and bool(open_q.get("n")) and open_q.get("answer") is None
     # A conversation a voice call started (create_for_call), on the first thing the person says.
     first = bool(conv.doc.get("started_on_call")) and not conv.doc.get("request")
-    conv.person_says(text, spoken)
+    conv.person_says(text, spoken, answers)
     pictures: list[str] = []
     extra = ""
     if files and files.get("files"):

@@ -73,3 +73,39 @@ def test_no_test_command_is_named():
          "the suite: no test command was given (the check's tests, or the run's --test-command)"}
     got = fix_hints.hints(f)
     assert len([h for h in got if "test command" in h]) == 1 and "npm test" in got[0]
+
+
+def test_a_round_that_failed_to_start_does_not_block_the_next_press(tmp_path, monkeypatch):
+    state = SimpleNamespace(host_runs_root=str(tmp_path))
+    (tmp_path / OLD).mkdir()
+    calls = []
+
+    def launch(st, new, record, **_kw):
+        ui = tmp_path / host_runs.UI_DIR / new
+        host_runs._write(ui / "started.json", {**record, "at": time.time(), "prepared": True})
+        calls.append(new)
+        return (500, {"error": "no"}) if len(calls) == 1 else (202, {"run_id": new})
+
+    monkeypatch.setattr(host_runs, "launch", launch)
+    monkeypatch.setattr(run_finish, "_folder", lambda st, rid: tmp_path / OLD)
+    monkeypatch.setattr(run_finish, "_ui", lambda st, rid: tmp_path / host_runs.UI_DIR / rid)
+    (tmp_path / host_runs.UI_DIR / OLD).mkdir(parents=True)
+    (tmp_path / host_runs.UI_DIR / OLD / "started.json").write_text('{"entry": "x"}')
+    (tmp_path / OLD / "host").mkdir()
+    (tmp_path / OLD / "host" / "workflow.json").write_text('{"nodes": []}')
+    monkeypatch.setattr(host_runs, "view", lambda st, rid: (200, {"state": "not_started"}))
+    assert run_finish.act(state, OLD, {"action": "rerun"})[0] == 500
+    code, out = run_finish.act(state, OLD, {"action": "rerun"})
+    assert code == 202 and not out.get("repeated") and len(calls) == 2
+
+
+def test_fix_request_does_not_answer_an_open_question(tmp_path):
+    from harness.haskap_agents import planner
+
+    conv = planner.Planner.new("claude-code/x", tmp_path, request="r", questions=[
+        {"n": 1, "question": "Which?", "answer": None}], task=None, plan=[], alternatives=[],
+        runs=[])
+    conv.person_says("The run failed. Fix it.", answers=False)
+    assert conv.doc["questions"][-1]["answer"] is None
+    conv.person_says("Option A")
+    assert conv.doc["questions"][-1]["answer"] == "Option A"
