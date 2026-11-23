@@ -216,6 +216,37 @@ def test_start_runs_the_plan_on_the_host(ui, world):  # noqa: F811
     assert "test_command" not in started
 
 
+# Starting the same plan again (another request id, or two requests at once) starts no second
+# run while the first one has not ended: the start returns that run.
+def test_starting_the_same_plan_twice_starts_one_run(ui, world):  # noqa: F811
+    import threading
+
+    cid = _planned(ui, world)
+    body = {"task_version": 1, "workflow": "plan", "model": CLAUDE, "works_on": "project",
+            "max_usd": "2"}
+    status, first = call(ui, "POST", f"/api/agents/c/{cid}/start", {**body, "request_id": "a"})
+    assert status == 202, first
+    again = call(ui, "POST", f"/api/agents/c/{cid}/start", {**body, "request_id": "b"})
+    assert again == (202, {"run_id": first["run_id"], "repeated": True})
+    assert len(world["started"]) == 1
+    # A fresh plan version, two threads at once with different request ids.
+    cid2 = _planned(ui, world)
+    got: list = []
+    gate = threading.Barrier(2)
+
+    def go(n):
+        gate.wait()
+        got.append(plan_runs.start(world["state"], cid2, {**body, "request_id": f"t{n}"}))
+
+    threads = [threading.Thread(target=go, args=(n,)) for n in range(2)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    assert [c for c, _ in got] == [202, 202], got
+    assert len({o["run_id"] for _, o in got}) == 1
+    assert len(world["started"]) == 2    # one for each conversation
+    assert len(call(ui, "GET", f"/api/agents/c/{cid2}")[1]["runs"]) == 1
+
+
 # Start gives the run the test command the project has, as `harness run --test-command` was
 # given it: the runner its files name, else the one chosen with it; the host reads it as the
 # run's tests (what Haskap's checks run), and a "tests must pass" modifier that names its own

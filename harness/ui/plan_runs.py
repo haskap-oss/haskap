@@ -42,6 +42,7 @@
 from __future__ import annotations
 
 import re
+import threading
 import time
 
 from harness.record import library_inputs
@@ -662,10 +663,57 @@ def compute_of_plan(manifests) -> list[dict]:
 # Side effects: Writes the workflow and copies the documents into the window's folder for the
 #   run (host_runs), starts `harness host run`, and records the run on the conversation.
 def start(state, cid: str, body: dict) -> tuple[int, dict]:
-    from harness.haskap_agents import planner
-
     if not isinstance(body, dict):
         return 400, {"error": "The request could not be read."}
+    # One start at a time for a conversation: a second request (another request id, the voice
+    # call's approval, a retry) waits, then finds the run the first one started.
+    with _start_lock(cid):
+        live = _live_run_of_plan(state, cid, body.get("task_version"),
+                                 str(body.get("workflow") or "plan"))
+        if live:
+            return 202, {"run_id": live, "repeated": True}
+        return _start(state, cid, body)
+
+
+_START_LOCKS: dict[str, threading.Lock] = {}
+_START_GUARD = threading.Lock()
+
+
+# Returns: The lock that serialises the starts of conversation cid.
+def _start_lock(cid: str) -> threading.Lock:
+    with _START_GUARD:
+        return _START_LOCKS.setdefault(cid, threading.Lock())
+
+
+# Returns: The id of a run already started from plan version task_version of conversation cid
+#   with workflow ``which`` that has not ended (a plan runs once at a time), or "".
+def _live_run_of_plan(state, cid: str, task_version, which: str) -> str:
+    from harness.haskap_agents import conversation, planner
+
+    try:
+        runs = (planner.get(cid) or {}).get("runs") or []
+    except conversation.AgentError:    # no such conversation: _start says so
+        return ""
+    for r in reversed(runs):
+        rid = str(r.get("run_id") or "")
+        if not rid or r.get("task_version") != task_version:
+            continue
+        started = host_runs._read(host_runs._ui_dir(state, rid) / "started.json")
+        if not isinstance(started, dict) or (started.get("plan") or {}).get("workflow") != which:
+            continue
+        code, view = host_runs.view(state, rid)
+        st = view.get("state") if code == 200 else ""
+        if st in ("starting", "running", "waiting", "paused"):
+            return rid
+        # A process that left no run folder yet: still being started for a minute.
+        if st == "not_started" and time.time() - float(started.get("at") or 0) < 60:
+            return rid
+    return ""
+
+
+def _start(state, cid: str, body: dict) -> tuple[int, dict]:
+    from harness.haskap_agents import planner
+
     request_id = str(body.get("request_id") or "")[:128]
     if host_runs.repeated(request_id):
         return 202, {"run_id": host_runs.repeated(request_id), "repeated": True}
