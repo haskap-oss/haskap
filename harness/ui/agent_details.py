@@ -12,8 +12,10 @@
 #   - A built-in guest: harness.haskap_agents.groupchat (a new session each turn, its brief),
 #     floor (who is on what, its own last points); the Researcher: researcher (its own brief).
 #   - An agent of the person's: as an @mentioned guest, groupchat (agent_instructions,
-#     agent_limits); in a workflow step, harness.workflow.v4.custom_addition and its
-#     capabilities (harness.catalog.enforcement.CAPABILITIES_SELECTABLE).
+#     agent_limits); in a workflow step, harness.host.saved_agents (its words and skills as the
+#     turn's notes, its limits) and its capabilities (harness.catalog.enforcement.
+#     CAPABILITIES_SELECTABLE, the host agent's tools narrowed to them). Used in lists the saved
+#     workflows with a step it does (harness.record.saved_workflows.users_of).
 # Used by: harness.ui.agents_routes (GET /api/agents/<id>/details, GET
 #   /api/agents/c/<cid>/agent-details), tests/ui/test_agent_details.py,
 #   tests/ui/test_agents_page_ui.py.
@@ -340,14 +342,21 @@ def _skill_lines() -> dict:
 
 # ----------------------------------------------------------------- where it is used
 
-# Returns: The names of the saved workflows that use agent ``aid`` ([] when they cannot be read).
+# Returns: The names of the saved workflows that use agent ``aid``: those of the person's saved
+#   and imported workflows with a step it does (harness.record.saved_workflows.users_of), then
+#   those of the earlier Designer's store that still name it (harness.workflow.custom_workflows
+#   .users_of), each once; a store that cannot be read gives none.
 def _workflows_using(aid: str) -> list[str]:
-    try:
-        from harness.workflow import custom_workflows as cw
+    from harness.record import saved_workflows
+    from harness.workflow import custom_workflows as cw
 
-        return list(cw.users_of(aid))
-    except Exception:  # noqa: BLE001 - the list is a convenience
-        return []
+    out: list[str] = []
+    for users in (saved_workflows.users_of, cw.users_of):
+        try:
+            out += list(users(aid))
+        except Exception:  # noqa: BLE001,S112 - the list is a convenience
+            continue
+    return list(dict.fromkeys(out))
 
 
 # Returns: The conversation records with Haskap, each as read from the store (unreadable ones

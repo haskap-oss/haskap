@@ -291,6 +291,24 @@ def find(key: str) -> dict | None:
     return hit
 
 
+# Returns: Whether workflow record ``r`` (every's shape) has the person's saved agent ``aid`` do
+#   a step: one of its steps names it, or an agent node of its workflow does.
+def uses_agent(r: dict, aid: str) -> bool:
+    aid = str(aid or "")
+    if not aid:
+        return False
+    steps = [s.get("saved_agent") for s in r.get("steps") or [] if isinstance(s, dict)]
+    nodes = [n.get("saved_agent") for n in (r.get("workflow") or {}).get("nodes") or []
+             if isinstance(n, dict) and n.get("type") == "agent"]
+    return any(isinstance(x, dict) and x.get("id") == aid for x in steps + nodes)
+
+
+# Returns: The names of the saved and imported workflows that have the person's saved agent
+#   ``aid`` do a step (uses_agent), in every's order.
+def users_of(aid: str) -> list[str]:
+    return [r["name"] for r in every() if uses_agent(r, aid)]
+
+
 # Records that conversation ``cid`` used workflow ``wid`` for a plan (each conversation once);
 #   a workflow that is no longer kept is left alone.
 def mark_used(wid: str, cid: str) -> None:

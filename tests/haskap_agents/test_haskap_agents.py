@@ -132,6 +132,8 @@ def test_the_planner_runs_on_the_plans_own_client_with_only_haskaps_tools(tmp_pa
     assert "Task Planner" not in s.kw["instructions"] and "Designer" not in s.kw["instructions"]
     assert set(s.names()) == {"list_entries", "read_entry", "list_agents", "search_tools",
                               "list_machines", "check_fit",
+                              # The person's own saved agents, for a step one of them does.
+                              "list_saved_agents",
                               "ask_questions", "propose_task", "propose_workflow",
                               "propose_agent", "invite_guest", "ask_researcher",
                               # Reusable workflows (harness.haskap_agents.workflow_recipes).

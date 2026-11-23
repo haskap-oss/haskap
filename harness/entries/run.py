@@ -173,7 +173,10 @@ def library_note(folder: Path) -> str:
 #   entry stopped; stops are steps of its own graph after which it is held (a checkpoint at an
 #   injection point between its own steps), by holding its step (steering.hold); with
 #   watch_files, each file it writes or changes in its outputs and its working copy is emitted
-#   as an adapter_signal (as are the log lines its manifest's signal rules name).
+#   as an adapter_signal (as are the log lines its manifest's signal rules name); capabilities,
+#   when given, are a person's saved agent's (harness.host.saved_agents): a host agent whose
+#   runner narrows its tools to them (its narrows_to_capabilities) is given only those, and no
+#   web grant without Web access; any other entry or runner is refused.
 # Returns: The Outcome (a refused start is a "failed" Outcome with the reason).
 # Errors: EntryRefused when the entry is not listed, not supported on the connection, or
 #   its adapter cannot prepare the run, or a second connection is given to an entry that
@@ -188,13 +191,17 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
               second: tuple[str, str] | None = None,
               workspace_skills: tuple[tuple[str, Path], ...] = (),
               steering=None, timeout_s: int | None = None, cap: dict | None = None,
-              stops: tuple[str, ...] = (), watch_files: bool = True) -> Outcome:
+              stops: tuple[str, ...] = (), watch_files: bool = True,
+              capabilities: frozenset[str] | None = None) -> Outcome:
     controls = controls or Controls()
     emit = on_event or (lambda _e: None)
     entry = registry.get(entry_id, base)
     if entry is None:
         raise EntryRefused(f"no catalog entry {entry_id!r}")
     m = entry.manifest
+    if capabilities is not None and m.kind != "host-agent":
+        # A saved agent's capabilities narrow a host agent's own tools, and nothing else's.
+        raise EntryRefused(f"{m.name} is not a host agent, so a saved agent cannot run on it")
     why = support.refusal(m, connection, "machine" if machine else "local")
     if why:
         raise EntryRefused(why)
@@ -252,6 +259,10 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
     if installed is None:
         raise EntryRefused(f"{m.name} is not installed as pinned")
     runner = runner or load_runner(entry)
+    if capabilities is not None and not getattr(runner, "narrows_to_capabilities", False):
+        # Its tools cannot be narrowed to the agent's capabilities: it never runs one.
+        raise EntryRefused(f"{m.name} cannot give a saved agent only the tools its "
+                           "capabilities name")
     for d in (outputs_dir, scratch):
         d.mkdir(parents=True, exist_ok=True)
     # An entry that calls no model holds no grant and has no way to the proxy.
@@ -335,6 +346,9 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
     if (searches or fetches) and getattr(proxy_state, "search_off", False):
         # The run's settings turn Haskap's search and fetch off: no grant, no web tools.
         search_refusal = "web search is off for this run"
+    elif (searches or fetches) and capabilities is not None and "web_access" not in capabilities:
+        # A saved agent without Web access: no grant, no web tools.
+        search_refusal = "this agent does not have Web access"
     elif searches or fetches:
         search_token, search_grant, search_refusal = _search_grant(
             m, proxy_state, entry.id, provider, call_id, fetch_only=fetches)
@@ -358,7 +372,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             search_token=search_token, search_refusal=search_refusal,
             # Every run can ask the person a question and wait for the answer
             # (harness.entries.ask_person, its socket bound in by the broker).
-            asks=True)
+            asks=True, capabilities=capabilities)
         try:
             plan = runner.prepare(ctx)
         except ValueError as exc:

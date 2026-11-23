@@ -113,13 +113,34 @@ def catalog_tools(connection: str | None) -> list[Spec]:
     return [
         Spec("list_entries", "List every catalog entry: id, name, what it is for, its entry "
              "points, whether it is installed on this computer (with its size when not), and "
-             "whether it works on this conversation's connection.",
+             "whether it works on this conversation's connection. The person's own saved "
+             "agents, which can do a step too, are listed by list_saved_agents.",
              _obj({}), list_entries),
         Spec("read_entry", "Read one catalog entry's page: credit (repository, pinned version, "
              "licence), entry points with their inputs and outputs, skills, risk, whether it is "
              "installed here (and its size when not), and where it works.",
              _obj({"id": _STR}, ["id"]), read_entry),
     ]
+
+
+# Returns: The tool that lists the person's own saved agents, for a step one of them does.
+def saved_agents_tool() -> Spec:
+    def run(_a: dict) -> tuple[str, bool]:
+        rows = catalog_view.saved_agents()
+        if not rows:
+            return ("The person has no saved agents yet. Propose one with propose_agent when "
+                    "they ask for an agent."), False
+        return json.dumps({"agents": rows, "how": (
+            "A plan's or reusable workflow's step names one with saved_agent (its id or name) "
+            "instead of entry; it runs as a turn of Claude Code with the agent's purpose, "
+            "instructions, skills, models, limits and capabilities, under the run's controls. "
+            "Only an agent marked usable can do a step.")}, indent=1), False
+
+    return Spec("list_saved_agents", (
+        "List the person's own saved agents: id, name, @handle, version, purpose, "
+        "capabilities, skills and whether each can do a step now. A step of a plan or a "
+        "reusable workflow can be done by one (its saved_agent) when the person asks for it or "
+        "has an agent that fits."), _obj({}), run)
 
 
 # Returns: The tool that lists agents extracted from catalog entries.
@@ -203,7 +224,16 @@ QUESTION_SCHEMA = _obj({
         "description": "The choices; your recommended one first."},
     "why_recommended": _STR}, ["question", "options"])
 
-PLAN_STEP = _obj({"entry": _STR, "entry_point": _STR, "does": _STR,
+# A step done by one of the person's saved agents (list_saved_agents): its id or name; Haskap
+# pins its version now (harness.haskap_agents.catalog_view.check_plan).
+SAVED_AGENT = {**_STR, "description": (
+    "One of the person's own saved agents (its id or name from list_saved_agents) that does "
+    "this step, instead of a catalog entry: leave entry out. Use one when the person asks for "
+    "it or has an agent that fits the step")}
+PLAN_STEP = _obj({"entry": {**_STR, "description": "The catalog entry (a skill pack too) doing "
+                            "this step; left out for a step done by saved_agent"},
+                  "entry_point": _STR, "does": _STR,
+                  "saved_agent": SAVED_AGENT,
                   "agent": {**_STR, "description": "An agent extracted from the entry (its "
                             "id from list_agents) that does this step"},
                   "uses": {"type": "array", "items": {"type": "integer"},
@@ -236,7 +266,7 @@ PLAN_STEP = _obj({"entry": _STR, "entry_point": _STR, "does": _STR,
                                     "steps it uses, or the working copy when it uses none, "
                                     "and fails when it finds anything at fail_at or above "
                                     "(default warning)")}},
-                 ["entry", "does"])
+                 ["does"])
 
 TASK_SCHEMA = _obj({
     "title": _STR, "goal": _STR,
@@ -343,6 +373,7 @@ def machine_tools() -> list[Spec]:
 def planner_tools(conv, connection: str | None) -> list[Spec]:
     return catalog_tools(connection) + machine_tools() + [
         agents_tool(),
+        saved_agents_tool(),
         search_tool(),
         Spec("ask_questions", "Ask the person your questions before you propose the plan, "
              "together, as numbered choices (your recommended one first; they can always type "

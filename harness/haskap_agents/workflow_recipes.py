@@ -36,14 +36,15 @@ _STRS = {"type": "array", "items": {"type": "string"}}
 
 RECIPE_STEP = tools._obj({
     "entry": {**_STR, "description": "The catalog entry (a skill pack too) doing this step: its "
-              "id from list_entries or search_tools"},
+              "id from list_entries or search_tools; left out for a step done by saved_agent"},
     "entry_point": _STR,
     "does": {**_STR, "description": "What this step does, in a few words"},
+    "saved_agent": tools.SAVED_AGENT,
     "agent": {**_STR, "description": "An agent extracted from the entry (its id from "
               "list_agents) that does this step"},
     "uses": {"type": "array", "items": {"type": "integer"},
              "description": "Earlier step numbers whose results it takes"},
-    "check": tools.PLAN_STEP["properties"]["check"]}, ["entry", "does"])
+    "check": tools.PLAN_STEP["properties"]["check"]}, ["does"])
 
 RECIPE_SCHEMA = tools._obj({
     "name": {**_STR, "description": f"{store.NAME_MIN} to {store.NAME_MAX} characters, one line"},
@@ -83,7 +84,8 @@ def specs(conv) -> list[tools.Spec]:
         tools.Spec("propose_reusable_workflow", (
             "When the person wants a workflow they can use again (a recipe, not one task): "
             "propose it as its own piece of your reply: its name, a one-line description, its "
-            "steps in order (each a catalog entry or skill pack), the inputs it asks for each "
+            "steps in order (each a catalog entry or skill pack, or one of the person's saved "
+            "agents from list_saved_agents, its version pinned now), the inputs it asks for each "
             "time it is used, its checks and what it delivers. Haskap builds its haskap-host/1 "
             "workflow from the steps and checks it as it does a plan's, and shows it with Save "
             "workflow; it has no goal, kill criteria or Start run. Call again to revise it."),
@@ -109,9 +111,26 @@ def specs(conv) -> list[tools.Spec]:
 def listing() -> list[dict]:
     return [{"id": r["id"], "name": r["name"], "description": r["description"],
              "kind": r["kind"], "asks_for": r["inputs"],
-             "steps": [{"entry": s.get("entry"), "does": s.get("does")}
+             "steps": [{"entry": s.get("entry"), "does": s.get("does"),
+                        **_agent_said(s.get("saved_agent"))}
                        for s in r["steps"] or steps_of(r["workflow"])],
              "used": r["used"]} for r in store.every()]
+
+
+# Returns: A step's saved agent (``ref``: {"id", "version", "name"}) as Haskap is told it: its
+#   name and version, and, when it cannot do the step now (deleted, that version gone, turned
+#   off), why in the person's words; {} for a step no saved agent does.
+def _agent_said(ref) -> dict:
+    if not isinstance(ref, dict) or not ref.get("id"):
+        return {}
+    from harness.host import saved_agents
+
+    out = {"saved_agent": {k: ref.get(k) for k in ("id", "version", "name")}}
+    why = saved_agents.problem(str(ref["id"]), int(ref.get("version") or 0),
+                               str(ref.get("name") or ""))
+    if why:
+        out["saved_agent"]["missing"] = why
+    return out
 
 
 # read_saved_workflow. Returns: (what Haskap is told, is_error).
@@ -155,6 +174,9 @@ def steps_of(wf: dict) -> list[dict]:
              "does": " ".join(str(n.get("label") or n.get("task") or "").split())[:200]
              or str(n.get("entry") or n.get("agent") or ""),
              "uses": [num[u] for u in took or [] if num.get(u, k) < k]}
+        if n["type"] == "agent" and isinstance(n.get("saved_agent"), dict):
+            # A turn of one of the person's saved agents, at the version it pins.
+            s["saved_agent"] = {k2: n["saved_agent"].get(k2) for k2 in ("id", "version", "name")}
         if n["type"] == "extracted":
             s["agent"] = str(n.get("agent") or "")
         elif n.get("entry_point"):
@@ -172,6 +194,9 @@ def plan_steps(steps: list[dict]) -> list[dict]:
     for s in steps:
         row = {"entry": s["entry"], "entry_point": s.get("entry_point") or "",
                "does": s.get("does") or "", "uses": list(s.get("uses") or [])}
+        if s.get("saved_agent"):
+            # One of the person's saved agents, at the version pinned when it was planned.
+            row["saved_agent"] = dict(s["saved_agent"])
         if s.get("agent"):
             row["agent"] = s["agent"]
         if s.get("check") is not None:
@@ -219,6 +244,8 @@ def propose(conv, a: dict) -> tuple[str, bool]:
             if wf is None:
                 raise store.SavedWorkflowError(why)
             extra = sorted(planner.entries_of(wf) - {s["entry"] for s in steps})
+            extra += sorted(planner.saved_agents_of(wf) - {
+                (s.get("saved_agent") or {}).get("id") for s in steps})
             if extra:
                 raise store.SavedWorkflowError([
                     "the workflow uses " + ", ".join(extra) + ", which none of its steps "
@@ -238,8 +265,11 @@ def propose(conv, a: dict) -> tuple[str, bool]:
             "version": version, "name": name, "description": description,
             "shape": "own" if own else "steps",
             "steps": [{"n": s["n"], "entry": s["entry"], "agent": s.get("agent") or "",
-                       "name": str((s.get("credit") or {}).get("name") or s["entry"]),
-                       "does": s.get("does") or "", "check": s.get("check") is not None}
+                       "name": str((s.get("saved_agent") or {}).get("name")
+                                   or (s.get("credit") or {}).get("name") or s["entry"]),
+                       "does": s.get("does") or "", "check": s.get("check") is not None,
+                       **({"saved_agent": dict(s["saved_agent"])}
+                          if s.get("saved_agent") else {})}
                       for s in steps],
             "plan": plan_steps(steps), "inputs": inputs, "checks": checks,
             "delivers": delivers, "workflow": wf, "workflow_sha256": sha, "saved": None,
@@ -348,6 +378,13 @@ def taking(a: dict) -> tuple[dict, dict | None, list[str]]:
     rec = store.find(str(fw["id"]))
     if rec is None:
         return a, None, [f"there is no saved workflow {fw['id']!r}: call list_saved_workflows"]
+    gone = missing_agents(rec)
+    if gone:
+        # A step's saved agent was deleted (or that version is gone, or it is turned off): said
+        # plainly, before anything is planned.
+        return a, None, [f"{rec['name']} cannot be used as it is: " + " ".join(gone)
+                         + " Tell the person this plainly, in their words, and offer to make "
+                         "the agent again or to change the workflow"]
     given = fw.get("inputs") if fw.get("inputs") is not None else {}
     if not isinstance(given, dict):
         return a, None, ["from_workflow's inputs is an object of {input name: value}"]
@@ -370,6 +407,25 @@ def taking(a: dict) -> tuple[dict, dict | None, list[str]]:
             "answers in from_workflow's inputs"]
     plan = rec["steps"] or steps_of(rec["workflow"])
     return {**a, "plan": copy.deepcopy(plan)}, {"rec": rec, "values": values}, []
+
+
+# Returns: Why each step of saved workflow ``rec`` (every's shape) done by one of the person's
+#   saved agents cannot use it now ("Step 2: Your agent Security Reviewer was deleted, ..."), in
+#   the person's words; [] when every one can.
+def missing_agents(rec: dict) -> list[str]:
+    from harness.host import saved_agents
+
+    out = []
+    steps = rec.get("steps") or steps_of(rec.get("workflow") or {})
+    for k, s in enumerate(steps, 1):
+        ref = s.get("saved_agent") if isinstance(s, dict) else None
+        if not isinstance(ref, dict) or not ref.get("id"):
+            continue
+        why = saved_agents.problem(str(ref["id"]), int(ref.get("version") or 0),
+                                   str(ref.get("name") or ""))
+        if why:
+            out.append(f"Step {k}: {why}")
+    return out
 
 
 # Returns: The inputs ``values`` ([{name, value}]) as a step's task says them, or "".
@@ -406,6 +462,8 @@ def for_run(use: dict, task: dict, steps: list[dict]) -> tuple[dict | None, str,
     if data is None:
         return None, "", problems
     extra = sorted(planner.entries_of(data) - {s["entry"] for s in steps})
+    extra += sorted(planner.saved_agents_of(data) - {
+        (s.get("saved_agent") or {}).get("id") for s in steps})
     if extra:
         return None, "", ["the saved workflow uses " + ", ".join(extra) + ", which its steps "
                           "do not name"]

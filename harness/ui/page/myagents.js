@@ -977,6 +977,16 @@ function awDeleteAgent(a, then){
     el('p', 'del-why dim', a.own
       ? 'Its saved models are kept with it. While it is in Trash no run, workflow or conversation uses it, and a workflow that names it says it is missing.'
       : 'It leaves your agents, the @ list and Haskap’s invitations. Its catalog entry and Haskap are not changed.'));
+  // The saved workflows with a step it does, named before it is deleted: each shows that step as
+  // missing until the agent is restored.
+  const used = (a.own && a.used_in) || [];
+  if (used.length) {
+    const u = el('p', 'del-why warn-note', (used.length === 1 ? 'The workflow ' : 'These workflows use it: ')
+      + used.map(n => '“' + n + '”').join(', ') + (used.length === 1 ? ' uses it.' : '.')
+      + ' Once it is deleted, ' + (used.length === 1 ? 'that workflow shows its step' : 'they show its steps')
+      + ' as missing and cannot be used until you restore it.');
+    u.dataset.part = 'agent-delete-used-in'; body.append(u);
+  }
   const why = el('p', 'problem'); why.id = 'agent-delete-why'; why.setAttribute('role', 'alert'); body.append(why);
   const cancel = el('button', null, 'Cancel'); cancel.type = 'button'; cancel.id = 'agent-delete-cancel'; cancel.onclick = close;
   const del = el('button', 'primary danger', 'Delete'); del.type = 'button'; del.id = 'agent-delete-confirm';
@@ -1092,7 +1102,11 @@ function awViewWorkflow(w){
     let view = '';
     if (a) { view = el('button', 'aw-step-agent', 'View agent'); view.type = 'button'; view.dataset.part = 'workflow-step-agent';
       view.setAttribute('aria-label', 'View agent ' + a.name); view.onclick = () => awViewAgent(a); }
-    return [el('b', null, x.name), view, x.does ? el('span', 'aw-what', x.does) : ''];
+    // One of the person's saved agents: "Your agent"; one that is gone says why.
+    const yours = x.your_agent ? el('span', 'aw-what', 'Your agent') : '';
+    let gone = '';
+    if (x.missing) { gone = el('span', 'warn-note', x.missing); gone.dataset.part = 'workflow-step-agent-missing'; }
+    return [el('b', null, x.name), yours, view, x.does ? el('span', 'aw-what', x.does) : '', gone];
   };
   s.body.append(awRow('Its steps, in order', w.steps.length ? awList(w.steps.map(step), true) : el('p', 'dim', 'No steps.')));
   s.body.append(awRow('Haskap’s checks', awList(w.checks)));

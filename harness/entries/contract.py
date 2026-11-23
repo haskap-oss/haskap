@@ -64,6 +64,11 @@ class RunContext:
     # socket, bound in at harness.entries.ask_person.SOCKET_INSIDE): offered to its host agent
     # as an MCP tool (adapters/_shared/ask_tool.py).
     asks: bool = False
+    # A person's saved agent's capabilities (harness.catalog.enforcement.CAPABILITIES_SELECTABLE
+    # ids) when one does this turn of a host agent (harness.host.saved_agents): its runner gives
+    # it only the tools they name (a runner that cannot is never given one: harness.entries.run
+    # refuses it). None for every other run: its tools as its adapter sets them.
+    capabilities: frozenset[str] | None = None
 
 
 

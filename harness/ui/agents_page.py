@@ -274,7 +274,9 @@ def library(state) -> dict:
             "runs": _custom_runs(a), "skills": _custom_skills(a),
             "joins": False, "handle": "", "profile": a.id, "own": True,
             "deletable": True, "roster": _roster(a.id), "follows_default": False,
-            "spread": _pill(a.id), **_mention_of(a)})
+            "spread": _pill(a.id), **_mention_of(a),
+            # The saved workflows with a step it does: its Delete names them first.
+            "used_in": _used_in(a.id)})
     pills = {"agents": {a["id"]: a["spread"] for a in agents}}
     ids = set(pills["agents"])
     flows = workflows(state, you)
@@ -308,6 +310,29 @@ def _entry_name(eid: str) -> str:
     return e.manifest.name if e is not None else eid
 
 
+# Returns: The names of the saved workflows that use agent ``aid`` (harness.ui.agent_details:
+#   the person's saved and imported workflows, and the earlier Designer's).
+def _used_in(aid: str) -> list[str]:
+    from harness.ui import agent_details
+
+    return agent_details._workflows_using(aid)
+
+
+# Returns: A workflow card's step done by the person's saved agent ``ref`` ({"id", "version",
+#   "name"}) that does ``does``: {"name" (the agent's), "does", "agent" (its id: View agent),
+#   "your_agent": True, "missing" (why it cannot do the step now, "" when it can)}; None when
+#   ``ref`` names no saved agent.
+def _saved_agent_step(ref, does: str) -> dict | None:
+    if not isinstance(ref, dict) or not ref.get("id"):
+        return None
+    from harness.host import saved_agents
+
+    why = saved_agents.problem(str(ref["id"]), int(ref.get("version") or 0),
+                               str(ref.get("name") or ""))
+    return {"name": str(ref.get("name") or ref["id"]), "does": does, "agent": str(ref["id"]),
+            "your_agent": True, "missing": why}
+
+
 # Returns: Workflow ``r``'s card (saved_workflows.every's shape): {"id", "name", "by", "does",
 #   "model" (""), "saved" | "imported", "inputs" ([{name, hint, default}]), "asks" (their names),
 #   "used" (the conversations that used it for a plan), "source" ({"conversation", "from"}),
@@ -323,12 +348,15 @@ def card_of(r: dict, you: str = "@you") -> dict:
     except Exception:  # noqa: BLE001 - its steps below still say it
         graph = None
     if r.get("steps"):
-        steps = [{"name": _entry_name(str(s.get("entry") or "")), "does": str(s.get("does") or ""),
-                  "agent": ""} for s in r["steps"]]
+        steps = [_saved_agent_step(s.get("saved_agent"), str(s.get("does") or ""))
+                 or {"name": _entry_name(str(s.get("entry") or "")),
+                     "does": str(s.get("does") or ""), "agent": ""} for s in r["steps"]]
     else:
-        steps = [{"name": str(n.get("label") or n.get("entry") or n.get("agent") or n.get("id")),
-                  "does": str(n.get("task") or ""),
-                  "agent": str(n.get("agent") or "") if n.get("type") == "agent" else ""}
+        steps = [_saved_agent_step(n.get("saved_agent"), str(n.get("task") or ""))
+                 or {"name": str(n.get("label") or n.get("entry") or n.get("agent")
+                                 or n.get("id")),
+                     "does": str(n.get("task") or ""),
+                     "agent": str(n.get("agent") or "") if n.get("type") == "agent" else ""}
                  for n in nodes if n.get("type") in ("entry", "agent", "extracted")]
     kind = r.get("kind") or "saved"
     return {
@@ -443,8 +471,8 @@ def export_workflows(state) -> dict:
 #   {"ok": False, "problems"}).
 def import_workflows(body: dict) -> tuple[int, dict]:
     from harness.haskap_agents import planner
-    from harness.ui import custom_routes
     from harness.record import saved_workflows
+    from harness.ui import custom_routes
 
     if body.get(custom_routes._TOO_LARGE):
         return 413, {"ok": False, "problems": ["The file is larger than 256 KB."]}

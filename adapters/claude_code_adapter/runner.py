@@ -62,6 +62,10 @@
 #   Files from the person's Library (the "library" input) are a folder outside the working
 #   copy, bound read-only and named in its task by harness.entries.run; --add-dir lets it open
 #   them.
+#   A person's saved agent doing a turn (ctx.capabilities: harness.host.saved_agents) is given
+#   only the built-in tools its capabilities name (narrowed, BY_CAPABILITY), the others refused
+#   by name; its words and skills come as the notes file above, and its last message is kept as
+#   its answer (answer.md in its outputs folder), handed to the next step.
 # Used by: harness.entries.run (loaded from this file as RUNNER).
 
 from __future__ import annotations
@@ -70,7 +74,7 @@ import json
 from pathlib import Path
 
 from adapters._shared import model_env, skills
-from harness.entries.contract import LaunchPlan, Outcome
+from harness.entries.contract import LaunchPlan, Outcome, OutputFile
 
 HERE = Path(__file__).resolve().parent
 HOOK_TIMEOUT = 120
@@ -115,9 +119,35 @@ OWN_KEY = "ANTHROPIC_AUTH_TOKEN"
 CLIENT_ENV = ("ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN")
 # Haskap's command prefix for its shell (CLAUDE_CODE_SHELL_PREFIX), in the injail folder.
 TOOL_SHELL = "tool_shell.py"
+# A person's saved agent doing this turn (ctx.capabilities, harness.host.saved_agents): its
+# built-in tools are only those its capabilities name (harness.catalog.enforcement
+# CAPABILITIES_SELECTABLE), every other one of TOOLS refused by name too. Reading files is Read,
+# Glob, Grep and LS; changing them Edit, Write, MultiEdit and NotebookEdit; running commands or
+# tests its shell (each command still checked by Haskap's hook). Its to-do list and its
+# sub-agents stay: a sub-agent has exactly its tools. Web access is Haskap's search and page
+# tools, given only on a grant the run gives an agent with it (harness.entries.run).
+ALWAYS = ("TodoWrite", "Agent", "Task")
+BY_CAPABILITY = {"read_files": ("Read", "Glob", "Grep", "LS"),
+                 "code_search": ("Grep", "Glob"),
+                 "edit_files": ("Edit", "Write", "MultiEdit", "NotebookEdit"),
+                 "run_commands": ("Bash",), "run_tests": ("Bash",)}
+# Where a saved agent's last message is kept, in its outputs folder: its answer, handed on.
+ANSWER = "answer.md"
+
+
+# Returns: (the built-in tools a saved agent with ``capabilities`` is allowed, of ``tools``; the
+#   ones of TOOLS it is refused, by name).
+def narrowed(tools: tuple[str, ...], capabilities) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    mine = set(ALWAYS) | {t for c in capabilities or () for t in BY_CAPABILITY.get(c, ())}
+    return (tuple(t for t in tools if t in mine or t not in TOOLS),
+            tuple(t for t in TOOLS if t not in mine))
 
 
 class _Runner:
+
+    # It gives a saved agent only the tools its capabilities name (narrowed), so the run may
+    # give it one (harness.entries.run).
+    narrows_to_capabilities = True
 
     # The variables its own client reads that a skill pack's tool route may set too (scientific-
     # skills' ANTHROPIC_API_KEY and ANTHROPIC_BASE_URL): the run gives a route's only to the
@@ -188,6 +218,10 @@ class _Runner:
         # tools allowed, and each tool that runs code checked by the same hook first.
         mcp_args, code_tools = _mcp(ctx, settings, hook)
         tools = (*tools, *mcp_args[2:])
+        if ctx.capabilities is not None:
+            # A saved agent: only the built-in tools its capabilities name.
+            tools, refused = narrowed(tools, ctx.capabilities)
+            denied = (*denied, *(t for t in refused if t not in denied))
         # On the Claude plan its requests do not pass Haskap's proxy, so a steering note
         # (harness.entries.steering) reaches it as a user turn of its own session: it reads its
         # turns as stream-json from Haskap's session program (shared/session_notes.py), which
@@ -278,6 +312,9 @@ class _Runner:
 
     def interpret(self, ctx, returncode, outputs, problems):
         result = _result(ctx.scratch / STREAM)
+        if ctx.capabilities is not None:
+            # A saved agent's last message is its answer: kept, and handed to the next step.
+            outputs = (*outputs, *_answer(ctx, result))
         turns = result.get("num_turns")
         said = f" in {turns} model requests" if isinstance(turns, int) else ""
         # Its last message, when it is short: what Haskap reads to see whether the model
@@ -375,6 +412,20 @@ def _notes_args(ctx) -> list[str]:
     path = folder / "CLAUDE.md"
     path.write_text(Path(notes).read_text(encoding="utf-8"), encoding="utf-8")
     return ["--append-system-prompt-file", str(path)]
+
+
+# Returns: A saved agent's answer (the last message of its run, ``result``) written to ANSWER in
+#   its outputs folder, as one output ("answer", a document); () when it said nothing.
+def _answer(ctx, result: dict) -> tuple:
+    import hashlib
+
+    text = str(result.get("result") or "").strip()
+    if not text:
+        return ()
+    path = ctx.outputs_dir / ANSWER
+    path.write_text(text + "\n", encoding="utf-8")
+    return (OutputFile(name="answer", kind="document", path=path,
+                       sha256=hashlib.sha256(path.read_bytes()).hexdigest()),)
 
 
 # Returns: The last ``result`` message of a stream-json record, or {}.

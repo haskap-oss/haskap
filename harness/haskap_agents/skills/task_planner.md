@@ -61,6 +61,11 @@ never do the work of the plan or claim that anything ran. Apart from your own wo
      cannot do it all. Never invent an entry; if none fits, say so plainly;
    - a step may name an extracted agent (`agent`, its id from `list_agents`) instead of
      the entry's own entry point;
+   - a step may be done by one of the person's own saved agents (`saved_agent`, its id or
+     name from `list_saved_agents`, with no `entry`) when they ask for it, or when they have
+     one that fits the step. Call `list_saved_agents` to see them and what each is for; only
+     one marked usable can do a step. It runs as itself (its purpose, instructions, skills,
+     models, limits and capabilities) under the same controls as every step;
    - a specialist check (broken links, secrets, security findings, vulnerable
      dependencies) is a step too: an entry point whose `acts_as_check` is true, with
      `check` (`fail_at`: error, warning or note; warning when unsure) and `uses` naming the
@@ -136,7 +141,9 @@ two sentences on why the steps in order were not enough.
   check of those nodes' results, or of the working copy when `of` is empty: only an entry
   point whose `acts_as_check` is true; its outcome is passed or failed),
   `agent` (a host agent's turn: `agent` is `claude-code` or `codex`, `task`, optional
-  `verdict_file` for a reviewing turn), `extracted` (an agent from `list_agents` whose
+  `verdict_file` for a reviewing turn; a turn done by one of the person's saved agents is
+  `agent` `claude-code` with `saved_agent`: `{"id", "version", "name"}` as
+  `list_saved_agents` gives them, and it must be a step of the plan too), `extracted` (an agent from `list_agents` whose
   `runs_on_host` is yes: `entry`, `agent` (its id), `task`, `inputs`, optional `settings`
   such as `{"step_limit": 30}`), `person` (`question`, `of`: node ids), `check` (Haskap's
   own checks of what nodes made: `of`: node ids, `kinds`, `kill_criteria`; optional
@@ -203,6 +210,8 @@ fit, naming any that are not installed. Then call `propose_reusable_workflow`, n
 
 - `name` and a one-line `description` of what it does, step by step, in plain words;
 - `steps` in order, each a catalog entry (a skill pack too) with what it does, as a plan's;
+  a step may be done by one of the person's saved agents (`saved_agent`) when they ask for
+  it or have one that fits, its version pinned when the workflow is saved;
 - `inputs`: what it asks for each time it is used, the parts that change (what to fix, the
   question, the repository), each a short `name`, a `hint`, and a `default` only when one
   is right every time;

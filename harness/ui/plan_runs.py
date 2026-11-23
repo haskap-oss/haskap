@@ -114,6 +114,15 @@ def install_blocker(name: str, job: dict | None, size: dict) -> str:
     return f"{name} isn't installed yet ({words}). Install it on its step to start."
 
 
+# Returns: Whether the person's saved agent ``ref`` ({"id", "version"}), at that version, may
+#   change files (its Edit files capability); False when it is gone.
+def _saved_agent_edits(ref: dict) -> bool:
+    from harness.host import saved_agents
+
+    a = saved_agents.at_version(str(ref.get("id")), int(ref.get("version") or 0))
+    return a is not None and saved_agents.EDITS in a.capabilities
+
+
 # Returns: Whether Spread models chose plan step ``s``'s model: {"spread", "model_name"
 #   (what its model is called), "model_why" (Spread's reason), "spread_off" (its agent's own
 #   Spread models pill is off: "model_why" says so, "model_name" is the run's model,
@@ -122,8 +131,10 @@ def _spread_of(s: dict, run_model: str = "") -> dict:
     if s.get("spread_off"):
         from harness.ui import step_details
 
+        # (A step of one of the person's saved agents has its own roster's first model.)
+        own = str(s.get("model") or "") or run_model
         return {"spread": False, "spread_off": True,
-                "model_name": step_details.model_name(run_model) if run_model else "",
+                "model_name": step_details.model_name(own) if own else "",
                 "model_why": str(s.get("model_why") or "")}
     if not s.get("spread"):
         return {"spread": False, "model_name": "", "model_why": ""}
@@ -191,13 +202,30 @@ def plan_form(state, cid: str) -> tuple[int, dict]:
         manifests.append(m)
         p = next((x for x in m.entry_points if x.id == s["entry_point"]), None)
         card = entries_routes.card(e)
+        mine = s.get("saved_agent") if isinstance(s.get("saved_agent"), dict) else None
+        if mine:
+            # One of the person's saved agents, checked again now: one deleted, turned off or
+            # without the version the plan pinned stops Start, said plainly.
+            from harness.host import saved_agents
+
+            why_mine = saved_agents.problem(str(mine.get("id")), int(mine.get("version") or 0),
+                                            str(mine.get("name") or ""))
+            mine = {**{k: mine.get(k) for k in ("id", "version", "name")},
+                    **({"missing": why_mine} if why_mine else {})}
+            if why_mine:
+                blockers.append(f"Step {s['n']}: {why_mine}")
         steps.append({"n": s["n"], "entry": m.id, "entry_point": s["entry_point"],
-                      "agent": s.get("agent") or "", "name": m.name, "does": s.get("does") or "",
+                      "agent": s.get("agent") or "",
+                      "name": str(mine["name"]) if mine and mine.get("name") else m.name,
+                      **({"saved_agent": mine} if mine else {}),
+                      "does": s.get("does") or "",
                       "credit": s.get("credit") or card["credit"],
                       "installed": card["installed"], "install_command": card["install_command"],
                       "size": card["size"], "install": card["install"],
                       "needs_model": card["needs_model"],
-                      "code": bool(p is not None and host_runs._code(p)),
+                      # (A saved agent changes code only with Edit files.)
+                      "code": bool(p is not None and host_runs._code(p))
+                      and (not mine or _saved_agent_edits(mine)),
                       "documents": host_runs._documents_input(p) if p is not None else "",
                       "workspace": m.sandbox.workspace,
                       # Where the plan places it, and what Haskap inferred it needs (shown as
