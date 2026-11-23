@@ -94,8 +94,8 @@
   "medium": {
    "name": "Medium",
    "default": true,
-   "bytes": 41162332047,
-   "needs_bytes": 43906669455,
+   "bytes": 41337870223,
+   "needs_bytes": 44082207631,
    "unknown_entries": 3,
    "parts": [
     {
@@ -120,8 +120,8 @@
     },
     {
      "id": "entries",
-     "name": "Catalog entries (49)",
-     "bytes": 36823861135
+     "name": "Catalog entries (51)",
+     "bytes": 36999399311
     }
    ],
    "components": [
@@ -376,6 +376,16 @@
      "area": "main"
     },
     {
+     "id": "ruff",
+     "name": "ruff",
+     "area": "main"
+    },
+    {
+     "id": "shellcheck",
+     "name": "ShellCheck",
+     "area": "main"
+    },
+    {
      "id": "pr-agent",
      "name": "pr-agent",
      "area": "main"
@@ -385,8 +395,8 @@
   "full": {
    "name": "Full",
    "default": false,
-   "bytes": 90050832271,
-   "needs_bytes": 96275660687,
+   "bytes": 90307327887,
+   "needs_bytes": 96532156303,
    "unknown_entries": 11,
    "parts": [
     {
@@ -421,8 +431,8 @@
     },
     {
      "id": "entries",
-     "name": "Catalog entries (94)",
-     "bytes": 84201015183
+     "name": "Catalog entries (97)",
+     "bytes": 84457510799
     }
    ],
    "components": [
@@ -891,6 +901,21 @@
     {
      "id": "lychee",
      "name": "lychee",
+     "area": "main"
+    },
+    {
+     "id": "ruff",
+     "name": "ruff",
+     "area": "main"
+    },
+    {
+     "id": "shellcheck",
+     "name": "ShellCheck",
+     "area": "main"
+    },
+    {
+     "id": "typos",
+     "name": "typos",
      "area": "main"
     },
     {

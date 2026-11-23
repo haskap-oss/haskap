@@ -1,0 +1,463 @@
+# tests/entries/test_lint_entries.py
+# Purpose: Checks the ruff, ShellCheck and typos entries (each its project's own pinned release
+#   build, run unmodified). Their manifests (no model, every connection, the read-only working
+#   copy, no commands, four pinned release builds each, the shelf), that their upstream copies
+#   are pinned, the adapters' own code (the SARIF made from ShellCheck's json1 report, paths
+#   made relative, the files ShellCheck is given, the options each program is started with),
+#   and real runs on small fixture repositories made here: each finds what its fixture holds,
+#   cannot be talked out of it by the scanned repository (its own ruff.toml and its noqa comments,
+#   .shellcheckrc, _typos.toml), writes SARIF, and leaves the working copy unchanged. A real
+#   run goes two ways: the adapter's command started directly, and, where bubblewrap can start
+#   a sandbox, in its own jail through Haskap's entry broker (as test_scanner_entries does).
+# Used by: pytest (scripts/run_tests.py collects it). A real run is skipped where its entry is
+#   not installed (`harness entries install <id>`); a jailed run too where bubblewrap cannot
+#   start a sandbox.
+
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+import types
+from pathlib import Path
+
+import pytest
+
+from adapters._shared import lint, scanner
+from adapters._shared import outputs as collect_outputs
+from harness.entries import install, registry, shelves, support
+from harness.entries import run as entry_run
+from harness.entries.contract import RunContext
+from harness.entries.manifest import CONNECTIONS
+from tests.entries.test_run_entry import _bwrap_works
+from tests.entries.test_scanner_entries import _results, _tree, _where, scan
+
+ROOT = Path(__file__).resolve().parents[2]
+LINTERS = ("ruff", "shellcheck", "typos")
+PINS = {
+    "ruff": ("https://github.com/astral-sh/ruff", "0.17.6",
+             "a7ba68b4919e56b6af949a42b2da38fe4eec67a9", "MIT"),
+    "shellcheck": ("https://github.com/koalaman/shellcheck", "v0.11.0",
+                   "aac0823e6b58f8a499e856e93738082691cbf212", "GPL-3.0-or-later"),
+    "typos": ("https://github.com/crate-ci/typos", "v1.52.2",
+              "276087d9a4f06398b3e04825487805e2d7375888", "MIT OR Apache-2.0"),
+}
+PLATFORMS = {"linux-x64", "linux-arm64", "darwin-x64", "darwin-arm64"}
+
+
+def _entry(entry_id: str):
+    try:
+        return registry.entries().get(entry_id)
+    except ValueError:
+        return None
+
+
+def _listed(entry_id: str):
+    e = _entry(entry_id)
+    if e is None:
+        pytest.skip(f"{entry_id} is not listed in this checkout")
+    return e
+
+
+def _installed(entry_id: str) -> bool:
+    e = _entry(entry_id)
+    return e is not None and install.installed(e) is not None
+
+
+# ------------------------------------------------------------------ manifests
+
+@pytest.mark.parametrize("entry_id", LINTERS)
+def test_its_manifest_calls_no_model_and_runs_no_commands(entry_id):
+    e = _listed(entry_id)
+    m = e.manifest
+    assert m.models.protocol == "none"
+    assert m.controls["risky_commands"] == "no-commands"
+    assert m.sandbox.workspace == "ro"
+    assert m.network.web == "none" and not m.network.hosts
+    assert m.risk.tier == "R0"
+    assert [p.id for p in m.entry_points] == ["check"]
+    point = m.entry_points[0]
+    assert [o.glob for o in point.outputs] == [scanner.FINDINGS]
+    assert point.check is not None
+    assert e.source_refusal() == ""
+
+
+@pytest.mark.parametrize("entry_id", LINTERS)
+def test_an_entry_that_calls_no_model_works_on_every_connection(entry_id):
+    m = _listed(entry_id).manifest
+    assert {c: support.refusal(m, c) for c in CONNECTIONS} == dict.fromkeys(CONNECTIONS, "")
+
+
+@pytest.mark.parametrize("entry_id", LINTERS)
+def test_it_is_on_the_quality_shelf_and_listed(entry_id):
+    e = _listed(entry_id)
+    assert e.manifest.shelf == "quality" and e.manifest.group == "lint"
+    assert shelves.problem(e.manifest.shelf, e.manifest.group) == ""
+    listed = (ROOT / "adapters" / "index.yaml").read_text().split("# quality")[1]
+    assert re.search(rf"^  - {entry_id}$", listed, re.MULTILINE)
+
+
+@pytest.mark.parametrize("entry_id", LINTERS)
+def test_it_is_installed_from_the_projects_own_four_pinned_release_builds(entry_id):
+    m = _listed(entry_id).manifest
+    assert m.install.method == "release"
+    assert set(m.install.release) == PLATFORMS
+    repo, tag, _commit, _licence = PINS[entry_id]
+    for d in m.install.release.values():
+        assert re.fullmatch(r"[0-9a-f]{64}", d.sha256)
+        assert d.url.startswith(f"{repo}/releases/download/{tag}/")
+    assert len({d.sha256 for d in m.install.release.values()}) == 4
+    assert not m.install.data and not m.install.extra
+
+
+@pytest.mark.parametrize("entry_id", LINTERS)
+def test_its_upstream_record_is_pinned_to_the_manifests_commit(entry_id):
+    m = _listed(entry_id).manifest
+    repo, tag, commit, licence = PINS[entry_id]
+    assert (m.upstream.repo, m.upstream.tag, m.upstream.commit, m.upstream.licence) == (
+        repo, tag, commit, licence)
+    record = json.loads((ROOT / "catalog_upstream" / entry_id
+                         / ".haskap-upstream.json").read_text())
+    assert (record["repo"], record["tag"], record["commit"], record["licence"]) == (
+        repo, tag, commit, licence)
+    assert re.fullmatch(r"[0-9a-f]{64}", record["tree_sha256"])
+
+
+# ------------------------------------------------------------------ the adapters' own code
+
+# What ShellCheck's --format=json1 writes (trimmed to two comments).
+SHELLCHECK_JSON1 = {"comments": [
+    {"file": "run", "line": 2, "endLine": 2, "column": 6, "endColumn": 8, "level": "info",
+     "code": 2086, "message": "Double quote to prevent globbing and word splitting.",
+     "fix": {"replacements": []}},
+    {"file": "lib/t.sh", "line": 3, "endLine": 3, "column": 1, "endColumn": 8,
+     "level": "warning", "code": 2164, "message": "Use 'cd ... || exit'.", "fix": None},
+    {"file": "t.sh", "line": 1, "endLine": 1, "column": 1, "endColumn": 1, "level": "error",
+     "code": 2148, "message": "Add a shebang.", "fix": None},
+    {"file": "t.sh", "line": 4, "endLine": 4, "column": 1, "endColumn": 2, "level": "style",
+     "code": 2250, "message": "Prefer putting braces around variable references.",
+     "fix": None}]}
+
+
+def test_shellchecks_report_becomes_sarif_by_rule_level_and_place():
+    from adapters.shellcheck_adapter.runner import sarif
+
+    log = sarif(SHELLCHECK_JSON1)
+    assert log["version"] == "2.1.0" and len(log["runs"]) == 1
+    results = log["runs"][0]["results"]
+    assert [(r["ruleId"], r["level"]) for r in results] == [
+        ("SC2086", "note"), ("SC2164", "warning"), ("SC2148", "error"), ("SC2250", "note")]
+    first = results[0]["locations"][0]["physicalLocation"]
+    assert first["artifactLocation"]["uri"] == "run"
+    assert first["region"] == {"startLine": 2, "startColumn": 6, "endLine": 2, "endColumn": 8}
+    assert results[0]["message"]["text"].startswith("Double quote")
+    rules = log["runs"][0]["tool"]["driver"]["rules"]
+    assert [r["id"] for r in rules] == ["SC2086", "SC2164", "SC2148", "SC2250"]
+    assert sarif({"comments": []})["runs"][0]["results"] == []
+
+
+@pytest.mark.parametrize("bad", [[], {"comments": {}}, {"comments": [{"level": "error"}]}, "x"])
+def test_a_report_that_is_not_shellchecks_json1_is_refused(bad):
+    from adapters.shellcheck_adapter.runner import sarif
+
+    with pytest.raises(ValueError):
+        sarif(bad)
+
+
+def test_paths_in_a_sarif_log_are_made_relative_to_the_working_copy(tmp_path):
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    root = str(ws.resolve())
+    log = {"version": "2.1.0", "runs": [{"results": [
+        {"locations": [{"physicalLocation": {"artifactLocation": {"uri": f"file://{root}/a/b.py"}}}],
+         "fixes": [{"artifactChanges": [{"artifactLocation": {"uri": f"file://{root}/a/b.py"}}]}]},
+        {"locations": [{"physicalLocation": {"artifactLocation": {"uri": "./README.md"}}}]},
+        {"locations": [{"physicalLocation": {"artifactLocation": {"uri": "src/c.sh"}}}]}]}]}
+    path = tmp_path / "f.sarif.json"
+    path.write_text(json.dumps(log))
+    lint.make_relative(path, ws)
+    text = json.loads(path.read_text())
+    uris = [loc["artifactLocation"]["uri"] for r in text["runs"][0]["results"]
+            for loc in (x["physicalLocation"] for x in r["locations"])]
+    assert uris == ["a/b.py", "README.md", "src/c.sh"]
+    assert text["runs"][0]["results"][0]["fixes"][0]["artifactChanges"][0][
+        "artifactLocation"]["uri"] == "a/b.py"
+    assert scanner.count_sarif(path) == (3, "")
+    path.write_text("not json")
+    with pytest.raises(ValueError):
+        lint.make_relative(path, ws)
+
+
+def test_standard_output_is_sent_to_a_file_through_exec_so_the_exit_status_is_the_programs(
+        tmp_path):
+    out = tmp_path / "o.txt"
+    argv = lint.to_file(out, ["/bin/sh", "-c", "echo hello; exit 3"])
+    assert subprocess.run(argv, check=False).returncode == 3
+    assert out.read_text() == "hello\n"
+
+
+def test_shellcheck_is_given_the_shell_scripts_by_name_and_shebang_only(tmp_path):
+    from adapters.shellcheck_adapter.runner import find_scripts
+
+    ws = tmp_path
+    (ws / "bin").mkdir()
+    (ws / "a.sh").write_text("echo a\n")
+    (ws / "b.BASH").write_text("echo b\n")
+    (ws / "bin" / "tool").write_text("#!/usr/bin/env bash\necho c\n")
+    (ws / "bin" / "tool2").write_text("#! /bin/sh -e\necho d\n")
+    (ws / "bin" / "py").write_text("#!/usr/bin/env python3\nprint(1)\n")
+    (ws / "bin" / "zsh-tool").write_text("#!/bin/zsh\necho z\n")
+    (ws / "bin" / "shy").write_text("#!/usr/bin/shyness\n")
+    (ws / "notes.txt").write_text("#!/bin/sh\n")
+    (ws / "README.md").write_text("# no\n")
+    (ws / "node_modules" / "x").mkdir(parents=True)
+    (ws / "node_modules" / "x" / "i.sh").write_text("echo\n")
+    (ws / ".venv").mkdir()
+    (ws / ".venv" / "v.sh").write_text("echo\n")
+    (ws / "link.sh").symlink_to(ws / "a.sh")
+    assert find_scripts(ws) == ["a.sh", "b.BASH", "bin/tool", "bin/tool2"]
+
+
+def _fake_ctx(tmp_path: Path, monkeypatch) -> types.SimpleNamespace:
+    monkeypatch.setattr(scanner, "program", lambda _c: Path("/x/prog"))
+    ws, out, scratch = tmp_path / "ws", tmp_path / "out", tmp_path / "scratch"
+    for d in (ws, out, scratch):
+        d.mkdir()
+    return types.SimpleNamespace(workspace=ws, outputs_dir=out, scratch=scratch,
+                                 install_dir=tmp_path / "inst")
+
+
+def test_ruff_is_started_isolated_with_haskaps_own_rules_and_noqa_ignored(tmp_path, monkeypatch):
+    from adapters.ruff_adapter.runner import RUNNER
+
+    ctx = _fake_ctx(tmp_path, monkeypatch)
+    plan = RUNNER.prepare(ctx)
+    a = list(plan.argv)
+    assert a[:2] == ["/x/prog", "check"] and a[-1] == "."
+    for flag in ("--isolated", "--ignore-noqa", "--no-cache", "--no-fix"):
+        assert flag in a
+    assert a[a.index("--select") + 1] == "E4,E7,E9,F,B,PLE"
+    assert a[a.index("--output-format") + 1] == "sarif"
+    assert a[a.index("--output-file") + 1] == str(ctx.outputs_dir / scanner.FINDINGS)
+    assert "--fix" not in a and "--config" not in a
+    assert plan.chdir == ctx.workspace and ctx.workspace in plan.ro
+    assert plan.env["HOME"].startswith(str(ctx.scratch))
+
+
+def test_typos_is_started_isolated_and_shellcheck_without_its_rc_file(tmp_path, monkeypatch):
+    from adapters.shellcheck_adapter.runner import RUNNER as SHELLCHECK
+    from adapters.typos_adapter.runner import RUNNER as TYPOS
+
+    ctx = _fake_ctx(tmp_path, monkeypatch)
+    (ctx.workspace / "x.sh").write_text("echo x\n")
+    t = list(TYPOS.prepare(ctx).argv)
+    assert t[:4] == ["/bin/sh", "-c", 'out=$1; shift; exec "$@" > "$out"', "sh"]
+    assert t[5:] == ["/x/prog", "--isolated", "--format", "sarif", "."]
+    s = list(SHELLCHECK.prepare(ctx).argv)
+    assert s[5:] == ["/x/prog", "--norc", "--format=json1", "--", "x.sh"]
+    # With no script at all it still runs, on a script with nothing to report.
+    (ctx.workspace / "x.sh").unlink()
+    s = list(SHELLCHECK.prepare(ctx).argv)
+    assert s[-1] == str(ctx.scratch / "empty.sh")
+    assert (ctx.scratch / "empty.sh").read_text().startswith("#!/bin/sh")
+
+
+@pytest.mark.parametrize("entry_id,code", [("ruff", 2), ("shellcheck", 2), ("shellcheck", 4),
+                                           ("typos", 1)])
+def test_a_crash_is_a_failed_run_not_a_finding(entry_id, code, tmp_path):
+    runner = entry_run.load_runner(_listed(entry_id))
+    ctx = types.SimpleNamespace(workspace=tmp_path, outputs_dir=tmp_path, scratch=tmp_path)
+    outcome = runner.interpret(ctx, code, (), ())
+    assert outcome.status == "failed" and f"status {code}" in outcome.detail
+
+
+def test_a_report_the_linter_did_not_write_is_a_failed_run(tmp_path):
+    for entry_id, code in (("shellcheck", 1), ("typos", 2)):
+        runner = entry_run.load_runner(_listed(entry_id))
+        ctx = types.SimpleNamespace(workspace=tmp_path, outputs_dir=tmp_path, scratch=tmp_path)
+        outcome = runner.interpret(ctx, code, (), ())
+        assert outcome.status == "failed" and "not usable" in outcome.detail
+
+
+# ------------------------------------------------------------------ real runs
+
+# Runs ``entry_id``'s check of ``workspace`` the way ``mode`` says: "direct" starts the
+# adapter's command itself (no jail), "jail" through the broker in a bubblewrap jail.
+# Returns: (the Outcome, the outputs folder).
+def _check(mode: str, entry_id: str, workspace: Path, run_dir: Path):
+    if mode == "jail":
+        outcome, out, _gate = scan(entry_id, workspace, run_dir)
+        return outcome, out
+    entry = registry.entries()[entry_id]
+    out, scratch = run_dir / "out", run_dir / "scratch"
+    for d in (out, scratch):
+        d.mkdir(parents=True, exist_ok=True)
+    ctx = RunContext(entry=entry, entry_point=entry.manifest.entry_points[0],
+                     install_dir=install.installed(entry), workspace=workspace,
+                     outputs_dir=out, scratch=scratch, inputs={}, connection="api_key",
+                     model="", proxy_port=0, proxy_token="")
+    runner = entry_run.load_runner(entry)
+    plan = runner.prepare(ctx)
+    done = subprocess.run(plan.argv, env=plan.env, cwd=plan.chdir, capture_output=True,
+                          timeout=120, check=False)
+    found, problems = collect_outputs.collect(ctx)
+    return runner.interpret(ctx, done.returncode, found, problems), out
+
+
+def _modes(entry_id: str):
+    return pytest.mark.parametrize("mode", [
+        pytest.param("direct", marks=pytest.mark.skipif(
+            not _installed(entry_id), reason=f"{entry_id} is not installed here")),
+        pytest.param("jail", marks=pytest.mark.skipif(
+            not (_installed(entry_id) and _bwrap_works()),
+            reason=f"{entry_id} is not installed here, or no sandbox"))])
+
+
+def _tags(out: Path) -> dict[tuple[str, int], set[str]]:
+    got: dict[tuple[str, int], set[str]] = {}
+    for r in _results(out):
+        got.setdefault(_where(r), set()).add(r.get("ruleId") or "")
+    return got
+
+
+PY = '''import os  # noqa: F401
+import sys
+
+
+def run(items=[], total=0):
+    print(undefined_name)
+    for i in range(3):
+        total += i
+    return total
+
+
+try:
+    pass
+except:
+    pass
+'''
+
+
+@_modes("ruff")
+def test_ruff_finds_each_mistake_whatever_the_repository_says(mode, tmp_path):
+    ws = tmp_path / "ws"
+    (ws / ".venv" / "lib").mkdir(parents=True)
+    (ws / "pkg").mkdir()
+    (ws / "pkg" / "app.py").write_text(PY)
+    (ws / ".venv" / "lib" / "dep.py").write_text("import json\n")
+    # The repository's own configuration tries to switch every rule off and hide the files.
+    (ws / "pyproject.toml").write_text('[tool.ruff]\nexclude = ["pkg"]\n'
+                                       '[tool.ruff.lint]\nselect = []\nignore = ["ALL"]\n')
+    (ws / "ruff.toml").write_text('exclude = ["*"]\n')
+    (ws / ".ruff.toml").write_text('[lint]\nignore = ["F", "E", "B"]\n')
+    before = _tree(ws)
+    outcome, out = _check(mode, "ruff", ws, tmp_path)
+    assert outcome.status == "completed", outcome
+    got = _tags(out)
+    assert "F401" in got[("app.py", 1)]            # os unused: its noqa comment is not honoured
+    assert "F401" in got[("app.py", 2)]            # sys imported but unused
+    assert "B006" in got[("app.py", 5)]            # mutable default argument
+    assert "F821" in got[("app.py", 6)]            # undefined name
+    assert "E722" in got[("app.py", 14)]           # bare except
+    assert all(name == "app.py" for name, _line in got), got
+    assert f"found {sum(map(len, got.values()))} Python findings" in outcome.detail
+    uris = {r["locations"][0]["physicalLocation"]["artifactLocation"]["uri"]
+            for r in _results(out)}
+    assert uris == {"pkg/app.py"}
+    assert _tree(ws) == before
+
+
+@_modes("ruff")
+def test_ruff_on_a_clean_repository_completes_with_no_findings(mode, tmp_path):
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "main.py").write_text("print('hello')\n")
+    outcome, out = _check(mode, "ruff", ws, tmp_path)
+    assert outcome.status == "completed", outcome
+    assert _results(out) == [] and "(none)" in outcome.detail
+
+
+@_modes("ruff")
+def test_ruff_on_a_repository_with_no_python_completes_with_no_findings(mode, tmp_path):
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "README.md").write_text("# Nothing\n")
+    outcome, out = _check(mode, "ruff", ws, tmp_path)
+    assert outcome.status == "completed", outcome
+    assert _results(out) == []
+
+
+SH = '''#!/bin/bash
+# shellcheck disable=SC2164
+name=$1
+echo $name
+cd $name
+'''
+
+
+@_modes("shellcheck")
+def test_shellcheck_finds_each_mistake_in_each_script_whatever_the_repository_says(
+        mode, tmp_path):
+    ws = tmp_path / "ws"
+    (ws / "bin").mkdir(parents=True)
+    (ws / "deploy.sh").write_text("#!/bin/sh\necho $1\nrm $2\n")
+    (ws / "bin" / "tool").write_text(SH)
+    (ws / "bin" / "helper.py").write_text("#!/usr/bin/env python3\nprint('$x $y')\n")
+    (ws / "README.md").write_text("Run `echo $1`.\n")
+    # The repository's own configuration tries to switch the checks off.
+    (ws / ".shellcheckrc").write_text("disable=SC2086,SC2164\n")
+    before = _tree(ws)
+    outcome, out = _check(mode, "shellcheck", ws, tmp_path)
+    assert outcome.status == "completed", outcome
+    got = _tags(out)
+    assert "SC2086" in got[("deploy.sh", 2)] and "SC2086" in got[("deploy.sh", 3)]
+    assert "SC2086" in got[("tool", 4)] and "SC2086" in got[("tool", 5)]
+    assert {name for name, _line in got} == {"deploy.sh", "tool"}, got
+    uris = {r["locations"][0]["physicalLocation"]["artifactLocation"]["uri"]
+            for r in _results(out)}
+    assert uris == {"deploy.sh", "bin/tool"}
+    assert "shell findings" in outcome.detail
+    assert _tree(ws) == before
+
+
+@_modes("shellcheck")
+def test_shellcheck_on_a_repository_with_no_scripts_completes_with_no_findings(mode, tmp_path):
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "main.py").write_text("print('hello')\n")
+    outcome, out = _check(mode, "shellcheck", ws, tmp_path)
+    assert outcome.status == "completed", outcome
+    assert _results(out) == [] and "(none)" in outcome.detail
+
+
+@_modes("typos")
+def test_typos_finds_each_misspelling_whatever_the_repository_says(mode, tmp_path):
+    ws = tmp_path / "ws"
+    (ws / "docs").mkdir(parents=True)
+    (ws / "README.md").write_text("This is teh best project.\nA fine line.\n")
+    (ws / "docs" / "guide.md").write_text("Fine.\nPlease recieve the file.\n")
+    (ws / "app.py").write_text("def calculate_totla(x):\n    return x\n")
+    # The repository's own configuration tries to accept the words and hide the files.
+    (ws / "_typos.toml").write_text('[default.extend-words]\nteh = "teh"\nrecieve = "recieve"\n'
+                                    'totla = "totla"\n[files]\nextend-exclude = ["docs/*"]\n')
+    (ws / ".typos.toml").write_text('[files]\nextend-exclude = ["*"]\n')
+    before = _tree(ws)
+    outcome, out = _check(mode, "typos", ws, tmp_path)
+    assert outcome.status == "completed", outcome
+    got = {_where(r) for r in _results(out)}
+    assert got == {("README.md", 1), ("guide.md", 2), ("app.py", 1)}, got
+    uris = {r["locations"][0]["physicalLocation"]["artifactLocation"]["uri"]
+            for r in _results(out)}
+    assert uris == {"README.md", "docs/guide.md", "app.py"}
+    assert "possible typos" in outcome.detail
+    assert _tree(ws) == before
+
+
+@_modes("typos")
+def test_typos_on_a_clean_repository_completes_with_no_findings(mode, tmp_path):
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "README.md").write_text("Everything is spelled correctly here.\n")
+    outcome, out = _check(mode, "typos", ws, tmp_path)
+    assert outcome.status == "completed", outcome
+    assert _results(out) == [] and "(none)" in outcome.detail

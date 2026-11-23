@@ -5,7 +5,7 @@ an adapter written and tested ahead of time. The project does the work; Haskap g
 same controls as every other entry: a sandbox, your connections and limits, a check before
 every command, checks on what it produced, your approval, and credit to the project.
 
-`harness entries list` lists the 94 catalog entries in `adapters/index.yaml`; the table below
+`harness entries list` lists the 97 catalog entries in `adapters/index.yaml`; the table below
 also names the adapters kept but not listed. The catalog puts each listed one on the shelf (and group) its
 manifest names; within a group the cards are ordered by their GitHub stars, most first
 (`config/entry-stars.json`), `adapters/index.yaml`'s order only where stars are not known.
@@ -30,6 +30,9 @@ manifest names; within a group the cards are ordered by their GitHub stars, most
 | [Syft](https://github.com/anchore/syft) v1.57.2 | The working copy's packages as a software bill of materials (SPDX JSON and CycloneDX JSON), read from its lockfiles and manifests; offline, update check off, no vulnerability lookup | Apache-2.0 | Yes |
 | [Trivy](https://github.com/aquasecurity/trivy) v0.76.2 | Insecure settings in Dockerfiles, Kubernetes manifests, Helm, Terraform and CloudFormation: its built-in misconfiguration checks only, offline (no database or check update); a pin well after its March 2026 supply-chain compromise; can act as a check | Apache-2.0 | Yes |
 | [lychee](https://github.com/lycheeverse/lychee) v0.24.2 | Broken links in the working copy's documents: between its own files, offline, or its web links too (public pages, within the run's web limit) | Apache-2.0 OR MIT | Yes |
+| [ruff](https://github.com/astral-sh/ruff) 0.17.6 | Lint my Python: syntax errors, undefined names, unused imports and likely bugs (Ruff's defaults plus flake8-bugbear and Pylint's errors); can act as a check | MIT | Yes |
+| [ShellCheck](https://github.com/koalaman/shellcheck) v0.11.0 | Lint my shell scripts: quoting, word splitting, portability and likely bugs; can act as a check | GPL-3.0-or-later, run unmodified | Yes |
+| [typos](https://github.com/crate-ci/typos) v1.52.2 | Find misspellings in my code, docs and file names, from a dictionary of known ones; can act as a check | MIT OR Apache-2.0 | Yes |
 | [Bandit](https://github.com/PyCQA/bandit) 1.9.4 | Check my Python for security mistakes: every Python file checked with all its plugins; can act as a check | Apache-2.0 | Yes |
 | [GuardDog](https://github.com/DataDog/guarddog) v3.2.0 | Check my project's dependencies for malware: every dependency its dependency files name, downloaded from its registry, and each package the working copy holds, checked with its rules; can act as a check | Apache-2.0 | Yes |
 | [mutmut](https://github.com/boxed/mutmut) 3.8.1 | How good are my tests? A mutation score and each mutant the tests miss, from the project's own tests run in a copy | BSD-3-Clause | Yes |
@@ -835,7 +838,9 @@ repository's own ignore files, configuration and inline allow comments are not h
 
 Installing one downloads the project's own release build for your computer and checks it
 against its pinned sha256 before unpacking it. The sha256 comes from the project's
-published checksums, or for opengrep from its release signature. Nothing downloaded runs
+published checksums, or for opengrep from its release signature (ruff's from its `.sha256`
+files; ShellCheck and typos publish none, so theirs is the hash of the release as it was read
+when pinned). Nothing downloaded runs
 while installing (`install.method: release`).
 
 **Reading the public web.** An entry that must read arbitrary public pages itself declares
@@ -875,6 +880,13 @@ It is not given to a container entry yet.
 
 * **Bandit** checks every Python file with all its plugins, its findings as SARIF.
 * **markdownlint-cli2** checks every Markdown file with markdownlint's default rules.
+* **ruff** checks every Python file with `--isolated` and a rule set of Haskap's own: its
+  defaults (E4, E7, E9 and F) plus flake8-bugbear (B, without B008 and B905) and Pylint's
+  errors (PLE).
+* **ShellCheck** checks every shell script (a `.sh`, `.bash` or `.ksh` file, or a file whose
+  first line is a sh, bash, dash, ksh or ash shebang) with `--norc`, every severity.
+* **typos** checks the words and file names of the working copy with `--isolated` and its
+  own dictionary.
 * **Vale** checks every Markdown and text file with its own rules and the pinned Microsoft
   style, every alert reported (suggestions as notes). A task line `styles: Google,
   write-good` picks others it has pinned: Google, write-good, proselint, Readability and
@@ -905,9 +917,11 @@ It is not given to a container entry yet.
   run's grant, for tests of the targets still uncovered before the search and each time it
   stalls, at most four times a module. The module's source goes to the model.
 
-The four linters and scanners can act as checks. As with the other scanners, the checked
+The linters and scanners can act as checks. As with the other scanners, the checked
 project's own settings and inline "ignore" comments are not honoured: Bandit's `# nosec`
-and `.bandit`, markdownlint's configuration files and disable comments, and Vale's
+and `.bandit`, ruff's configuration files and `# noqa` comments, typos' `_typos.toml`,
+ShellCheck's `.shellcheckrc` (its own `# shellcheck disable=` comments have no option to
+ignore them, so they are honoured), markdownlint's configuration files and disable comments, and Vale's
 `.vale.ini` and `<!-- vale off -->` comments. (The prose tools read a copy of the
 project's prose, where Haskap's configuration is the only one.) mutmut and Pynguin run the
 project's own code, so every program it starts is checked at the kernel before it runs. A
@@ -1268,7 +1282,7 @@ diagram, a 3D model, a game build) gets Haskap's general checks:
   "tolerance": 0.001}`.
 
 **Entries as checks.** An entry point whose manifest declares `check: {findings: <output>}`
-(gitleaks, Opengrep, OSV-Scanner, lychee and Trivy today) can run as a check:
+(gitleaks, Opengrep, OSV-Scanner, lychee, Trivy, ruff, ShellCheck and typos today) can run as a check:
 `{"type": "entry", "entry": "lychee", "entry_point": "check", "check": {"of": ["report"],
 "fail_at": "warning"}}`. It checks the outputs of the steps in `of`, or the working copy when
 `of` is empty. Its SARIF findings decide: any finding at `fail_at` or above (error, warning
@@ -1833,7 +1847,7 @@ after `kind:`; a listed entry without a shelf is refused. Then list its id in
 `adapters/index.yaml` under its shelf and group's comment, where it should appear on the
 shelf.
 
-| `shelf` | Title | `group` (only on these two shelves) |
+| `shelf` | Title | `group` (only on the shelves that have groups) |
 |---|---|---|
 | `software` | Build software | `coding-agents` Coding agents, `skills` Skills for your coding agent, `teams` Teams of agents, `testing` Testing |
 | `content` | Create content | `video` Video, `audio` Voice, podcasts and music, `slides` Slides, `diagrams` Diagrams, `design-copy` Design and copy |
@@ -1841,7 +1855,7 @@ shelf.
 | `research` | Research and science | none |
 | `docs` | Documents and data | none |
 | `secure` | Secure it | none |
-| `quality` | Review docs, pages and changes | none |
+| `quality` | Review docs, pages and changes | `docs` Docs and writing, `pages` Web pages and changes, `lint` Code and scripts |
 
 ### Its graph
 

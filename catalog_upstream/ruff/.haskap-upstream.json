@@ -1,0 +1,8 @@
+{
+  "repo": "https://github.com/astral-sh/ruff",
+  "commit": "a7ba68b4919e56b6af949a42b2da38fe4eec67a9",
+  "tag": "0.17.6",
+  "licence": "MIT",
+  "imported": "2026-11-23",
+  "tree_sha256": "fe174d191b4d23a648cf2d3501c870a0208d5d306753521997956fd04cfc0b3d"
+}

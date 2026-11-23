@@ -1,0 +1,130 @@
+# typos: finds misspellings in the working copy's source code and file names, run as itself from
+# its own pinned release build. It calls no model.
+schema: 1
+id: typos
+name: typos
+summary: >-
+  A source code spell checker: it reads the words and file names of the working copy and
+  reports each common misspelling it recognises, with its correction. It reports only known
+  misspellings, so there are few false positives. The checked project's own _typos.toml is
+  not read.
+outcome: Find typos in my code and docs
+kind: own-client
+shelf: quality
+group: lint
+upstream:
+  repo: https://github.com/crate-ci/typos
+  commit: 276087d9a4f06398b3e04825487805e2d7375888
+  tag: v1.52.2
+  licence: MIT OR Apache-2.0
+  licence_files: [LICENSE-MIT, LICENSE-APACHE]
+  authors: The typos contributors
+source:
+  path: catalog_upstream/typos
+install:
+  method: release
+  # The project's own musl builds (statically linked on Linux) and Apple builds, each sha256
+  # checked when pinned. It publishes no checksum file, so each is the sha256 of the release
+  # asset as downloaded. Each archive holds its files at its top.
+  release:
+    linux-x64:
+      url: https://github.com/crate-ci/typos/releases/download/v1.52.2/typos-v1.52.2-x86_64-unknown-linux-musl.tar.gz
+      sha256: 3b13d1291281d39d01822e54035636487a7a0f228e70097899b1e33aeb0e7e93
+      unpack: tar.gz
+    linux-arm64:
+      url: https://github.com/crate-ci/typos/releases/download/v1.52.2/typos-v1.52.2-aarch64-unknown-linux-musl.tar.gz
+      sha256: f2f54b567f5f4688f000f1bf85c585ee22cce3b55befc9418bcdd4c5adc16595
+      unpack: tar.gz
+    darwin-x64:
+      url: https://github.com/crate-ci/typos/releases/download/v1.52.2/typos-v1.52.2-x86_64-apple-darwin.tar.gz
+      sha256: 2c1e5cd3be644005d27543d7d83a32dbba36eb285bc12678818709938a63a988
+      unpack: tar.gz
+    darwin-arm64:
+      url: https://github.com/crate-ci/typos/releases/download/v1.52.2/typos-v1.52.2-aarch64-apple-darwin.tar.gz
+      sha256: b8e7b8b81f28cc808fd763b6d935536e15ba1ef72613bbb6d628b58a891da7ef
+      unpack: tar.gz
+  program: typos
+entry_points:
+  - id: check
+    summary: Checks the words and file names of the working copy for common misspellings.
+    argv: [typos, --isolated, --format, sarif]
+    outputs:
+      # SARIF 2.1.0 written by typos itself (--format sarif), checked by the runner.
+      - {name: findings, kind: scan-findings, glob: findings.sarif.json}
+    timeout_s: 1800
+    # It can act as a check of a result or the working copy; its findings decide it.
+    check: {findings: findings}
+models:
+  protocol: none
+  connections:
+    api_key: unsupported
+    openrouter: unsupported
+    local: unsupported
+    claude_sub: unsupported
+    chatgpt_sub: unsupported
+    kimi_sub: unsupported
+    glm_sub: unsupported
+    copilot_sub: unsupported
+network:
+  models: proxy-only
+  search: none
+sandbox:
+  workspace: ro
+compute:
+  local: true
+  machine: true
+  gpu: none
+  memory_mb: 1024
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search: blocked
+  risky_commands: no-commands
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R0
+  reasons:
+    - Reads the working copy read-only and writes only its findings; calls no model, reaches no network and runs no command of its own.
+tests:
+  offline: [tests/entries/test_lint_entries.py]
+# Its own steps, from typos (crates/typos-cli/src/bin/typos-cli/main.rs: run_checks; file.rs:
+# the checks of each file's bytes and path; crates/typos/src/check.rs: the parser; typos-dict:
+# its dictionary of known misspellings), as this adapter runs it (runner.py: typos --isolated,
+# its SARIF format). No model; no rounds.
+graph:
+  rows:
+    - id: read
+      label: Read
+      steps:
+        - id: files
+          kind: tool
+          label: Finds files
+          note: Text files and names
+          does: Walks the folder for files and their names, skipping hidden and git-ignored ones and binary files.
+    - id: check
+      label: Check
+      steps:
+        - id: words
+          kind: tool
+          label: Splits words
+          note: Identifiers too
+          does: Splits the text into words, and identifiers into their parts (camelCase, snake_case).
+        - id: dictionary
+          kind: check
+          label: Its dictionary
+          note: Known misspellings only
+          does: Looks each word up in its dictionary of common misspellings; only a known misspelling is reported, with its correction.
+    - id: write
+      label: Write
+      steps:
+        - id: findings
+          kind: tool
+          label: Findings
+          note: Each misspelling
+          does: Writes each misspelling with its correction, file and line.
+  edges:
+    - {from: files, to: words}
+    - {from: words, to: dictionary}
+    - {from: dictionary, to: findings}

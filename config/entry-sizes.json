@@ -625,6 +625,15 @@
    "measured": "2026-11-22",
    "why": "It is not installed on the computer its size was measured on, and its lockfile pins each package's hash, not its size."
   },
+  "ruff": {
+   "basis": "measured",
+   "bytes": 157696000,
+   "images": 0,
+   "install": 25231360,
+   "measured": "2026-11-23",
+   "pin": "a7ba68b4919e-7c6bf04695ef",
+   "source": 132464640
+  },
   "scientific-skills": {
    "basis": "measured",
    "bytes": 6682382336,
@@ -642,6 +651,15 @@
    "measured": "2026-11-20",
    "pin": "a2cbb1cc0040-9ec64567bc8c",
    "source": 3420160
+  },
+  "shellcheck": {
+   "basis": "measured",
+   "bytes": 17842176,
+   "images": 0,
+   "install": 16265216,
+   "measured": "2026-11-23",
+   "pin": "aac0823e6b58-167807bf0bd2",
+   "source": 1576960
   },
   "shinka-evolve": {
    "basis": "measured",
@@ -741,6 +759,15 @@
    "measured": "2026-11-23",
    "pin": "3f6334d223b5-c53464ec02ed",
    "source": 110845952
+  },
+  "typos": {
+   "basis": "measured",
+   "bytes": 80957440,
+   "images": 0,
+   "install": 33927168,
+   "measured": "2026-11-23",
+   "pin": "276087d9a4f0-424a7f18cc12",
+   "source": 47030272
   },
   "typst": {
    "basis": "measured",

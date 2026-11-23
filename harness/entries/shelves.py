@@ -67,7 +67,8 @@ SHELVES: tuple[Shelf, ...] = (
     Shelf("quality", "Review docs, pages and changes", "Review",
           "Check docs, web pages and a change, and report what to fix.",
           (Group("docs", "Docs and writing"),
-           Group("pages", "Web pages and changes"))),
+           Group("pages", "Web pages and changes"),
+           Group("lint", "Code and scripts"))),
 )
 
 BY_ID: dict[str, Shelf] = {s.id: s for s in SHELVES}
