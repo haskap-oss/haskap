@@ -79,6 +79,7 @@ async function plan({platform=process.platform,backend,directory,dataHome=null,r
   }
   return null;
 }
+// native-windows has no sign-in item yet (the Docker one runs a container command); refused.
 function available(platform,backend){return platform==='darwin'&&backend==='native-macos'||platform==='win32'&&backend==='docker'||platform==='linux'&&backend==='native';}
 
 function linuxTerminal(file,fsApi=fs){

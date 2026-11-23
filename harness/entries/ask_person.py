@@ -51,6 +51,8 @@ from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 
+from harness.runtime import file_lock, sock_compat
+
 FOLDER = "questions"
 PENDING, ANSWERS, DONE = "pending", "answers", "done"
 SOCKET_INSIDE = "/run/haskap-ask.sock"
@@ -206,7 +208,7 @@ def answer(run_dir: Path, qid: str, text: str = "", choice: int | None = None,
     path = Path(run_dir) / FOLDER / ANSWERS / f"{qid}.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     try:
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | file_lock.NOFOLLOW, 0o600)
     except FileExistsError:
         raise ValueError("that question was answered already") from None
     with os.fdopen(fd, "w", encoding="utf-8") as fh:
@@ -259,13 +261,7 @@ class AskService:
         self._threads: list[threading.Thread] = []
 
     def start(self) -> AskService:
-        srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        old = os.umask(0o177)
-        try:
-            srv.bind(str(self.path))
-        finally:
-            os.umask(old)
-        srv.listen(16)
+        srv = sock_compat.listen_private(str(self.path), 16)
         self._srv = srv
         threading.Thread(target=self._accept, daemon=True, name="ask-service").start()
         return self

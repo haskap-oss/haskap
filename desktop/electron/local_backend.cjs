@@ -1,11 +1,12 @@
 'use strict';
-// Owns a real local macOS API process. Never invokes a VM/container launcher.
+// Owns a real local macOS or Windows (opt-in native-windows) API process. Never invokes a VM/container launcher.
 const {spawn}=require('node:child_process');
 const fs=require('node:fs');
 const path=require('node:path');
 const os=require('node:os');
 const policy=require('./policy.cjs');
 const runtimeManifest=require('./runtime_manifest.cjs');
+const windows=require('./backends/windows.cjs');
 
 // The bundled runtimes this app may carry: the packaged app's Resources/runtime, then a
 // development build's staged/runtime. Each holds RUNTIME-MANIFEST.json (stage_runtime.py).
@@ -27,15 +28,33 @@ function pythonFor(env=process.env,home=os.homedir(),runtimes=bundledRuntimes())
   try{fs.accessSync(installed,fs.constants.X_OK);return installed;}catch{}
   throw Error('This Haskap build has no bundled Python runtime and none is installed. Use a packaged Haskap app, or run desktop/native-macos/runtime/bootstrap.py --install. No VM was started.');
 }
-function cleanEnvironment(base=process.env){
+function cleanEnvironment(base=process.env,platform=process.platform){
   const env={...base,PYTHONUNBUFFERED:'1'};
   for(const key of Object.keys(env))if(key.startsWith('HASKAP_')||key.startsWith('PYTHON')&&key!=='PYTHONUNBUFFERED')delete env[key];
   // The bundled runtime ships checked bytecode; nothing is written inside the application.
   // -I ignores this variable, so the launch arguments also pass -B.
   env.PYTHONDONTWRITEBYTECODE='1';
   // System folders only: the app needs no Homebrew (or other user-installed) programs.
+  if(platform==='win32'){
+    // Windows: the inherited PATH spelling varies (Path/PATH); keep only the system folders.
+    for(const key of Object.keys(env))if(key.toUpperCase()==='PATH')delete env[key];
+    const root=env.SystemRoot||env.SYSTEMROOT||'C:\\Windows';
+    env.PATH=[path.win32.join(root,'System32'),root].join(';');
+    return env;
+  }
   env.PATH='/usr/bin:/bin:/usr/sbin:/sbin';
   return env;
+}
+// Native Windows: the installer's bundled Python (backends/windows.cjs) or an explicit
+// HASKAP_NATIVE_PYTHON; never a PATH search. The bundled one carries -B in its prefix.
+function windowsPythonFor(env=process.env,bundled=windows.bundledWindowsPython()){
+  const explicit=env.HASKAP_NATIVE_PYTHON;
+  if(explicit&&path.win32.isAbsolute(explicit))return{command:explicit,prefix:['-B']};
+  if(bundled)return bundled;
+  throw Error('This Haskap build has no bundled Windows Python runtime. Native Windows needs a packaged Haskap app. Nothing was started.');
+}
+function launcherFor(root,platform=process.platform){
+  return platform==='win32'?path.win32.join(root,'desktop','native-windows','runtime','launcher.py'):path.posix.join(root,'desktop','native-macos','runtime','launcher.py');
 }
 // Turns the launcher's refusal record into a message a person can act on. Only fixed text and
 // strictly validated structured fields (package names, an exception type name) are shown; any
@@ -82,12 +101,14 @@ function executionState(line){
 // Read-only native isolation report: the launcher's --doctor runs the real same-user Seatbelt
 // probes (and the optional worker-identity ones, only where installed) and prints READINESS. Exit 0 = the report ran (ready or not).
 // Stdout only: stderr may carry private diagnostics and is dropped.
-function doctor(root,{spawnProcess=spawn,python=null,onOutput=()=>{},timeout=180000}={}){
-  const command=python||pythonFor();
-  const args=['-I','-B',path.posix.join(root,'desktop','native-macos','runtime','launcher.py'),'--doctor','--source-root',root];
+function doctor(root,{spawnProcess=spawn,python=null,onOutput=()=>{},timeout=180000,platform=process.platform}={}){
+  const win=platform==='win32';
+  const py=python||(win?windowsPythonFor():pythonFor());
+  const command=typeof py==='string'?py:py.command;
+  const args=[...(typeof py==='string'?[]:py.prefix||[]),'-I','-B',launcherFor(root,platform),'--doctor','--source-root',root];
   return new Promise((resolve,reject)=>{
     let output='',settled=false;
-    const child=spawnProcess(command,args,{cwd:root,env:cleanEnvironment(),shell:false,stdio:['ignore','pipe','pipe']});
+    const child=spawnProcess(command,args,{cwd:root,env:cleanEnvironment(process.env,platform),shell:false,stdio:['ignore','pipe','pipe']});
     const finish=(error,value)=>{if(settled)return;settled=true;clearTimeout(timer);error?reject(error):resolve(value);};
     const timer=setTimeout(()=>{if(!child.killed)child.kill('SIGTERM');finish(Error('The native isolation check did not finish in time. Agent execution stays blocked.'));},timeout);
     child.stdout.on('data',data=>{const text=data.toString('utf8');output=(output+text).slice(-65536);onOutput(text);});
@@ -98,12 +119,12 @@ function doctor(root,{spawnProcess=spawn,python=null,onOutput=()=>{},timeout=180
 }
 
 class LocalBackend {
-  constructor({spawnProcess=spawn,python=null,timeout=45000}={}){this.spawnProcess=spawnProcess;this.python=python;this.timeout=timeout;this.child=null;this.url=null;this.execution=null;}
+  constructor({spawnProcess=spawn,python=null,timeout=45000,platform=process.platform}={}){this.platform=platform;this.spawnProcess=spawnProcess;this.python=python;this.timeout=timeout;this.child=null;this.url=null;this.execution=null;}
   // Status text in one fixed shape whether or not the API runs; agent execution is shown as
   // enabled only from an accepted handshake whose verified capabilities said so.
   status(){
     const running=!!(this.child&&this.child.exitCode===null&&this.url);
-    const lines=['runtime: native macOS process; no virtual machine','backend: '+(running?'running (local API on 127.0.0.1)':'not running')];
+    const lines=[this.platform==='win32'?'runtime: native Windows process; no Docker, WSL or virtual machine':'runtime: native macOS process; no virtual machine','backend: '+(running?'running (local API on 127.0.0.1)':'not running')];
     if(!running||!this.execution)lines.push('agent execution: unknown until the backend starts; run Check backend sandbox for the native isolation report');
     else if(this.execution.agent_execution)lines.push('agent execution: enabled (native isolation controls passed at startup)');
     else lines.push('agent execution: blocked'+(this.execution.reason?' ('+this.execution.reason+')':''));
@@ -112,10 +133,12 @@ class LocalBackend {
   start(root,dataHome){
     if(this.child&&!this.child.killed&&this.child.exitCode===null&&this.url)return Promise.resolve(this.url);
     if(this.child)return Promise.reject(Error('Local backend is already starting or stopping.'));
-    const command=this.python||pythonFor();
-    const args=['-I','-B',path.posix.join(root,'desktop','native-macos','runtime','launcher.py'),'--serve','--source-root',root,'--data-root',dataHome,'--port','8765'];
+    const win=this.platform==='win32';
+    const py=this.python||(win?windowsPythonFor():pythonFor());
+    const command=typeof py==='string'?py:py.command;
+    const args=[...(typeof py==='string'?[]:py.prefix||[]),'-I','-B',launcherFor(root,this.platform),'--serve','--source-root',root,'--data-root',dataHome,'--port','8765'];
     return new Promise((resolve,reject)=>{
-      const child=this.spawnProcess(command,args,{cwd:root,env:cleanEnvironment(),shell:false,stdio:['ignore','pipe','pipe']});
+      const child=this.spawnProcess(command,args,{cwd:root,env:cleanEnvironment(process.env,this.platform),shell:false,stdio:['ignore','pipe','pipe']});
       this.child=child;let pending='',settled=false;
       const fail=message=>{if(settled)return;settled=true;clearTimeout(timer);if(this.child===child){this.url=null;}if(!child.killed)child.kill('SIGTERM');reject(Error(message));};
       const timer=setTimeout(()=>fail('The local backend did not become ready in 45 seconds.'),this.timeout);
@@ -146,4 +169,4 @@ class LocalBackend {
     });
   }
 }
-module.exports={LocalBackend,pythonFor,bundledRuntimes,cleanEnvironment,handshake,refusalMessage,executionState,doctor};
+module.exports={LocalBackend,pythonFor,windowsPythonFor,launcherFor,bundledRuntimes,cleanEnvironment,handshake,refusalMessage,executionState,doctor};

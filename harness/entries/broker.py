@@ -37,6 +37,14 @@
 # containers, a GPU, the public web, interception (harness.entries.needs), a live preview, a
 # login shell, and commands checked at each exec (Linux seccomp's user notification).
 #
+# On Windows there is no bubblewrap either: the same jail is an AppContainer of the launch's own
+# inside a job object (harness.runtime.windows_jail, from the same JailSpec), started by Haskap's
+# trusted launcher (harness.runtime.windows_launch) as this user, with no administrator; the
+# places it is shown elsewhere named where they really are, its way out the same Unix socket
+# reached by a forwarder inside its container on a loopback port of the launch's own, and
+# its whole job paused, resumed and stopped by name (harness.runtime.windows_sandbox). What
+# Windows cannot give is refused with its reason before anything starts, as on a Mac.
+#
 # Protocol: one JSON object per line over a Unix socket, one connection per launch. The run
 # sends {"op": "launch", ...}; the broker answers {"event": "started"} or {"event":
 # "refused", "reason"}; then the run may send {"op": "pause" | "resume" | "stop"}; the
@@ -67,7 +75,7 @@ from pathlib import Path
 
 from harness.entries import install, registry
 from harness.entries import packs as packs_mod
-from harness.runtime import execve_guard, jail, no_core
+from harness.runtime import execve_guard, file_lock, jail, no_core, winsock_unix
 from harness.runtime.run_env import subprocess_env
 
 SOCKET_NAME = "haskap-entries.sock"
@@ -276,7 +284,7 @@ def _without_build_tools() -> list[tuple[str, ...]]:
 #   stripped, or "" when it is not there, is a link, or is larger than 64 KB.
 def _read_small(path: Path) -> str:
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+        fd = os.open(path, os.O_RDONLY | file_lock.NOFOLLOW)
     except OSError:
         return ""
     with os.fdopen(fd, "rb") as f:
@@ -322,6 +330,11 @@ def _protections() -> dict:
         # its environment still reaches it by descriptor only. Landlock is Linux's.
         return {"start_env": "descriptor", "landlock": 0, "jail": "seatbelt",
                 "exec_record": False}
+    if sys.platform == "win32":
+        # Its whole jail is one AppContainer and job: a command it starts is in both; its
+        # environment reaches it through an inherited handle only. Landlock is Linux's.
+        return {"start_env": "descriptor", "landlock": 0, "jail": "appcontainer",
+                "exec_record": False}
     from adapters._shared.injail import confine
 
     v = confine.abi()
@@ -339,6 +352,9 @@ def _system_python() -> str:
     if sys.platform == "darwin":
         # macOS's /usr/bin/python3 may be the Command Line Tools' installer stub: Haskap's own
         # interpreter (readable in every policy: macos_seatbelt.default_readable).
+        return sys.executable
+    if sys.platform == "win32":
+        # Haskap's own interpreter: its folder is granted read to the jail's container.
         return sys.executable
     for c in ("/usr/bin/python3", "/usr/local/bin/python3"):
         if os.access(c, os.X_OK):
@@ -378,6 +394,22 @@ def _tree(root: int) -> list[int]:
 # jail's policy mark, macos_jail.MacJail.mark) adds every process under it that the tree
 # misses: one posix_spawned out of the jail's process group, whose parent may be gone.
 def _signal_tree(root: int, sig: int, mark: str = "") -> None:
+    if sys.platform == "win32":
+        # On Windows every process of the jail is in its launcher's job, by name: a pause
+        # suspends them all, a resume resumes them, anything else ends the whole job
+        # (harness.runtime.windows_sandbox.job_signal). A pid with no job is the launcher
+        # alone, ended as it is.
+        from harness.runtime import windows_jail, windows_sandbox
+
+        job = windows_jail.job_of(root)
+        op = {SIGSTOP: "suspend", SIGCONT: "resume"}.get(sig, "kill")
+        if job is not None:
+            with contextlib.suppress(OSError):
+                windows_sandbox.job_signal(job, op)
+        elif op == "kill":
+            with contextlib.suppress(OSError):
+                os.kill(root, signal.SIGTERM)
+        return
     if sys.platform == "darwin":
         from harness.runtime import macos_jail, macos_process
 
@@ -392,6 +424,12 @@ def _signal_tree(root: int, sig: int, mark: str = "") -> None:
         with contextlib.suppress(ProcessLookupError, PermissionError):
             os.kill(pid, sig)
 
+
+# Windows Python has no SIGSTOP, SIGCONT or SIGKILL: the numbers stand for a pause, a resume and
+# a stop of a jail's whole job there (_signal_tree), and are Linux's own everywhere else.
+SIGSTOP = getattr(signal, "SIGSTOP", 19)
+SIGCONT = getattr(signal, "SIGCONT", 18)
+SIGKILL = getattr(signal, "SIGKILL", 9)
 
 _NEED_WORDS = {"display": "a virtual display", "container": "a container sandbox"}
 
@@ -446,6 +484,10 @@ class _Launch:
     # policy, private folders and way-out relay), made by cmd() and ended by unmake(); None
     # on Linux and before cmd().
     mac: object = None
+    # On Windows: the jail as built here (harness.runtime.windows_jail.WinJail: its plan,
+    # private folder and the names of its container and job), made by cmd() and ended by
+    # unmake(); None elsewhere and before cmd().
+    win: object = None
     # On macOS: the loopback endpoints of Haskap's own services its policy allows besides its
     # way out (its browser relay's, already listening when its jail is built).
     endpoints: tuple[str, ...] = ()
@@ -509,10 +551,16 @@ class _Launch:
             with contextlib.suppress(Exception):
                 self.mac.close()
             self.mac = None
+        if self.win is not None:
+            with contextlib.suppress(Exception):
+                self.win.close()
+            self.win = None
 
     # Returns: ``env`` as the jail's program is given it: on macOS each place a jail shows
     #   elsewhere named where it really is (macos_jail.MacJail.rewrite_env); as it is on Linux.
     def program_env(self, env: dict[str, str]) -> dict[str, str]:
+        if self.win is not None:
+            return self.win.rewrite_env(env)
         return self.mac.rewrite_env(env) if self.mac is not None else env
 
     # Returns: The jail command on this computer (checked by confine_check.jailed); on macOS
@@ -534,6 +582,24 @@ class _Launch:
                 raise Refused(f"{self.entry.manifest.name} cannot run on this Mac yet: "
                               f"{exc}") from exc
             return list(self.mac.argv)
+        if sys.platform == "win32":
+            from harness.runtime import windows_jail
+
+            why = windows_jail.problem()
+            if why:
+                raise Refused(f"{self.entry.manifest.name} cannot be kept in a sandbox: {why}")
+            if self.win is not None:
+                self.win.close()
+            try:
+                # Its memory and process limits are its job's own (no systemd scope here).
+                self.win = windows_jail.build(self.layout, self.argv,
+                                              python=_system_python(),
+                                              memory_mb=self.memory_mb or None,
+                                              max_processes=self.tasks_max or None)
+            except windows_jail.Unsupported as exc:
+                raise Refused(f"{self.entry.manifest.name} cannot run on this Windows PC yet: "
+                              f"{exc}") from exc
+            return list(self.win.argv)
         return jail.argv(self.layout, self.argv, missing=Refused(
             "bubblewrap (bwrap) is not installed, so the entry cannot be kept in a sandbox "
             "of its own; not starting it"))
@@ -571,14 +637,17 @@ class Broker:
     def start(self) -> Broker:
         import tempfile
 
-        srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        with tempfile.TemporaryDirectory(prefix=".hb-", dir=self.path.parent) as d:
-            os.chmod(d, 0o700)
-            made = Path(d) / "b.sock"
-            srv.bind(str(made))
-            os.chmod(made, 0o600)
-            os.replace(made, self.path)
-        srv.listen(16)
+        if sys.platform == "win32":
+            srv = winsock_unix.unix_listen(str(self.path), 16)
+        else:
+            srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            with tempfile.TemporaryDirectory(prefix=".hb-", dir=self.path.parent) as d:
+                os.chmod(d, 0o700)
+                made = Path(d) / "b.sock"
+                srv.bind(str(made))
+                os.chmod(made, 0o600)
+                os.replace(made, self.path)
+            srv.listen(16)
         self._srv = srv
         threading.Thread(target=self._accept, daemon=True, name="entry-broker").start()
         return self
@@ -806,6 +875,10 @@ class Broker:
             # Its login shell (LaunchPlan.login_shell): Haskap's checked shell, named in a
             # passwd of its own bound over the jail's /etc/passwd, so the interactive Codex it
             # runs has every command line checked before it runs.
+            if sys.platform == "win32":
+                raise Refused(f"{entry.manifest.name} needs Haskap's checked shell as its login "
+                              "shell, which Windows has no form for (a Windows program's shell "
+                              "is not read from /etc/passwd)")
             if sys.platform == "darwin":
                 # The shell comes from a passwd shown over the system's own. macOS reads this
                 # user's shell from Open Directory, not /etc/passwd, and a Seatbelt policy can
@@ -826,8 +899,8 @@ class Broker:
         if remote and "container" in sandbox_needs:
             raise Refused(f"{entry.manifest.name} needs {_NEED_WORDS['container']}, which "
                           "Haskap gives only on this computer so far")
-        if sys.platform == "darwin":
-            # On a Mac every need is given only where this computer can give it
+        if sys.platform in ("darwin", "win32"):
+            # On a Mac (and on Windows) every need is given only where this computer can give it
             # (harness.entries.needs.problem, "" when it can): a browser is (the verified
             # Chrome under Seatbelt's Chrome policy), and a need that gets a macOS form later
             # passes here and is then given below exactly as on Linux. Nothing is left out.
@@ -990,6 +1063,11 @@ class Broker:
                 pack_m is not None and pack_m.sandbox.preview)):
             # Its live preview (manifest sandbox.preview): the bridge in its jail, in a folder of
             # the run's it may write, bound at its own path (harness.ui.previews reads it).
+            if sys.platform == "win32":
+                raise Refused(f"{entry.manifest.name} shows a live preview, which needs a "
+                              "network namespace of its own for the page it serves; Windows "
+                              "gives a program none without an administrator, so Haskap does "
+                              "not give it there")
             if sys.platform == "darwin":
                 # The bridge serves the page on a port inside the jail's own network. A Mac
                 # jail has none: its port would be the whole Mac's, and a Seatbelt policy
@@ -1289,6 +1367,12 @@ class Broker:
 
             if enforce:
                 raise Refused(f"{got.entry.manifest.name} {support.MAC_EXEC_CHECK}")
+            return None
+        if sys.platform == "win32":
+            from harness.entries import support
+
+            if enforce:
+                raise Refused(f"{got.entry.manifest.name} {support.WINDOWS_EXEC_CHECK}")
             return None
         try:
             guard = execve_guard.ExecGuard(
@@ -1621,13 +1705,13 @@ class Broker:
         if proc.poll() is not None:
             self._sweep(mark)
             return
-        _signal_tree(proc.pid, signal.SIGCONT, mark)
+        _signal_tree(proc.pid, SIGCONT, mark)
         _signal_tree(proc.pid, signal.SIGTERM, mark)
         deadline = time.monotonic() + STOP_GRACE
         while proc.poll() is None and time.monotonic() < deadline:
             time.sleep(0.05)
         if proc.poll() is None:
-            _signal_tree(proc.pid, signal.SIGKILL, mark)
+            _signal_tree(proc.pid, SIGKILL, mark)
         with contextlib.suppress(subprocess.TimeoutExpired):
             proc.wait(timeout=5)
         self._sweep(mark)
@@ -1724,7 +1808,9 @@ class Broker:
                 # Waits for any other Claude Code of the account where it may renew the sign-in.
                 got.signin.begin()
             watch = None
-            if got.memory_mb:
+            # A launch made by Launch has its Windows jail here (None elsewhere).
+            win = getattr(got, "win", None)
+            if got.memory_mb and win is None:
                 # Its whole jail in a scope of its own, held to its memory limit; systemd-run
                 # runs it in place, so its pid, signals and descriptors are unchanged.
                 from harness.runtime import memory_limit
@@ -1741,12 +1827,24 @@ class Broker:
                 # The jail itself starts with an environment of its own (START_ENV and the
                 # memory scope's bus), holding no token; its program's is written to the
                 # descriptor it inherits.
-                proc = subprocess.Popen(cmd, env={**START_ENV, **bus},
-                                        stdin=subprocess.PIPE if stream else subprocess.DEVNULL,
-                                        stdout=subprocess.PIPE,
-                                        stderr=subprocess.PIPE if stream else subprocess.STDOUT,
-                                        start_new_session=True, preexec_fn=no_core.off,  # noqa: PLW1509 - see no_core
-                                        pass_fds=(*(guard.pass_fds if guard else ()), env_r))
+                if win is not None:
+                    # Windows: its launcher reads the environment from the one handle it
+                    # inherits (named in its plan), and holds the job every process of the
+                    # jail is in (harness.runtime.windows_jail).
+                    from harness.runtime import windows_jail
+
+                    proc = windows_jail.popen(
+                        win, env_r, env={**START_ENV, **bus},
+                        stdin=subprocess.PIPE if stream else subprocess.DEVNULL,
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.PIPE if stream else subprocess.STDOUT)
+                else:
+                    proc = subprocess.Popen(cmd, env={**START_ENV, **bus},
+                                            stdin=subprocess.PIPE if stream else subprocess.DEVNULL,
+                                            stdout=subprocess.PIPE,
+                                            stderr=subprocess.PIPE if stream else subprocess.STDOUT,
+                                            start_new_session=True, preexec_fn=no_core.off,  # noqa: PLW1509 - see no_core
+                                            pass_fds=(*(guard.pass_fds if guard else ()), env_r))
             except OSError as exc:
                 if screen is not None:
                     self._close_display(screen)
@@ -1856,9 +1954,9 @@ class Broker:
                     elif op == "pause":
                         if browser is not None:
                             browser.hold(True)
-                        _signal_tree(proc.pid, signal.SIGSTOP, mark)
+                        _signal_tree(proc.pid, SIGSTOP, mark)
                     elif op == "resume":
-                        _signal_tree(proc.pid, signal.SIGCONT, mark)
+                        _signal_tree(proc.pid, SIGCONT, mark)
                         if browser is not None:
                             browser.hold(False)
                     elif op == "browser_answer" and browser is not None:
@@ -1891,6 +1989,10 @@ class Broker:
                 guard.close()
             with self._lock:
                 self._procs.discard(proc)
+            if win is not None:
+                from harness.runtime import windows_jail
+
+                windows_jail.ended(proc.pid)
             if screen is not None:
                 self._close_display(screen)
             browser_memory = None
@@ -2337,7 +2439,7 @@ def _codex_client_mounts(pack, base: Path | None, env: dict,
     account = "chatgpt" if env.get("HASKAP_NESTED_CODEX_ACCOUNT") == "chatgpt" else "apikey"
     try:
         home.mkdir(mode=0o700)
-        fd = os.open(home / "auth.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+        fd = os.open(home / "auth.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL | file_lock.NOFOLLOW,
                      0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             json.dump(nested_codex.placeholder_auth(account), fh)

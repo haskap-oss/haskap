@@ -36,7 +36,7 @@ def test_it_is_non_free_kept_apart_labelled_and_asked_about():
 
 def test_its_jar_and_java_are_pinned_for_every_computer():
     m = _entry().manifest
-    assert set(m.install.release) == set(manifest.PLATFORMS)
+    assert set(m.install.release) == set(manifest.DEFAULT_PLATFORMS)
     for d in m.install.release.values():
         assert "OpenJDK25U-jdk_" in d.url and len(d.sha256) == 64 and d.to == "jdk"
     (jar,) = m.install.data

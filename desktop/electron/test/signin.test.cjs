@@ -92,7 +92,7 @@ test('Windows refuses a temporary folder whose name a command script cannot carr
  }finally{fs.rmSync(path.dirname(tmp),{recursive:true,force:true});}
 });
 test('other hosts are unchanged: no item, and opening is refused',async()=>{
- for(const [platform,backend] of [['linux','docker'],['darwin','docker'],['win32','native']]){
+ for(const [platform,backend] of [['linux','docker'],['darwin','docker'],['win32','native'],['win32','native-windows']]){
   assert.equal(signin.available(platform,backend),false);await assert.rejects(signin.openTerminal({platform,backend,spawnFn:fakeSpawn([])}),/not available/);
  }
 });

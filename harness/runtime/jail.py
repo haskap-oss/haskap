@@ -10,7 +10,8 @@
 #
 # On macOS there is no bubblewrap: ``argv`` builds the same jail as a deny-by-default Seatbelt
 # policy instead (harness.runtime.macos_jail, which refuses what macOS has no form for). The
-# Linux command line below is untouched by that, argument for argument.
+# Linux command line below is untouched by that, argument for argument. On Windows it is built
+# as an AppContainer inside a job object instead (harness.runtime.windows_jail), likewise.
 #
 # The order of the arguments is the caller's: ``mounts`` are added in the order given,
 # after the empty home, so a jail built here is argument for argument the one its caller
@@ -238,6 +239,13 @@ def argv(layout: JailSpec, inner: Sequence[str], *, missing: Exception) -> list[
         from harness.runtime import macos_jail
 
         return macos_jail.argv(layout, inner, missing=missing)
+    if sys.platform == "win32":
+        # The same jail as an AppContainer and job of this launch's own, started by Haskap's
+        # launcher (harness.runtime.windows_jail); the broker builds it itself (build) for the
+        # rewritten environment of its program.
+        from harness.runtime import windows_jail
+
+        return windows_jail.argv(layout, inner, missing=missing)
     bwrap = shutil.which("bwrap")
     if not bwrap:
         raise missing

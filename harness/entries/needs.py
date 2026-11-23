@@ -24,6 +24,12 @@
 # interception cannot be given natively, each for its reason. An entry that needs one of them
 # (but a GPU) runs in this Mac's Linux VM instead (harness.machines.local_vm, which
 # harness.entries.support asks before these reasons are reached).
+#
+# On Windows (``windows_problem``, ``network_problem``): network.hosts go through the way out
+# (its Unix socket, reached from the entry's AppContainer by the in-container forwarder,
+# harness.runtime.windows_jail); every other need, the public web and interception are refused,
+# each with its reason (WINDOWS_REFUSALS, WINDOWS_NETWORK). Haskap never uses an administrator,
+# a helper service, Docker, WSL or a virtual machine for an entry on Windows.
 
 from __future__ import annotations
 
@@ -50,6 +56,8 @@ def gpu_mode(m: EntryManifest) -> str:
 def problem(need: str) -> str:
     if sys.platform == "darwin":
         return mac_problem(need)
+    if sys.platform == "win32":
+        return windows_problem(need)
     if not sys.platform.startswith("linux"):
         return f"needs {_WHAT.get(need, need)}, which Haskap gives only on Linux and macOS"
     if need == "display":
@@ -145,6 +153,54 @@ def mac_problem(need: str) -> str:
     return f"needs a browser held to a memory limit, and {why}" if why else ""
 
 
+# Why each need cannot be given on Windows, plainly: what it is built from on Linux and why
+# Windows has no equivalent Haskap can use as an ordinary user, without Docker, WSL or a VM.
+WINDOWS_REFUSALS = {
+    "display": ("needs a virtual X display, which Windows does not have, and an AppContainer "
+                "cannot be given a desktop of its own that Haskap could keep apart from yours"),
+    "container": ("needs its pinned Linux container image as its sandbox, and Windows cannot run "
+                  "a Linux container without WSL or a virtual machine, which Haskap does not "
+                  "use on Windows"),
+    "container-engine": ("needs a container engine for the Linux containers it starts, and "
+                         "Windows cannot run Linux containers without WSL or a virtual machine, "
+                         "which Haskap does not use on Windows"),
+    "container-daemon": ("needs a container daemon (Podman) for the Linux containers its skills "
+                         "build and run, and Windows cannot run one without WSL or a virtual "
+                         "machine, which Haskap does not use on Windows"),
+    "service-stack": ("needs a server stack on its pinned Linux container images, and Windows "
+                      "cannot run Linux containers without WSL or a virtual machine, which "
+                      "Haskap does not use on Windows"),
+    "gpu": ("needs a GPU passed into its sandbox, and Haskap's Windows sandbox (an "
+            "AppContainer) is given no GPU access"),
+    "browser": ("needs a browser in a sandbox of its own, which Haskap's Windows sandbox does "
+                "not give yet: a browser in an AppContainer needs its own way to the relay, not "
+                "built yet"),
+}
+
+
+# Returns: Why this Windows PC cannot give ``need`` ("" when it can): every need is refused
+#   for now (WINDOWS_REFUSALS).
+# Errors: ValueError for a need Haskap does not have.
+def windows_problem(need: str) -> str:
+    if need not in NEEDS:
+        raise ValueError(f"unknown sandbox need {need!r}")
+    return WINDOWS_REFUSALS[need]
+
+
+# Why a Windows PC cannot give what an entry's network needs beyond the allow-list way out: an
+# AppContainer is either given no network at all or the whole network (its internetClient
+# capability), and only an administrator can send a program's connections through Haskap's
+# checks whatever it does (a Windows Filtering Platform driver or firewall rules). So, as on a
+# Mac, its only way out is the proxy its proxy variables name, which a program may ignore.
+WINDOWS_NETWORK = {
+    "web": ("reads public web pages itself, which needs every connection its tools make sent "
+            "through Haskap's checks; on Windows only an administrator can do that, and a way "
+            "out its tools could go around is not given"),
+    "intercept": ("has Haskap stand in for model hosts its tools hard-code, which needs their "
+                  "connections sent to Haskap; on Windows only an administrator can do that"),
+}
+
+
 # Why a Mac cannot give what an entry's network needs beyond the allow-list way out: on Linux
 # its jail's network namespace sends every connection to Haskap's gate whatever the program
 # does; macOS has no network namespace, so a Mac jail's only way out is the proxy its proxy
@@ -164,13 +220,17 @@ MAC_NETWORK = {
 #   pack.intercept) are refused (MAC_NETWORK); its own hosts (network.hosts) and a confirmed
 #   target app go through the way out's proxy, which it is given. Nothing on Linux.
 def network_problem(m: EntryManifest) -> str:
-    if sys.platform != "darwin":
+    if sys.platform == "darwin":
+        words = MAC_NETWORK
+    elif sys.platform == "win32":
+        words = WINDOWS_NETWORK
+    else:
         return ""
     if getattr(getattr(m, "network", None), "web", "none") == "public":
-        return MAC_NETWORK["web"]
+        return words["web"]
     if (tuple(getattr(getattr(m, "models", None), "intercept", ()) or ())
             or tuple(getattr(getattr(m, "pack", None), "intercept", ()) or ())):
-        return MAC_NETWORK["intercept"]
+        return words["intercept"]
     return ""
 
 
@@ -218,6 +278,12 @@ def install_for(entry) -> list[str]:
         for img in m.sandbox.stack.images:
             out.append(container.pull(container.pin_of(img)))
     mac = sys.platform == "darwin"
+    if sys.platform == "win32":
+        # Every need is refused on Windows (windows_problem): nothing to install for one.
+        from harness.runtime import toolchain_install
+
+        return [f"{name}: {toolchain_install.install_pinned_tool(name)}"
+                for name in m.install.toolchains]
     if "display" in m.sandbox.needs and not mac:
         from harness.runtime import display
 

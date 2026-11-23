@@ -40,7 +40,20 @@ install:
       url: https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_darwin_arm64.tar.gz
       sha256: b40ab0ae55c505963e365f271a8d3846efbc170aa17f2607f13df610a9aeb6a5
       unpack: tar.gz
+    # Windows: the project's own zips of the same release, each sha256 equal to its
+    # gitleaks_8.30.1_checksums.txt line (checked when pinned).
+    windows-x64:
+      url: https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_windows_x64.zip
+      sha256: d29144deff3a68aa93ced33dddf84b7fdc26070add4aa0f4513094c8332afc4e
+      unpack: zip
+    windows-arm64:
+      url: https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_windows_arm64.zip
+      sha256: b95f5e4f5c425cedca7ee203d9afd29597e692c4924a12ed42f970537c72cc0f
+      unpack: zip
   program: gitleaks
+  programs:
+    windows-x64: gitleaks.exe
+    windows-arm64: gitleaks.exe
 entry_points:
   - id: scan
     summary: Scans every file of the working copy for secrets.

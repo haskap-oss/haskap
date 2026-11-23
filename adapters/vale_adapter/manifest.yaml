@@ -52,7 +52,20 @@ install:
       url: https://github.com/vale-cli/vale/releases/download/v3.27.0/vale_3.27.0_macOS_arm64.tar.gz
       sha256: 91bcd6352a832e5995a61dde73ee6367c5006669c6efa4091e0404ec8d7dd7e3
       unpack: tar.gz
+    # Windows: the project's own zips of the same release, each sha256 equal to its
+    # vale_3.27.0_checksums.txt line.
+    windows-x64:
+      url: https://github.com/vale-cli/vale/releases/download/v3.27.0/vale_3.27.0_Windows_64-bit.zip
+      sha256: 26e61cc58ac4180866d068dc2325d2625560c8cc518de7e7b5523211a5ab0cbc
+      unpack: zip
+    windows-arm64:
+      url: https://github.com/vale-cli/vale/releases/download/v3.27.0/vale_3.27.0_Windows_arm64.zip
+      sha256: 61fcda27c55f14c89b35b00c19cc5bef896142707adbfbaf194ed020f8516a35
+      unpack: zip
   program: vale
+  programs:
+    windows-x64: vale.exe
+    windows-arm64: vale.exe
   data:
     # The Microsoft style for Vale (vale-cli/Microsoft v0.15.2, commit 6ea641c1, MIT, Joseph
     # Kato), its release's own package, with its licence; into styles/Microsoft.
