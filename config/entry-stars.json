@@ -427,6 +427,12 @@
    "repo": "K-Dense-AI/scientific-agent-skills",
    "stars": 58113
   },
+  "ruff": {
+   "forge": "github",
+   "read": "2026-11-23",
+   "repo": "astral-sh/ruff",
+   "stars": 45000
+  },
   "scientific-skills": {
    "forge": "github",
    "read": "2026-11-20",
@@ -438,6 +444,12 @@
    "read": "2026-11-20",
    "repo": "K-Dense-AI/claude-scientific-writer",
    "stars": 2589
+  },
+  "shellcheck": {
+   "forge": "github",
+   "read": "2026-11-23",
+   "repo": "koalaman/shellcheck",
+   "stars": 38000
   },
   "shinka-evolve": {
    "forge": "github",
@@ -493,6 +505,12 @@
    "read": "2026-11-20",
    "repo": "trailofbits/skills",
    "stars": 8308
+  },
+  "typos": {
+   "forge": "github",
+   "read": "2026-11-23",
+   "repo": "crate-ci/typos",
+   "stars": 3500
   },
   "typst": {
    "forge": "github",

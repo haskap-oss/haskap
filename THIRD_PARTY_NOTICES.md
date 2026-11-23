@@ -634,6 +634,18 @@ LangSmith tracing is never turned on.
 * **lychee** 0.24.2. Copyright (c) 2022 The lychee maintainers. Apache-2.0 OR MIT. Its source
   is in catalog_upstream/lychee (github.com/lycheeverse/lychee, commit
   2bba271688c1abb1503097a064e6c3bc1d1b6a9b, the lychee-v0.24.2 tag).
+* **ruff** 0.17.6. Copyright (c) 2022 Charles Marsh. MIT. Run unmodified from its release
+  binary, downloaded from github.com/astral-sh/ruff at install, not redistributed; its source is
+  in catalog_upstream/ruff (commit a7ba68b4919e56b6af949a42b2da38fe4eec67a9, the 0.17.6 tag).
+* **ShellCheck** 0.11.0. Copyright 2012-2022 Vidar Holen and contributors. GPL-3.0-or-later
+  (copyleft). Run unmodified from its release binary, downloaded from
+  github.com/koalaman/shellcheck at install, not redistributed or linked into Haskap. The
+  corresponding source is at that address, commit aac0823e6b58f8a499e856e93738082691cbf212,
+  the v0.11.0 tag (also in catalog_upstream/shellcheck).
+* **typos** 1.52.2. Copyright (c) Individual contributors. MIT OR Apache-2.0. Run unmodified
+  from its release binary, downloaded from github.com/crate-ci/typos at install, not
+  redistributed; its source is in catalog_upstream/typos (commit
+  276087d9a4f06398b3e04825487805e2d7375888, the v1.52.2 tag).
 * **axe-core** 4.14.0. Copyright (c) Deque Systems, Inc. MPL-2.0, run unmodified from its npm
   release (the corresponding source is at github.com/dequelabs/axe-core, commit
   e797173108eadfa4355fe06af331791734e1757f, also in catalog_upstream/axe-core), with puppeteer-core

@@ -111,6 +111,9 @@ entries:
   - vale
   - markdownlint-cli2
   - lychee
+  - ruff
+  - shellcheck
+  - typos
   - lighthouse-ci
   - axe-core
   - pr-agent
