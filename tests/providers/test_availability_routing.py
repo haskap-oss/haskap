@@ -195,6 +195,8 @@ def test_primary_turned_off_with_an_eligible_backup_is_available_on_backup_1(her
     assert s["primary_note"] == ("Primary: Claude Sonnet 5 · Claude subscription (Subscription) "
                                  "is unavailable: turned off")
     assert s["note"] == "Using backup 1: Kimi K3 · Kimi Platform (API)"
+    # The composer's one plain line: why, and which model answers instead.
+    assert s["fallback_note"] == "Claude is turned off, so this uses Kimi K3."
     # No run here: the paid backup counts, pending the approval asked at Start.
     assert s["caveat"] == "Backup 1 is a paid API route: it needs the run’s API spending limit."
     a = seen["agent"]
@@ -332,6 +334,9 @@ def test_the_task_planner_options_and_its_turns_agree(here, monkeypatch):
         assert opts["selected"]["route"] == ("kimi" if off else "claude-code")
         if off:
             assert opts["status"]["primary_note"].endswith("unavailable: turned off")
+            assert opts["status"]["fallback_note"] == "Claude is turned off, so this uses Kimi K3."
+        else:
+            assert opts["status"]["fallback_note"] == ""
 
 
 # ------------------------------------------------------------------ both connections of one provider

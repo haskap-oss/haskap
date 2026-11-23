@@ -670,6 +670,37 @@ def _brief(reason: str, kind: str) -> str:
     return (t[:1].lower() + t[1:]) if t and not t[:2].isupper() else t or "unavailable"
 
 
+# A connection's short name in a sentence: "Claude", "ChatGPT", "GLM Coding Plan".
+def _who(route: str) -> str:
+    a = providers.adapter(route)
+    name = a.name if a is not None else route
+    for tail in (" subscription", " plan"):
+        if name.endswith(tail):
+            return name[: -len(tail)]
+    return name
+
+
+# Why a conversation runs on a backup and on which model, in one plain sentence for the
+# composer: "Claude isn't connected, so this uses GPT-6.1 Sol." ``primary`` and ``used``
+# are ``agent_status`` entries (the first, and the one chosen).
+def fallback_note(primary: dict, used: dict) -> str:
+    who, model = _who(primary.get("route") or ""), used.get("name") or "a backup model"
+    kind = primary.get("kind")
+    if kind in ("not_connected", "rejected", "other_method"):
+        why = f"{who} isn't connected"
+    elif kind == "expired":
+        why = f"{who}'s sign-in has ended"
+    elif kind == "not_installed":
+        why = f"{who} isn't installed"
+    elif kind == "not_permitted":
+        why = f"{who} is turned off"
+    elif kind == "limited":
+        why = f"{who} is at its usage limit"
+    else:
+        why = f"{primary.get('name') or who} can't be used now"
+    return f"{why}, so this uses {model}."
+
+
 # A model family as the setup page names it.
 _FAMILY_WORDS = {"anthropic": "Anthropic", "openai": "OpenAI", "zai": "Z.ai GLM", "moonshot": "Kimi",
                  "deepseek": "DeepSeek", "qwen": "Qwen"}
@@ -681,8 +712,9 @@ _FAMILY_WORDS = {"anthropic": "Anthropic", "openai": "OpenAI", "zai": "Z.ai GLM"
 # nothing outside it is chosen.
 # Inputs: ``rows`` are the entries' ``of`` answers when the caller has them.
 # Returns: {"available", "state", "index", "slot", "route", "model", "entries" (each
-#   judged in this context), "note", "primary_note", "caveat", "independence",
-#   "reason", "summary", "per_candidate"}.
+#   judged in this context), "note", "primary_note", "fallback_note" (on a backup: why,
+#   in one plain sentence, ``fallback_note``), "caveat", "independence", "reason",
+#   "summary", "per_candidate"}.
 def agent_status(profile: str, chain: list[dict], context: Context | None = None, *,
                  rts=None, rows: list[dict] | None = None, needs=None) -> dict:
     from harness.runtime.agent_profiles import BY_ID
@@ -756,7 +788,8 @@ def agent_status(profile: str, chain: list[dict], context: Context | None = None
         e["state"] = "Available" if e["available"] else "Unavailable"
     out: dict = {"available": idx is not None, "state": "Available" if idx is not None else
                  "Unavailable", "index": idx, "slot": None, "route": None, "model": None,
-                 "entries": entries, "note": "", "primary_note": "", "caveat": "",
+                 "entries": entries, "note": "", "primary_note": "", "fallback_note": "",
+                 "caveat": "",
                  "independence": "", "reason": "", "per_candidate": per}
     if entries and not entries[0]["available"]:
         p = entries[0]
@@ -784,6 +817,7 @@ def agent_status(profile: str, chain: list[dict], context: Context | None = None
     out.update(slot=e["slot"], route=e["route"], model=e["model"])
     if idx > 0:
         out["note"] = f"Using backup {idx}: {e['label']}"
+        out["fallback_note"] = fallback_note(entries[0], e)
     if per and len({p["index"] for p in per}) > 1:
         out["note"] = "; ".join(
             f"Reviews {p['candidate']} on " + ("its primary" if p["index"] == 0 else
@@ -816,7 +850,8 @@ def view_of(st: dict) -> dict | None:
         return None
     e = st["entries"][st["index"]]
     return {"index": st["index"], "slot": st["slot"], "route": st["route"], "model": st["model"],
-            "note": st["note"], "primary_note": st["primary_note"], "caveat": st["caveat"],
+            "note": st["note"], "primary_note": st["primary_note"],
+            "fallback_note": st["fallback_note"], "caveat": st["caveat"],
             "label": e["label"], "name": e["name"], "route_name": e["route_name"],
             "route_kind": e["route_kind"]}
 
