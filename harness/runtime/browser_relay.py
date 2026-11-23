@@ -459,6 +459,14 @@ class BrowserService:
         self.limit_result: dict = {}
         self._gate_relay = None
         self.gate_url = ""
+        # macOS: the process the entry's jail leads (``owned_by``), the only tree whose
+        # connections the relay's loopback port serves (``_peer_ok``); loopback is the whole
+        # Mac's, so any other program, of any user, could otherwise read the endpoint from
+        # /json/version and drive the browser. ``_open`` (``open_to_this_mac``) skips the check.
+        self.owner: int | None = None
+        self._owned = threading.Event()
+        self._open = False
+        self._verify = None
         self.visits = 0
         self.stopped_why = ""
         self.gate = None
@@ -515,6 +523,40 @@ class BrowserService:
     #   "" before it is started and on Linux.
     def address(self) -> str:
         return f"127.0.0.1:{self.port}" if MAC and self.port else ""
+
+    # macOS: the jail this relay serves, by the pid its command leads: its connections only,
+    # from now on (as macos_jail.LoopbackRelay.owned_by for its way out).
+    def owned_by(self, pid: int) -> None:
+        self.owner = int(pid)
+        self._owned.set()
+
+    # macOS: serves any connection from this Mac's loopback, for a caller that starts the jail
+    # itself (harness.entries.broker.command), where no process of it can be recognised.
+    def open_to_this_mac(self) -> None:
+        self._open = True
+        self._owned.set()
+
+    # Returns: Whether the connection from loopback port ``peer`` is held by a process of the
+    #   jail the relay serves (``owned_by``, waited for as LoopbackRelay.OWNER_WAIT), read
+    #   from libproc (macos_jail.peer_in_jail); a reading that fails is tried again, then the
+    #   connection is refused.
+    def _peer_ok(self, peer: int) -> bool:
+        from harness.runtime import macos_jail
+
+        if self._open:
+            return True
+        if self.owner is None and not self._owned.wait(macos_jail.LoopbackRelay.OWNER_WAIT):
+            return False
+        if self._open:
+            return True
+        verify = self._verify or macos_jail.peer_in_jail
+        for attempt in range(3):
+            if attempt:
+                time.sleep(0.02)
+            with contextlib.suppress(Exception):
+                if verify(self.owner, int(peer), self.port):
+                    return True
+        return False
 
     # ------------------------------------------------------------------ starting and stopping
 
@@ -1128,6 +1170,15 @@ class BrowserService:
                 # relay: a request with an Origin (every page's) or another Host (a
                 # rebound name) is refused, as Chrome's own --remote-allow-origins does.
                 return connection.respond(403, "refused\n")
+            if MAC:
+                # Loopback is every program's on this Mac, of every user: only the entry's
+                # own jail is served (``_peer_ok``), as its way out's relay serves it alone.
+                try:
+                    peer = int(connection.remote_address[1])
+                except (AttributeError, IndexError, TypeError, ValueError, OSError):
+                    peer = 0
+                if not peer or not self._peer_ok(peer):
+                    return connection.respond(403, "refused: not the entry's sandbox\n")
             if path.startswith("/devtools/browser/"):
                 if path != f"/devtools/browser/{self.endpoint}":
                     return connection.respond(404, "no such endpoint\n")

@@ -22,6 +22,7 @@ import re
 import shutil
 import socket
 import stat
+import sys
 import tempfile
 import time
 from dataclasses import dataclass
@@ -241,11 +242,15 @@ def is_in_use(copy_path: Path) -> bool | None:
         try:
             file_lock.flock(fd, file_lock.SH)
         except BlockingIOError:
+            os.close(fd)
             return True
         except OSError:
-            return None
-        finally:
             os.close(fd)
+            return None
+        # Let it go before closing: Windows expects a locked byte unlocked first.
+        with contextlib.suppress(OSError):
+            file_lock.flock(fd, file_lock.UN)
+        os.close(fd)
         return False
     if holder is None:
         # A lock file that will not parse. "No readable holder" is not "no
@@ -260,6 +265,13 @@ def is_in_use(copy_path: Path) -> bool | None:
         return None
     if pid <= 0:
         return None
+    if sys.platform == "win32":
+        # Never os.kill(pid, 0) there: signal 0 is CTRL_C_EVENT on Windows, sent to the
+        # console's processes (this one included), not a liveness check. The lock is the
+        # copy's, which confined work in it can write, so its pid is anyone's.
+        from harness.runtime import windows_sandbox
+
+        return windows_sandbox.process_alive(pid)
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
@@ -309,7 +321,14 @@ def _write_lock(copy_path: Path, run_id: str) -> None:
     # else's.
     fd = os.open(copy_path / LOCK_NAME, os.O_RDWR | os.O_CREAT | file_lock.NOFOLLOW
                  | file_lock.NONBLOCK | file_lock.CLOEXEC, 0o644)
-    if not stat.S_ISREG(os.fstat(fd).st_mode):
+    # Windows has no O_NOFOLLOW (file_lock.NOFOLLOW): what was opened must be the file at the
+    # lock's place itself, never what a link there (checked out from the repository) leads to.
+    try:
+        here = os.lstat(copy_path / LOCK_NAME)
+    except OSError:
+        here = None
+    if (not stat.S_ISREG(os.fstat(fd).st_mode) or here is None
+            or not stat.S_ISREG(here.st_mode) or not os.path.samestat(os.fstat(fd), here)):
         os.close(fd)
         raise CopyError(f"{copy_path / LOCK_NAME} is not a regular file")
     try:
@@ -345,6 +364,16 @@ def present_result(copy_path: Path, branch: str) -> tuple[bool, str]:
 def release(copy_path: Path) -> None:
     fd = _HELD.pop(str(copy_path), None)
     if fd is None:
+        return
+    if sys.platform == "win32":
+        # Windows deletes no file that is open (os.open shares no delete), so the lock is let
+        # go first; a run that opened the file meanwhile keeps it open, and the delete then
+        # fails and leaves that run's lock file in place.
+        with contextlib.suppress(OSError):
+            file_lock.flock(fd, file_lock.UN)
+        os.close(fd)
+        with contextlib.suppress(OSError):
+            (Path(copy_path) / LOCK_NAME).unlink(missing_ok=True)
         return
     (Path(copy_path) / LOCK_NAME).unlink(missing_ok=True)
     with contextlib.suppress(OSError):

@@ -24,6 +24,11 @@
 - Add Windows pins to each entry's install section. Pinned: gitleaks, osv-scanner, vale,
   opencode (x64 and Arm), opengrep, goose, auto-editor (x64). The rest have no Windows build at
   their pinned version, need a Python shim or Linux-only extras, or are refused on Windows.
+  Also pinned since (PR #16): ruff, shellcheck, typos, pandoc, syft, trivy.
+- Open on Windows, to settle on a real PC: whether a grant's ACL change follows junctions
+  out of the granted folder; harness/anthropic anchored.py opens folders with O_DIRECTORY and
+  dir_fd at import, so repo copies cannot be made on Windows yet; harness/github/drafts.py
+  still locks with fcntl.
 
 ## Testing
 
@@ -35,6 +40,3 @@
 - Run `tests/entries/test_routes_every_entry.py` (every model-calling entry on every connection,
   offline) on a machine with every entry installed. On 2026-11-23 a fresh container could
   install 24 of 91 entries (its network blocked the rest); all 411 cells that ran passed.
-- A clean install of Ubuntu 24.04 (where setup builds its own git) and Debian 13 on a real
-  machine. Ubuntu 25.10 passed in a fresh container on 2026-11-23: setup, start, the owner's
-  setup page, stop, and `tests/installation`.

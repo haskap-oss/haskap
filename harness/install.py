@@ -799,26 +799,29 @@ def _idle_helpers(ui_pid: int) -> set[int]:
 
 # Returns: True when the UI process has a child that is not a zombie and is not
 # one of its idle service helpers (a run or a conversation's turn is under way),
-# or when ps cannot run. The Kimi Code server is a direct child that lingers up
+# or when /proc cannot be read. The Kimi Code server is a direct child that lingers up
 # to IDLE_SECONDS (harness.subscription.kimi_server) after a sign-in or usage
 # read with nothing else running; it is not a run or a conversation, so it does
-# not make the UI busy.
+# not make the UI busy. Read from /proc, not ps: a minimal Debian has no procps.
 def busy(pid: int) -> bool:
     try:
-        out = subprocess.run(["ps", "--ppid", str(pid), "-o", "pid=,stat="], capture_output=True,
-                             text=True, timeout=5, check=False, env=subprocess_env()).stdout
-    except (OSError, subprocess.SubprocessError):
+        entries = os.listdir("/proc")
+    except OSError:
         return True
     helpers = _idle_helpers(pid)
-    for line in out.splitlines():
-        parts = line.split()
-        if len(parts) < 2 or parts[1].startswith("Z"):
+    for name in entries:
+        if not name.isdigit():
             continue
         try:
-            child = int(parts[0])
-        except ValueError:
+            with open(f"/proc/{name}/stat", encoding="utf-8", errors="replace") as f:
+                stat = f.read()
+        except OSError:
+            continue   # ended while listing
+        # "pid (comm) state ppid ...": comm may hold spaces or parentheses.
+        fields = stat.rpartition(")")[2].split()
+        if len(fields) < 2 or fields[1] != str(pid) or fields[0] in ("Z", "X"):
             continue
-        if child not in helpers:
+        if int(name) not in helpers:
             return True
     return False
 

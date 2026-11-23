@@ -529,3 +529,70 @@ def test_the_target_environment_wins_over_the_harnesss(tmp_path):
     assert subprocess_env(cwd=bare)["PATH"].split(":")[0] != str(bare / ".venv" / "bin")
 
 
+
+
+# Checks that on Windows a lock's pid is asked about through the Windows process check and
+#   never through os.kill(pid, 0), which there sends CTRL_C_EVENT to the console's processes
+#   (the lock is the copy's, which confined work in it can write).
+def test_on_windows_liveness_never_signals_the_locks_pid(tmp_path, monkeypatch):
+    import sys
+
+    from harness.runtime import windows_sandbox
+
+    signalled = []
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(os, "kill", lambda *a: signalled.append(a))
+    monkeypatch.setattr(windows_sandbox, "process_alive", lambda pid: pid == 4242)
+    d = tmp_path / "c"
+    d.mkdir()
+    for pid, expected in ((4242, True), (77, False)):
+        (d / repo_copy.LOCK_NAME).write_text(json.dumps(
+            {"run_id": "r", "pid": pid, "host": repo_copy.socket.gethostname()}))
+        assert repo_copy.is_in_use(d) is expected
+    assert signalled == []
+
+
+# Checks that on Windows, where an open file cannot be deleted, release lets the lock go and
+#   closes it before it deletes the lock file, and raises nothing.
+def test_on_windows_release_closes_the_lock_before_deleting_it(tmp_path, monkeypatch):
+    import fcntl
+    import sys
+
+    from harness.runtime import file_lock
+
+    d = tmp_path / "c"
+    d.mkdir()
+    repo_copy._write_lock(d, "run-1")
+    fd = repo_copy._HELD[str(d)]
+    real_unlink = Path.unlink
+
+    def unlink(self, missing_ok=False):
+        try:
+            os.fstat(fd)
+        except OSError:
+            return real_unlink(self, missing_ok=missing_ok)
+        raise PermissionError(32, "The process cannot access the file", str(self))
+
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(Path, "unlink", unlink)
+    monkeypatch.setattr(file_lock, "flock", lambda f, mode: fcntl.flock(f, fcntl.LOCK_UN))
+    repo_copy.release(d)
+    assert str(d) not in repo_copy._HELD
+    assert not (d / repo_copy.LOCK_NAME).exists()
+
+
+# Checks that where open cannot refuse a link (Windows: no O_NOFOLLOW), a link at the lock's
+#   place (one the repository checked out) is still refused and what it leads to is untouched.
+def test_a_link_at_the_locks_place_is_refused_without_o_nofollow(tmp_path, monkeypatch):
+    from harness.runtime import file_lock
+
+    monkeypatch.setattr(file_lock, "NOFOLLOW", 0)
+    victim = tmp_path / "victim.txt"
+    victim.write_text("keep me\n")
+    d = tmp_path / "c"
+    d.mkdir()
+    (d / repo_copy.LOCK_NAME).symlink_to(victim)
+    with pytest.raises(repo_copy.CopyError, match="not a regular file"):
+        repo_copy._write_lock(d, "run-1")
+    assert victim.read_text() == "keep me\n"
+    assert str(d) not in repo_copy._HELD

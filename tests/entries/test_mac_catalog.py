@@ -289,6 +289,58 @@ def test_linux_keeps_its_relay(monkeypatch, tmp_path):
     svc.close()
 
 
+# On a Mac the relay's CDP endpoint is a loopback port, which every program on the Mac (of
+# any user) can reach: only the entry's own jail is served, as its way out's relay serves it
+# alone (macos_jail.LoopbackRelay), never another program that asks /json/version for the
+# endpoint and then drives the browser.
+def test_the_relays_loopback_port_serves_the_entrys_jail_alone(monkeypatch, tmp_path):
+    import http.client
+
+    from harness.runtime import browser_relay, macos_jail
+
+    monkeypatch.setattr(browser_relay, "MAC", True)
+    monkeypatch.setattr(macos_jail.LoopbackRelay, "OWNER_WAIT", 0.2)
+    svc = browser_relay.BrowserService(Path("/bin/true"), record=None, downloads=tmp_path,
+                                       local=True, parent=tmp_path)
+    svc.version = {}
+    asked: list = []
+
+    def verify(owner, peer, port):
+        asked.append((owner, port))
+        return owner == 4242
+
+    svc._verify = verify
+
+    def get() -> tuple[int, bytes]:
+        c = http.client.HTTPConnection("127.0.0.1", svc.port, timeout=5)
+        try:
+            c.request("GET", "/json/version", headers={"Host": f"127.0.0.1:{svc.port}"})
+            r = c.getresponse()
+            return r.status, r.read()
+        finally:
+            c.close()
+
+    try:
+        svc._serve()
+        # No jail named yet, or another one: refused, and the endpoint is never told.
+        status, body = get()
+        assert status == 403 and svc.endpoint.encode() not in body
+        svc.owned_by(1111)
+        status, body = get()
+        assert status == 403 and svc.endpoint.encode() not in body
+        assert asked and asked[-1] == (1111, svc.port)
+        # The entry's own jail is served.
+        svc.owned_by(4242)
+        status, body = get()
+        assert status == 200 and svc.endpoint.encode() in body
+        # A caller that starts the jail itself (broker.command) opens it to this Mac.
+        svc.owned_by(1111)
+        svc.open_to_this_mac()
+        assert get()[0] == 200
+    finally:
+        svc.close()
+
+
 def test_the_relay_is_refused_inside_a_confined_worker(monkeypatch, tmp_path):
     from harness.runtime import browser_relay, macos_exec
 

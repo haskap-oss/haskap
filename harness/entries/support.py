@@ -442,7 +442,7 @@ def workspace_skills_refusal(m: EntryManifest, compute: str = "local") -> str:
 # Returns: Every refusal ``m`` declares beside its matrix, for its page: [{"what", "why"}]:
 #   each entry point that takes one connection, a second connection on a machine,
 #   skills from the working copy on a machine (a host agent), and the platforms it
-#   runs on when not every one.
+#   runs on when not every one of DEFAULT_PLATFORMS.
 def declared(m: EntryManifest) -> list[dict]:
     out = []
     if m.kind == "host-agent":
@@ -456,9 +456,11 @@ def declared(m: EntryManifest) -> list[dict]:
                             "why": f"It takes one connection: {p.one_connection}"})
         out.append({"what": "A second connection on a machine",
                     "why": second_refusal(m, compute="machine")})
-    from harness.entries.manifest import PLATFORMS
+    from harness.entries.manifest import DEFAULT_PLATFORMS
 
-    if set(m.platforms) != set(PLATFORMS):
+    # Windows is never assumed (manifest.DEFAULT_PLATFORMS): an entry that runs on every
+    # other platform has no limit to declare, as before Windows was a platform.
+    if not set(DEFAULT_PLATFORMS) <= set(m.platforms):
         out.append({"what": "Where it runs",
                     "why": "Only on " + platforms_name(m.platforms)})
     return out
