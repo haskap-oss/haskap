@@ -110,6 +110,9 @@ sandbox:
 compute:
   local: true
   machine: true
+  # No macOS Intel wheels: cryptography, onnxruntime and pikepdf publish macOS wheels for
+  # Apple silicon only, and on it pikepdf's wheel needs macOS 15 or newer.
+  platforms: [linux-x64, linux-arm64, darwin-arm64]
   gpu: none
   memory_mb: 3072
 controls:
