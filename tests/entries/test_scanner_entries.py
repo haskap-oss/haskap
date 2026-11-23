@@ -61,17 +61,20 @@ class _NoGrant:
 # checks and jail, outputs collected and checked, the adapter's reading of its exit.
 # ``gate`` (a way_out.HostsGate made under the run's /tmp by ``make_gate(ptmp)``) is the
 # jail's way out for an entry with network.hosts; ``env`` and ``ro`` are added to the plan
-# (a stand-in's certificate authority).
+# (a stand-in's certificate authority); ``point_id`` names the entry point (the first by
+# default) and ``inputs`` its inputs (a task's file).
 # Returns: (the Outcome, the outputs folder, the gate or None).
 def scan(entry_id: str, workspace: Path, run_dir: Path, *, make_gate=None,
-         env: dict[str, str] | None = None, ro: tuple[Path, ...] = ()):
+         env: dict[str, str] | None = None, ro: tuple[Path, ...] = (),
+         point_id: str | None = None, inputs: dict[str, Path] | None = None):
     entry = registry.entries()[entry_id]
-    point = entry.manifest.entry_points[0]
+    point = next(p for p in entry.manifest.entry_points if point_id in (None, p.id))
     out, scratch = run_dir / "out", run_dir / "scratch"
     for d in (out, scratch):
         d.mkdir(parents=True, exist_ok=True)
     ctx = RunContext(entry=entry, entry_point=point, install_dir=install.installed(entry),
-                     workspace=workspace, outputs_dir=out, scratch=scratch, inputs={},
+                     workspace=workspace, outputs_dir=out, scratch=scratch,
+                     inputs=inputs or {},
                      connection="api_key", model="", proxy_port=broker.PROXY_PORT,
                      proxy_token="")
     plan = entry_run.load_runner(entry).prepare(ctx)

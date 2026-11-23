@@ -5,7 +5,7 @@ an adapter written and tested ahead of time. The project does the work; Haskap g
 same controls as every other entry: a sandbox, your connections and limits, a check before
 every command, checks on what it produced, your approval, and credit to the project.
 
-`harness entries list` lists the 91 catalog entries in `adapters/index.yaml`; the table below
+`harness entries list` lists the 98 catalog entries in `adapters/index.yaml`; the table below
 also names four of the six adapters kept but not listed. The other two are gastown, replaced on
 the teams shelf by its successor Gas City (its polecats would be Codex's interactive terminal on
 the ChatGPT plan), and ai-scientist-v3, which is not in `adapters/index.yaml`. The catalog puts each listed one on the shelf (and group) its
@@ -29,7 +29,12 @@ manifest names; within a group the cards are ordered by their GitHub stars, most
 | [gitleaks](https://github.com/gitleaks/gitleaks) v8.30.1 | Finds leaked secrets in the working copy; secrets redacted | MIT | Yes |
 | [opengrep](https://github.com/opengrep/opengrep) v1.33.1 | Matches the code against a pinned set of security rules | LGPL-2.1-only, run unmodified | Yes |
 | [OSV-Scanner](https://github.com/google/osv-scanner) v2.7.0 | Known vulnerabilities in dependencies, from osv.dev's live database | Apache-2.0 | Yes |
+| [Syft](https://github.com/anchore/syft) v1.57.2 | The working copy's packages as a software bill of materials (SPDX JSON and CycloneDX JSON), read from its lockfiles and manifests; offline, update check off, no vulnerability lookup | Apache-2.0 | Yes |
+| [Trivy](https://github.com/aquasecurity/trivy) v0.76.2 | Insecure settings in Dockerfiles, Kubernetes manifests, Helm, Terraform and CloudFormation: its built-in misconfiguration checks only, offline (no database or check update); a pin well after its March 2026 supply-chain compromise; can act as a check | Apache-2.0 | Yes |
 | [lychee](https://github.com/lycheeverse/lychee) v0.24.2 | Broken links in the working copy's documents: between its own files, offline, or its web links too (public pages, within the run's web limit) | Apache-2.0 OR MIT | Yes |
+| [ruff](https://github.com/astral-sh/ruff) 0.17.6 | Lint my Python: syntax errors, undefined names, unused imports and likely bugs (Ruff's defaults plus flake8-bugbear and Pylint's errors); can act as a check | MIT | Yes |
+| [ShellCheck](https://github.com/koalaman/shellcheck) v0.11.0 | Lint my shell scripts: quoting, word splitting, portability and likely bugs; can act as a check | GPL-3.0-or-later, run unmodified | Yes |
+| [typos](https://github.com/crate-ci/typos) v1.52.2 | Find misspellings in my code, docs and file names, from a dictionary of known ones; can act as a check | MIT OR Apache-2.0 | Yes |
 | [Bandit](https://github.com/PyCQA/bandit) 1.9.4 | Check my Python for security mistakes: every Python file checked with all its plugins; can act as a check | Apache-2.0 | Yes |
 | [GuardDog](https://github.com/DataDog/guarddog) v3.2.0 | Check my project's dependencies for malware: every dependency its dependency files name, downloaded from its registry, and each package the working copy holds, checked with its rules; can act as a check | Apache-2.0 | Yes |
 | [mutmut](https://github.com/boxed/mutmut) 3.8.1 | How good are my tests? A mutation score and each mutant the tests miss, from the project's own tests run in a copy | BSD-3-Clause | Yes |
@@ -67,11 +72,13 @@ manifest names; within a group the cards are ordered by their GitHub stars, most
 | [Lighthouse CI](https://github.com/GoogleChrome/lighthouse-ci) v0.16.1 | Check how my site performs and looks: Lighthouse's scores for each page, asserted against its recommended preset, offline; can act as a check | Apache-2.0 (Lighthouse 13.6.0 Apache-2.0) | Yes (Linux x86-64) |
 | [DuckDB](https://github.com/duckdb/duckdb) v2.0.0 | Ask my data with SQL: your SQL over the CSV, Parquet, JSON, Excel, SQLite, Avro, Delta, Iceberg, Lance, Vortex and spatial files you give it, the answer as result.csv; no model, offline | MIT | Yes (Linux x86-64 and arm64) |
 | [OCRmyPDF](https://github.com/ocrmypdf/OCRmyPDF) v17.14.1 | Make a scanned PDF searchable: a text layer added with Tesseract 5.5.0 (English by default, 16 more languages on request), and the text on its own; no model, offline | MPL-2.0 (Tesseract Apache-2.0, Leptonica BSD-2-Clause, fpdf2 and img2pdf LGPL-3.0) | Yes (Linux x86-64) |
+| [Pandoc](https://github.com/jgm/pandoc) 3.14 | Turn my Markdown into a Word, web or e-book document: the working copy's Markdown (or a file the task names) as .docx, one standalone .html page or .epub; in pandoc's own sandbox mode (nothing fetched, no filter run), no PDF, no model | GPL-2.0-or-later, run unmodified | Yes |
 | [Excalidraw](https://github.com/excalidraw/cli) d1e716f (Excalidraw CLI 0.3.0, skill pack) | Draw an editable diagram: written as Mermaid, turned into an editable .excalidraw scene by Excalidraw's own CLI and rendered as SVG and PNG, offline | MIT (Chrome Headless Shell and Node run unmodified) | Yes (Linux x86-64) |
 | [Manim](https://github.com/ManimCommunity/manim) v0.22.1 (skill pack) | Animate a math explainer video: the animation written as a Manim scene in Python (shapes, graphs, LaTeX equations, text, code, 3D, camera moves) and rendered to MP4 by Manim's own `manim` on Manim's official image (by digest), offline | MIT (its image: Python, Cairo, Pango, PyAV's FFmpeg libraries and TeX Live under their own free licences, run unmodified; ctex and Fandol from TeX Live, LPPL and GPL) | Yes (Linux x86-64, on this computer) |
 | [MLT](https://github.com/mltframework/mlt) v7.42.0 (skill pack) | Edit my footage on a timeline: the edit written as an MLT XML project (tracks, cuts, transitions, filters, titles, audio mixing) and rendered to MP4 by MLT's `melt` on the MLT project's own image (by digest), offline | LGPL-2.1 (its image: FFmpeg, frei0r, Rubber Band and its audio plugins GPL, Qt 6 LGPL-3.0, run unmodified) | Yes (Linux x86-64, on this computer) |
 | [Penpot](https://github.com/penpot/penpot) 2.19.2 (skill pack) | Design a screen, post or flyer: each design built on a board in a real Penpot of its own, through Penpot's own MCP server, then every board exported by Penpot as PNG, SVG and PDF, with a .penpot file to keep editing; Penpot runs from its official images (by digest) on a private network for the run, offline | MPL-2.0, run unmodified (its images: PostgreSQL License, Valkey BSD-3-Clause, Node, nginx, OpenJDK and Chromium under their own free licences) | Yes (Linux x86-64, on this computer) |
 | [Motion Canvas](https://github.com/motion-canvas/motion-canvas) v3.17.2 (skill pack) | Animate a video in code: the animation written as a Motion Canvas project in TypeScript (shapes, text, code, LaTeX, media, tweens) and rendered to MP4 by Motion Canvas's own editor in the pinned Chrome | MIT (its FFmpeg build GPL-3.0; Chrome Headless Shell and Node run unmodified) | Yes (Linux x86-64) |
+| [HyperFrames](https://github.com/heygen-com/hyperframes) v0.9.85 (skill pack) | Make a video from HTML: the video written as an HTML composition (scenes, text, media and sound on a timeline, animated with CSS and GSAP), checked and rendered to MP4 by HyperFrames's own CLI in the pinned Chrome and FFmpeg | Apache-2.0 (Chrome Headless Shell and Node run unmodified; FFmpeg GPL-3.0-or-later) | Yes (Linux x86-64) |
 | [VHS](https://github.com/charmbracelet/vhs) v0.12.1 (skill pack) | Record a terminal demo: a tape written for the demo (what to type, the waits, the terminal's size, font and theme) and recorded by VHS in a real terminal as a GIF and an MP4, with stills, offline | MIT (ttyd MIT; its FFmpeg build GPL-3.0; Chrome Headless Shell run unmodified) | Yes (Linux x86-64) |
 | [UI/UX Pro Max](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill) v2.15.0 (skill pack, part) | Make my app look professional: its design rules and its offline search of styles, palettes, font pairings and UX guidelines | MIT | Yes |
 | [Impeccable](https://github.com/pbakaus/impeccable) skill-v4.10.0 (skill pack, part) | Design or polish my app's interface: its design director's playbooks (shape, critique, audit, polish, bolder, quieter, typography, layout, colour, motion, UX copy, responsive, hardening) and its craft floor, with its whole engine (installed from its release, pinned by sha256): live mode, variants, its detector, screenshots, saved reports, direction roll, image generation and the comp-led build. Risk: High (it reaches Impeccable's service, Google Fonts and public pages) | Apache-2.0 (its engine Apache-2.0; Chrome Headless Shell BSD-3-Clause) | Yes |
@@ -573,6 +580,12 @@ repairs the file, declares PDF/A and validates what it wrote. Ghostscript (AGPL-
 installed, so a PDF that only Ghostscript's colour conversion or font embedding could make
 PDF/A fails plainly instead of being converted.
 
+**Pandoc** converts the Markdown of the working copy (a `file: docs/guide.md` task line names one file; `title:` sets the title) into `.docx`, a standalone `.html` page with its styles built in, or `.epub`. It runs with its own `--sandbox`, which limits it to reading the files it is given: nothing is fetched, no include or data file is read and no Lua filter runs (the adapter passes none, and a filter or reference document in the working copy is never named). Images the Markdown refers to, local or remote, are therefore left out with a warning, written to `pandoc-log.json`. PDF is not offered: it needs a LaTeX or other PDF engine, which is not installed.
+
+**Syft** lists the working copy's packages from its lockfiles and manifests as `sbom.spdx.json` and `sbom.cdx.json`, offline. Its update check is off (`SYFT_CHECK_FOR_APP_UPDATE=false`) and it is given a configuration file of its own, so a `.syft.yaml` in the working copy is not read. It does not look up vulnerabilities.
+
+**Trivy** runs only its misconfiguration scan (`trivy config`) with the checks built into the pinned release: no vulnerability database, check bundle or version information is fetched, and telemetry is off. The pin (v0.76.2) postdates the March 2026 compromise of Trivy's v0.69.4 release and `trivy-action` tags; its sha256 is upstream's checksums file's and was also computed here. The working copy's `trivy.yaml` and `.trivyignore` are not read; an inline `# trivy:ignore:<id>` comment in a scanned file is part of Trivy's own file format and is still honoured.
+
 **Spec Kit** runs `specify init` on the working copy: `.specify/` (templates, scripts,
 constitution) and its nine /speckit commands for the agent the task names
 (`integration: claude`, the default, `codex` or `opencode`). Its result is a code change,
@@ -828,7 +841,9 @@ repository's own ignore files, configuration and inline allow comments are not h
 
 Installing one downloads the project's own release build for your computer and checks it
 against its pinned sha256 before unpacking it. The sha256 comes from the project's
-published checksums, or for opengrep from its release signature. Nothing downloaded runs
+published checksums, or for opengrep from its release signature (ruff's from its `.sha256`
+files; ShellCheck and typos publish none, so theirs is the hash of the release as it was read
+when pinned). Nothing downloaded runs
 while installing (`install.method: release`).
 
 **Reading the public web.** An entry that must read arbitrary public pages itself declares
@@ -868,6 +883,13 @@ It is not given to a container entry yet.
 
 * **Bandit** checks every Python file with all its plugins, its findings as SARIF.
 * **markdownlint-cli2** checks every Markdown file with markdownlint's default rules.
+* **ruff** checks every Python file with `--isolated` and a rule set of Haskap's own: its
+  defaults (E4, E7, E9 and F) plus flake8-bugbear (B, without B008 and B905) and Pylint's
+  errors (PLE).
+* **ShellCheck** checks every shell script (a `.sh`, `.bash` or `.ksh` file, or a file whose
+  first line is a sh, bash, dash, ksh or ash shebang) with `--norc`, every severity.
+* **typos** checks the words and file names of the working copy with `--isolated` and its
+  own dictionary.
 * **Vale** checks every Markdown and text file with its own rules and the pinned Microsoft
   style, every alert reported (suggestions as notes). A task line `styles: Google,
   write-good` picks others it has pinned: Google, write-good, proselint, Readability and
@@ -898,9 +920,11 @@ It is not given to a container entry yet.
   run's grant, for tests of the targets still uncovered before the search and each time it
   stalls, at most four times a module. The module's source goes to the model.
 
-The four linters and scanners can act as checks. As with the other scanners, the checked
+The linters and scanners can act as checks. As with the other scanners, the checked
 project's own settings and inline "ignore" comments are not honoured: Bandit's `# nosec`
-and `.bandit`, markdownlint's configuration files and disable comments, and Vale's
+and `.bandit`, ruff's configuration files and `# noqa` comments, typos' `_typos.toml`,
+ShellCheck's `.shellcheckrc` (its own `# shellcheck disable=` comments have no option to
+ignore them, so they are honoured), markdownlint's configuration files and disable comments, and Vale's
 `.vale.ini` and `<!-- vale off -->` comments. (The prose tools read a copy of the
 project's prose, where Haskap's configuration is the only one.) mutmut and Pynguin run the
 project's own code, so every program it starts is checked at the kernel before it runs. A
@@ -1161,6 +1185,15 @@ pinned Chrome at `?render` and renders by itself, and its FFmpeg exporter writes
 LaTeX is MathJax, offline. It reaches only Google Fonts, for the fonts its editor and a
 project load; its editor's update check is refused.
 
+**HyperFrames** gives its host HyperFrames 0.9.85 (its CLI, with its render engine), the pinned
+Chrome Headless Shell and the pinned FFmpeg. Its host writes the video as an HTML composition
+in the working copy, runs `hyperframes lint`, `check` and `snapshot` on it, and renders it with
+`hyperframes render`: Chrome draws each frame and FFmpeg encodes the MP4. The brief sets
+HyperFrames's own `HYPERFRAMES_BROWSER_PATH`, `HYPERFRAMES_FFMPEG_PATH` and
+`HYPERFRAMES_FFPROBE_PATH` to the pinned programs, and its telemetry, update check and
+downloads are off (`pack.env`). It has no network: the GSAP script a composition names by its
+usual address is served by the renderer, and fonts and pictures must be files in the project.
+
 **VHS** gives its host VHS 0.12.1 with its pinned ttyd, Chrome Headless Shell and FFmpeg. Its
 host writes a tape for the demo in the working copy and runs `vhs` on it: VHS plays the tape
 in ttyd, a real terminal served on the jail's own loopback, takes each frame from the pinned
@@ -1269,7 +1302,7 @@ diagram, a 3D model, a game build) gets Haskap's general checks:
   "tolerance": 0.001}`.
 
 **Entries as checks.** An entry point whose manifest declares `check: {findings: <output>}`
-(gitleaks, Opengrep, OSV-Scanner and lychee today) can run as a check:
+(gitleaks, Opengrep, OSV-Scanner, lychee, Trivy, ruff, ShellCheck and typos today) can run as a check:
 `{"type": "entry", "entry": "lychee", "entry_point": "check", "check": {"of": ["report"],
 "fail_at": "warning"}}`. It checks the outputs of the steps in `of`, or the working copy when
 `of` is empty. Its SARIF findings decide: any finding at `fail_at` or above (error, warning
@@ -1834,7 +1867,7 @@ after `kind:`; a listed entry without a shelf is refused. Then list its id in
 `adapters/index.yaml` under its shelf and group's comment, where it should appear on the
 shelf.
 
-| `shelf` | Title | `group` (only on these two shelves) |
+| `shelf` | Title | `group` (only on the shelves that have groups) |
 |---|---|---|
 | `software` | Build software | `coding-agents` Coding agents, `skills` Skills for your coding agent, `teams` Teams of agents, `testing` Testing |
 | `content` | Create content | `video` Video, `audio` Voice, podcasts and music, `slides` Slides, `diagrams` Diagrams, `design-copy` Design and copy |
@@ -1842,7 +1875,7 @@ shelf.
 | `research` | Research and science | none |
 | `docs` | Documents and data | none |
 | `secure` | Secure it | none |
-| `quality` | Review docs, pages and changes | none |
+| `quality` | Review docs, pages and changes | `docs` Docs and writing, `pages` Web pages and changes, `lint` Code and scripts |
 
 ### Its graph
 

@@ -35,6 +35,7 @@ entries:
   # content / video
   - manim
   - motion-canvas
+  - hyperframes
   - moneyprinter-turbo
   - mlt
   - auto-editor
@@ -94,6 +95,7 @@ entries:
   - duckdb
   - bambooai
   - knowledge-work-data
+  - pandoc
   # secure
   - gitleaks
   - opengrep
@@ -102,6 +104,8 @@ entries:
   - codeql
   - burp-suite
   - osv-scanner
+  - syft
+  - trivy
   - guarddog
   - codex-security
   - zaproxy
@@ -111,6 +115,9 @@ entries:
   - vale
   - markdownlint-cli2
   - lychee
+  - ruff
+  - shellcheck
+  - typos
   - lighthouse-ci
   - axe-core
   - pr-agent

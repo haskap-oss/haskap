@@ -1,0 +1,146 @@
+# ruff: lints the working copy's Python (errors, undefined names, unused imports and a few
+# bug-finding families), run as itself from its own pinned release build. It calls no model.
+schema: 1
+id: ruff
+name: ruff
+summary: >-
+  A Python linter: it reads every Python file of the working copy (scripts, modules and
+  notebooks) and reports each mistake it finds by its own rules: syntax errors, undefined
+  names, unused imports, likely bugs (flake8-bugbear) and Pylint's error rules. The checked
+  project's own ruff settings and `# noqa` comments are not honoured.
+outcome: Lint my Python code
+kind: own-client
+shelf: quality
+group: lint
+upstream:
+  repo: https://github.com/astral-sh/ruff
+  commit: a7ba68b4919e56b6af949a42b2da38fe4eec67a9
+  tag: 0.17.6
+  licence: MIT
+  licence_files: [LICENSE]
+  authors: Astral Software Inc. and the ruff contributors
+source:
+  path: catalog_upstream/ruff
+install:
+  method: release
+  # The project's own musl builds (statically linked) and Apple builds, each sha256 checked
+  # against the .sha256 file it publishes beside it (and its sha256.sum). Each archive's one
+  # top folder is named by platform, so it is left out.
+  release:
+    linux-x64:
+      url: https://github.com/astral-sh/ruff/releases/download/0.17.6/ruff-x86_64-unknown-linux-musl.tar.gz
+      sha256: 3c8d5a4264558df8b1587ce32409b658069b6a1ef5bfe4d279431eb1db62a183
+      unpack: tar.gz
+      strip: 1
+    linux-arm64:
+      url: https://github.com/astral-sh/ruff/releases/download/0.17.6/ruff-aarch64-unknown-linux-musl.tar.gz
+      sha256: dc96feed20df78c9498106cd2483e710a4db8b00b13a75954b2a37bc9f61e65c
+      unpack: tar.gz
+      strip: 1
+    darwin-x64:
+      url: https://github.com/astral-sh/ruff/releases/download/0.17.6/ruff-x86_64-apple-darwin.tar.gz
+      sha256: 5e554db9c2663e1b84911446cab0a9fd4aa6d9a14dc751a4869d2f92209dcb70
+      unpack: tar.gz
+      strip: 1
+    darwin-arm64:
+      url: https://github.com/astral-sh/ruff/releases/download/0.17.6/ruff-aarch64-apple-darwin.tar.gz
+      sha256: 72a886253072cd1bb6a5978a33a5a7add848ee315a8b0f1589f164a11c26328d
+      unpack: tar.gz
+      strip: 1
+    # Windows: the project's own zips of the same release, each sha256 equal to the .sha256 file upstream publishes beside it.
+    windows-x64:
+      url: https://github.com/astral-sh/ruff/releases/download/0.17.6/ruff-x86_64-pc-windows-msvc.zip
+      sha256: 00c5d5793d308e8575b16b7303527110dd49bd02d46db0a8668b0eefdca14c2e
+      unpack: zip
+    windows-arm64:
+      url: https://github.com/astral-sh/ruff/releases/download/0.17.6/ruff-aarch64-pc-windows-msvc.zip
+      sha256: fdb5146498cd30b7af288c8becab610a30aa7d300d899927347f49e99766dd85
+      unpack: zip
+  program: ruff
+  programs:
+    windows-x64: ruff.exe
+    windows-arm64: ruff.exe
+entry_points:
+  - id: check
+    summary: Lints every Python file of the working copy.
+    argv: [ruff, check]
+    outputs:
+      # SARIF 2.1.0 written by ruff itself (--output-format sarif), checked by the runner.
+      - {name: findings, kind: scan-findings, glob: findings.sarif.json}
+    timeout_s: 1800
+    # It can act as a check of a result or the working copy; its findings decide it.
+    check: {findings: findings}
+models:
+  protocol: none
+  connections:
+    api_key: unsupported
+    openrouter: unsupported
+    local: unsupported
+    claude_sub: unsupported
+    chatgpt_sub: unsupported
+    kimi_sub: unsupported
+    glm_sub: unsupported
+    copilot_sub: unsupported
+network:
+  models: proxy-only
+  search: none
+sandbox:
+  workspace: ro
+compute:
+  local: true
+  machine: true
+  gpu: none
+  memory_mb: 1024
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search: blocked
+  risky_commands: no-commands
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R0
+  reasons:
+    - Reads the working copy read-only and writes only its findings; calls no model, reaches no network and runs no command of its own.
+tests:
+  offline: [tests/entries/test_lint_entries.py]
+# Its own steps, from ruff (crates/ruff/src/commands/check.rs: check; crates/ruff_linter/src/
+# linter.rs: check_path, lint_only; crates/ruff_linter/src/rules/: the rules), as this adapter
+# runs it (runner.py: ruff check --isolated, E4, E7, E9, F, B and PLE without B008 and B905,
+# `# noqa` ignored, no cache, no fixes, SARIF). No model; no rounds.
+graph:
+  rows:
+    - id: read
+      label: Read
+      steps:
+        - id: files
+          kind: tool
+          label: Finds files
+          note: Python and notebooks
+          does: Walks the folder for Python files (.py, .pyi and notebooks), skipping its default excluded folders (virtual environments, node_modules, caches).
+    - id: check
+      label: Check
+      steps:
+        - id: parse
+          kind: tool
+          label: Parses each file
+          note: In parallel
+          does: Parses each file into a syntax tree, in parallel; a syntax error is itself a finding.
+        - id: rules
+          kind: check
+          label: Its rules
+          note: E, F, B and PLE
+          does: Runs the selected rules on each file's tree and tokens, and reports each violation.
+    - id: write
+      label: Write
+      steps:
+        - id: findings
+          kind: tool
+          label: Findings
+          note: Each violation
+          does: Writes each violation with its rule, file and line.
+  edges:
+    - {from: files, to: parse}
+    - {from: parse, to: rules}
+    - {from: rules, to: findings}

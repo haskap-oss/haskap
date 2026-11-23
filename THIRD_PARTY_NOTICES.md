@@ -644,9 +644,33 @@ LangSmith tracing is never turned on.
 * **OSV-Scanner** 2.7.0. Google LLC. Apache-2.0. Its source is in catalog_upstream/osv-scanner
   (github.com/google/osv-scanner, commit bfe2f84abd2f09fe0b83ba7f6dad40d296762f40). It queries
   osv.dev at run time; no vulnerability data is pinned or redistributed.
+* **Syft** 1.57.2. Copyright (c) Anchore, Inc. Apache-2.0. The release binary is downloaded
+  from github.com/anchore/syft at install, not redistributed; its source is in
+  catalog_upstream/syft (commit 1a72047fd46c72e0a12ee77e24b23d2316753d08, the v1.57.2 tag).
+* **Trivy** 0.76.2. Copyright (c) Aqua Security Software Ltd. and the Trivy contributors.
+  Apache-2.0. The release binary is downloaded from github.com/aquasecurity/trivy at install,
+  not redistributed; its source is in catalog_upstream/trivy (commit
+  3f6334d223b52188324af3b9923b4249cd206652, the v0.76.2 tag, a release after its March 2026
+  supply-chain compromise).
+* **Pandoc** 3.14. Copyright (C) 2006-2024 John MacFarlane. GPL-2.0-or-later, run unmodified
+  as a separate program. The release binary is downloaded from github.com/jgm/pandoc at
+  install, not redistributed; the corresponding source is in catalog_upstream/pandoc (commit
+  3dde36a9ddd68b8677397d9c59c891d9b8763b89, the 3.14 tag).
 * **lychee** 0.24.2. Copyright (c) 2022 The lychee maintainers. Apache-2.0 OR MIT. Its source
   is in catalog_upstream/lychee (github.com/lycheeverse/lychee, commit
   2bba271688c1abb1503097a064e6c3bc1d1b6a9b, the lychee-v0.24.2 tag).
+* **ruff** 0.17.6. Copyright (c) 2022 Charles Marsh. MIT. Run unmodified from its release
+  binary, downloaded from github.com/astral-sh/ruff at install, not redistributed; its source is
+  in catalog_upstream/ruff (commit a7ba68b4919e56b6af949a42b2da38fe4eec67a9, the 0.17.6 tag).
+* **ShellCheck** 0.11.0. Copyright 2012-2022 Vidar Holen and contributors. GPL-3.0-or-later
+  (copyleft). Run unmodified from its release binary, downloaded from
+  github.com/koalaman/shellcheck at install, not redistributed or linked into Haskap. The
+  corresponding source is at that address, commit aac0823e6b58f8a499e856e93738082691cbf212,
+  the v0.11.0 tag (also in catalog_upstream/shellcheck).
+* **typos** 1.52.2. Copyright (c) Individual contributors. MIT OR Apache-2.0. Run unmodified
+  from its release binary, downloaded from github.com/crate-ci/typos at install, not
+  redistributed; its source is in catalog_upstream/typos (commit
+  276087d9a4f06398b3e04825487805e2d7375888, the v1.52.2 tag).
 * **axe-core** 4.14.0. Copyright (c) Deque Systems, Inc. MPL-2.0, run unmodified from its npm
   release (the corresponding source is at github.com/dequelabs/axe-core, commit
   e797173108eadfa4355fe06af331791734e1757f, also in catalog_upstream/axe-core), with puppeteer-core
@@ -1328,6 +1352,15 @@ Apache-2.0, above), read unmodified from that pack's pinned source.
     x86-64 builds of FFmpeg 4.1 and FFprobe (GPL-3.0), which its video exporter runs.
   * It renders in Chrome Headless Shell 156.0.8078.4 and runs on Node 24.21.0, the same
     pinned builds as Playwright Test (see there).
+* **HyperFrames** v0.9.85 (HeyGen and the HyperFrames contributors): Apache-2.0,
+  https://github.com/heygen-com/hyperframes; its source is in `catalog_upstream/hyperframes` at
+  commit a4d96cdb312ee2c5647ad3ecc2bd7b6cdb49aeb5 (the v0.9.85 tag).
+  * Run unmodified from the npm registry (`adapters/hyperframes_adapter/package-lock.json`): the
+    `hyperframes` 0.9.85 package (Apache-2.0) and the packages its lockfile names (MIT, ISC,
+    Apache-2.0, BSD-3-Clause, CC0-1.0 for mdn-data), with puppeteer-core and esbuild.
+  * It renders in Chrome Headless Shell 156.0.8078.4 and runs on Node 24.21.0, the same pinned
+    builds as Playwright Test (see there), and encodes with FFmpeg and FFprobe 9.0.2
+    (GPL-3.0-or-later, from the PyPI wheel portable-ffmpeg-full 0.5.0 Haskap pins; see FFmpeg).
 * **VHS** v0.12.1 (Charmbracelet, Inc): MIT, https://github.com/charmbracelet/vhs; its source
   is in `catalog_upstream/vhs` at commit 24fa2254a9806091e6ee6a980e9f3bcfe0a9ba53 (the v0.12.1 tag).
   Its release build (Go, with go-rod, MIT, and its other Go modules under MIT, BSD and

@@ -1,0 +1,142 @@
+# shellcheck: lints the working copy's shell scripts, run as itself from its own pinned release
+# build. It calls no model.
+schema: 1
+id: shellcheck
+name: ShellCheck
+summary: >-
+  A shell script linter: it reads every shell script of the working copy (a .sh, .bash or .ksh
+  file, or a file whose first line is a sh, bash, dash, ksh or ash shebang) and reports each
+  mistake it finds by its own checks: quoting, word splitting, portability, and likely bugs.
+  The checked project's own .shellcheckrc is not read.
+outcome: Lint my shell scripts
+kind: own-client
+shelf: quality
+group: lint
+upstream:
+  repo: https://github.com/koalaman/shellcheck
+  commit: aac0823e6b58f8a499e856e93738082691cbf212
+  tag: v0.11.0
+  licence: GPL-3.0-or-later
+  licence_files: [LICENSE]
+  authors: Vidar Holen and the ShellCheck contributors
+source:
+  path: catalog_upstream/shellcheck
+install:
+  method: release
+  # The project's own builds (statically linked on Linux), each sha256 checked when pinned. It
+  # publishes no checksum file, so each is the sha256 of the release asset as downloaded.
+  # Each archive's one top folder is named by version, so it is left out. A GPL-3.0 program run
+  # unmodified, as itself: nothing of it is linked into or bundled with Haskap.
+  release:
+    linux-x64:
+      url: https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.linux.x86_64.tar.xz
+      sha256: 8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198
+      unpack: tar.xz
+      strip: 1
+    linux-arm64:
+      url: https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.linux.aarch64.tar.xz
+      sha256: 12b331c1d2db6b9eb13cfca64306b1b157a86eb69db83023e261eaa7e7c14588
+      unpack: tar.xz
+      strip: 1
+    darwin-x64:
+      url: https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.darwin.x86_64.tar.xz
+      sha256: 3c89db4edcab7cf1c27bff178882e0f6f27f7afdf54e859fa041fca10febe4c6
+      unpack: tar.xz
+      strip: 1
+    darwin-arm64:
+      url: https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.darwin.aarch64.tar.xz
+      sha256: 56affdd8de5527894dca6dc3d7e0a99a873b0f004d7aabc30ae407d3f48b0a79
+      unpack: tar.xz
+      strip: 1
+    # Windows: the project's own zips of the same release, upstream publishes no checksum file; sha256 computed when pinned.
+    windows-x64:
+      url: https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.zip
+      sha256: 8a4e35ab0b331c85d73567b12f2a444df187f483e5079ceffa6bda1faa2e740e
+      unpack: zip
+  program: shellcheck
+  programs:
+    windows-x64: shellcheck.exe
+entry_points:
+  - id: check
+    summary: Lints every shell script of the working copy.
+    argv: [shellcheck, --norc, --format=json1]
+    outputs:
+      # SARIF 2.1.0, written by the adapter from ShellCheck's own json1 report.
+      - {name: findings, kind: scan-findings, glob: findings.sarif.json}
+    timeout_s: 1800
+    # It can act as a check of a result or the working copy; its findings decide it.
+    check: {findings: findings}
+models:
+  protocol: none
+  connections:
+    api_key: unsupported
+    openrouter: unsupported
+    local: unsupported
+    claude_sub: unsupported
+    chatgpt_sub: unsupported
+    kimi_sub: unsupported
+    glm_sub: unsupported
+    copilot_sub: unsupported
+network:
+  models: proxy-only
+  search: none
+sandbox:
+  workspace: ro
+compute:
+  local: true
+  machine: true
+  gpu: none
+  memory_mb: 1024
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search: blocked
+  risky_commands: no-commands
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R0
+  reasons:
+    - Reads the working copy read-only and writes only its findings; calls no model, reaches no network and runs no command of its own.
+tests:
+  offline: [tests/entries/test_lint_entries.py]
+# Its own steps, from ShellCheck (shellcheck.hs: main; src/ShellCheck/Checker.hs: checkScript;
+# Parser.hs: parseScript; Analyzer.hs and Checks/: the checks; Formatter/JSON1.hs), as this
+# adapter runs it (runner.py: every shell script found by name or shebang, --norc, json1, then
+# SARIF). No model; no rounds.
+graph:
+  rows:
+    - id: read
+      label: Read
+      steps:
+        - id: scripts
+          kind: tool
+          label: Finds scripts
+          note: By name or shebang
+          does: Finds the shell scripts of the working copy, by a .sh, .bash or .ksh name or a shell shebang line.
+    - id: check
+      label: Check
+      steps:
+        - id: parse
+          kind: tool
+          label: Parses each script
+          note: Its own parser
+          does: Parses each script with its own shell parser, for the shell its shebang or directive names; a syntax error is itself a finding.
+        - id: checks
+          kind: check
+          label: Its checks
+          note: Quoting, portability, bugs
+          does: Runs its analyses on each script's syntax tree and reports each problem by its SC code.
+    - id: write
+      label: Write
+      steps:
+        - id: findings
+          kind: tool
+          label: Findings
+          note: Each problem
+          does: Writes each problem with its SC code, file, line and column.
+  edges:
+    - {from: scripts, to: parse}
+    - {from: parse, to: checks}
+    - {from: checks, to: findings}

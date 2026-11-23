@@ -217,6 +217,12 @@
    "repo": "blader/humanizer",
    "stars": 71416
   },
+  "hyperframes": {
+   "forge": "github",
+   "read": "2026-09-08",
+   "repo": "heygen-com/hyperframes",
+   "stars": 47400
+  },
   "impeccable": {
    "forge": "github",
    "read": "2026-11-20",
@@ -337,6 +343,12 @@
    "repo": "google/osv-scanner",
    "stars": 11570
   },
+  "pandoc": {
+   "forge": "github",
+   "read": "2026-11-23",
+   "repo": "jgm/pandoc",
+   "stars": 40000
+  },
   "paper-qa": {
    "forge": "github",
    "read": "2026-11-20",
@@ -427,6 +439,12 @@
    "repo": "K-Dense-AI/scientific-agent-skills",
    "stars": 58113
   },
+  "ruff": {
+   "forge": "github",
+   "read": "2026-11-23",
+   "repo": "astral-sh/ruff",
+   "stars": 45000
+  },
   "scientific-skills": {
    "forge": "github",
    "read": "2026-11-20",
@@ -438,6 +456,12 @@
    "read": "2026-11-20",
    "repo": "K-Dense-AI/claude-scientific-writer",
    "stars": 2589
+  },
+  "shellcheck": {
+   "forge": "github",
+   "read": "2026-11-23",
+   "repo": "koalaman/shellcheck",
+   "stars": 38000
   },
   "shinka-evolve": {
    "forge": "github",
@@ -482,6 +506,12 @@
    "repo": "obra/superpowers",
    "stars": 322345
   },
+  "syft": {
+   "forge": "github",
+   "read": "2026-11-23",
+   "repo": "anchore/syft",
+   "stars": 7500
+  },
   "text-to-cad": {
    "forge": "github",
    "read": "2026-11-20",
@@ -493,6 +523,18 @@
    "read": "2026-11-20",
    "repo": "trailofbits/skills",
    "stars": 8308
+  },
+  "trivy": {
+   "forge": "github",
+   "read": "2026-11-23",
+   "repo": "aquasecurity/trivy",
+   "stars": 30000
+  },
+  "typos": {
+   "forge": "github",
+   "read": "2026-11-23",
+   "repo": "crate-ci/typos",
+   "stars": 3500
   },
   "typst": {
    "forge": "github",

@@ -70,6 +70,7 @@ _BY_GROUP = {
     ("docs", "documents"): {"docs"}, ("docs", "data"): {"data"},
     ("secure", "code"): {"code"}, ("secure", "dependencies"): {"code"},
     ("secure", "apps"): {"web"}, ("quality", "docs"): {"docs"}, ("quality", "pages"): {"web"},
+    ("quality", "lint"): {"code"},
 }
 # More signals an entry fits, by words of its name, outcome and summary.
 _BY_WORDS = ((re.compile(r"kubernetes|terraform|\bci\b|devops|deploy", re.IGNORECASE), {"infra"}),
@@ -84,7 +85,7 @@ _GROUP_WORDS = {
     "answer": "research", "write": "science writing", "experiment": "experiments",
     "plans": "plan reviews", "documents": "documents", "data": "data",
     "code": "security review", "dependencies": "dependency checks", "apps": "app security",
-    "docs": "docs review", "pages": "page review"}
+    "docs": "docs review", "pages": "page review", "lint": "code linting"}
 # Hand-written examples, so each reads as a real sentence. For New agent: one per skill pack
 #   (by its entry id), used when that pack is installed (or chosen).
 _AGENT_SAYS = {

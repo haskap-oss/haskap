@@ -94,9 +94,9 @@
   "medium": {
    "name": "Medium",
    "default": true,
-   "bytes": 40718411663,
-   "needs_bytes": 43462749071,
-   "unknown_entries": 7,
+   "bytes": 42555729807,
+   "needs_bytes": 45300067215,
+   "unknown_entries": 3,
    "parts": [
     {
      "id": "haskap",
@@ -120,8 +120,8 @@
     },
     {
      "id": "entries",
-     "name": "Catalog entries (51)",
-     "bytes": 36379940751
+     "name": "Catalog entries (52)",
+     "bytes": 38217258895
     }
    ],
    "components": [
@@ -211,6 +211,11 @@
      "area": "main"
     },
     {
+     "id": "hyperframes",
+     "name": "HyperFrames",
+     "area": "main"
+    },
+    {
      "id": "moneyprinter-turbo",
      "name": "MoneyPrinterTurbo",
      "area": "main"
@@ -276,9 +281,9 @@
      "area": "main"
     },
     {
-     "id": "unity",
-     "name": "Unity",
-     "area": "non-free"
+     "id": "gamedev-skills",
+     "name": "Game Dev Skills",
+     "area": "main"
     },
     {
      "id": "blender-mcp",
@@ -306,29 +311,9 @@
      "area": "main"
     },
     {
-     "id": "academic-research-skills",
-     "name": "Academic Research Skills",
-     "area": "non-free"
-    },
-    {
      "id": "promptfoo",
      "name": "promptfoo",
      "area": "main"
-    },
-    {
-     "id": "what-if-oracle",
-     "name": "What-If Oracle",
-     "area": "non-free"
-    },
-    {
-     "id": "deepspot-m",
-     "name": "DeepSpot-M",
-     "area": "non-free"
-    },
-    {
-     "id": "rowan",
-     "name": "Rowan",
-     "area": "non-free"
     },
     {
      "id": "pm-skills",
@@ -361,6 +346,11 @@
      "area": "main"
     },
     {
+     "id": "pandoc",
+     "name": "Pandoc",
+     "area": "main"
+    },
+    {
      "id": "gitleaks",
      "name": "gitleaks",
      "area": "main"
@@ -368,6 +358,11 @@
     {
      "id": "osv-scanner",
      "name": "OSV-Scanner",
+     "area": "main"
+    },
+    {
+     "id": "trivy",
+     "name": "Trivy",
      "area": "main"
     },
     {
@@ -386,6 +381,16 @@
      "area": "main"
     },
     {
+     "id": "ruff",
+     "name": "ruff",
+     "area": "main"
+    },
+    {
+     "id": "shellcheck",
+     "name": "ShellCheck",
+     "area": "main"
+    },
+    {
      "id": "pr-agent",
      "name": "pr-agent",
      "area": "main"
@@ -395,8 +400,8 @@
   "full": {
    "name": "Full",
    "default": false,
-   "bytes": 89417459599,
-   "needs_bytes": 95642288015,
+   "bytes": 91525187471,
+   "needs_bytes": 97750015887,
    "unknown_entries": 11,
    "parts": [
     {
@@ -431,8 +436,8 @@
     },
     {
      "id": "entries",
-     "name": "Catalog entries (91)",
-     "bytes": 83567642511
+     "name": "Catalog entries (98)",
+     "bytes": 85675370383
     }
    ],
    "components": [
@@ -551,6 +556,11 @@
     {
      "id": "motion-canvas",
      "name": "Motion Canvas",
+     "area": "main"
+    },
+    {
+     "id": "hyperframes",
+     "name": "HyperFrames",
      "area": "main"
     },
     {
@@ -814,6 +824,11 @@
      "area": "main"
     },
     {
+     "id": "pandoc",
+     "name": "Pandoc",
+     "area": "main"
+    },
+    {
      "id": "gitleaks",
      "name": "gitleaks",
      "area": "main"
@@ -846,6 +861,16 @@
     {
      "id": "osv-scanner",
      "name": "OSV-Scanner",
+     "area": "main"
+    },
+    {
+     "id": "syft",
+     "name": "Syft",
+     "area": "main"
+    },
+    {
+     "id": "trivy",
+     "name": "Trivy",
      "area": "main"
     },
     {
@@ -886,6 +911,21 @@
     {
      "id": "lychee",
      "name": "lychee",
+     "area": "main"
+    },
+    {
+     "id": "ruff",
+     "name": "ruff",
+     "area": "main"
+    },
+    {
+     "id": "shellcheck",
+     "name": "ShellCheck",
+     "area": "main"
+    },
+    {
+     "id": "typos",
+     "name": "typos",
      "area": "main"
     },
     {

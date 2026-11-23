@@ -1,0 +1,154 @@
+# syft: lists the packages in a working copy (its lockfiles and manifests: Python, JavaScript,
+# Go, Rust, Java, Ruby, PHP, .NET and more) as a software bill of materials, run as itself from
+# its own pinned release build (anchore/syft, Apache-2.0), unmodified, offline. It calls no
+# model and never phones home: the runner sets SYFT_CHECK_FOR_APP_UPDATE=false (its update
+# check), its jail has no network, and it is given a configuration file of the runner's own,
+# so a .syft.yaml in the working copy is not read.
+#
+# Each archive's sha256 is that of upstream's own syft_1.57.2_checksums.txt (the release's
+# published list), and equals the one computed here from the downloaded archive.
+schema: 1
+id: syft
+name: Syft
+summary: >-
+  A software bill of materials generator: it reads the working copy's lockfiles and manifests
+  and lists every package and its version, as SPDX JSON and CycloneDX JSON. It reads the
+  working copy read-only, offline, and does not look up vulnerabilities (that is another
+  tool's job). No model.
+outcome: List the packages my project is built from (an SBOM)
+kind: own-client
+shelf: secure
+group: dependencies
+upstream:
+  repo: https://github.com/anchore/syft
+  # The v1.57.2 tag is annotated: this is the commit it points to.
+  commit: 1a72047fd46c72e0a12ee77e24b23d2316753d08
+  tag: v1.57.2
+  licence: Apache-2.0
+  licence_files: [LICENSE, COPYRIGHT]
+  authors: Anchore, Inc. and the Syft contributors
+source:
+  path: catalog_upstream/syft
+install:
+  method: release
+  # The project's own builds. Each archive holds the program beside its README, CHANGELOG
+  # and LICENSE, with no folder of its own.
+  release:
+    linux-x64:
+      url: https://github.com/anchore/syft/releases/download/v1.57.2/syft_1.57.2_linux_amd64.tar.gz
+      sha256: ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b
+      unpack: tar.gz
+      size: 31486443
+    linux-arm64:
+      url: https://github.com/anchore/syft/releases/download/v1.57.2/syft_1.57.2_linux_arm64.tar.gz
+      sha256: 8efe605309c98798e1ee0cffdcf8c05ca26819b4cd44c0b03650f1e963e9bdb6
+      unpack: tar.gz
+      size: 28701732
+    darwin-x64:
+      url: https://github.com/anchore/syft/releases/download/v1.57.2/syft_1.57.2_darwin_amd64.tar.gz
+      sha256: 73c6100bc43fbcc1c99aed3428d859c6289c4076be7e296dde7e427324c15908
+      unpack: tar.gz
+      size: 30934826
+    darwin-arm64:
+      url: https://github.com/anchore/syft/releases/download/v1.57.2/syft_1.57.2_darwin_arm64.tar.gz
+      sha256: 38afbcc03a9d9afac2d7572432fd2c435e051e03930582ea90f4710ffb515224
+      unpack: tar.gz
+      size: 28288967
+    # Windows: the project's own zips of the same release, each sha256 equal to its syft_1.57.2_checksums.txt line.
+    windows-x64:
+      url: https://github.com/anchore/syft/releases/download/v1.57.2/syft_1.57.2_windows_amd64.zip
+      sha256: 0a10e03ffd124c304fd7e7491262dba2e5f68eb12378b106d7525146675b2e3a
+      unpack: zip
+      size: 30303984
+    windows-arm64:
+      url: https://github.com/anchore/syft/releases/download/v1.57.2/syft_1.57.2_windows_arm64.zip
+      sha256: 7f3cace29c2a7d2478de834aaa42663b8dbf82c9e8abc6a0917b437584ea54e1
+      unpack: zip
+      size: 27240898
+  program: syft
+  programs:
+    windows-x64: syft.exe
+    windows-arm64: syft.exe
+entry_points:
+  - id: sbom
+    summary: Lists the working copy's packages as an SBOM, in SPDX JSON and CycloneDX JSON.
+    argv: [syft, scan, "dir:."]
+    outputs:
+      - {name: spdx, kind: data, glob: sbom.spdx.json}
+      - {name: cyclonedx, kind: data, glob: sbom.cdx.json}
+    timeout_s: 1800
+models:
+  protocol: none
+  connections:
+    api_key: unsupported
+    openrouter: unsupported
+    local: unsupported
+    claude_sub: unsupported
+    chatgpt_sub: unsupported
+    kimi_sub: unsupported
+    glm_sub: unsupported
+    copilot_sub: unsupported
+network:
+  models: proxy-only
+  search: none
+sandbox:
+  workspace: ro
+compute:
+  local: true
+  machine: true
+  gpu: none
+  memory_mb: 2048
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search: blocked
+  risky_commands: no-commands
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R0
+  reasons:
+    - Reads the working copy read-only and writes only its two SBOM files; calls no model, reaches no network and runs no command of its own.
+    - Its update check is off (SYFT_CHECK_FOR_APP_UPDATE=false) and its jail has no network, so nothing leaves this computer; it lists what the files declare and does not look up vulnerabilities.
+tests:
+  offline: [tests/entries/test_sbom_config_doc_entries.py]
+# Its own steps, from syft's directory scan (cmd/syft/internal/commands/scan.go: runScan;
+# syft/source/directorysource; syft/pkg/cataloger: its cataloger selection for a directory,
+# which reads lockfiles and manifests; syft/format: the SPDX JSON and CycloneDX JSON
+# encoders), as this adapter runs it (runner.py: dir: source, its own empty configuration, both
+# formats written at once). No model; no rounds.
+graph:
+  rows:
+    - id: read
+      label: Read
+      steps:
+        - id: source
+          kind: tool
+          label: Directory source
+          note: Read only
+          does: Walks the working copy, including hidden folders, for the files its catalogers read.
+    - id: catalog
+      label: Catalog
+      steps:
+        - id: catalogers
+          kind: tool
+          label: Catalogers
+          note: Lockfiles, manifests
+          does: Runs each ecosystem's cataloger (Python, JavaScript, Go, Rust, Java, Ruby, PHP, .NET and more) over the files it reads, listing each package, its version, licence and package URL.
+    - id: write
+      label: Write
+      steps:
+        - id: spdx
+          kind: tool
+          label: SPDX JSON
+          note: sbom.spdx.json
+          does: Writes the package list as an SPDX 2.3 JSON document.
+        - id: cyclonedx
+          kind: tool
+          label: CycloneDX JSON
+          note: sbom.cdx.json
+          does: Writes the same package list as a CycloneDX JSON bill of materials.
+  edges:
+    - {from: source, to: catalogers}
+    - {from: catalogers, to: [spdx, cyclonedx]}

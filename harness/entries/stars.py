@@ -65,11 +65,26 @@ def order(ids) -> list[str]:
     return sorted(ids, key=lambda i: (count(i) is None, -(count(i) or 0), ids.index(i)))
 
 
+# Returns: Whether ``manifest``'s licence limits what it may be used for (non-commercial only,
+#   or its maker's terms: harness.entries.areas.question asks before a plan uses it). Such an
+#   entry is never installed by default, however many stars it has: a person installs it by
+#   name, knowing its terms. Claude Code, used on the person's own plan, is not limited here.
+def limited(manifest) -> bool:
+    if getattr(manifest, "upstream", None) is None:
+        return False
+    from harness.entries import areas
+
+    return bool(areas.question(manifest))
+
+
 # Returns: The ids of ``entries`` ({id: Entry}, the catalog's) that install with Haskap by default,
-#   in the catalog's order: at least DEFAULT_STARS stars, or the most-starred of its shelf group.
+#   in the catalog's order: at least DEFAULT_STARS stars, or the most-starred of its shelf group;
+#   never an entry whose licence limits its use (``limited``).
 def defaults(entries: dict) -> list[str]:
     groups: dict[tuple, list[str]] = {}
     for i, e in entries.items():
+        if limited(e.manifest):
+            continue
         groups.setdefault((e.manifest.shelf, e.manifest.group), []).append(i)
     keep = set()
     for ids in groups.values():
