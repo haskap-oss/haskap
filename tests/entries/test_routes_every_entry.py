@@ -64,6 +64,22 @@ def _runner_of(entry_id: str, route: str):
     return entry
 
 
+# Whether ``host`` (the entry that makes the requests) can use the API key of ``provider``: a
+# client that speaks only Responses (Codex) has no way to Anthropic's Messages-only key, and
+# one that speaks only Messages (Claude Code) none to OpenAI's. On an API key such an entry
+# runs on the key it can use, so the other key is not a cell of it (an orchestrator's agent is
+# chosen by the key, so it takes both).
+def _can_use_key(host, provider: str) -> bool:
+    m = host.manifest
+    if m.agents:
+        return True
+    if m.models.protocol == "openai-responses":
+        return provider != "anthropic"
+    if m.models.protocol == "anthropic-messages":
+        return provider != "openai"
+    return True
+
+
 @pytest.mark.parametrize("entry_id,route", CELLS)
 def test_every_entry_works_on_every_connection_offline(request, tmp_path, monkeypatch,
                                                        entry_id, route):
@@ -79,6 +95,8 @@ def test_every_entry_works_on_every_connection_offline(request, tmp_path, monkey
         if not why:
             raise
         pytest.skip(why)
+    if ROUTES[route][0] == "api_key" and not _can_use_key(runner, ROUTES[route][1]):
+        pytest.skip(f"{runner.id} speaks a protocol this key's provider does not")
     if not _is_installed(entry_id) or not _is_installed(runner.id):
         pytest.skip(f"{entry_id} is not installed here")
     # The stand-ins start only for a cell that runs (a skipped cell costs nothing).

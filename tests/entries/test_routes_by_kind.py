@@ -155,21 +155,35 @@ def _installed(entry_id: str) -> bool:
 
 
 # Returns: The entry that makes the run's requests (a pack's chosen host) and its RunContext.
+# The entry point whose requests are the model's, where the entry's first makes none.
+MODEL_POINT = {"pynguin": "generate-with-model"}
+# A task an entry reads as settings, not prose.
+SETTINGS_TASK = {"auto-editor": "margin: 0.1s\n"}
+
+
 def _context(entry_id: str, connection: str, model: str, tmp_path: Path, token: str):
     entry, pack = registry.entries()[entry_id], None
-    point = entry.manifest.entry_points[0]
+    point = next((p for p in entry.manifest.entry_points
+                  if p.id == MODEL_POINT.get(entry_id)), entry.manifest.entry_points[0])
     if entry.manifest.kind == "skill-pack":
         pack, entry = entry, packs.choose_host(entry, connection, model)
         # The host's entry point the pack's first one runs as.
         point = next(p for p in entry.manifest.entry_points if p.id == point.uses)
     for d in ("ws", "out", "scratch"):
         (tmp_path / d).mkdir(exist_ok=True)
-    # Each input the entry point needs, as a file the run is given.
+    # What entries read from their working copy: an image, a clip, a paper, an evaluator, a
+    # data file, a Python module and a D2 file; and each input the entry point needs, as a file.
+    for name, text in (("image.png", "x"), ("clip.mp4", "x"), ("paper.md", "A paper.\n"),
+                       ("evaluate.py", "def evaluate():\n    return 1\n"),
+                       ("initial.py", "def solve():\n    return 1\n"),
+                       ("data.csv", "a,b\n1,2\n"), ("mod.py", "def f():\n    return 1\n"),
+                       ("g.d2", "a -> b\n")):
+        (tmp_path / "ws" / name).write_text(text)
     inputs = {}
     for port in point.inputs:
         if port.required or port.name == "task":
             f = tmp_path / f"in-{port.name}.md"
-            f.write_text("Write hello.txt.\n")
+            f.write_text(SETTINGS_TASK.get(entry_id, "Write hello.txt.\n"))
             inputs[port.name] = f
     return entry, RunContext(
         entry=entry, entry_point=point,
