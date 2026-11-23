@@ -44,7 +44,15 @@ def host_file(host: str) -> str:
 # each host's connection.
 # Returns: ``where``.
 # Errors: ValueError for a host Haskap cannot stand in for, or a connection with no token.
+#   On macOS always ValueError: interception needs the Linux network namespace that sends the
+#   tools' connections to the in-jail forwarder (harness.entries.needs.MAC_NETWORK).
 def prepare(where: Path, hosts, tokens: dict[str, str]) -> Path:
+    import sys
+
+    if sys.platform == "darwin":
+        from harness.entries.needs import MAC_NETWORK
+
+        raise ValueError("this entry " + MAC_NETWORK["intercept"])
     from cryptography import x509
     from cryptography.hazmat.primitives import hashes, serialization
     from cryptography.hazmat.primitives.asymmetric import ec

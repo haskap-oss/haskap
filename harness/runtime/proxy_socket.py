@@ -20,8 +20,11 @@ import threading
 from collections.abc import Iterator
 from pathlib import Path
 
-# The longest Unix socket path Linux accepts (sun_path, minus its final NUL).
-MAX_PATH = 107
+from harness.runtime import socket_path
+
+# The longest Unix socket path this computer accepts (sun_path, minus its final NUL): 107 on
+# Linux, 103 on macOS (harness.runtime.socket_path).
+MAX_PATH = socket_path.max_path()
 
 
 # Copies ``a`` to ``b`` until ``a`` closes or errors, then shuts both down.
@@ -46,6 +49,7 @@ def _pipe(a: socket.socket, b: socket.socket) -> None:
 class Relay:
 
     def __init__(self, path: Path, port: int) -> None:
+        socket_path.check_mac(path)
         if len(os.fsencode(path)) > MAX_PATH:
             raise ValueError(f"socket path too long for a Unix socket: {path}")
         self.path = Path(path)

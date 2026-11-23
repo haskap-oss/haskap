@@ -357,7 +357,7 @@ def test_its_targets_toolchains_are_pinned_and_open_source():
     assert all(d.strip == 2 for n, d in extra.items() if n.startswith(("rust", "cargo")))
     assert {d.to for d in extra.values() if d.unpack == "deb"} == {"sysroot"}
     # Node.js and the Chrome Headless Shell are the pins Haskap's other entries use.
-    excalidraw = {d.url: d.sha256 for d in registry.get("excalidraw-cli").manifest.install.data}
+    excalidraw = {d.url: d.sha256 for d in registry.get("excalidraw-cli").manifest.install.extra["linux-x64"]}
     for n in ("node-v24.21.0-linux-x64.tar.xz", "chrome-headless-shell-linux64.zip"):
         assert excalidraw[extra[n].url] == extra[n].sha256
     tools = m.pack.tools

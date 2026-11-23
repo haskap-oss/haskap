@@ -86,6 +86,9 @@ class StartHold:
 # Claude Code start. ``close`` stops it and lets every hold go.
 class Service:
     def __init__(self, parent: Path) -> None:
+        from harness.runtime import socket_path
+
+        socket_path.check_mac_in(parent, ".hs-", "signin.sock")
         self._dir = Path(tempfile.mkdtemp(prefix=".hs-", dir=str(parent)))
         os.chmod(self._dir, 0o700)
         self.path = self._dir / "signin.sock"

@@ -53,7 +53,7 @@ def test_its_node_is_haskaps_pin_and_its_web_is_the_public_way_out():
     m = _entry().manifest
     assert m.install.method == "release" and m.install.program == "node/bin/node"
     assert m.install.release["linux-x64"].url == NODE
-    pinned = registry.get("excalidraw-cli").manifest.install.data
+    pinned = registry.get("excalidraw-cli").manifest.install.extra["linux-x64"]
     assert m.install.release["linux-x64"].sha256 == next(d.sha256 for d in pinned
                                                          if d.url == NODE)
     assert set(m.install.release) == {"linux-x64", "linux-arm64", "darwin-arm64",

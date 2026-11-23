@@ -35,6 +35,23 @@
 #     errors, closing or crashing the browser, a proxy of a context's own), request
 #     interception of the entry's own (the relay's must be the only one), a file upload or
 #     drop from outside the run's upload folders, and any use of the relay's own world.
+#
+# On macOS (``MAC``) the same relay runs with Darwin's pieces, nothing weakened and nothing run
+# unconfined: the browser is the signature-verified Google Chrome (``mac_browser``: Developer
+# ID team, bundle id and notarization checked again now, harness.runtime.toolchain_install
+# .resolve_chrome_executable; never the ad-hoc signed Chrome for Testing), started by
+# sandbox-exec under the Chrome tool policy (macos_seatbelt.profile chrome=True: deny default,
+# writable only its private folder and the downloads folder, readable only the Chrome app, the
+# upload folders and the system's fixed places, Haskap's credentials denied, other processes
+# invisible) after that policy's kernel controls pass (confine_check.chrome_problems). Its one
+# network endpoint is its gate's socket carried to a loopback TCP port (macos_jail
+# .LoopbackRelay, in this trusted process; Seatbelt refuses every other address, port and DNS), its memory and process limit is held by
+# Haskap's trusted side polling it (memory_limit.PolledLimit: footprint and process count of
+# its process group, SIGKILL past either), and the entry reaches the relay at a loopback TCP
+# port of its own (``endpoint``), the one more endpoint the entry's Seatbelt policy is to
+# allow: a Seatbelt policy cannot hold a listener to loopback, so no in-jail forwarder can serve
+# it there. The relay must run in Haskap's unconfined supervisor (Seatbelt does not nest); a
+# relay asked for inside a confined worker is refused.
 # Used by: harness.entries.broker (one BrowserService per launch whose manifest needs a
 #   browser; its socket bound into the entry's jail, reached through a forwarder there at
 #   http://127.0.0.1:CDP_PORT), tests/entries.
@@ -57,6 +74,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -112,6 +130,37 @@ CHROME_FLAGS = ("--headless", "--remote-debugging-pipe", "--no-sandbox",
                 "--no-pings", "--password-store=basic", "--use-mock-keychain", "--mute-audio",
                 "--disable-features=MediaRouter,OptimizationHints,Translate",
                 f"--proxy-server=http://127.0.0.1:{GATE_PORT}", "--proxy-bypass-list=<-loopback>")
+# macOS: Chrome's options there. Its profile and temporary folder are in the relay's private
+# folder (a writable grant of its policy) instead of the jail's own /tmp, and its proxy is its
+# gate's loopback port; everything else as CHROME_FLAGS.
+MAC = sys.platform == "darwin"
+_MAC_DROP = ("--user-data-dir=", "--proxy-server=", "--disable-dev-shm-usage")
+
+
+# Returns: Chrome's options on a Mac, with its profile in ``profile`` and its proxy ``proxy``.
+def mac_flags(profile: Path, proxy: str) -> tuple[str, ...]:
+    keep = tuple(f for f in CHROME_FLAGS if not f.startswith(_MAC_DROP))
+    return (*keep, f"--user-data-dir={profile}", f"--proxy-server={proxy}")
+
+
+# Returns: The browser the relay runs on a Mac: the executable of the Google Chrome that passes
+#   its Developer ID signature and notarization checks now (toolchain_install
+#   .resolve_chrome_executable).
+# Errors: BrowserError naming what is missing.
+def mac_browser() -> Path:
+    from harness.runtime import toolchain_install
+
+    why = toolchain_install.chrome_unavailable()
+    if why:
+        raise BrowserError(f"the browser relay needs Google Chrome on this Mac, and {why}")
+    exe = toolchain_install.resolve_chrome_executable()
+    if exe is None:
+        raise BrowserError("the browser relay needs Google Chrome on this Mac, one that passes "
+                           "its Developer ID signature and notarization checks: install the "
+                           "entry again to install it")
+    return Path(exe)
+
+
 # The entry's CDP commands refused whole, with why.
 REFUSED = {
     "Target.exposeDevToolsProtocol": "the protocol is not exposed to pages",
@@ -343,6 +392,13 @@ class BrowserService:
         os.chmod(self.dir, 0o700)
         self.socket = self.dir / "cdp.sock"
         self.endpoint = uuid.uuid4().hex
+        # macOS: the loopback port the relay serves the entry on (``address``), and the
+        # browser's polled memory and process limit.
+        self.port = 0
+        self.limit = None
+        self.limit_result: dict = {}
+        self._gate_relay = None
+        self.gate_url = ""
         self.visits = 0
         self.stopped_why = ""
         self.gate = None
@@ -371,23 +427,34 @@ class BrowserService:
     # ------------------------------------------------------------------ the entry's side
 
     # Returns: The bubblewrap argument groups that give an entry's jail this browser: its
-    #   socket and the forwarder that serves it on loopback.
+    #   socket and the forwarder that serves it on loopback. Linux only.
     def mounts(self) -> tuple[tuple[str, ...], ...]:
         from harness.entries.broker import FORWARDER
 
+        if MAC:
+            raise BrowserError("a Mac jail reaches the relay at its loopback address, not a "
+                               "bound socket")
         return (("--bind", str(self.socket), CDP_INSIDE),
                 ("--ro-bind", str(FORWARDER), FORWARD_INSIDE))
 
     # Returns: The entry's command ``argv`` started behind the forwarder to the relay, by the
-    #   system ``python``.
+    #   system ``python``; on a Mac ``argv`` itself (the relay is reached at ``address``).
     @staticmethod
     def wrap(argv: list[str], python: str) -> list[str]:
+        if MAC:
+            return list(argv)
         return [python, "-I", FORWARD_INSIDE, str(CDP_PORT), CDP_INSIDE, "--", *argv]
 
-    # Returns: What points the entry's CDP client at the relay.
-    @staticmethod
-    def env() -> dict[str, str]:
-        return {CDP_ENV: f"http://127.0.0.1:{CDP_PORT}"}
+    # Returns: What points the entry's CDP client at the relay (on a Mac its loopback port,
+    #   known once started).
+    def env(self) -> dict[str, str]:
+        return {CDP_ENV: f"http://127.0.0.1:{self.port if MAC else CDP_PORT}"}
+
+    # Returns: macOS: the relay's endpoint as "127.0.0.1:PORT", the one more loopback endpoint
+    #   the entry's Seatbelt policy must allow (macos_seatbelt.profile ``indexes``/``app``);
+    #   "" before it is started and on Linux.
+    def address(self) -> str:
+        return f"127.0.0.1:{self.port}" if MAC and self.port else ""
 
     # ------------------------------------------------------------------ starting and stopping
 
@@ -402,6 +469,9 @@ class BrowserService:
             if not (self.browser.is_file() and os.access(self.browser, os.X_OK)):
                 raise BrowserError(f"the pinned browser is not at {self.browser}")
             self.downloads.mkdir(parents=True, exist_ok=True)
+            if MAC:
+                self._start_mac(BrowserGate)
+                return self
             self.gate = BrowserGate(local=self.local, parent=self.dir)
             from harness.runtime import memory_limit
 
@@ -434,6 +504,81 @@ class BrowserService:
                 raise
             raise BrowserError(f"the browser could not be started: {exc}") from exc
         return self
+
+    # macOS's start (see the module header): the browser checked to be the verified Chrome, the
+    # Chrome policy's controls passed, its gate on loopback, the browser under sandbox-exec held
+    # to its polled limit, then set up and served as on Linux. Called inside start's handler.
+    def _start_mac(self, gate_class) -> None:
+        from harness.runtime import confine_check, macos_exec, memory_limit
+
+        if os.environ.get(macos_exec.AUTH_ENV):
+            raise BrowserError("the browser relay runs only from Haskap's own supervisor on a "
+                               "Mac (Seatbelt policies do not nest inside a confined worker)")
+        if Path(os.path.realpath(self.browser)) != Path(os.path.realpath(mac_browser())):
+            raise BrowserError("on a Mac the relay's browser is the signature-verified Google "
+                               "Chrome only")
+        why = memory_limit.polled_problem()
+        if why:
+            raise BrowserError(f"the browser runs with a memory limit, and {why}")
+        found = confine_check.chrome_problems()
+        if found:
+            raise BrowserError("the browser cannot be confined on this Mac: " + "; ".join(found))
+        from harness.runtime.macos_jail import LoopbackRelay
+
+        # Outside the browser's writable folder, so it cannot replace the socket.
+        self.gate = gate_class(local=self.local)
+        # The gate's Unix socket on a loopback port of its own (the browser's one endpoint).
+        self._gate_relay = LoopbackRelay(self.gate.path, port=0)
+        self.gate_url = f"http://127.0.0.1:{self._gate_relay.port}"
+        to_r, self._to = os.pipe()
+        self._from, from_w = os.pipe()
+        try:
+            self.proc = subprocess.Popen(
+                self.mac_argv(), stdin=to_r, stdout=from_w, stderr=subprocess.PIPE,
+                env={"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"}, start_new_session=True,
+                preexec_fn=no_core.off)  # noqa: PLW1509 - see no_core
+        finally:
+            os.close(to_r)
+            os.close(from_w)
+
+        def over(why: str) -> None:
+            self.stopped_why = self.stopped_why or why
+            self.on_event({"event": "browser_limit", "why": why})
+
+        self.limit = memory_limit.PolledLimit(self.proc.pid, MEMORY_MB, tasks_max=TASKS_MAX,
+                                              on_exceeded=over).start()
+        threading.Thread(target=self._read, daemon=True, name="browser-relay").start()
+        threading.Thread(target=self._drain, daemon=True).start()
+        got = self._call("Browser.getVersion", timeout=START_TIMEOUT)
+        if "result" not in got:
+            raise BrowserError("the browser did not answer: " + self.tail())
+        self.version = got["result"]
+        self._setup()
+        self._serve()
+
+    # Returns: macOS: the browser's confined command (macos_seatbelt.command, run directly by
+    #   this unconfined supervisor): deny default with the Chrome grants, writable only its
+    #   private folder (profile and MAC_CHROMIUM_TMPDIR) and the downloads folder, readable the
+    #   Chrome app and the upload folders, Haskap's secrets denied, no network but its gate's
+    #   loopback port; the control channel on its stdin and stdout as Chrome's pipe.
+    def mac_argv(self) -> list[str]:
+        from harness.runtime import host_view, macos_seatbelt, sandbox
+
+        apps = host_view.mac_chrome()
+        if not apps:
+            raise BrowserError("the browser relay needs Google Chrome on this Mac, one that "
+                               "passes its signature checks")
+        scratch = self.dir / "t"
+        scratch.mkdir(mode=0o700, exist_ok=True)
+        profile = self.dir / "profile"
+        inner = ["/usr/bin/env", f"MAC_CHROMIUM_TMPDIR={scratch}", "/bin/sh", "-c",
+                 'exec "$0" "$@" 3<&0 4>&1 </dev/null >/dev/null', str(self.browser),
+                 *mac_flags(profile, self.gate_url)]
+        writable = [self.dir, self.downloads]
+        return macos_seatbelt.command(
+            inner, writable, readable=[*apps, *self.uploads], net="registries",
+            proxy=self.gate_url, parent=os.getpid(), denied=sandbox.secret_paths(),
+            protected=macos_seatbelt.protected_paths(writable), chrome=True)
 
     # Returns: The browser's jail command: no network but its way out (the gate, behind the
     #   forwarder), its folder read-only, the downloads folder writable and the upload folders
@@ -495,11 +640,18 @@ class BrowserService:
                     os.killpg(p.pid, 9)
                 with contextlib.suppress(subprocess.TimeoutExpired):
                     p.wait(timeout=STOP_GRACE)
+        if self.limit is not None:
+            # macOS: whatever of the browser's process group outlived its supervisor.
+            with contextlib.suppress(Exception):
+                self.limit.end()
+            self.limit_result = self.limit.stop()
         for fd in (self._to, self._from):
             if fd >= 0:
                 with contextlib.suppress(OSError):
                     os.close(fd)
         self._to = self._from = -1
+        if self._gate_relay is not None:
+            self._gate_relay.close()
         if self.gate is not None:
             self.gate.close()
         import shutil
@@ -876,10 +1028,16 @@ class BrowserService:
     def _serve(self) -> None:
         from websockets.datastructures import Headers
         from websockets.http11 import Response
-        from websockets.sync.server import unix_serve
+        from websockets.sync.server import serve, unix_serve
 
         def http(connection, request):
             path = request.path.split("?", 1)[0].rstrip("/")
+            if MAC and (request.headers.get("Origin") or request.headers.get("Host") not in (
+                    f"127.0.0.1:{self.port}", f"localhost:{self.port}")):
+                # On a loopback port a web page of any browser on this Mac could reach the
+                # relay: a request with an Origin (every page's) or another Host (a
+                # rebound name) is refused, as Chrome's own --remote-allow-origins does.
+                return connection.respond(403, "refused\n")
             if path.startswith("/devtools/browser/"):
                 if path != f"/devtools/browser/{self.endpoint}":
                     return connection.respond(404, "no such endpoint\n")
@@ -897,9 +1055,15 @@ class BrowserService:
                                                     ("Content-Length", str(len(body)))]), body)
             return connection.respond(404, "not found\n")
 
-        self._server = unix_serve(self._client, str(self.socket), process_request=http,
-                                  max_size=MAX_MESSAGE, compression=None)
-        os.chmod(self.socket, 0o600)
+        if MAC:
+            # A loopback port of its own (address), allowed to the entry's policy alone.
+            self._server = serve(self._client, "127.0.0.1", 0, process_request=http,
+                                 max_size=MAX_MESSAGE, compression=None)
+            self.port = int(self._server.socket.getsockname()[1])
+        else:
+            self._server = unix_serve(self._client, str(self.socket), process_request=http,
+                                      max_size=MAX_MESSAGE, compression=None)
+            os.chmod(self.socket, 0o600)
         threading.Thread(target=self._server.serve_forever, daemon=True,
                          name="browser-relay-endpoint").start()
 
