@@ -21,6 +21,8 @@
 
 from __future__ import annotations
 
+import sys
+
 from harness.entries.manifest import CONNECTIONS, EntryManifest
 
 COMPUTE = ("local", "machine")
@@ -207,6 +209,10 @@ def here_refusal(m: EntryManifest, connection: str, compute: str = "local") -> s
 
         why = placement.any_ready()
         return f"{m.name} {why}" if why else ""
+    if sys.platform == "darwin":
+        why = _mac_refusal(m)
+        if why:
+            return why
     # Each sandbox need (and the GPU when required), as this computer can give it
     # (harness.entries.needs): a missing piece is named, never hidden. A machine's
     # own devices are checked when a run is placed there (harness.entries.remote).
@@ -220,6 +226,25 @@ def here_refusal(m: EntryManifest, connection: str, compute: str = "local") -> s
             or (m.pack is not None and m.pack.exec_check)) and not _exec_check_here():
         return (f"{m.name} checks every command at exec, which needs Linux seccomp user "
                 "notification, and this computer's kernel does not offer it")
+    return ""
+
+
+# Returns: Why this Mac cannot keep ``m`` in its sandbox (harness.runtime.macos_jail), or "":
+#   no sandbox-exec, or what its jail would need that macOS has no form for (its tools reach
+#   the public web or a model provider's own address through the jail's own network, which
+#   needs a network namespace). A skill pack's is its own and its hosts' (checked as they run).
+def _mac_refusal(m: EntryManifest) -> str:
+    from harness.entries.broker import _intercepted, _web
+    from harness.runtime import macos_jail
+
+    why = macos_jail.problem()
+    if why:
+        return f"{m.name} cannot be kept in a sandbox here: {why}"
+    if _web(m) or _intercepted(m):
+        what = "reads public web pages itself" if _web(m) else \
+            "reaches its model provider's own address"
+        return (f"{m.name} {what}, which needs a network namespace for its sandbox, and macOS "
+                "does not have one")
     return ""
 
 

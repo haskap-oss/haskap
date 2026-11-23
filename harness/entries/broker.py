@@ -49,6 +49,7 @@ import signal
 import socket
 import stat
 import subprocess
+import sys
 import threading
 import time
 from dataclasses import dataclass
@@ -271,15 +272,34 @@ def _close_fds(*fds: int) -> None:
 
 
 def _system_python() -> str:
+    if sys.platform == "darwin":
+        # macOS's /usr/bin/python3 may be the Command Line Tools' installer stub: Haskap's own
+        # interpreter (readable in every policy: macos_seatbelt.default_readable).
+        return sys.executable
     for c in ("/usr/bin/python3", "/usr/local/bin/python3"):
         if os.access(c, os.X_OK):
             return c
     raise Refused("no system python3 for the network forwarder (/usr/bin/python3)")
 
 
-# The pids of ``root`` and every process below it (from /proc).
+# The pids of ``root`` and every process below it (from /proc; on macOS from libproc, with
+#   every process still in its group, which a jail there cannot leave).
 def _tree(root: int) -> list[int]:
     kids: dict[int, list[int]] = {}
+    if sys.platform == "darwin":
+        from harness.runtime import macos_process
+
+        rows = macos_process.table()
+        for pid, row in rows.items():
+            kids.setdefault(int(row["ppid"]), []).append(pid)
+        out, todo = [], [root]
+        while todo:
+            p = todo.pop()
+            if p not in out:
+                out.append(p)
+                todo += kids.get(p, [])
+        return out + [pid for pid, row in rows.items()
+                      if int(row["pgrp"]) == root and pid not in out]
     for name in os.listdir("/proc"):
         if not name.isdigit():
             continue
@@ -352,6 +372,10 @@ class _Launch:
     # started (or why it is not used: another run holds it), or None for an entry with none.
     cache: object = None
     cache_report: dict | None = None
+    # On macOS: the jail as started here (harness.runtime.macos_jail.MacJail: its Seatbelt
+    # policy, private folders and way-out relay), made by cmd() and ended by unmake(); None
+    # on Linux and before cmd().
+    mac: object = None
 
     # Ends its hold on its model cache (once): what is not of its pinned revisions removed, a
     # file changed during the run deleted, each new file's sha256 recorded.
@@ -408,10 +432,34 @@ class _Launch:
         for p in reversed(self.made):
             with contextlib.suppress(OSError):
                 p.rmdir()
+        if self.mac is not None:
+            with contextlib.suppress(Exception):
+                self.mac.close()
+            self.mac = None
 
-    # Returns: The jail command on this computer (checked by confine_check.jailed).
-    # Errors: Refused when bwrap is not installed.
+    # Returns: ``env`` as the jail's program is given it: on macOS each place a jail shows
+    #   elsewhere named where it really is (macos_jail.MacJail.rewrite_env); as it is on Linux.
+    def program_env(self, env: dict[str, str]) -> dict[str, str]:
+        return self.mac.rewrite_env(env) if self.mac is not None else env
+
+    # Returns: The jail command on this computer (checked by confine_check.jailed); on macOS
+    #   the same jail as a Seatbelt policy started by sandbox-exec (harness.runtime.macos_jail).
+    # Errors: Refused when bwrap is not installed, or (macOS) for what has no macOS form.
     def cmd(self) -> list[str]:
+        if sys.platform == "darwin":
+            from harness.runtime import macos_jail
+
+            why = macos_jail.problem()
+            if why:
+                raise Refused(f"{self.entry.manifest.name} cannot be kept in a sandbox: {why}")
+            if self.mac is not None:
+                self.mac.close()
+            try:
+                self.mac = macos_jail.build(self.layout, self.argv)
+            except macos_jail.Unsupported as exc:
+                raise Refused(f"{self.entry.manifest.name} cannot run on this Mac yet: "
+                              f"{exc}") from exc
+            return list(self.mac.argv)
         return jail.argv(self.layout, self.argv, missing=Refused(
             "bubblewrap (bwrap) is not installed, so the entry cannot be kept in a sandbox "
             "of its own; not starting it"))
@@ -1549,7 +1597,8 @@ class Broker:
                 send({"event": "refused", "reason": str(exc)})
                 return
             os.close(env_r)
-            _write_env(env_w, {**subprocess_env(asked, harness_tools=False), **tokens, **bus})
+            _write_env(env_w, got.program_env(
+                {**subprocess_env(asked, harness_tools=False), **tokens, **bus}))
             if guard is not None:
                 try:
                     guard.start()
