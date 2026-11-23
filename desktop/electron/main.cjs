@@ -208,5 +208,9 @@ if(!app.requestSingleInstanceLock())app.quit();else{
     // A size chosen before that did not finish (the app was closed or restarted) carries on.
     if(setupState&&setupState.mode==='resume')void startInstall(setupState.size);
     if(process.env.HASKAP_SKIP_LEGACY_CHECK!=='1')void legacy.offerRemoval({dialog,shell,owner:startup,profile:app.getPath('userData'),packaged:app.isPackaged}).catch(()=>{});
-  });let localQuitPending=false;app.on('before-quit',()=>{quitting=true;});app.on('before-quit',event=>{if(backend==='native-macos'&&!localQuitPending){event.preventDefault();localQuitPending=true;runtime.stopLocal().finally(()=>app.quit());}});if(typeof process.on==='function')for(const sig of ['SIGTERM','SIGINT','SIGHUP'])process.on(sig,()=>app.quit());app.on('activate',()=>{if(!workspace&&!startup)createStartup();else(workspace||startup).show();});app.on('window-all-closed',()=>{if(process.platform!=='darwin')app.quit();});
+  });let localQuitPending=false;app.on('before-quit',()=>{quitting=true;});app.on('before-quit',event=>{if(backend==='native-macos'&&!localQuitPending){event.preventDefault();localQuitPending=true;runtime.stopLocal().finally(()=>app.quit());}});
+// A signal quits the normal way; if the app is still alive a few seconds later (a quit that waits on something that never answers, as when the screen is locked), the backend is stopped, bounded, and the app exits.
+  let signalTimer=null;const onSignal=()=>{app.quit();if(signalTimer)return;const force=()=>app.exit(0);signalTimer=setTimeout(()=>{if(backend!=='native-macos'){force();return;}let stop;try{stop=Promise.race([Promise.resolve(runtime.stopLocal()),new Promise(resolve=>setTimeout(resolve,3000))]);}catch{force();return;}stop.then(force,force);},Number(process.env.HASKAP_QUIT_GRACE_MS)||5000);};
+  if(typeof process.on==='function')for(const sig of ['SIGTERM','SIGINT','SIGHUP'])process.on(sig,onSignal);
+  app.on('activate',()=>{if(!workspace&&!startup)createStartup();else(workspace||startup).show();});app.on('window-all-closed',()=>{if(process.platform!=='darwin')app.quit();});
 }
