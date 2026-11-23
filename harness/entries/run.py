@@ -35,6 +35,7 @@ import importlib.util
 import json
 import os
 import socket
+import sys
 import threading
 import time
 from collections.abc import Callable
@@ -192,7 +193,14 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
               workspace_skills: tuple[tuple[str, Path], ...] = (),
               steering=None, timeout_s: int | None = None, cap: dict | None = None,
               stops: tuple[str, ...] = (), watch_files: bool = True,
-              capabilities: frozenset[str] | None = None) -> Outcome:
+              capabilities: frozenset[str] | None = None, _vm=None) -> Outcome:
+    if sys.platform == "darwin" and _vm is None and not machine:
+        # On a Mac, an entry macOS cannot hold natively runs in this Mac's Linux VM
+        # (harness.machines.vm_session), held for this run and released when it ends.
+        asked = dict(locals())
+        got = _in_mac_vm(asked)
+        if got is not None:
+            return got
     controls = controls or Controls()
     emit = on_event or (lambda _e: None)
     entry = registry.get(entry_id, base)
@@ -255,7 +263,17 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         inputs = {**inputs, "task": noted}
     from harness.entries import install
 
-    installed = install.installed(entry)
+    if _vm is not None:
+        # In this Mac's Linux VM: its Linux build, installed there (the first run installs it).
+        if runner is not None:
+            raise EntryRefused(f"{m.name} runs in this Mac's Linux VM, where only its own "
+                               "adapter's runner prepares it")
+        try:
+            installed = _vm.installed(entry, emit)
+        except ValueError as exc:
+            raise EntryRefused(str(exc)) from exc
+    else:
+        installed = install.installed(entry)
     if installed is None:
         raise EntryRefused(f"{m.name} is not installed as pinned")
     runner = runner or load_runner(entry)
@@ -374,7 +392,10 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             # (harness.entries.ask_person, its socket bound in by the broker).
             asks=True, capabilities=capabilities)
         try:
-            plan = runner.prepare(ctx)
+            # In the VM its adapter prepares it there, on Linux, with its places shipped.
+            plan = (runner.prepare(ctx) if _vm is None else _vm.prepare(
+                ctx, extra=(*((library,) if library is not None else ()),
+                            *(p for _n, p in workspace_skills))))
         except ValueError as exc:
             raise EntryRefused(f"{m.name} cannot run this: {exc}") from exc
         if library is not None and library not in plan.ro:
@@ -615,6 +636,12 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                     _cache_said({"phase": "machine", "what": holder.manifest.cache.what},
                                 emit, grant_id)
             searching = [search_grant] if search_grant else []
+            if _vm is not None:
+                # Haskap's broker in the VM, its service sockets forwarded home.
+                try:
+                    broker_path = _vm.broker(request, tmp)
+                except ValueError as exc:
+                    raise EntryRefused(f"{m.name}: {exc}") from exc
             exited = _launch_and_wait(request, broker_path,
                                       _KeepAlive(proxy_state,
                                                  [*second_grants, *tool_grants, *searching]),
@@ -633,6 +660,12 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                                            if getattr(g, "stopped_why", "")), "")
                                       or _meter_over(meter) or live.over(),
                                       tick=live.tick)
+            if _vm is not None:
+                # What it wrote there, back in the run's places here before they are read.
+                lost = _vm.finish()
+                if lost and exited.get("event") != "refused":
+                    exited = {**exited, "returncode": -1,
+                              "output": (str(exited.get("output") or "") + "\n" + lost).strip()}
             live.tick(final=True)
             if meter is not None:
                 counted = meter.total()
@@ -718,6 +751,37 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                        "sha256": o.sha256} for o in outcome.outputs],
           "problems": list(outcome.problems), "grant_id": grant_id})
     return outcome
+
+
+# Runs the run_entry call ``asked`` (its arguments by name) in this Mac's Linux VM when its
+# entry, or the skill pack's host it would run on, cannot run natively on a Mac for a reason
+# the VM takes away (harness.machines.local_vm.reason).
+# Returns: The Outcome, or None when it runs natively (or is not listed: run_entry says so).
+# Errors: EntryRefused when the VM is not set up or cannot be started.
+def _in_mac_vm(asked: dict) -> Outcome | None:
+    from harness.machines import vm_session
+
+    entry = registry.get(asked["entry_id"], asked.get("base"))
+    if entry is None:
+        return None
+    why = vm_session.wanted(entry.manifest)
+    if not why and entry.manifest.kind == "skill-pack":
+        from harness.entries import packs
+
+        with contextlib.suppress(ValueError):
+            host = packs.choose_host(entry, asked["connection"], asked["model"],
+                                     asked.get("base"), "local")
+            why = vm_session.wanted(host.manifest)
+    if not why:
+        return None
+    emit = asked.get("on_event") or (lambda _e: None)
+    try:
+        with vm_session.open_session() as vm:
+            emit({"event": "adapter_control", "control": "linux_vm",
+                  "reason": f"{entry.manifest.name} {why}: it runs in this Mac's Linux VM"})
+            return run_entry(**{**asked, "_vm": vm})
+    except vm_session.VmRefused as exc:
+        raise EntryRefused(str(exc)) from exc
 
 
 # Returns: The name of the run's record of connections to an entry's own hosts.
