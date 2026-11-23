@@ -6,7 +6,8 @@
 #   the amount from the run's estimate; Another amount; Stop here); an account to connect (Connect
 #   it in place, the run then going on by itself); a plan at its usage limit (Go
 #   on at its reset time, which then says it goes on by itself; Finish it on another connection
-#   now); a step that failed (the plain reason; Fix it and try again; Show me what it printed
+#   now); a step that failed (the plain reason; Fix it and try again, which asks Haskap for a
+#   changed plan; Try again as it is; Show me what it printed
 #   opening Activity; Stop here leaving it as it is); stopped by you and cut off when Haskap
 #   stopped (Resume, Run step 2 again); Reject (one sentence); a step a check sent back and fixed
 #   (two quiet notes) and Ask for changes (a "Round 2" divider). Desktop and phone width, light
@@ -194,7 +195,8 @@ def test_the_scenario_cards_and_their_first_buttons(journey, tmp_path, monkeypat
         got = _card(page, failed.name, "failure")
         assert got["text"].startswith("Gitleaks failed. The scan needs libxml2's headers, which the plan did not include. Nothing was kept."), got
         assert "Nothing was kept." in got["text"], got
-        assert got["buttons"][:3] == ["Fix it and try again", "Show me what it printed", "Stop here"], got
+        assert got["buttons"][:4] == ["Fix it and try again", "Try again as it is",
+                                      "Show me what it printed", "Stop here"], got
         assert got["primary"] == ["Fix it and try again"], got
         _looks(page, "failure")
         page.js("document.querySelector('[data-part=rc-show-printed]').click();"

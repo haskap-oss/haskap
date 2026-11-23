@@ -76,6 +76,7 @@ def test_binds_at_their_own_place_are_grants(place):
         assert f'(allow file-write* (subpath "{place.work.resolve()}"))' in j.policy
         assert "network-outbound (remote" not in j.policy
         assert j.relay is None
+        assert "com.apple.trustd" not in j.policy
         assert j.argv[:2] == [macos_jail.SANDBOX_EXEC, "-p"]
         assert j.argv[3:5] == ["/bin/sh", "-c"]
         assert j.argv[-3:] == [str(place.work), "/bin/echo", "hi"]
@@ -275,6 +276,10 @@ def test_way_out_relay(place):
             assert second.relay.port not in (port, macos_jail.WANTED_PORT)
             assert f'(allow network-outbound (remote tcp "localhost:{port}"))' in j.policy
             assert "(remote ip)" not in j.policy and "mDNSResponder" not in j.policy
+            # A way out may verify certificates (Go on macOS asks trustd): the trust daemons
+            # only, never securityd.
+            assert '(global-name "com.apple.trustd.agent")' in j.policy
+            assert "com.apple.SecurityServer" not in j.policy
             assert j.argv[-1] == f"--base=http://127.0.0.1:{port}/v1"
             env = j.rewrite_env({"HTTPS_PROXY": "http://127.0.0.1:18080",
                                  "B": "http://localhost:18080"})
