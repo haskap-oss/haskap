@@ -145,10 +145,10 @@ def main() -> int:
             interpreter = [str(Path(home[0]).parent)] if cfg.returncode == 0 and home else []
             plan = {"argv": [str(python), "-I", str(work / "probe.py"),
                              # In hex, as base.PROBE reads them.
-                             "/home/haskap".encode().hex(),
+                             b"/home/haskap".hex(),
                              # A guest folder with something in it that the jail is given
                              # nothing under: its login keys' folder.
-                             "/home/haskap/.ssh".encode().hex()],
+                             b"/home/haskap/.ssh".hex()],
                     "env": {"HTTPS_PROXY": f"http://127.0.0.1:{broker.PROXY_PORT}",
                             "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"},
                     "chdir": str(work), "ro": [str(installed), *interpreter],

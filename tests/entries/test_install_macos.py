@@ -9,6 +9,7 @@
 #   another link. The tests marked darwin check codesign and the quarantine mark on a real Mac.
 # Used by: pytest (scripts/run_tests.py collects it).
 
+# ruff: noqa: F811 - ``world`` is a pytest fixture, imported to be used as one.
 from __future__ import annotations
 
 import hashlib
@@ -23,7 +24,11 @@ import pytest
 from harness.entries import install, pkg_unpack, py_source_build, source_build
 from harness.runtime.toolchain_install import InstallError
 from tests.entries.test_pkg_unpack import _newc, _xar
-from tests.entries.test_release_install import BASE, DATA, world  # noqa: F401 - the fixture
+from tests.entries.test_release_install import (  # noqa: F401 - the fixture
+    BASE,
+    DATA,
+    world,
+)
 from tests.support.release_standin import tar_gz
 
 ARM64, X64 = 0x0100000C, 0x01000007
@@ -209,5 +214,6 @@ def test_on_a_real_mac_codesign_and_quarantine(tmp_path):
     subprocess.run(["/usr/bin/xattr", "-w", install.QUARANTINE, "0081;0;test;", str(f)],
                    check=True)
     install._clear_quarantine(tmp_path)
-    got = subprocess.run(["/usr/bin/xattr", str(f)], capture_output=True, text=True).stdout
+    got = subprocess.run(["/usr/bin/xattr", str(f)], capture_output=True, text=True,
+                         check=False).stdout
     assert install.QUARANTINE not in got
