@@ -37,7 +37,9 @@
 from __future__ import annotations
 
 import ctypes
+import errno
 import os
+import stat
 import struct
 import sys
 from collections.abc import Sequence
@@ -105,14 +107,20 @@ def _fs_rights(version: int) -> int:
 
 
 # Adds a path-beneath rule to the ruleset granting access on path and everything beneath it.
-# Inputs: access is masked to the file rights when path is not a directory.
+# Inputs: access is masked to the file rights when path is not a directory. exact: path
+#   is a resolved path that was judged (readable_roots), and the rule goes only on what
+#   is there now: the descriptor must still name exactly path, or nothing is granted (a
+#   link put in its place, or in place of a folder above it, since it was judged).
 # Errors: ConfinementUnavailable when the kernel refuses the rule; OSError through
-#   os.open when path cannot be opened.
+#   os.open when path cannot be opened; FileNotFoundError, with exact, when the
+#   descriptor names another path.
 # Side effects: Opens and closes an O_PATH descriptor on path.
-def _add(ruleset: int, path: str, access: int) -> None:
+def _add(ruleset: int, path: str, access: int, exact: bool = False) -> None:
     fd = os.open(path, os.O_PATH | os.O_CLOEXEC)
     try:
-        if not os.path.isdir(path):
+        if exact and os.readlink(f"/proc/self/fd/{fd}") != path:
+            raise FileNotFoundError(errno.ENOENT, "not where it was judged", path)
+        if not stat.S_ISDIR(os.fstat(fd).st_mode):
             # A rule on a file may only carry file rights.
             access &= _EXECUTE | _WRITE_FILE | _READ_FILE | _TRUNCATE
         attr = struct.pack("=Qi", access, fd)
@@ -157,9 +165,9 @@ def restrict(writable: list[str], *, network: bool = True, hidden: Sequence[str]
     try:
         for path in readable_roots(hidden, readable):
             try:
-                _add(ruleset, path, _EXECUTE | _READ_FILE | _READ_DIR)
+                _add(ruleset, path, _EXECUTE | _READ_FILE | _READ_DIR, exact=True)
             except FileNotFoundError:
-                continue    # gone since it was listed (a temporary folder): nothing to grant
+                continue    # gone or moved since it was judged: nothing to grant
         for path in listable:
             if os.path.isdir(path):
                 _add(ruleset, path, _READ_DIR)
@@ -184,9 +192,10 @@ def restrict(writable: list[str], *, network: bool = True, hidden: Sequence[str]
 #   one (a kept path beneath a hidden one is readable again, a hidden path beneath that is
 #   hidden again). Rules go on whole subtrees with one answer; a directory with a hidden or
 #   kept path beneath it gets none itself (it can be passed through, not listed) and its
-#   entries are judged one by one. An entry is judged where it resolves; a link to a place
-#   with such a path beneath it, and an entry that cannot be listed or resolved, get no rule
-#   (fails closed). "/" itself is never hidden.
+#   entries are judged one by one. An entry is judged where it resolves, and that resolved
+#   path is returned (restrict puts the rule there only if it is still that place: _add's
+#   exact); a link to a place with such a path beneath it, and an entry that cannot be
+#   listed or resolved, get no rule (fails closed). "/" itself is never hidden.
 def readable_roots(hidden: Sequence[str], keep: Sequence[str] = ()) -> list[str]:
     hide = {os.path.realpath(h) for h in hidden if h and os.path.isabs(h)} - {"/"}
     if not hide:
@@ -205,6 +214,7 @@ def readable_roots(hidden: Sequence[str], keep: Sequence[str] = ()) -> list[str]
         return not over or max(over, key=len) in kept
 
     out: list[str] = []
+    seen: set[str] = set()
     todo = ["/"]
     while todo:
         d = todo.pop()
@@ -221,8 +231,9 @@ def readable_roots(hidden: Sequence[str], keep: Sequence[str] = ()) -> list[str]
             if below(real):
                 if real == p:
                     todo.append(p)
-            elif readable(real):
-                out.append(p)
+            elif readable(real) and real not in seen:
+                seen.add(real)
+                out.append(real)
     return out
 
 
