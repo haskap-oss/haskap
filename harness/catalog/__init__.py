@@ -31,8 +31,8 @@
 # executor's restrictions or change the decision policy, which live in code.
 #
 # More profiles and blueprints can be added without code in a directory listed
-# in HASKAP_CATALOG_PATH (profiles/ and blueprints/ beneath it); see
-# docs/extending.md. No model, network or SDK imports.
+# in HASKAP_CATALOG_PATH (profiles/ and blueprints/ beneath it).
+# No model, network or SDK imports.
 
 from __future__ import annotations
 

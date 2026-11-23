@@ -46,10 +46,7 @@ These facts are the basis of the assessments below.
 * **Own use.** One owner per installation. Every sign-in and key is the
   owner's own. Haskap is not shared, resold or served to other people.
 * **Who starts work.** Only the owner starts a run or a conversation turn,
-  from the page or with the removed harness run command and the removed harness resume command. The only automatic
-  start is the resume of a run paused at a plan limit, when the owner chose
-  that for the run (the default is to pause and ask), at the reset time the
-  provider gave ([Plan-limit pauses](billing-and-limits.md#plan-limit-pauses)).
+  from the page.
 * **Unattended once started.** A run's research, builders, checks, blind
   reviews and revisions go on without a person until the result is ready. The
   owner approves the result before anything is published.
@@ -367,7 +364,6 @@ What Haskap does:
 * Bounded requests: the CLI has no per-turn request limit. Haskap counts each model request
   the CLI reports (`assistant.turn_start`) and ends the process at the turn's grant once a tool
   call completes, before its result could go back (best effort, at most one request over).
-* Not built for macOS yet.
 
 | Category | Quote | Source (read 2026-11-18) |
 |---|---|---|

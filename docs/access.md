@@ -2,7 +2,7 @@
 
 Haskap opens only after its owner signs in. An installation has one owner and no other accounts; there is no registration. The same sign-in applies to every way of reaching Haskap: a browser on the execution computer, a browser at the end of an SSH tunnel, and a browser on another device through the HTTPS gateway ([remote.md](remote.md)).
 
-Signing in to Haskap decides who may use this installation. Connecting a model provider is a separate step, done after sign-in in **Settings → Models & usage → Model providers** ([providers.md](providers.md)).
+Signing in to Haskap decides who may use this installation. Connecting a model provider is a separate step, done after sign-in in **Settings > Models** ([providers.md](providers.md)).
 
 ## First run
 
@@ -76,10 +76,10 @@ The code still goes from the saved Gmail account to the owner's stored address, 
 
 ### Changing the password or the address
 
-Go to **Settings > Access & devices > Owner account**:
+Go to **Settings > Access & devices**, where the owner's line has **Change email** and **Change password**:
 
 * **Change password** needs the current password and a code emailed to the owner's address. Every other browser must then sign in again.
-* **Change email address** needs the current password, a code sent to the current address and a code sent to the new address. A person who has only the password cannot move the codes to another inbox.
+* **Change email** needs the current password, a code sent to the current address and a code sent to the new address. A person who has only the password cannot move the codes to another inbox.
 
 ## Recovery
 
@@ -103,8 +103,7 @@ An owner record made with Google sign-in in an earlier build is not supported: H
 
 **Settings > Access & devices > Signed-in browsers** lists every signed-in browser: **This browser** for the one you use, the browser and system it reported, when it signed in, when it was last active, and the address it was last used from.
 
-* **Revoke** signs one browser out. It is refused on its next request.
-* **Sign out** signs out the browser you use.
+* **Sign out** on a browser's line signs that browser out. It is refused on its next request.
 * **Sign out everywhere** (shown when more than one browser is signed in) signs out all of them.
 
 From a terminal on the execution computer, in the checkout:
@@ -135,11 +134,11 @@ Without the owner's session, Haskap answers only these:
 * the sign-in steps under `/api/auth/`; `/api/auth/status` says only whether an owner exists and can sign in;
 * the setup page's routes under `/api/setup/`, only with a valid setup link and only from a browser on the execution computer.
 
-Every other read, write, download and live update needs the session: runs, conversations, tasks, attachments, logs, evidence, troubleshooting reports, provider keys and sign-ins, GitHub, SSH hosts, the browser list and every setting. A sign-in that is waiting for its code is not a session. A request without a session gets `401 {"error": "Sign in to use Haskap.", "locked": true}`.
+Every other read, write, download and live update needs the session: runs, conversations, tasks, attachments, logs, evidence, troubleshooting reports, provider keys and sign-ins, GitHub, machines, the browser list and every setting. A sign-in that is waiting for its code is not a session. A request without a session gets `401 {"error": "Sign in to use Haskap.", "locked": true}`.
 
 A write must also come from Haskap's own page. It must have a JSON body, and an `Origin` header, when it has one, must name this server. A write from another site, or from another port on `127.0.0.1`, is refused. Browsers send `Origin` with every write from another site.
 
-Some actions also need a browser on the execution computer that connects directly (not through the gateway): enrolling the owner, recovery, turning browser access from other devices on or off, checking the gateway, adding or changing SSH hosts, and connecting a ChatGPT plan.
+Some actions also need a browser on the execution computer that connects directly (not through the gateway): enrolling the owner, recovery, turning browser access from other devices on or off, checking the gateway, and connecting a ChatGPT plan.
 
 ## Where it is kept
 
@@ -157,7 +156,6 @@ The files are in `haskap-data/config/` in the checkout (`$HASKAP_HOME/config` wh
 | `smtp-password` | The Gmail app password (or another service's credential), read only to send a code |
 | `install.json` | The port setup chose |
 | `remote-access.json` | Whether browser access from other devices is on, and its address ([remote.md](remote.md#https-gateway)) |
-| `hosts.json`, `known_hosts` | Registered SSH hosts and their pinned host keys ([remote.md](remote.md#ssh-hosts)) |
 
 Codes and sign-ins in progress exist only in the memory of the running Haskap, as keyed hashes. Haskap does not write a password, mail credential, code, session id or setup token to a log, a request URL or a command line, and the troubleshooting report does not contain them ([troubleshooting.md](troubleshooting.md#what-is-removed-from-the-report)).
 

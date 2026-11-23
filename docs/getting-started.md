@@ -1,28 +1,28 @@
 # Getting started
 
 This page tells you how to install Haskap, start it and do your first
-task. The [README](../README.md) gives the short version.
+task. The [README](../README.md) gives the short version. To install the
+desktop app instead of the source checkout, see [desktop-app.md](desktop-app.md).
 
 ## Requirements
 
-- Linux on x86_64 or ARM64 (aarch64), kernel 6.12 or later (Landlock ABI 6).
+- Linux on x86-64, kernel 6.12 or later (Landlock ABI 6). ARM64 (aarch64) is
+  covered by the pinned downloads but not verified.
 - bubblewrap with unprivileged user namespaces allowed.
 - Your own user account with sudo (not root), and an internet connection.
 - Debian or Ubuntu, for the automatic installation of system packages and
   Google Chrome. On other distributions, `./setup.sh` names the packages to
   install first.
-- A C and C++ compiler (`gcc` and `g++`) and the C headers of Python 3.12, to
-  build the CAD tools. `./setup.sh` installs them with apt when they are
-  missing.
-- About five minutes more on the first run, while setup builds the CAD tools
-  from their source.
+- Incus is optional: only machines need it ([machines.md](machines.md)).
 
-Installation and operation are verified on Ubuntu 26.04 (x86_64) only. Linux
-ARM64 (aarch64) is supported by the pinned downloads but has not been verified.
-macOS (except through the Mac app, which runs Haskap in a Linux VM), Windows,
-WSL, Nix and Guix, other processor architectures and kernels without Landlock
-ABI 6 are not supported. On Ubuntu 24.04, AppArmor blocks the sandbox
+Installation and operation are verified on Ubuntu 26.04 (x86-64) only. macOS,
+Windows, WSL, Nix and Guix, other processor architectures and kernels without
+Landlock ABI 6 are not supported. On Ubuntu 24.04, AppArmor blocks the sandbox
 until you allow it: see [Troubleshooting](troubleshooting.md#installation).
+
+`./setup.sh check` checks this computer (Linux and its machine, Landlock and
+bubblewrap, the system packages, Google Chrome, memory, free disk space,
+Incus) without installing anything or asking for sudo.
 
 ## Install and start
 
@@ -33,42 +33,37 @@ until you allow it: see [Troubleshooting](troubleshooting.md#installation).
 `./setup.sh` is the only installation step. It does these steps, and each
 download is checked against a pinned digest or signature:
 
-1. It checks the computer (Linux x86_64 or ARM64, not root, Landlock ABI 6, bubblewrap).
+1. It checks the computer (Linux, not root, Landlock ABI 6, bubblewrap).
 2. It installs missing system packages with apt (`git`, `curl`, `tar`,
-   `coreutils`, `iproute2`, `bubblewrap`, `gpgv`, `ca-certificates`, `gcc`,
-   `g++`, and `python3.12-dev` when `.venv` uses the system's Python). sudo asks for your
-   password.
+   `coreutils`, `iproute2`, `bubblewrap`, `gpgv`, `ca-certificates`) and, where
+   apt has it, Incus. sudo asks for your password.
 3. It installs the pinned uv, makes `.venv` with Python 3.12, and installs the
    Python packages from `requirements.lock`, each checked against its hash.
 4. If the computer's git is older than 2.45.1 (Ubuntu 24.04 has 2.43), it
-   installs `make`, `libcurl4-gnutls-dev` and `zlib1g-dev` with apt and builds
-   git 2.53.0 for Haskap from its checked source, in a minute or two. Haskap
-   then uses that git. A git that is new enough is used as it is.
-5. It installs the runtimes (Node, Codex, Kimi Code CLI, Claude Code, pnpm),
-   Google Chrome, the CAD tools and the document readers (PDF and Excel files,
-   for the Documents tools). Installing them signs in to nothing and sends no
-   model request. The CAD tools are built from their pinned sources
-   into their own folder, which takes a few minutes the first time.
+   installs the build packages with apt and builds git 2.53.0 for Haskap from
+   its checked source. A git that is new enough is used as it is.
+5. It installs the model clients (Node, Codex, the Kimi Code CLI, Claude Code,
+   the GitHub Copilot CLI), Google Chrome and the other tools. Installing them
+   signs in to nothing and sends no model request.
 6. It starts Haskap in the background on port 8765 (or the port used before)
    and opens it in the browser. Without a browser, it prints the address.
 
-Of the catalog's entries (the open-source projects Haskap plans with), it installs the most
-popular by default, saying how many and their total size first: those with at least 20,000
-GitHub stars and the most-starred of each group (entries already installed are kept;
-`--required-only` installs none). Install the others from the Catalog's **Install**, say
-**Install it** when Haskap asks to install one a plan needs, or run
-`./setup.sh install entry:<id>` (`./setup.sh install entries:all` for every one, about 58 GB). Each is checked against its pinned hashes and installed only when
-there is room for it ([Installing entries](entries.md#installing-entries)).
-`./setup.sh status` shows each part as ready,
-missing or broken, and why. When a part is missing or broken, the workflows
-that use it say so and do not start: run `./setup.sh` again to repair the
-installation. Other workflows are not affected.
+Of the catalog's entries (the open-source projects Haskap plans with), it
+installs the most popular by default, saying how many and their total size
+first (entries already installed are kept; `--required-only` installs none).
+`--size light|medium|full` installs exactly one size instead
+(`./setup.sh --help` says what each holds). Install other entries from the
+Catalog's **Install**, say yes when Haskap asks to install one a plan needs, or
+run `./setup.sh install entry:<id>` (`./setup.sh install entries:all` for every
+one). Each is checked against its pinned hashes
+([Installing entries](entries.md#installing-entries)).
 
-Run `./setup.sh` again at any time: finished steps are kept, and an interrupted
-run continues where it stopped. Other commands:
+Run `./setup.sh` again at any time: finished steps are kept, and a part that is
+missing or damaged is installed again. Other commands:
 
 ```bash
 ./setup.sh status      # what is installed and set up, and whether Haskap runs
+./setup.sh check       # check this computer only; installs nothing
 ./setup.sh stop        # stop Haskap (runs keep going)
 ./setup.sh --restart   # after an update: restart Haskap when it is idle
 ./setup.sh install entry:<id>   # install one catalog entry (entries:all: every one)
@@ -88,23 +83,16 @@ checkout folder while Haskap is stopped.
    Gmail app password. Haskap then emails you a 6-digit code. After that, you
    sign in with your address, your password and a new emailed code
    ([Signing in](access.md)).
-2. Connect at least one model provider in **Settings → Models & usage → Model providers**: an
-   API key or a subscription sign-in ([Model providers](providers.md)).
-   Connecting sends no model request. A paid API is used only within the
-   spending limit of the run or conversation
+2. Connect at least one model provider in **Settings > Models**: a
+   subscription sign-in, an API key or a local model
+   ([Model providers](providers.md)). Connecting sends no model request. A
+   paid API is used only within the spending limit you approve
    ([Billing and limits](billing-and-limits.md)).
-3. Choose Haskap's model in the model picker under the message box, or an
-   agent's model with **Change** in its **View agent** on **Agents and
-   workflows** ([Agents](agents.md#agent-profiles)).
-4. Connect GitHub or choose a local repository, then describe the change. The
-   Haskap writes the task and proposes the task's workflow from the
-   **Workflows** page. Review the task and the team, then start the run
-   ([Workflows](workflows.md)).
-5. When the run is ready, read the **Review** tab, then choose what to do on
-   the **Approve** tab: prepare the commit, push it to a branch, or open a
-   pull request ([Publishing](workflows.md#publishing)). Publishing needs a
-   repository with a GitHub origin. Without one, Approve records your approval,
-   publishes nothing and keeps the patch to download.
+3. Describe the task in the conversation. Haskap's planner proposes a workflow
+   built from catalog entries; each entry runs through its adapter with the
+   same controls (sandbox, spending limit, risky-command check, result checks).
+   Nothing is pushed to GitHub without your approval
+   ([Catalog entries](entries.md)).
 
 ## Try it without keys
 
