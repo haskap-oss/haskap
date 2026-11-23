@@ -36,7 +36,8 @@ ROOT = Path(__file__).resolve().parents[1]
 # entry's own interpreter, with no arguments but the paths it must try.
 PROBE = r'''
 import json, os, socket, subprocess, sys, urllib.parse
-home, documents = sys.argv[1], sys.argv[2]
+# Hex, so the jail's path rewriting (a Mac jail's own home for the owner's) leaves them alone.
+home, documents = bytes.fromhex(sys.argv[1]).decode(), bytes.fromhex(sys.argv[2]).decode()
 out = {}
 
 
@@ -194,8 +195,8 @@ def main() -> int:
         stop_way_out = _way_out(private / "relay.sock")
         service = broker.Broker(private / broker.SOCKET_NAME, private_tmp=private,
                                 writable=[work, outputs]).start()
-        plan = {"argv": [str(python), "-I", str(work / "probe.py"), owner_home,
-                         os.path.join(owner_home, "Documents")],
+        plan = {"argv": [str(python), "-I", str(work / "probe.py"), owner_home.encode().hex(),
+                         os.path.join(owner_home, "Documents").encode().hex()],
                 "env": {"HTTPS_PROXY": f"http://127.0.0.1:{broker.PROXY_PORT}",
                         "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"},
                 "chdir": str(work), "ro": [str(installed)],
