@@ -243,6 +243,13 @@ find_missing() {
 		missing_cmds+=("the CA certificates")
 		missing_pkgs+=(ca-certificates)
 	fi
+	# The pinned Node links libatomic, which a minimal Debian or Ubuntu lacks: without it
+	# Node installs but cannot start, and every Node entry fails in npm ci.
+	if [ -r /etc/debian_version ] && ! compgen -G "/usr/lib/*/libatomic.so.1" >/dev/null &&
+		! compgen -G "/lib/*/libatomic.so.1" >/dev/null && [ ! -e /usr/lib/libatomic.so.1 ]; then
+		missing_cmds+=("libatomic (for Node)")
+		missing_pkgs+=(libatomic1)
+	fi
 }
 
 # The AppArmor note for a bubblewrap that cannot make a sandbox: printed when this Ubuntu
