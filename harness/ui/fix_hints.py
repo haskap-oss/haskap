@@ -49,7 +49,9 @@ def _common(f: dict) -> list[str]:
     out = []
     if re.search(r"Responses API, which this connection's model does not", t):
         openai = _connected_openai()
-        out.append("Codex can only use OpenAI models. "
+        out.append("Codex could not use this connection's model (Haskap translates Codex's "
+                   "requests for every API key and plan its catalog entry lists, so this one "
+                   "is not among them). "
                    + (f"Run that step on {', '.join(openai[:3])} (connected), or use Claude "
                       "Code for it to keep a Claude model."
                       if openai else

@@ -63,6 +63,9 @@ CASES = [(kind, entry_id if not (route == "openai-key" and kind == "host-agent")
 # On a key whose provider speaks only Chat Completions (the GLM API, the Kimi Platform), Codex
 # too: Haskap's proxy translates its Responses requests, as it does Claude Code's Messages.
 CASES += [("host-agent", "codex", "glm-key"), ("host-agent", "codex", "kimi-key")]
+# And on a key whose provider speaks only Anthropic Messages, Codex too (its Responses requests
+# translated to Chat Completions, then sent as Messages), as Claude Code is on an OpenAI key.
+CASES += [("host-agent", "codex", "anthropic-key"), ("host-agent", "claude-code", "openai-key")]
 # Codex on the plans (its own client on the ChatGPT plan; re-hosted on the Claude plan).
 CASES += [("host-agent", "codex", "claude-plan"), ("host-agent", "codex", "chatgpt-plan")]
 
@@ -368,3 +371,21 @@ def test_a_messages_or_responses_client_on_a_chat_only_key_is_translated(stand_i
     assert [s["path"].rsplit("/", 1)[-1] for s in Provider.seen] == ["completions"] * 2
     key = KEYS["ZAI_API_KEY" if provider == "glm" else "KIMI_API_KEY"]
     assert all(key in s["headers"].get("Authorization", "") for s in Provider.seen)
+
+
+# Boundary: the real proxy. On an Anthropic key (Messages only), an entry's Responses requests
+# (Codex's) are sent as Messages with the key and answered as the Responses API: one
+# connection is enough for every entry that takes an API key.
+def test_a_responses_client_on_an_anthropic_key_is_translated(stand_in):
+    Provider.seen = []
+    with proxy.Proxy(dict(KEYS), generations={}) as p:
+        token, _ = p.state.mint(role="entry:x", entry_id="x", adapter="anthropic",
+                                call_id="call-r")
+        status, answer = _post(p, token, *_request("openai-responses",
+                                                   "anthropic/claude-haiku-4-5"))
+        assert status == 200 and answer.get("object") == "response", answer
+        assert "stand-in ok" in json.dumps(answer)
+    (sent,) = Provider.seen
+    assert sent["path"].endswith("/messages"), sent["path"]
+    assert KEYS["ANTHROPIC_API_KEY"] in json.dumps(sent["headers"])
+    assert sent["body"]["messages"] and sent["body"]["max_tokens"]

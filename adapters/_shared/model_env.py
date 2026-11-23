@@ -49,6 +49,21 @@ def litellm_model(ctx: RunContext, protocol: str) -> str:
 #   Messages or Responses client's requests in their own protocol and sends them as Chat
 #   Completions (harness.runtime.proxy, harness.entries.rehost), so Claude Code and Codex run
 #   there too.
+def translated(ctx: RunContext, path: str) -> bool:
+    """Whether Haskap's proxy translates a client's ``path`` requests (/responses, /v1/messages,
+    /chat/completions) for ``ctx``'s key: on an API key whose provider does not speak that
+    protocol but speaks Chat Completions or Anthropic Messages, which the proxy translates to
+    (harness.runtime.proxy: crossed, bridged). Every key's provider speaks one of the two, so
+    each entry that takes an API key runs on any provider's key."""
+    from harness import providers
+
+    if ctx.connection != "api_key":
+        return False
+    a = providers.adapter_of(ctx.model)
+    return bool(a is not None and not a.protocol_for(path)
+                and (a.protocol_for("/chat/completions") or a.protocol_for("/v1/messages")))
+
+
 def chat_only(ctx: RunContext) -> bool:
     from harness import providers
 

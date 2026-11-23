@@ -1,8 +1,9 @@
 # harness/host/step_model.py
-# Purpose: Whether a step's entry can use a model, and, when the run's model is one it cannot
-#   use, the run's other model (or another connected one) that it can, so a plan that mixes
-#   two models (a Codex step on a Claude run, a Claude Code step on a ChatGPT run) runs each
-#   step on a model its agent speaks instead of failing.
+# Purpose: Whether a step's entry can use a model (every pairing its manifest declares native,
+#   proxy or rehost: the proxy translates Responses, Messages and Chat Completions into what the
+#   provider speaks), and, only for a pairing its manifest marks unsupported, the run's other
+#   model (or another connected one) that it can, so such a step runs instead of failing. A
+#   person with one connection runs every entry that declares it, on that connection.
 # Used by: harness.host.graph._run_entry (a step with no model of its own).
 #
 # How an entry reaches a model is its manifest's models.connections (harness.entries.manifest):
@@ -42,9 +43,9 @@ def speaks(m, model: str) -> bool:
         return False
     if a.protocol_for(path):
         return True
-    # Chat Completions only: Haskap's proxy translates the entry's requests.
-    return bool(a.protocol_for("/chat/completions") and not a.protocol_for("/v1/messages")
-                and not a.protocol_for("/responses"))
+    # Haskap's proxy translates the entry's requests to the Chat Completions or Messages the
+    # provider speaks (harness.runtime.proxy: crossed, bridged).
+    return bool(a.protocol_for("/chat/completions") or a.protocol_for("/v1/messages"))
 
 
 # Returns: The first of ``pool``, then the connected models (harness.haskap_agents.hosting),

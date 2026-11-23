@@ -199,6 +199,12 @@ def choose(ctx, offered: tuple[str, ...]) -> str:
         if a is not None and a.protocol_for("/chat/completions") and not a.protocol_for(
                 "/v1/messages") and not a.protocol_for("/responses"):
             return "claude-code" if "claude-code" in offered else offered[0]
+        # Its own client is not offered (Codex alone on an Anthropic key, Claude Code alone on
+        # an OpenAI key): the one offered, its requests translated by Haskap's proxy
+        # (model_env.translated).
+        if a is not None and (a.protocol_for("/chat/completions")
+                              or a.protocol_for("/v1/messages")):
+            return offered[0]
         raise ValueError(f"none of its agents ({', '.join(offered)}) speaks the protocol of "
                          f"{ctx.model}")
     return offered[0]

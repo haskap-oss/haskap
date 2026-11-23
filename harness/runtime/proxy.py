@@ -1688,10 +1688,15 @@ class _Handler(BaseHTTPRequestHandler):
             # a key whose provider speaks only Chat Completions (the Kimi Platform, the Qwen
             # API, the GLM API): read in its own protocol and sent as Chat Completions, as on
             # OpenRouter (harness.entries.rehost), its answer translated back.
+            # On a key whose provider speaks only Anthropic Messages (Codex on an Anthropic
+            # key), the Chat Completions it is sent as are then sent on as Messages (bridged
+            # below, after the translation).
             crossed = bool(a is not None and not grant.rehost and grant.entry_id
+                           and not bridged
                            and route in _rehost_paths() and a.protocol_for(route) is None
                            and not relayed_protocol(grant, route)
-                           and a.protocol_for("/chat/completions") == wire.OPENAI_CHAT)
+                           and (a.protocol_for("/chat/completions") == wire.OPENAI_CHAT
+                                or a.protocol_for("/v1/messages") == wire.ANTHROPIC))
             provider = (a.id if a is not None and (
                 a.protocol_for(route) or relayed_protocol(grant, route) or bridged or crossed
                 or (grant.rehost and route in _rehost_paths())) else None)
@@ -1851,6 +1856,20 @@ class _Handler(BaseHTTPRequestHandler):
                 return self._reject(400, f"the request could not be read: {exc}", call)
             body = json.dumps(rehost.to_chat(translated, doc)).encode()
             protocol, self.path = wire.OPENAI_CHAT, "/chat/completions"
+            if crossed and a.protocol_for("/chat/completions") is None:
+                # A provider that speaks only Messages: the Chat Completions request is sent
+                # on as Messages, and its answer read back as Chat Completions (bridge) before
+                # it is translated to the entry's own protocol.
+                from harness.providers import chat_messages
+
+                try:
+                    chat = json.loads(body)
+                    body = json.dumps(chat_messages.request(chat)).encode()
+                except (ValueError, TypeError, RecursionError,
+                        chat_messages.TranslationError) as exc:
+                    return self._reject(400, f"the request could not be read: {exc}", call)
+                bridge = chat_messages.Stream(include_usage=False)
+                protocol, self.path = wire.ANTHROPIC, "/v1/messages"
         if protocol == wire.OPENAI_RESPONSES:
             body = _documented_tool_outputs(body)
         if a.undocumented_fields:
