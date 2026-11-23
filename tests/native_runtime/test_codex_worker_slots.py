@@ -167,7 +167,8 @@ class NotReady(unittest.TestCase):
               patch.object(native.sys, "platform", "darwin"),
               patch.object(macos_sandbox, "available", return_value=(True, "")),
               patch.object(macos_sandbox, "same_user_ready", return_value=True),
-              patch.object(macos_worker, "routing_enabled", return_value=False)):
+              patch.object(macos_worker, "routing_enabled", return_value=False),
+              patch.object(native, "tls_control", return_value="")):
             self.assertEqual(native.readiness(), (True, ""))
         with (patch.object(native, "enabled", return_value=True),
               patch.object(native.sys, "platform", "darwin"),
