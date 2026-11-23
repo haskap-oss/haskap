@@ -63,7 +63,11 @@ def _common(f: dict) -> list[str]:
         out.append("The review check needs a second connected model from another provider "
                    "than the one that made the change: connect one (for example Claude with "
                    "ChatGPT), or choose a plan without that review.")
-    if re.search(r"tests? failed|test command", t, re.IGNORECASE):
+    if re.search(r"no test command was given", t):
+        out.append("No test command was given, so the change's tests were not run: give the "
+                   "plan the project's test command (for example npm test, node --test or "
+                   "pytest -q), adding a small test suite first when the project has none.")
+    elif re.search(r"tests? failed|test command", t, re.IGNORECASE):
         out.append("The project's tests failed or its test command is wrong: fix the code, or "
                    "give the plan the project's own test command.")
     if re.search(r"source is not fetched yet|pinned source is missing", t):
