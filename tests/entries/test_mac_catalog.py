@@ -53,7 +53,7 @@ def test_each_need_has_its_mac_answer(on_a_mac):
         why = needs.problem(need)
         assert why == needs.MAC_REFUSALS[need] and "Linux so far" not in why
     assert "XQuartz" in needs.problem("display")
-    assert "virtual machine" in needs.problem("container")
+    assert "natively" in needs.problem("container")
     with pytest.raises(ValueError):
         needs.problem("teleporter")
 
@@ -86,12 +86,14 @@ def test_linux_gives_the_network_as_before(monkeypatch):
     ("osv-scanner", ""),                                     # hosts through the way out
     ("claude-code", ""),
     ("openhands", ""),                                       # browser: verified Chrome
-    ("goose", "Endpoint Security"),                          # execve-audit
-    ("lychee", "network namespace"),                         # web: public
-    ("hermes-agent", "XQuartz"),                             # display
-    ("trail-of-bits-skills", "virtual machine"),             # container-daemon
+    # What macOS cannot hold natively runs in this Mac's Linux VM (harness.machines.local_vm):
+    # until that VM is set up, the entry says so and how to set it up.
+    ("goose", "checked before it runs, which on a Mac runs in this Mac's Linux VM"),
+    ("lychee", "public web pages itself through Haskap's checks, which on a Mac runs in"),
+    ("hermes-agent", "needs a virtual display, which on a Mac runs in this Mac's Linux VM"),
+    ("trail-of-bits-skills", "Linux containers, which on a Mac runs in this Mac's Linux VM"),
     ("graphviz", "runs only on Linux x86-64, and this computer is macOS on Apple silicon"),
-    ("zaproxy", "runs only on Linux, and"),                  # both Linux builds named once
+    ("zaproxy", "runs only on Linux, which on a Mac runs in this Mac's Linux VM"),
 ])
 def test_what_runs_on_a_mac_and_why_not(on_a_mac, entry_id, expected):
     m = _m(entry_id)
