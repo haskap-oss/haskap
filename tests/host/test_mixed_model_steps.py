@@ -73,3 +73,11 @@ def test_with_nothing_it_can_use_the_step_is_tried_as_given(tmp_path, monkeypatc
     assert [c["model"] for c in w.calls][:1] == [MODEL]
     assert all(c["model"] == MODEL for c in w.calls)
     assert not [e for e in w.events() if isinstance(e, events.HostStepMoved)]
+
+
+def test_a_second_model_that_is_no_longer_connected_is_not_chosen(monkeypatch):
+    m = SimpleNamespace(models=SimpleNamespace(protocol="none", connections={}))
+    monkeypatch.setattr(step_model, "_route_available", lambda route: False)
+    assert step_model.alternative(m, pool=["gone/model"], connected=[CHATGPT]) == CHATGPT
+    monkeypatch.setattr(step_model, "_route_available", lambda route: True)
+    assert step_model.alternative(m, pool=["gone/model"], connected=[CHATGPT]) == "gone/model"

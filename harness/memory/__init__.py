@@ -31,6 +31,7 @@ import threading
 import time
 from pathlib import Path
 
+from harness.haskap_agents.quoted import own_words
 from harness.memory import settings
 from harness.memory.store import FACT_KINDS, KINDS, Fact, SqliteStore
 
@@ -363,8 +364,9 @@ def remember(project: str, conversation: str, messages: list[dict], text: str,
         if not isinstance(n, int) or not 1 <= n <= len(messages):
             continue
         m = messages[n - 1]
-        if m.get("who") == "person" and asks_to_remember(m.get("text", "")) \
-                and _norm(text) in _norm(m.get("text", "")):
+        # A run's output quoted in it (Fix it and try again) is not the person's words.
+        said = own_words(m.get("text", ""))
+        if m.get("who") == "person" and asks_to_remember(said) and _norm(text) in _norm(said):
             found = n
             break
     if not found:

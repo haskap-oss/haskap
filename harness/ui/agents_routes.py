@@ -919,7 +919,8 @@ def post(handler, path: str, body: dict) -> bool:
             except Exception as exc:  # noqa: BLE001 - mapped by _error, re-raised when not ours
                 handler._json(*_error(exc))
                 return True
-        _background(lambda: groupchat.post(cid, said, spoken=spoken, files=files), cid=cid)
+        _background(lambda: groupchat.post(cid, said, spoken=spoken, files=files,
+                                           answers=body.get("answers") is not False), cid=cid)
         handler._json(202, {"accepted": True})
         return True
     if action == "answer":

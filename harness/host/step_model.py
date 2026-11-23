@@ -57,7 +57,22 @@ def alternative(m, pool=(), connected=None) -> str:
             connected = hosting.connected_refs()
         except Exception:  # noqa: BLE001 - connections that cannot be read: none known
             connected = []
+    live = set(connected)
     for ref in dict.fromkeys(x for x in [*pool, *connected] if x and "/" in x):
+        # A pool model (the run's second one) may have been disconnected since the run began.
+        if ref not in live and not _route_available(ref.split("/", 1)[0]):
+            continue
         if speaks(m, ref):
             return ref
     return ""
+
+
+# Returns: Whether the connection ``route`` is connected now (False when that cannot be read).
+def _route_available(route: str) -> bool:
+    try:
+        from harness.providers import accounts, availability
+
+        r = accounts.routes().get(route)
+        return r is not None and bool(availability.connection_status(r).get("available"))
+    except Exception:  # noqa: BLE001 - unreadable: not known to be connected
+        return False
