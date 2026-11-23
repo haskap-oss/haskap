@@ -459,7 +459,8 @@ def get(handler, path: str, query: dict) -> bool:
     if plan_runs.get(handler, path, query) or memory_routes.get(handler, path, query) \
             or model_picker.get(handler, path, query) \
             or entry_accounts_routes.get(handler, path, query) \
-            or entry_setup_routes.get(handler, path, query):
+            or entry_setup_routes.get(handler, path, query) \
+            or agent_views_get(handler, path, query):
         return True
     if path == "/api/agents":
         handler._json(200, overview())
@@ -505,6 +506,10 @@ def removed_guest_in(text: str) -> str:
     from harness.catalog import agent_trash
     from harness.haskap_agents import groupchat
 
+    # A saved agent of the person's whose "Available to @mention in chats" is off, too.
+    off = groupchat.unmentionable_in(text)
+    if off:
+        return off
     gone = agent_trash.removed_guests()
     if not gone:
         return ""
@@ -518,6 +523,67 @@ def removed_guest_in(text: str) -> str:
             return (f"You deleted the {g.name}, so it cannot join. Restore it from Trash "
                     "(Settings, System, Trash) to invite it.")
     return ""
+
+
+# Answers the GETs of an agent's View agent and View details (page/myagents.js):
+#   GET /api/agents/joiners?saved=1   the composer's @ list: the agents that join conversations,
+#                                     then the person's saved agents that may be @mentioned
+#                                     (harness.ui.agents_page.joiners); without saved=1 the
+#                                     server's own answer (the built-in guests only)
+#   GET /api/agents/<id>/details      View details of agent <id> (harness.ui.agent_details)
+#   GET /api/agents/c/<cid>/agent-details   View details of the agent Haskap proposed in
+#                                     conversation <cid> (its proposed fields)
+# Returns: True when it answered.
+def agent_views_get(handler, path: str, query: dict) -> bool:
+    from harness.ui import agent_details, agents_page
+
+    if path == "/api/agents/joiners" and (query.get("saved") or [""])[0] == "1":
+        handler._json(200, agents_page.joiners(saved=True))
+        return True
+    m = re.match(r"^/api/agents/c/([^/]+)/agent-details$", path)
+    if m:
+        if not _ID.match(m.group(1)):
+            handler._json(404, {"error": "no such conversation"})
+            return True
+        status, v = view(m.group(1))
+        if status != 200:
+            handler._json(status, v)
+            return True
+        got = agent_details.of_proposal(v.get("agent") or {})
+        handler._json(200 if got else 404, got or {"error": "Haskap has not proposed an agent here."})
+        return True
+    m = re.match(r"^/api/agents/([A-Za-z0-9][A-Za-z0-9_.-]{0,80})/details$", path)
+    if m and m.group(1) not in ("c", "job"):
+        got = agent_details.details(m.group(1))
+        handler._json(200 if got else 404, got or {"error": "There is no such agent."})
+        return True
+    return False
+
+
+# Answers POST /api/agents/<id>/mention {"on": bool}: an agent of the person's "Available to
+#   @mention in chats" switch in its View agent (harness.catalog.custom.set_mention). Returns:
+#   True when it answered ((200, {"ok", "on"}), 400 for no on, 404 for an agent that is not one of
+#   the person's).
+def agent_mention_post(handler, path: str, body: dict) -> bool:
+    m = re.match(r"^/api/agents/([A-Za-z0-9][A-Za-z0-9_.-]{0,80})/mention$", path)
+    if not m:
+        return False
+    from harness.catalog import custom
+
+    if not isinstance(body.get("on"), bool):
+        handler._json(400, {"ok": False, "error": "Say whether it is available to @mention."})
+        return True
+    try:
+        a = custom.set_mention(m.group(1), body["on"])
+    except KeyError:
+        handler._json(404, {"ok": False, "error": "Only an agent of yours can be changed here."})
+        return True
+    except OSError:
+        handler._json(500, {"ok": False, "error": "Your agent could not be saved."})
+        return True
+    # (The composer's @ list reads its agents again: page/composer.js.)
+    handler._json(200, {"ok": True, "on": a.mention})
+    return True
 
 
 # Answers POST /api/agents/planner/call {connection, effort, request_id}: a conversation with
@@ -578,6 +644,8 @@ def post(handler, path: str, body: dict) -> bool:
     )
 
     body = body if isinstance(body, dict) else {}
+    if agent_mention_post(handler, path, body):
+        return True
     if plan_runs.post(handler, path, body) or memory_routes.post(handler, path, body) \
             or model_picker.post(handler, path, body) \
             or entry_accounts_routes.post(handler, path, body) \

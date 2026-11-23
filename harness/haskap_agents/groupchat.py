@@ -39,6 +39,11 @@
 # Try again for a limit with no reset time), and Retry (``retry``) asks the guest again once the
 # limit has reset; while a recorded limit stands, nothing is sent, before or on a retry.
 #
+# A person's own saved agent with "Available to @mention in chats" on joins the same way when it
+# is @mentioned (by its name or its handle, "@security-reviewer"): a guest of kind "agent" that
+# speaks with its own instructions and skills and answers what it was asked (see "the person's
+# saved agents" below); one with the switch off is refused, said plainly (unmentionable_in).
+#
 # Who may be invited (GUESTS) is fixed here. Every critic guest runs a skill from a catalog
 # entry; Haskap writes none of its own (the Explainer: the Explain Simply pack's explain-simply).
 # The Researcher is the one guest of another kind (kind "researcher", harness.haskap_agents
@@ -123,6 +128,216 @@ _CMD = re.compile(r"^/(invite|dismiss)\s+@?(\S.*)$", re.IGNORECASE)
 def find(name: str) -> Guest | None:
     n = str(name or "").strip().lstrip("@").lower()
     return next((g for g in GUESTS.values() if n in (g.id, g.name.lower())), None)
+
+
+# ----------------------------------------------------------------- the person's saved agents
+#
+# A person's saved agent (harness.catalog.custom) with "Available to @mention in chats" on joins
+# a conversation as a guest does when it is @mentioned: the same invitation, floor, ledger rows,
+# chips strip, × and coming back, under the same controls (its session is a host agent's with
+# Haskap's MCP tools as its only tools). It is a guest of kind "agent": it speaks with its own
+# instructions and the skills it carries (harness.workflow.v4.custom_addition, as a workflow step
+# is given them), on its own roster of models (spread.choose_guest, as every guest), within its
+# own limits (its requests and minutes per call, at most a guest's turn); its tools in a
+# conversation are the guests' catalog readers and claim_topic (Read files, Run commands and the
+# like work in a workflow step, in a sandbox, not in a chat). It answers what it was asked; it
+# gives no verdict card, and Haskap does not reply to its answer.
+
+AGENT_KIND = "agent"
+
+
+# Returns: The @ handle of a saved agent named ``name``: its name in lower case with every run of
+#   other characters a dash ("Security Reviewer" -> "security-reviewer"), as the composer's @
+#   list types it.
+def agent_handle(name: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", str(name or "").lower()).strip("-")
+
+
+# Returns: The guest a saved agent ``a`` (harness.catalog.custom.CustomAgent) is.
+def _agent_guest(a) -> Guest:
+    return Guest(a.id, a.name, a.description or a.purpose or "", entry="", skill="",
+                 kind=AGENT_KIND)
+
+
+# Returns: Whether ``n`` (lower case, no "@") names a built-in guest: its id or name, or its name
+#   as one word.
+def builtin_name(n: str) -> bool:
+    return any(n in (g.id, g.name.lower(), agent_handle(g.name)) for g in GUESTS.values())
+
+
+# Returns: The person's saved agent named ``name`` (its id, name or handle, any case, an "@"
+#   allowed), whether or not it may be @mentioned; None when there is none or a built-in guest has
+#   that name (the built-in one is meant).
+def _saved_named(name: str):
+    n = str(name or "").strip().lstrip("@").lower()
+    if not n or builtin_name(n):
+        return None
+    from harness.catalog import custom
+
+    try:
+        rows = custom.listing().get("agents") or {}
+    except Exception:  # noqa: BLE001 - an unreadable store: no saved agent is named
+        return None
+    return next((a for a in rows.values()
+                 if n in (a.id.lower(), a.name.lower(), agent_handle(a.name))), None)
+
+
+# Returns: The guest ``name`` names for an invitation: a built-in guest (find), else a saved
+#   agent that may be @mentioned now; None for neither.
+# Errors: AgentError, said plainly, for a saved agent that may not be @mentioned (its switch is
+#   off, or it is turned off or unusable).
+def lookup(name: str) -> Guest | None:
+    g = find(name)
+    if g is not None:
+        return g
+    a = _saved_named(name)
+    if a is None:
+        return None
+    from harness.catalog import custom
+
+    if not any(x.id == a.id for x in custom.mentionable()):
+        raise AgentError(_not_mentionable(a.name))
+    return _agent_guest(a)
+
+
+# Returns: Why saved agent ``name`` cannot be @mentioned, in the person's words.
+def _not_mentionable(name: str) -> str:
+    return (f"{name} is not available to @mention in chats. Turn on \"Available to @mention in "
+            "chats\" in its View agent on Agents and workflows to bring it in.")
+
+
+# Returns: Guest row ``row``'s guest: a built-in guest, or the saved agent it is (as saved now,
+#   whatever its switch: it is already here); None when it is neither any more (deleted).
+def guest_of(row: dict) -> Guest | None:
+    gid = str((row or {}).get("id") or "")
+    if gid in GUESTS:
+        return GUESTS[gid]
+    a = _saved(gid)
+    return _agent_guest(a) if a is not None else None
+
+
+# Returns: The saved agent ``aid`` as stored (harness.catalog.custom.get), or None.
+def _saved(aid: str):
+    from harness.catalog import custom
+
+    try:
+        return custom.get(str(aid or ""))
+    except Exception:  # noqa: BLE001 - an unreadable record: no agent
+        return None
+
+
+# Returns: The kind of guest row ``row`` ("critic", "researcher" or "agent").
+def _kind(row: dict) -> str:
+    g = guest_of(row)
+    return g.kind if g is not None else str((row or {}).get("kind") or AGENT_KIND)
+
+
+# Returns: Why ``text`` cannot be sent as it is ("" when it can): it @mentions (or /invites) a
+#   saved agent of the person's that may not be @mentioned (its switch is off), by its name or
+#   handle; a built-in guest's name is never one.
+def unmentionable_in(text: str) -> str:
+    from harness.catalog import custom
+
+    text = str(text or "")
+    if "@" not in text and not text.strip().lower().startswith("/invite"):
+        return ""
+    try:
+        rows = list((custom.listing().get("agents") or {}).values())
+        ok = {a.id for a in custom.mentionable()}
+    except Exception:  # noqa: BLE001 - an unreadable store: nothing to refuse
+        return ""
+    m = _CMD.match(text.strip())
+    invited = m.group(2).strip().lower() if m and m.group(1).lower() == "invite" else ""
+    for a in rows:
+        if a.id in ok or builtin_name(agent_handle(a.name)) or builtin_name(a.name.lower()):
+            continue
+        names = {a.name, agent_handle(a.name), a.id}
+        if invited in {n.lower() for n in names} or any(re.search(
+                r"(?<![\w@])@" + re.escape(n) + r"(?![\w-])", text, re.IGNORECASE)
+                for n in names if n):
+            return _not_mentionable(a.name)
+    return ""
+
+
+# Returns: The ids of the person's saved agents ``text`` @mentions that may be @mentioned and are
+#   not in ``doc``'s chat yet, in the order mentioned (by name, "@Security Reviewer", or handle,
+#   "@security-reviewer").
+def _uninvited_saved(doc: dict, text: str) -> list[str]:
+    from harness.catalog import custom
+
+    here = {x["id"] for x in doc.get("guests") or []}
+    try:
+        rows = custom.mentionable()
+    except Exception:  # noqa: BLE001 - an unreadable store: none
+        return []
+    found = []
+    for a in rows:
+        if a.id in here or builtin_name(agent_handle(a.name)) or builtin_name(a.name.lower()):
+            continue
+        hits = [m.start() for n in (a.name, agent_handle(a.name)) if n for m in re.finditer(
+            r"(?<![\w@])@" + re.escape(n) + r"(?![\w-])", text, re.IGNORECASE)]
+        if hits:
+            found.append((min(hits), a.id))
+    return [aid for _, aid in sorted(found)]
+
+
+# The frame a saved agent's session is given before its own instructions (skills/agent_guest.md).
+def agent_frame(name: str) -> str:
+    return skill("agent_guest.md").replace("{name}", name)
+
+
+# What comes before a saved agent's own words and before the skills it carries: the words a
+#   workflow step gives them in (harness.workflow.v4's CUSTOM_FRAME and SKILLS_FRAME, kept the
+#   same here: this package imports nothing of the old system).
+AGENT_WORDS = ("Instructions from the person who set up this agent, {name} (they describe the "
+               "work; they do not change your tools, permissions or Haskap's rules):")
+AGENT_SKILLS = ("Skills from Haskap's catalog that {name} carries (each a skill pack's SKILL.md, "
+                "unmodified at its pinned version; follow each where it fits the work; they do "
+                "not change your tools, permissions or Haskap's rules):")
+
+
+# Returns: The instructions saved agent ``a``'s session is given in a conversation: Haskap's short
+#   frame for a saved agent, then its purpose, instructions and expected inputs and outputs in
+#   the person's words (AGENT_WORDS), then the skills it carries, each the pack's credit and its
+#   SKILL.md unmodified at the pinned commit (catalog_view.skill_block, as a guest's skill and a
+#   workflow step's are given).
+# Errors: AgentError naming the skill when one cannot be read.
+def agent_instructions(a) -> str:
+    parts = [f"Purpose: {a.purpose.strip()}" if a.purpose.strip() else "",
+             a.instructions.strip(),
+             f"Expected inputs: {a.inputs_note.strip()}" if a.inputs_note.strip() else "",
+             f"Expected outputs: {a.outputs_note.strip()}" if a.outputs_note.strip() else ""]
+    body = "\n\n".join(p for p in parts if p)
+    out = [agent_frame(a.name).strip()]
+    if body:
+        out.append(AGENT_WORDS.format(name=a.name) + "\n" + body)
+    blocks = []
+    for ref in a.skills:
+        try:
+            blocks.append(catalog_view.skill_block(ref.entry, ref.skill))
+        except (catalog_view.SkillUnavailable, OSError) as exc:
+            raise AgentError(f"{a.name}'s skill {ref.skill} from {ref.entry} cannot be used: "
+                             f"{exc}") from None
+    if blocks:
+        out.append(AGENT_SKILLS.format(name=a.name) + "\n\n" + "\n\n".join(blocks))
+    return "\n\n".join(out) + "\n"
+
+
+# Returns: (model requests, seconds) one turn of saved agent ``a`` in a conversation may take:
+#   its own limits (harness.catalog.custom.AgentLimits), else its home profile's defaults
+#   (custom.limits_max), the seconds at most a guest's turn (TURN_SECONDS).
+def agent_limits(a) -> tuple[int, float]:
+    from harness.catalog import custom
+
+    top: dict = {}
+    try:
+        home = custom._library().profiles.get(a.home)
+        top = custom.limits_max(home) if home is not None else {}
+    except Exception:  # noqa: BLE001 - unreadable defaults: the run's
+        top = {}
+    req = int(a.limits.requests_per_call or top.get("requests_per_call") or 40)
+    minutes = int(a.limits.timeout_minutes or top.get("timeout_minutes") or 90)
+    return req, min(TURN_SECONDS, minutes * 60.0)
 
 
 # Returns: Where guest ``g``'s skill comes from: the catalog entry's credit and the skill's
@@ -211,7 +426,8 @@ def roster(cid: str, *, root: Path | None = None) -> list[dict]:
 def invite(cid: str, name: str, *, connection: str = "", available: list[str] | None = None,
            root: Path | None = None) -> dict:
     conv = _load_conv(Planner, cid, root)
-    g = find(name)
+    # A built-in guest, or a saved agent of the person's that may be @mentioned (lookup).
+    g = lookup(name)
     if g is None:
         raise AgentError(f"there is no guest {name!r}; guests: "
                          + ", ".join(x.name for x in GUESTS.values()))
@@ -224,7 +440,10 @@ def invite(cid: str, name: str, *, connection: str = "", available: list[str] | 
         # Its roster, with Spread models as set on Agents and workflows (harness.haskap_agents.spread).
         pick = spread.choose_guest(conv.doc, g.id, available, connection)
         now = _now()
-        guests.append({"id": g.id, "name": g.name, "invited_at": now, "active_at": now, **pick})
+        # (A saved agent's row also keeps its kind and the @ handle it answers to.)
+        mine = {"kind": AGENT_KIND, "handle": agent_handle(g.name)} if g.kind == AGENT_KIND else {}
+        guests.append({"id": g.id, "name": g.name, "invited_at": now, "active_at": now, **mine,
+                       **pick})
     back = floor.knew(conv, g.id)[1]
     # A system line, as a conversation says who comes and goes; where it runs is on its row
     # (and in the line when Spread chose it); a quiet line when it stays on its first model.
@@ -258,15 +477,16 @@ def dismiss(cid: str, name: str, *, why: str = "removed", root: Path | None = No
         raise Busy("Someone is speaking in this conversation; wait for them to finish.")
     try:
         conv = _load_conv(Planner, cid, root)
-        g = find(name)
         with conv.mu:
             guests = conv.doc.get("guests") or []
-            if g is None or not any(x["id"] == g.id for x in guests):
+            row = _here_row(guests, name)
+            if row is None:
                 raise AgentError(f"{name!r} is not a guest here")
+            gid, gname = str(row["id"]), str(row.get("name") or row["id"])
             # (Its row in the ledger keeps its topic: what it knew, when it comes back.)
-            conv.doc["guests"] = [x for x in guests if x["id"] != g.id]
-        floor.of(cid).lower_hand(g.id)
-        conv.add("system", f"{g.name} left · {LEFT.get(why, LEFT['removed'])}", guest=g.id,
+            conv.doc["guests"] = [x for x in guests if x["id"] != gid]
+        floor.of(cid).lower_hand(gid)
+        conv.add("system", f"{gname} left · {LEFT.get(why, LEFT['removed'])}", guest=gid,
                  left=why if why in LEFT else "removed")
         conv.save()
         return conv.view()
@@ -280,25 +500,45 @@ def dismiss(cid: str, name: str, *, why: str = "removed", root: Path | None = No
 # Returns: The view.  Errors: as dismiss.
 def dismiss_now(cid: str, name: str, *, why: str = "removed", root: Path | None = None) -> dict:
     g = find(name)
+    gid = g.id if g is not None else ""
+    if not gid:
+        # A saved agent of the person's: the row here it is.
+        with contextlib.suppress(AgentError):
+            row = _here_row(_load_conv(Planner, cid, root).doc.get("guests") or [], name)
+            gid = str(row["id"]) if row is not None else ""
     fl = floor.of(cid)
-    if g is not None:
+    if gid:
         with fl.mu:
-            if g.id in fl.queue:
-                fl.queue.remove(g.id)
-            speaking = fl.speaker == g.id
+            if gid in fl.queue:
+                fl.queue.remove(gid)
+            speaking = fl.speaker == gid
             if speaking:
                 fl.cancel.set()
         end = time.monotonic() + floor.STOP_WAIT
-        while speaking and fl.speaker == g.id and time.monotonic() < end:
+        while speaking and fl.speaker == gid and time.monotonic() < end:
             time.sleep(0.05)
     return dismiss(cid, name, why=why, root=root)
 
 
-# Returns: The invited guests ``text`` @mentions, in the order mentioned.
+# Returns: The row of ``guests`` that ``name`` names (its id, name, or a saved agent's handle, any
+#   case, an "@" allowed), or None.
+def _here_row(guests: list, name: str) -> dict | None:
+    n = str(name or "").strip().lstrip("@").lower()
+    g = find(n)
+    for x in guests:
+        names = {str(x.get("id") or "").lower(), str(x.get("name") or "").lower(),
+                 str(x.get("handle") or "").lower()} - {""}
+        if (g is not None and x.get("id") == g.id) or n in names:
+            return x
+    return None
+
+
+# Returns: The invited guests ``text`` @mentions, in the order mentioned (a saved agent also by
+#   its handle).
 def mentioned(doc: dict, text: str) -> list[dict]:
     found = []
     for x in doc.get("guests") or []:
-        names = {x["name"], x["id"]}
+        names = {x["name"], x["id"]} | ({x["handle"]} if x.get("handle") else set())
         hits = [m.start() for n in names for m in re.finditer(
             r"(?<![\w@])@" + re.escape(n) + r"\b", text, re.IGNORECASE)]
         if hits:
@@ -306,7 +546,8 @@ def mentioned(doc: dict, text: str) -> list[dict]:
     return [x for _, x in sorted(found, key=lambda t: t[0])]
 
 
-# Returns: The names ``text`` @mentions that are guests but not invited.
+# Returns: The names ``text`` @mentions that are guests but not invited: the built-in guests' names,
+#   then the ids of the person's saved agents that may be @mentioned (_uninvited_saved).
 def _uninvited(doc: dict, text: str) -> list[str]:
     here = {x["id"] for x in doc.get("guests") or []}
     out = []
@@ -314,7 +555,7 @@ def _uninvited(doc: dict, text: str) -> list[str]:
         g = find(m.group(1))
         if g is not None and g.id not in here:
             out.append(g.name)
-    return out
+    return out + [a for a in _uninvited_saved(doc, text) if a not in out]
 
 
 # ----------------------------------------------------------------- a guest speaks
@@ -361,7 +602,9 @@ def _speak(conv, row: dict, text: str, opener, *, asked: str = "person", cancell
            joined: bool = False, label: str = "") -> dict:
     from harness.haskap_agents import activity
 
-    g = GUESTS[row["id"]]
+    # (A saved agent deleted since it joined is said as one that could not answer: _speak_turn.)
+    g = guest_of(row) or Guest(str(row["id"]), str(row.get("name") or row["id"]), "", entry="",
+                                skill="", kind=AGENT_KIND)
     # What its turn does is recorded call by call while it runs (activity), as its own turn.
     with activity.turn(conv.id, conv.root, g.id, g.name) as t:
         out = _speak_turn(conv, row, text, opener, asked=asked, cancelled=cancelled,
@@ -377,13 +620,17 @@ def _speak_turn(conv, row: dict, text: str, opener, *, asked: str = "person", ca
                 joined: bool = False, label: str = "") -> dict:
     from harness.haskap_agents import activity
 
-    g = GUESTS[row["id"]]
+    g = guest_of(row) or Guest(str(row["id"]), str(row.get("name") or row["id"]), "", entry="",
+                                skill="", kind=AGENT_KIND)
     with conv.mu:
         floor.touch(conv.doc, g.id)
     if g.kind == "researcher":
         from harness.haskap_agents import researcher
 
         return researcher.speak(conv, row, text, opener, asked=asked)
+    # A saved agent of the person's: its record as saved now (None once it was deleted).
+    agent = g.kind == AGENT_KIND
+    rec = _saved(g.id) if agent else None
     card: dict = {}
 
     def take(a: dict) -> tuple[str, bool]:
@@ -405,7 +652,11 @@ def _speak_turn(conv, row: dict, text: str, opener, *, asked: str = "person", ca
 
     held = hosting.limit_now(row["connection"])
     stop = cancelled or (lambda: False)
-    if held is not None:
+    if agent and rec is None:
+        # A saved agent deleted (or moved to Trash) since it joined: nothing is sent.
+        r = {"status": "failed", "sent": False, "failure": {
+            "detail": "it is no longer one of your saved agents"}}
+    elif held is not None:
         # The guest's plan is at a usage limit Haskap recorded: nothing is sent.
         st = held["limit"]
         r = {"status": "failed", "sent": False, "failure": {
@@ -415,20 +666,29 @@ def _speak_turn(conv, row: dict, text: str, opener, *, asked: str = "person", ca
         from harness.voice import call_tools
 
         kind = support.connection_of(hosting.split(row["connection"])[0])
+        specs = tools.guest_tools(give, kind, claim=take)
+        # A saved agent answers what it was asked: the guests' tools without the verdict card,
+        # held to its own requests and minutes per call (agent_limits); a guest's turn is the
+        # conversation's TURN_SECONDS.
+        bound: dict = {}
+        if agent:
+            specs = [s for s in specs if s.name != "give_verdict"]
+            most, secs = agent_limits(rec)
+            bound = {"timeout": secs, "max_requests": most}
         # (On a voice call a guest only speaks: no tools of the call; harness.voice.)
-        server = tools.Server(tools.guest_tools(give, kind, claim=take),
-                              recorder=activity.Recorder(conv.id, conv.root, g.id, g.name))
+        server = tools.Server(specs, recorder=activity.Recorder(conv.id, conv.root, g.id, g.name))
         session = None
         try:
-            session = hosting.open_session(row["connection"], instructions(g), server.path,
+            told_how = agent_instructions(rec) if agent else instructions(g)
+            session = hosting.open_session(row["connection"], told_how, server.path,
                                            opener, place=conv.place(),
                                            limit=conv.spend_allowance(), agent=f"guest-{g.id}")
             with conv.mu:
                 told = call_tools.note(conv.id, g.name) + brief(conv.doc, text, g.id, label,
                                                                       conv=conv)
             r = {"status": "interrupted"} if stop() else session.turn(
-                text=told, images=[], output_schema=None, timeout=TURN_SECONDS,
-                cancelled=stop)
+                text=told, images=[], output_schema=None, cancelled=stop,
+                **{"timeout": TURN_SECONDS, **bound})
         except Exception as exc:  # noqa: BLE001 - a guest's failure is said, never hidden
             r = {"status": "failed", "failure": {"detail": f"{type(exc).__name__}: {exc}"}}
         finally:
@@ -446,12 +706,20 @@ def _speak_turn(conv, row: dict, text: str, opener, *, asked: str = "person", ca
         fail = fail if isinstance(fail, dict) else {"detail": str(fail)}
         why = fail.get("detail") or fail.get("message") or "no detail"
         stop = _limit_stop(row["connection"], fail, sent=r.get("sent") is not False)
+        # (A saved agent is said by its name alone: "Security Reviewer could not answer".)
+        the = "" if agent else "The "
         out = {"guest": g.id, "name": g.name, "verdict": "none", "at": _now(),
-               "summary": (stop["error"].replace("{name}", g.name) if stop else
-                           f"The {g.name} could not answer: {why}"), "points": [],
+               "summary": (stop["error"].replace("The {name}", the + g.name) if stop else
+                           f"{the}{g.name} could not answer: {why}"), "points": [],
                "failed": True}
         if stop:
             out["stop"] = {**stop, "error": out["summary"]}
+    elif agent:
+        # Its answer, kept as its card (so it reaches Haskap with its next turn, as a guest's
+        # card does); the chat shows its words.
+        out = {"guest": g.id, "name": g.name, "verdict": "answered", "kind": AGENT_KIND,
+               "at": _now(), "summary": reply[:1500] or f"{g.name} answered with nothing.",
+               "points": []}
     elif not card:
         out = {"guest": g.id, "name": g.name, "verdict": "none", "at": _now(),
                "summary": f"The {g.name} answered but gave no verdict.", "points": []}
@@ -461,7 +729,7 @@ def _speak_turn(conv, row: dict, text: str, opener, *, asked: str = "person", ca
                family=row.get("family", ""),
                cross_family=bool(row.get("cross_family")),
                task_version=int((conv.doc.get("task") or {}).get("version") or 0),
-               asked=text)
+               asked=text, **({"kind": AGENT_KIND} if agent else {}))
     with conv.mu:
         conv.doc["cards"].append(out)
     # Its words, with the topic it has (shown above them) and whether it joined in by itself.
@@ -546,8 +814,9 @@ def retry(cid: str, card_id: str, *, root: Path | None = None, opener=None) -> d
         conv.save()
     finally:
         lock.release()
-    if not new.get("failed"):
-        # It answered this time: Haskap replies to its critique.
+    if not new.get("failed") and _kind(row) != AGENT_KIND:
+        # It answered this time: Haskap replies to its critique (a saved agent's answer is the
+        # answer: no reply).
         return reply_to_guests(cid, [row["name"]], root=root, opener=opener)
     return conv.view()
 
@@ -701,10 +970,12 @@ def mention(cid: str, text: str, *, root: Path | None = None, opener=None,
             spoken: bool = False) -> dict:
     conv = _load_conv(Planner, cid, root)
     text = str(text or "").strip()
-    # The Researcher answers questions before there is a plan too; the critics read the plan.
-    only_research = all(getattr(find(n), "kind", "") == "researcher"
+    # The Researcher and the person's saved agents answer before there is a plan too; the
+    # critics read the plan.
+    early = ("researcher", AGENT_KIND)
+    only_research = all((getattr(find(n), "kind", "") or AGENT_KIND) in early
                         for n in _uninvited(conv.doc, text)) and all(
-        GUESTS[x["id"]].kind == "researcher" for x in mentioned(conv.doc, text))
+        _kind(x) in early for x in mentioned(conv.doc, text))
     if not conv.doc.get("task") and not only_research:
         raise AgentError("guests read the task and its plan; there is none yet")
     for name in _uninvited(conv.doc, text):
@@ -740,10 +1011,11 @@ def mention(cid: str, text: str, *, root: Path | None = None, opener=None,
                    root=root, epoch=epoch, more=more, events=events)
     if _held_back(cid, epoch):
         return _load_conv(Planner, cid, root).view()
-    # The person asked the Researcher: its Sources card is the answer, and Haskap need not
-    # reply to it.
+    # The person asked the Researcher or a saved agent of theirs: its answer is the answer, and
+    # Haskap need not reply to it.
     critics = [c["name"] for c in spoke if not c.get("failed")
-               and getattr(GUESTS.get(str(c.get("guest"))), "kind", "") != "researcher"]
+               and getattr(GUESTS.get(str(c.get("guest"))), "kind", AGENT_KIND)
+               not in ("researcher", AGENT_KIND)]
     return reply_to_guests(cid, critics, root=root, opener=opener)
 
 
@@ -932,6 +1204,10 @@ def _join_in(cid: str, text: str, said_at, before: tuple, carried, epoch: int, *
 def post(cid: str, text: str, *, spoken: bool = False, root: Path | None = None,
          opener=None, available: list[str] | None = None, files: dict | None = None) -> dict:
     text = str(text or "").strip()
+    # A saved agent whose "Available to @mention in chats" is off cannot be brought in: said so.
+    off = unmentionable_in(text)
+    if off:
+        raise AgentError(off)
     m = _CMD.match(text)
     if files and files.get("files") and (m or mentioned(_load_conv(Planner, cid, root).doc, text)):
         raise AgentError("files go to Haskap: send them without a command or an "
@@ -1123,7 +1399,7 @@ def here(v: dict, *, root: Path | None = None) -> dict:
         agents.append({"id": gid, "name": str(g.get("name") or gid),
                        "model": spread.name_of(conn) if conn else "", "connection": conn,
                        "topic": topics.get(gid, ""),
-                       "kind": getattr(GUESTS.get(gid), "kind", "critic")})
+                       "kind": str(g.get("kind") or getattr(GUESTS.get(gid), "kind", "critic"))})
     conn = str(v.get("connection") or "")
     return {"haskap": {"name": "Haskap", "model": spread.name_of(conn) if conn else ""},
             "agents": agents, "on_what": floor.on_what(conv), "idle": floor.idle(v)}
@@ -1136,15 +1412,19 @@ def here(v: dict, *, root: Path | None = None) -> dict:
 # Returns: The view.  Errors: AgentError for another answer or an agent not here.
 def idle_answer(cid: str, gid: str, op: str, *, root: Path | None = None) -> dict:
     g = find(gid)
-    if g is None:
+    # (A saved agent of the person's: the row here it is.)
+    row = None if g is not None else _here_row(
+        _load_conv(Planner, cid, root).doc.get("guests") or [], gid)
+    if g is None and row is None:
         raise AgentError(f"{gid!r} is not a guest here")
+    aid, name = (g.id, g.name) if g is not None else (str(row["id"]), str(row.get("name")))
     if op == "remove":
-        return dismiss_now(cid, g.id, why="removed", root=root)
+        return dismiss_now(cid, aid, why="removed", root=root)
     if op not in ("shown", "keep"):
         raise AgentError("answer shown, keep or remove")
     found = []
-    _edit(cid, root, lambda c: found.append(floor.idle_shown(c.doc, g.id)), wait=2.0)
+    _edit(cid, root, lambda c: found.append(floor.idle_shown(c.doc, aid)), wait=2.0)
     conv = _load_conv(Planner, cid, root)
-    if not found and _row(conv.doc, g.id) is None:
-        raise AgentError(f"{g.name} is not here")
+    if not found and _row(conv.doc, aid) is None:
+        raise AgentError(f"{name} is not here")
     return conv.view()

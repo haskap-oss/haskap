@@ -128,6 +128,35 @@ def test_plan_answer_invite_mention_and_its_workflow(ui, scripted):
     assert [x["id"] for x in listed["planner"]] == [cid] and "designer" not in listed
 
 
+# A saved agent of the person's with "Available to @mention in chats" on joins through the chat
+# box as a guest does (its chip with kind "agent"), answers what it was asked (no verdict card
+# shown, no reply from Haskap), and leaves with × on its chip; with the switch off, the message is
+# refused at once (409) with why, and nothing joins.
+def test_a_saved_agent_is_mentioned_through_the_chat_box_and_refused_when_off(ui, scripted):
+    from harness.catalog import custom
+
+    a = custom.create({"name": "Login Auditor", "description": "Audits logins.",
+                       "instructions": "Look at the token compare.", "capabilities": ["read_files"]})
+    made = scripted([[("text", "Hello.")]], [[("text", "The token compare leaks timing.")]])
+    _status, r = call(ui, "POST", "/api/agents/planner", {"request": "Hello", "connection": CLAUDE})
+    cid = _until(ui, "/api/agents/job/" + r["job"], lambda j: j["state"] != "running")["id"]
+    _until(ui, f"/api/agents/c/{cid}", lambda v: not v["speaking"])
+    assert call(ui, "POST", f"/api/agents/c/{cid}/say", {"text": "@login-auditor look at it"})[0] == 202
+    v = _until(ui, f"/api/agents/c/{cid}", lambda v: v["cards"] and not v["speaking"])
+    assert [(g["id"], g["kind"]) for g in v["here"]["agents"]] == [(a.id, "agent")]
+    assert v["cards"][-1]["verdict"] == "answered" and v["error"] == ""
+    assert [m["text"] for m in v["messages"] if m["who"] == "guest"] == ["The token compare leaks timing."]
+    assert "Look at the token compare." in made[1].kw["instructions"]
+    assert len(made[0].texts) == 1, "Haskap does not reply to its answer"
+    assert call(ui, "POST", f"/api/agents/c/{cid}/dismiss", {"guest": a.id})[0] == 200
+    v = _until(ui, f"/api/agents/c/{cid}", lambda v: not v["speaking"])
+    assert v["guests"] == [] and v["messages"][-1]["text"] == "Login Auditor left · you removed it"
+    assert call(ui, "POST", f"/api/agents/{a.id}/mention", {"on": False})[0] == 200
+    status, said = call(ui, "POST", f"/api/agents/c/{cid}/say", {"text": "@Login Auditor again"})
+    assert status == 409 and said["error"].startswith("Login Auditor is not available to @mention"), said
+    assert call(ui, "GET", f"/api/agents/c/{cid}")[1]["guests"] == []
+
+
 # Checks the rules: no session is 401, a cross-site write 403, a missing request 400, an
 # unknown or malformed conversation 404, a failed background turn said on the conversation,
 # and a mention before any task refused with why.
