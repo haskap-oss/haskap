@@ -91,9 +91,10 @@ the backend's own sign-in and approval checks.
 
 ## macOS
 
-The Mac app uses the same Electron window, with a native Mac backend and no
-virtual machine. It downloads as a `.dmg` or `.zip`. The first open may need **Open Anyway** in Privacy & Security. The
-download, sandbox and limits are in [macos.md](macos.md).
+The Mac app uses the same Electron window, with a native Mac backend. It runs entries in a
+macOS sandbox and starts a virtual machine only if you set up the optional Linux VM. It
+downloads as a `.dmg` or `.zip`. The first open may need **Open Anyway** in Privacy &
+Security. The download, sandbox and limits are in [macos.md](macos.md).
 
 ## Build the packages
 
