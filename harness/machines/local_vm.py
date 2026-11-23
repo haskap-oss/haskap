@@ -462,6 +462,10 @@ AllowUsers {USER}
 PasswordAuthentication no
 KbdInteractiveAuthentication no
 PubkeyAuthentication yes
+# Its account has no password (locked, "!"): without PAM, sshd refuses every login to a
+# locked account, its key too. PAM only checks the account here (no password, no prompts).
+UsePAM yes
+LogLevel VERBOSE
 AllowAgentForwarding no
 X11Forwarding no
 AllowTcpForwarding no
@@ -536,6 +540,8 @@ def cloud_init(k: dict) -> tuple[str, str]:
              ("/etc/systemd/system/haskap-idle.timer", _IDLE_TIMER, "0644")]
     doc = {
         "hostname": HOST_ALIAS,
+        # Its first start's output on the VM's console too (console.log on the Mac).
+        "output": {"all": "| tee -a /var/log/cloud-init-output.log /dev/hvc0"},
         "users": [{"name": USER, "shell": "/bin/bash", "lock_passwd": True,
                    "ssh_authorized_keys": [k["login_pub"]]}],
         "ssh_deletekeys": True,
