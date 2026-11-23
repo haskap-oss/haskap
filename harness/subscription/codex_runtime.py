@@ -30,7 +30,6 @@ import json
 import os
 import queue
 import shutil
-import signal
 import subprocess
 import threading
 import time
@@ -766,7 +765,8 @@ class AppServer:
             self.gate = command
         self.boundary["search_gate"] = "hook" if trusted else f"unavailable: {why}"
 
-    # Closes the app-server's input, waits 5 s, then kills its process group.
+    # Closes the app-server's input and waits 5 s for it to end; then kills its process tree
+    # and returns once none of it is left (switchgate.kill_tree).
     def close(self) -> None:
         p, self.proc = self.proc, None
         if p is None:
@@ -778,11 +778,12 @@ class AppServer:
         try:
             p.wait(timeout=5)
         except subprocess.TimeoutExpired:
-            # Its sandbox's process namespace ends with it: the runtime and
-            # everything it started (the bridge) go together.
-            with contextlib.suppress(ProcessLookupError):
-                os.killpg(p.pid, signal.SIGKILL)
-            p.wait(timeout=5)
+            # Not only its process group: the sandbox's own process (pid 1 of its namespace) is
+            # in a session of its own (``--new-session``) and would end only after this
+            # returned, through its parent-death signal.
+            from harness.runtime import switchgate
+
+            switchgate.kill_tree(p)
 
     # Whether the app-server process is running.
     def alive(self) -> bool:
