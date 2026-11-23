@@ -47,7 +47,19 @@ install:
       sha256: 72a886253072cd1bb6a5978a33a5a7add848ee315a8b0f1589f164a11c26328d
       unpack: tar.gz
       strip: 1
+    # Windows: the project's own zips of the same release, each sha256 equal to the .sha256 file upstream publishes beside it.
+    windows-x64:
+      url: https://github.com/astral-sh/ruff/releases/download/0.17.6/ruff-x86_64-pc-windows-msvc.zip
+      sha256: 00c5d5793d308e8575b16b7303527110dd49bd02d46db0a8668b0eefdca14c2e
+      unpack: zip
+    windows-arm64:
+      url: https://github.com/astral-sh/ruff/releases/download/0.17.6/ruff-aarch64-pc-windows-msvc.zip
+      sha256: fdb5146498cd30b7af288c8becab610a30aa7d300d899927347f49e99766dd85
+      unpack: zip
   program: ruff
+  programs:
+    windows-x64: ruff.exe
+    windows-arm64: ruff.exe
 entry_points:
   - id: check
     summary: Lints every Python file of the working copy.

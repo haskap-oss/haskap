@@ -95,13 +95,18 @@ def test_its_release_is_the_projects_own_build_for_every_platform_by_sha256(entr
         pytest.skip(f"{entry_id} is not listed in this checkout")
     m = e.manifest
     assert m.install.method == "release"
-    assert set(m.install.release) == {"linux-x64", "linux-arm64", "darwin-x64", "darwin-arm64"}
+    # Linux and macOS, plus the Windows builds each project publishes (its .exe named).
+    windows = {"pandoc": {"windows-x64"}, "syft": {"windows-x64", "windows-arm64"},
+               "trivy": {"windows-x64"}}[entry_id]
+    assert set(m.install.release) == {"linux-x64", "linux-arm64", "darwin-x64",
+                                      "darwin-arm64"} | windows
+    assert set(m.install.programs) == windows
     repo = m.upstream.repo.removeprefix("https://github.com/")
     for platform, d in m.install.release.items():
         assert SHA256.match(d.sha256), platform
         assert d.url.startswith(f"https://github.com/{repo}/releases/download/"), d.url
         assert d.size and d.size > 1_000_000, platform
-    assert len({d.sha256 for d in m.install.release.values()}) == 4
+    assert len({d.sha256 for d in m.install.release.values()}) == 4 + len(windows)
 
 
 @pytest.mark.parametrize("entry_id", ENTRIES)

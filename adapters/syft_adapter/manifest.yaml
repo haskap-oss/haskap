@@ -54,7 +54,21 @@ install:
       sha256: 38afbcc03a9d9afac2d7572432fd2c435e051e03930582ea90f4710ffb515224
       unpack: tar.gz
       size: 28288967
+    # Windows: the project's own zips of the same release, each sha256 equal to its syft_1.57.2_checksums.txt line.
+    windows-x64:
+      url: https://github.com/anchore/syft/releases/download/v1.57.2/syft_1.57.2_windows_amd64.zip
+      sha256: 0a10e03ffd124c304fd7e7491262dba2e5f68eb12378b106d7525146675b2e3a
+      unpack: zip
+      size: 30303984
+    windows-arm64:
+      url: https://github.com/anchore/syft/releases/download/v1.57.2/syft_1.57.2_windows_arm64.zip
+      sha256: 7f3cace29c2a7d2478de834aaa42663b8dbf82c9e8abc6a0917b437584ea54e1
+      unpack: zip
+      size: 27240898
   program: syft
+  programs:
+    windows-x64: syft.exe
+    windows-arm64: syft.exe
 entry_points:
   - id: sbom
     summary: Lists the working copy's packages as an SBOM, in SPDX JSON and CycloneDX JSON.

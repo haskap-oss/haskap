@@ -96,17 +96,25 @@ def test_it_is_on_the_quality_shelf_and_listed(entry_id):
     listed = (ROOT / "adapters" / "index.yaml").read_text().split("# quality")[1]
     assert re.search(rf"^  - {entry_id}$", listed, re.MULTILINE)
 
+# The Windows builds each project publishes.
+WINDOWS = {"ruff": {"windows-x64", "windows-arm64"}, "shellcheck": {"windows-x64"},
+           "typos": {"windows-x64"}}
+
 
 @pytest.mark.parametrize("entry_id", LINTERS)
 def test_it_is_installed_from_the_projects_own_four_pinned_release_builds(entry_id):
+    # Linux and macOS, plus the Windows builds each project publishes (its .exe named).
     m = _listed(entry_id).manifest
     assert m.install.method == "release"
-    assert set(m.install.release) == PLATFORMS
+    windows = WINDOWS[entry_id]
+    assert set(m.install.release) == PLATFORMS | windows
+    assert set(m.install.programs) == windows
+    assert all(v.endswith(".exe") for v in m.install.programs.values())
     repo, tag, _commit, _licence = PINS[entry_id]
     for d in m.install.release.values():
         assert re.fullmatch(r"[0-9a-f]{64}", d.sha256)
         assert d.url.startswith(f"{repo}/releases/download/{tag}/")
-    assert len({d.sha256 for d in m.install.release.values()}) == 4
+    assert len({d.sha256 for d in m.install.release.values()}) == 4 + len(windows)
     assert not m.install.data and not m.install.extra
 
 

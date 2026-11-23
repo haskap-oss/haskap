@@ -43,7 +43,14 @@ install:
       url: https://github.com/crate-ci/typos/releases/download/v1.52.2/typos-v1.52.2-aarch64-apple-darwin.tar.gz
       sha256: b8e7b8b81f28cc808fd763b6d935536e15ba1ef72613bbb6d628b58a891da7ef
       unpack: tar.gz
+    # Windows: the project's own zips of the same release, upstream publishes no checksum file; sha256 computed when pinned.
+    windows-x64:
+      url: https://github.com/crate-ci/typos/releases/download/v1.52.2/typos-v1.52.2-x86_64-pc-windows-msvc.zip
+      sha256: ab79036832cea0f2a21aa947731d39512250cc0f7a6a2f6add26262738a8cc11
+      unpack: zip
   program: typos
+  programs:
+    windows-x64: typos.exe
 entry_points:
   - id: check
     summary: Checks the words and file names of the working copy for common misspellings.

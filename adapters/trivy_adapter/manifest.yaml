@@ -70,7 +70,16 @@ install:
       unpack: tar.gz
       only: [trivy]
       size: 49840394
+    # Windows: the project's own zips of the same release, its sha256 equal to its trivy_0.76.2_checksums.txt line.
+    windows-x64:
+      url: https://github.com/aquasecurity/trivy/releases/download/v0.76.2/trivy_0.76.2_windows-64bit.zip
+      sha256: 691f737a7e5566a673c3a74dab9160552ec32101e953b659e5c77443d16dddb6
+      unpack: zip
+      only: [trivy.exe]
+      size: 53905616
   program: trivy
+  programs:
+    windows-x64: trivy.exe
 entry_points:
   - id: scan
     summary: Scans the working copy's infrastructure files for misconfigurations with Trivy's built-in checks, offline.

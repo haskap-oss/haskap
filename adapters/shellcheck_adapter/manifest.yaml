@@ -48,7 +48,14 @@ install:
       sha256: 56affdd8de5527894dca6dc3d7e0a99a873b0f004d7aabc30ae407d3f48b0a79
       unpack: tar.xz
       strip: 1
+    # Windows: the project's own zips of the same release, upstream publishes no checksum file; sha256 computed when pinned.
+    windows-x64:
+      url: https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.zip
+      sha256: 8a4e35ab0b331c85d73567b12f2a444df187f483e5079ceffa6bda1faa2e740e
+      unpack: zip
   program: shellcheck
+  programs:
+    windows-x64: shellcheck.exe
 entry_points:
   - id: check
     summary: Lints every shell script of the working copy.
