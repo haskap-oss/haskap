@@ -239,7 +239,7 @@ def test_the_relays_browser_policy_on_a_mac(monkeypatch, tmp_path):
     exe.write_text("")
     monkeypatch.setattr(browser_relay, "MAC", True)
     monkeypatch.setattr(host_view, "mac_chrome", lambda: (app,))
-    monkeypatch.setattr(sandbox, "secret_paths", lambda: [])
+    monkeypatch.setattr(sandbox, "secret_paths", list)
     monkeypatch.setattr(macos_seatbelt, "default_readable", lambda: ["/usr", "/bin"])
     svc = browser_relay.BrowserService(exe, record=None, downloads=tmp_path / "dl",
                                        local=True, parent=tmp_path)
