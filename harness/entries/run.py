@@ -1380,12 +1380,20 @@ def _launch_and_wait(request: dict, broker_path: str, proxy_state, grant_id: str
                      if prot.get("start_env") == "descriptor"
                      else "start environment inherited: the agent's environment is in its "
                           "jail's start environment")
+            if prot.get("jail") == "seatbelt":
+                # Its jail is one macOS Seatbelt policy (macOS applies no second policy inside
+                # one), so each command it starts is confined by that policy rather than by a
+                # Landlock domain of its own; nothing records its execs there.
+                how = ("every command inside its own macOS Seatbelt policy, which no command "
+                       "can widen; macOS has no per-command Landlock domain and no record of "
+                       "its execs")
+            elif abi:
+                how = f"each command in a Landlock domain of its own (ABI {abi})"
+            else:
+                how = (f"{where} kernel cannot confine commands with Landlock: a command "
+                       "could read the agent's start environment")
             emit({"event": "adapter_control", "control": "grant_isolation",
-                  "reason": (start + "; "
-                             + (f"each command in a Landlock domain of its own (ABI {abi})"
-                                if abi else f"{where} kernel cannot confine commands "
-                                            "with Landlock: a command could read the agent's "
-                                            "start environment")
+                  "reason": (start + "; " + how
                              + ("; on the machine" if first.get("machine") else "")),
                   **({"machine": True} if first.get("machine") else {}),
                   "grant_id": grant_id})
