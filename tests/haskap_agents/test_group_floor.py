@@ -352,3 +352,110 @@ def test_an_idle_agent_raises_the_notification_and_never_a_chat_message(tmp_path
     # Remove: it leaves with the quiet line, as × on its chip does.
     v = groupchat.idle_answer(cid, "critic", "remove", root=tmp_path)
     assert v["guests"] == [] and v["messages"][-1]["text"] == "Critic left · you removed it"
+
+
+# ----------------------------------------------------------------- the person's saved agents
+
+# A saved agent of the person's (harness.catalog.custom), with its own instructions, a tool and
+# lowered limits.
+REVIEWER = {"name": "Login Auditor", "description": "Reviews changes for security problems.",
+            "purpose": "Reviews code changes for security problems before they merge.",
+            "instructions": "Look for timing leaks first.", "capabilities": ["read_files"],
+            "limits": {"requests_per_call": 7, "timeout_minutes": 5}}
+
+
+def _saved_agent(**fields):
+    from harness.catalog import custom
+
+    return custom.create({**REVIEWER, **fields})
+
+
+# @Login Auditor (its name, as typed) brings a saved agent with @mention on into the chat as a
+# guest: its chip with its model, its own instructions and skills in its session, the guests'
+# tools without the verdict card, held to its own requests and minutes; it answers (no verdict,
+# and Haskap does not reply), × sends it away, and @login-auditor (its handle, as the
+# composer's @ list types it) brings it back with what it knew.
+def test_a_saved_agent_is_mentioned_speaks_with_its_own_instructions_and_leaves(tmp_path):
+    from harness.workflow import v4
+
+    a = _saved_agent()
+    cid, op, made = _world(
+        tmp_path,
+        [[("names",), claim("timing leaks"),
+          ("text", "One finding: the token compare leaks timing.")]],
+        [[("text", "Still only the token compare.")]])
+    turns = len(made[0].texts)
+    v = groupchat.post(cid, "@Login Auditor look over the fix", root=tmp_path, opener=op)
+    [row] = v["guests"]
+    assert (row["id"], row["name"], row["kind"], row["handle"]) == (
+        a.id, "Login Auditor", "agent", "login-auditor")
+    s = made[1]
+    told = s.kw["instructions"]
+    assert told.startswith("# Login Auditor, in a Haskap conversation")
+    assert "Look for timing leaks first." in told and v4.CUSTOM_FRAME.format(name=a.name) in told
+    # (The same words a workflow step gives its instructions and skills in.)
+    assert groupchat.AGENT_SKILLS == v4.SKILLS_FRAME and groupchat.AGENT_WORDS == v4.CUSTOM_FRAME
+    assert "give_verdict" not in s.listed and {"claim_topic", "list_entries"} <= set(s.listed)
+    assert (s.calls[0]["max_requests"], s.calls[0]["timeout"]) == (7, 300.0)
+    assert "The person asks you:\n@Login Auditor look over the fix" in s.texts[0]
+    said = _said(tmp_path, cid)
+    assert ("system", "Login Auditor joined the conversation") in said
+    assert said[-2] == ("guest", "One finding: the token compare leaks timing.")
+    assert v["cards"][-1]["verdict"] == "answered" and v["cards"][-1]["kind"] == "agent"
+    # Its answer is the answer: Haskap took no turn on it.
+    assert len(made[0].texts) == turns
+    here = groupchat.here(planner.get(cid, root=tmp_path), root=tmp_path)
+    assert [(x["id"], x["kind"]) for x in here["agents"]] == [(a.id, "agent")]
+    assert floor.topic_of(_conv(tmp_path, cid), a.id) == "timing leaks"
+    # × on its chip.
+    v = groupchat.dismiss_now(cid, a.id, root=tmp_path)
+    assert v["guests"] == []
+    assert v["messages"][-1]["text"] == "Login Auditor left · you removed it"
+    # Back by its handle, with its topic and what it said.
+    v = groupchat.post(cid, "@login-auditor anything else?", root=tmp_path, opener=op)
+    assert [g["id"] for g in v["guests"]] == [a.id]
+    assert ("system", "Login Auditor is back with what it knew") in _said(tmp_path, cid)
+    assert ("You said (answered): One finding: the token compare leaks timing."
+            in made[2].texts[0])
+    # "@login-auditor you can go" lets it go, as it does a built-in guest.
+    v = groupchat.post(cid, "@login-auditor you can go", root=tmp_path, opener=op)
+    assert v["guests"] == []
+
+
+# A saved agent with "Available to @mention in chats" off cannot be brought in, and the person is
+# told so plainly; it is left out of the composer's @ list until it is turned on again. One that
+# is on joins before there is a plan too (it answers what it was asked), and a conversation's
+# MAX_GUESTS holds for it as for the built-in guests.
+def test_a_saved_agent_with_mention_off_is_refused_and_max_guests_holds(tmp_path, monkeypatch):
+    from harness.catalog import custom
+    from harness.haskap_agents.conversation import AgentError
+    from harness.ui import agents_page
+
+    a = _saved_agent()
+    assert a.mention is True
+    custom.set_mention(a.id, False)
+    assert custom.get(a.id).mention is False and custom.get(a.id).version == a.version
+    cid, op, _made = _world(tmp_path, [[("text", "Here.")]])
+    why = groupchat.unmentionable_in("@Login Auditor hello")
+    assert why.startswith("Login Auditor is not available to @mention in chats.")
+    assert groupchat.unmentionable_in("/invite login-auditor") == why
+    assert groupchat.unmentionable_in("@critic hello") == ""
+    with pytest.raises(AgentError, match="not available to @mention"):
+        groupchat.post(cid, "@login-auditor hello", root=tmp_path, opener=op)
+    assert planner.get(cid, root=tmp_path)["guests"] == []
+    assert a.id not in [x["id"] for x in agents_page.joiners(saved=True)["agents"]]
+    custom.set_mention(a.id, True)
+    listed = {x["id"]: x for x in agents_page.joiners(saved=True)["agents"]}
+    assert listed[a.id]["handle"] == "login-auditor" and listed[a.id]["kind"] == "agent"
+    assert a.id not in [x["id"] for x in agents_page.joiners()["agents"]], "runs keep the guests"
+    # Before a plan: it answers too.
+    op2, _made2 = opener([[("text", "Hello.")]], [[("text", "Ask me about security.")]])
+    early = planner.start("Hello", CLAUDE, root=tmp_path, opener=op2)
+    v = groupchat.post(early["id"], "@Login Auditor what do you do?", root=tmp_path,
+                       opener=op2)
+    assert [g["id"] for g in v["guests"]] == [a.id]
+    # At most MAX_GUESTS.
+    monkeypatch.setattr(groupchat, "MAX_GUESTS", 1)
+    groupchat.invite(cid, "critic", available=BOTH, root=tmp_path)
+    with pytest.raises(AgentError, match="at most 1 guests"):
+        groupchat.post(cid, "@Login Auditor and you?", root=tmp_path, opener=op)

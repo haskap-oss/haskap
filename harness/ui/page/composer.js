@@ -26,7 +26,8 @@
 //                                   the small picker; menu fills its pop-up (choices, Change
 //                                   models) and may return done(holder), called before it closes,
 //     mentions() -> Promise<[{name, handle, by, does}]>   the agents that join conversations
-//                                   (default: GET /api/agents/joiners),
+//                                   (default: GET /api/agents/joiners?saved=1: the built-in
+//                                   guests, then the person's saved agents with @mention on),
 //     voice: bool (default true)    the round button talks while the box is empty,
 //     call: {available() -> bool, start()} | null   voice mode's call button (a voice call in
 //                                   this conversation, or one that starts a conversation from a
@@ -146,9 +147,10 @@
   let joinersCache = null;
   function defaultMentions() {
     if (!joinersCache) {
-      // The page's own api() (it signs the request); a bare page falls back to fetch.
-      const got = typeof api === 'function' ? api('/api/agents/joiners')
-        : fetch('/api/agents/joiners', {credentials: 'same-origin'}).then(r => (r.ok ? r.json() : {agents: []}));
+      // The page's own api() (it signs the request); a bare page falls back to fetch. With
+      // saved=1 the person's own saved agents that may be @mentioned follow the built-in guests.
+      const got = typeof api === 'function' ? api('/api/agents/joiners?saved=1')
+        : fetch('/api/agents/joiners?saved=1', {credentials: 'same-origin'}).then(r => (r.ok ? r.json() : {agents: []}));
       joinersCache = got.then(d => (d && d.agents) || []).catch(() => []);
       setTimeout(() => { joinersCache = null; }, 60000);
     }

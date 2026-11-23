@@ -30,11 +30,35 @@ def handle_of(g) -> str:
 # Returns: {"agents": [{"id", "name", "handle", "by", "does"}]}: every agent that joins a
 #   conversation when it is @mentioned (harness.haskap_agents.groupchat.GUESTS), less the ones
 #   this person deleted (harness.catalog.agent_trash).
-def joiners() -> dict:
+#   With ``saved`` (the composer's @ list: GET /api/agents/joiners?saved=1), then the person's own
+#   saved agents that may be @mentioned (harness.catalog.custom.mentionable), each with "kind":
+#   "agent" and its handle (groupchat.agent_handle); one whose name a built-in guest has is left
+#   out (the built-in one answers to it).
+def joiners(saved: bool = False) -> dict:
     from harness.catalog import agent_trash
 
-    return {"agents": [{"id": g.id, "name": g.name, "handle": handle_of(g), "by": MAKER,
-                        "does": g.does} for g in agent_trash.guests()]}
+    out = [{"id": g.id, "name": g.name, "handle": handle_of(g), "by": MAKER,
+            "does": g.does} for g in agent_trash.guests()]
+    if saved:
+        out += _saved_joiners({x["handle"] for x in out} | {x["id"] for x in out})
+    return {"agents": out}
+
+
+# Returns: The person's saved agents that may be @mentioned, as joiners() lists them, less any
+#   whose handle is in ``taken``.
+def _saved_joiners(taken: set[str]) -> list[dict]:
+    from harness.haskap_agents import groupchat
+
+    try:
+        from harness.catalog import custom
+
+        rows = custom.mentionable()
+    except Exception:  # noqa: BLE001 - an unreadable store: the built-in guests only
+        return []
+    return [{"id": a.id, "name": a.name, "handle": groupchat.agent_handle(a.name), "by": YOU,
+             "does": a.description or a.purpose, "kind": "agent"}
+            for a in rows if groupchat.agent_handle(a.name) not in taken
+            and not groupchat.builtin_name(a.name.lower())]
 
 
 # Answers Delete, Trash and Restore of an agent (harness.catalog.agent_trash): GET
@@ -175,6 +199,15 @@ def _custom_skills(a) -> list[dict]:
     return [catalog_view.skill_facts(s.entry, s.skill) for s in a.skills]
 
 
+# Returns: How custom agent ``a`` is brought into a conversation, for its View agent's "How to use
+#   it": {"mention" (its "Available to @mention in chats" switch), "mention_handle" (the @ handle
+#   it answers to, harness.haskap_agents.groupchat.agent_handle)}.
+def _mention_of(a) -> dict:
+    from harness.haskap_agents import groupchat
+
+    return {"mention": bool(a.mention), "mention_handle": groupchat.agent_handle(a.name)}
+
+
 # The maker of the person's own agents and workflows as the server says it; the page puts in
 #   their GitHub user's @handle when GitHub is connected (it already reads GET /api/github).
 YOU = "@you"
@@ -190,7 +223,8 @@ YOU = "@you"
 #   on), "deletable" (every agent but Haskap: Delete moves it to Trash, agent_trash), "roster"
 #   (its models in order, which View agent edits: _roster), "follows_default" (a built-in
 #   guest's list is its default, following what is connected), "spread" (its own Spread models
-#   pill, default on)}. A deleted agent is not listed. "spread": {"agents": {id: bool}} is every
+#   pill, default on), and for an agent of the person's "mention" and "mention_handle"
+#   (_mention_of)}. A deleted agent is not listed. "spread": {"agents": {id: bool}} is every
 #   agent's pill (harness.haskap_agents.spread.state), which the page's button for all counts.
 #   workflow: {"id", "name", "by", "does", "model", "steps": [{"name", "does", "agent" (the id of
 #   the agent the step is, when it is one listed here, else "")}], "checks": [str],
@@ -240,7 +274,7 @@ def library(state) -> dict:
             "runs": _custom_runs(a), "skills": _custom_skills(a),
             "joins": False, "handle": "", "profile": a.id, "own": True,
             "deletable": True, "roster": _roster(a.id), "follows_default": False,
-            "spread": _pill(a.id)})
+            "spread": _pill(a.id), **_mention_of(a)})
     pills = {"agents": {a["id"]: a["spread"] for a in agents}}
     ids = set(pills["agents"])
     flows = workflows(state, you)

@@ -155,8 +155,80 @@ def test_new_agent_is_made_through_haskap_and_saved(journey, tmp_path, monkeypat
             box.dispatchEvent(new Event('input')); document.getElementById('send').click();
             await until(() => document.querySelector('[data-part=np-agent] #np-save-agent'), 30000); return 1""")
         card = page.js("return document.querySelector('[data-part=np-agent]').innerText")
+        # The card in the chat is the Agents page's card without "By": its two buttons work here
+        # and show the proposed agent; Change it puts a change in the message box.
+        chat = page.js("""const c = document.querySelector('[data-part=np-agent]');
+            const r = {by: !!c.querySelector('[data-part=card-by]'), kind: c.querySelector('[data-part=np-agent-kind]').innerText,
+              name: c.querySelector('h3').innerText, model: c.querySelector('.aw-model').innerText,
+              buttons: [...c.querySelectorAll('.aw-acts button')].map(b => b.innerText)};
+            c.querySelector('[data-part=view-agent]').click();
+            const m = await until(() => document.querySelector('.modal.aw-agent [data-part=agent-how]'), 10000);
+            const sheet = m.closest('.modal');
+            r.agent = {title: sheet.querySelector('.aw-pop-head h3').innerText,
+              rows: [...sheet.querySelectorAll('[data-part=agent-facts] dt')].map(d => d.innerText),
+              runs: sheet.querySelector('[data-part=agent-runs]').innerText,
+              sw: m.querySelector('[role=switch]').disabled, acts: [...sheet.querySelectorAll('[data-part=agent-actions] button')].map(b => b.innerText)};
+            sheet.querySelector('#agent-view-details').click();
+            const d = await until(() => document.querySelector('.modal.aw-details [data-part=agent-details-rows]'), 10000);
+            r.details = {rows: [...d.querySelectorAll(':scope > dt')].map(x => x.innerText),
+              tools: [...d.querySelectorAll('[data-part=details-tools] .aw-chip')].map(x => x.innerText),
+              used: d.querySelector('[data-part=details-used-in]').innerText};
+            document.getElementById('agent-show-instructions').click();
+            const ins = await until(() => document.querySelector('.modal.aw-instructions'), 10000);
+            r.instructions = {text: ins.querySelector('[data-part=agent-instructions-text]').innerText,
+              edit: !!document.getElementById('agent-instructions-edit')};
+            for (const x of [...document.querySelectorAll('.modal [data-part=pop-close]')].reverse()) x.click();
+            document.getElementById('np-change-agent').click();
+            r.box = document.getElementById('input').value; document.getElementById('input').value = '';
+            document.getElementById('input').dispatchEvent(new Event('input')); return r""")
+        shots = SHOTS / "chat-card" if SHOTS.name else None
+        if shots:
+            shots.mkdir(parents=True, exist_ok=True)
+            for scheme in ("light", "dark"):
+                page.call("Emulation.setEmulatedMedia", features=[{"name": "prefers-color-scheme", "value": scheme}])
+                for width, height in ((1280, 900), (390, 844)):
+                    page.size(width, height)
+                    page.js("document.querySelector('[data-part=np-agent]').scrollIntoView({block: 'center'});"
+                            " await new Promise(r => setTimeout(r, 300)); return 1")
+                    page.shot(shots / f"proposed-card-{width}-{scheme}.png")
+            page.call("Emulation.setEmulatedMedia", features=[{"name": "prefers-color-scheme", "value": "light"}])
+            page.size(1280, 900)
         page.click("#np-save-agent")
         page.js("await until(() => document.querySelector('[data-part=np-agent-open]'), 30000); return 1")
+        done = page.js("""const c = document.querySelector('[data-part=np-agent]');
+            const r = {said: c.querySelector('[data-part=np-agent-open]').parentElement.innerText,
+              kind: c.querySelector('[data-part=np-agent-kind]').innerText,
+              buttons: [...c.querySelectorAll('.aw-acts button')].map(b => b.innerText)};
+            c.querySelector('[data-part=view-agent]').click();
+            const m = await until(() => document.querySelector('.modal.aw-agent [data-part=agent-by]'), 10000);
+            r.by = m.innerText; r.switch = !!document.querySelector('.modal.aw-agent #agent-mention:not(:disabled)');
+            for (const x of [...document.querySelectorAll('.modal [data-part=pop-close]')].reverse()) x.click();
+            // The message box's @ list now has it, and picking it types its handle.
+            const box = document.getElementById('input'); box.focus(); box.value = '@chan';
+            box.setSelectionRange(5, 5); box.dispatchEvent(new Event('input', {bubbles: true}));
+            const opt = await until(() => [...document.querySelectorAll('[data-part=composer-mentions] .cmp-mention-opt')]
+              .find(o => o.innerText.includes('Changelog writer')), 10000);
+            opt.dispatchEvent(new MouseEvent('mousedown', {bubbles: true}));
+            await until(() => box.value.startsWith('@changelog-writer'), 5000);
+            r.picked = box.value; box.value = ''; box.dispatchEvent(new Event('input', {bubbles: true}));
+            return r""")
+        if shots:
+            for scheme in ("light", "dark"):
+                page.call("Emulation.setEmulatedMedia", features=[{"name": "prefers-color-scheme", "value": scheme}])
+                for width, height in ((1280, 900), (390, 844)):
+                    page.size(width, height)
+                    over = page.js("""const c = document.querySelector('[data-part=np-agent]'); c.scrollIntoView({block: 'center'});
+                        await new Promise(r => setTimeout(r, 300)); const b = c.getBoundingClientRect();
+                        return {left: b.left, right: innerWidth - b.right, overflow: document.documentElement.scrollWidth - innerWidth}""")
+                    assert over["left"] >= 0 and over["right"] >= 0 and over["overflow"] <= 1, over
+                    page.shot(shots / f"saved-card-{width}-{scheme}.png")
+                    page.js("document.querySelector('[data-part=np-agent] [data-part=view-details]').click();"
+                            " await until(() => document.querySelector('.modal.aw-details [data-part=agent-details-rows]'), 10000);"
+                            " await new Promise(r => setTimeout(r, 250)); return 1")
+                    page.shot(shots / f"saved-details-{width}-{scheme}.png")
+                    page.js("for (const x of [...document.querySelectorAll('.modal [data-part=pop-close]')].reverse()) x.click(); return 1")
+            page.call("Emulation.setEmulatedMedia", features=[{"name": "prefers-color-scheme", "value": "light"}])
+            page.size(1280, 900)
         page.click("[data-part=np-agent-open]")
         # Its View agent on Agents and workflows.
         opened = page.js("""await until(() => location.hash === '#agent-profiles'
@@ -168,7 +240,24 @@ def test_new_agent_is_made_through_haskap_and_saved(journey, tmp_path, monkeypat
 
     assert bar == ["New agent", True, False], bar
     assert said[0].startswith("Describe the agent you want") and "Haskap makes it" in said[1], said
-    assert "Changelog writer" in card and "Read git history" in card and "Save agent" in card, card
+    assert "Changelog writer" in card and "Save agent" in card, card
+    assert chat["by"] is False and chat["kind"] == "PROPOSED AGENT" and chat["name"] == "Changelog writer", chat
+    assert chat["model"] == "No model chosen yet", chat
+    assert chat["buttons"] == ["Save agent", "Change it", "View agent", "View details"], chat
+    # View agent shows the proposed fields: no maker yet, its switch on but not changeable yet.
+    assert chat["agent"]["title"] == "Changelog writer" and chat["agent"]["rows"] == ["Runs", "Model"], chat
+    assert "Read git history" in chat["agent"]["runs"] and chat["agent"]["sw"] is True, chat
+    assert chat["agent"]["acts"] == ["View details"], chat
+    assert chat["details"]["rows"] == ["Does", "Tools", "Skills", "Context", "Limits", "Can touch",
+                                       "Instructions", "Used in"], chat
+    assert "Read git history" in chat["details"]["tools"] and chat["details"]["used"] == "Not saved yet.", chat
+    assert chat["instructions"] == {"text": proposal["instructions"], "edit": False}, chat
+    assert chat["box"] == "Change Changelog writer: ", chat
+    # Saved: "✓ Saved · Open in Agents and workflows", and View agent is the saved agent's.
+    assert done["said"] == "✓ Saved · Open in Agents and workflows" and done["kind"] == "SAVED AGENT", done
+    assert done["buttons"] == ["View agent", "View details"] and done["switch"], done
+    assert done["by"].endswith("· version 1"), done
+    assert done["picked"] == "@changelog-writer ", done
     first = made[0].texts[0]
     assert "they want an agent of their own" in first and "An agent that writes our changelog" in first
     [saved] = custom.listing()["agents"].values()
@@ -222,12 +311,13 @@ def test_edit_with_haskap_changes_an_agent_as_a_new_version(journey, tmp_path, m
         assert not page.errors, page.errors
     finally:
         page.close()
-    assert acts == ["Edit with Haskap", "Duplicate", "Export", "Delete"], acts
+    assert acts == ["View details", "Edit with Haskap", "Duplicate", "Export", "Delete"], acts
     assert said[0].startswith("Say what to change in Changelog writer") and "new version" in said[1], said
     first = made[0].texts[0]
     assert "Edit with Haskap on an agent of their own" in first and "Name: Changelog writer" in first, first
-    assert card.startswith("Proposed changes: Changelog writer") and "Limits are kept as they are." in card, card
-    assert "Saved as version 2." in saved, saved
+    assert card.lower().startswith("proposed changes\nchangelog writer") and "Limits are kept as they are." in card, card
+    assert "By " not in card, card
+    assert "Saved as version 2 · Open in Agents and workflows" in saved, saved
     assert opened.endswith("· version 2"), opened
     [now] = custom.listing()["agents"].values()
     assert now.id == mine.id and now.version == 2 and now.instructions == proposal["instructions"]

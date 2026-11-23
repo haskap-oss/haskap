@@ -105,7 +105,7 @@ EXPORT_VERSION = 2
 # The fields of an expected input or output (ArtifactRef).
 REF_KEYS = ("kind", "name", "required", "format")
 # Record fields a run's snapshot leaves out: they do not change what the agent does.
-_NOT_SNAPSHOT = {"history", "created", "saved_at", "enabled"}
+_NOT_SNAPSHOT = {"history", "created", "saved_at", "enabled", "mention"}
 # Record fields a catalogue digest leaves out (wording a person reads).
 _DISPLAY = {"name", "description"}
 _TEXT_OK = re.compile(r"^[^\x00-\x08\x0b\x0c\x0e-\x1f\x7f]*$")
@@ -175,6 +175,10 @@ class CustomAgent(BaseModel):
     id: str
     version: int = Field(ge=1)
     enabled: bool = True
+    # Whether it may be @mentioned in a conversation and join it as a guest does
+    # (harness.haskap_agents.groupchat); on by default. Saved with the agent by set_mention,
+    # which does not raise its version; not in a run's snapshot or an export.
+    mention: bool = True
     name: str
     description: str = ""
     purpose: str = ""
@@ -864,6 +868,31 @@ def set_enabled(cid: str, enabled: bool) -> CustomAgent:
         agent = prev.model_copy(update={"enabled": bool(enabled), "saved_at": time.time()})
         _write(agent)
     return agent
+
+
+# Turns "Available to @mention in chats" on or off for a custom agent (its View agent on Agents
+# and workflows). Off, it cannot be @mentioned in a conversation; a workflow still uses it. The
+# version does not change (a run's snapshot leaves it out).
+# Returns: The saved CustomAgent. Errors: KeyError for an unknown id; OSError.
+def set_mention(cid: str, on: bool) -> CustomAgent:
+    from harness.runtime import private_json
+
+    with private_json.locked(LOCK):
+        prev = get(cid)
+        if prev is None:
+            raise KeyError(cid)
+        if prev.mention is bool(on):
+            return prev
+        agent = prev.model_copy(update={"mention": bool(on), "saved_at": time.time()})
+        _write(agent)
+    return agent
+
+
+# Returns: The person's agents that can be @mentioned in a conversation now: stored, turned on,
+#   usable in this build and with "Available to @mention in chats" on, in creation order.
+def mentionable() -> list[CustomAgent]:
+    lib = _library()
+    return [a for a in _records().values() if a.enabled and a.mention and not unusable(a, lib)]
 
 
 # Returns: A name not used by another agent: name, else "name 2", "name 3" and so on,

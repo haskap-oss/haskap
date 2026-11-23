@@ -464,7 +464,8 @@ def leaves(doc: dict, text: str) -> tuple[list[str], bool]:
         n = m.group(1).lower()
         for g in here:
             names = {str(g.get("id") or "").lower(), str(g.get("name") or "").lower(),
-                     str(g.get("name") or "").lower().replace(" ", "")}
+                     str(g.get("name") or "").lower().replace(" ", ""),
+                     str(g.get("handle") or "").lower()} - {""}
             if n in names and g["id"] not in out:
                 out.append(str(g["id"]))
     return out, False

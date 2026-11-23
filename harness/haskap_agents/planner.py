@@ -320,10 +320,24 @@ class Planner(Conversation):
     # Returns: What Haskap's code did and noticed of the person's standing requests in their
     #   last message (harness.haskap_agents.standing.note), for this turn.
     def memory_note(self) -> str:
+        said = self.saved_agent_note()
         try:
-            return standing.note(self, getattr(self, "_standing_done", ""))
+            return said + standing.note(self, getattr(self, "_standing_done", ""))
         except Exception:  # noqa: BLE001 - a note, never a reason the turn fails
-            return ""
+            return said
+
+    # Returns: Once, on Haskap's first turn after the person saved the agent it proposed
+    #   (save_agent), that it was saved and that Haskap's own line said so (AFTER_SAVE says what
+    #   Haskap does then); "" otherwise. Marks it told.
+    def saved_agent_note(self) -> str:
+        with self.mu:
+            saved = (self.doc.get("agent") or {}).get("saved")
+            if not isinstance(saved, dict) or saved.get("told"):
+                return ""
+            saved["told"] = True
+        return (f"[System] The person saved the agent you proposed, {saved.get('name')} (version "
+                f"{saved.get('version') or 1}). Haskap's line in the chat already said it was "
+                "saved and that it is in Agents and workflows.\n\n")
 
     # ---- the person's Library (harness.record.library_inputs)
 
@@ -985,6 +999,18 @@ def workflow_words(wf: dict) -> str:
               "do, rather than leaving them out quietly.")
 
 
+# What Haskap does after the person saves the agent it proposed (INTENTS "agent" and
+#   "edit_agent"): Haskap's own line in the chat says it was saved and where (save_agent), and
+#   nothing else; Haskap suggests a next step only in its own words, and only toward what the
+#   person already said they are heading for; never a list or buttons of next steps.
+AFTER_SAVE = (
+    "Once the person saves the agent, Haskap's own line in the chat confirms it was saved and "
+    "that it is in Agents and workflows; add nothing to that. Suggest a next step only when the "
+    "person already said what they are heading for (a workflow or a task to use it in), in one "
+    "sentence of your own about that; otherwise suggest nothing. Never offer a list or buttons "
+    "of next steps.")
+
+
 # What a conversation can be started for besides a task (``create``'s ``intent``), and what
 #   Haskap is told of it first: "agent", from New agent on Agents and workflows; "edit_agent",
 #   from Edit with Haskap in an agent of the person's View agent (``create``'s ``agent``).
@@ -994,7 +1020,7 @@ INTENTS = {"agent": (
     "search_tools for skills from skill packs that already do that job, then call "
     "propose_agent with its name, purpose, instructions, the fewest tools that let it do "
     "its job and the skills from installed packs that fit. The person saves it; you propose no "
-    "task unless they ask for one."),
+    "task unless they ask for one. " + AFTER_SAVE),
     "workflow": (
     "The person opened this conversation from New workflow: they want a workflow they can use "
     "again, catalog entries and skill packs chained into steps. Their message describes it. "
@@ -1014,7 +1040,7 @@ INTENTS = {"agent": (
     "description, purpose, instructions, the fewest tools that let it do its job and the skills "
     "it carries (search_tools finds others from installed skill packs). The person "
     "saves it as a new version of the same agent; its limits stay as they are. You propose no "
-    "task unless they ask for one.")}
+    "task unless they ask for one. " + AFTER_SAVE)}
 
 
 # Returns: The agent of the person's that an edit conversation starts from (``edits_agent``:

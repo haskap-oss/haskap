@@ -298,46 +298,14 @@ function npOpeningInto(box){
   return true;
 }
 
-// The agent Haskap proposed (v.agent: {version, fields, tools, skills, saved, edit_of}): its name,
-// what it is for, its instructions, tools and skills (each with its pack, licence and risk), and
-// Save agent (POST /api/agents/c/<id>/save-agent with the
-// version read); once saved, a link to its View agent in Agents and workflows. Changes to an agent
-// of the person's (edit_of: Edit with Haskap) are "Proposed changes", saved as its new version,
-// its limits kept as they are. Returns the element.
+// The agent Haskap proposed (v.agent: {version, fields, tools, skills, saved, edit_of}): the same
+// card as on Agents and workflows, without its maker, with Save agent and Change it while it is
+// proposed and View agent and View details working here (page/myagents.js awProposedCard); once
+// saved, "✓ Saved · Open in Agents and workflows". Changes to an agent of the person's (edit_of:
+// Edit with Haskap) are "Proposed changes", saved as its new version, its limits kept as they
+// are. Returns the element.
 function npAgent(cid, v, refresh){
-  const a = v.agent || {}, f = a.fields || {}, sec = el('section', 'np-agent'); sec.dataset.part = 'np-agent';
-  sec.dataset.version = String(a.version || 0);
-  if (a.edit_of) sec.dataset.editOf = a.edit_of;
-  sec.append(el('h3', null, (a.edit_of ? 'Proposed changes: ' : 'Proposed agent: ') + (f.name || '')));
-  const dl = el('dl');
-  const row = (k, x) => { if (!String(x || '').trim()) return; dl.append(el('dt', null, k), el('dd', null, x)); };
-  row('Description', f.description); row('Purpose', f.purpose); row('Instructions', f.instructions);
-  row('Tools', (a.tools || []).map(t => t.label).join(', ') || 'None');
-  // The skills it carries from installed skill packs: each with its pack, licence and risk.
-  if ((a.skills || []).length) {
-    row('Skills', a.skills.map(s => s.skill + ' from ' + s.pack + (s.licence ? ' · ' + s.licence : '')
-      + (s.risk ? ' · Risk: ' + s.risk : '')).join('\n'));
-    dl.lastElementChild.dataset.part = 'np-agent-skills';
-  }
-  sec.append(dl);
-  if (a.edit_of) { const k = el('p', 'dim', 'Limits are kept as they are. Saving makes a new version of the same agent.'); k.dataset.part = 'np-agent-limits'; sec.append(k); }
-  sec.append(el('p', 'dim', 'Its tools alone decide what it may do; its words never grant anything. Saving approves no spending.'));
-  const out = el('div'); out.setAttribute('role', 'status');
-  if (a.saved) {
-    const go = el('a', null, 'Open ' + a.saved.name + ' in Agents and workflows'); go.href = '#agent-profiles';
-    go.dataset.part = 'np-agent-open'; go.onclick = e => { e.preventDefault(); awOpenAgent(a.saved.id); };
-    out.append(el('span', null, a.edit_of && a.saved.version ? 'Saved as version ' + a.saved.version + '. ' : 'Saved. '), go);
-  } else {
-    const save = el('button', 'primary', 'Save agent'); save.type = 'button'; save.id = 'np-save-agent';
-    save.disabled = !!v.speaking;
-    save.onclick = async () => { save.disabled = true; out.textContent = 'Saving…';
-      const r = await post('/api/agents/c/' + cid + '/save-agent', {version: a.version}).catch(e => reachError(e));
-      if (r && r.agent && r.agent.saved) { if (typeof customAgentsData !== 'undefined') customAgentsData = null; refresh(); return; }
-      save.disabled = false; out.textContent = ''; out.append(el('p', 'np-problem', (r && r.error) || 'Not saved.')); };
-    sec.append(save);
-  }
-  sec.append(out);
-  return sec;
+  return awProposedCard(cid, v, refresh);
 }
 
 // A text box with voice input (page/voice.js) that remembers whether its text came from speech.

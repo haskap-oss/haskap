@@ -740,6 +740,17 @@ def test_haskap_proposes_an_agent_and_the_person_saves_it(tmp_path):
     assert v["agent"]["saved"]["id"] == kept.id and "Saved Changelog writer" in v["messages"][-1]["text"]
     with pytest.raises(conversation.AgentError, match="already saved"):
         planner.save_agent(v["id"], 1, root=tmp_path)
+    # After a save Haskap only confirms (its own line, above); it is told once, on its next turn,
+    # that the agent was saved, and suggests a next step only toward what the person said.
+    assert planner.AFTER_SAVE in planner.INTENTS["agent"]
+    assert planner.AFTER_SAVE in planner.INTENTS["edit_agent"]
+    assert "Never offer a list or buttons" in planner.AFTER_SAVE
+    made[0].turns += [[("text", "Glad it helps.")], [("text", "Sure.")]]
+    planner.say(v["id"], "Thanks", root=tmp_path, opener=op)
+    assert "[System] The person saved the agent you proposed, Changelog writer (version 1)." \
+        in made[0].texts[-1]
+    planner.say(v["id"], "And then?", root=tmp_path, opener=op)
+    assert "The person saved the agent" not in made[0].texts[-1]
     # (New workflow is something a conversation starts for: tests/haskap_agents/test_opening.py.)
     with pytest.raises(conversation.AgentError):
         planner.create("x", CLAUDE, root=tmp_path, intent="designer")
