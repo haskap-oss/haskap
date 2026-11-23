@@ -337,6 +337,12 @@
    "repo": "google/osv-scanner",
    "stars": 11570
   },
+  "pandoc": {
+   "forge": "github",
+   "read": "2026-11-23",
+   "repo": "jgm/pandoc",
+   "stars": 40000
+  },
   "paper-qa": {
    "forge": "github",
    "read": "2026-11-20",
@@ -482,6 +488,12 @@
    "repo": "obra/superpowers",
    "stars": 322345
   },
+  "syft": {
+   "forge": "github",
+   "read": "2026-11-23",
+   "repo": "anchore/syft",
+   "stars": 7500
+  },
   "text-to-cad": {
    "forge": "github",
    "read": "2026-11-20",
@@ -493,6 +505,12 @@
    "read": "2026-11-20",
    "repo": "trailofbits/skills",
    "stars": 8308
+  },
+  "trivy": {
+   "forge": "github",
+   "read": "2026-11-23",
+   "repo": "aquasecurity/trivy",
+   "stars": 30000
   },
   "typst": {
    "forge": "github",

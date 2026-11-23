@@ -94,8 +94,8 @@
   "medium": {
    "name": "Medium",
    "default": true,
-   "bytes": 40718411663,
-   "needs_bytes": 43462749071,
+   "bytes": 41206273935,
+   "needs_bytes": 43950611343,
    "unknown_entries": 7,
    "parts": [
     {
@@ -120,8 +120,8 @@
     },
     {
      "id": "entries",
-     "name": "Catalog entries (51)",
-     "bytes": 36379940751
+     "name": "Catalog entries (53)",
+     "bytes": 36867803023
     }
    ],
    "components": [
@@ -361,6 +361,11 @@
      "area": "main"
     },
     {
+     "id": "pandoc",
+     "name": "Pandoc",
+     "area": "main"
+    },
+    {
      "id": "gitleaks",
      "name": "gitleaks",
      "area": "main"
@@ -368,6 +373,11 @@
     {
      "id": "osv-scanner",
      "name": "OSV-Scanner",
+     "area": "main"
+    },
+    {
+     "id": "trivy",
+     "name": "Trivy",
      "area": "main"
     },
     {
@@ -395,8 +405,8 @@
   "full": {
    "name": "Full",
    "default": false,
-   "bytes": 89417459599,
-   "needs_bytes": 95642288015,
+   "bytes": 90050832271,
+   "needs_bytes": 96275660687,
    "unknown_entries": 11,
    "parts": [
     {
@@ -431,8 +441,8 @@
     },
     {
      "id": "entries",
-     "name": "Catalog entries (91)",
-     "bytes": 83567642511
+     "name": "Catalog entries (94)",
+     "bytes": 84201015183
     }
    ],
    "components": [
@@ -814,6 +824,11 @@
      "area": "main"
     },
     {
+     "id": "pandoc",
+     "name": "Pandoc",
+     "area": "main"
+    },
+    {
      "id": "gitleaks",
      "name": "gitleaks",
      "area": "main"
@@ -846,6 +861,16 @@
     {
      "id": "osv-scanner",
      "name": "OSV-Scanner",
+     "area": "main"
+    },
+    {
+     "id": "syft",
+     "name": "Syft",
+     "area": "main"
+    },
+    {
+     "id": "trivy",
+     "name": "Trivy",
      "area": "main"
     },
     {

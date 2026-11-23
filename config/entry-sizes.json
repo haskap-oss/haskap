@@ -483,6 +483,15 @@
    "pin": "bfe2f84abd2f-495ab86ffbff",
    "source": 56913920
   },
+  "pandoc": {
+   "basis": "measured",
+   "bytes": 200617984,
+   "images": 0,
+   "install": 169861120,
+   "measured": "2026-11-23",
+   "pin": "3dde36a9ddd6-3263300e24c4",
+   "source": 30756864
+  },
   "paper-qa": {
    "basis": "measured",
    "bytes": 267857920,
@@ -697,6 +706,15 @@
    "pin": "22f0b463e7a5",
    "source": 2465792
   },
+  "syft": {
+   "basis": "measured",
+   "bytes": 145510400,
+   "images": 0,
+   "install": 92250112,
+   "measured": "2026-11-23",
+   "pin": "1a72047fd46c-7df68e01c5d8",
+   "source": 53260288
+  },
   "text-to-cad": {
    "basis": "measured",
    "bytes": 998281216,
@@ -714,6 +732,15 @@
    "measured": "2026-11-21",
    "pin": "149d7b21f406-1072859a55ca",
    "source": 16879616
+  },
+  "trivy": {
+   "basis": "measured",
+   "bytes": 287244288,
+   "images": 0,
+   "install": 176398336,
+   "measured": "2026-11-23",
+   "pin": "3f6334d223b5-c53464ec02ed",
+   "source": 110845952
   },
   "typst": {
    "basis": "measured",

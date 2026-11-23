@@ -1,0 +1,8 @@
+{
+  "repo": "https://github.com/anchore/syft",
+  "commit": "1a72047fd46c72e0a12ee77e24b23d2316753d08",
+  "tag": "v1.57.2",
+  "licence": "Apache-2.0",
+  "imported": "2026-11-23",
+  "tree_sha256": "b60735ad8afbce7d04b753b2f9a55be749f764e2e9f64c19951652868b4b611a"
+}
