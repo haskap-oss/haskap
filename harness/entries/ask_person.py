@@ -402,6 +402,9 @@ def _gone(conn: socket.socket) -> bool:
 @contextlib.contextmanager
 def serve(run_dir: Path, *, entry_id: str = "", step: str = "",
           parent: Path | None = None) -> Iterator[AskService]:
+    from harness.runtime import socket_path
+
+    socket_path.check_mac_in(parent, "ha-", "ask.sock")
     d = tempfile.mkdtemp(prefix="ha-", dir=parent)
     os.chmod(d, 0o700)
     svc = AskService(Path(d) / "ask.sock", run_dir, entry_id=entry_id, step=step).start()

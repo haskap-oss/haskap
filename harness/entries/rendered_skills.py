@@ -302,6 +302,9 @@ def rows(run_dir: Path) -> list[dict]:
 @contextlib.contextmanager
 def serve(*, roots, offered, record, entry_id: str = "",
           parent: Path | None = None) -> Iterator[SkillService]:
+    from harness.runtime import socket_path
+
+    socket_path.check_mac_in(parent, "hk-", "skills.sock")
     d = tempfile.mkdtemp(prefix="hk-", dir=parent)
     os.chmod(d, 0o700)
     if offered is not None:

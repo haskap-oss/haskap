@@ -175,6 +175,7 @@ def unpack(pkg: Path, target: Path, strip: int = 0, only: tuple[str, ...] = ()) 
     target.mkdir(parents=True, exist_ok=True)
     written = 0
     links: dict[tuple[int, int], Path] = {}
+    links_made: list[tuple[Path, str, str]] = []
     with pkg.open("rb") as f:
         for offset, length, _enc in _payloads(f):
             s = _decompressed(_Window(f, offset, length))
@@ -200,10 +201,8 @@ def unpack(pkg: Path, target: Path, strip: int = 0, only: tuple[str, ...] = ()) 
                             os.path.normpath(lead)).parents and Path(
                             os.path.normpath(lead)) != target:
                         raise PkgError(f"its link {name!r} leads outside its folder")
-                    dest.parent.mkdir(parents=True, exist_ok=True)
-                    if dest.is_symlink() or dest.exists():
-                        dest.unlink()
-                    dest.symlink_to(link)
+                    # Made last (_links), so no file is ever written through a link.
+                    links_made.append((dest, link, name))
                 elif kind == 0o100000:
                     dest.parent.mkdir(parents=True, exist_ok=True)
                     if dest.is_symlink():
@@ -226,7 +225,29 @@ def unpack(pkg: Path, target: Path, strip: int = 0, only: tuple[str, ...] = ()) 
                     written += 1
                 else:
                     raise PkgError(f"it holds a special file, which is refused: {name!r}")
+    _links(target, links_made)
     return written
+
+
+# Makes each symbolic link ``made`` names ((where, its text, its name in the package)) inside
+# ``target``, after every file is written: each where no link already leads (its folder is
+# the folder its path names), and each, once all are made, leading to a place inside
+# ``target`` even through the others (a link to a link that leads out is refused too).
+# Errors: PkgError naming the first that would lead out or be placed through another link.
+def _links(target: Path, made: list[tuple[Path, str, str]]) -> None:
+    for dest, link, name in made:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        if os.path.realpath(dest.parent) != os.path.normpath(dest.parent):
+            raise PkgError(f"its link {name!r} would be made through another link")
+        if dest.is_symlink() or dest.is_file():
+            dest.unlink()
+        elif dest.exists():
+            raise PkgError(f"its link {name!r} is also a folder")
+        dest.symlink_to(link)
+    for dest, _link, name in made:
+        real = Path(os.path.realpath(dest))
+        if real != target and target not in real.parents:
+            raise PkgError(f"its link {name!r} leads outside its folder")
 
 
 def _skip(s, n: int) -> None:

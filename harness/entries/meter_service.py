@@ -156,6 +156,9 @@ class MeterService:
 @contextlib.contextmanager
 def serve(*, bound: int, record: Path | None = None,
           parent: Path | None = None) -> Iterator[MeterService]:
+    from harness.runtime import socket_path
+
+    socket_path.check_mac_in(parent, "hm-", "meter.sock")
     d = tempfile.mkdtemp(prefix="hm-", dir=parent)
     os.chmod(d, 0o700)
     svc = MeterService(Path(d) / "meter.sock", bound=bound, record=record).start()
