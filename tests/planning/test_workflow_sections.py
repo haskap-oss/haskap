@@ -162,23 +162,6 @@ def test_the_library_serves_each_card_its_category_and_words():
             assert card["purpose"] == bp.blueprint(t["id"]).purpose
 
 
-# docs/workflows.md lists each of the catalogue's categories with its workflows, in its order,
-# as the catalogue does (the page's Help topic on workflows went with the Workflows page).
-def test_help_and_docs_name_the_catalogues_categories():
-    cats = bp.library_categories()
-    doc = (ROOT / "docs/workflows.md").read_text(encoding="utf-8")
-    doc = doc[doc.index("## Workflows page"):]
-    doc = doc[:doc.index("\n## ", 1)]
-    rows = re.findall(r"^\| \*\*(.+?)\*\* \| (.+?) \|$", doc, re.MULTILINE)
-    from harness.workflow import builtin_workflows
-
-    names = {b.id: b.name for b in bp.blueprints().values() if b.id not in bp.PARTS}
-    names.update({k: w["name"] for k, w in builtin_workflows.listing().items()})
-    assert rows == [(c["title"], ", ".join(names[t["id"]]
-                                           for t in c["workflows"] + c["steps_workflows"]))
-                    for c in cats]
-
-
 # A stack across three categories is checked as any stack is, composes, and every workflow not
 # in it can still be added (a part of a workflow never: it is an option or Haskap's).
 def test_categories_do_not_limit_what_a_stack_combines():

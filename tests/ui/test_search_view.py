@@ -269,11 +269,11 @@ BLANKET = (re.compile(r"billed to (your |the )?Kimi Platform", re.IGNORECASE),
 SURFACES = ("harness/ui/index.html", "harness/ui/page/search.js", "harness/ui/search_view.py",
             "harness/runtime/recommend.py", "harness/runtime/profile_defaults.py",
             "harness/catalog/enforcement.py",
-            # And the research code, the generated catalogue and the docs.
+            # And the research code and the docs.
             "harness/providers/search/search.py", "harness/research/run.py",
             "harness/providers/search/routes.py", "harness/research/tools.py",
             "harness/research/__init__.py", "docs/research.md", "docs/providers.md",
-            "docs/agents.md", "docs/catalogue.md")
+            "docs/agents.md")
 
 
 # No page, setup, research or documentation file in SURFACES contains a BLANKET

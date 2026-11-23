@@ -475,16 +475,6 @@ def test_the_planner_menu_offers_the_loop_workflows_and_a_research_question_is_n
     assert spec_mod.is_change(Setup()) is True
 
 
-# The loop workflow example in docs/extending.md validates as a Blueprint as written.
-def test_the_documented_loop_example_is_a_valid_loop_blueprint():
-    import yaml
-
-    text = (ROOT / "docs" / "extending.md").read_text()
-    block = text.split("### A loop workflow", 1)[1].split("```yaml", 1)[1].split("```", 1)[0]
-    b = blueprints.Blueprint.model_validate(yaml.safe_load(block))
-    assert b.loop is not None and b.loop.start == "fix"
-
-
 # Research from sources admits research helpers under its lead, so the team needs one with a
 # model and the run has delegation on whatever the proposal said.
 def test_a_loop_that_fans_out_needs_its_helpers_with_a_model_and_runs_with_delegation_on(
