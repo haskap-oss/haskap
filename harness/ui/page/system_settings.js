@@ -34,7 +34,9 @@ async function drawSystemSettings(page) {
     result.textContent = data.error || ({idle:'', running:label + ' running… You can leave this page.',
       cancelled:label + ' cancelled.', passed:label + ' passed.', failed:label + ' failed. Check the installation and developer test logs before relying on this version.',
       timed_out:label + ' reached its time limit; no passing result is available.'}[data.state] ?? 'No result yet.');
-    if (!data.suite_available) note.textContent = 'Needs a source installation with the optional developer package and test dependencies.';
+    // The full suite is a developer's (a source checkout with the test packages): elsewhere its row
+    // is not shown at all.
+    full.closest('.set-row').hidden = !data.suite_available;
     details.textContent = (data.details || []).join('\n'); details.hidden = !details.textContent;
     result.closest('.set-row').hidden = !result.textContent && details.hidden;
     if (running && !polling) { polling = true; setTimeout(async () => {polling = false; if (checks.isConnected) await read();}, 1500); }
