@@ -431,8 +431,48 @@ def test_a_command_swapped_after_its_check_never_runs(tmp_path):
     assert not mark.exists(), mark.read_text()
     rows = eg.read_record(record)
     assert all("pwned" in r["command"] for r in rows if r["decision"] == "changed-kill")
-    assert not [r for r in rows if r["decision"] == "changed-allow" and "pwned" in r["command"]]
+    # (A torn copy that names only a part of the marker's path after "echo ok" is checked as it
+    # is and rightly passes: it writes nothing.)
+    assert not [r for r in rows if r["decision"] == "changed-allow"
+                and str(mark) in r["command"]]
     assert not [r for r in rows if r["decision"] == "unverified"]
+
+
+# A held exec that has changed (and stopped) between the reading of its image and of its state
+# is verified as what runs now, never taken for the old image, with which nothing new runs: on
+# a busy computer a swapped command otherwise went on unchecked.
+def test_a_program_that_stopped_after_its_image_was_read_is_still_verified(monkeypatch):
+    import signal
+
+    images = iter(["old", "new"])
+    sent, checked = [], []
+    monkeypatch.setattr(eg, "_image", lambda _pid: next(images))
+    monkeypatch.setattr(eg, "_state", lambda _pid: b"T")
+    monkeypatch.setattr(eg.os, "kill", lambda pid, sig: sent.append((pid, sig)))
+    v = eg._Verify(eg.ExecGuard(), 7, 7, 59, eg._Program("/bin/sh"), [], "", "old", True)
+    monkeypatch.setattr(v, "_check", lambda: checked.append(1) and False)
+    v.watch()
+    assert checked == [1] and sent == [(7, signal.SIGKILL)]
+
+
+# Past the limit nothing goes on unchecked: a new image is verified then, an exec that failed
+# goes on, and one still in its exec is ended.
+@pytest.mark.parametrize("image,call,checks,want", [
+    ("new", b"59", 1, "SIGKILL"), ("old", b"0", 0, "SIGCONT"), ("old", b"59", 0, "SIGKILL")])
+def test_a_verification_past_its_limit_lets_nothing_go_unchecked(tmp_path, monkeypatch, image,
+                                                                call, checks, want):
+    import signal
+
+    sent, checked = [], []
+    monkeypatch.setattr(eg, "VERIFY_LIMIT", 0.0)
+    monkeypatch.setattr(eg, "_image", lambda _pid: image)
+    monkeypatch.setattr(eg, "_syscall", lambda _tid: call)
+    monkeypatch.setattr(eg.os, "kill", lambda pid, sig: sent.append((pid, sig)))
+    guard = eg.ExecGuard(record=tmp_path / "r.jsonl")
+    v = eg._Verify(guard, 7, 7, 59, eg._Program("/bin/sh"), [], "", "old", True)
+    monkeypatch.setattr(v, "_check", lambda: checked.append(1) and False)
+    v.watch()
+    assert len(checked) == checks and sent == [(7, getattr(signal, want))]
 
 
 @pytest.mark.skipif(not _bwrap_works(), reason="bubblewrap cannot start a sandbox here")
