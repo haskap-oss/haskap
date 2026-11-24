@@ -50,6 +50,7 @@ manifest names; within a group the cards are ordered by their GitHub stars, most
 | [zipline-reloaded](https://github.com/stefan-jansen/zipline-reloaded) 3.2.1 | Backtest my trading strategy on my price data: your zipline algorithm on your daily CSV files, offline, with its return, Sharpe and Sortino ratios, drawdown, every trade and a chart (research and testing, not financial advice; places no orders) | Apache-2.0 (its dependencies BSD, MIT, Apache-2.0 and PSF) | No: kept, not listed (finance is not Haskap's) |
 | [Bernstein](https://github.com/sipyourdrink-ltd/bernstein) v3.24.1 | Builders compete: several agents attempt the task in separate worktrees; the best attempt on the tests, then a review, is kept | Apache-2.0 | Yes |
 | [Gas City](https://github.com/gastownhall/gascity) v1.5.1 | Builders collaborate, Gas Town's successor: its Mayor files the task as beads, polecats work on them at once in their own worktrees, and its Refinery merges each into one change | MIT (beads MIT; Dolt Apache-2.0; tmux, jq and lsof Ubuntu packages, unmodified) | Yes |
+| [crewAI](https://github.com/crewAIInc/crewAI) 1.15.45 | Put a crew of agents on my task: a researcher, a reporting analyst and an editor who hand their work to each other (in order, or under crewAI's own manager, with its planner and memory on request) write a sourced text from the web through Haskap and your documents; or your own crewAI crew or flow runs from a copy of the working copy | MIT | Yes (Linux x86-64 and arm64, macOS on Apple silicon) |
 | [godogen](https://github.com/htdt/godogen) 40542b6 (2026-10-16) | Turns a game idea into a playable game on Claude Code or Codex: Godot 4.7.2 (GDScript, exported for the web, or C#), Bevy, three.js or Babylon.js, each on a pinned toolchain | MIT (Godot, .NET, Node.js MIT; Rust MIT or Apache-2.0) | Yes |
 | [Blender MCP](https://github.com/ahujasid/mcp-for-blender) 8f40787 (2.2.9) | Makes 3D models and scenes in a real Blender 5.2.4 on a virtual display; .glb, .blend and a preview | MIT (Blender GPL-2.0-or-later, run unmodified) | Yes |
 | [Kokoro TTS](https://github.com/thewh1teagle/kokoro-onnx) (kokoro-onnx 0.6.1) | Read this aloud; give my characters voices | MIT; Kokoro-82M weights Apache-2.0 | Yes |
@@ -814,6 +815,54 @@ needs.
   with the grant token; every other connection uses its OpenAI-compatible client. Run live on
   the Claude plan on 2026-11-15: 5 model requests, one figure, its replay reproduced the
   result.
+
+**crewAI** runs crewAI's own library headless (`shim/haskap_crewai_run.py`), with two entry
+points:
+
+* **report:** the crew of `adapters/crewai_adapter/crew/` (a JSON crew project, crewAI's own
+  layout): a Senior Researcher with Haskap's search and page tools (and, given documents, crewAI's
+  knowledge over them and its file tool), a Reporting Analyst, and an Editor who may ask a
+  coworker (crewAI's own delegation tools). First task lines `process: hierarchical` (crewAI's
+  own manager hands out each task), `planning: on` (its planner) and `memory: on` (its memory).
+  It writes `report.md`; a report that names none of the sources it had fails.
+* **run:** the person's own crewAI project from the working copy (a JSON crew, a Python crew with
+  its YAML files, a declarative or a Python flow; `project: folder` on the first line names one in
+  a subfolder), found as crewAI's own command line finds it, in a copy in the run's scratch with
+  its `.env` files left out. The task is what the crew works on (given to its one missing
+  placeholder, or to one named topic, request, task, question...), or its inputs as JSON. It
+  writes `result.md`, `result.json` for a structured result, and each file the crew wrote under
+  `made/`. A project's own `.venv` (Python 3.12) is added after crewAI's packages for its
+  imports; nothing else is installed.
+* **Models:** every model a crew names is the run's: crewAI's `llm_overlay` maps every model to
+  its OpenAI-compatible client at Haskap's proxy on the run's grant, and a before-call hook (its
+  own hooks) gives a model a project built itself the same address; plans are re-hosted. Its
+  structured answers (its planner's, its memory's, `output_pydantic`) hold on every connection:
+  through its own transport interceptor, each such request also says the schema in words, the
+  JSON schema field is left out where the connection has none (plans, Kimi, GLM) or after a
+  provider refused it, and JSON wrapped in prose or a code fence is given to crewAI as the JSON.
+* **Memory and knowledge:** its embedder (OpenAI's by default) is answered on loopback in its
+  jail by a small pinned model (potion-base-8M, MIT, 30 MB), so they need no account; they live
+  in the run's scratch and are not kept between runs.
+* **Asking you:** a task's `human_input`, a flow's `@human_feedback` and `flow.ask()` ask on the
+  run's page; with no answer the run stops (it never answers for you).
+* **Off and why:** its telemetry, tracing and version check (its own settings, and its jail
+  reaches nothing); its CLI's installer and terminal screen (not installed); `crewai deploy`,
+  `crewai login`, AMP integrations (`platform:` tools) and repository agents (need a crewAI
+  account); conversational flows (they need a chat); file attachments to tasks (its
+  file-processing extra is not installed); its web tools other than SerperDevTool and
+  ScrapeWebsiteTool (which go through Haskap), and remote MCP servers, reach nothing; other
+  providers' clients (`litellm`, `anthropic`, `google-genai`) are not installed: every model is
+  the run's anyway.
+* **Licences:** crewAI is MIT. Its PDF reader (crewai-tools' PDF search and knowledge) uses
+  PyMuPDF, which is AGPL-3.0 (or Artifex's commercial licence) with the MuPDF it is built from:
+  a free, strong copyleft licence, so crewAI stays in main. It is installed unchanged, named in
+  `THIRD_PARTY_NOTICES.md`, and its source is mirrored with the pin (Mirror, below). The card
+  and View workflow show the entry's own licence; they have no place for a dependency's.
+* **What still holds:** its own crew runs no command or code of its model's (crewAI removed its
+  code interpreter). A project's Python runs unchecked in its process inside the sandbox; every
+  program it starts is checked at the kernel first; its jail has no network but Haskap's proxy.
+  Agents that hand work to each other without end stop at the run's request limit (recommended
+  100).
 
 **AIDE** runs the Python its model writes inside its own process, so a script is not
 checked before it runs.
@@ -2060,6 +2109,13 @@ would break for good. Haskap's mirror covers that. It is built locally and is no
   * A copyleft item records where its corresponding source is. Where upstream publishes the
     source at a fixed address, it is mirrored beside the binary: Ubuntu source packages
     through their `.dsc`, and Blender's source archive.
+  * A strong copyleft package an entry's Python lockfile installs from PyPI (listed, not
+    copied) has its corresponding source mirrored with the pin, each archive by its sha256
+    (`REGISTRY_SOURCES`): PyMuPDF (AGPL-3.0) and the MuPDF it is built from, for every
+    version the catalog pins, and for PyMuPDF 2.0 also its wheel, the only published copy of
+    its layout and 4llm code. pymupdf4llm and pymupdf-layout 2.0 are empty packages whose code
+    is in PyMuPDF 2.0 (`EMPTY_PACKAGES`, each by its wheel's sha256). A lockfile that moves to
+    a version whose source is not pinned there fails `tests/entries/test_mirror.py`.
 * **Falling back to it.** Set the mirror with `HASKAP_MIRROR` (or `base:` in
   `config/mirror.yaml`). Its parts can also be set on their own with `HASKAP_MIRROR_FILES`
   and `HASKAP_MIRROR_GIT`, for a host that serves them apart. No mirror is set by default.

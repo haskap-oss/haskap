@@ -84,8 +84,8 @@ to its grant where the registry records one (`request_bound` in
 How many model requests one run of a catalog entry may make. You choose between three:
 
 * **Recommended**: the entry's own number, from its adapter. Claude Code, goose and OpenHands
-  60, browser-use 25, Gas City 250, Gas Town 80, and Ralph Orchestrator 40 for each turn of one
-  of its agents. Every other entry recommends no limit of requests.
+  60, browser-use 25, crewAI 100, Gas City 250, Gas Town 80, and Ralph Orchestrator 40 for each
+  turn of one of its agents. Every other entry recommends no limit of requests.
 * **A number**, from 1 to 1,000,000.
 * **No limit**. Haskap asks you to confirm it first, because scheduled and Full auto runs go on
   with nobody watching. A plan whose run has no limit says so.

@@ -548,6 +548,18 @@ are Haskap's own, written from the skills' descriptions.
 * Licence: Apache License 2.0 (LICENSE). The project's package metadata says MIT, but its
   LICENSE file is Apache-2.0.
 * Kept unmodified in catalog_upstream/gpt-researcher.
+* PyMuPDF 2.0 (Artifex Software, Inc.), pinned in its lockfile, is under the GNU Affero General
+  Public License 3.0 (or Artifex's commercial licence, which Haskap does not use), as its wheel's
+  own COPYING and metadata say; it holds MuPDF 1.28.5 (AGPL-3.0), and its layout and 4llm parts
+  (their Python code and small ONNX models). The lockfile also pins pymupdf4llm 2.0 and
+  pymupdf-layout 2.0, which are empty packages (metadata only: no code and no licence file)
+  that make pip install PyMuPDF 2.0, where that code now is. Installed unchanged from PyPI by
+  hash. Its corresponding source is pinned by sha256 and mirrored with the pin
+  (scripts/build_mirror.py, REGISTRY_SOURCES): PyMuPDF 2.0's source distribution, MuPDF
+  1.28.5's source archive, and its Linux x86-64 wheel, which alone holds the layout and 4llm
+  Python source (its source distribution does not); also at
+  https://pypi.org/project/PyMuPDF/2.0/ and
+  https://mupdf.com/downloads/archive/mupdf-1.28.5-source.tar.gz.
 
 **PaperQA (paper-qa, paper-qa-pypdf)**
 
@@ -572,6 +584,33 @@ are Haskap's own, written from the skills' descriptions.
   and third-party licences), pyarrow (Apache-2.0), openai (Apache-2.0), tiktoken (MIT), and for
   its Anthropic client anthropic 2.8.0 (MIT), docstring-parser 0.18.0 (MIT) and
   opentelemetry-api 1.45.2 (Apache-2.0).
+
+**crewAI 1.15.45 (crewai, crewai-core, crewai-cli, crewai-tools)**
+
+* Source: https://github.com/crewAIInc/crewAI, commit
+  29311aeb08c5ec0079d95d1fad05f3b227518f52 (1.15.45).
+* Copyright (c) 2025 crewAI, Inc. Licence: MIT (LICENSE).
+* Kept unmodified in catalog_upstream/crewai (its four packages' sources, licence, README,
+  pyproject files and uv.lock; its tests, docs and other packages are not imported), and
+  installed from the project's own release wheels of that commit, which are that source byte for
+  byte.
+* Run on the 124 wheels `adapters/crewai_adapter/requirements.lock` pins (its own uv.lock's
+  versions), installed from PyPI by hash and not redistributed, each under its own licence (all
+  open source): among them lancedb, pyarrow, qdrant-client, openai, tokenizers, requests and
+  tenacity (Apache-2.0), pydantic, instructor, mcp, rich, tiktoken and pdfplumber (MIT), numpy,
+  lxml and click (BSD), certifi (MPL-2.0) and pytube (Unlicense).
+* PyMuPDF 1.26.7 (https://github.com/pymupdf/PyMuPDF, Artifex Software, Inc.), which
+  crewai-tools' PDF readers use, is under the GNU Affero General Public License 3.0 (or
+  Artifex's commercial licence, which Haskap does not use), with the MuPDF it is built from
+  (MuPDF 1.26.12, AGPL-3.0). AGPL is a free licence (strong copyleft): it is installed unchanged
+  from PyPI by hash, and its corresponding source, PyMuPDF 1.26.7's source distribution and
+  MuPDF 1.26.12's source archive, is pinned by sha256 and mirrored with crewAI's pin
+  (scripts/build_mirror.py, REGISTRY_SOURCES), and available at its own addresses:
+  https://pypi.org/project/PyMuPDF/1.26.7/ and
+  https://mupdf.com/downloads/archive/mupdf-1.26.12-source.tar.gz.
+* Its embedder: potion-base-8M by Minish Lab (https://huggingface.co/minishlab/potion-base-8M,
+  revision bf8b056651a2c21b8d2565580b8569da283cab23), MIT, a model distilled from BAAI's
+  bge-base-en-v1.5 (MIT); its two files downloaded by sha256 at install, not redistributed.
 
 **browser-use 1.0.5**
 
@@ -796,8 +835,10 @@ Each pack is kept unmodified in catalog_upstream/<id>, in full or in part as its
   Oracle, DeepSpot-M and Rowan). Its scientific Python environment's 451 wheels are pinned by
   hash in `adapters/scientific_skills_adapter/requirements.lock`, each under its own
   open-source licence (BSD, MIT, Apache-2.0, LGPL, GPL, MPL, CeCILL, ZPL and the PSF's; PyMuPDF
-  2.0 and pymupdf4llm AGPL-3.0, with PyMuPDF's small built-in layout model; RDKit
-  BSD-3-Clause; PyTorch BSD-3-Clause as the CPU-only build); none ships with Haskap. The
+  2.0 AGPL-3.0, with its built-in layout and 4llm parts and their small models, pymupdf4llm 2.0
+  and pymupdf-layout 2.0 being empty packages that only require it; RDKit BSD-3-Clause;
+  PyTorch BSD-3-Clause as the CPU-only build); none ships with Haskap. PyMuPDF 2.0's
+  corresponding source is mirrored with the pin, as for GPT Researcher (above). The
   skills that need an older Python have environments of their own on python-build-standalone's
   CPython 3.11.18 and 3.10.22 (PSF License; `config/toolchains.yaml` entry_python_3_11 and
   entry_python_3_10), downloaded by sha256 when it is installed.

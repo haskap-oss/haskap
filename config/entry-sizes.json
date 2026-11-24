@@ -165,6 +165,15 @@
    "measured": "2026-11-20",
    "why": "It is not installed on the computer its size was measured on, and its lockfile pins each package's hash, not its size."
   },
+  "crewai": {
+   "basis": "measured",
+   "bytes": 740589568,
+   "images": 0,
+   "install": 714153984,
+   "measured": "2026-11-24",
+   "pin": "29311aeb08c5-51b5c0f778b9",
+   "source": 26435584
+  },
   "d2": {
    "basis": "measured",
    "bytes": 75472896,

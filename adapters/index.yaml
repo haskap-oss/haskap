@@ -29,6 +29,7 @@ entries:
   - bernstein
   - ralph-orchestrator
   - gascity
+  - crewai
   # software / testing
   - playwright-test
   - browser-use

@@ -1,0 +1,324 @@
+# adapters/crewai_adapter/manifest.yaml
+# Purpose: crewAI ("A crew of agents for my task"): crewAI (crewAIInc/crewAI, MIT), unmodified at
+#   its 1.15.45 release, run headless through its own library API: a research and writing crew,
+#   or the person's own crew or flow project.
+# Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.run,
+#   adapters/crewai_adapter/runner.py, tests/entries/test_crewai_adapter.py.
+#
+# Every model of a run is the run's own, on every connection: crewAI's llm_overlay maps whatever
+# model a project names to its OpenAI-compatible client at Haskap's proxy. Its memory and
+# knowledge need embeddings, which by default ask OpenAI for them: here a small pinned model in
+# its installation answers them on loopback in its jail (shim/haskap_crewai_embed.py), so they
+# work on every connection with no account. Its web search and page tools go through Haskap's
+# search service (shim/haskap_crewai_tools.py). It runs no code of its model's (crewAI itself has
+# removed its code interpreter).
+schema: 1
+id: crewai
+name: crewAI
+summary: >-
+  A team of role-playing agents that share the work: a researcher, a writer and an editor who
+  hand their work to each other answer your request, in order or under a manager who delegates;
+  or your own crewAI crew or flow from the project runs as you wrote it.
+outcome: Put a crew of agents on my task
+kind: own-client
+shelf: software
+group: teams
+upstream:
+  repo: https://github.com/crewAIInc/crewAI
+  commit: 29311aeb08c5ec0079d95d1fad05f3b227518f52
+  tag: 1.15.45
+  licence: MIT
+  licence_files: [LICENSE]
+  authors: crewAI, Inc. and contributors
+source:
+  path: catalog_upstream/crewai
+install:
+  method: pip-venv
+  lockfile: requirements.lock
+  python: "3.12"
+  # Its own release wheels of this commit (hash-locked; the test suite checks they are
+  # catalog_upstream/crewai byte for byte): nothing is built. Among its dependencies, PyMuPDF
+  # 1.26.7 (crewai-tools' PDF reader) is AGPL-3.0 or Artifex's commercial licence: free, strong
+  # copyleft, kept as pinned; its source and MuPDF's are mirrored with this pin
+  # (scripts/build_mirror.py REGISTRY_SOURCES; THIRD_PARTY_NOTICES.md).
+  source_use: path
+  data:
+    # The embedder of its memory and knowledge: potion-base-8M (minishlab, MIT; a static word
+    # embedding distilled from BAAI's bge-base-en-v1.5, MIT), from its own repository at this
+    # commit.
+    - url: https://huggingface.co/minishlab/potion-base-8M/resolve/bf8b056651a2c21b8d2565580b8569da283cab23/model.safetensors
+      sha256: f65d0f325faadc1e121c319e2faa41170d3fa07d8c89abd48ca5358d9a223de2
+      size: 30236760
+      unpack: file
+      to: embedder/model.safetensors
+    - url: https://huggingface.co/minishlab/potion-base-8M/resolve/bf8b056651a2c21b8d2565580b8569da283cab23/tokenizer.json
+      sha256: e67e803f624fb4d67dea1c730d06e1067e1b14d830e2c2202569e3ef0f70bb50
+      size: 683666
+      unpack: file
+      to: embedder/tokenizer.json
+entry_points:
+  - id: report
+    summary: >-
+      A researcher, a reporting analyst and an editor answer your request in a sourced text, in
+      order or under a manager. First task lines may set "process: hierarchical",
+      "planning: on" and "memory: on".
+    argv: [python, -m, haskap_crewai_run]
+    inputs:
+      - {name: task, kind: task}
+      # A folder of documents (PDF, text, Markdown, CSV, Excel, JSON); without it, the files in
+      # its workspace.
+      - {name: documents, kind: files, required: false}
+    outputs:
+      - {name: report, kind: report, glob: report.md}
+    timeout_s: 3600
+  - id: run
+    summary: >-
+      Runs your own crewAI crew or flow from the working copy, in a copy of it. The task is what
+      it works on, or its inputs as JSON; a first line "project: folder" names where it is.
+    argv: [python, -m, haskap_crewai_run]
+    inputs:
+      - {name: task, kind: task}
+    outputs:
+      - {name: result, kind: document, glob: result.md}
+      # Its structured result (output_pydantic, output_json), when it has one.
+      - {name: result_data, kind: data, glob: result.json, required: false}
+      # What it wrote in its project: text, pictures, PDFs and JSON.
+      - {name: files_made, kind: document, glob: "made/text/**/*", required: false}
+      - {name: images_made, kind: image, glob: "made/images/**/*", required: false}
+      - {name: pdfs_made, kind: pdf, glob: "made/pdf/**/*", required: false}
+      - {name: data_made, kind: data, glob: "made/data/**/*", required: false}
+    timeout_s: 3600
+models:
+  # Its OpenAI-compatible client (its hosted_vllm provider, Chat Completions) at VLLM_BASE_URL,
+  # the proxy, with the run's grant as its key; on a plan, re-hosted.
+  protocol: openai-chat
+  env: {base_url: VLLM_BASE_URL, key: VLLM_API_KEY}
+  connections:
+    api_key: proxy
+    openrouter: proxy
+    local: proxy
+    claude_sub: rehost
+    chatgpt_sub: rehost
+    kimi_sub: rehost
+    glm_sub: rehost
+    copilot_sub: rehost
+network:
+  models: proxy-only
+  # Its web search and page tools (adapters/crewai_adapter/shim/haskap_crewai_tools.py).
+  search: haskap
+sandbox:
+  # Read; a person's own project runs in a copy of it in its scratch.
+  workspace: ro
+compute:
+  local: true
+  machine: true
+  # No macOS Intel wheels: lancedb (crewAI's memory store) and cryptography publish macOS wheels
+  # for Apple silicon only.
+  platforms: [linux-x64, linux-arm64, darwin-arm64]
+  gpu: none
+  memory_mb: 4096
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search: recorded
+  # Its own crew runs no command. A person's own project is their code: every program it starts
+  # (an MCP server of its, a tool's program) is checked at the kernel before it runs.
+  risky_commands: execve-audit
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R1
+  reasons:
+    - "run starts your own crewAI project: its Python (its tools, callbacks and flow steps) runs unchecked inside the sandbox, in the same process as its model client, so it could use the run's grant while the run lasts; every program it starts is checked at the kernel first and gets no grant."
+    - "Its own crew (report) runs no command or code of its model's: it searches and reads pages through Haskap (each recorded), reads the documents given and writes its text in its outputs folder."
+    - "Your project runs in a copy: the working copy is read only and stays unchanged, and .env files are left out, so no key of yours is in it."
+    - Its jail has no network of its own; its model and its searches are reached only through Haskap's proxy, on the run's grants and limits. Its telemetry and tracing are off.
+limits:
+  # The model requests recommended for one run (harness.runtime.request_limit): its agents may
+  # hand work to each other without end, so a run has one number in all. Its own crew makes 4 to
+  # 30.
+  requests: 100
+tests:
+  offline: [tests/entries/test_crewai_adapter.py, tests/entries/test_crewai_connections.py]
+  live: [claude_sub]
+# Model requests measured in Haskap's own live checks, for estimates before you have runs of your
+# own (harness.host.estimate).
+usage:
+  - {entry_point: report, model: claude-code/claude-haiku-5-5, requests: [8, 8], runs: 2,
+     measured: "the proxy's log: 2 live checks (scripts/live_entry.py), a question one small document answers, in order and under its manager with its planner, 2026-11-24"}
+  - {entry_point: run, model: claude-code/claude-haiku-5-5, requests: [2, 2], runs: 1,
+     measured: "the proxy's log: 1 live check, a person's two-task JSON crew, 2026-11-24"}
+# Its own steps, from crewAI's crew (lib/crewai/src/crewai/crew.py: kickoff, _handle_crew_planning,
+# _run_sequential_process, _run_hierarchical_process, _create_manager_agent; agents/
+# agent_executor.py: one model request a turn and its tool calls, until it answers;
+# tools/agent_tools/: delegate work to coworker, ask question to coworker; knowledge/ and
+# memory/) and its flows (flow/runtime), as this adapter runs them (crew/crew.jsonc: three tasks,
+# each given the ones before; shim/haskap_crewai_run.py).
+graph:
+  rows:
+    - id: plan
+      label: Plan
+      steps:
+        - id: planner
+          kind: agent
+          label: Planner
+          note: crewAI's own
+          when: "With planning: on."
+          when_tag: If planning is on
+          does: Writes a step-by-step plan for each task and adds it to the task.
+    - id: start
+      label: Run the tasks
+      steps:
+        - id: kickoff
+          kind: tool
+          label: Kickoff
+          note: In order
+          does: >-
+            Fills the request into its tasks and agents and runs the tasks in order, each
+            given the ones before.
+    - id: research
+      label: Research
+      steps:
+        - id: manager
+          kind: agent
+          label: Manager
+          note: Hands out each task
+          when: "With process: hierarchical."
+          when_tag: If hierarchical
+          does: >-
+            crewAI's own manager takes every task, hands it to a coworker with a brief, and
+            judges what comes back.
+        - id: researcher
+          kind: agent
+          label: Senior Researcher
+          note: Up to 15 turns
+          does: >-
+            Finds what the request needs, one model request a turn, and lists each fact with its
+            source.
+    - id: look
+      label: Look up
+      steps:
+        - id: tools
+          kind: tool
+          label: Its tools
+          note: Web and documents
+          when: When the run can search, or you give it documents.
+          when_tag: If it has sources
+          does: >-
+            Searches the web and reads up to 10 pages through Haskap, each recorded; given
+            documents, crewAI's knowledge gives each task the passages that fit it (found by a
+            small model on this computer) and its file tool reads a text file whole.
+    - id: write
+      label: Write
+      steps:
+        - id: analyst
+          kind: agent
+          label: Reporting Analyst
+          note: From the findings
+          does: Writes the text the request asks for from the findings, with each source.
+    - id: edit
+      label: Edit
+      steps:
+        - id: ask
+          kind: tool
+          label: Ask a coworker
+          note: Its delegation tools
+          when: When a claim has no source.
+          when_tag: If it asks
+          does: >-
+            crewAI's own "ask question to coworker" and "delegate work to coworker" tools: the
+            coworker answers it as a small task of its own.
+        - id: editor
+          kind: agent
+          label: Editor
+          note: May ask coworkers
+          does: >-
+            Checks the draft against the findings, asks a coworker where a claim has no source,
+            and gives the finished text.
+  loops:
+    - {id: turns, rows: [research, look], label: Until it answers}
+    - {id: asking, rows: [edit], label: Until the text holds}
+  edges:
+    - {from: planner, to: kickoff}
+    - {from: kickoff, to: [manager, researcher]}
+    - {from: manager, to: researcher}
+    - {from: researcher, to: tools}
+    - {from: tools, to: researcher, back: true, label: "What its tools gave: it decides its next turn"}
+    - {from: researcher, to: analyst, label: When its findings are listed}
+    - {from: analyst, to: editor}
+    - {from: editor, to: ask}
+    - {from: ask, to: editor, back: true, label: "The coworker answers: the editor goes on checking"}
+    - {from: editor, to: end, label: When the text is finished}
+  entry_points:
+    run:
+      rows:
+        - id: load
+          label: Load
+          steps:
+            - id: load
+              kind: tool
+              label: Your project
+              note: In a copy
+              does: >-
+                Finds your crew or flow as crewAI's own command line does (a JSON crew, crew.py
+                with its YAML files, a flow) and fills its inputs from the task.
+        - id: steps
+          label: Your crew or flow
+          steps:
+            - id: flow
+              kind: tool
+              label: Flow steps
+              note: Its own order
+              when: When it is a flow.
+              when_tag: If it is a flow
+              does: Runs the flow's steps as their events start them; a step may start a crew.
+            - id: agents
+              kind: agent
+              label: Your agents
+              note: Every model is the run's
+              does: >-
+                Each task's agent works on it, one model request a turn, in order, side by side
+                or under a manager, as your crew says.
+        - id: act
+          label: Act
+          steps:
+            - id: tools
+              kind: tool
+              label: Their tools
+              note: In the sandbox
+              does: >-
+                Your own tools, crewAI's tools and MCP servers started in the sandbox; its
+                SerperDevTool and ScrapeWebsiteTool go through Haskap.
+            - id: delegate
+              kind: tool
+              label: Ask or delegate
+              note: Coworkers
+              when: When an agent may delegate.
+              when_tag: If it may delegate
+              does: A coworker does the piece of work, then the agent goes on with its answer.
+            - id: you
+              kind: check
+              label: Your feedback
+              note: human_input
+              when: When a task or a flow step asks for it.
+              when_tag: If it asks you
+              does: Asks you on the run's page and waits for your answer.
+        - id: collect
+          label: Collect
+          steps:
+            - id: collect
+              kind: tool
+              label: Keeps the result
+              note: And the files it made
+              does: Keeps the crew's result and each file it wrote as deliverables.
+      loops:
+        - {id: work, rows: [steps, act], label: Until its tasks are done}
+      edges:
+        - {from: load, to: [flow, agents]}
+        - {from: flow, to: agents}
+        - {from: agents, to: [tools, delegate, you]}
+        - {from: tools, to: agents, back: true, label: "Its result: the next turn"}
+        - {from: delegate, to: agents, back: true, label: "The coworker's answer"}
+        - {from: you, to: agents, back: true, label: "Your words: it tries again"}
+        - {from: agents, to: collect, label: When every task is done}

@@ -30,7 +30,7 @@ from tests.support.unlisted import list_for_test
 
 RECOMMENDED = {"claude-code": (60, "run"), "goose": (60, "run"), "openhands": (60, "run"),
                "ralph-orchestrator": (40, "agent"), "browser-use": (25, "run"),
-               "gascity": (250, "run")}
+               "gascity": (250, "run"), "crewai": (100, "run")}
 
 
 @pytest.fixture(autouse=True)

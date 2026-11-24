@@ -1,0 +1,529 @@
+# adapters/crewai_adapter/shim/haskap_crewai_run.py
+# Purpose: Runs one crewAI project (unmodified crewAI, its pinned release) headless through its own
+#   library API, in the project's folder: a JSON crew (crewai.project.crew_loader.load_crew), a
+#   Python crew (crewai.utilities.project_utils.get_crews, its own discovery), a declarative flow
+#   (Flow.from_declaration) or a Python flow (get_flows), then kickoff(inputs=...). Around it,
+#   through crewAI's own extension points only:
+#   * every model is the run's: crewAI's llm_overlay maps every LLM built from any model name
+#     ("model:*") to its OpenAI-compatible client at Haskap's proxy (HASKAP_CREWAI_MODEL, its
+#     hosted_vllm provider: VLLM_BASE_URL, VLLM_API_KEY, the run's grant);
+#   * a before-call hook (crewai.hooks) gives each of those LLMs the model's context window and
+#     the proxy's own wait;
+#   * its default embedder is answered on loopback (haskap_crewai_embed), and its common web
+#     tools go through Haskap's search (haskap_crewai_tools);
+#   * a task with human_input, a flow's @human_feedback and flow.ask() ask the person through
+#     Haskap (the run's ask socket); with no answer the run stops, it never answers for them;
+#   * an event listener (crewai.events) keeps what happened: tasks, tools, delegations, model
+#     calls.
+#   What it leaves in the outputs folder: the result (report.md or result.md), result.json for a
+#   structured one, made/ (each file the crew wrote in its project, sorted by kind) and run.json.
+# Used by: adapters/crewai_adapter/runner.py (`python -m haskap_crewai_run SETTINGS.json` in the
+#   entry's jail, under its own Python, with Haskap's grant guard in the process).
+#
+# Exit status: 0 with a result; 2 for a project or inputs it cannot run (said); 3 without a
+# result; 4 when the person did not answer; 1 when crewAI failed.
+
+from __future__ import annotations
+
+import datetime
+import json
+import os
+import shutil
+import sys
+import threading
+import traceback
+from pathlib import Path
+from types import SimpleNamespace
+
+# The inputs a person's words can be given to, in order, when a crew or flow has one.
+WORDS = ("topic", "request", "task", "question", "query", "prompt", "subject", "input",
+         "message", "goal", "idea", "brief")
+# What of the files a crew wrote is kept, by kind; the rest is named in the record.
+KINDS = {"text": {".md", ".txt", ".html", ".htm", ".rst", ".py", ".js", ".ts", ".css", ".yaml",
+                  ".yml", ".toml", ".xml", ".sql", ".sh", ".csv", ".tsv", ".log", ""},
+         "images": {".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg"},
+         "pdf": {".pdf"}, "data": {".json"}}
+MAX_FILES = 200
+MAX_FILE = 64 * 1024 * 1024
+SKIPPED = {".git", ".venv", "venv", "__pycache__", "node_modules", ".crewai"}
+MAX_ROWS = 5000
+# The longest question Haskap asks a person (harness.entries.ask_person.MAX_QUESTION).
+MAX_QUESTION = 4000
+
+
+class Refused(Exception):
+    """A project or input this entry cannot run, said in plain words."""
+
+
+# Not an Exception: crewAI tries a step again on those, which would ask the person again.
+class NoAnswer(BaseException):
+    """The person did not answer a question the crew asked them."""
+
+
+# ---------------------------------------------------------------- what happened
+
+class Record:
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.rows: list[dict] = []
+        self.calls = {"started": 0, "completed": 0, "failed": 0}
+        self.dropped = 0
+
+    def add(self, **row) -> None:
+        with self.lock:
+            if len(self.rows) >= MAX_ROWS:
+                self.dropped += 1
+            else:
+                self.rows.append(row)
+
+    def count(self, what: str) -> None:
+        with self.lock:
+            self.calls[what] += 1
+
+
+def _short(v, n: int = 300) -> str:
+    return " ".join(str(v or "").split())[:n]
+
+
+# Registers the listener that fills ``rec`` (crewAI's own event bus).
+def listen(rec: Record) -> None:
+    from crewai.events import BaseEventListener
+    from crewai.events.types import llm_events as le
+    from crewai.events.types import task_events as te
+    from crewai.events.types import tool_usage_events as tu
+
+    class Listener(BaseEventListener):
+        def setup_listeners(self, bus):
+            @bus.on(te.TaskStartedEvent)
+            def _started(_source, e):
+                t = e.task
+                rec.add(what="task started", task=_short(getattr(t, "name", "") or
+                                                         getattr(t, "description", ""), 120),
+                        agent=_short(getattr(getattr(t, "agent", None), "role", ""), 120))
+
+            @bus.on(te.TaskCompletedEvent)
+            def _done(_source, e):
+                t = e.task
+                rec.add(what="task completed", task=_short(getattr(t, "name", "") or
+                                                           getattr(t, "description", ""), 120),
+                        agent=_short(getattr(e.output, "agent", ""), 120))
+
+            @bus.on(te.TaskFailedEvent)
+            def _failed(_source, e):
+                rec.add(what="task failed", error=_short(e.error))
+
+            @bus.on(tu.ToolUsageStartedEvent)
+            def _tool(_source, e):
+                args = e.tool_args if isinstance(e.tool_args, dict) else {}
+                to = args.get("coworker") or args.get("co_worker")
+                row = {"what": "handed to a coworker" if to else "tool",
+                       "agent": _short(e.agent_role, 120), "tool": _short(e.tool_name, 80)}
+                if to:
+                    row.update(to=_short(to, 120),
+                               work=_short(args.get("task") or args.get("question")))
+                rec.add(**row)
+
+            @bus.on(tu.ToolUsageErrorEvent)
+            def _tool_error(_source, e):
+                rec.add(what="tool failed", agent=_short(e.agent_role, 120),
+                        tool=_short(e.tool_name, 80), error=_short(e.error))
+
+            @bus.on(le.LLMCallStartedEvent)
+            def _call(_source, _e):
+                rec.count("started")
+
+            @bus.on(le.LLMCallCompletedEvent)
+            def _answered(_source, _e):
+                rec.count("completed")
+
+            @bus.on(le.LLMCallFailedEvent)
+            def _unanswered(_source, e):
+                rec.count("failed")
+                rec.add(what="model request failed", error=_short(e.error))
+
+    globals()["_LISTENER"] = Listener()
+
+
+# ---------------------------------------------------------------- asking the person
+
+# Returns: The person's answer to ``question``.
+# Errors: NoAnswer saying why there is none.
+def ask(question: str, choices=None) -> str:
+    sys.path.append(os.environ.get("HASKAP_SHARED", ""))
+    import haskap_ask_mcp
+
+    got = haskap_ask_mcp.ask(question[:MAX_QUESTION], list(choices or ()), True)
+    if not got.get("answered"):
+        raise NoAnswer(str(got.get("why") or "no answer came"))
+    return str(got.get("answer") or "")
+
+
+def ask_the_person_instead_of_the_terminal() -> None:
+    from crewai.core.providers import human_input as hi
+    from crewai.flow.flow_config import flow_config
+
+    # What the model answered last: the result a task's feedback is asked about (its first
+    # answer, then each one its feedback brought; crewAI runs those turns in threads of its own).
+    last = SimpleNamespace(text="")
+
+    def answered(context):
+        if isinstance(context.response, str) and context.response.strip():
+            last.text = context.response
+        return None
+
+    from crewai.hooks import register_after_llm_call_hook
+
+    register_after_llm_call_hook(answered)
+
+    class Person(hi.SyncHumanInputProvider):
+        def handle_feedback(self, formatted_answer, context):
+            last.text = self._get_output_string(formatted_answer)
+            return super().handle_feedback(formatted_answer, context)
+
+        def _prompt_input(self, crew):
+            text = ask("A task of this crew asks for your feedback on its result:\n\n"
+                       + str(getattr(last, "text", "")), ["Accept it as it is"])
+            return "" if text.strip() == "Accept it as it is" else text
+
+        async def handle_feedback_async(self, formatted_answer, context):
+            last.text = self._get_output_string(formatted_answer)
+            return await super().handle_feedback_async(formatted_answer, context)
+
+        async def _prompt_input_async(self, crew):
+            import asyncio
+
+            text = await asyncio.to_thread(self._prompt_input, crew)
+            return text
+
+    class FlowPerson:
+        def request_feedback(self, context, flow):
+            return ask(f"{context.message}\n\n{context.method_output}",
+                       list(getattr(context, "emit", None) or ()))
+
+        def request_input(self, message, flow, metadata=None):
+            return ask(str(message))
+
+    hi.set_provider(Person())
+    flow_config.hitl_provider = FlowPerson()
+    flow_config.input_provider = FlowPerson()
+
+
+# ---------------------------------------------------------------- the model
+
+# Gives each LLM of the run, before its first request, the run's model at the proxy (whatever
+# class or endpoint a project gave it), the model's context window, the proxy's own wait and the
+# transport that makes its structured answers hold on every connection
+# (haskap_crewai_model): each its own field, its client then made again with them.
+def tune_models(window: int, wait: float) -> None:
+    import haskap_crewai_model
+    from crewai.hooks import register_before_llm_call_hook
+    from crewai.llms.providers.openai.completion import OpenAICompletion
+
+    done: set[int] = set()
+    keep: list = []
+
+    def hook(context):
+        llm = context.llm
+        if llm is None or id(llm) in done:
+            return
+        done.add(id(llm))
+        keep.append(llm)
+        if window and hasattr(llm, "context_window_size"):
+            llm.context_window_size = window
+        if isinstance(llm, OpenAICompletion):
+            # One a project built itself (its own endpoint, OpenAI's class) asks the run's model
+            # at the proxy too.
+            llm.model = os.environ["HASKAP_CREWAI_MODEL"].split("/", 1)[1]
+            llm.base_url, llm.api_base = os.environ["VLLM_BASE_URL"], None
+            llm.api_key, llm.api = os.environ["VLLM_API_KEY"], "completions"
+            if not llm.timeout:
+                llm.timeout = wait or None
+            if llm.interceptor is None:
+                llm.interceptor = haskap_crewai_model.Structured(wait)
+            llm._client = llm._async_client = None
+        return
+
+    register_before_llm_call_hook(hook)
+
+
+# ---------------------------------------------------------------- the project
+
+# Returns: (what it is, its crew or flow, its own default inputs) for the project in the
+#   current folder, found the way crewAI's own command line finds it.
+# Errors: Refused when there is none, or it is of a kind this entry does not run.
+def load() -> tuple[str, object, dict]:
+    from crewai_core.project import (
+        ProjectDefinitionError,
+        configured_project_definition,
+        get_crewai_project_config,
+        read_toml,
+    )
+
+    config: dict = {}
+    if Path("pyproject.toml").is_file():
+        try:
+            toml = read_toml()
+        except Exception as exc:  # noqa: BLE001 - whatever its reader raises for a bad file
+            raise Refused(f"its pyproject.toml cannot be read: {exc}") from None
+        config = get_crewai_project_config(toml)
+    kind = config.get("type")
+    if kind == "agent":
+        raise Refused("it is a standalone agent project, which is experimental in crewAI; give "
+                      "it a crew or a flow")
+    try:
+        crew_file = configured_project_definition("crew") if kind == "crew" else None
+        flow_file = configured_project_definition("flow") if kind == "flow" else None
+    except ProjectDefinitionError as exc:
+        raise Refused(str(exc)) from None
+    if flow_file is None and kind != "flow" and crew_file is None:
+        from crewai.project.json_loader import find_crew_json_file
+
+        crew_file = find_crew_json_file(".")
+    if crew_file is not None:
+        from crewai.project.crew_loader import load_crew
+
+        crew, defaults = load_crew(Path(crew_file))
+        return "crew", crew, dict(defaults or {})
+    if flow_file is not None:
+        from crewai.flow.flow import Flow
+
+        return "flow", Flow.from_declaration(path=Path(flow_file)), {}
+    from crewai.utilities.project_utils import get_crews, get_flows
+
+    if kind != "crew":
+        flows = [f for f in get_flows() if type(f).__module__ == "flow_module"]
+        if len(flows) > 1:
+            raise Refused("its main.py holds more than one flow: "
+                          + ", ".join(sorted(type(f).__name__ for f in flows)))
+        if flows:
+            return "flow", flows[0], {}
+    if kind != "flow":
+        crews = get_crews()
+        if crews:
+            return "crew", crews[0], {}
+    raise Refused("no crewAI crew or flow was found here: it needs a crew.jsonc, a crew.py with "
+                  "a crew, a main.py with a flow, or a pyproject.toml whose [tool.crewai] names "
+                  "a definition (what its own loader said is in the run's log)")
+
+
+# Returns: The inputs for a crew: the given ones over its defaults; the person's words for its
+#   one missing placeholder, or for those whose name is one of WORDS; dates for the usual date
+#   placeholders.
+# Errors: Refused naming the placeholders still missing.
+def crew_inputs(crew, defaults: dict, given: dict, words: str) -> dict:
+    from crewai_cli.run_crew import _missing_input_names
+
+    out = {**defaults, **given}
+    today = datetime.date.today()
+    for name, value in (("current_year", str(today.year)), ("year", str(today.year)),
+                        ("current_date", today.isoformat()), ("date", today.isoformat()),
+                        ("today", today.isoformat())):
+        if name in _missing_input_names(crew, out):
+            out[name] = value
+    missing = _missing_input_names(crew, out)
+    if words and len(missing) == 1:
+        out[missing[0]] = words
+    elif words:
+        for name in missing:
+            if name in WORDS:
+                out[name] = words
+        # With nothing missing, words replace the default of the crew's own subject.
+        if not missing:
+            for name in WORDS:
+                if name in defaults and name not in given:
+                    out[name] = words
+                    break
+    missing = _missing_input_names(crew, out)
+    if missing:
+        raise Refused("it needs " + ", ".join(missing) + ": give them in the task as JSON, like "
+                      + json.dumps(dict.fromkeys(missing, "...")))
+    return out
+
+
+# Returns: The inputs for a flow: the given ones, and the person's words for its state's field
+#   whose name comes first in WORDS.
+# Errors: Refused for a conversational flow.
+def flow_inputs(flow, given: dict, words: str) -> dict:
+    definition = getattr(flow, "_definition", None)
+    conversational = getattr(getattr(definition, "conversational", None), "enabled", False)
+    if conversational or getattr(type(flow), "conversational", False) is True:
+        raise Refused("it is a conversational flow, which needs a chat; give it a crew or a "
+                      "flow that runs once")
+    out = dict(given)
+    state = getattr(flow, "state", None)
+    fields = set(getattr(type(state), "model_fields", {}) or {})
+    if not fields:
+        try:
+            fields = set(dict(state or {}))
+        except (TypeError, ValueError):
+            fields = set()
+    if words:
+        for name in WORDS:
+            if name in fields and name not in out:
+                out[name] = words
+                break
+    return out
+
+
+# ---------------------------------------------------------------- what it made
+
+# Returns: {relative path: (size, mtime_ns)} of the files under ``root`` (links left out).
+def snapshot(root: Path) -> dict[str, tuple[int, int]]:
+    out: dict[str, tuple[int, int]] = {}
+    for folder, dirs, files in os.walk(root):
+        dirs[:] = [d for d in dirs if d not in SKIPPED and not (Path(folder) / d).is_symlink()]
+        for name in files:
+            p = Path(folder) / name
+            if p.is_symlink():
+                continue
+            st = p.stat()
+            out[str(p.relative_to(root))] = (st.st_size, st.st_mtime_ns)
+    return out
+
+
+# Copies each file the crew made or changed under ``root`` into out/made/<kind>/.
+# Returns: (the files kept, the ones not kept with why).
+def keep_made(root: Path, before: dict, out: Path) -> tuple[list[str], list[str]]:
+    kept, left = [], []
+    for rel, stat in sorted(snapshot(root).items()):
+        if before.get(rel) == stat:
+            continue
+        src = root / rel
+        kind = next((k for k, ends in KINDS.items() if src.suffix.lower() in ends), "")
+        if kind == "data":
+            try:
+                json.loads(src.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                kind = ""
+        if not kind or not stat[0] or stat[0] > MAX_FILE or len(kept) >= MAX_FILES:
+            left.append(rel)
+            continue
+        dest = out / "made" / kind / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(src, dest)
+        kept.append(rel)
+    return kept, left
+
+
+# Returns: (the result as text, its structured form or None) of a crew's or flow's result.
+def result_of(result) -> tuple[str, object]:
+    doc = None
+    pyd = getattr(result, "pydantic", None)
+    if pyd is not None and hasattr(pyd, "model_dump"):
+        doc = pyd.model_dump(mode="json")
+    elif isinstance(getattr(result, "json_dict", None), dict):
+        doc = result.json_dict
+    elif hasattr(result, "model_dump") and not hasattr(result, "raw"):
+        doc = result.model_dump(mode="json")
+    elif isinstance(result, (dict, list)):
+        doc = result
+    raw = getattr(result, "raw", None)
+    if not isinstance(raw, str):
+        raw = "" if result is None else (
+            json.dumps(doc, indent=2, default=str) if doc is not None else str(result))
+    return raw, doc
+
+
+# ---------------------------------------------------------------- main
+
+# Returns: Whether ``exc`` or what caused it is a NoAnswer.
+def _no_answer(exc: BaseException | None) -> bool:
+    seen: set[int] = set()
+    while exc is not None and id(exc) not in seen:
+        if isinstance(exc, NoAnswer):
+            return True
+        seen.add(id(exc))
+        exc = exc.__cause__ or exc.__context__
+    return False
+
+
+def main(argv: list[str]) -> int:
+    s = json.loads(Path(argv[1]).read_text(encoding="utf-8"))
+    project, out = Path(s["project"]), Path(s["out"])
+    out.mkdir(parents=True, exist_ok=True)
+    import haskap_crewai_embed
+
+    # Before crewAI is imported: where its OpenAI embedder finds its address.
+    base = haskap_crewai_embed.serve(Path(s["embedder"]))
+    for name in ("OPENAI_BASE_URL", "EMBEDDINGS_OPENAI_API_BASE"):
+        os.environ[name] = base or "http://127.0.0.1:9"
+    # Its embedder's client asks for a key; this one is nobody's (the jail is given no key).
+    os.environ["OPENAI_API_KEY"] = "haskap-local"
+    os.chdir(project)
+    before = snapshot(project)
+    rec = Record()
+    record = {"kind": "", "status": "failed", "error": "", "inputs": [], "made": [],
+              "not_kept": []}
+    code = 1
+    try:
+        import haskap_crewai_tools
+        from crewai.llm_overlay import llm_overlay
+
+        listen(rec)
+        ask_the_person_instead_of_the_terminal()
+        tune_models(int(s.get("context") or 0), float(s.get("wait") or 0))
+        haskap_crewai_tools.stand_in()
+        with llm_overlay({"model:*": os.environ["HASKAP_CREWAI_MODEL"]}):
+            kind, thing, defaults = load()
+            record["kind"] = kind
+            if kind == "crew":
+                inputs = crew_inputs(thing, defaults, s.get("inputs") or {}, s.get("words") or "")
+                record["process"] = str(getattr(thing.process, "value", thing.process))
+                record["planning"] = bool(thing.planning)
+                record["memory"] = bool(thing.memory)
+            else:
+                inputs = flow_inputs(thing, s.get("inputs") or {}, s.get("words") or "")
+            record["inputs"] = sorted(inputs)
+            result = thing.kickoff(inputs=inputs or None)
+            if hasattr(result, "get_full_text") or type(result).__name__.endswith("StreamingOutput"):
+                # A crew or flow that streams: its chunks read to the end, then its result.
+                for _chunk in result:
+                    pass
+                result = result.result
+        text, doc = result_of(result)
+        if doc is not None:
+            (out / "result.json").write_text(json.dumps(doc, indent=2, default=str) + "\n",
+                                             encoding="utf-8")
+        if text.strip():
+            (out / s["result"]).write_text(text.rstrip() + "\n", encoding="utf-8")
+            record["status"] = "completed"
+            code = 0
+        else:
+            record["error"] = "it ended with no result"
+            code = 3
+    except Refused as exc:
+        record["error"], code = str(exc), 2
+        print(f"Haskap: {exc}", file=sys.stderr)
+    except BaseException as exc:  # noqa: BLE001 - whatever crewAI or the project's code raised
+        if _no_answer(exc):
+            record["error"], code = f"it asked you a question and {exc}", 4
+        elif isinstance(exc, SystemExit) and exc.code in (0, None):
+            record["error"], code = "the project's code ended the program", 3
+        else:
+            record["error"], code = f"{type(exc).__name__}: {_short(exc, 1500)}", 1
+            traceback.print_exc()
+    finally:
+        events = sys.modules.get("crewai.events.event_bus")
+        if events is not None:
+            # Its events are handled in threads of its own: wait for the ones under way.
+            events.crewai_event_bus.flush(timeout=10)
+        record["made"], record["not_kept"] = keep_made(project, before, out)
+        tools = sys.modules.get("haskap_crewai_tools")
+        with rec.lock:
+            record.update(model_calls=dict(rec.calls), steps=list(rec.rows),
+                          steps_dropped=rec.dropped,
+                          searches=list(getattr(tools, "SEARCHES", [])),
+                          pages=list(getattr(tools, "PAGES", [])),
+                          embeddings=bool(base))
+        (out / "run.json").write_text(json.dumps(record, indent=1, default=str) + "\n",
+                                      encoding="utf-8")
+    print(f"crewAI finished: {record['status']} ({record['error'] or record['kind']}), "
+          f"{record['model_calls']['completed']} model answers, {len(record['made'])} file(s) made")
+    sys.stdout.flush()
+    sys.stderr.flush()
+    # Threads of a project (a server it started, a streaming reader) never hold the run open.
+    os._exit(code)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

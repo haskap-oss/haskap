@@ -34,7 +34,11 @@
 # manifest and the entry's tag message) or "held" (not decided: nothing is copied until the
 # owner decides). A copyleft item (GPL, LGPL, AGPL, MPL, EPL) records where its
 # corresponding source is, and its source is mirrored beside it where upstream publishes
-# one at a fixed address (an Ubuntu source package, Blender's source archive).
+# one at a fixed address (an Ubuntu source package, Blender's source archive). A strong
+# copyleft package an entry's Python lockfile installs from PyPI (whose wheels are listed,
+# never copied) has its corresponding source mirrored too, each archive pinned by its sha256
+# in REGISTRY_SOURCES (PyMuPDF, AGPL-3.0, and the MuPDF it is built from: every version the
+# catalog's lockfiles pin), so its source stays available with the pin.
 
 from __future__ import annotations
 
@@ -123,6 +127,8 @@ LICENCE_RULES: tuple[Rule, ...] = (
     Rule(r"^https://(github\.com|raw\.githubusercontent\.com)/vale-cli/", "MIT"),
     Rule(r"^https://huggingface\.co/docling-project/docling-layout-heron/", "Apache-2.0"),
     Rule(r"^https://huggingface\.co/docling-project/docling-models/", "CDLA-Permissive-2.0"),
+    Rule(r"^https://huggingface\.co/minishlab/potion-base-8M/",
+         "MIT (potion-base-8M, Minish Lab; distilled from BAAI's bge-base-en-v1.5, MIT)"),
     Rule(r"^https://huggingface\.co/wybxc/DocLayout-YOLO",
          "Apache-2.0 (its model card); derived from DocLayout-YOLO, AGPL-3.0",
          source=("DocLayout-YOLO's source and weights: "
@@ -230,6 +236,86 @@ class Item:
     @property
     def known_size(self) -> int | None:
         return self.size or self.probed
+
+
+# The corresponding source of a strong copyleft package an entry's Python lockfile pins from
+# PyPI, mirrored beside the pin as every copyleft release file's is (a wheel is a permanent
+# registry's, listed and never copied): {(package, version): (its licence, where its source is,
+# [(url, sha256, size, what it is)])}. Each archive is byte for byte what upstream publishes,
+# checked against its sha256. A lockfile that pins another version of a package named here is
+# refused by tests/entries/test_mirror.py until its source is pinned here.
+REGISTRY_SOURCES: dict[tuple[str, str], tuple[str, str, list[tuple[str, str, int, str]]]] = {
+    ("pymupdf", "1.26.7"): (
+        "AGPL-3.0 (or Artifex's commercial licence)",
+        ("PyMuPDF 1.26.7's source distribution, and MuPDF 1.26.12's source (the MuPDF its "
+         "setup.py builds it from), both mirrored here"),
+        [(("https://files.pythonhosted.org/packages/48/d6/09b28f027b510838559f7748807192149c4"
+           "19b30cb90e6d5f0cf916dc9dc/pymupdf-1.26.7.tar.gz"),
+          "71add8bdc8eb1aaa207c69a13400693f06ad9b927bea976f5d5ab9df0bb489c3", 84327033,
+          "PyMuPDF 1.26.7's source"),
+         ("https://mupdf.com/downloads/archive/mupdf-1.26.12-source.tar.gz",
+          "6baf910928f404167ba49be6340195dec340795724722b331f5a2143f5aa0d01", 64536473,
+          "MuPDF 1.26.12's source")]),    ("pymupdf", "1.25.2"): (
+        "AGPL-3.0 (or Artifex's commercial licence)",
+        ("PyMuPDF 1.25.2's source distribution, and MuPDF 1.25.2's source (the MuPDF its "
+         "setup.py builds it from), both mirrored here"),
+        [(("https://files.pythonhosted.org/packages/40/fc/dd8776dc5c2f8cf0e51cf81a5f1de3840996be"
+           "d7ca03ec768b0733024fb9/pymupdf-1.25.2.tar.gz"),
+          "9ea88ff1b3ccb359620f106a6fd5ba6877d959d21d78272052c3496ceede6eec", 63814915,
+          "PyMuPDF 1.25.2's source"),
+         ("https://mupdf.com/downloads/archive/mupdf-1.25.2-source.tar.gz",
+          "36ccf6a5e691e188acf8db6e98d08bf05f27bb4ce30432dc15fc76d329a92d4d", 54635699,
+          "MuPDF 1.25.2's source")]),
+    ("pymupdf", "1.28.2"): (
+        "AGPL-3.0 (or Artifex's commercial licence)",
+        ("PyMuPDF 1.28.2's source distribution, and MuPDF 1.28.2's source (the MuPDF its "
+         "setup.py builds it from), both mirrored here"),
+        [(("https://files.pythonhosted.org/packages/a3/fb/b6761fa2d5266f2cdb24c3b91f4023070ab784"
+           "8381417678e7a289a1d52a/pymupdf-1.28.2.tar.gz"),
+          "5e0be7908a715aa20333caddd73f1d6f01e4cd0c26e869fa2dd0b7f344da2249", 87903557,
+          "PyMuPDF 1.28.2's source"),
+         ("https://mupdf.com/downloads/archive/mupdf-1.28.2-source.tar.gz",
+          "44075a84e329db55b9bef5f342a70fd26d69e48ad1d33cb89d9664581c641156", 68898646,
+          "MuPDF 1.28.2's source")]),
+    ("pymupdf", "2.0"): (
+        "AGPL-3.0 (or Artifex's commercial licence)",
+        ("PyMuPDF 2.0's source distribution, MuPDF 1.28.5's source (the MuPDF its setup.py "
+         "builds it from), and its Linux x86-64 wheel, which alone holds the Python source and "
+         "models of its layout and 4llm parts (its source distribution does not; the arm64 "
+         "wheel's are the same files), all mirrored here"),
+        [(("https://files.pythonhosted.org/packages/b0/23/3575cf6652171bba33fd4b41d34ab92c7ee75b"
+           "b5e5790f5a2a044b9ba49b/pymupdf-2.0.tar.gz"),
+          "7733136f626fffe98677daa53c906eb45f2eb486a6450dbcfd652cbbd760f1e2", 88806289,
+          "PyMuPDF 2.0's source"),
+         ("https://mupdf.com/downloads/archive/mupdf-1.28.5-source.tar.gz",
+          "98a5c10cda20c3992cdf76ff6b2a1149c32bd79cc796d3f703230b1185b7e934", 68919385,
+          "MuPDF 1.28.5's source"),
+         (("https://files.pythonhosted.org/packages/f6/fc/cbdf76a9b9bdacc50e9ef3099cca4c8bb9a3"
+           "69be033abfd0c0097ba4e8ef/pymupdf-2.0-cp311-abi3-manylinux_2_28_x86_64.whl"),
+          "f92e8a7ae92c7b1cbffcbe8764166ab1234e0a37b07549f5951e7739241d34f0", 68938796,
+          "PyMuPDF 2.0's layout and 4llm source, in its wheel")]),
+}
+
+
+# Packages that are empty at the version the catalog pins, each a wheel of metadata alone (no
+# code, no licence file) that only makes pip install the package its code now lives in:
+# {(package, version): (the wheel's sha256, the package whose wheel holds its code)}.
+# pymupdf4llm 2.0 and pymupdf-layout 2.0: their code is part of PyMuPDF 2.0 (AGPL-3.0), whose
+# source REGISTRY_SOURCES mirrors (pymupdf-layout 1.x was its own code, under PolyForm
+# Noncommercial or Artifex's commercial licence: it is not pinned anywhere).
+EMPTY_PACKAGES: dict[tuple[str, str], tuple[str, str]] = {
+    ("pymupdf4llm", "2.0"): ("43d4b4a2d0bf8b9b4d7f21a48875ef0016018dbad6677ef6b01ef2b0f6e392dd",
+                             "pymupdf"),
+    ("pymupdf-layout", "2.0"): ("03ac486c796839eae5c46e910364ad524fb1e83c7dc34553e8e704939d0236a7",
+                                "pymupdf"),
+}
+
+
+# Returns: {package (lower case): version} of a Python lockfile's text (its "name==version"
+#   lines).
+def lock_pins(text: str) -> dict[str, str]:
+    return {m.group(1).lower().replace("_", "-"): m.group(2)
+            for m in re.finditer(r"(?m)^([A-Za-z0-9][A-Za-z0-9._\-]*)==([^\s;\\]+)", text)}
 
 
 # Returns: What kind of release file ``url`` is (for the report and the manifest).
@@ -364,6 +450,7 @@ def collect(base: Path | None = None, only: tuple[str, ...] = ()) -> tuple[
         for what, d in named:
             _add(items, own, d.url, d.sha256, d.size, e.id, f"{e.id}: {what}")
         registries += _registries(e)
+        _add_registry_sources(items, e)
     if not only or "toolchains" in only:
         for name, url, sha256, size in _toolchain_pins(root):
             _add(items, own, url, sha256, size, "toolchains", f"toolchains: {name}")
@@ -399,6 +486,27 @@ def _add(items: dict[str, Item], own, url: str, sha256: str, size: int, entry: s
     if entry not in item.entries:
         item.entries.append(entry)
     item.names.append(name)
+
+
+# Adds to ``items`` the corresponding source of each package of REGISTRY_SOURCES that entry
+# ``e``'s Python lockfile pins at that version: mirrored, with its licence and where it is.
+def _add_registry_sources(items: dict[str, Item], e) -> None:
+    lockfile = e.manifest.install.lockfile
+    if not lockfile or lockfile.endswith(".json"):
+        return
+    pins = lock_pins((e.adapter_dir / lockfile).read_text(encoding="utf-8"))
+    for (package, version), (licence, where, sources) in REGISTRY_SOURCES.items():
+        if pins.get(package) != version:
+            continue
+        for url, sha256, size, what in sources:
+            item = items.get(sha256)
+            if item is None:
+                item = items[sha256] = Item(url=url, sha256=sha256, size=size,
+                                            kind="corresponding-source", licence=licence,
+                                            status="mirror", source_at=where)
+            if e.id not in item.entries:
+                item.entries.append(e.id)
+            item.names.append(f"{e.id}: {what} (for {package} {version} in {lockfile})")
 
 
 # Returns: The registries an entry's lockfiles install from, each listed, never mirrored.

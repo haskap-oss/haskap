@@ -89,6 +89,9 @@ GUARDS: dict[str, tuple[str, str]] = {
     "promptfoo": ("no-model-code", "its graders run no command; a person's own config may"),
     "pr-agent": ("no-model-code", "runs no command"),
     "paper-qa": ("no-model-code", "runs no command"),
+    "crewai": ("same-process", ("started by GRANT_RUN; a person's own project's Python (its tools, "
+               "callbacks and flow steps) runs in the process of its model client, the programs it "
+               "starts without the grant")),
     "codex-security": ("confined-shell", ("its Codex's login shell is Haskap's confined shell; "
                        "its shell environment policy excludes OPENAI_API_KEY (shim/codex)")),
     "strix": ("container", ("its model's commands run only in its containers, each checked by "

@@ -103,6 +103,12 @@
    "repo": "openai/codex-security",
    "stars": 14203
   },
+  "crewai": {
+   "forge": "github",
+   "read": "2026-11-24",
+   "repo": "crewAIInc/crewAI",
+   "stars": 61228
+  },
   "d2": {
    "forge": "github",
    "read": "2026-11-20",
