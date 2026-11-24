@@ -3727,10 +3727,7 @@ async function refreshRoutes(id, note, onlyIfChanged){
     mine = document.getElementById('route-' + id);
     if (mine && note != null) setMsg(mine, note);
     // Disconnected: what happened is said on its line in Connect another.
-    const row = !mine && document.getElementById('connect-row-' + id);
-    if (row && note) { const p = el('p', 'set-d pmsg', note); p.id = 'msg-' + id; p.setAttribute('role', 'status');
-      row.querySelector('.set-grow').append(p); }
-    return mine || row;
+    return mine || connectRowNote(id, note);
   }
   for (const r of all) {
     const old = document.getElementById('route-' + r.id); if (!old) continue;
@@ -3741,7 +3738,17 @@ async function refreshRoutes(id, note, onlyIfChanged){
     if (r.id === id) mine = fresh;
   }
   if (mine) setMsg(mine, note);
-  return mine || document.getElementById('route-' + id);
+  // (The page's own read of the listing may have moved it to Connect another already.)
+  return mine || document.getElementById('route-' + id) || connectRowNote(id, note);
+}
+// Says note on connection id's line in Connect another. Returns: the line, or null.
+function connectRowNote(id, note){
+  const row = document.getElementById('connect-row-' + id);
+  if (!row || !note) return row;
+  let p = row.querySelector('#msg-' + id);
+  if (!p) { p = el('p', 'set-d pmsg'); p.id = 'msg-' + id; p.setAttribute('role', 'status'); row.querySelector('.set-grow').append(p); }
+  p.textContent = note;
+  return row;
 }
 // Whether connection r counts as connected: a key saved, a sign-in made (an ended one too: it
 // is put right on its card), a local server set up.
