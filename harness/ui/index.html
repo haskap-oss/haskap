@@ -1233,7 +1233,7 @@ button,a.button,input,textarea,select{font-family:inherit}
 textarea,input{caret-color:var(--accent)}
 .app{grid-template-columns:246px minmax(0,1fr);gap:24px;padding:18px}
 .side{border:0;border-radius:var(--r-side);background:linear-gradient(135deg,var(--pearl-sheen),transparent 60%),var(--chrome);box-shadow:inset 0 1px 0 var(--pearl-glint),inset 1px 0 0 var(--pearl-glint),inset 0 -1px 0 var(--pearl-rim-shadow),8px 18px 40px var(--pearl-depth);backdrop-filter:blur(24px) saturate(1.6);-webkit-backdrop-filter:blur(24px) saturate(1.6)}
-.side .top{padding:25px 16px 4px}.brand{font-family:"Instrument Serif",Georgia,serif;font-style:italic;font-size:29px;font-weight:400;line-height:1.1;letter-spacing:-.02em;padding:0 9px 29px;gap:11px}.brand .mark{width:23px;height:22px}.brand{text-decoration:none}.brand:hover{text-decoration:none;color:var(--ink)}
+.side .top{padding:25px 16px 4px}.brand{font-family:"Instrument Serif",Georgia,serif;font-style:italic;font-size:29px;font-weight:400;line-height:1.1;letter-spacing:-.02em;margin-top:-4px;padding:4px 9px 29px;gap:8px;white-space:nowrap}.brand .mark{width:40px;height:40px;margin:-4px 0 -4px -3px}.brand{text-decoration:none}.brand:hover{text-decoration:none;color:var(--ink)}
 .side .top #newchat{color:var(--ink);background:var(--pearl-glass);border-color:var(--line-soft);border-radius:min(10px,var(--r-cap));min-height:40px;font-size:13px;font-weight:500;box-shadow:none}
 .side .top #newchat:hover{background:var(--raised);border-color:var(--line)}
 .side .mainnav{margin:16px 0 10px;gap:2px}.side .mainnav a{font-size:12px;min-height:36px;padding:8px 11px;color:var(--dim)}
@@ -1297,7 +1297,9 @@ textarea,input{caret-color:var(--accent)}
 /* A compact new-conversation welcome: one mark, a local-time greeting, and explicit setup pills. */
 .main:has([data-part=welcome]) > .hdr .title:empty{display:none}
 .empty .welcome-intro{display:flex;flex-direction:column;align-items:center;text-align:center;min-width:0}
-.empty .welcome-logo{display:block;width:72px;height:72px;object-fit:contain;margin:0 auto 16px}
+/* (Smaller in a short window, so the cards and the message box keep their room.) */
+.empty .welcome-logo{display:block;width:104px;height:104px;object-fit:contain;margin:0 auto 16px}
+@media(max-height:840px){.empty .welcome-logo{width:88px;height:88px}}@media(max-height:740px){.empty .welcome-logo{width:72px;height:72px}}
 .empty .welcome-intro h2{width:100%;margin-inline:auto;text-align:center;text-wrap:balance}
 .empty h2{font-size:clamp(34px,3.4vw,48px);line-height:1.16;max-width:28ch;margin-bottom:0;overflow-wrap:anywhere}
 .empty .steps{display:flex;flex-direction:row;flex-wrap:wrap;gap:10px;border:0;margin-top:28px}
@@ -1318,7 +1320,8 @@ textarea,input{caret-color:var(--accent)}
 .prompt-ideas .prompt-idea:hover:not(:disabled){text-decoration:none;background:transparent}
 .prompt-ideas .prompt-idea:hover .prompt-idea-label{text-decoration:underline;text-underline-offset:4px}
 .prompt-ideas .prompt-more{padding:0;min-height:30px;border:0;font-size:11px;color:var(--link)}
-@media(max-width:620px){.empty .welcome-logo{width:56px;height:56px;margin-bottom:14px}.empty h2{font-size:36px;max-width:25ch}.empty .steps{flex-direction:column;gap:8px;margin-top:22px}.empty .step{flex:none;width:100%;padding:11px 14px;border-radius:min(20px,var(--r-cap))}.empty .step .what .dim{font-size:11px}.prompt-ideas-list{grid-template-columns:minmax(0,1fr);gap:5px}.prompt-ideas .prompt-idea{min-height:52px;gap:2px}.prompt-ideas .prompt-idea-label{font-size:12px}}
+@media(max-width:620px){.empty .welcome-logo{width:72px;height:72px;margin-bottom:14px}.empty h2{font-size:36px;max-width:25ch}.empty .steps{flex-direction:column;gap:8px;margin-top:22px}.empty .step{flex:none;width:100%;padding:11px 14px;border-radius:min(20px,var(--r-cap))}.empty .step .what .dim{font-size:11px}.prompt-ideas-list{grid-template-columns:minmax(0,1fr);gap:5px}.prompt-ideas .prompt-idea{min-height:52px;gap:2px}.prompt-ideas .prompt-idea-label{font-size:12px}}
+@media(max-width:620px) and (max-height:740px),(max-height:600px){.empty .welcome-logo{width:56px;height:56px}}
 @media(forced-colors:active){.empty .step{background:Canvas!important;border-color:CanvasText!important}.empty .step.now{outline:2px solid Highlight;outline-offset:2px}.empty .step.done .n{background:Highlight;color:HighlightText}}
 @media(max-width:620px){.page:has(>#recommendation){display:flex;flex-direction:column}.page>#team{order:-1}}
 </style>
@@ -3425,10 +3428,16 @@ async function render(){
   for (const x of document.querySelectorAll('.main > [data-part=run-side]')) x.remove();
   // So does Haskap's workspace panel (page/workspace_panel.js).
   if (typeof wsClose === 'function') wsClose(true);
+  // And the plan's cards of the conversation left, with their graphs (page/plan.js).
+  if (typeof hostPlanLeave === 'function') hostPlanLeave();
   $('.main').classList.remove('cr-open');
   const th = $('#thread'); th.textContent = ''; th.classList.remove('wide');
   const bar = $('#actionbar'); bar.textContent = ''; bar.hidden = true;
-  $('#hdrright').textContent = '';
+  // (The Workspace button stays while a conversation with Haskap is open: page/workspace_panel.js.)
+  for (const x of [...$('#hdrright').children]) if (x.dataset.part !== 'ws-open' || view.kind !== 'planner') x.remove();
+  if (typeof wsHeader === 'function') wsHeader(view.kind === 'planner' ? view.id : '');
+  // The chat's soft top edge is a conversation with Haskap's (page/chat_fade.js).
+  if (typeof chatFade === 'function') chatFade(view.kind === 'planner' && !!view.id);
   // A page with its own heading (Catalog, Agents and workflows, Library, Help, Settings) shows no
   // second, small name in the bar; the name stays in #title for the browser tab.
   $('#title').classList.toggle('page-named', ['catalog', 'profiles', 'library', 'help', 'settings'].includes(view.kind));
@@ -5024,6 +5033,7 @@ const HELP = [
     '**How the group takes turns.** One speaks at a time, in this order: you, then the agents you named, then an agent joining in because something landed in its area (a step finishing, a change to its topic, a message about its topic), at most once for each. At most two agents answer each message of yours, unless you ask for more (“everyone”). When you send a message, an agent still answering stops to let you speak, and the agents answer your new message instead.',
     '**No doubling up.** Before it works, each agent takes a topic, such as “failure modes”. Every agent sees who is on what, so another picks something else or adds to that point. Agents only suggest: a change to the run comes from Haskap as a card, and you apply it.',
     '**Letting an agent go.** Choose × on its chip, or say “@critic you can go” or “everyone can go”. A quiet line says it left. Typing @critic again brings it back with what it knew. An agent you haven’t used in 20 minutes gets a quiet line in the conversation, with **Remove** and **Keep**, since keeping it up to date uses your plan’s usage. The line is not a message, and nothing is told to the agents. Nothing is removed unless you choose **Remove**.',
+    '**Workspace**, in the bar at the top of a conversation with Haskap, opens Haskap’s own workspace beside the chat: what it and its guests did, its files, its changes and its commands. It says “working” while a turn runs, then how many files there are.',
     '**On a call** the same order holds: an agent raises its hand (its tile says so) and speaks when Haskap gives it the floor, and your voice cuts anyone off.',
     '**When a turn stops.** If Haskap cannot answer (a plan at its limit, a lost connection), the conversation says why and, for a limit, when it resets. **Retry this saved message** sends your message again; it is kept, never lost.',
     '**Idle conversations.** After 30 minutes with no turn, Haskap closes the conversation’s session on this computer to free its memory. Nothing is added to the chat, and nothing is lost: the next message opens a new session with the conversation so far. A session is never closed during a turn or a voice call.'],
@@ -5034,6 +5044,7 @@ const HELP = [
     '**Before it can start.** What must be done first is on the card, and **Start run** waits for it: a step’s entry to install (**Install** on that step, with its progress), a sign-in with a step’s vendor, an account a step needs (**Connect**), or a confirmation you tick for an entry that could be misused. The card says each reason it waits. Accounts that bill you outside the spending limit are named on the card.',
     '**Licences.** Before a plan uses an entry whose licence limits its use, such as one free for non-commercial use only, Haskap asks in its questions whether the work is within it. In a conversation on a project, **Yes, and remember for** the project keeps that answer for the project’s later conversations, so Haskap does not ask again there. The plan then says so on one quiet line with **Forget**; after Forget, **Start run** waits and Haskap asks again. A “No” answer is never remembered.',
     '**To change the plan**, say what to change in the same conversation, for example “Use two independent builders”, “No web research” or “Keep it under $5”. Haskap proposes a new version of the plan. A plan changed meanwhile is never started unseen.',
+    '**Versions of the plan.** Each version’s card stays in the conversation where it was proposed. When a new one comes, the card before it collapses to one line and the new one opens below; choose a card’s header to open or collapse it. Only the newest has **Start run**: an earlier one is the same card, to read. A version a run was started from stays above that run.',
     '**Spending limit.** Each run has a spending limit, shown on the plan as “up to $X”. At the limit the run pauses, and its card offers **Raise to $X and go on**, **Another amount** or **Stop here**.'],
    links: []},
   {id: 'deleting', sub: true, q: 'Deleting conversations and Trash', a: [
@@ -5650,7 +5661,7 @@ function renderWelcome(){
   $('#title').textContent = '';
   if (meta.native_macos && window.HaskapNativeMac && window.HaskapNativeMac.drawMain($('#thread'))) return;
   const e = el('div', 'empty'); e.dataset.part = 'welcome';
-  const mark = el('img', 'welcome-logo'); mark.alt = ''; mark.width = 72; mark.height = 72;
+  const mark = el('img', 'welcome-logo'); mark.alt = ''; mark.width = 104; mark.height = 104;
   mark.src = brandLogoUrl();
   const h = el('h2', null, welcomeHeading()); h.dataset.part = 'greeting';
   const intro = el('div', 'welcome-intro'); intro.dataset.appearanceRegion = 'intro'; intro.append(mark, h);

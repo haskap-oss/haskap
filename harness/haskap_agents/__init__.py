@@ -23,6 +23,7 @@
 #                    close, record_run; plan_to_workflow and checked (no model)
 #   groupchat.py     guests: roster, invite, dismiss, dismiss_now, mention, post (the chat box),
 #                    on_event and watch_run (joining in), here and idle_answer (the strip)
+#   plan_versions.py  the earlier versions of a conversation's plan, kept for their cards
 #   workflow_recipes.py  reusable workflows: propose (propose_reusable_workflow), save, find and
 #                    use one on a task (propose_task's from_workflow); a plan saved as one
 #   floor.py         the group chat's floor: who speaks in what order, the two-reply cap, the
@@ -59,4 +60,6 @@
 #                   workflow_sha256, saved, at}) | absent; from_workflow: the saved workflow
 #                   its plan came from ({id, name, inputs}) | None; plan_saved: the plan
 #                   version saved as a workflow ({task_version, id, name, at}) | absent,
+#           plan_at: when its plan was proposed | absent; plan_versions: the earlier versions
+#                   kept ([{version, at, title, steps}], plan_versions; plan_version reads one),
 #           usage: {turns, input_tokens, output_tokens}, speaking: bool, live: bool}

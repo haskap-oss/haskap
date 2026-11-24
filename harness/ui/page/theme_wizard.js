@@ -187,8 +187,8 @@
   .tw-app{position:relative;z-index:1;display:grid;grid-template-columns:32% minmax(0,1fr);gap:var(--tw-gap,10px);padding:10px;height:100%}
   .tw-side{display:flex;flex-direction:column;gap:6px;padding:10px 8px;border-radius:var(--r-side);border:1px solid transparent;min-width:0;
     background:linear-gradient(135deg,var(--pearl-sheen),transparent 60%),var(--chrome);box-shadow:inset 0 1px 0 var(--pearl-glint),inset 0 -1px 0 var(--pearl-rim-shadow),4px 10px 22px var(--pearl-depth);backdrop-filter:blur(14px) saturate(1.4);-webkit-backdrop-filter:blur(14px) saturate(1.4)}
-  .tw-brand{display:flex;align-items:center;gap:6px;font-family:var(--tw-display);font-style:var(--tw-display-style,normal);font-weight:var(--tw-display-weight,400);font-size:17px;line-height:1.1;margin-bottom:4px;white-space:nowrap;overflow:hidden}
-  .tw-brand img{width:16px;height:16px;flex:none}
+  .tw-brand{display:flex;align-items:center;gap:5px;font-family:var(--tw-display);font-style:var(--tw-display-style,normal);font-weight:var(--tw-display-weight,400);font-size:17px;line-height:1.1;margin:-2px 0 2px -3px;padding:2px 0 2px 3px;white-space:nowrap;overflow:hidden}
+  .tw-brand img{width:23px;height:23px;flex:none;margin:-2px 0 -2px -3px}
   .tw-new{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border:1px solid var(--line-soft);background:var(--pearl-glass);border-radius:var(--r-btn);padding:4px 8px;font-size:11px;font-weight:500;text-align:center}
   .tw-nav{display:grid;gap:3px;font-size:10.5px;color:var(--dim);margin:2px 2px 4px;min-width:0}.tw-nav span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .tw-proj{font-size:9.5px;color:var(--faint,var(--dim));letter-spacing:.02em;margin:2px 2px 0}

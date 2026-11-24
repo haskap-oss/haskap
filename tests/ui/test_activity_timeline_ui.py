@@ -5,7 +5,8 @@
 #   it runs and past tense once done, like steps in a row as one ("Read 3 files") with their names
 #   in view, a running command's live tail and an edit's diff shown without a click, and the
 #   Workspace button saying "working"; when the turn ends it folds to one line ("Worked for 9 s ·
-#   ... · 1 refused · 1 failed") with the failure and the refusal open under it and the changed
+#   ... · 1 refused · 1 failed", its mark never the check once a step failed) with the failure and
+#   the refusal open under it and the changed
 #   files as chips that open the Workspace panel's Changes tab; the panel's Activity, Files (by
 #   folder, marked New or Changed), Changes and Terminal (the refusal included) tabs.
 # Used by: pytest (scripts/run_tests.py collects it).
@@ -116,6 +117,7 @@ DONE = """const tl = document.querySelector('[data-part=np-timeline][data-state=
   const msg = tl.closest('.np-msg');
   return {head: tl.querySelector('[data-part=np-tl-head]').innerText.replace(/\\s+/g, ' ').trim(),
           expanded: tl.querySelector('[data-part=np-tl-head]').getAttribute('aria-expanded'),
+          mark: tl.querySelector('[data-part=np-tl-head] > .st-ic').dataset.st,
           chev: !!tl.querySelector('[data-part=np-tl-head] > .ui-chev'),
           attn: [...tl.querySelectorAll('[data-part=np-tl-attention] > [data-part=np-step]')].map(s => s.dataset.state + ':' + s.innerText.replace(/\\s+/g, ' ').trim()),
           chips: [...tl.querySelectorAll('[data-part=np-tl-file]')].map(c => c.dataset.tone + ':' + c.innerText),
@@ -158,7 +160,7 @@ def test_the_timeline_is_live_then_folds_and_the_workspace_panel_has_its_tabs(tw
         assert live["steps"][0].startswith("done:Wrote notes/findings.md"), live
         assert any(s.startswith("done:Edited notes/findings.md +1 −1") for s in live["steps"]), live
         assert set(live["marks"]) == {"completed"} and live["chev"] >= 2, live
-        assert live["working"] and live["button"].endswith("working"), live
+        assert live["working"] and live["button"].startswith("Workspace working"), live
         assert not live["oldLine"] and live["notes"] == 0, live
         for scheme in ("light", "dark"):
             _media(page, scheme)
@@ -182,6 +184,8 @@ def test_the_timeline_is_live_then_folds_and_the_workspace_panel_has_its_tabs(tw
         assert done["head"].startswith("Worked for "), done
         assert "Wrote 3 files, read 3 files, edited 1 file, ran 2 commands" in done["head"], done
         assert done["head"].endswith("· 1 refused · 1 failed"), done
+        # A step failed though the turn went on to its end: a warning, not the check.
+        assert done["mark"] == "warning", done
         assert done["expanded"] == "false" and done["chev"] and not done["rail"], done
         assert [a.split(":")[0] for a in done["attn"]] == ["failed", "refused"], done
         assert "It ended with exit code 1." in done["attn"][0], done
@@ -191,7 +195,7 @@ def test_the_timeline_is_live_then_folds_and_the_workspace_panel_has_its_tabs(tw
                                  "new:frames/desktop.csv · new",
                                  "changed:notes/findings.md · +1 −1"], done
         assert done["who"] == "planner" and done["reply"], done
-        assert done["button"] == "Workspace · 3 files", done
+        assert done["button"] == "Workspace 3 files", done
         for scheme in ("light", "dark"):
             _media(page, scheme)
             for w, h in SIZES:
@@ -312,3 +316,59 @@ def test_a_guests_turn_has_its_own_timeline_and_is_in_the_activity_tab(journey, 
         assert page.errors == [], page.errors
     finally:
         page.quit()
+
+
+# A folded turn's mark is its own state's (page/status.js): the check only when nothing failed, a
+# warning when a step failed and the turn went on to its end, a failed turn failed, a stopped one
+# stopped (failed steps or not); the words beside it stay the same.
+def test_a_turn_with_a_failure_never_shows_the_check(tw, tmp_path):
+    page = Page(tmp_path / "chrome", width=1280, height=860)
+    try:
+        signin.open_signed_in(page, tw, "/")
+        got = page.js("""await until(() => typeof npTimeline === 'function' && window.HaskapStatus, 30000);
+            const act = (id, kind, state) => ({id, kind, tool: kind, state, t0: 100, t1: 101, target: 'x', why: state === 'failed' ? 'It did not work.' : ''});
+            const of = (state, ...states) => { const t = npTimeline('c', {id: 't' + Math.random(), state, name: 'Haskap', t0: 100, t1: 109,
+                actions: states.map((s, i) => act('a' + i, i ? 'propose_task' : 'run', s))}), h = t.querySelector('[data-part=np-tl-head]'), i = h.querySelector('.st-ic');
+              document.getElementById('thread').append(t); const color = getComputedStyle(i).backgroundColor; const out = [i.dataset.st, i.getAttribute('aria-label'), h.innerText.replace(/\\s+/g, ' ').trim(), color]; t.remove(); return out; };
+            const probe = v => { const e = document.createElement('i'); e.style.background = 'var(' + v + ')'; document.body.append(e); const c = getComputedStyle(e).backgroundColor; e.remove(); return c; };
+            return {ok: of('done', 'done', 'done'), step: of('done', 'failed', 'done'), two: of('done', 'failed', 'failed'), turn: of('failed', 'done', 'failed'), stopped: of('stopped', 'failed', 'done'),
+                    warning: probe('--st-warning'), failed: probe('--st-failed'), completed: probe('--st-completed')}""", timeout=60)
+        assert not page.errors, page.errors
+    finally:
+        page.close()
+    assert got["ok"][:2] == ["completed", "Done"] and got["ok"][3] == got["completed"], got
+    assert got["step"] == ["warning", "Done, but 1 step failed",
+                           "Worked for 9 s · Ran 1 command, proposed a plan · 1 failed", got["warning"]], got
+    assert got["two"][:2] == ["warning", "Done, but 2 steps failed"], got
+    assert got["turn"][0] == "failed" and got["turn"][3] == got["failed"], got
+    assert got["stopped"][0] == "stopped", got
+
+
+# "Ran N commands" counts the calls to the command tool: three calls are three, one call whose
+# command does three things is one (its step says all of it), a refused one did not run.
+def test_the_command_count_is_the_calls_that_ran(tw, tmp_path):
+    page = Page(tmp_path / "chrome", width=1280, height=860)
+    heads, steps = [], []
+    try:
+        signin.open_signed_in(page, tw, "/")
+        page.js("await until(() => document.getElementById('attach'), 30000); return 1")
+        for calls in (["echo one", "echo two", "echo three"],
+                      ["echo one && echo two && echo three"],
+                      ["echo one", "pip install matplotlib", "exit 1"]):
+            tw["standin"].queue.append([*(("call", "workspace_run", {"command": c}) for c in calls),
+                                        ("text", "I ran three commands.")])
+            cid = page.js(f"""const r = await post('/api/agents/planner', {{request: 'Run them',
+                  connection: '{planner_standin.CONNECTION}', request_id: 'rq-' + Date.now()}});
+                await until(async () => {{ const v = await api('/api/agents/c/' + r.id); return !v.speaking && (v.messages || []).length > 1; }}, 60000);
+                return r.id""", timeout=90)
+            page.js(f"location.hash = '#planner/{cid}'; await until(() => view.id === '{cid}' && document.querySelector('[data-part=np-timeline][data-state=done]'), 30000); return 1")
+            heads.append(page.js("return document.querySelector('[data-part=np-tl-head]').innerText.replace(/\\s+/g, ' ').trim()"))
+            steps.append(page.js("document.querySelector('[data-part=np-tl-head]').click(); const r = await until(() => document.querySelector('[data-part=np-rail]:not([data-part=np-tl-attention])'), 5000);"
+                                 " return [...r.children].map(s => s.querySelector('.np-step-line').innerText.replace(/\\s+/g, ' ').trim())"))
+        assert not page.errors, page.errors
+    finally:
+        page.close()
+    assert heads[0].endswith("· Ran 3 commands") and len(steps[0]) == 3, (heads, steps)
+    assert heads[1].endswith("· Ran 1 command") and len(steps[1]) == 1, (heads, steps)
+    assert "echo one && echo two && echo three" in steps[1][0], steps
+    assert heads[2].endswith("· Ran 2 commands · 1 refused · 1 failed") and len(steps[2]) == 3, (heads, steps)

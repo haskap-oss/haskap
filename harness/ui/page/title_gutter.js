@@ -3,7 +3,8 @@
 //   content column starts, so the column runs to the top of the page instead of under a header
 //   strip. Where the gutter is too narrow for it (under 72px), the title stays for screen
 //   readers only; on a phone-width page the header is the ordinary bar with the menu button.
-//   The header's own controls (a conversation's More) stay at its right.
+//   The header's own controls (a conversation's More) stay at its right; a conversation with Haskap,
+//   whose Workspace button is there, has the header as a row of its own (page/workspace_panel.js).
 // Used by: inlined into the page by harness.ui.server.page_bytes; fits after every render (the
 //   thread changes) and on resize.
 

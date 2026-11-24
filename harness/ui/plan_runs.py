@@ -28,6 +28,10 @@
 # another connection than the first that every such step works on (`--second-model`).
 #
 # GET  /api/agents/c/<planner id>/plan    the start form of its plan
+# GET  /api/agents/c/<planner id>/plan?version=N
+#                         an earlier version's card, one Haskap has replaced since
+#                         (harness.haskap_agents.plan_versions): the same, read only (nothing
+#                         starts from it, and what must be done before a start is left out)
 # POST /api/agents/c/<planner id>/start {task_version, workflow ("plan" | "haskap"), model,
 #                                        second_model, works_on, documents, compute, max_usd,
 #                                        memory (false: don't use memory for this run),
@@ -178,13 +182,21 @@ def _spread_of(s: dict, run_model: str = "") -> dict:
 #   ({"rows", "words"}: the accounts in use that bill the person outside the limit),
 #   "confirm" (what the person confirms for a dual-use entry's run), "runs" (started from it,
 #   newest last)};
-#   (404 | 409, {"error"}) for no such conversation or no plan yet.
-def plan_form(state, cid: str) -> tuple[int, dict]:
+#   (404 | 409, {"error"}) for no such conversation or no plan yet. With ``version`` (an earlier
+#   version, kept by harness.haskap_agents.plan_versions; the plan's own: as without it): what
+#   its card shows ("read_only": True, with its "task", "plan" and "alternatives"; _read_only);
+#   404 for one that is not kept.
+def plan_form(state, cid: str, version: int | None = None) -> tuple[int, dict]:
     from harness.haskap_agents import conversation, planner
     from harness.ui import entries_routes
 
+    earlier = False
     try:
         v = planner.get(cid)
+        if version is not None and version != int((v.get("task") or {}).get("version") or 0):
+            v, earlier = planner.plan_version(cid, version), True
+            if v is None:
+                return 404, {"error": "That version of the plan is not kept."}
     except conversation.AgentError:
         return 404, {"error": "There is no such conversation with Haskap."}
     task, plan = v.get("task"), v.get("plan") or []
@@ -203,6 +215,13 @@ def plan_form(state, cid: str) -> tuple[int, dict]:
         if e is None:
             why = bad.get(s["entry"], "it is not in the catalog")
             blockers.append(f"Step {s['n']} names {s['entry']}, which cannot be used: {why[:300]}")
+            if earlier:
+                # An earlier version's card keeps its step, as it was proposed.
+                steps.append({"n": s["n"], "entry": s["entry"], "name": s["entry"],
+                              "entry_point": s.get("entry_point") or "", "agent": "",
+                              "does": s.get("does") or "", "credit": s.get("credit") or {},
+                              "installed": True, "code": False, "documents": "",
+                              "workspace": "none", "asked": [], "spread": False})
             continue
         m = e.manifest
         manifests.append(m)
@@ -419,43 +438,57 @@ def plan_form(state, cid: str) -> tuple[int, dict]:
     default_model = mine if mine in working else (working[0] if working else "")
     chosen = _chosen(v, working, default_model, compute, works_on, connections,
                      seconds if twos and needs_model else [])
-    return 200, {"conversation": cid, "task_version": version, "title": task.get("title") or "",
-                 # The saved workflow it came from ({id, name, inputs}), and the saved workflow
-                 # this version was saved as ({task_version, id, name}), when there is one.
-                 "from_workflow": v.get("from_workflow") or None,
-                 "saved_as": (v.get("plan_saved") if (v.get("plan_saved") or {}).get(
-                     "task_version") == version else None),
-                 "setup": chosen, "setup_line": _setup_line(chosen, connections, compute,
-                                                            works_on, needs_model),
-                 "chips": planner.chips_of(v), "modifiers": planner.modifiers_of(v),
-                 "goal": task.get("goal") or "", "steps": steps, "needs_model": needs_model,
-                 "connections": connections, "second_connection": bool(twos and needs_model),
-                 "second_connections": seconds,
-                 "second_steps": [m2.name for m2, _o in twos], "compute": compute,
-                 "model": default_model,
-                 "works_on": works_on, "workflows": workflows, "project": project,
-                 "max_usd": host_runs.DEFAULT_USD, "max_usd_limit": host_runs.MAX_USD,
-                 "approval": approval, "blockers": blockers,
-                 # The licence answers remembered for the project that this plan relies on
-                 # ([{"entry", "name", "project", "path", "label", "answer"}]), each with Forget.
-                 "licence_remembered": remembered,
-                 "install_blockers": installing, "runs": v.get("runs") or [],
-                 "memory": memory_of_plan(v),
-                 # The Library items it is given ({..., "steps": the steps that take each,
-                 # "taken"}), as harness.record.library_inputs.brief keeps them.
-                 "library": library,
-                 # The accounts its steps need that are not connected (an entry's required
-                 # ones, and those a step's task needs), each with a Connect in place
-                 # (harness.entries.accounts); the optional ones not connected, for one quiet
-                 # line; and the accounts in use that bill the person outside the limit.
-                 "accounts_missing": needed, "accounts_optional": optional,
-                 "outside_limit": outside_limit(steps, needed),
-                 # The required sign-ins not done ({"entry", "name", ...its sign-in card}),
-                 # each with Sign in and its steps, and their places among the blockers.
-                 "signins": signins, "signin_blockers": signing,
-                 # What the person confirms for this run of a dual-use entry ([{"entry",
-                 # "name", "text"}]); Start sends {"confirmed": [entry ids]}.
-                 "confirm": confirms}
+    form = {"conversation": cid, "task_version": version, "title": task.get("title") or "",
+            # The saved workflow it came from ({id, name, inputs}), and the saved workflow
+            # this version was saved as ({task_version, id, name}), when there is one.
+            "from_workflow": v.get("from_workflow") or None,
+            "saved_as": (v.get("plan_saved") if (v.get("plan_saved") or {}).get(
+                "task_version") == version else None),
+            "setup": chosen, "setup_line": _setup_line(chosen, connections, compute,
+                                                       works_on, needs_model),
+            "chips": planner.chips_of(v), "modifiers": planner.modifiers_of(v),
+            "goal": task.get("goal") or "", "steps": steps, "needs_model": needs_model,
+            "connections": connections, "second_connection": bool(twos and needs_model),
+            "second_connections": seconds,
+            "second_steps": [m2.name for m2, _o in twos], "compute": compute,
+            "model": default_model,
+            "works_on": works_on, "workflows": workflows, "project": project,
+            "max_usd": host_runs.DEFAULT_USD, "max_usd_limit": host_runs.MAX_USD,
+            "approval": approval, "blockers": blockers,
+            # The licence answers remembered for the project that this plan relies on
+            # ([{"entry", "name", "project", "path", "label", "answer"}]), each with Forget.
+            "licence_remembered": remembered,
+            "install_blockers": installing, "runs": v.get("runs") or [],
+            "memory": memory_of_plan(v),
+            # The Library items it is given ({..., "steps": the steps that take each,
+            # "taken"}), as harness.record.library_inputs.brief keeps them.
+            "library": library,
+            # The accounts its steps need that are not connected (an entry's required
+            # ones, and those a step's task needs), each with a Connect in place
+            # (harness.entries.accounts); the optional ones not connected, for one quiet
+            # line; and the accounts in use that bill the person outside the limit.
+            "accounts_missing": needed, "accounts_optional": optional,
+            "outside_limit": outside_limit(steps, needed),
+            # The required sign-ins not done ({"entry", "name", ...its sign-in card}),
+            # each with Sign in and its steps, and their places among the blockers.
+            "signins": signins, "signin_blockers": signing,
+            # What the person confirms for this run of a dual-use entry ([{"entry",
+            # "name", "text"}]); Start sends {"confirmed": [entry ids]}.
+            "confirm": confirms}
+    return 200, _read_only(form, v) if earlier else form
+
+
+# Returns: Start form ``form`` of an earlier version of a plan (conversation view ``v`` as it stood
+#   with it) as its card shows it, read only: the task and the alternatives it had, the workflow it
+#   would have started with (Haskap's own when it made one), and nothing that must be done, or can
+#   be, before a start.
+def _read_only(form: dict, v: dict) -> dict:
+    flows = form["workflows"]
+    shown = next((w for w in flows if w["current"]), flows[-1])
+    return {**form, "read_only": True, "task": v.get("task"), "plan": v.get("plan") or [],
+            "alternatives": v.get("alternatives") or [], "workflows": [shown],
+            "saved_as": None, "blockers": [], "install_blockers": {}, "accounts_missing": [],
+            "accounts_optional": [], "signins": [], "signin_blockers": {}, "confirm": []}
 
 
 # Returns: [{"entry", "name", "accounts": [account status (harness.entries.accounts.uses)]}]
@@ -889,7 +922,14 @@ def get(handler, path: str, query: dict) -> bool:
     m = _PLAN.match(path)
     if not m or m.group(2) != "plan":
         return False
-    handler._json(*plan_form(handler.state, m.group(1)))
+    version = None
+    if query.get("version"):
+        raw = str(query["version"][0])
+        if not re.fullmatch(r"[0-9]{1,6}", raw):
+            handler._json(400, {"error": "The plan's version is a number."})
+            return True
+        version = int(raw)
+    handler._json(*plan_form(handler.state, m.group(1), version))
     return True
 
 

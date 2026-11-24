@@ -52,9 +52,11 @@ import time
 from pathlib import Path
 
 from harness.haskap_agents import (
+    activity,
     catalog_view,
     conversation,
     ledger,
+    plan_versions,
     recall,
     run_tools,
     standing,
@@ -368,19 +370,15 @@ class Planner(Conversation):
     #   and "in_trash" while it waits there. The plan keeps its own copy, as it was.
     def view(self) -> dict:
         out = super().view()
-        fw = out.get("from_workflow")
-        if isinstance(fw, dict):
-            with contextlib.suppress(Exception):
-                from harness.record import saved_workflows
-
-                fid = str(fw.get("id") or "")
-                if saved_workflows.get(fid) is None:
-                    fw.update(deleted=True, in_trash=saved_workflows.in_trash(fid) is not None)
+        _workflow_gone(out.get("from_workflow"))
         # The plan's entries whose licence check an answer remembered for the project satisfies
         # (the plan card's quiet line, with Forget).
         out["licence_remembered"] = []
         with contextlib.suppress(Exception):
             out["licence_remembered"] = licence_remembered(out)
+        # The earlier versions of its plan, in brief (each read whole by plan_version).
+        out["plan_versions"] = plan_versions.briefs(out)
+        out.pop("plan_history", None)
         return out
 
     def specs(self) -> list[tools.Spec]:
@@ -834,6 +832,11 @@ class Planner(Conversation):
         with self.mu:
             had_own = self.doc.get("workflow_from") == "haskap"
             version = int((self.doc.get("task") or {}).get("version") or 0) + 1
+            # The plan it replaces stays in the chat, read only (harness.haskap_agents.
+            # plan_versions).
+            now = _now()
+            plan_versions.keep(self.doc, now, lambda: activity.view(self.id, self.root)["turns"])
+            self.doc["plan_at"] = now
             self.doc["task"] = {
                 "version": version, "title": title, "goal": goal,
                 "request": self.doc.get("request", ""),
@@ -2186,6 +2189,36 @@ def remove_library(cid: str, item: str, *, root: Path | None = None) -> dict:
 # Returns: The view of ``cid``.  Errors: AgentError.
 def get(cid: str, *, root: Path | None = None) -> dict:
     return _load(Planner, cid, root).view()
+
+
+# Says on ``fw`` (the saved workflow a plan came from, or None) that the person deleted that
+#   workflow since ("deleted"), and whether it waits in Trash ("in_trash").
+def _workflow_gone(fw) -> None:
+    if not isinstance(fw, dict):
+        return
+    with contextlib.suppress(Exception):
+        from harness.record import saved_workflows
+
+        fid = str(fw.get("id") or "")
+        if saved_workflows.get(fid) is None:
+            fw.update(deleted=True, in_trash=saved_workflows.in_trash(fid) is not None)
+
+
+# Returns: The view of ``cid`` as it stood with version ``version`` of its plan, one Haskap has
+#   replaced since (harness.haskap_agents.plan_versions), or None when that version is not kept.
+#   Nothing starts from it: the conversation's plan stays its newest.
+# Errors: AgentError.
+def plan_version(cid: str, version: int, *, root: Path | None = None) -> dict | None:
+    conv = _load(Planner, cid, root)
+    v = conv.view()
+    with conv.mu:
+        out = plan_versions.as_of(v, conv.doc, version)
+    if out is not None:
+        _workflow_gone(out.get("from_workflow"))
+        out["licence_remembered"] = []
+        with contextlib.suppress(Exception):
+            out["licence_remembered"] = licence_remembered(out)
+    return out
 
 
 # Moves conversation ``cid`` to the model chosen in the composer's picker: ``connection``

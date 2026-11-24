@@ -8,17 +8,20 @@
 //   questions), the modifiers for this run, and Start run (on the LangGraph host; the run lives
 //   in the same conversation: page/conversation_run.js); then the runs started from it. A step whose entry is not installed offers its
 //   install (the Catalog's: page/catalog.js entryInstall*) with its progress ("Installing
-//   Godogen… 40%"), and Start run waits until it is installed. Nothing here starts or answers a loop run any
+//   Godogen… 40%"), and Start run waits until it is installed. Each version of the plan is a card
+//   of its own in the chat, where it was proposed, folded and opened from its header (hostPlanChat):
+//   the newest open, an earlier one collapsed, read only. Nothing here starts or answers a loop run any
 //   more (the removal of the old system: S3, and the run page with S4). Beside Start run, Save as
 //   workflow keeps the card's workflow on the Workflows tab (hostPlanSaveWorkflow); a plan made from a
 //   saved workflow says "From your workflow <name>" under its title (hostPlanFromWorkflow). The
 //   workflow's graph and words (hostWorkflowGraphInto) are also Haskap's proposed workflow piece's.
 // Used by: inlined into the page by harness.ui.server.page_bytes; page/new_planner.js
-//   (renderAgentConversation: hostPlanCard); page/voice_call.js (the call's stage, and the
+//   (renderAgentConversation's draw: hostPlanChat); index.html (render: hostPlanLeave); page/voice_call.js (the call's stage, and the
 //   pictures of the card on its slides: hostPlanCard with a scope of its own).
 //
 // The conversation's card: everything it says comes from GET
-// /api/agents/c/<id>/plan (harness.ui.plan_runs.plan_form); Start posts
+// /api/agents/c/<id>/plan (harness.ui.plan_runs.plan_form; an earlier version's from
+// /plan?version=N, read once it is opened); Start posts
 // /api/agents/c/<id>/start with the plan version read (a plan revised meanwhile is refused, never
 // started unseen) and one request id per card (a second press starts nothing new). The person's
 // choices (connection, a second connection for a step whose entry takes two, where it runs: this
@@ -37,6 +40,18 @@ const PLAN_CSS = `
 .plan-card .plan-hd{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:2px 12px}
 .plan-card .plan-hd h2{margin:0;font-size:15px;font-weight:600}
 .plan-card .plan-hd .ctx-used{margin-top:0}
+/* Its fold: the whole header is the button, as tall as a finger (44px) without taking more room. */
+.plan-card .plan-hd h2:has(.plan-fold){flex:1;min-width:0}
+.plan-card .plan-fold{font:inherit;color:inherit;display:flex;align-items:center;justify-content:flex-start;gap:10px;width:calc(100% + 32px);min-height:44px;
+  margin:-11px -16px;padding:10px 16px;border:0;border-radius:var(--r-card);background:none;box-shadow:none;text-align:left;cursor:pointer}
+.plan-card .plan-fold:hover{background:var(--accent-soft)}
+.plan-card .plan-fold-name{flex:none}
+.plan-card .plan-fold-line{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.plan-card .plan-fold[aria-expanded=true] .plan-fold-line{display:none}
+.plan-card .plan-fold-v{flex:none;margin-left:auto}
+.plan-card .plan-fold-line,.plan-card .plan-fold-v{font-size:13px;font-weight:400;color:var(--dim)}
+.plan-card[data-collapsed] > :not(.plan-hd){display:none}
+.plan-card[data-folding]{overflow:clip}.plan-card[data-folding] > *{flex:none}
 .plan-options{border:1px solid var(--line);border-radius:var(--r-box);padding:10px 12px;display:grid;gap:8px;min-width:0}
 .plan-option{display:grid;grid-template-columns:auto 1fr;gap:3px 8px;align-items:baseline;padding:6px;border-radius:var(--r-ctl)}
 .plan-option:has(input:checked){background:var(--accent-soft)}.plan-option.unavailable{opacity:.6}
@@ -64,6 +79,7 @@ const PLAN_CSS = `
 .plan-started .dim{overflow-wrap:anywhere}
 @media (max-width:640px){
   .plan-card{margin-left:0;padding:12px}
+  .plan-card .plan-fold{width:calc(100% + 24px);margin:-11px -12px;padding:10px 12px;gap:8px}
   .plan-card .plan-facts{grid-template-columns:1fr;gap:2px}
   .plan-card .plan-facts dd{margin-bottom:8px}
   .plan-card .plan-acts .plan-details-link{margin-left:0}
@@ -113,28 +129,374 @@ const PLAN_CSS = `
 // second, compute, works, usd, workflow, docs: [attachment records], rid (the start's request
 // id), version}.
 const hostPlanChoices = new Map();
-// The workflow graph drawn on each conversation's card (page/graph.js), by conversation: its key,
-// unmounted when the card is drawn again.
+// The workflow graph drawn on each card (page/graph.js), by conversation, copy (scope) and version of
+// the plan (hostPlanGraphOff's place): its key, unmounted when the card is drawn again or collapsed.
 const hostPlanGraphs = new Map();
+// Where the graph of a card is kept in hostPlanGraphs.
+const hostPlanGraphAt = (cid, scope, version) => cid + '|' + scope + '|' + version;
+// Takes the graph kept at place off the page and forgets it.
+function hostPlanGraphOff(place){
+  const key = hostPlanGraphs.get(place);
+  if (!key) return;
+  hostPlanGraphs.delete(place);
+  if (window.HaskapGraph) window.HaskapGraph.unmount(key);
+}
 
 // Returns the Proposed plan card of conversation v (a view of GET /api/agents/c/<id>, with a
 // task), filled from its start form when that is read. adjust() opens the conversation's box for
 // what to change; say(text) sends text to Haskap (an alternative chosen). The card is a
-// section#plan-card (data-flow=host). Drawn elsewhere too (the voice call's stage), a scope names
-// that copy, so its graph is its own and the chat's card keeps its graph; picture: the card is
-// drawn for a picture of it (a slide's), with no graph. node.filled settles once it is filled.
-function hostPlanCard(v, {say, scope = '', picture = false}){
-  const cid = v.id, t = v.task || {};
-  const node = el('section', 'plan-card'); node.id = 'plan-card'; node.dataset.part = 'plan-card'; node.dataset.flow = 'host';
-  node.dataset.version = String(t.version || 0); node.setAttribute('aria-labelledby', 'plan-heading');
-  const head = el('div', 'plan-hd'); const h = el('h2', null, 'Proposed plan'); h.id = 'plan-heading';
-  head.append(h, el('span', 'dim', 'Version ' + (t.version || 1)));
-  const loading = uiWorkingLine('div', 'Reading the plan…', 'plan-loading'); loading.setAttribute('role', 'status');
+// section#plan-card (data-flow=host), folded and opened from its header. Drawn elsewhere too (the
+// voice call's stage), a scope names that copy, so its graph is its own and the chat's card keeps its
+// graph (and it is not folded); picture: the card is drawn for a picture of it (a slide's), with no
+// graph. node.filled settles once it is filled. fold (the chat's cards: hostPlanChat): {open, earlier}:
+// whether it starts open (one collapsed is read once it is opened), and whether it is an earlier
+// version of the plan (read only, filled from GET .../plan?version=N).
+function hostPlanCard(v, {say, scope = '', picture = false, fold = null}){
+  const cid = v.id, t = v.task || {}, version = t.version || 0, folds = !scope && !picture;
+  const earlier = !!(fold && fold.earlier), open = !fold || fold.open !== false;
+  const node = el('section', 'plan-card'); node.id = earlier ? 'plan-card-v' + version : 'plan-card'; node.dataset.part = 'plan-card'; node.dataset.flow = 'host';
+  node.dataset.version = String(version);
+  const head = el('div', 'plan-hd'), h = el('h2'); h.id = earlier ? 'plan-heading-v' + version : 'plan-heading';
+  node.setAttribute('aria-labelledby', h.id);
+  // (The card's place in the chat: its version, its copy, whether it is open, what it was filled with.)
+  const p = node.plan = {cid, version, scope, picture, say, v, earlier, open, chat: !!fold, seq: 0};
+  if (folds) {
+    const b = el('button', 'plan-fold'); b.type = 'button'; b.dataset.part = 'plan-fold'; b.setAttribute('aria-expanded', String(open));
+    p.line = el('span', 'plan-fold-line'); p.line.dataset.part = 'plan-fold-line';
+    b.append(uiChevron(), el('span', 'plan-fold-name', 'Proposed plan'), ' ', p.line, ' ', el('span', 'plan-fold-v', 'Version ' + (version || 1)));
+    b.onclick = () => { hostPlanFold(node, !p.open); hostPlanChose(node); };
+    p.button = b; h.append(b); head.append(h); hostPlanLine(node);
+    if (!open) node.dataset.collapsed = 'true';
+  } else { h.textContent = 'Proposed plan'; head.append(h, el('span', 'dim', 'Version ' + (version || 1))); }
   node.append(head);
-  const from = hostPlanFromWorkflow(v); if (from) node.append(from);
-  node.append(loading);
-  node.filled = hostPlanFill(v, node, loading, {say, scope, picture}).catch(e => { loading.remove(); node.append(el('div', 'problem', 'Could not show the plan: ' + String(e.message || e))); });
+  if (!earlier) { const from = hostPlanFromWorkflow(v); if (from) node.append(from); }
+  if (open) hostPlanRead(node); else node.filled = Promise.resolve();
   return node;
+}
+
+// Reads card node's start form and fills it, saying it is being read.
+function hostPlanRead(node){
+  const p = node.plan;
+  const loading = uiWorkingLine('div', 'Reading the plan…', 'plan-loading'); loading.setAttribute('role', 'status');
+  node.append(loading);
+  p.read = true;
+  node.filled = hostPlanFill(p.v, node, loading, p).catch(e => { loading.remove(); node.append(el('div', 'problem', 'Could not show the plan: ' + String(e.message || e))); });
+}
+
+// ---- The plan's versions in the chat, each a card where it was proposed ----
+
+// How a card folds, opens and comes in: a duration in milliseconds and an easing; nothing moves
+// for a person who asked for less motion.
+const PLAN_FOLD_MS = 360, PLAN_FOLD_EASE = 'cubic-bezier(.3,.7,.2,1)', PLAN_IN_EASE = 'cubic-bezier(.2,.7,.2,1)';
+const hostPlanStill = () => !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+// The chat's cards on the page: cid -> Map(version -> its node), the same nodes across the
+// conversation's redraws. And which the person folded or opened on this page: cid ->
+// Map(version -> {open, newest: whether it was the plan's newest version then}).
+const hostPlanNodes = new Map(), hostPlanFolds = new Map();
+
+// What card node's header says while it is collapsed: the plan's title and how many steps it has.
+function hostPlanLine(node){
+  const p = node.plan; if (!p || !p.line) return;
+  const steps = p.steps != null ? p.steps : (p.v.plan || []).length, title = p.title || (p.v.task || {}).title || '';
+  p.line.textContent = [title, steps + (steps === 1 ? ' step' : ' steps')].filter(Boolean).join(' · ');
+}
+
+// Keeps what the person chose for card node (folded or open) for this page's redraws.
+function hostPlanChose(node){
+  const p = node.plan;
+  if (!hostPlanFolds.has(p.cid)) hostPlanFolds.set(p.cid, new Map());
+  hostPlanFolds.get(p.cid).set(p.version, {open: p.open, newest: !p.earlier});
+}
+
+// Whether version version of conversation cid's plan is open: as the person left it, else the newest
+// is open and the earlier ones are collapsed. (A choice made while it was the newest is over once a
+// newer one came.)
+function hostPlanOpen(cid, version, newest){
+  const c = (hostPlanFolds.get(cid) || new Map()).get(version);
+  return c && c.newest === newest ? c.open : newest;
+}
+
+// Opens card node or collapses it, its height following (unless quiet). A collapsed card keeps what it
+// was filled with, but no graph: that is drawn again, fitted, when it opens.
+function hostPlanFold(node, open, {quiet = false} = {}){
+  const p = node.plan;
+  if (!p || !p.button || p.open === open) return;
+  p.open = open;
+  p.button.setAttribute('aria-expanded', String(open));
+  // (Opened again while it collapses, just replaced: read anew, read only.)
+  if (open && p.over) hostPlanShut(node);
+  const set = () => { if (open) delete node.dataset.collapsed; else node.dataset.collapsed = 'true'; };
+  hostPlanGrow(node, () => {
+    set();
+    if (open && !p.read) { p.opened = !quiet; hostPlanRead(node); }
+    else if (open && p.drawFlow && !hostPlanGraphs.has(hostPlanGraphAt(p.cid, p.scope, p.version))) p.drawFlow();
+  }, {quiet, end: () => { set(); if (!open) hostPlanShut(node); }});
+}
+
+// Card node is collapsed now: its graph goes; an earlier version's card that was filled as the
+// newest is emptied, to be read again, read only, when it opens.
+function hostPlanShut(node){
+  const p = node.plan;
+  hostPlanGraphOff(hostPlanGraphAt(p.cid, p.scope, p.version));
+  if (p.over) { p.over = false; p.read = false; p.drawFlow = null; p.seq++; hostPlanClear(node); }
+}
+
+// Empties card node down to its header.
+function hostPlanClear(node){
+  for (const k of [...node.children]) if (!k.classList.contains('plan-hd')) k.remove();
+}
+
+// Makes change to card node and lets its height follow from what it was to what it is now; end is
+// called once it stands. While it collapses, what it holds stays until then.
+function hostPlanGrow(node, change, {quiet = false, end = null} = {}){
+  const p = node.plan;
+  const was = node.isConnected ? node.getBoundingClientRect().height : 0;
+  if (p.moving) { const m = p.moving; p.moving = null; m.onfinish = null; m.cancel(); delete node.dataset.folding; }
+  change();
+  if (quiet || !was || !node.animate || hostPlanStill()) { if (end) end(); return; }
+  const now = node.getBoundingClientRect().height;
+  if (Math.abs(now - was) < 1) { if (end) end(); return; }
+  if (end) delete node.dataset.collapsed;
+  node.dataset.folding = 'true';
+  const a = p.moving = node.animate([{height: was + 'px'}, {height: now + 'px'}], {duration: PLAN_FOLD_MS, easing: PLAN_FOLD_EASE});
+  a.onfinish = () => { if (p.moving !== a) return; p.moving = null; delete node.dataset.folding; if (end) end(); };
+}
+
+// Card node's version was replaced by a newer one: read only from now on (nothing in it can be
+// pressed while it collapses), under its own ids, and collapsed in place.
+function hostPlanReplaced(node, quiet){
+  const p = node.plan;
+  p.earlier = true; p.over = true; p.seq++;
+  node.id = 'plan-card-v' + p.version;
+  const h = node.querySelector('.plan-hd h2'); if (h) { h.id = 'plan-heading-v' + p.version; node.setAttribute('aria-labelledby', h.id); }
+  for (const e of node.querySelectorAll('[id^=plan-]')) if (e !== h) e.removeAttribute('id');
+  for (const k of node.children) if (!k.classList.contains('plan-hd')) k.inert = true;
+  if (p.open) hostPlanFold(node, false, {quiet}); else hostPlanShut(node);
+}
+
+// The cards of conversation v's plan, oldest version first, for the chat: [{node, version, at (when
+// it was proposed, or null when that is not known), newest, fresh: it came now, replaced: a newer one
+// came now (hostPlanReplaced, once the conversation is drawn)}]. Each version's node is the same one
+// at every redraw (an open one brought up to date in place, so neither what the
+// person folded nor how far they read is undone). live: the conversation was on the page already,
+// so a version it did not have came just now: it eases in and the one before collapses in place.
+function hostPlanChat(v, {say, live = false}){
+  const cid = v.id, now = (v.task || {}).version || 0;
+  if (!hostPlanNodes.has(cid)) hostPlanNodes.set(cid, new Map());
+  const nodes = hostPlanNodes.get(cid);
+  const rows = [...(v.plan_versions || []).filter(x => x.version !== now).sort((a, b) => a.version - b.version),
+    {version: now, at: v.plan_at, title: (v.task || {}).title || '', steps: (v.plan || []).length}];
+  for (const [n, node] of [...nodes]) if (!rows.some(r => r.version === n)) { hostPlanGone(node); node.remove(); nodes.delete(n); }
+  return rows.map(r => {
+    const newest = r.version === now;
+    const mine = newest ? v : {...v, task: {version: r.version, title: r.title}, plan: [], alternatives: [], from_workflow: null};
+    let node = nodes.get(r.version), fresh = false;
+    if (!node) {
+      fresh = live && newest;
+      node = hostPlanCard(mine, {say, fold: {open: hostPlanOpen(cid, r.version, newest), earlier: !newest}});
+      node.plan.fresh = fresh;
+      nodes.set(r.version, node);
+    } else {
+      const p = node.plan;
+      p.v = mine; p.say = say;
+      if (newest || p.earlier) hostPlanAgain(node);
+    }
+    Object.assign(node.plan, {title: r.title, steps: r.steps}); hostPlanLine(node);
+    return {node, version: r.version, at: typeof r.at === 'number' ? r.at : null, newest, fresh, replaced: !newest && !node.plan.earlier};
+  });
+}
+
+// Brings card node up to date where it is, when it was filled: read again, and drawn again only when
+// what it says changed (an earlier version's: only when a run started from it is new).
+function hostPlanAgain(node){
+  const p = node.plan;
+  if (!p.read || p.over) return;
+  if (p.earlier) {
+    const runs = (p.v.runs || []).filter(r => r && r.task_version === p.version).length;
+    if (p.runs === runs) return;
+    if (!p.open) { p.read = false; p.drawFlow = null; hostPlanClear(node); return; }
+  }
+  node.filled = hostPlanFill(p.v, node, null, p).catch(() => { /* what it shows stays */ });
+}
+
+// Stops the browser's own scroll anchoring in chat until the function returned is called (once each;
+// it comes back when none is left): it prefers the focused control, which a redraw moves about.
+let hostPlanNoAnchors = 0;
+function hostPlanNoAnchor(chat){
+  let held = true;
+  hostPlanNoAnchors++; chat.style.overflowAnchor = 'none';
+  return () => { if (held) { held = false; if (!--hostPlanNoAnchors) chat.style.overflowAnchor = ''; } };
+}
+
+// Before card node changes: what the person reads below it stays where it is on the screen when the
+// card is above the view, or little of it is left there. Returns what to call once it changed.
+function hostPlanHeld(node){
+  const chat = document.getElementById('chat'), next = node.nextElementSibling;
+  if (!chat || !next || !chat.contains(node) || hostPlanFollowing) return () => {};
+  const top = chat.getBoundingClientRect().top, was = next.getBoundingClientRect().top, r = node.getBoundingClientRect();
+  if (r.top >= top || r.bottom - top > chat.clientHeight * .4) return () => {};
+  const free = hostPlanNoAnchor(chat);
+  return () => {
+    if (next.isConnected) chat.scrollTop += next.getBoundingClientRect().top - was;
+    requestAnimationFrame(free);
+  };
+}
+
+// Card node leaves the page: its graph goes, and an answer still being read is not drawn.
+function hostPlanGone(node){
+  const p = node.plan;
+  p.seq++;
+  hostPlanGraphOff(hostPlanGraphAt(p.cid, p.scope, p.version));
+}
+
+// The conversation's page was left (index.html render): the chat's cards and their graphs go.
+function hostPlanLeave(){
+  for (const nodes of hostPlanNodes.values()) for (const node of nodes.values()) hostPlanGone(node);
+  hostPlanNodes.clear();
+}
+
+// Moves card node into box (before before), keeping the focus, its animations and what it holds
+// where the browser can (moveBefore), and the focus where it cannot.
+function hostPlanMove(box, node, before = null){
+  const ae = document.activeElement, kept = ae && ae !== document.body && node.contains(ae) ? ae : null;
+  try {
+    if (!box.moveBefore || !box.isConnected || !node.isConnected) throw new Error('not here');
+    box.moveBefore(node, before);
+  } catch (e) { box.insertBefore(node, before); }
+  if (kept && node.isConnected && document.activeElement !== kept) kept.focus({preventScroll: true});
+}
+
+// Holds conversation cid's cards aside while its messages are drawn again (hostPlanPlace puts them
+// back). Returns the holder, or null when there are none.
+function hostPlanAside(cid, page){
+  const nodes = [...(hostPlanNodes.get(cid) || new Map()).values()].filter(n => page.contains(n));
+  if (!nodes.length) return null;
+  const box = el('div', 'plan-aside'); page.append(box);
+  for (const n of nodes) hostPlanMove(box, n);
+  return box;
+}
+
+// Puts the cards rows (hostPlanChat) among the messages msgs of view v, each where its version was
+// proposed: after the reply of Haskap's that proposed it, before what the person said next; one a
+// run was started from, where it was started, above the run's divider. Returns the row that has no
+// known time (the newest of a conversation from before they were kept): the caller puts it last.
+function hostPlanPlace(v, rows, msgs){
+  let last = null;
+  for (const r of rows) {
+    const started = (v.runs || []).filter(x => x && x.run_id && x.task_version === r.version);
+    const kids = [...msgs.children];
+    r.started = started.length > 0;
+    if (started.length) {
+      const at = Number(started[0].at || 0) - 0.01;
+      r.node.dataset.at = String(at);
+      hostPlanMove(msgs, r.node, kids.find(k => Number(k.dataset.at) > at) || null);
+      continue;
+    }
+    if (r.at == null && r.newest) { delete r.node.dataset.at; last = r; continue; }
+    let spot = null, prev = null;
+    if (r.at != null) for (const k of kids) {
+      if (!k.dataset.at || k.classList.contains('plan-card') || !(Number(k.dataset.at) >= r.at)) continue;
+      if (k.dataset.who === 'person') { spot = k; break; }
+      if (k.dataset.who === 'planner' && k.dataset.part !== 'np-turn') { prev = k; break; }
+    }
+    if (prev) { spot = prev.nextElementSibling; while (spot && spot.classList.contains('plan-card')) { prev = spot; spot = spot.nextElementSibling; } }
+    else prev = spot ? spot.previousElementSibling : kids[kids.length - 1] || null;
+    r.node.dataset.at = String(Math.max(r.at || 0, Number((prev && prev.dataset.at) || 0)));
+    hostPlanMove(msgs, r.node, spot);
+  }
+  return last;
+}
+
+// What the person has in view in the conversation, read before it is drawn again: {chat, at (its scroll), end (near
+// its bottom), kids (its messages' places), cards (each card's)}; given to hostPlanView after.
+function hostPlanSeen(page){
+  const chat = document.getElementById('chat');
+  if (!chat || !page.isConnected) return null;
+  const top = chat.getBoundingClientRect().top, msgs = page.querySelector('[data-part=np-messages]');
+  const at = k => k.getBoundingClientRect(), kept = msgs ? [...msgs.children].filter(k => k.plan || k.dataset.at) : [];
+  return {chat, at: chat.scrollTop, end: chat.scrollHeight - chat.scrollTop - chat.clientHeight < 120,
+    kids: kept.map(k => ({node: k, key: k.plan ? null : hostPlanKey(k), top: at(k).top - top, bottom: at(k).bottom - top}))};
+}
+
+// What tells a message apart across redraws.
+const hostPlanKey = k => [k.dataset.at, k.dataset.part, k.dataset.who].join('|');
+
+// The message or card on the page now that was at k (hostPlanSeen) before the redraw, or null.
+function hostPlanSame(page, k){
+  if (k.node.isConnected) return k.node;
+  const msgs = page.querySelector('[data-part=np-messages]');
+  return msgs && k.key ? [...msgs.children].find(x => !x.plan && hostPlanKey(x) === k.key) || null : null;
+}
+
+// After a redraw (seen: hostPlanSeen before it). A version that came now: near the bottom, it is
+// brought into view; further up, what the person reads stays where it is on the screen while the
+// card above it collapses (when that card itself fills the view, its header stays in view). A card
+// that moved because its run started is kept where it was on the screen.
+function hostPlanView(page, rows, seen, moved){
+  if (!seen) return;
+  // (A card moved with the focus in it makes the browser lay the half-drawn page out, which is shorter.)
+  if (seen.chat.scrollTop !== seen.at) seen.chat.scrollTop = seen.at;
+  const {chat} = seen, high = chat.clientHeight, fresh = rows.find(r => r.fresh);
+  if (moved) {
+    const k = seen.kids.find(x => x.node === moved.node);
+    if (k && k.bottom > 0 && k.top < high) chat.scrollTop += moved.node.getBoundingClientRect().top - chat.getBoundingClientRect().top - k.top;
+    return;
+  }
+  if (!fresh) return;
+  if (seen.end) {
+    // With the reply that proposed it above it, as much of it as there is room for.
+    const prev = fresh.node.previousElementSibling, above = prev && !prev.plan ? prev.getBoundingClientRect().height + 26 : 16;
+    hostPlanFollow(chat, fresh.node, Math.min(above, high * .3), {node: fresh.node});
+    return;
+  }
+  for (const k of seen.kids) {
+    const node = k.top >= 0 && k.top < high ? hostPlanSame(page, k) : null;
+    if (node) { hostPlanFollow(chat, node, k.top, {from: k.top}); return; }
+  }
+  const over = seen.kids.find(x => x.node.plan && x.top < 0 && x.bottom > 0 && !x.node.plan.open);
+  if (over) hostPlanFollow(chat, over.node, 16, {});
+}
+
+// Scrolls chat so that node comes to stand to pixels under its top, following it while the cards
+// move (from: where it stands from the start; node of the options: the card that is being filled,
+// at most 2.5 s). Stops when the person scrolls or touches the page.
+let hostPlanFollowing = null;
+function hostPlanFollow(chat, node, to, {from = null, node: card = null} = {}){
+  if (hostPlanFollowing) hostPlanFollowing();
+  const still = hostPlanStill(), t0 = performance.now(), most = card ? 2500 : PLAN_FOLD_MS + 120;
+  const place = () => node.getBoundingClientRect().top - chat.getBoundingClientRect().top;
+  const start = from == null ? place() : from, free = hostPlanNoAnchor(chat);
+  const marks = ['wheel', 'touchstart', 'pointerdown', 'keydown'];
+  let off = false, filled = !card;
+  // (Typing a message is not scrolling.)
+  const stop = e => {
+    if (off || e && e.type === 'keydown' && !['PageUp', 'PageDown', 'Home', 'End', 'ArrowUp', 'ArrowDown', ' ', 'Tab'].includes(e.key)
+      || e && e.type === 'keydown' && /^(TEXTAREA|INPUT)$/.test((e.target || {}).tagName || '')) return;
+    off = true; hostPlanFollowing = null; free(); for (const m of marks) removeEventListener(m, stop, true);
+  };
+  hostPlanFollowing = stop;
+  for (const m of marks) addEventListener(m, stop, {capture: true, passive: true});
+  if (card) Promise.resolve(card.filled).then(() => setTimeout(() => { filled = true; }, still ? 0 : PLAN_FOLD_MS + 60));
+  const step = () => {
+    if (off || !node.isConnected) { stop(); return; }
+    const t = performance.now() - t0, x = still ? 1 : Math.min(1, t / (PLAN_FOLD_MS + 80)), e = 1 - Math.pow(1 - x, 3);
+    const want = start + (to - start) * e, d = place() - want;
+    if (Math.abs(d) >= .5) chat.scrollTop += d;
+    if (t > most || (filled && t > PLAN_FOLD_MS + 120)) { stop(); return; }
+    requestAnimationFrame(step);
+  };
+  step();
+}
+
+// Card node, which came now, eases in.
+function hostPlanIn(node){
+  if (node.animate && !hostPlanStill()) node.animate([{opacity: 0, transform: 'translateY(10px)'}, {opacity: 1, transform: 'none'}], {duration: PLAN_FOLD_MS, easing: PLAN_IN_EASE});
+}
+
+// Opens the collapsed card that holds element e, so it can be shown (the voice call's Open in chat).
+function hostPlanReveal(e){
+  const node = e && e.closest && e.closest('.plan-card');
+  if (node && node.plan && !node.plan.open) { hostPlanFold(node, true, {quiet: true}); hostPlanChose(node); }
 }
 
 // The choices of conversation cid for plan version version (a new version keeps the connection,
@@ -227,13 +589,48 @@ function hostWorkflowGraphInto(holder, w, {key, steps = [], file = 'workflow'}){
 // document: the goal (with the full task folded), the steps with each entry's credit, the workflow
 // and its graph, one line of how it runs (the model and connection, where it runs, what it works
 // on, the spending limit: from Haskap's questions), the modifiers for this run, then Start run.
-// Nothing here asks for those again: changes are asked for in the conversation.
+// Nothing here asks for those again: changes are asked for in the conversation. An earlier version's
+// card is the same document, read only: nothing in it installs, connects, removes, chooses or starts.
+// loading: the line that says it is being read; null for a card that is filled already, which is
+// drawn again only when what it says changed.
 async function hostPlanFill(v, node, loading, {say, scope = '', picture = false}){
-  const cid = v.id, t = v.task || {}, gkey = scope ? cid + ':' + scope : cid;
-  const f = await api('/api/agents/c/' + encodeURIComponent(cid) + '/plan');
-  loading.remove();
+  const cid = v.id, p = node.plan || null, seq = p ? ++p.seq : 0;
+  const f = await api('/api/agents/c/' + encodeURIComponent(cid) + '/plan' + (p && p.earlier ? '?version=' + p.version : ''));
+  // (Asked again meanwhile, or the card left the page: this answer is not drawn.)
+  if (p && p.seq !== seq) return;
+  // (The plan was replaced between the two reads: the conversation is read again.)
+  if (p && p.chat && f && !f.error && f.task_version !== p.version) { p.read = false; if (typeof npRefresh === 'function' && npRefresh) npRefresh(); return; }
+  if (p && p.chat && f && !f.error) {
+    const rows = typeof entryRunRows === 'object' ? entryRunRows : {};
+    const says = JSON.stringify([f, v.task, v.alternatives, v.from_workflow, (f.runs || []).map(r => (rows[r.run_id] || {}).state)]);
+    p.runs = p.earlier ? (f.runs || []).length : 0;
+    if (!loading && p.says === says) return;
+    p.says = says;
+  }
+  if (!loading && (!f || f.error)) return;
+  const draw = () => hostPlanDraw(v, f, node, loading, {say, scope, picture});
+  if (!p || !p.chat) { draw(); return; }
+  // (Filled just after it came or was opened, its height follows.)
+  const quiet = !(loading && loading.isConnected && (p.fresh || p.moving || p.opened)); p.fresh = false; p.opened = false;
+  const held = hostPlanHeld(node);
+  if (p.open && node.isConnected) hostPlanGrow(node, draw, {quiet}); else draw();
+  held();
+}
+
+// Draws start form f into card node of conversation v (hostPlanFill).
+function hostPlanDraw(v, f, node, loading, {say, scope = '', picture = false}){
+  const cid = v.id, p = node.plan || null, earlier = !!(p && p.earlier);
+  if (loading) loading.remove();
+  else { const keep = node.querySelector(':scope > .plan-from'); for (const k of [...node.children]) if (!k.classList.contains('plan-hd') && k !== keep) k.remove(); }
   if (!f || f.error) { node.append(el('div', 'problem', (f && f.error) || 'The plan could not be read.')); return; }
-  const ch = hostChoices(cid, f.task_version);
+  // (An earlier version's card is drawn from its own task, plan and alternatives.)
+  if (earlier) {
+    v = {...v, task: f.task, plan: f.plan, alternatives: f.alternatives, from_workflow: f.from_workflow};
+    const was = node.querySelector(':scope > .plan-from'); if (was) was.remove();
+    const from = hostPlanFromWorkflow(v); if (from) node.append(from);
+  }
+  const t = v.task || {}, place = hostPlanGraphAt(cid, scope, p ? p.version : f.task_version);
+  const ch = earlier ? {docs: [], workflow: '', version: f.task_version} : hostChoices(cid, f.task_version);
   const facts = el('dl', 'plan-facts');
   const goal = fact(facts, 'Goal'); goal.dataset.part = 'plan-goal';
   goal.append(el('b', null, t.title || f.title), el('br'), t.goal || f.goal || '');
@@ -291,14 +688,14 @@ async function hostPlanFill(v, node, loading, {say, scope = '', picture = false}
       md.append(r);
       li.append(md);
     }
-    if (!st.installed && !installsShown.has(st.entry)) {
+    if (!earlier && !st.installed && !installsShown.has(st.entry)) {
       installsShown.add(st.entry);
       li.append(hostPlanInstall(st, job => hostPlanInstallSaid(f, st, job, why), () => hostPlanRefill(v, node, {say, scope, picture})));
     }
     ol.append(li);
   }
   stepsDd.append(ol, el('div', 'plan-checks', 'Then Haskap checks what they made, and your decision.'));
-  if ((f.library || []).length) facts.append(...hostPlanLibrary(f, cid, () => hostPlanRefill(v, node, {say, scope, picture}), picture));
+  if ((f.library || []).length) facts.append(...hostPlanLibrary(f, cid, () => hostPlanRefill(v, node, {say, scope, picture}), picture || earlier));
   node.append(facts);
   // The workflow that runs the plan, inside the card: its graph (each catalog entry a card that
   // opens into its own steps), then the same in words; Haskap's own workflow is chosen when it
@@ -310,14 +707,16 @@ async function hostPlanFill(v, node, loading, {say, scope = '', picture = false}
   const shownFlow = el('div');
   const drawFlow = () => {
     shownFlow.textContent = '';
-    const was = hostPlanGraphs.get(gkey);
-    if (was && window.HaskapGraph) { window.HaskapGraph.unmount(was); hostPlanGraphs.delete(gkey); }
+    // (A copy elsewhere shows one version at a time: its graph of another goes too.)
+    if (scope) for (const k of [...hostPlanGraphs.keys()]) if (k.startsWith(cid + '|' + scope + '|')) hostPlanGraphOff(k);
+    hostPlanGraphOff(place);
     const w = flows.find(x => x.id === ch.workflow);
     if (!w || !w.workflow || picture) return;
-    if (w.text && flows.length > 1) shownFlow.append(el('p', 'dim', w.text));
-    const key = hostWorkflowGraphInto(shownFlow, w, {key: 'plan-graph-' + (scope ? scope + '-' : '') + cid + '-' + w.id,
-      steps: (f.steps || []).map(s => s.entry), file: cid});
-    if (key) hostPlanGraphs.set(gkey, key);
+    if (earlier && w.id === 'haskap') shownFlow.append(el('p', null, w.name));
+    if (w.text && (flows.length > 1 || earlier && w.id === 'haskap')) shownFlow.append(el('p', 'dim', w.text));
+    const key = hostWorkflowGraphInto(shownFlow, w, {key: 'plan-graph-' + (scope ? scope + '-' : '') + cid + '-v' + f.task_version + '-' + w.id,
+      steps: (f.steps || []).map(s => s.entry), file: earlier ? cid + '-version-' + f.task_version : cid});
+    if (key) hostPlanGraphs.set(place, key);
   };
   if (flows.length > 1) {
     const box = el('div', 'plan-choice'); box.setAttribute('role', 'radiogroup'); box.setAttribute('aria-label', 'Workflow');
@@ -326,7 +725,10 @@ async function hostPlanFill(v, node, loading, {say, scope = '', picture = false}
       lab.append(r, el('b', null, w.name)); box.append(lab); }
     wfSec.append(wfHead, box, shownFlow);
   } else wfSec.append(wfHead, shownFlow);
-  node.append(wfSec); drawFlow();
+  node.append(wfSec);
+  // (A collapsed card draws its graph when it opens.)
+  if (p) p.drawFlow = drawFlow;
+  if (!p || p.open) drawFlow();
   // How it runs, in one line, from Haskap's questions; then the modifiers for this run.
   const setup = el('p', 'dim plan-setup', f.setup_line || ''); setup.dataset.part = 'plan-setup';
   node.append(setup);
@@ -344,11 +746,11 @@ async function hostPlanFill(v, node, loading, {say, scope = '', picture = false}
   const refill = () => hostPlanRefill(v, node, {say, scope, picture});
   // A licence answer remembered for the project that this plan relies on: one quiet line each,
   // with Forget (then Start waits, and Haskap asks again).
-  for (const r of f.licence_remembered || []) node.append(hostPlanLicenceLine(cid, r, refill, picture));
+  for (const r of f.licence_remembered || []) node.append(hostPlanLicenceLine(cid, r, refill, picture || earlier));
   // An account a step needs that is not connected (its entry's required ones, and those its task
   // asks for): Connect, here, and Start waits; the optional ones on one quiet line
   // (page/entry_setup.js).
-  if (typeof entryAccountsInline === 'function') {
+  if (!earlier && typeof entryAccountsInline === 'function') {
     const inline = entryAccountsInline(f.accounts_missing, refill);
     if (inline) node.append(inline);
     const opt = typeof entryOptionalAccounts === 'function' ? entryOptionalAccounts(f.accounts_optional, refill) : null;
@@ -371,6 +773,7 @@ async function hostPlanFill(v, node, loading, {say, scope = '', picture = false}
     lab.append(box, el('span', null, c.name + ': ' + c.text));
     ticks.push({entry: c.entry, box}); node.append(lab);
   }
+  if (earlier) { hostPlanEnd(v, f, node, say, true); return; }
   why.id = 'plan-blocked'; why.dataset.part = 'plan-blocked'; why.setAttribute('role', 'status');
   why.hidden = !(f.blockers || []).length; why.textContent = (f.blockers || []).join(' ');
   const acts = el('div', 'plan-acts');
@@ -403,12 +806,21 @@ async function hostPlanFill(v, node, loading, {say, scope = '', picture = false}
   acts.append(go);
   if (!picture) acts.append(hostPlanSaveWorkflow(v, f, ch));
   node.append(why, acts, out);
+  hostPlanEnd(v, f, node, say, false);
+}
+
+// The end of card node: the plan's alternatives (Use this instead tells Haskap; not on an earlier
+// version's card) and the runs started from it (form f's).
+function hostPlanEnd(v, f, node, say, earlier){
   for (const [i, a] of (v.alternatives || []).entries()) {
     const p = el('p', 'dim'); p.dataset.part = 'plan-alternative';
     p.append('Alternative: ' + a.summary + (a.tradeoff ? ' (' + a.tradeoff + ')' : '') + ' ');
-    const use = el('button', 'link small', 'Use this instead'); use.type = 'button';
-    use.onclick = () => { use.disabled = true; say('Use alternative ' + (i + 1) + ' instead: ' + a.summary); };
-    p.append(use); node.append(p);
+    if (!earlier) {
+      const use = el('button', 'link small', 'Use this instead'); use.type = 'button';
+      use.onclick = () => { use.disabled = true; say('Use alternative ' + (i + 1) + ' instead: ' + a.summary); };
+      p.append(use);
+    }
+    node.append(p);
   }
   const runs = f.runs || [];
   if (runs.length) {

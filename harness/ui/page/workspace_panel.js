@@ -1,8 +1,9 @@
 // harness/ui/page/workspace_panel.js
 // Purpose: Haskap's workspace in a conversation (harness.haskap_agents.workspace) and what it and
-//   its guests did there (harness.haskap_agents.activity): a Workspace button at the top of the
-//   conversation once Haskap has done something ("Workspace · 14 files", and "· working" while a
-//   turn runs), which opens a panel beside the chat (a full-screen sheet at phone width, as the
+//   its guests did there (harness.haskap_agents.activity): a Workspace button in the page's top bar
+//   (#hdrright) for as long as a conversation with Haskap is open, the empty one too ("Workspace",
+//   "working" while a turn runs, "14 files" once it has files, tinted briefly when there are more;
+//   at phone width an icon with the count), which opens a panel beside the chat (a full-screen sheet at phone width, as the
 //   run's panels are) with four tabs: Activity (every call, reads and lookups included, by Haskap
 //   and its guests, turn by turn, each step opening as in the chat's Timeline), Files (its files
 //   by folder, newest first, each marked New, Changed or Deleted by what Haskap did, with its kind,
@@ -10,17 +11,24 @@
 //   Delete), Changes (the diff of each write, edit and delete, newest first) and Terminal (every
 //   command with its output, refusals included); and Haskap's work there as quiet one-line notes
 //   among the messages ("Extracted budget.zip · 14 files") where a turn has no Timeline.
-// Used by: page/new_planner.js (npMessage: wsNote; renderAgentConversation's draw: wsDraw; the
+// Used by: index.html (render: wsHeader; each page's end: wsClose); page/new_planner.js (npMessage: wsNote; renderAgentConversation's draw: wsDraw; the
 //   Timeline's chips and terminals: wsOpen with a tab), page/conversation_run.js (a run's panel
 //   closes this one: wsClose); reads GET /api/agents/c/<id>/workspace and its file, and POSTs its
 //   delete (harness.ui.workspace_routes); the steps are drawn by page/new_planner.js (npTlStep,
 //   npTerm, npTlDiff).
 
 const WS_CSS = `
-.ws-bar{display:flex;justify-content:flex-end;align-items:center;gap:8px;margin:0}
-.ws-bar button[aria-pressed=true]{background:var(--accent-soft);border-color:var(--accent-ring);color:var(--ink)}
-.ws-bar .ws-live{display:inline-flex;align-items:center;gap:5px;color:var(--link);margin-left:4px}
-.ws-bar .ws-live .ui-twin-mini{width:14px;height:14px}.ws-bar .ws-live .ui-twin-mini .ui-arc-a{width:14px;height:14px}.ws-bar .ws-live .ui-twin-mini .ui-arc-b{width:9px;height:9px}
+.hdr .ws-open{display:inline-flex;align-items:center;gap:7px;white-space:nowrap;min-height:32px}
+.hdr .ws-open[aria-pressed=true]{background:var(--accent-soft);border-color:var(--accent-ring);color:var(--ink)}
+.ws-open .ws-icon{width:15px;height:15px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round}
+.ws-open .ws-live{display:inline-flex;align-items:center;gap:5px;color:var(--link)}
+.ws-open .ws-live .ui-twin-mini{width:14px;height:14px}.ws-open .ws-live .ui-twin-mini .ui-arc-a{width:14px;height:14px}.ws-open .ws-live .ui-twin-mini .ui-arc-b{width:9px;height:9px}
+.ws-open .ws-count{padding:0 8px;border:1px solid var(--line);border-radius:min(999px,var(--r-cap));background:var(--panel);color:var(--dim);font-size:12px;line-height:18px;transition:background .5s ease,color .5s ease,border-color .5s ease}
+.ws-open .ws-count[data-up]{background:color-mix(in srgb,var(--berry) 28%,var(--panel));border-color:color-mix(in srgb,var(--berry) 45%,var(--line));color:var(--ink);transition:none}
+.ws-open [hidden]{display:none}
+/* The bar is a row of its own above the conversation there (title_gutter.js lets a page without it
+   run to the top), so the button covers nothing of what scrolls; beside an open panel, not under it. */
+@media (min-width:861px){.main.gutter-title:has(> .hdr .ws-open) > .hdr{position:relative}}
 .ws-note{margin:0 0 0 40px;color:var(--dim);font-size:13px;line-height:1.45;overflow-wrap:anywhere}
 .ws-note[data-ok=false]{color:var(--st-failed)}
 .ws-head{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:10px var(--cr-pad,14px);border-bottom:1px solid var(--line-soft)}
@@ -52,6 +60,8 @@ const WS_CSS = `
 .ws-change-when{font-size:12px;color:var(--dim)}
 .ws-sec .np-tl-refused p{margin:0}
 .ws-sec .np-tl-refused code{font-family:var(--mono);font-size:12.5px;overflow-wrap:anywhere}
+@media (max-width:620px){.hdr .ws-open{min-width:44px;min-height:44px;padding:0 10px;justify-content:center;gap:6px}.ws-open .ws-icon{width:17px;height:17px}
+  .ws-open .ws-word,.ws-open .ws-count-word,.ws-open .ws-live-word{display:none}.ws-open .ws-count{padding:0 6px}}
 @media (max-width:560px){.ws-note{margin-left:0}.ws-row{grid-template-columns:minmax(0,1fr)}.ws-acts{grid-column:1;grid-row:auto;justify-content:flex-start}}
 `;
 (() => { const s = document.createElement('style'); s.id = 'workspace-panel-css'; s.textContent = WS_CSS; document.head.append(s); })();
@@ -86,26 +96,63 @@ function wsNote(m){
 // Every step of view v's turns, oldest first.
 const wsActions = v => ((v.activity || {}).turns || []).flatMap(t => t.actions || []);
 
-// The Workspace button of conversation cid (view v), put at the top of box (the conversation's
-// body), and the panel brought up to date when it is open. Nothing while Haskap has neither a
-// workspace nor anything it did.
-function wsDraw(cid, v, box){
-  const w = v.workspace || {};
+const WS_ICON = '<svg class="ws-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>';
+// How long the count is tinted when it goes up, in milliseconds.
+const WS_TINT_MS = 1400;
+// The one Workspace button, made once: {b, count, n, word, live, cid (whose it is now), files (shown;
+// null while not known), tint}.
+let wsButton = null;
+
+// Puts the Workspace button in the top bar for conversation cid ('': it goes, on a page that is not a
+// conversation with Haskap). The same element for as long as one is open, so a refresh or another
+// conversation never makes it anew; another conversation starts it without a count until its view is read.
+function wsHeader(cid){
+  const bar = document.getElementById('hdrright');
+  if (!cid || !bar) { if (wsButton) { wsButton.b.remove(); wsButton.cid = ''; } return; }
+  if (!wsButton) {
+    const b = el('button', 'ghost small ws-open'); b.type = 'button'; b.dataset.part = 'ws-open'; b.title = 'Haskap’s own files for this conversation, and what it did';
+    b.innerHTML = WS_ICON;
+    const live = el('span', 'ws-live'); live.dataset.part = 'ws-working'; live.append(uiWorkingArcs(), el('span', 'ws-live-word', 'working'));
+    const count = el('span', 'ws-count'), n = el('span'), word = el('span', 'ws-count-word'); count.dataset.part = 'ws-count'; count.hidden = true; count.append(n, word);
+    b.append(el('span', 'ws-word', 'Workspace'), count);
+    b.onclick = () => { const c = wsButton.cid; return (wsOpenPanel && wsOpenPanel.cid === c) ? wsClose() : wsOpen(c); };
+    wsButton = {b, live, count, n, word, cid: '', files: null, tint: 0};
+  }
+  const w = wsButton;
+  if (w.cid !== cid) {
+    w.cid = cid; w.files = null; clearTimeout(w.tint); delete w.count.dataset.up;
+    const v = (typeof agentViews !== 'undefined' && agentViews.get(cid)) || {};
+    wsSay(v);
+  }
+  // Before More, at the bar's end.
+  if (w.b.parentNode !== bar) bar.prepend(w.b);
+  w.b.setAttribute('aria-pressed', String(!!(wsOpenPanel && wsOpenPanel.cid === cid)));
+}
+
+// Changes the button's words in place to what view v says: the count of files (tinted briefly when it
+// went up while the conversation was open) and, while a turn runs, "working".
+function wsSay(v){
+  const w = wsButton, files = Number((v.workspace || {}).files || 0), working = !!v.speaking;
+  if (w.files !== files) {
+    const up = w.files != null && files > w.files;
+    if (v.workspace || w.files == null) {
+      w.n.textContent = String(files); w.word.textContent = files === 1 ? ' file' : ' files'; w.count.hidden = !files;
+      w.files = v.workspace ? files : null;
+      if (up) { clearTimeout(w.tint); w.count.dataset.up = 'true'; w.tint = setTimeout(() => { delete w.count.dataset.up; }, WS_TINT_MS); }
+    }
+  }
+  if (working !== !!w.live.parentNode) {
+    if (working) w.b.insertBefore(w.live, w.count); else w.live.remove();
+  }
+  const name = ['Workspace', working ? 'working' : '', w.files ? w.files + (w.files === 1 ? ' file' : ' files') : ''].filter(Boolean).join(', ');
+  if (w.b.getAttribute('aria-label') !== name) w.b.setAttribute('aria-label', name);
+}
+
+// Brings the Workspace button of conversation cid up to its view v, and the panel when it is open.
+function wsDraw(cid, v){
   if (wsOpenPanel && wsOpenPanel.cid !== cid) wsClose();
-  const did = wsActions(v).length > 0;
-  if (!w.exists && !did && !(wsOpenPanel && wsOpenPanel.cid === cid)) return;
-  const bar = el('div', 'ws-bar'); bar.dataset.part = 'ws-bar';
-  const b = el('button', 'ghost small', 'Workspace' + (w.files ? ' · ' + w.files + (w.files === 1 ? ' file' : ' files') : ''));
-  b.type = 'button'; b.dataset.part = 'ws-open'; b.title = 'Haskap’s own files for this conversation, and what it did';
-  // While a turn runs, the button says so in words.
-  if (v.speaking) { const live = el('span', 'ws-live'); live.dataset.part = 'ws-working'; live.append('· ', uiWorkingArcs(), 'working'); b.append(live); }
-  b.setAttribute('aria-pressed', String(!!(wsOpenPanel && wsOpenPanel.cid === cid)));
-  b.onclick = () => (wsOpenPanel && wsOpenPanel.cid === cid) ? wsClose() : wsOpen(cid);
-  bar.append(b);
-  // At the top of the conversation, under the "In this chat" strip when there is one (it stays first).
-  const here = box.querySelector(':scope > [data-part=np-here]');
-  if (here) here.after(bar); else box.prepend(bar);
-  if (wsOpenPanel && wsOpenPanel.cid === cid) { wsOpenPanel.bar = b; wsOpenPanel.v = v; wsShow(); }
+  wsHeader(cid); wsSay(v);
+  if (wsOpenPanel && wsOpenPanel.cid === cid) { wsOpenPanel.bar = wsButton.b; wsOpenPanel.v = v; wsShow(); }
 }
 
 // Opens the panel of conversation cid's workspace beside the chat (a run's panel closes), on tab

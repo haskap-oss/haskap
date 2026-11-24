@@ -62,6 +62,21 @@ limit are named on the card.
 for example "No web research" or "Keep it under $5". Haskap proposes a new
 version. A plan changed meanwhile is never started unseen.
 
+**Versions of the plan.** Each version's card stays in the conversation where it
+was proposed. When a new one comes, the card before it collapses to one line
+(its title, how many steps it has, and its version) and the new one opens below.
+The card's header opens or collapses any of them. Only the newest has **Start
+run**; an earlier one is the same card, to read, with its own graph. A version a
+run was started from stays above that run. A conversation keeps its last 20
+earlier versions.
+
+**Workspace.** **Workspace**, in the bar at the top of a conversation with
+Haskap, opens Haskap's own workspace beside the chat: what it and its guests
+did, its files, its changes and its commands. It is there from the start, says
+"working" while a turn runs and then how many files there are. Where there is
+more of the conversation above or below, its edge fades out softly under that bar
+or over the message box.
+
 **Guests.** Typing @ and an agent's name brings that agent into the
 conversation: Haskap's guests (the Critic, the Reviewer, the Researcher, the
 Explainer and others) and the owner's saved agents. A conversation has at most

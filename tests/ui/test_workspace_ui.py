@@ -126,8 +126,8 @@ def test_haskap_extracts_a_zip_and_the_workspace_panel_lists_opens_and_deletes(w
         assert page.js(NOTES) == []
         # Quiet lines, not the notice pills of who joined.
         assert page.js("return document.querySelectorAll('[data-part=np-notice]').length") == 0
-        button = page.js("return document.querySelector('[data-part=ws-open]').innerText")
-        assert button == "Workspace · 5 files", button
+        button = page.js("return document.querySelector('#hdrright [data-part=ws-open]').innerText.replace(/\\s+/g, ' ').trim()")
+        assert button == "Workspace 5 files", button
         _shot(page, "notes-1280-light.png")
         page.js("document.querySelector('[data-part=ws-open]').click();"
                 " (await until(() => document.querySelector('[data-part=ws-tab][data-tab=files]'), 10000)).click();"
