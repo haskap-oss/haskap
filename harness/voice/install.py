@@ -37,11 +37,6 @@ from harness.voice import runtime
 
 # The share of the check clip's pinned words the self-check must hear.
 CHECK_SHARE = 0.8
-# The line in config/voice/requirements.txt above the optional Smart Turn block (onnxruntime and
-# numpy). ONNX Runtime's wheels cover fewer platforms than sherpa-onnx's, so where no wheel
-# matches this computer the engine is installed without that block and Smart Turn falls back to
-# pure-VAD end-of-turn; the base voice input still installs.
-OPTIONAL_MARK = "# --- SMART TURN (optional) ---"
 
 
 # Returns: The environment for uv, before subprocess_env strips the credentials at each spawn:
@@ -137,21 +132,6 @@ def _no_wheel(said: str) -> bool:
                           r"doesn't have a .*wheel", said, re.IGNORECASE))
 
 
-# Returns: A copy of the requirement file without the optional Smart Turn block (everything from
-#   OPTIONAL_MARK on), written into work; None when the file has no such block.
-def _without_optional(requirements: Path, work: Path) -> Path | None:
-    try:
-        text = requirements.read_text()
-    except OSError:
-        return None
-    head, mark, _rest = text.partition(OPTIONAL_MARK)
-    if not mark:
-        return None
-    out = work / "requirements-no-smart-turn.txt"
-    out.write_text(head.rstrip() + "\n")
-    return out
-
-
 # Runs uv to install the wheels of ``requirements`` into ``engine`` (hash-checked, wheels only).
 # Returns: uv's CompletedProcess.
 def _uv_install(uv: Path, engine: Path, requirements: Path, work: Path):
@@ -163,24 +143,17 @@ def _uv_install(uv: Path, engine: Path, requirements: Path, work: Path):
         timeout=900, check=False)
 
 
-# Installs the engine wheels into home/engine with uv (hash-checked, wheels only).
+# Installs the engine wheels into home/engine with uv (hash-checked, wheels only). The pins
+# (config/voice/requirements.txt) include the Smart Turn runtime (onnxruntime and numpy), whose
+# wheels cover the same platform set as the speech engine's (runtime.WHEELS), so a supported
+# computer gets Smart Turn with the engine; the pure-VAD fallback is for a runtime failure only.
 # Returns: The engine's versions.
-# Errors: CannotRun when no pinned wheel of the speech engine itself is built for this computer;
-#   InstallError when uv fails otherwise (a hash mismatch included). The optional Smart Turn
-#   runtime (onnxruntime and numpy) covers fewer platforms than the speech engine, so when its
-#   wheel is the only one missing the engine is installed without it (Smart Turn then falls back
-#   to pure-VAD end-of-turn), and the base voice input still installs.
+# Errors: CannotRun when no pinned wheel is built for this computer; InstallError when uv fails
+#   otherwise (a hash mismatch included).
 def _engine(uv: Path, home: Path, requirements: Path, work: Path) -> dict:
     engine = home / runtime.ENGINE
     engine.mkdir(parents=True)
     done = _uv_install(uv, engine, requirements, work)
-    if done.returncode != 0 and _no_wheel(done.stderr or done.stdout):
-        # The optional Smart Turn runtime may have no wheel here; retry with the engine alone.
-        trimmed = _without_optional(requirements, work)
-        if trimmed is not None:
-            shutil.rmtree(engine, ignore_errors=True)
-            engine.mkdir(parents=True)
-            done = _uv_install(uv, engine, trimmed, work)
     if done.returncode != 0:
         said = done.stderr or done.stdout
         tail = " | ".join(said.strip().splitlines()[-4:])[-600:]

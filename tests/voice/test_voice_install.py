@@ -44,8 +44,8 @@ def test_voice_is_pinned_and_installable():
 def test_the_engine_lock_pins_every_wheel_by_hash():
     text = (harness_root() / runtime.declared()["requirements"]).read_text()
     heads = [ln for ln in text.splitlines() if re.match(r"[a-z0-9-]+==[\d.]", ln)]
-    # The speech engine's wheels pin a version and continue; the optional Smart Turn runtime
-    # (onnxruntime and numpy) adds a platform marker before the line continues.
+    # Every head line pins one version and continues; a platform marker (" ; ...") is allowed but
+    # not used, since the Smart Turn runtime's wheels cover the whole voice platform set.
     for line in heads:
         assert re.match(r"[a-z0-9-]+==[\d.]+( ; [^\\]+)? \\$", line), line
     assert {ln.split("==")[0] for ln in heads} == {"sherpa-onnx", "sherpa-onnx-core",

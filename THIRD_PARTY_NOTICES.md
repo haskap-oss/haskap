@@ -397,9 +397,10 @@ Voice calls install, the first time a call starts, and speak with the same sherp
   its source is pinned, unmodified, in `system_upstream/smart-turn` (github.com/pipecat-ai/smart-turn).
   It tells the call when a pause is really the end of a turn so the person is not cut off
   mid-sentence; it augments Silero VAD and is never required.
-* To run Smart Turn (sherpa-onnx exposes no generic session for it), ONNX Runtime 1.32.0 (MIT,
+* To run Smart Turn (sherpa-onnx exposes no generic session for it), ONNX Runtime 1.23.2 (MIT,
   microsoft/onnxruntime) and NumPy 2.5.5 (BSD-3-Clause), pinned as wheels by their sha256 in
-  `config/voice/requirements.txt` and installed only where a wheel is built for the computer.
+  `config/voice/requirements.txt`; their wheels cover the same platforms as the speech engine, so
+  they install with it wherever the voice call runs.
 
 A call's stage installs, the first time it is shown, each project's own published build,
 unmodified, pinned by its npm tarball's sha256 (`config/toolchains.yaml`, voice.stage); their

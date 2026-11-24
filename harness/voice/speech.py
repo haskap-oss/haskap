@@ -133,9 +133,8 @@ def _complete(pin: dict, part: str) -> bool:
                 and pin.get("source") and pin.get("revision"))
 
 
-# Returns: The Smart Turn pin (voice.speech.smart_turn) when it is complete, else {} (it is
-#   optional: a setup without it, or on a platform with no onnxruntime wheel, falls back to
-#   pure-VAD end-of-turn).
+# Returns: The Smart Turn pin (voice.speech.smart_turn) when it is complete, else {} (when it is
+#   not pinned, or the model is not yet downloaded, the call falls back to pure-VAD end-of-turn).
 def smart_turn(decl: dict | None = None) -> dict:
     pin = (declared() if decl is None else decl).get(SMART_TURN) or {}
     return pin if _complete(pin, "model") else {}
@@ -371,8 +370,9 @@ def self_check(rt: runtime.Runtime, inst: Installed) -> float:
 
 # Runs the Smart Turn model once on 8 s of silence (which is a complete turn), confined, and
 #   returns {"heard": prob} when it ran, {"available": False, "why"} otherwise. It never raises:
-#   onnxruntime may have no wheel for this computer, and then Smart Turn simply is not used (the
-#   call falls back to pure-VAD end-of-turn). A low score on silence is reported but not refused.
+#   the model may not be downloaded yet, or inference may fail, and then Smart Turn simply is not
+#   used (the call falls back to pure-VAD end-of-turn). A low score on silence is reported but not
+#   refused.
 def smart_turn_check(rt: runtime.Runtime, inst: Installed) -> dict:
     if inst.smart_turn is None:
         return {"available": False, "why": "the model is not installed"}
@@ -724,10 +724,10 @@ class LocalEngine:
         except BaseException:
             self.speaker.close()
             raise
-        # Smart Turn (semantic end-of-turn) is optional: it augments the VAD so a mid-sentence
-        # pause does not cut the person off. When it is not installed or cannot run here
-        # (no onnxruntime wheel, say), self.smart_turn is None and the call uses pure-VAD
-        # end-of-turn. A start failure never fails the call.
+        # Smart Turn (semantic end-of-turn) augments the VAD so a mid-sentence pause does not cut
+        # the person off. onnxruntime installs wherever the voice call runs; when the model is not
+        # downloaded yet or Smart Turn cannot start here, self.smart_turn is None and the call uses
+        # pure-VAD end-of-turn. A start failure never fails the call.
         self.smart_turn = None
         self.turn_threshold = float(smart_turn().get("threshold") or SMART_TURN_THRESHOLD)
         if inst.smart_turn is not None:
