@@ -465,10 +465,11 @@ ended at, when, and the sha256 of the page and of its text.
 
 ## Installing entries
 
-`./setup.sh` installs Haskap, the parts it needs and the most popular catalog entries
+`./setup.sh` installs Haskap, the parts it needs, the most popular catalog entries
 (`harness/entries/stars.py`: an entry with at least 20,000 GitHub stars, and the most-starred
 of each group, from `config/entry-stars.json`, which `scripts/entry_stars.py` writes from
-GitHub's public API), saying how many and their total size before it starts and counting each
+GitHub's public API) and the entries Haskap's own agents need
+(`harness/haskap_agents/agent_entries.py`), saying how many and their total size before it starts and counting each
 as it installs. Entries already installed are kept. `./setup.sh --required-only` installs
 none; `./setup.sh install entries:popular` installs them later. The Catalog orders each
 group's cards by the same stars, most first; an entry not installed is greyed, with

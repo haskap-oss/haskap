@@ -441,8 +441,13 @@ def test_view_workflow_says_what_its_risk_means(journey, tmp_path):
         assert got["about"] == got["want"] and got["about"], (eid, width, got)
         assert got["color"] == got["dim"] and got["below"] and got["inRow"], (eid, width, got)
         assert got["size"] < 14.5 and not got["lists"] and not got["boxed"] and not got["wide"], got
+        # (One that searches through Haskap also says which plans can, under Optional.)
+        from harness.entries import registry
+
+        searches = registry.get(eid).manifest.network.search == "haskap"
         assert got["facts"] == ["Pinned version", "Licence", "Made by", "Risk",
-                                  "Requests per run"], got
+                                *(["Optional"] if searches else []),
+                                "Requests per run"], got
         assert not TIER_CODE.search(got["text"]), got["text"]
     assert seen[("claude-code", 1440)]["word"] == "Low"
     assert seen[("claude-code", 1440)]["about"].startswith(

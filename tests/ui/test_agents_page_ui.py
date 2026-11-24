@@ -23,6 +23,8 @@ from pathlib import Path
 
 import pytest
 
+from harness.entries import search_service
+from harness.haskap_agents import catalog_view
 from harness.runtime import confine
 from harness.ui import agents_page, plan_graph
 from tests.journeys.test_ui_journey import CAN, CHROME, WHY
@@ -50,11 +52,43 @@ def _workflows(state, you="@you"):
 @pytest.mark.parametrize("width,height", [(1280, 900), (390, 844)])
 def test_agents_and_workflows(world, tmp_path, monkeypatch, width, height):  # noqa: F811
     monkeypatch.setattr(agents_page, "workflows", _workflows)
+    # No plan can search in this world, and nothing the Researcher runs is missing.
+    monkeypatch.setattr(search_service, "plans", lambda rts=None: [
+        {"name": n, "available": False} for n in ("ChatGPT", "Claude")])
+    monkeypatch.setattr(catalog_view, "not_installed", lambda e: (
+        "GPT Researcher is not installed here." if e.id == "gpt-researcher" else ""))
     shots = Path(os.environ.get("HASKAP_TEST_SHOTS") or tmp_path)
     page = Page(tmp_path / f"chrome-{width}", width=width, height=height)
     try:
         signin.open_signed_in(page, world, "/#agent-profiles")
         page.js("await until(() => document.getElementById('aw-tab-agents'), 30000); return 1")
+        # The Researcher's card, and its View agent, say what its web search needs in the
+        # Catalog's line, with the way to connect a plan; the other agents have none. An entry it
+        # runs that is not installed is said under it.
+        said = page.js("""const out = [...document.querySelectorAll('[data-part=agent-card]')].map(c =>
+              [c.id, [...c.querySelectorAll('[data-part=catalog-feature-need]')].map(x => x.textContent)]);
+            const card = document.querySelector('#agent-card-researcher [data-part=catalog-feature-need]');
+            const mark = getComputedStyle(card, '::before').content, shown = getComputedStyle(card).display;
+            document.querySelector('#agent-card-researcher [data-part=view-agent]').click();
+            const m = await until(() => document.querySelector('.modal.aw-agent'), 5000);
+            const row = m.querySelector('[data-part=agent-optional]');
+            const got = {cards: Object.fromEntries(out), mark, shown, name: row.previousElementSibling.textContent,
+              line: row.textContent, go: row.querySelector('[data-part=catalog-optional-go]').textContent,
+              problem: [...m.querySelectorAll('[data-part=agent-run-problem]')].map(x => x.textContent)};
+            row.querySelector('[data-part=catalog-optional-go]').click();
+            await until(() => location.hash.startsWith('#settings') && !document.querySelector('.modal.aw-agent'), 5000);
+            location.hash = '#agent-profiles';
+            await until(() => document.getElementById('aw-tab-agents'), 30000);
+            await until(() => document.querySelector('[data-part=agent-card]'), 30000);
+            return got""")
+        assert said["cards"]["agent-card-researcher"] == [
+            "Web search needs a ChatGPT or Claude plan."], said
+        assert all(not v for k, v in said["cards"].items() if k != "agent-card-researcher"), said
+        assert "*" in said["mark"] and said["shown"] == "flex" and said["name"] == "Needs", said
+        assert said["line"] == ("Web search needs a ChatGPT or Claude plan. Researcher can't "
+                                "answer without it. Connect one in Settings"), said
+        assert said["go"] == "Connect one in Settings", said
+        assert said["problem"] == ["GPT Researcher is not installed here."], said
         got = page.js("""const cards = [...document.querySelectorAll('[data-part=agent-card]')];
             return {nav: document.getElementById('nav-profiles').innerText.trim(),
               tabs: [...document.querySelectorAll('[role=tab][id^=aw-tab]')].map(t => t.innerText),

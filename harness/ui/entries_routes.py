@@ -269,7 +269,14 @@ def support_of(m) -> list[dict]:
 #   harness.ui.catalog_needs.needs_of), and what one of its features needs, with where that
 #   feature is (feature_needs: catalog_needs.feature_needs_of).
 def card(e) -> dict:
-    from harness.entries import areas, install, install_queue, needs, services
+    from harness.entries import (
+        areas,
+        install,
+        install_queue,
+        needs,
+        search_service,
+        services,
+    )
     from harness.haskap_agents.catalog_view import pinned_url
     from harness.ui import catalog_needs
 
@@ -340,8 +347,10 @@ def card(e) -> dict:
                 m, signin=signin, licence=licence, accounts=accts,
                 cannot_give=(cannot_give(m) if install.platform_key() in m.platforms else []),
                 gpu_here=needs.gpu_mode(m) == "required" and not _need_blocks("gpu")),
-            "feature_needs": catalog_needs.feature_needs_of(m, accts, installed=installed,
-                                                            on=on),
+            # (With the plans that can search, for one that searches through Haskap.)
+            "feature_needs": catalog_needs.feature_needs_of(
+                m, accts, installed=installed, on=on,
+                search=search_service.plans() if m.network.search == "haskap" else ()),
             # What the person confirms before each run of a dual-use entry ("" for none).
             "confirm": " ".join(m.risk.confirm.split())}
 

@@ -13,10 +13,11 @@ import re
 
 import pytest
 
+from harness import install as setup
 from harness.paths import harness_root
-from harness.runtime import toolchain_install, toolchains
-from harness.runtime.toolchain_install import InstallError
-from harness.voice import install, runtime
+from harness.runtime import private_json, toolchain_install, toolchains
+from harness.runtime.toolchain_install import CannotRun, InstallError
+from harness.voice import choices, install, runtime, transcribe
 
 INSTALLED = runtime.find()
 installed = pytest.mark.skipif(INSTALLED is None, reason="voice input is not installed here "
@@ -31,8 +32,10 @@ def test_voice_is_pinned_and_installable():
     assert decl["model"]["licence"] == "MIT" and decl["engine"]["licence"] == "Apache-2.0"
     files = install.wanted(decl)
     assert len(files) == 4
-    for _folder, _name, url, size, sha256 in files:
-        assert url.startswith(decl["model"]["source"] + "/resolve/" + decl["model"]["revision"])
+    clip = {**decl["model"], **decl["check"]}
+    for folder, _name, url, size, sha256 in files:
+        repo = clip if folder == runtime.CHECK else decl["model"]
+        assert url.startswith(repo["source"] + "/resolve/" + repo["revision"])
         assert size > 0 and re.fullmatch(r"[0-9a-f]{64}", sha256)
     assert toolchain_install.INSTALLERS["voice"] is toolchain_install.install_voice
 
@@ -81,6 +84,172 @@ def test_install_refuses_without_pins(monkeypatch):
 def test_words_ignore_case_and_punctuation():
     assert install.words("After early nightfall, the yellow-lamps.") == \
         ["after", "early", "nightfall", "the", "yellow", "lamps"]
+
+
+# ---------------------------------------------------------------- which model is the default
+
+# A scratch toolchains folder and config folder, with nothing installed.
+@pytest.fixture
+def fresh(tmp_path, monkeypatch):
+    monkeypatch.setenv("HASKAP_TOOLCHAINS", str(tmp_path / "toolchains"))
+    monkeypatch.setattr(private_json, "config_dir", lambda: tmp_path / "config")
+    (tmp_path / "config").mkdir()
+    (tmp_path / "toolchains").mkdir()
+    return tmp_path
+
+
+# Writes the folder an installation of section ``decl`` leaves (its marker and runtime.json; its
+# name and marker another's when ``stale``: one made of earlier pins).
+def _installed(decl: dict, stale: bool = False):
+    home = runtime.home_dir(decl)
+    mark = runtime.digest(decl)
+    if stale:
+        mark = "0" * 64
+        home = home.with_name(f"{runtime.PREFIX}{mark[:12]}")
+    (home / runtime.ENGINE).mkdir(parents=True)
+    (home / runtime.INFO).write_text(json.dumps({"model": {"source": decl["model"]["source"]}}))
+    (home / toolchains.MARKER).write_text(mark + "\n")
+    return home
+
+
+# A fresh computer gets the lightest model pinned, found by its files' sizes: it is the default
+# everywhere (listed, in use, fallen back to), the others are choices, and the clip it is checked
+# with comes from where it is pinned.
+def test_a_fresh_computer_gets_the_lightest_model(fresh, monkeypatch):
+    raw = runtime.section()
+    sizes = {"whisper-base": sum(f["size"] for f in raw["model"]["files"].values()),
+             **{i: sum(f["size"] for f in c["files"].values()) for i, c in raw["choices"].items()}}
+    light = min(sizes, key=sizes.get)
+    assert runtime.default_id(raw) == light == runtime.declared()["model"]["id"]
+    assert sizes[light] < sizes["whisper-base"]
+    rows = {c["id"]: c for c in choices.overview()["choices"]}
+    assert [i for i, c in rows.items() if c["default"]] == [light] and set(rows) == set(sizes)
+    assert choices.in_use()[0].id == light
+    urls = {f[0]: f[2] for f in install.wanted(runtime.declared())}
+    assert "/sherpa-onnx-whisper-base/" in urls[runtime.CHECK]
+    # A lighter model pinned later is the next fresh computer's, whatever it is called.
+    small = json.loads(json.dumps(raw["choices"][light]))
+    small["files"]["encoder"]["size"] = 1
+    raw["choices"]["aa-new"] = small
+    assert runtime.lightest(raw) == "aa-new"
+    # One whose pins are incomplete is not a candidate.
+    small["files"]["decoder"].pop("sha256")
+    assert runtime.lightest(raw) == light
+
+
+# An installation made with Whisper base keeps it, found where it was: the same folder, nothing
+# downloaded again, its name and words its own; and one of earlier pins is installed again with the
+# model it had, as a lightest one is when a lighter model is pinned since.
+def test_an_installation_keeps_its_model(fresh, monkeypatch):
+    raw = runtime.section()
+    home = _installed(raw)
+    assert runtime.declared() == raw and runtime.find().home == home
+    assert runtime.find().model.id == choices.DEFAULT_ID == choices.in_use()[0].id
+    monkeypatch.setattr(install, "fetch", lambda *a, **k: pytest.fail("downloaded again"))
+    assert install.install_voice() == f"Voice input is installed at {home}"
+    assert setup._voice().state == "ready" and "Whisper base" in setup._voice().version
+
+
+@pytest.mark.parametrize("which", ["whisper-base", "whisper-tiny"])
+def test_an_installation_of_earlier_pins_keeps_its_model(fresh, which):
+    raw = runtime.section()
+    decl = runtime.with_default(raw, which)
+    _installed(decl, stale=True)
+    assert runtime.find() is None and runtime.default_id(raw) == which
+    raw["choices"]["lighter"] = json.loads(json.dumps(raw["choices"]["whisper-tiny"]))
+    raw["choices"]["lighter"].update(source="https://example.org/lighter")
+    raw["choices"]["lighter"]["files"]["encoder"]["size"] = 1
+    assert runtime.lightest(raw) == "lighter" and runtime.default_id(raw) == which
+
+
+# A person who chose a model before keeps the pins' own default, also while nothing is installed;
+# their choice is never changed, and it falls back to the default this installation has.
+def test_a_chosen_model_is_kept(fresh):
+    raw = runtime.section()
+    (fresh / "config" / "voice.json").write_text(json.dumps({"model": "parakeet-ultra"}))
+    assert runtime.default_id(raw) == choices.DEFAULT_ID
+    # Chosen on a computer set up with the lightest: that stays the default.
+    tiny = runtime.with_default(raw, runtime.lightest(raw))
+    _installed(tiny)
+    cur, notice = choices.in_use()
+    assert cur.id == tiny["model"]["id"] and "Haskap uses Whisper tiny" in notice
+    assert json.loads((fresh / "config" / "voice.json").read_text()) == {"model": "parakeet-ultra"}
+
+
+# Deleting the chosen model where the lightest is the default makes that the one in use.
+def test_deleting_the_chosen_model_names_this_installations_default(fresh):
+    raw = runtime.section()
+    tiny = runtime.with_default(raw, runtime.lightest(raw))
+    _installed(tiny)
+    (fresh / "config" / "voice.json").write_text(json.dumps({"model": choices.DEFAULT_ID}))
+    choices.remove(choices.DEFAULT_ID)
+    assert choices.saved()["model"] == tiny["model"]["id"] == choices.in_use()[0].id
+    with pytest.raises(choices.ChoiceError, match="is Haskap's default and stays installed"):
+        choices.remove(tiny["model"]["id"])
+
+
+# ---------------------------------------------------------------- where it cannot run
+
+# Where the engine has no build, or there is too little memory, it is said plainly and nothing is
+# downloaded: setup lists voice input as one this computer cannot use and leaves it out, and the
+# microphone says why. A computer whose memory cannot be read is not refused.
+@pytest.mark.parametrize("what,says", [
+    ("machine", "the speech engine has no build for this computer"),
+    ("libc", "the speech engine has no build for a Linux without glibc"),
+    ("python", "the speech engine's build is for Python 3.12"),
+    ("memory", "voice input needs 2 GB of memory, and this computer has 1.0 GB")])
+def test_a_computer_that_cannot_run_it_is_left_out(fresh, monkeypatch, what, says):
+    if what == "machine":
+        monkeypatch.setattr(runtime.platform, "machine", lambda: "riscv64")
+    elif what == "libc":
+        monkeypatch.setattr(runtime.sys, "platform", "linux")
+        monkeypatch.setattr(runtime.platform, "libc_ver", lambda: ("", ""))
+    elif what == "python":
+        monkeypatch.setattr(runtime, "PYTHON", (3, 12) if runtime.sys.version_info[:2] != (3, 12)
+                            else (3, 99))
+        says = says.replace("3.12", f"3.{runtime.PYTHON[1]}")
+    else:
+        monkeypatch.setattr(runtime, "computer_mb", lambda: 1024)
+    assert says in runtime.cannot_run()
+    pre = runtime.preflight()
+    assert pre["state"] == "unavailable" and says in pre["detail"]
+    c = setup._voice()
+    assert c.state == "unavailable" and not c.installable and says in c.detail
+    monkeypatch.setattr(install, "_engine", lambda *a: pytest.fail("nothing is installed"))
+    with pytest.raises(CannotRun, match="Voice input is not installed"):
+        install.install_voice()
+    ok, line = setup.install_component("voice")
+    assert ok and says in line, "left out, not a failure"
+    ready = choices.readiness()
+    assert ready["state"] == "none" and says in ready["detail"]
+
+
+def test_memory_that_cannot_be_read_refuses_nothing(monkeypatch):
+    monkeypatch.setattr(runtime, "computer_mb", lambda: 0)
+    assert "memory" not in runtime.cannot_run()
+
+
+# uv finding no pinned wheel for this computer is that too; any other failure of uv is a failure.
+@pytest.mark.parametrize("said,kind", [
+    ("error: sherpa-onnx-core==2.0.3 has no wheels with a matching platform tag", CannotRun),
+    ("error: Hash mismatch for sherpa-onnx", InstallError)])
+def test_no_wheel_for_this_computer_is_not_a_failure(tmp_path, monkeypatch, said, kind):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(install.subprocess, "run", lambda *a, **k: SimpleNamespace(
+        returncode=1, stdout="", stderr=said))
+    with pytest.raises(InstallError) as got:
+        install._engine(tmp_path / "uv", tmp_path / "home", tmp_path / "r.txt", tmp_path)
+    assert type(got.value) is kind
+
+
+# The installed default hears the pinned check clip, in the confined driver.
+@installed
+def test_the_installed_default_hears_the_check_clip():
+    got = transcribe.transcribe(INSTALLED.check.read_bytes(), use_owner=False)
+    want = install.words(runtime.declared()["check"]["says"])
+    assert got["model"] == INSTALLED.model.name
+    assert sum(w in install.words(got["text"]) for w in want) / len(want) >= install.CHECK_SHARE
 
 
 # The installed folder carries its marker, the pinned files with their digests, a clean licence

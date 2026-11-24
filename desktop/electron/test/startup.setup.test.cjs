@@ -72,8 +72,10 @@ test('the three sizes: Medium is the default, each says its size from install_si
   assert.match(text(options[1]),/MediumDefault/);
   const gb=n=>n>=10e9?Math.round(n/1e9)+' GB':(n/1e9).toFixed(1)+' GB';
   for(const [i,id] of ['light','medium','full'].entries())assert.match(text(options[i]),new RegExp('about '+gb(OFFER.sizes[id].bytes)));
-  assert.match(text(options[0]),/The model clients and the 10 most popular catalog entries\./);
-  assert.match(text(options[1]),new RegExp('The '+OFFER.sizes.medium.entries.length+' most popular entries, the document readers and tool search'));
+  assert.match(text(options[0]),/The model clients, the 10 most popular catalog entries that need only a model connection, what Haskap’s own agents need, and voice input\./);
+  const popular=OFFER.sizes.medium.entries.length-OFFER.sizes.medium.for_agents.length;
+  assert(OFFER.sizes.medium.for_agents.length>0&&OFFER.sizes.light.sources.length>0,'what Haskap’s own agents need is said by the size data');
+  assert.match(text(options[1]),new RegExp('The '+popular+' most popular entries, the document readers and tool search'));
   assert.match(text(options[2]),/Fits: 200 GB free on this computer\./);
   const install=buttonNamed(ui.el.flow,'Install Medium (about '+gb(OFFER.sizes.medium.bytes)+')');assert(install,'the button names the size and its bytes');
   const box=byClass(ui.el.flow,'what')[0];assert.match(text(box),/Medium includes/);assert.match(text(box),/Not included/);
@@ -109,7 +111,8 @@ test('installing: the rows, the bar and the percent are what the progress file s
   // The clients' total is the size data's (config/install_sizes.json), between 1 and 10 GB, so
   // the page writes it with one decimal: it moves with the pinned clients' sizes.
   assert.ok(parts[1].bytes>=1e9&&parts[1].bytes<10e9,String(parts[1].bytes));
-  assert.deepEqual(rows.map(r=>text(byClass(r,'part-state')[0])),['done','500 MB of '+(parts[1].bytes/1e9).toFixed(1)+' GB','waiting','waiting','waiting']);
+  assert.deepEqual(rows.map(r=>text(byClass(r,'part-state')[0])),['done','500 MB of '+(parts[1].bytes/1e9).toFixed(1)+' GB',...parts.slice(2).map(()=>'waiting')]);
+  assert(parts.some(p=>p.id==='voice'&&p.bytes>0),'voice input is a part of it');
   assert.match(text(rows[0]),/^✓Haskap and its Python environment/);
   assert.equal(all(rows[1],x=>x.tagName==='PROGRESS').length,1,'the active part has its own bar');
   const bar=byClass(ui.el.flow,'overall')[0];assert.equal(bar.value,progress.percent);

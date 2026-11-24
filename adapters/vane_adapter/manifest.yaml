@@ -89,6 +89,8 @@ network:
   models: proxy-only
   # Haskap's search service is its SearxNG (adapters/vane_adapter/ask.mjs relays it).
   search: haskap
+  # Every answer comes from the web: a run without web search is refused (runner.py).
+  search_required: true
   # Its widgets (the weather from Open-Meteo and OpenStreetMap's place search, stock prices
   # from Yahoo Finance) and its page reading (scrapeURL in balanced and quality modes) reach
   # the public web themselves: through Haskap's one way out, within the run's web limit,

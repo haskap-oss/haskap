@@ -163,12 +163,12 @@ const CATALOG_CSS = `
    needs, never the whole entry, in the theme's highlight colour (its accent, a third ink so it
    reads at 4.5:1 on its soft tint in every theme, Terminal's and Parchment's too), marked "*";
    "✓ …" once one is connected. */
-.cat-card p.cat-optional,.cat-entry .cat-optional{display:flex;gap:6px;align-items:baseline;margin:0;padding:6px 9px;border-radius:min(8px,var(--r-cap));background:var(--accent-soft);
+.cat-card p.cat-optional,.cat-entry .cat-optional,.aw-card p.cat-optional,.aw-agent .cat-optional{display:flex;gap:6px;align-items:baseline;margin:0;padding:6px 9px;border-radius:min(8px,var(--r-cap));background:var(--accent-soft);
   color:color-mix(in srgb,var(--accent) 65%,var(--ink));font-size:12.5px;line-height:1.45;overflow-wrap:anywhere;min-width:0}
 .cat-card.cat-card-off>p.cat-optional{color:color-mix(in srgb,var(--accent) 65%,var(--ink))}
 .cat-optional::before{content:"*";content:"*"/"";flex:none;font-weight:700;font-size:14px;line-height:1}
 .cat-optional.met::before{display:none}
-.cat-entry .cat-optional{padding:8px 10px;font-size:13.5px;line-height:1.5}
+.cat-entry .cat-optional,.aw-agent .cat-optional{padding:8px 10px;font-size:13.5px;line-height:1.5}
 .cat-optional>span{min-width:0}
 .cat-optional .cat-optional-go{font:inherit;font-weight:600;color:inherit;background:none;border:0;padding:0;min-height:0;text-decoration:underline;cursor:pointer}
 .cat-optional .cat-optional-go:focus-visible{outline:2px solid var(--link);outline-offset:2px}
@@ -377,12 +377,14 @@ function catalogNeedMet(e, kind, met){
 // The card's optional lines of what one feature of entry e needs (its feature_needs), never a
 // need of the whole entry: "* Optional: messaging from your phone needs a Telegram bot, Discord
 // bot or Slack app." in the theme's highlight colour, or, once one is connected, "✓ Messaging
-// from your phone: Telegram bot connected.". Returns the elements ([] for none).
+// from your phone: Telegram bot connected."; one it does nothing without (optional: false, Vane's
+// web search) says it without "Optional:". Also an agent's, on Agents and workflows
+// (page/myagents.js). Returns the elements ([] for none).
 function catalogFeatureNeeds(e){
   return (e.feature_needs || []).map(f => {
     const met = !!(f.met && f.done);
     const p = el('p', 'cat-optional' + (met ? ' met' : '')); p.dataset.part = 'catalog-feature-need'; p.dataset.met = String(met);
-    p.append(el('span', null, met ? f.done + '.' : 'Optional: ' + f.text.charAt(0).toLowerCase() + f.text.slice(1) + '.'));
+    p.append(el('span', null, met ? f.done + '.' : f.optional === false ? f.text + '.' : 'Optional: ' + f.text.charAt(0).toLowerCase() + f.text.slice(1) + '.'));
     return p;
   });
 }
@@ -392,12 +394,17 @@ const CATALOG_OPTIONAL_GO = {
   connect: ['Connect one in Setup', '[data-part=entry-setup-accounts][data-kind=service]', '[data-part=entry-account-connect]'],
   choose: ['Choose who in Setup', '[data-part=entry-setup-accounts][data-kind=service]', '[data-part=entry-account-who-change], [data-part=entry-account-connect]'],
   turn_on: ['Turn it on in Setup', '[data-part=entry-setup-services]', 'button']};
+// The name of the row catalogOptional draws: Optional, or Needs when the only line is of something
+// e does nothing without (optional: false).
+function catalogOptionalName(e){ return (e.feature_needs || []).every(f => f.optional === false) ? 'Needs' : 'Optional'; }
 // View workflow's Optional row of entry e (after Risk), one line per feature need: "* Messaging
 // from your phone needs a Telegram bot, Discord bot or Slack app. Hermes works without it.
 // Connect one in Setup" (the link scrolls to its Setup's accounts for those bots and gives the
 // first Connect focus; before it is installed it says Setup has them once it is), or, once one
 // is connected, "✓ Messaging from your phone: Telegram bot connected." with where the feature
-// is (never that it is running: it starts on its own only with a bot and who may use it).
+// is (never that it is running: it starts on its own only with a bot and who may use it). A plan
+// that can search is connected in Settings, whether or not e is installed ("Connect one in
+// Settings" closes the pop-up and opens Models).
 // Returns the element, or null when no feature needs anything.
 function catalogOptional(e){
   const fs = e.feature_needs || [];
@@ -408,7 +415,11 @@ function catalogOptional(e){
     const p = el('p', 'cat-optional' + (met ? ' met' : '')); p.dataset.part = 'catalog-optional-line'; p.dataset.met = String(met);
     const s = el('span', null, (met ? f.done : f.text) + '.' + (f.state ? ' ' + f.state : '') + (met || !f.without ? '' : ' ' + f.without + '.'));
     const go = CATALOG_OPTIONAL_GO[f.setup];
-    if (go && e.installed) {
+    if (f.setup === 'plan') {
+      const a = el('button', 'cat-optional-go', 'Connect one in Settings'); a.type = 'button'; a.dataset.part = 'catalog-optional-go';
+      a.onclick = () => { if (catalogPop) catalogPop.dismiss(false); const m = a.closest('.modal'); if (m) m.remove(); open('settings', 'models'); };
+      s.append(' ', a);
+    } else if (go && e.installed) {
       const a = el('button', 'cat-optional-go', go[0]); a.type = 'button'; a.dataset.part = 'catalog-optional-go';
       a.onclick = () => catalogSetupGo(a, go[1], go[2], false);
       s.append(' ', a);
@@ -896,7 +907,7 @@ function catalogWorkflow(body, e){
   // What one feature needs (its gateway's bots), right after Risk: optional, never a need of
   // the entry, so its accounts are not listed again under Accounts.
   const optional = catalogOptional(e);
-  if (optional) catalogFact(dl, 'Optional', optional).dataset.part = 'catalog-optional-fact';
+  if (optional) catalogFact(dl, catalogOptionalName(e), optional).dataset.part = 'catalog-optional-fact';
   // How many model requests one run of it may make (page/request_limit.js).
   if (e.request_limit) requestLimitFact(dl, e);
   // Its accounts, before it is installed too: the ones it needs, then one line of the optional

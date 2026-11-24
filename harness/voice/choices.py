@@ -5,10 +5,11 @@
 #   (the model in use; the fallback; the check before use), harness.voice.speech,
 #   tests/voice/test_voice_choices.py, tests/voice/test_voice_models.py.
 #
-# config/toolchains.yaml pins them (section voice): voice.model is the default, Whisper base,
-# installed with the engine by ./setup.sh install voice (harness.voice.install), or by its
-# Download in Settings, which runs the same installer; voice.choices are the others (Whisper's
-# other sizes, and Parakeet), each pinned the same way (its Hugging Face revision, each file's
+# config/toolchains.yaml pins them (section voice). One is this installation's default
+# (harness.voice.runtime.default_id: the one installed here already, and on a fresh computer the
+# lightest pinned), installed with the engine by setup and ./setup.sh install voice
+# (harness.voice.install), or by its Download in Settings, which runs the same installer; the
+# others are choices (runtime.declared gives the section so), each pinned the same way (its Hugging Face revision, each file's
 # size and sha256) and downloaded only when the person presses Download. Each goes into a folder
 # of its own, install_root()/voice-model-<id>-<digest>/ (model/, runtime.json, the marker), where
 # digest covers the choice's pins and its kind's LAYOUT; it counts only when its marker equals
@@ -39,6 +40,8 @@ from pathlib import Path
 from harness.runtime import private_json, toolchains
 from harness.voice import runtime
 
+# The id of the model the pins name (voice.model): the default where one is installed already;
+# a fresh computer's default is the lightest pinned (harness.voice.runtime.default_id).
 DEFAULT_ID = "whisper-base"
 PREFIX = "voice-model-"
 SETTINGS_FILE = "voice.json"
@@ -337,8 +340,8 @@ def engine_size() -> int:
         return 0
 
 
-# Starts downloading a model in the background through Haskap's installer: the default (Whisper
-# base) installs voice input itself with it; another installs voice input first when it is not
+# Starts downloading a model in the background through Haskap's installer: the default
+# installs voice input itself with it; another installs voice input first when it is not
 # installed yet, then the model into its own folder. A download never changes the model in use:
 # the person picks it once it is downloaded (voice input's first install makes the default the
 # one in use, as there was none).
@@ -465,7 +468,8 @@ def remove(cid: str) -> None:
         doc = saved()
         if doc.get("model") == cid:
             doc = {k: v for k, v in doc.items() if k != "failed"}
-            private_json.write_json(settings_file(), {**doc, "version": 1, "model": DEFAULT_ID})
+            default = next((x.id for x in catalogue() if x.default), DEFAULT_ID)
+            private_json.write_json(settings_file(), {**doc, "version": 1, "model": default})
 
 
 # ---------------------------------------------------------------- ready to listen
@@ -541,7 +545,9 @@ def readiness() -> dict:
             name = c.name if c else "the speech model"
             return {"state": "preparing", "model": name, "settings": SETTINGS_ADDRESS,
                     "detail": f"Getting voice ready… ({name} is downloading, {min(pct, 100)}%)"}
-        return {"state": "none", "model": "", "detail": NONE_WORDS, "settings": SETTINGS_ADDRESS}
+        why = runtime.cannot_run()
+        return {"state": "none", "model": "", "settings": SETTINGS_ADDRESS,
+                "detail": f"Voice input cannot run here: {why}." if why else NONE_WORDS}
     try:
         own = runtime.owner_model()
     except runtime.OwnerModelError as exc:

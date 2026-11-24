@@ -817,6 +817,9 @@ class Network(_Strict):
     # Whether it needs web search: "haskap" for Haskap's search service, reached on a grant
     # of its own through its one way out (a research entry's retriever); "none" for none.
     search: Literal["none", "haskap"] = "none"
+    # With search: haskap, whether it does nothing without web search (Vane answers only from
+    # the web), rather than working with fewer sources; said on its card's search line.
+    search_required: bool = False
     # Whether it reads web pages it names without searching: "haskap" for Haskap's fetch
     # alone (the search service's fetch, on a grant of its own that may not search,
     # harness.entries.search_service); search: haskap includes it. A skill pack's need is
@@ -2159,6 +2162,8 @@ class EntryManifest(_Strict):
         if len(ids) != len(set(ids)):
             raise ValueError("entry point ids must be unique")
         searches = self.network.search != "none" or self.network.hosted_search
+        if self.network.search_required and self.network.search != "haskap":
+            raise ValueError("network.search_required is for an entry with search: haskap")
         if searches and self.controls["search"] != "recorded":
             raise ValueError("an entry that searches delivers search as recorded (each search "
                              "in the run's Activity)")

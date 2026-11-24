@@ -51,7 +51,8 @@ function readSizes(root){
     const s=raw.sizes[id];if(!s||typeof s!=='object')throw Error('The install sizes are incomplete.');
     sizes[id]={id,name:text(s.name,40),default:s.default===true,bytes:count(s.bytes),needs_bytes:count(s.needs_bytes),unknown_entries:count(s.unknown_entries),
       parts:(Array.isArray(s.parts)?s.parts:[]).slice(0,20).map(p=>({id:text(p&&p.id,40),name:text(p&&p.name,120),bytes:count(p&&p.bytes)})),
-      entries:(Array.isArray(s.entries)?s.entries:[]).slice(0,500).map(e=>({id:text(e&&e.id,80),name:text(e&&e.name,120),nonfree:Boolean(e&&e.area==='non-free')}))};
+      entries:(Array.isArray(s.entries)?s.entries:[]).slice(0,500).map(e=>({id:text(e&&e.id,80),name:text(e&&e.name,120),nonfree:Boolean(e&&e.area==='non-free')})),
+      for_agents:(Array.isArray(s.for_agents)?s.for_agents:[]).slice(0,500).map(e=>text(e,80)),sources:(Array.isArray(s.sources)?s.sources:[]).slice(0,100).map(e=>text(e&&e.name,120))};
   }
   return{default:size(raw.default)||'medium',sizes};
 }

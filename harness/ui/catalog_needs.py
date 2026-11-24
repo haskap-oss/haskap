@@ -6,10 +6,12 @@
 #   Haskap holds back until it is ("Haskap won't start a plan that uses Unity until this is
 #   done."); the optional line of what one of its features needs, which is not a need of the
 #   whole entry ("Messaging from your phone needs a Telegram bot, Discord bot or Slack app"),
-#   with where that feature is once one is connected; and the catalog's order: entries with
+#   with where that feature is once one is connected, and of which plans can search the web for
+#   an entry or one of Haskap's agents that searches through Haskap (search_need); and the catalog's order: entries with
 #   no hard requirement first, then those with one, each part by GitHub stars, most first.
 # Used by: harness.ui.entries_routes (card: "needs" and "feature_needs", drawn by
-#   page/catalog.js; catalog: the order of every shelf and group), tests/ui/test_catalog_needs.py,
+#   page/catalog.js; catalog: the order of every shelf and group), harness.ui.agents_page (a
+#   guest's feature_needs, drawn by the same code), tests/ui/test_catalog_needs.py,
 #   tests/ui/test_catalog_needs_ui.py.
 #
 # A hard requirement is one the entry's manifest declares it cannot work without: its own
@@ -131,12 +133,14 @@ def needs_of(m, *, signin: dict | None = None, licence: dict | None = None,
 #   has to do next: "connect" a bot, "choose" who may use one, "turn_on" its service, or "")}],
 #   one per service entry
 #   point that runs once any one of its accounts is connected (service_accounts), built from
-#   its manifest (service_does, service_accounts). accounts: its card's accounts ({"id",
-#   "name", "connected", "needs_who"}); installed: the entry is installed here (a service runs
-#   only for an installed entry, harness.entries.services.services); on: {entry point id:
-#   whether the person left its service on (services.choice)}, on when not said.
-def feature_needs_of(m, accounts=(), *, installed: bool = False, on: dict | None = None
-                     ) -> list[dict]:
+#   its manifest (service_does, service_accounts), then, for one that searches the web through
+#   Haskap (network.search: haskap), its search's (search_need). accounts: its card's accounts
+#   ({"id", "name", "connected", "needs_who"}); installed: the entry is installed here (a service
+#   runs only for an installed entry, harness.entries.services.services); on: {entry point id:
+#   whether the person left its service on (services.choice)}, on when not said; search: the
+#   plans that can search (harness.entries.search_service.plans).
+def feature_needs_of(m, accounts=(), *, installed: bool = False, on: dict | None = None,
+                     search=()) -> list[dict]:
     from harness.entries import accounts as known
 
     got = {a.get("id"): a for a in accounts or ()}
@@ -174,7 +178,29 @@ def feature_needs_of(m, accounts=(), *, installed: bool = False, on: dict | None
                     "setup": ("turn_on" if off else "") if connected
                     else "choose" if waiting else "connect",
                     "done": f"✓ {does}: {', '.join(connected)} connected" if connected else ""})
+    if search and m.network.search == "haskap":
+        out.append(search_need(short, search, required=m.network.search_required))
     return out
+
+
+# Returns: The line of what web search through Haskap needs, as a feature need's
+#   (feature_needs_of): {"kind": "feature", "text" ("Web search needs a ChatGPT, Claude, Kimi Code
+#   or GLM Coding plan"), "without" ("Hermes works without it"), "accounts": [], "met" (one that
+#   can search is connected), "done" ("✓ Web search: Claude plan connected"), "state": "",
+#   "setup" ("plan": connected in Settings, Models; "" once met)}, with "optional": False (and
+#   "Vane can't answer without it") for one that does nothing without search (``required``), said
+#   without "Optional". name: what searches ("Hermes", "Researcher"); plans: the plans that can
+#   search (harness.entries.search_service.plans).
+def search_need(name: str, plans, *, required: bool = False) -> dict:
+    connected = [p["name"] for p in plans if p.get("available")]
+    return {"kind": "feature",
+            "text": f"Web search needs {_a(_or([p['name'] for p in plans]))} plan",
+            "without": f"{name} can't answer without it" if required
+            else f"{name} works without it",
+            "accounts": [], "met": bool(connected), "state": "",
+            "setup": "" if connected else "plan",
+            "done": f"✓ Web search: {_or(connected)} plan connected" if connected else "",
+            **({"optional": False} if required else {})}
 
 
 # Returns: ``ids`` in the catalog's order: those with no hard requirement first, then those with

@@ -719,6 +719,9 @@ git:
 #   Whisper small    2.8 /  6.4 /  6.9 / 11.9 %, 0.18
 #   Whisper turbo    1.7 /  6.0 /  3.8 /  6.7 %, 0.19
 #   Parakeet Ultra   2.1 /  4.7 /  4.1 /  6.5 %, 0.024
+# A fresh computer's default is the lightest model pinned here (model and choices, by the size of
+# their files), installed with the engine by setup; an installation keeps the one it has
+# (harness/voice/runtime.py default_id). "model" is the default of the ones made before that.
 voice:
   requirements: config/voice/requirements.txt
   licence_policy: config/cad/licences.yaml
@@ -730,7 +733,7 @@ voice:
     id: whisper-base
     label: Whisper base
     name: Whisper base (multilingual, int8)
-    summary: Quick and small, the default. Fine for clear speech in a quiet room.
+    summary: Quick and small. Fine for clear speech in a quiet room.
     good_at: Fastest Whisper; makes more mistakes with noise or accents
     languages: About 100 languages
     licence: MIT

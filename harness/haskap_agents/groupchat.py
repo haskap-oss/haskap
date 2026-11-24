@@ -97,6 +97,14 @@ class Guest:
     own_skill: str = ""
     also: tuple[str, ...] = ()
 
+    # Returns: The catalog entries it needs, each with how it uses it ((entry id, use), ...):
+    #   "skill", the pinned SKILL.md it is given (the entry's source, nothing of it is run); or
+    #   "run", an entry it starts as a run (installed). What every install size installs for it
+    #   is taken from here (harness.haskap_agents.agent_entries); () for a saved agent.
+    def needs(self) -> tuple[tuple[str, str], ...]:
+        own = ((self.entry, "skill" if self.skill else "run"),) if self.entry else ()
+        return (*own, *((e, "run") for e in self.also))
+
 
 GUESTS: dict[str, Guest] = {g.id: g for g in (
     Guest("critic", "Critic", "Assumes the plan already failed and works back to why: what is "

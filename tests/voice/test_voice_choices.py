@@ -32,7 +32,7 @@ def _rt(tmp_path: Path) -> runtime.Runtime:
 # Returns: A voice section whose default is the real one and whose one choice, "big", is served
 #   from files in tmp_path (its source a file:// folder at revision "r1").
 def _decl(tmp_path: Path) -> dict:
-    decl = runtime.declared()
+    decl = runtime.section()
     src = tmp_path / "hub"
     files = {}
     for part in ("encoder", "decoder", "joiner", "tokens"):
@@ -68,13 +68,17 @@ def _wait(cid: str) -> None:
         time.sleep(0.05)
 
 
-# The real pins: Whisper base is the default and first; every choice is pinned by its revision,
-# each file's size and sha256, a licence that allows it, and words for the person; none is
-# installed at setup (setup installs the engine and the default only).
-def test_the_offered_models_are_the_pinned_ones():
+# The real pins: the default is first (on a fresh computer the lightest one); every model is
+# pinned by its revision, each file's size and sha256, a licence that allows it, and words for the
+# person; none but the default is installed at setup.
+def test_the_offered_models_are_the_pinned_ones(tmp_path, monkeypatch):
+    monkeypatch.setenv("HASKAP_TOOLCHAINS", str(tmp_path / "toolchains"))
     cat = choices.catalogue()
-    assert cat[0].id == choices.DEFAULT_ID and cat[0].default and cat[0].kind == "whisper"
+    assert cat[0].default and [c.default for c in cat].count(True) == 1
+    assert cat[0].size == min(c.size for c in cat) and cat[0].id == runtime.lightest(
+        runtime.section())
     assert len(cat) >= 3 and len({c.id for c in cat}) == len(cat)
+    assert {c.id for c in cat} == {choices.DEFAULT_ID, *runtime.section()["choices"]}
     decl = runtime.declared()
     assert [c.id for c in cat[1:]] == list(decl["choices"])
     for c in cat:

@@ -11,6 +11,13 @@
 # after a confined self-check transcription of the pinned check clip). Nothing here updates
 # itself: a new engine or model is a change of the pins, installed again.
 #
+# Which model is the default (installed with the engine, and what a chosen model falls back to) is
+# a fact of this installation (``default_id``): the one installed here keeps being it, across
+# changes of the pins too; with none installed, a person who chose a model before keeps the one
+# the section names (voice.model), and a fresh computer gets the lightest model pinned, by the
+# size of its files (``lightest``). declared() is the section as that default has it, so every
+# reader of it (the installer, the list in Settings, the fallback) has the same one.
+#
 # The owner's own model (a fine-tune, exported to sherpa-onnx's Whisper format: an encoder, a
 # decoder and tokens.txt) is named in <config_dir>/voice-model.json: each file's local path and
 # its sha256. It is used instead of the pinned model only when every file is present and its
@@ -21,6 +28,9 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import platform
+import re
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -43,6 +53,17 @@ KIND_PARTS = {"whisper": PARTS, "nemo_transducer": ("encoder", "decoder", "joine
 # The memory one transcription may use (MB, the engine's address space) when a model's pin
 # names none.
 MEMORY_MB = 4096
+# The engine's wheels (config/voice/requirements.txt): each system and machine it is built for,
+# and the Python. A Linux without glibc has none.
+WHEELS = {("linux", "x86_64"), ("linux", "aarch64"), ("darwin", "x86_64"), ("darwin", "arm64")}
+PYTHON = (3, 12)
+# The disk space the engine takes once installed, with the check clip, measured on 2026-11-24
+# (Linux on x86-64, du of engine/ and check/ in an installation made by this installer).
+ENGINE_BYTES = 45_903_872 + 212_992 + 4_096
+# The memory a computer needs (MB in all) for voice input: a clip of two minutes takes the engine
+# and Whisper tiny 486 MB at most, and Whisper base 701 MB (peak resident, measured 2026-11-24). A
+# model's memory_mb is a limit on its process's address space, not memory the computer must have.
+COMPUTER_MB = 2048
 
 
 # A model the engine can load: its files, its kind, its name, licence and where it came from.
@@ -83,9 +104,132 @@ class OwnerModelError(ValueError):
     pass
 
 
-# Returns: The voice section of config/toolchains.yaml ({} when none).
-def declared() -> dict:
+# Returns: The voice section of config/toolchains.yaml as it is written ({} when none).
+def section() -> dict:
     return toolchains.declared().get("voice") or {}
+
+
+# Returns: The voice section with this installation's default model (default_id) as its "model"
+#   and the other pinned models as its "choices" ({} when none): what is installed, listed and
+#   fallen back to.
+def declared() -> dict:
+    raw = section()
+    return with_default(raw, default_id(raw)) if raw.get("model") else raw
+
+
+# Returns: The section's models by id: the one it names (voice.model), then its choices.
+def _models(raw: dict) -> dict[str, dict]:
+    model = raw.get("model") or {}
+    out = {str(model.get("id") or ""): model}
+    for cid, m in (raw.get("choices") or {}).items():
+        if isinstance(m, dict):
+            out.setdefault(str(cid), m)
+    return out
+
+
+# Returns: Section ``raw`` with model ``cid`` as its "model" and the others as its "choices", in
+#   their order (raw itself when it is its model, or pins none of that id). The check clip is in
+#   the repository of the section's own model: its source and revision go with it.
+def with_default(raw: dict, cid: str) -> dict:
+    models = _models(raw)
+    if cid not in models or models[cid] is raw.get("model"):
+        return raw
+    rest = {i: {k: v for k, v in m.items() if k != "id"} for i, m in models.items() if i != cid}
+    named = raw.get("model") or {}
+    clip = {**{k: named.get(k) for k in ("source", "revision")}, **(raw.get("check") or {})}
+    return {**raw, "model": {**models[cid], "id": cid}, "choices": rest, "check": clip}
+
+
+# Returns: The bytes of model ``m``'s files, or None when its kind is unknown or a part is not
+#   pinned by path, size and sha256.
+def _bytes(m: dict) -> int | None:
+    parts = KIND_PARTS.get(str(m.get("kind") or "whisper"))
+    files = m.get("files") or {}
+    if not parts or not m.get("source") or not m.get("revision"):
+        return None
+    if any(not isinstance(files.get(p), dict) or not files[p].get("path")
+           or not files[p].get("size") or not files[p].get("sha256") for p in parts):
+        return None
+    return sum(int(files[p]["size"]) for p in parts)
+
+
+# Returns: The id of the lightest model section ``raw`` pins completely, by the size of its files.
+def lightest(raw: dict) -> str:
+    sizes = {cid: n for cid, m in _models(raw).items() if (n := _bytes(m)) is not None}
+    return min(sizes, key=sizes.get) if sizes else str((raw.get("model") or {}).get("id") or "")
+
+
+# An installed voice folder's name (never a choice's, the voices' or the noise filter's).
+_HOME = re.compile(re.escape(PREFIX) + r"[0-9a-f]{12}$")
+
+
+# Returns: The id of this installation's default model (the module header): the one installed as
+#   pinned now, else the one an earlier folder here was installed with (its pins have changed
+#   since), else the section's own where a model was chosen before, else the lightest.
+def default_id(raw: dict) -> str:
+    named = str((raw.get("model") or {}).get("id") or "")
+    models = _models(raw)
+    root = toolchains.install_root()
+    homes = [h for h in (sorted(root.glob(PREFIX + "*")) if root.is_dir() else [])
+             if _HOME.fullmatch(h.name) and _marker(h)]
+    if homes:
+        for cid in models:
+            decl = with_default(raw, cid)
+            if _marker(home_dir(decl)) == digest(decl):
+                return cid
+        before = {_source(h) for h in homes}
+        for cid, m in models.items():
+            if m.get("source") in before:
+                return cid
+        return named
+    return named if _chosen_before() else lightest(raw)
+
+
+# Returns: The repository of the model an installed folder holds (its runtime.json), or "".
+def _source(home: Path) -> str:
+    try:
+        return str(json.loads((home / INFO).read_text())["model"]["source"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return ""
+
+
+# Returns: Whether a speech model was chosen here before (<config_dir>/voice.json, "model").
+def _chosen_before() -> bool:
+    from harness.runtime import private_json
+
+    try:
+        doc = json.loads((private_json.config_dir() / "voice.json").read_text())
+    except Exception:  # noqa: BLE001 - none, or a folder this process may not read: not chosen
+        return False
+    return isinstance(doc, dict) and bool(doc.get("model"))
+
+
+# Returns: This computer's memory in MB, or 0 when it cannot be read.
+def computer_mb() -> int:
+    try:
+        return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") // (1 << 20)
+    except (AttributeError, OSError, ValueError):
+        return 0
+
+
+# Returns: Why the speech engine cannot run on this computer, in plain words, or "": it has no
+#   build for it (its wheels: WHEELS, glibc, Haskap's Python), or too little memory
+#   (COMPUTER_MB).
+def cannot_run() -> str:
+    here = (sys.platform, platform.machine().lower())
+    if here not in WHEELS:
+        return (f"the speech engine has no build for this computer ({platform.system()} on "
+                f"{platform.machine()})")
+    if here[0] == "linux" and platform.libc_ver()[0] != "glibc":
+        return "the speech engine has no build for a Linux without glibc"
+    if sys.version_info[:2] != PYTHON:
+        return (f"the speech engine's build is for Python {PYTHON[0]}.{PYTHON[1]}, and Haskap "
+                f"runs on {sys.version_info[0]}.{sys.version_info[1]} here")
+    mb = computer_mb()
+    if 0 < mb < COMPUTER_MB * 95 // 100:
+        return (f"voice input needs {COMPUTER_MB // 1024} GB of memory, and this computer has "
+                f"{mb / 1024:.1f} GB")
+    return ""
 
 
 # The words about a model that the person reads (Settings, Voice input), not its pins: they
@@ -143,7 +287,8 @@ def find() -> Runtime | None:
     decl = declared()
     model = decl.get("model") or {}
     files = model.get("files") or {}
-    if not decl or any(part not in files for part in PARTS):
+    parts = KIND_PARTS.get(str(model.get("kind") or "whisper"), ())
+    if not decl or not parts or any(part not in files for part in parts):
         return None
     home = home_dir(decl)
     if _marker(home) != digest(decl) or not (home / ENGINE).is_dir():
@@ -154,16 +299,17 @@ def find() -> Runtime | None:
         meta = {}
     m = Model(name=str(model.get("label") or model.get("name") or "the pinned model"),
               licence=str(model.get("licence") or ""), source=str(model.get("source") or ""),
-              id=str(model.get("id") or ""),
+              id=str(model.get("id") or ""), kind=str(model.get("kind") or "whisper"),
               memory_mb=int(model.get("memory_mb") or MEMORY_MB),
-              **{part: home / MODEL / Path(str(files[part]["path"])).name for part in PARTS})
+              **{part: home / MODEL / Path(str(files[part]["path"])).name for part in parts})
     check = home / CHECK / Path(str((decl.get("check") or {}).get("path") or "check.wav")).name
     return Runtime(home=home, engine=home / ENGINE, model=m, check=check,
                    versions=dict((meta if isinstance(meta, dict) else {}).get("versions") or {}))
 
 
 # Says whether voice input can be used here (files only; the installer ran its self-check).
-# Returns: {"state": "ready"|"not_installed", "detail", "fix", "home", "model", "engine"}.
+# Returns: {"state": "ready"|"not_installed"|"unavailable" (not installed, and the engine cannot
+#   run on this computer: cannot_run), "detail", "fix", "home", "model", "engine"}.
 def preflight() -> dict:
     decl = declared()
     if not decl:
@@ -171,10 +317,15 @@ def preflight() -> dict:
                 "fix": "", "home": "", "model": "", "engine": ""}
     rt = find()
     if rt is None:
+        why = cannot_run()
+        if why:
+            return {"state": "unavailable", "detail": f"Voice input cannot run here: {why}.",
+                    "fix": "", "home": "", "model": "", "engine": ""}
+        size = _bytes(decl.get("model") or {}) or 0
         return {"state": "not_installed",
                 "detail": f"Voice input is not installed. Run {INSTALL_HINT} to install the "
-                          "speech engine and model (about 200 MB, nothing is sent anywhere "
-                          "when you talk).",
+                          f"speech engine and model (about {(ENGINE_BYTES + size) // 1_000_000} "
+                          "MB, nothing is sent anywhere when you talk).",
                 "fix": INSTALL_HINT, "home": str(home_dir(decl)), "model": "", "engine": ""}
     engine = decl.get("engine") or {}
     return {"state": "ready", "detail": "Voice input: ready.", "fix": "", "home": str(rt.home),

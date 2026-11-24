@@ -4,6 +4,9 @@
 #   once harness.install lists it), `python -m harness.voice.install`, harness.voice.choices
 #   (fetch, words and CHECK_SHARE for the models one may choose), tests/voice/.
 #
+# The model installed with the engine is this installation's default (harness.voice.runtime
+# .default_id): on a fresh computer the lightest one pinned, where one is installed the same one.
+#
 # What it does, in this order, in a temporary folder beside the destination: uv installs the
 # engine wheels config/voice/requirements.txt pins (--require-hashes, wheels only, --no-deps)
 # into engine/; each model file and the check clip are downloaded from their pinned Hugging Face
@@ -29,7 +32,7 @@ from pathlib import Path
 
 from harness.runtime import toolchains
 from harness.runtime.run_env import subprocess_env
-from harness.runtime.toolchain_install import InstallError
+from harness.runtime.toolchain_install import CannotRun, InstallError
 from harness.voice import runtime
 
 # The share of the check clip's pinned words the self-check must hear.
@@ -52,15 +55,18 @@ def _env() -> dict:
 def wanted(decl: dict) -> list[tuple[str, str, str, int, str]]:
     model, check = decl.get("model") or {}, decl.get("check") or {}
     files = model.get("files") or {}
+    # (The check clip may be in another model's repository: runtime.with_default.)
+    clips = check if check.get("source") else model
+    parts = runtime.KIND_PARTS.get(str(model.get("kind") or "whisper"), ())
     out = []
-    for folder, entry in [*((runtime.MODEL, files.get(p)) for p in runtime.PARTS),
-                          (runtime.CHECK, check)]:
+    for folder, entry, repo in [*((runtime.MODEL, files.get(p), model) for p in parts),
+                                (runtime.CHECK, check, clips)]:
         if not isinstance(entry, dict) or not entry.get("path") or not entry.get("sha256") \
-                or not entry.get("size") or not model.get("source") or not model.get("revision"):
+                or not entry.get("size") or not repo.get("source") or not repo.get("revision"):
             raise InstallError("refused: config/toolchains.yaml (voice) does not pin every model "
                                "file and the check clip by path, size and sha256")
         out.append((folder, Path(str(entry["path"])).name,
-                    runtime.file_url(model, str(entry["path"])), int(entry["size"]),
+                    runtime.file_url(repo, str(entry["path"])), int(entry["size"]),
                     str(entry["sha256"]).lower()))
     return out
 
@@ -122,7 +128,8 @@ def words(text: str) -> list[str]:
 
 # Installs the engine wheels into home/engine with uv (hash-checked, wheels only).
 # Returns: The engine's versions.
-# Errors: InstallError when uv fails (a hash mismatch included).
+# Errors: CannotRun when no pinned wheel is built for this computer; InstallError when uv fails
+#   otherwise (a hash mismatch included).
 def _engine(uv: Path, home: Path, requirements: Path, work: Path) -> dict:
     engine = home / runtime.ENGINE
     engine.mkdir(parents=True)
@@ -133,7 +140,12 @@ def _engine(uv: Path, home: Path, requirements: Path, work: Path) -> dict:
         cwd=work, env=subprocess_env(_env(), harness_tools=False), capture_output=True, text=True,
         timeout=900, check=False)
     if done.returncode != 0:
-        tail = " | ".join((done.stderr or done.stdout).strip().splitlines()[-4:])[-600:]
+        said = done.stderr or done.stdout
+        tail = " | ".join(said.strip().splitlines()[-4:])[-600:]
+        if re.search(r"no wheels? (?:with|for|are)|has no (?:usable )?wheels?|"
+                     r"doesn't have a .*wheel", said, re.IGNORECASE):
+            raise CannotRun("Voice input is not installed: the speech engine has no build for "
+                            f"this computer ({tail})")
         raise InstallError(f"refused: installing the speech engine failed: {tail or 'no output'}")
     shutil.rmtree(engine / "bin", ignore_errors=True)
     versions = {}
@@ -148,7 +160,8 @@ def _engine(uv: Path, home: Path, requirements: Path, work: Path) -> dict:
 #   arrive (Settings' Download of the default model, harness.voice.choices; it may raise to
 #   stop the install, which then leaves nothing behind).
 # Returns: A line for the person.
-# Errors: InstallError when nothing is pinned, uv is missing, a wheel or file is not the pinned
+# Errors: CannotRun when the engine cannot run on this computer (runtime.cannot_run; nothing is
+#   downloaded); InstallError when nothing is pinned, uv is missing, a wheel or file is not the pinned
 #   one, the licence scan objects, or the self-check does not hear the check clip's words (then
 #   nothing is installed). OSError and URLError propagate.
 def install_voice(progress=None) -> str:
@@ -164,6 +177,9 @@ def install_voice(progress=None) -> str:
     found = runtime.find()
     if found is not None:
         return f"Voice input is installed at {found.home}"
+    why = runtime.cannot_run()
+    if why:
+        raise CannotRun(f"Voice input is not installed: {why}")
     uv = toolchains.uv()
     if uv is None:
         raise InstallError("refused: uv is not installed; run ./setup.sh first")
@@ -217,9 +233,11 @@ def install_voice(progress=None) -> str:
 # Errors: InstallError when it fails or hears less than CHECK_SHARE of the pinned words.
 def _self_check(home: Path, decl: dict, transcribe) -> str:
     files = decl["model"]["files"]
-    model = runtime.Model(name=str(decl["model"].get("name")),
+    kind = str(decl["model"].get("kind") or "whisper")
+    model = runtime.Model(name=str(decl["model"].get("name")), kind=kind,
+                          memory_mb=int(decl["model"].get("memory_mb") or runtime.MEMORY_MB),
                           **{p: home / runtime.MODEL / Path(files[p]["path"]).name
-                             for p in runtime.PARTS})
+                             for p in runtime.KIND_PARTS[kind]})
     clip = home / runtime.CHECK / Path(decl["check"]["path"]).name
     rt = runtime.Runtime(home=home, engine=home / runtime.ENGINE, model=model, check=clip)
     try:

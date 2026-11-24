@@ -131,7 +131,8 @@ LICENCE_RULES: tuple[Rule, ...] = (
     Rule(r"^https://huggingface\.co/datasets/awwaawwa/BabelDOC-Assets/.*SourceHan", "OFL-1.1"),
     Rule(r"^https://huggingface\.co/csukuangfj/sherpa-onnx-whisper-base/.*test_wavs/",
          "CC-BY-4.0 (LibriSpeech)"),
-    Rule(r"^https://huggingface\.co/csukuangfj/sherpa-onnx-whisper-base/", "MIT (Whisper)"),
+    Rule(r"^https://huggingface\.co/csukuangfj/sherpa-onnx-whisper-(base|tiny)/",
+         "MIT (Whisper)"),
     Rule(r"^https://download\.blender\.org/release/", "GPL-2.0-or-later",
          source="Blender's source archive (download.blender.org/source/), mirrored beside it"),
     Rule(r"^https://builds\.dotnet\.microsoft\.com/", "MIT"),
@@ -451,12 +452,19 @@ def _toolchain_pins(root: Path):
                 continue
             yield from _walk(key, decl)
             if key == "voice":
+                # Its model, and the lightest one, which setup installs on a fresh computer.
+                from harness.voice import runtime as voice_runtime
+
                 model = decl.get("model") or {}
-                files = [*(model.get("files") or {}).values(), decl.get("check") or {}]
-                for f in files:
-                    if f.get("path") and model.get("source") and model.get("revision"):
+                light = voice_runtime.with_default(decl, voice_runtime.lightest(decl))["model"]
+                files = [(model, f) for f in [*(model.get("files") or {}).values(),
+                                              decl.get("check") or {}]]
+                if light.get("id") != model.get("id"):
+                    files += [(light, f) for f in (light.get("files") or {}).values()]
+                for m, f in files:
+                    if f.get("path") and m.get("source") and m.get("revision"):
                         yield (f"voice {f['path']}",
-                               f"{model['source']}/resolve/{model['revision']}/{f['path']}",
+                               f"{m['source']}/resolve/{m['revision']}/{f['path']}",
                                f.get("sha256", ""), int(f.get("size") or 0))
             if key == "browser":
                 yield "browser (Google Chrome)", "https://dl.google.com/linux/chrome/deb", "", 0

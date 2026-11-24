@@ -29,7 +29,7 @@ from tests.voice import clips
 
 @pytest.fixture
 def world(tmp_path, monkeypatch):
-    decl = runtime.declared()
+    decl = runtime.section()
     hub = tmp_path / "hub" / "resolve" / "r1"
     (hub / "onnx").mkdir(parents=True)
     body = b"gtcrn weights " * 4000

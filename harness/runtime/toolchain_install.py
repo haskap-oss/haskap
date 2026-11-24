@@ -62,6 +62,12 @@ class InstallError(RuntimeError):
     pass
 
 
+# An optional part this computer cannot run (no build for it, too little memory): nothing was
+# downloaded, and setup leaves it out with the reason, which is no failure.
+class CannotRun(InstallError):
+    pass
+
+
 # Raises InstallError(message); never returns.
 # Errors: InstallError always.
 def _refuse(message: str):

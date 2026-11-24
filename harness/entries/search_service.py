@@ -225,6 +225,28 @@ def route_for(route: str, rts=None):
     return r, ""
 
 
+# Returns: The plans web search can go through, in their fixed order: [{"name" (the plan as a person
+#   reads it, harness.providers.plan_names: "Claude"), "available" (connected, on and able to
+#   search now)}], from harness.providers.search.routes.SUBSCRIPTION_ROUTES. Connections that
+#   cannot be read are not available. ``rts`` is the connection records (read when None).
+def plans(rts=None) -> list[dict]:
+    from harness.providers import plan_names
+    from harness.providers.search import routes
+
+    out = []
+    for c in routes.SUBSCRIPTION_ROUTES:
+        try:
+            if rts is None:
+                from harness.providers import accounts
+
+                rts = accounts.routes()
+            here = routes.route_for(c, rts).available
+        except Exception:  # noqa: BLE001 - an unreadable connection is not one that can search
+            here = False
+        out.append({"name": plan_names.PROVIDER.get(c, c), "available": bool(here)})
+    return out
+
+
 # Returns: The backend one search grant's searches go through: a RuntimeSearch on the route
 #   route_for chose, taking from the run's search count; or (None, why) when there is none.
 def backend_for(state, route: str):

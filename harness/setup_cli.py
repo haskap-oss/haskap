@@ -19,8 +19,8 @@
 # `run` first builds Haskap's own git when this computer's is too old (harness.runtime.own_git),
 # stops, saying what to do, when something required is missing; installs
 # the runtimes, Google Chrome, the CAD tools, the document readers (harness.install) and the
-# popular catalog entries (harness.entries.stars.defaults: the most-starred, with their total size
-# said first), unless --required-only (Haskap starts without them); the other entries are
+# popular catalog entries with those Haskap's own agents need (harness.setup_sizes.popular, their
+# total size said first), unless --required-only (Haskap starts without them); the other entries are
 # installed later, from the Catalog, when Haskap asks to, or with `install entry:<id>` (`install
 # entries:all` for every one). With --size (what the desktop app's first start passes) it
 # installs exactly that size's parts and entries instead (harness.setup_sizes) and writes its
@@ -63,10 +63,11 @@ def register(subparsers) -> None:
     r.add_argument("--restart", action="store_true",
                    help="restart a running Haskap for this checkout when it is idle")
     r.add_argument("--size", choices=setup_sizes.SIZES, default=None,
-                   help="install exactly this size: light (the model clients and the 10 most "
-                        "popular catalog entries), medium (also the popular entries, the "
-                        "document readers and tool search) or full (every entry, the CAD and "
-                        "writing tools); what is installed already is kept")
+                   help="install exactly this size: light (the model clients, the 10 most popular "
+                        "catalog entries that need only a model connection, what Haskap's own "
+                        "agents need, and voice input), medium (also the popular entries, the document readers and "
+                        "tool search) or full (every entry, the CAD and writing tools); what is "
+                        "installed already is kept")
     r.set_defaults(func=cmd_run)
 
     s = sub.add_parser("status", help="what is installed, what is set up, and whether Haskap "
@@ -100,7 +101,8 @@ def register(subparsers) -> None:
     i = sub.add_parser("install", help="install one part again: "
                                        + ", ".join(install.INSTALLABLE)
                                        + "; or a catalog entry: entry:<id>, the popular ones "
-                                         "(what setup installs): entries:popular, or every "
+                                         "and those Haskap's own agents need (what setup "
+                                         "installs): entries:popular, or every "
                                          "entry: entries:all")
     i.add_argument("names", nargs="+", type=_install_name, metavar="NAME")
     i.add_argument("--wait", type=float, default=0, metavar="SECONDS",
@@ -131,8 +133,11 @@ ENTRY, ENTRIES_POPULAR, ENTRIES_ALL = "entry:", "entries:popular", "entries:all"
 # Installs catalog entries with the one installer (harness.entries.install.install: exactly as
 #   pinned, every download checked), each only when this computer has room for it
 #   (harness.entries.sizes). ``names``: entry:<id> names, entries:popular for the popular ones
-#   (harness.entries.stars.defaults: what setup installs by default) or entries:all for every
-#   entry. Entries already installed are left as they are; nothing is removed.
+#   with those Haskap's own agents need (harness.setup_sizes.popular: what setup installs by
+#   default) or entries:all for every entry. Entries already installed are left as they are;
+#   nothing is removed. For a size or entries:popular, an entry with no build for this computer
+#   is left out with a line saying so (not a failure: running the command again would not help),
+#   and the source of a pack an agent is given a skill of is fetched (_fetch_sources).
 #   ``size``: the install size these entries are (harness.setup_sizes), said in the first line,
 #   which is printed as for entries:popular; ``progress``: a harness.setup_progress.Progress told
 #   of each entry as it starts and ends (its "entries" part).
@@ -142,7 +147,7 @@ ENTRY, ENTRIES_POPULAR, ENTRIES_ALL = "entry:", "entries:popular", "entries:all"
 #   its time; then, for several, a summary.
 def install_entries(names: list[str], *, size: str | None = None, progress=None) -> int:
     from harness.entries import install as entry_install
-    from harness.entries import registry, sizes, stars
+    from harness.entries import registry, sizes
     from harness.runtime.toolchain_install import InstallError
 
     try:
@@ -156,14 +161,19 @@ def install_entries(names: list[str], *, size: str | None = None, progress=None)
     popular = ENTRIES_POPULAR in names and not every
     listing = every or popular or size is not None
     wanted = list(listed) if every else list(dict.fromkeys(
-        [*(stars.defaults(listed) if popular else ()),
+        [*(setup_sizes.popular(listed) if popular else ()),
          *(n.removeprefix(ENTRY) for n in names if n.startswith(ENTRY))]))
     unknown = [i for i in wanted if i not in listed]
     for i in unknown:
         _say(f"  !! {i}: there is no such catalog entry (harness entries list names them)")
     todo = []
+    left: list[tuple[str, str]] = []
     for i in wanted:
         if i in unknown:
+            continue
+        why = _not_for_here(listed[i].manifest) if popular or size is not None else ""
+        if why:
+            left.append((i, why))
             continue
         try:
             here = entry_install.installed(listed[i]) is not None
@@ -180,15 +190,17 @@ def install_entries(names: list[str], *, size: str | None = None, progress=None)
                                        if i not in unknown and i not in todo))
     if listing:
         need = sum(sizes.estimate(i)["bytes"] or 0 for i in todo)
-        kept = len(wanted) - len(unknown) - len(todo)
+        kept = len(wanted) - len(unknown) - len(left) - len(todo)
         plural = "y" if len(todo) == 1 else "ies"
         which = (f"catalog entr{plural}" if every else
                  f"of {setup_sizes.NAMES[size]}'s catalog entr{plural}" if size else
-                 f"of the most popular catalog entr{plural}")
+                 "of the most popular catalog entries and those Haskap's own agents need,")
         _say(f"Installing {len(todo)} {which} not installed yet "
              f"({sizes.words(need) or 'size not known'} in all; {kept} already installed "
              f"{'is' if kept == 1 else 'are'} kept"
              + ("; the others install from the Catalog" if not every else "") + "):")
+    for i, why in left:
+        _say(f"  Not installed: {why}.{_for_agents(i)}")
     failed = len(unknown)
     done = 0
     for n, i in enumerate(todo, 1):
@@ -226,6 +238,66 @@ def install_entries(names: list[str], *, size: str | None = None, progress=None)
         _say(f"Installed {done} of {len(todo)}" + (f"; {failed} did not install: run the same "
                                                   "command again to retry them" if failed else "")
              + ".")
+    if popular or size is not None:
+        # Also for a pack among them that did not install here (no build, no room): its skill
+        # is only text.
+        from harness.haskap_agents import agent_entries
+
+        failed += _fetch_sources(agent_entries.sources(listed), listed)
+    return failed
+
+
+# Returns: Why manifest ``m``'s entry has no build for this computer ("Vane runs only on Linux on
+#   x86-64, and this computer is Linux on ARM64"), or "". Linux only, the system the sizes are
+#   for: a Mac's entries may run in its Linux VM (harness.machines.local_vm).
+def _not_for_here(m) -> str:
+    from harness.entries import install as entry_install
+    from harness.entries import support
+
+    here = entry_install.platform_key()
+    if not here.startswith("linux-") or here in m.platforms:
+        return ""
+    return (f"{m.name} runs only on {support.platforms_name(m.platforms)}, and this computer is "
+            f"{support.platform_name(here)}")
+
+
+# Returns: " Haskap's Researcher uses it." for an entry one of Haskap's own agents uses, else "".
+def _for_agents(entry_id: str) -> str:
+    from harness.haskap_agents import agent_entries
+
+    names = agent_entries.users(entry_id)
+    if not names:
+        return ""
+    who = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+    return f" Haskap's {who} use{'s' if len(names) == 1 else ''} it."
+
+
+# Fetches the pinned source of each pack of ``ids`` that is not here yet (harness.entries.upstream:
+#   the pinned commit, kept only when its tree hash is the record's): an agent of Haskap's is
+#   given one of its skills, and nothing else of it is needed.
+# Returns: How many could not be fetched.
+# Side effects: Network access; prints a line for each.
+def _fetch_sources(ids: list[str], listed: dict) -> int:
+    from harness.entries import upstream
+
+    failed = 0
+    for i in ids:
+        e = listed[i]
+        if e.source_dir is None or not upstream.missing_source(e.source_dir):
+            continue
+        name = e.manifest.name
+        _say(f"  The source of {name} (a skill of it, for Haskap's own agents) ...")
+        try:
+            upstream.restore(e.source_dir)
+            why = e.source_refusal()
+        except (ValueError, OSError, subprocess.SubprocessError) as exc:
+            why = str(exc)[:300]
+        if why:
+            _say(f"    !! it could not be fetched ({why}). Haskap fetches it the first time an "
+                 "agent uses it, or run the same command again.")
+            failed += 1
+        else:
+            _say("    fetched as pinned")
     return failed
 
 
@@ -235,7 +307,7 @@ def install_entries(names: list[str], *, size: str | None = None, progress=None)
 #   every one takes).
 def entries_note(required_only: bool = False, size: str | None = None) -> str:
     from harness.entries import install as entry_install
-    from harness.entries import registry, sizes, stars
+    from harness.entries import registry, sizes
 
     try:
         listed = registry.entries()
@@ -249,12 +321,14 @@ def entries_note(required_only: bool = False, size: str | None = None) -> str:
             pass
     total = sizes.data().get("total_bytes")
     every = f" ({sizes.words(int(total))})" if isinstance(total, int) else ""
-    n = len(stars.defaults(listed))
+    n = len(setup_sizes.popular(listed))
+    how = "the most popular by their GitHub stars and those Haskap's own agents need"
     which = (f"With --required-only setup installs none of them (./setup.sh install "
-             f"{ENTRIES_POPULAR} installs the {n} most popular)" if required_only else
+             f"{ENTRIES_POPULAR} installs {n}, {how})" if required_only else
              f"{setup_sizes.NAMES[size]} installs {len(setup_sizes.entry_ids(size, listed))} "
-             "of them (by their GitHub stars)" if size else
-             f"Setup installs the {n} most popular (by their GitHub stars)")
+             f"of them ({how})" if size and size != "full" else
+             f"{setup_sizes.NAMES[size]} installs every one" if size else
+             f"Setup installs {n} of them ({how})")
     return (f"Catalog entries: {have} of {len(listed)} installed. {which}; install the others "
             "from the Catalog (Install on its card), or say yes when Haskap asks to install one "
             f"a plan needs; or run ./setup.sh install {ENTRY}<id>, and ./setup.sh install "
@@ -447,8 +521,12 @@ def _install_size(size: str, found: list, failed: list) -> list:
             pid = part["id"]
             if pid in ("haskap", "entries"):
                 continue
-            todo = [by_id[c] for c in wanted if setup_sizes.part_of(c) == pid and c in by_id
-                    and by_id[c].installable and by_id[c].state != "ready"]
+            mine = [by_id[c] for c in wanted if setup_sizes.part_of(c) == pid and c in by_id]
+            for c in mine:
+                if c.state == "unavailable":
+                    # (It cannot be used on this computer: left out, which is no failure.)
+                    _say(f"  {c.name} ({c.feature}): not installed. {c.detail}")
+            todo = [c for c in mine if c.installable and c.state != "ready"]
             if not todo:
                 prog.done(pid)
                 continue
@@ -550,8 +628,9 @@ def _run(args: argparse.Namespace) -> int:
             if not ok:
                 failed.append((c.name, line))
         found = install.components()
-        # The popular catalog entries (harness.entries.stars.defaults), after the runtimes they
-        # install with; those already installed are kept as they are.
+        # The popular catalog entries and those Haskap's own agents need
+        # (harness.setup_sizes.popular), after the runtimes they install with; those already
+        # installed are kept as they are.
         _say("")
         if install_entries([ENTRIES_POPULAR]):
             failed.append(("some of the popular catalog entries", ""))

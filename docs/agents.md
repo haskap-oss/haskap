@@ -12,7 +12,10 @@ are three kinds:
 
 Every agent and every saved workflow is a card on **Agents and workflows** in the sidebar. Each
 agent card has two buttons: **View agent** (its models) and **View details** (what it does and
-what it can touch).
+what it can touch). A guest that searches the web (the Researcher) says on its card and in its
+View agent which plans can search for it, or which connected one does, in the Catalog's line for
+what a feature needs. Every install size installs the entries the guests need
+(`harness/haskap_agents/agent_entries.py`).
 
 ## Guests
 

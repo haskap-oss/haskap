@@ -1,6 +1,6 @@
 {
  "format": 1,
- "note": "The install sizes the desktop app's first start offers and ./setup.sh --size installs: each size's parts and catalog entries and their disk space, from harness.entries.sizes (entries) and harness.setup_sizes.PART_BYTES (the rest). Written by scripts/install_sizes.py; read by ./setup.sh check and the desktop app before Haskap's Python environment exists.",
+ "note": "The install sizes the desktop app's first start offers and ./setup.sh --size installs: each size's parts and catalog entries and their disk space, from harness.entries.sizes (entries) and harness.setup_sizes.part_bytes (the rest). Written by scripts/install_sizes.py; read by ./setup.sh check and the desktop app before Haskap's Python environment exists.",
  "measured": {
   "entries": "2026-11-20",
   "parts": "2026-11-22"
@@ -10,8 +10,8 @@
   "light": {
    "name": "Light",
    "default": false,
-   "bytes": 5549371392,
-   "needs_bytes": 6962490368,
+   "bytes": 9619471806,
+   "needs_bytes": 11367303073,
    "unknown_entries": 1,
    "parts": [
     {
@@ -25,9 +25,14 @@
      "bytes": 1357508608
     },
     {
+     "id": "voice",
+     "name": "Voice input",
+     "bytes": 149730863
+    },
+    {
      "id": "entries",
-     "name": "Catalog entries (10)",
-     "bytes": 3262517248
+     "name": "Catalog entries (15)",
+     "bytes": 7182886799
     }
    ],
    "components": [
@@ -36,7 +41,8 @@
     "kimi-code",
     "claude-code",
     "pnpm",
-    "copilot"
+    "copilot",
+    "voice"
    ],
    "entries": [
     {
@@ -88,14 +94,52 @@
      "id": "codex",
      "name": "Codex CLI",
      "area": "main"
+    },
+    {
+     "id": "gpt-researcher",
+     "name": "GPT Researcher",
+     "area": "main"
+    },
+    {
+     "id": "vane",
+     "name": "Vane",
+     "area": "main"
+    },
+    {
+     "id": "premortem",
+     "name": "Premortem",
+     "area": "main"
+    },
+    {
+     "id": "plan-critique",
+     "name": "Plan Critique",
+     "area": "main"
+    },
+    {
+     "id": "explain-simply",
+     "name": "Explain Simply",
+     "area": "main"
+    }
+   ],
+   "for_agents": [
+    "gpt-researcher",
+    "vane",
+    "premortem",
+    "plan-critique",
+    "explain-simply"
+   ],
+   "sources": [
+    {
+     "id": "scientific-skills",
+     "name": "Scientific Skills"
     }
    ]
   },
   "medium": {
    "name": "Medium",
    "default": true,
-   "bytes": 42555729807,
-   "needs_bytes": 45300067215,
+   "bytes": 42707004862,
+   "needs_bytes": 45451342270,
    "unknown_entries": 3,
    "parts": [
     {
@@ -119,9 +163,14 @@
      "bytes": 2048188416
     },
     {
+     "id": "voice",
+     "name": "Voice input",
+     "bytes": 149730863
+    },
+    {
      "id": "entries",
-     "name": "Catalog entries (52)",
-     "bytes": 38217258895
+     "name": "Catalog entries (55)",
+     "bytes": 38218803087
     }
    ],
    "components": [
@@ -132,7 +181,8 @@
     "pnpm",
     "copilot",
     "documents",
-    "tool-search"
+    "tool-search",
+    "voice"
    ],
    "entries": [
     {
@@ -316,6 +366,16 @@
      "area": "main"
     },
     {
+     "id": "premortem",
+     "name": "Premortem",
+     "area": "main"
+    },
+    {
+     "id": "plan-critique",
+     "name": "Plan Critique",
+     "area": "main"
+    },
+    {
      "id": "pm-skills",
      "name": "PM Skills",
      "area": "main"
@@ -333,6 +393,11 @@
     {
      "id": "pdf-math-translate",
      "name": "PDFMathTranslate",
+     "area": "main"
+    },
+    {
+     "id": "explain-simply",
+     "name": "Explain Simply",
      "area": "main"
     },
     {
@@ -395,13 +460,19 @@
      "name": "pr-agent",
      "area": "main"
     }
-   ]
+   ],
+   "for_agents": [
+    "premortem",
+    "plan-critique",
+    "explain-simply"
+   ],
+   "sources": []
   },
   "full": {
    "name": "Full",
    "default": false,
-   "bytes": 91525187471,
-   "needs_bytes": 97750015887,
+   "bytes": 91674918334,
+   "needs_bytes": 97899746750,
    "unknown_entries": 11,
    "parts": [
     {
@@ -435,6 +506,11 @@
      "bytes": 580374528
     },
     {
+     "id": "voice",
+     "name": "Voice input",
+     "bytes": 149730863
+    },
+    {
      "id": "entries",
      "name": "Catalog entries (98)",
      "bytes": 85675370383
@@ -450,7 +526,8 @@
     "documents",
     "tool-search",
     "cad",
-    "writing"
+    "writing",
+    "voice"
    ],
    "entries": [
     {
@@ -943,8 +1020,10 @@
      "name": "pr-agent",
      "area": "main"
     }
-   ]
+   ],
+   "for_agents": [],
+   "sources": []
   }
  },
- "min_needs_bytes": 6962490368
+ "min_needs_bytes": 11367303073
 }

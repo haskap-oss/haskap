@@ -43,14 +43,15 @@ download is checked against a pinned digest or signature:
    installs the build packages with apt and builds git 2.53.0 for Haskap from
    its checked source. A git that is new enough is used as it is.
 5. It installs the model clients (Node, Codex, the Kimi Code CLI, Claude Code,
-   the GitHub Copilot CLI), Google Chrome and the other tools. Installing them
+   the GitHub Copilot CLI), Google Chrome, voice input (the speech engine with
+   its lightest model, about 150 MB) and the other tools. Installing them
    signs in to nothing and sends no model request.
 6. It starts Haskap in the background on port 8765 (or the port used before)
    and opens it in the browser. Without a browser, it prints the address.
 
 Of the catalog's entries (the open-source projects Haskap plans with), it
-installs the most popular by default, saying how many and their total size
-first (entries already installed are kept; `--required-only` installs none).
+installs the most popular and those Haskap's own agents need by default, saying
+how many and their total size first (entries already installed are kept; `--required-only` installs none).
 `--size light|medium|full` installs exactly one size instead
 (`./setup.sh --help` says what each holds). Install other entries from the
 Catalog's **Install**, say yes when Haskap asks to install one a plan needs, or

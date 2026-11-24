@@ -28,6 +28,7 @@ from harness.entries import (
     install_queue,
     licence_accept,
     registry,
+    search_service,
     services,
     stars,
     vendor_signins,
@@ -40,7 +41,7 @@ from harness.ui import catalog_needs, entries_routes
 @pytest.fixture
 def world(monkeypatch, tmp_path):
     state = {"signed_in": set(), "accepted": set(), "cannot": {}, "gpu": False,
-             "installed": False}
+             "installed": False, "searching": set()}
     monkeypatch.setattr(install_queue, "state_of", lambda e: {
         "installed": state["installed"], "state": "not_installed",
         "size": {"words": "about 1 GB"}, "job": None})
@@ -60,6 +61,9 @@ def world(monkeypatch, tmp_path):
         return state["cannot"].get(need, "")
 
     monkeypatch.setattr(entries_routes, "_need_blocks", blocks)
+    monkeypatch.setattr(search_service, "plans", lambda rts=None: [
+        {"name": n, "available": n in state["searching"]}
+        for n in ("ChatGPT", "Claude", "Kimi Code", "GLM Coding")])
     monkeypatch.setattr(entries_routes, "support_of", lambda m: [])
     monkeypatch.setattr(entries_routes, "images_of", lambda m: None)
     return state
@@ -173,26 +177,74 @@ def test_a_feature_need_is_an_optional_line_not_a_need(world):
     assert c["feature_needs"] == [{
         "kind": "feature", "accounts": ["telegram", "discord", "slack"], "met": False, "done": "",
         "text": "Messaging from your phone needs a Telegram bot, Discord bot or Slack app",
-        "without": "Hermes works without it", "state": "", "setup": "connect"}]
+        "without": "Hermes works without it", "state": "", "setup": "connect"}, {
+        "kind": "feature", "accounts": [], "met": False, "done": "", "state": "", "setup": "plan",
+        "text": "Web search needs a ChatGPT, Claude, Kimi Code or GLM Coding plan",
+        "without": "Hermes works without it"}]
     accounts.save("telegram", {"TELEGRAM_BOT_TOKEN": "stand-in-0000"})
-    (f,) = entries_routes.card(hermes)["feature_needs"]
+    f = entries_routes.card(hermes)["feature_needs"][0]
     assert not f["met"] and f["setup"] == "choose" and f["state"] == (
         "Telegram bot is set up, but nobody is allowed to use it yet; it starts once you choose "
         "who may.")
     accounts.save("telegram", {"TELEGRAM_BOT_TOKEN": "stand-in-0000",
                                "TELEGRAM_ALLOWED_USERS": "12345"})
-    (f,) = entries_routes.card(hermes)["feature_needs"]
+    f = entries_routes.card(hermes)["feature_needs"][0]
     assert f["met"] and f["done"] == "✓ Messaging from your phone: Telegram bot connected"
     assert f["state"] == "It runs once Hermes is installed." and f["setup"] == ""
     world["installed"] = True
-    (f,) = entries_routes.card(hermes)["feature_needs"]
+    f = entries_routes.card(hermes)["feature_needs"][0]
     assert f["state"] == "Haskap starts it on its own; its Setup says whether it is answering."
     assert "running" not in f["state"] and f["setup"] == ""
     point = next(p for p in hermes.manifest.entry_points if getattr(p, "service", False))
     world["services_doc"] = {"services": {services._key("hermes-agent", point.id): {"on": False}}}
-    (f,) = entries_routes.card(hermes)["feature_needs"]
+    f = entries_routes.card(hermes)["feature_needs"][0]
     assert f["state"] == "It is turned off in its Setup, so it isn't running."
     assert f["setup"] == "turn_on"
+
+
+# What searches the web through Haskap (network.search: haskap), and nothing else, says which plans
+# can search, from the search routes themselves; met once one is connected, saying which. Vane,
+# which does nothing without search, says so and is not called optional; it is no hard need.
+def test_what_searches_says_which_plans_can(world):
+    line = "Web search needs a ChatGPT, Claude, Kimi Code or GLM Coding plan"
+    for i, e in registry.entries().items():
+        found = [f for f in entries_routes.card(e)["feature_needs"] if "Web search" in f["text"]]
+        assert bool(found) == (e.manifest.network.search == "haskap"), i
+        if found:
+            assert found[0]["text"] == line and found[0]["setup"] == "plan", i
+            assert (found[0].get("optional") is False) == (i == "vane"), i
+    vane = entries_routes.card(registry.get("vane"))
+    assert vane["feature_needs"][0]["without"] == "Vane can't answer without it"
+    assert vane["needs"] == []
+    gptr = entries_routes.card(registry.get("gpt-researcher"))
+    assert gptr["feature_needs"][0]["without"] == "GPT Researcher works without it"
+    world["searching"] |= {"Claude", "GLM Coding"}
+    [f] = entries_routes.card(registry.get("vane"))["feature_needs"]
+    assert f["met"] and f["setup"] == ""
+    assert f["done"] == "✓ Web search: Claude or GLM Coding plan connected"
+
+
+# The plans that can search are the search routes' own (harness.providers.search.routes), each by
+# its plan's name; one counts only while it is connected and can search, and connections that
+# cannot be read count as none.
+def test_the_plans_that_can_search_are_the_search_routes(monkeypatch):
+    from harness.providers import accounts as connections
+    from harness.providers import plan_names
+    from harness.providers.search import routes
+
+    none = search_service.plans({})
+    assert [p["name"] for p in none] == [plan_names.PROVIDER[c] for c in routes.SUBSCRIPTION_ROUTES]
+    assert not any(p["available"] for p in none)
+    monkeypatch.setattr(routes, "SUBSCRIPTION_ROUTES", (routes.CLAUDE,))
+    monkeypatch.setattr(routes, "route_for", lambda c, rts=None: SimpleNamespace(
+        available=c == routes.CLAUDE))
+    assert search_service.plans({}) == [{"name": "Claude", "available": True}]
+
+    def unreadable():
+        raise OSError("unreadable")
+
+    monkeypatch.setattr(connections, "routes", unreadable)
+    assert search_service.plans() == [{"name": "Claude", "available": False}]
 
 
 # The order: no requirement first by stars, then those with one by stars, a met one too; those

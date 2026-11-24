@@ -32,6 +32,7 @@ from harness.entries import (
     install,
     install_queue,
     licence_accept,
+    search_service,
     services,
     setup,
     stars,
@@ -107,6 +108,9 @@ def world(monkeypatch, tmp_path):
                                                          if e.manifest.id in state["installed"]
                                                          else None))
     monkeypatch.setattr(install, "removable", lambda e: False)
+    # No plan that can search is connected.
+    monkeypatch.setattr(search_service, "plans", lambda rts=None: [
+        {"name": n, "available": False} for n in ("ChatGPT", "Claude")])
     monkeypatch.setattr(install, "platform_key", lambda: "linux-x64")
     monkeypatch.setattr(setup, "_installed", lambda e: e.manifest.id in state["installed"])
     monkeypatch.setattr(vendor_signins, "signed_in", lambda account, where: where.name == "steamcmd")
@@ -239,6 +243,23 @@ def test_cards_and_view_workflow_say_what_they_need(journey, tmp_path, world):
         assert "*" in got["mark"] and got["color"] == got["accent"] and not got["go"], got
         assert "Telegram" not in got["accounts"] and "Nous Portal" in got["accounts"], got
         _sweep(page, "hermes-workflow")
+        # What searches the web: the same line with the plans that can; GPT Researcher's is
+        # optional, Vane's (which does nothing without search) is not called so. Its View
+        # workflow has it under Needs, and the link there opens Settings, Models.
+        got = page.js("""location.hash = '#catalog/vane';
+            const s = await until(() => document.querySelector('[data-part=entry-workflow-sheet][data-entry=vane]'), 15000);
+            const l = await until(() => s.querySelector('[data-part=catalog-optional-line]'), 15000);
+            const line = id => document.querySelector('[data-part=catalog-card][data-entry=' + id + '] [data-part=catalog-feature-need]').textContent;
+            const facts = [...s.querySelectorAll('[data-part=catalog-credit] dt')].map(d => d.textContent);
+            const got = {vane: line('vane'), gptr: line('gpt-researcher'), facts, line: l.textContent};
+            l.querySelector('[data-part=catalog-optional-go]').click();
+            await until(() => location.hash.startsWith('#settings') && !document.querySelector('[data-part=entry-workflow-sheet]'), 5000);
+            return got""")
+        assert got["vane"] == "Web search needs a ChatGPT or Claude plan.", got
+        assert got["gptr"] == "Optional: web search needs a ChatGPT or Claude plan.", got
+        assert got["facts"][got["facts"].index("Risk") + 1] == "Needs", got
+        assert got["line"] == ("Web search needs a ChatGPT or Claude plan. Vane can't answer "
+                               "without it. Connect one in Settings"), got
         assert not page.errors, page.errors
     finally:
         page.close()

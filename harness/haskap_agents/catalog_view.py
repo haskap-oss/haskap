@@ -478,9 +478,13 @@ def skill_problem(entry_id, skill, *, installed: bool = True, base: Path | None 
         return f"{m.name} is not a skill pack."
     if not any(s.name == skill for s in m.pack.skills):
         return f"{m.name} does not offer the skill {skill!r}."
-    if installed and not pack_installed(e):
-        return f"{m.name} is not installed here. Install it from the Catalog first."
-    return ""
+    return not_installed(e) if installed else ""
+
+
+# Returns: Why an agent cannot use entry ``e`` now, or "": it is not installed on this computer.
+def not_installed(e) -> str:
+    return ("" if pack_installed(e) else
+            f"{e.manifest.name} is not installed here. Install it from the Catalog first.")
 
 
 # A skill pack whose pinned source is not fetched on this computer yet (a new installation,
