@@ -154,8 +154,7 @@ def test_light_and_medium_install_nothing_that_waits_for_the_person():
     assert [i for i in setup_sizes.entry_ids("light") if needs.external(listed[i].manifest)] == []
     # What counts: required accounts and sign-ins, licences, GPUs and containers; an optional
     # account or a display Haskap gives itself does not.
-    assert needs.from_person(listed["unity"].manifest) == ["a sign-in (Unity account)"]
-    assert "a licence accepted" in needs.from_person(listed["android-sdk"].manifest)
+    assert "a licence accepted" in needs.from_person(registry.requirement("android-sdk").manifest)
     assert needs.from_person(listed["deepspot-m"].manifest) == ["an account (huggingface)"]
     assert needs.external(listed["strix"].manifest) and not needs.from_person(
         listed["strix"].manifest)

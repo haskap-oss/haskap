@@ -44,13 +44,15 @@ def test_every_listed_entry_has_its_stars_and_the_day_they_were_read():
     assert set(rows) <= set(registry.entries()), "stars of an entry no longer listed"
 
 
-def test_an_entry_with_no_repository_is_last_and_never_a_default():
-    # A vendor-terms entry (its upstream is its maker's terms page) is recorded with no forge:
-    # it counts as unread, so it is ordered last and setup does not install it by default.
+def test_a_vendor_requirement_has_no_stars_row_and_is_never_a_default():
+    # The Android SDK is a vendor program an entry requires (adapters/index.yaml requirements),
+    # not a card of its own, so it has no stars row, counts as unread, and setup never installs it
+    # by default; no listed card is left without a repository.
     rows = json.loads(stars.DATA.read_text())["entries"]
-    assert rows["android-sdk"]["forge"] is None and rows["android-sdk"]["why"]
+    assert "android-sdk" not in rows
     assert stars.count("android-sdk") is None
     assert "android-sdk" not in stars.defaults(registry.entries())
+    assert all(v["forge"] is not None for v in rows.values())
 
 def test_an_entry_whose_licence_limits_its_use_is_never_a_default():
     # Non-commercial or vendor-terms entries are installed only by name, never by default,

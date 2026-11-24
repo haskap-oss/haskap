@@ -1498,7 +1498,7 @@ def _entry_view(entry_id) -> dict:
         # One the catalog no longer has (harness.entries.leftovers): its name, and that it is gone.
         from harness.entries import leftovers
 
-        return {"entry": {"id": str(entry_id), "name": leftovers.name_of(str(entry_id)),
+        return {"entry": {"id": str(entry_id), "name": str(entry_id),
                           "credit": None, "gone": leftovers.gone(str(entry_id))}}
     from harness.entries import areas
 

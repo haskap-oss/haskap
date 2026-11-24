@@ -226,7 +226,7 @@ def _guest_feature_needs(g, plans, paid: dict | None = None) -> list[dict]:
     if not found or not plans:
         return []
     return [catalog_needs.search_need(g.name, plans, paid=paid,
-                                      required=any(m.network.search_required for m in found))]
+                                      required=g.kind == "researcher" or any(m.network.search_required for m in found))]
 
 
 # Returns: What custom agent ``a`` runs: its own instructions, with the tools its capabilities
@@ -363,8 +363,6 @@ def _entry_name(eid: str) -> str:
         e = registry.get(eid)
     except ValueError:
         return eid
-    if e is None and eid:
-        return f"{eid} (no longer in the catalog)"
     return e.manifest.name if e is not None else eid
 
 

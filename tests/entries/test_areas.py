@@ -113,7 +113,8 @@ NOT_MAIN = {
     # Dev Skills uses it where it is installed and never needs it, so stays in main.
     "android-skills": ("contrib", ("Android SDK",)),
     # (Not listed: a vendor program, adapters/index.yaml requirements.) Google's Android SDK
-    # licence agreement; Android Skills needs it.    "android-sdk": ("non-free", ()),
+    # licence agreement; Android Skills needs it.
+    "android-sdk": ("non-free", ()),
     # CC BY-NC-SA 4.0 (the skill's own licence); it runs on Claude Code, Codex or OpenCode.
     "what-if-oracle": ("non-free", ()),
     # PolyForm Noncommercial 1.0.0 (the skill's own licence); it runs on Claude Code, Codex or
