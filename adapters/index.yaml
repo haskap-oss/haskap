@@ -23,6 +23,8 @@ entries:
   - ui-ux-pro-max
   - impeccable
   - devops-skills
+  - matt-pocock-skills
+  - agent-skills
   # software / teams
   - bernstein
   - ralph-orchestrator
@@ -33,17 +35,14 @@ entries:
   - pynguin
   - mutmut
   # content / video
-  - manim
   - motion-canvas
   - hyperframes
-  - moneyprinter-turbo
   - mlt
   - auto-editor
   - vhs
   - videolingo
   # content / audio
   - kokoro-onnx
-  - podcastfy
   - strudel
   # content / slides
   - ppt-master
@@ -61,16 +60,15 @@ entries:
   - marketing-skills
   - claude-seo
   - anthropic-skills
-  - humanizer
   # games
   - godogen
   - godot-ai
   - gamedev-skills
   - unity
   - android-sdk
-  - steamcmd
   - blender-mcp
   - text-to-cad
+  - claude-code-game-studios
   # research
   - gpt-researcher
   - vane
@@ -102,7 +100,6 @@ entries:
   - bandit
   - trail-of-bits-skills
   - codeql
-  - burp-suite
   - osv-scanner
   - syft
   - trivy

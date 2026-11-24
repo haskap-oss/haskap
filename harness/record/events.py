@@ -3174,8 +3174,8 @@ class AdapterControl(AuditEvent):
     target and why); or what the run noted of its way out and limits as it ran (its
     requests counted by Haskap's meter, its memory, the hosts and public web pages it
     reached and the web limit, its browser's limit and approvals, the hosts its run's inputs
-    named that its way out allowed: hosts_allowed; the version a self-updating program of
-    its account, SteamCMD, updated itself to: self_update; its model cache checked before it
+    named that its way out allowed: hosts_allowed; the version a self-updating program
+    updated itself to: self_update, written only by runs of earlier versions; its model cache checked before it
     started and what it kept after, a file that changed deleted and downloaded again:
     model_cache, harness.entries.entry_cache), each with ``reason`` in words; or a hold
     at one of its own steps' boundaries (step_boundary: the step it

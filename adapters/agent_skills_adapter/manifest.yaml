@@ -1,0 +1,291 @@
+# adapters/agent_skills_adapter/manifest.yaml
+# Purpose: Agent Skills: Addy Osmani's engineering skills (addyosmani/agent-skills), unmodified at
+#   its 0.6.18 release in catalog_upstream/agent-skills, run on a host agent.
+# Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.packs,
+#   harness.entries.run, tests/entries/test_engineering_packs.py.
+#
+# A skill pack (harness.entries.packs): its 26 skills are offered read-only to a host agent
+# entry, which does the work under the host's adapter and Haskap's controls, with its five
+# specialist agents (agents/: code reviewer, security auditor, test engineer, web performance and
+# accessibility auditors) on every host: Claude Code's as its plugin's, Codex's as agent roles and
+# OpenCode's as sub-agents (pack.plugin everywhere).
+# Its ten slash commands are for a person typing (disable-model-invocation): each entry point is
+# the person starting one, and the brief names the command's file its host follows.
+# Node.js 24.21.0 (Haskap's pin, its one installed program) runs its quality gate
+# (constraint-driven-development/scripts/quality-gate.mjs). Its accessibility audit script fetches
+# @axe-core/cli and pa11y with their browsers when it runs, so it is not run here.
+# Its plugin ships no hooks: hooks/*.sh are ones a person adds to their own settings.
+# Kept but not used: its own evaluations, validators and the setup guides for other tools.
+schema: 1
+id: agent-skills
+name: Agent Skills by Addy Osmani
+summary: >-
+  Engineering skills for a whole change: define it, plan it, build it in small tested steps,
+  review it on five axes with specialist reviewers, and check it is ready to ship.
+outcome: Build a change with a senior engineer's discipline
+kind: skill-pack
+shelf: software
+group: skills
+upstream:
+  repo: https://github.com/addyosmani/agent-skills
+  commit: e997ac5b9a74eab332d5e9793bb38a38c8cfdd74
+  tag: "0.6.18"
+  licence: MIT
+  licence_files: [LICENSE]
+  authors: Addy Osmani
+source:
+  path: catalog_upstream/agent-skills
+install:
+  # Node.js 24.21.0 (MIT, this entry's own pin, apart from config/toolchains.yaml's), for its
+  # quality gate, checked against nodejs.org's SHASUMS256.txt.
+  method: release
+  release:
+    linux-x64:
+      url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-x64.tar.xz
+      sha256: fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6
+      unpack: tar.xz
+      to: node
+      strip: 1
+    linux-arm64:
+      url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-arm64.tar.xz
+      sha256: 6ad1325edbdb5649c379b75a237147a666c95d4f9ae8d340fef2d1575d289ad2
+      unpack: tar.xz
+      to: node
+      strip: 1
+    darwin-arm64:
+      url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-darwin-arm64.tar.xz
+      sha256: 6239d4cf92d864487ec8cd3615038f7b67e7f58b77b21cd2f09ea9fbd68065fe
+      unpack: tar.xz
+      to: node
+      strip: 1
+    darwin-x64:
+      url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-darwin-x64.tar.xz
+      sha256: 0ae5a24c24bb7d015cd816c5036b3f90f2945aa872fcf54e58da054753b3a299
+      unpack: tar.xz
+      to: node
+      strip: 1
+  program: node/bin/node
+pack:
+  # Claude Code first: it is the Claude plan's own client; Codex is the ChatGPT plan's.
+  hosts: [claude-code, codex, opencode]
+  # One brief for every entry point, naming the command each starts ({entry_point}).
+  brief: brief.md
+  tools:
+    node: node/bin/node
+  plugin:
+    agents: agents
+    everywhere: true
+  skills:
+    - name: accessibility-engineering
+      path: skills/accessibility-engineering
+      risk: R0
+      note: "Its audit script fetches axe and pa11y when it runs, which a run does not do: it audits by the code and its checklist. The axe-core entry runs axe on your pages."
+    - {name: api-and-interface-design, path: skills/api-and-interface-design, risk: R0}
+    - name: browser-testing-with-devtools
+      path: skills/browser-testing-with-devtools
+      risk: R0
+      note: "It drives Chrome through the Chrome DevTools MCP server, which a run does not have: it uses the project's own browser tests, and says what it could not check."
+    - {name: ci-cd-and-automation, path: skills/ci-cd-and-automation, risk: R1}
+    - {name: code-review-and-quality, path: skills/code-review-and-quality, risk: R0}
+    - {name: code-simplification, path: skills/code-simplification, risk: R1}
+    - {name: constraint-driven-development, path: skills/constraint-driven-development, risk: R1}
+    - {name: context-engineering, path: skills/context-engineering, risk: R0}
+    - {name: debugging-and-error-recovery, path: skills/debugging-and-error-recovery, risk: R1}
+    - {name: deprecation-and-migration, path: skills/deprecation-and-migration, risk: R0}
+    - {name: documentation-and-adrs, path: skills/documentation-and-adrs, risk: R0}
+    - {name: doubt-driven-development, path: skills/doubt-driven-development, risk: R0}
+    - {name: frontend-ui-engineering, path: skills/frontend-ui-engineering, risk: R1}
+    - {name: git-workflow-and-versioning, path: skills/git-workflow-and-versioning, risk: R1}
+    - {name: idea-refine, path: skills/idea-refine, risk: R1}
+    - {name: incremental-implementation, path: skills/incremental-implementation, risk: R1}
+    - {name: interview-me, path: skills/interview-me, risk: R0}
+    - {name: observability-and-instrumentation, path: skills/observability-and-instrumentation, risk: R0}
+    - {name: performance-optimization, path: skills/performance-optimization, risk: R1}
+    - {name: planning-and-task-breakdown, path: skills/planning-and-task-breakdown, risk: R0}
+    - {name: security-and-hardening, path: skills/security-and-hardening, risk: R0}
+    - {name: shipping-and-launch, path: skills/shipping-and-launch, risk: R1}
+    - {name: source-driven-development, path: skills/source-driven-development, risk: R0}
+    - {name: spec-driven-development, path: skills/spec-driven-development, risk: R0}
+    - {name: test-driven-development, path: skills/test-driven-development, risk: R1}
+    - {name: using-agent-skills, path: skills/using-agent-skills, risk: R0}
+entry_points:
+  - id: build
+    summary: >-
+      Builds the change the task asks for in small steps, each tested and checked before the
+      next, following the pack's skills.
+    uses: change
+    inputs:
+      - {name: task, kind: task}
+      # Files from the person's Library, read-only, outside the working copy
+      # (harness.record.library_inputs; harness.entries.run binds them and names
+      # each in the task).
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: change, kind: files}
+    timeout_s: 5400
+  - id: plan
+    summary: >-
+      Writes the specification and breaks it into small tasks with acceptance criteria, asking
+      you what is open, in the working copy.
+    uses: change
+    inputs:
+      - {name: task, kind: task}
+      # Files from the person's Library, read-only, outside the working copy
+      # (harness.record.library_inputs; harness.entries.run binds them and names
+      # each in the task).
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: change, kind: files}
+    timeout_s: 3600
+  - id: review
+    summary: >-
+      Reviews the change or the code on five axes with its specialist reviewers, and writes the
+      findings in the working copy.
+    uses: change
+    inputs:
+      - {name: task, kind: task}
+      # Files from the person's Library, read-only, outside the working copy
+      # (harness.record.library_inputs; harness.entries.run binds them and names
+      # each in the task).
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: change, kind: files}
+    timeout_s: 3600
+  - id: ship
+    summary: >-
+      Checks whether the change is ready: its specialists' reviews, the launch checklist, a go or
+      no-go and a way back, written in the working copy.
+    uses: change
+    inputs:
+      - {name: task, kind: task}
+      # Files from the person's Library, read-only, outside the working copy
+      # (harness.record.library_inputs; harness.entries.run binds them and names
+      # each in the task).
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: change, kind: files}
+    timeout_s: 3600
+network:
+  models: proxy-only
+  search: none
+sandbox:
+  workspace: rw
+compute:
+  local: true
+  machine: true
+  gpu: none
+  memory_mb: 2048
+notices:
+  - >-
+    It drives no browser here: checks in a running page (Chrome DevTools) and its axe and pa11y
+    audit are said as not done. Playwright Test, axe-core and Lighthouse CI are catalog entries.
+  - >-
+    Deploying, pushing and pull requests are your own steps: a run has no sign-in of yours.
+# Delivered by its host's adapter, exactly as the host delivers them (checked by
+# tests/entries/test_skill_packs.py).
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search: recorded
+  risky_commands: hooks
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R1
+  reasons:
+    - Its building and debugging skills run your project's own tests and programs, and two run a script the pack ships; each command is checked first.
+    - "Its commits are in the working copy (git), which you can undo; pushing and deploying need your own sign-in, which a run does not have."
+tests:
+  offline: [tests/entries/test_skill_packs.py, tests/entries/test_engineering_packs.py]
+# Its own steps, from its commands and skills (catalog_upstream/agent-skills: .claude/commands/build.md,
+# spec.md, plan.md, review.md and ship.md; skills/incremental-implementation, test-driven-development,
+# code-review-and-quality and shipping-and-launch; agents/), on your coding agent as this pack's host.
+graph:
+  rows:
+    - id: start
+      label: Start
+      steps:
+        - id: reader
+          kind: agent
+          label: Reads the task
+          note: Your coding agent
+          does: Reads the task, the plan when there is one, and the code around it.
+    - id: slice
+      label: One step
+      steps:
+        - id: test
+          kind: check
+          label: Failing test
+          note: Test first
+          does: Writes a test for the next small step and sees it fail.
+        - id: code
+          kind: agent
+          label: Builds it
+          note: incremental-implementation
+          does: Writes the code for that step alone.
+        - id: verify
+          kind: check
+          label: Checks it
+          note: Tests, build
+          does: Runs the tests, the build and the linter before the next step.
+  loops:
+    - {id: slices, rows: [slice], label: Until the change is done}
+  edges:
+    - {from: reader, to: test}
+    - {from: test, to: code}
+    - {from: code, to: verify}
+    - {from: verify, to: test, back: true, label: The next step}
+    - {from: verify, to: end, label: When every step is done}
+  entry_points:
+    plan:
+      rows:
+        - id: ask
+          label: Define
+          steps:
+            - {id: ask, kind: agent, label: Asks you, note: interview-me, does: Asks what the task leaves open.}
+            - {id: spec, kind: agent, label: Specification, note: spec-driven-development, does: "Writes the objective, the commands, the structure, the style, the tests and the limits."}
+        - id: plan
+          label: Plan
+          steps:
+            - {id: tasks, kind: agent, label: Tasks, note: planning-and-task-breakdown, does: "Breaks it into small tasks in order, each with its acceptance criteria."}
+      edges:
+        - {from: ask, to: spec}
+        - {from: spec, to: tasks}
+    review:
+      rows:
+        - id: read
+          label: Read
+          steps:
+            - {id: reader, kind: agent, label: Reads the change, note: Your coding agent, does: Reads what changed and what it was for.}
+        - id: review
+          label: Review
+          steps:
+            - {id: five, kind: agent, label: Five axes, note: code-reviewer, does: "Correctness, readability, architecture, security and performance."}
+            - {id: special, kind: agent, label: Specialists, note: "Security, speed, access", when: "When the task asks for a security, performance or accessibility review.", when_tag: If asked, does: "Its security, web performance and accessibility auditors, each its own sub-agent."}
+        - id: write
+          label: Write up
+          steps:
+            - {id: report, kind: agent, label: Findings, note: By severity, does: Writes each finding with its severity and where it is.}
+      edges:
+        - {from: reader, to: [five, special]}
+        - {from: five, to: report}
+        - {from: special, to: report}
+    ship:
+      rows:
+        - id: fan
+          label: Side by side
+          steps:
+            - {id: code, kind: agent, label: Code reviewer, does: Reviews the change on five axes.}
+            - {id: sec, kind: agent, label: Security auditor, does: Looks for vulnerabilities and models threats.}
+            - {id: test, kind: agent, label: Test engineer, does: Finds what is not tested.}
+        - id: merge
+          label: Decide
+          steps:
+            - {id: check, kind: check, label: Launch checklist, note: shipping-and-launch, does: "Accessibility, infrastructure, documentation and monitoring."}
+            - {id: go, kind: agent, label: Go or no-go, note: And a way back, does: "Puts the reports together into one decision, its blockers and a rollback plan."}
+      edges:
+        - {from: code, to: check}
+        - {from: sec, to: check}
+        - {from: test, to: check}
+        - {from: check, to: go}

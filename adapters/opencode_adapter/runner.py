@@ -148,7 +148,8 @@ def config(ctx, skill_folder: Path | None = None, notes: Path | None = None) -> 
 
 
 # Returns: {"agents": ..., "commands": ...} for a run of a pack of several Claude Code plugins
-#   (pack.plugins, harness.entries.packs.pack_plugins): each plugin's sub-agents as its agents
+#   (pack.plugins, or a plugin whose agents are given everywhere:
+#   harness.entries.packs.role_sets): each plugin's sub-agents as its agents
 #   ("<plugin>/<agent>", sub-agents only, their Markdown body their system prompt, no model or
 #   permission of their own beyond refusing the shell or edits an agent's tools leave out: an
 #   agent only ever narrows what the run allows) and each plugin's slash commands as its
@@ -158,7 +159,7 @@ def plugin_parts(ctx) -> dict:
     from harness.entries import packs, registry
 
     pack = registry.get(ctx.pack) if getattr(ctx, "pack", "") else None
-    plugins = packs.pack_plugins(pack) if pack is not None else ()
+    plugins = packs.role_sets(pack) if pack is not None else ()
     agents, commands = {}, {}
     for p in plugins:
         for f in sorted(p.agents.glob("*.md")) if p.agents is not None else ():
@@ -167,7 +168,8 @@ def plugin_parts(ctx) -> dict:
                 continue
             agents[f"{p.name}/{fm['name']}"] = {
                 "description": str(fm["description"]), "mode": "subagent",
-                "system": packs.body(f), **_narrowed(fm.get("tools"))}
+                "system": packs.body(f),
+                **_narrowed(fm.get("tools"), fm.get("disallowedTools"))}
         for f in sorted(p.commands.glob("*.md")) if p.commands is not None else ():
             fm = packs.frontmatter(f)
             commands[f"{p.name}:{f.stem}"] = {
@@ -178,12 +180,17 @@ def plugin_parts(ctx) -> dict:
 
 
 # Returns: {"permissions": [...]} refusing the shell and edits to an agent whose Claude Code
-#   ``tools`` (a list, or names split by commas or spaces) leave them out; {} for an agent
-#   that names none (it has the run's tools).
-def _narrowed(tools) -> dict:
-    if not tools:
+#   ``tools`` (a list, or names split by commas or spaces) leave them out, or whose
+#   ``disallowedTools`` names them; {} for an agent that names none (it has the run's tools).
+def _narrowed(tools, refused=None) -> dict:
+    if not tools and not refused:
         return {}
-    names = set(tools if isinstance(tools, list) else str(tools).replace(",", " ").split())
+
+    def words(v) -> set[str]:
+        return set(v if isinstance(v, list) else str(v or "").replace(",", " ").split())
+
+    names = words(tools) if tools else {"Bash", "Edit", "Write"}
+    names -= words(refused)
     deny = ([] if "Bash" in names else ["shell"]) + \
         ([] if names & {"Edit", "Write", "MultiEdit", "NotebookEdit"} else ["edit"])
     return {"permissions": [{"action": a, "resource": "*", "effect": "deny"} for a in deny]} \

@@ -270,7 +270,7 @@ def plan_form(state, cid: str, version: int | None = None) -> tuple[int, dict]:
             blockers.append(install_blocker(m.name, card["install"], card["size"]))
         why_signin = vendor_signins.blocker(e)
         if why_signin and m.id not in signing:
-            # A required sign-in with its vendor (Unity, Steam, Burp Suite): Start waits, and
+            # A required sign-in with its vendor (Unity): Start waits, and
             # the card offers Sign in with its steps (harness.entries.vendor_signin_session).
             signing[m.id] = len(blockers)
             blockers.append(why_signin)
@@ -398,7 +398,7 @@ def plan_form(state, cid: str, version: int | None = None) -> tuple[int, dict]:
         if said:
             blockers.append(said)
     # The accounts its steps need that are not connected: an entry's required ones, and those
-    # a step's own task needs (MoneyPrinterTurbo's "footage: pexels"): Start waits, each with
+    # a step's own task needs (GPT Researcher's "images: modelslab"): Start waits, each with
     # Connect in place. The optional ones are listed on one quiet line.
     needed = accounts_missing(s["entry"] for s in steps)
     for n in needed:
@@ -511,8 +511,8 @@ def accounts_missing(entry_ids, required: bool = True) -> list[dict]:
 
 # Returns: The accounts a run of entry ``e``'s entry point ``point`` on ``task`` needs that
 #   the person has not connected, as its adapter reads the task (its runner's
-#   accounts_needed(task) -> [(account id, what for)]: MoneyPrinterTurbo's "footage: pexels",
-#   Podcastfy's "voices: elevenlabs", GPT Researcher's "images: modelslab"): [{"account"
+#   accounts_needed(task) -> [(account id, what for)]: GPT Researcher's "images: modelslab"):
+#   [{"account"
 #   (its status), "for", "words" (the blocker, in plain words)}]; [] when it needs none, its
 #   adapter says nothing of it, or the task cannot be read (its run then says why).
 def task_accounts_missing(e, point: str, task: str) -> list[dict]:
@@ -540,7 +540,7 @@ def task_accounts_missing(e, point: str, task: str) -> list[dict]:
 # Returns: The accounts a plan's run would use that bill the person's own account, outside
 #   Haskap's spending limit: each connected billed account its steps' entries declare, and
 #   each billed account a step needs (``needed``): [{"entry", "name", "account",
-#   "account_name"}] once each, and "words" on the first ({"rows": [...], "words": "ElevenLabs
+#   "account_name"}] once each, and "words" on the first ({"rows": [...], "words": "its
 #   is billed to your account, outside your spending limit."}).
 def outside_limit(steps: list[dict], needed: list[dict]) -> dict:
     from harness.entries import accounts, registry

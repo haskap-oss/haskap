@@ -493,13 +493,16 @@ def _accounts_of(m) -> list[dict]:
 
 # Returns: GET /api/catalog: {"shelves": [{"id", "title", "short", "blurb", "count", "groups": [{"id",
 #   "title", "entries": [card ids]}] (one group with id "" on a shelf without groups),
-#   "entries": [card ids]}], "entries": [card], "unreadable": [{"id", "why"}]}: the shelves in
+#   "entries": [card ids]}], "entries": [card], "left_behind": [{"id", "name", "installed",
+#   "signin", "bytes", "size"}] (entries no longer in the catalog that left something here:
+#   harness.entries.leftovers), "unreadable": [{"id", "why"}]}: the shelves in
 #   their order (harness.entries.shelves), each entry on the shelf and group its manifest names,
 #   each group's entries in the catalog's order (harness.ui.catalog_needs.order): those with no
 #   hard requirement first, then those with one (a sign-in, account, licence or GPU it can't
 #   work without, met or not), each part by GitHub stars, most first (one whose stars were not
 #   read last in its part, in the order adapters/index.yaml lists them).
 def catalog() -> dict:
+    from harness.entries import leftovers, sizes
     from harness.entries import shelves as shelf_defs
     from harness.ui import catalog_needs
 
@@ -519,7 +522,8 @@ def catalog() -> dict:
                         "count": len(on),
                         "groups": groups,
                         "entries": [i for g in groups for i in g["entries"]]})
-    return {"shelves": shelves, "entries": cards,
+    left = [{**x, "size": sizes.words(x["bytes"])} for x in leftovers.found()]
+    return {"shelves": shelves, "entries": cards, "left_behind": left,
             "unreadable": [{"id": i, "why": w[:300]} for i, w in bad.items()]}
 
 
@@ -935,6 +939,12 @@ def post(handler, path: str, body: dict) -> bool:
             handler._json(404, {"error": "There is no such entry in the catalog."})
             return True
         handler._json(*install_queue.uninstall(eid, runs_using(handler.state, eid)))
+        return True
+    m = re.match(r"^/api/catalog/([^/]+)/remove-leftover$", path)
+    if m:
+        from harness.entries import leftovers
+
+        handler._json(*leftovers.remove(unquote(m.group(1))))
         return True
     if path == "/api/request-limit":
         handler._json(*_save_request_limit(handler, body))

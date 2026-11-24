@@ -1,0 +1,407 @@
+# adapters/claude_code_game_studios_adapter/manifest.yaml
+# Purpose: Claude Code Game Studios: Donchitos' game-studio template for coding agents
+#   (Donchitos/Claude-Code-Game-Studios), unmodified at its v1.3.0 release in
+#   catalog_upstream/claude-code-game-studios, run on a host agent: one brief and a playable browser
+#   game from an idea, changed and grown after, or its studio of 49 agents on a project.
+# Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.packs,
+#   harness.entries.run, tests/entries/test_game_studios_pack.py.
+#
+# It is a project template: its skills run scripts and read files by their place in the project
+# (.claude/scripts, .claude/genres, project.yaml). So its host works in the working copy with the
+# template's own .claude/ folder put there by the adapter's open.sh (from the run's copy of the
+# pinned source, pack.workdir), in a folder git ignores, so none of it is in the change; a
+# project's own files are never replaced. project.yaml, the brief, the game and its documents are
+# the project's and are kept.
+# Its settings.json is left out, as Haskap gives a run no project settings: its permission rules
+# are Haskap's checks' to make, and its 15 hooks (warnings on commits, writes and reads, session
+# notes, an agent log) are off on every host. They only warn, but for two: whole reads of very long
+# design documents and commits of unreadable data files, which the brief states instead.
+# Its 49 agents are given on every host (pack.plugin everywhere): Claude Code's as a plugin's
+# sub-agents, Codex's as agent roles and OpenCode's as sub-agents, each on the run's model
+# whatever it names, with only fewer tools than the run.
+# 73 of its 78 skills are offered. Not offered: changelog, help and settings (old names that only point
+# to their new ones), and skill-test and skill-improve (they test and rewrite the template
+# itself). Five are started by a person (disable-model-invocation): the brief names their files.
+# Its browser is the pinned Chrome Headless Shell 156 (its page-shot.sh finds it on the PATH), its
+# Node 24.21.0 Haskap's pin, for its one-shot checks, three.js bundling and web projects, whose
+# packages come from npm's registry at exact versions its own scripts and lockfiles name
+# (network.hosts), checked as any change's dependencies are. Its update check is off (CI).
+# Godot projects use Game Dev Skills' Godot where the person installed it (pack.companions).
+schema: 1
+id: claude-code-game-studios
+name: Claude Code Game Studios
+summary: >-
+  Makes a game from your idea: a few questions, a one-page brief, then a playable browser game it
+  plays and looks at before you get it. Change it, grow it into a project, or work as a studio of
+  49 specialist agents.
+outcome: Make me a game I can play, then grow it
+kind: skill-pack
+shelf: games
+group: games
+upstream:
+  repo: https://github.com/Donchitos/Claude-Code-Game-Studios
+  commit: abc0de79d6ceb0b5d7aa693945849b3937afbe6a
+  tag: v1.3.0
+  licence: MIT
+  licence_files: [LICENSE]
+  authors: Donchitos
+source:
+  path: catalog_upstream/claude-code-game-studios
+install:
+  # Node.js 24.21.0 (MIT, this entry's own pin, apart from config/toolchains.yaml's), checked
+  # against nodejs.org's SHASUMS256.txt.
+  method: release
+  release:
+    linux-x64:
+      url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-x64.tar.xz
+      sha256: fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6
+      unpack: tar.xz
+      to: node
+      strip: 1
+    linux-arm64:
+      url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-arm64.tar.xz
+      sha256: 6ad1325edbdb5649c379b75a237147a666c95d4f9ae8d340fef2d1575d289ad2
+      unpack: tar.xz
+      to: node
+      strip: 1
+    darwin-arm64:
+      url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-darwin-arm64.tar.xz
+      sha256: 6239d4cf92d864487ec8cd3615038f7b67e7f58b77b21cd2f09ea9fbd68065fe
+      unpack: tar.xz
+      to: node
+      strip: 1
+    darwin-x64:
+      url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-darwin-x64.tar.xz
+      sha256: 0ae5a24c24bb7d015cd816c5036b3f90f2945aa872fcf54e58da054753b3a299
+      unpack: tar.xz
+      to: node
+      strip: 1
+  program: node/bin/node
+  # Chrome Headless Shell 156.0.8078.4 (the other entries' pin), which plays and pictures games.
+  extra:
+    linux-x64:
+      - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/linux64/chrome-headless-shell-linux64.zip
+        sha256: c3e50596aef52c58f8fda3c6b3411c33d34c88b177b3ed1c2243359fd3b8ba20
+        unpack: zip
+        to: browser
+        strip: 1
+    linux-arm64:
+      - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/linux-arm64/chrome-headless-shell-linux-arm64.zip
+        sha256: 81ab9d4d3c301dc5fdfb6c541b9e6632b16fc819a6a854460f40a76fe2b2c476
+        unpack: zip
+        to: browser
+        strip: 1
+    darwin-x64:
+      - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/mac-x64/chrome-headless-shell-mac-x64.zip
+        sha256: 8a9e4a32ba5b1a796f8b16d01896e355cf6662544d9743296394fd999d782331
+        unpack: zip
+        to: browser
+        strip: 1
+    darwin-arm64:
+      - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/mac-arm64/chrome-headless-shell-mac-arm64.zip
+        sha256: 94e4337b70cbc5638f0935fbc46b9f242bc7416f657e3fbe924baf348404b53d
+        unpack: zip
+        to: browser
+        strip: 1
+pack:
+  # Claude Code first: it is the Claude plan's own client; Codex is the ChatGPT plan's.
+  hosts: [claude-code, codex, opencode]
+  # One brief for every entry point, naming what each starts ({entry_point}).
+  brief: brief.md
+  tools:
+    node: node/bin/node
+    npm: node/bin/npm
+    npx: node/bin/npx
+    chrome-headless-shell: browser/chrome-headless-shell
+  # Its own documented switches: the browser its checks use is the pinned one (open.sh's
+  # .claude/haskap-browser, which starts it without a sandbox inside the run's); no
+  # update check (it is off when CI is set), no npm notices.
+  env:
+    CI: "1"
+    PAGE_SHOT_BROWSER: .claude/haskap-browser
+    NPM_CONFIG_UPDATE_NOTIFIER: "false"
+    NPM_CONFIG_FUND: "false"
+    NPM_CONFIG_AUDIT: "false"
+  # The run's own copy of the template, with the script that opens the studio in a working copy.
+  workdir:
+    name: game-studio
+    files:
+      haskap-open.sh: open.sh
+  plugin:
+    agents: .claude/agents
+    everywhere: true
+  companions: [gamedev-skills]
+  companion_uses:
+    gamedev-skills: Godot games
+  skills:
+    - {name: adopt, path: .claude/skills/adopt, risk: R1}
+    - {name: architecture-decision, path: .claude/skills/architecture-decision, risk: R1}
+    - {name: architecture-review, path: .claude/skills/architecture-review, risk: R1}
+    - {name: art-bible, path: .claude/skills/art-bible, risk: R0}
+    - {name: asset-audit, path: .claude/skills/asset-audit, risk: R1}
+    - {name: asset-spec, path: .claude/skills/asset-spec, risk: R0}
+    - {name: balance-check, path: .claude/skills/balance-check, risk: R0}
+    - {name: brainstorm, path: .claude/skills/brainstorm, risk: R0}
+    - {name: bug-report, path: .claude/skills/bug-report, risk: R0}
+    - {name: bug-triage, path: .claude/skills/bug-triage, risk: R1}
+    - {name: code-review, path: .claude/skills/code-review, risk: R1}
+    - {name: consistency-check, path: .claude/skills/consistency-check, risk: R1}
+    - {name: content-audit, path: .claude/skills/content-audit, risk: R1}
+    - {name: create-architecture, path: .claude/skills/create-architecture, risk: R1}
+    - {name: create-control-manifest, path: .claude/skills/create-control-manifest, risk: R1}
+    - {name: create-epics, path: .claude/skills/create-epics, risk: R1}
+    - {name: create-stories, path: .claude/skills/create-stories, risk: R1}
+    - {name: cut, path: .claude/skills/cut, risk: R1}
+    - {name: day-one-patch, path: .claude/skills/day-one-patch, risk: R1}
+    - {name: design-review, path: .claude/skills/design-review, risk: R0}
+    - {name: design-system, path: .claude/skills/design-system, risk: R1}
+    - {name: dev-story, path: .claude/skills/dev-story, risk: R1}
+    - {name: estimate, path: .claude/skills/estimate, risk: R0}
+    - {name: gate-check, path: .claude/skills/gate-check, risk: R1}
+    - {name: hotfix, path: .claude/skills/hotfix, risk: R1}
+    - {name: launch-checklist, path: .claude/skills/launch-checklist, risk: R1}
+    - name: localize
+      path: .claude/skills/localize
+      risk: R1
+      note: "Its recording and translation services need your own accounts, which a run does not have: it prepares the files."
+    - {name: map-systems, path: .claude/skills/map-systems, risk: R0}
+    - {name: milestone-review, path: .claude/skills/milestone-review, risk: R0}
+    - {name: next-step, path: .claude/skills/next-step, risk: R1}
+    - {name: onboard, path: .claude/skills/onboard, risk: R1}
+    - {name: patch-notes, path: .claude/skills/patch-notes, risk: R0}
+    - {name: perf-profile, path: .claude/skills/perf-profile, risk: R1}
+    - {name: playtest-report, path: .claude/skills/playtest-report, risk: R0}
+    - {name: project-settings, path: .claude/skills/project-settings, risk: R1}
+    - {name: project-stage-detect, path: .claude/skills/project-stage-detect, risk: R1}
+    - {name: propagate-design-change, path: .claude/skills/propagate-design-change, risk: R1}
+    - {name: prototype, path: .claude/skills/prototype, risk: R1}
+    - {name: qa-plan, path: .claude/skills/qa-plan, risk: R1}
+    - {name: quick-design, path: .claude/skills/quick-design, risk: R0}
+    - {name: regression-suite, path: .claude/skills/regression-suite, risk: R1}
+    - {name: release-checklist, path: .claude/skills/release-checklist, risk: R1}
+    - {name: retrospective, path: .claude/skills/retrospective, risk: R0}
+    - {name: reverse-document, path: .claude/skills/reverse-document, risk: R1}
+    - {name: review-all-gdds, path: .claude/skills/review-all-gdds, risk: R1}
+    - {name: scope-check, path: .claude/skills/scope-check, risk: R0}
+    - {name: security-audit, path: .claude/skills/security-audit, risk: R1}
+    - name: setup-engine
+      path: .claude/skills/setup-engine
+      risk: R1
+      note: "The web needs nothing more. Godot runs here when Game Dev Skills is installed; Unity and Unreal projects are written but not built here."
+    - {name: smoke-check, path: .claude/skills/smoke-check, risk: R1}
+    - {name: soak-test, path: .claude/skills/soak-test, risk: R1}
+    - {name: sprint-plan, path: .claude/skills/sprint-plan, risk: R1}
+    - {name: sprint-status, path: .claude/skills/sprint-status, risk: R0}
+    - {name: start, path: .claude/skills/start, risk: R1}
+    - {name: story-done, path: .claude/skills/story-done, risk: R1}
+    - {name: story-readiness, path: .claude/skills/story-readiness, risk: R0}
+    - {name: team-audio, path: .claude/skills/team-audio, risk: R1}
+    - {name: team-combat, path: .claude/skills/team-combat, risk: R1}
+    - {name: team-level, path: .claude/skills/team-level, risk: R1}
+    - {name: team-live-ops, path: .claude/skills/team-live-ops, risk: R1}
+    - {name: team-narrative, path: .claude/skills/team-narrative, risk: R1}
+    - {name: team-polish, path: .claude/skills/team-polish, risk: R1}
+    - {name: team-qa, path: .claude/skills/team-qa, risk: R1}
+    - {name: team-release, path: .claude/skills/team-release, risk: R1}
+    - {name: team-ui, path: .claude/skills/team-ui, risk: R1}
+    - {name: tech-debt, path: .claude/skills/tech-debt, risk: R1}
+    - {name: test-evidence-review, path: .claude/skills/test-evidence-review, risk: R1}
+    - {name: test-flakiness, path: .claude/skills/test-flakiness, risk: R1}
+    - {name: test-helpers, path: .claude/skills/test-helpers, risk: R1}
+    - {name: test-setup, path: .claude/skills/test-setup, risk: R1}
+    - {name: ux-design, path: .claude/skills/ux-design, risk: R1}
+    - {name: ux-review, path: .claude/skills/ux-review, risk: R0}
+    - {name: vertical-slice, path: .claude/skills/vertical-slice, risk: R1}
+    - {name: write-changelog, path: .claude/skills/write-changelog, risk: R0}
+entry_points:
+  - id: make-game
+    summary: >-
+      Makes a playable browser game from the idea: a few questions, a one-page brief, the game,
+      then it plays and pictures it before handing it over.
+    uses: change
+    inputs:
+      - {name: task, kind: task}
+      # Files from the person's Library, read-only, outside the working copy
+      # (harness.record.library_inputs; harness.entries.run binds them and names
+      # each in the task).
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: game, kind: files}
+      - {name: build, kind: game-build, glob: web/index.html}
+      - {name: screenshot, kind: image, glob: screenshot.png, required: false}
+    timeout_s: 5400
+  - id: change-game
+    summary: >-
+      Changes a browser game in the working copy as the task asks, or grows it into a web project
+      a feature at a time, and plays it again.
+    uses: change
+    inputs:
+      - {name: task, kind: task}
+      # Files from the person's Library, read-only, outside the working copy
+      # (harness.record.library_inputs; harness.entries.run binds them and names
+      # each in the task).
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: game, kind: files}
+      - {name: build, kind: game-build, glob: web/index.html}
+      - {name: screenshot, kind: image, glob: screenshot.png, required: false}
+    timeout_s: 5400
+  - id: studio
+    summary: >-
+      Does the studio work the task asks with its specialist agents (design documents, art bible,
+      architecture, stories, reviews, test and release plans) in the working copy.
+    uses: change
+    inputs:
+      - {name: task, kind: task}
+      # Files from the person's Library, read-only, outside the working copy
+      # (harness.record.library_inputs; harness.entries.run binds them and names
+      # each in the task).
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: game, kind: files}
+    timeout_s: 5400
+network:
+  models: proxy-only
+  search: none
+  # three.js, esbuild and a web project's packages, at the exact versions its scripts and
+  # lockfiles name.
+  hosts: [registry.npmjs.org]
+sandbox:
+  workspace: rw
+compute:
+  local: true
+  machine: true
+  gpu: none
+  # A headless browser playing the game beside its host.
+  memory_mb: 4096
+notices:
+  - >-
+    Its Claude Code hooks (warnings on commits, writes and reads, session notes) are off: they
+    are settings of a project opened in Claude Code, which Haskap gives no run. Its 49 agents and
+    its skills work on every host.
+  - >-
+    Unity and Unreal projects are designed and written but not built or run here. Publishing a
+    game (itch.io, Steam) is your own step.
+# Delivered by its host's adapter, exactly as the host delivers them (checked by
+# tests/entries/test_skill_packs.py).
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search: recorded
+  risky_commands: hooks
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R1
+  reasons:
+    - Its skills run the scripts it bundles, a headless browser and the game it makes, in the sandbox; each command is checked first.
+    - "A 3D or grown game installs packages from npm's registry, each connection recorded and each package checked as a change's dependencies are."
+    - Its agents only ever have fewer tools than the run, on the run's model.
+tests:
+  offline: [tests/entries/test_skill_packs.py, tests/entries/test_game_studios_pack.py]
+# Its own steps, from its /prototype skill (catalog_upstream/claude-code-game-studios/.claude/skills/
+# prototype: One-shot 1 to 5 and their references; scripts/one-shot-check.sh, one-shot-run.sh and
+# page-shot.sh), and for the studio its team and review skills. Its questions to you are asked on
+# the run page (harness.entries.ask_person, brief.md).
+graph:
+  rows:
+    - id: ask
+      label: Ask
+      steps:
+        - id: ask
+          kind: agent
+          label: A few questions
+          note: From the genre's sheet
+          does: Asks one round of questions about the game, each with a usual answer.
+    - id: brief
+      label: Brief
+      steps:
+        - id: brief
+          kind: agent
+          label: One-page brief
+          note: You say Build it
+          does: Writes the brief in your words and shows it to you before anything is built.
+    - id: build
+      label: Build
+      steps:
+        - id: build
+          kind: agent
+          label: Builds the game
+          note: One HTML folder
+          does: Builds the browser game from the brief alone, its values in one file.
+    - id: play
+      label: Play
+      steps:
+        - id: play
+          kind: check
+          label: Plays it
+          note: Headless browser
+          does: Plays it with scripted keys, takes pictures, and lists text, freeze and error problems.
+        - id: look
+          kind: check
+          label: Checks the brief
+          note: Line by line
+          does: "Marks every line of the brief built, missing, broken or not assessed."
+    - id: hand
+      label: Hand over
+      steps:
+        - id: hand
+          kind: tool
+          label: Shared build
+          note: one-shot-share.sh
+          does: Makes the clean copy you play, with a screenshot.
+  loops:
+    - {id: fix, rows: [build, play], label: One round of fixes}
+  edges:
+    - {from: ask, to: brief}
+    - {from: brief, to: build}
+    - {from: build, to: play}
+    - {from: play, to: look}
+    - {from: look, to: build, back: true, label: "One round of fixes"}
+    - {from: look, to: hand, label: When it plays}
+  entry_points:
+    change-game:
+      rows:
+        - id: read
+          label: Read
+          steps:
+            - {id: read, kind: agent, label: Reads the game, note: And its brief, does: Reads the game and what you said to keep and to avoid.}
+        - id: change
+          label: Change
+          steps:
+            - {id: change, kind: agent, label: One change, note: Or one feature, does: Makes the change or the next feature alone.}
+        - id: play
+          label: Play
+          steps:
+            - {id: play, kind: check, label: Plays it again, note: The same seeded run, does: Plays the same run again and shows what changed.}
+        - id: hand
+          label: Hand over
+          steps:
+            - {id: hand, kind: tool, label: Shared build, does: Makes the clean copy you play.}
+      loops:
+        - {id: fix, rows: [change, play], label: Until it plays}
+      edges:
+        - {from: read, to: change}
+        - {from: change, to: play}
+        - {from: play, to: change, back: true, label: It broke something}
+        - {from: play, to: hand, label: When it plays}
+    studio:
+      rows:
+        - id: read
+          label: Read
+          steps:
+            - {id: read, kind: agent, label: Reads the project, note: project.yaml, does: Reads the project's settings and stage and picks the skill that fits.}
+        - id: work
+          label: Work
+          steps:
+            - {id: lead, kind: agent, label: Leads and specialists, note: The skill's team, when: When the skill is a team's., when_tag: If a team, does: Its directors and specialists each take their part.}
+            - {id: write, kind: agent, label: Writes it, note: From its templates, does: "Writes the document, story or code from the studio's templates."}
+        - id: review
+          label: Review
+          steps:
+            - {id: gate, kind: check, label: Director's review, note: By the project's rigor, when: When the project's settings ask for it., when_tag: If set, does: Reviews it at the gate the settings name.}
+      edges:
+        - {from: read, to: [lead, write]}
+        - {from: lead, to: write}
+        - {from: write, to: gate}

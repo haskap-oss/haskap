@@ -335,10 +335,10 @@ def test_a_run_that_needed_a_connection_offers_connect_in_place(journey, tmp_pat
     monkeypatch.setattr(run_connect, "_connected", lambda pid: False)
     state = journey["state"]
     state.host_runs_root = tmp_path / "host-runs"
-    d = _waiting(state.host_runs_root, "host-20261120-100000-cccccc", entry="podcastfy")
+    d = _waiting(state.host_runs_root, "host-20261120-100000-cccccc", entry="ppt-master")
     (d / "host" / "status.json").write_text(json.dumps({
         "status": "ended", "outcome": "failed",
-        "detail": "Podcastfy failed: its ElevenLabs voices need your ElevenLabs account"}))
+        "detail": "ppt-master failed: its ElevenLabs voices need your ElevenLabs account"}))
     (d / "proxy.jsonl").write_text(json.dumps({"status": 403, "reason": images.CONNECT}) + "\n")
     page = _page(journey, tmp_path)
     try:
@@ -351,7 +351,7 @@ def test_a_run_that_needed_a_connection_offers_connect_in_place(journey, tmp_pat
                                                  ("provider", "openai"),
                                                  ("provider", "openrouter")], rows
         lead = page.js("return document.querySelector('[data-part=entry-run-connect]').innerText")
-        assert lead == "Podcastfy needs your ElevenLabs account.", lead
+        assert lead == "ppt-master needs your ElevenLabs account.", lead
         assert rows[0][2] == "Connect ElevenLabs" and "It also asked for OpenAI" in rows[1][2], rows
         page.size(390, 844)
         assert not page.js("return document.documentElement.scrollWidth > innerWidth + 1")

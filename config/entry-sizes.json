@@ -9,6 +9,15 @@
    "pin": "36b22af2ff7b",
    "source": 50118656
   },
+  "agent-skills": {
+   "basis": "measured",
+   "bytes": 220262400,
+   "images": 0,
+   "install": 217481216,
+   "measured": "2026-11-24",
+   "pin": "e997ac5b9a74-0cd2b03e8eb2",
+   "source": 2781184
+  },
   "aide": {
    "basis": "measured",
    "bytes": 1295904768,
@@ -93,12 +102,6 @@
    "pin": "e717df1839a2-f04e0cb33c17",
    "source": 983040
   },
-  "burp-suite": {
-   "basis": "unknown",
-   "bytes": null,
-   "measured": "2026-11-21",
-   "why": "It is not installed on the computer its size was measured on, and its downloads are pinned by hash; their sizes alone leave out what unpacking adds."
-  },
   "claude-code": {
    "basis": "measured",
    "bytes": 373055488,
@@ -107,6 +110,15 @@
    "measured": "2026-11-20",
    "pin": "claude-code-2.1.328-linux-x64",
    "source": 0
+  },
+  "claude-code-game-studios": {
+   "basis": "measured",
+   "bytes": 513249280,
+   "images": 0,
+   "install": 503521280,
+   "measured": "2026-11-24",
+   "pin": "abc0de79d6ce-97d1de505970",
+   "source": 9728000
   },
   "claude-seo": {
    "basis": "measured",
@@ -300,15 +312,6 @@
    "pin": "caafe5389ae5-ca7537e6399f",
    "source": 125779968
   },
-  "humanizer": {
-   "basis": "measured",
-   "bytes": 155648,
-   "images": 0,
-   "install": 0,
-   "measured": "2026-11-20",
-   "pin": "a32f24407364",
-   "source": 155648
-  },
   "hyperframes": {
    "basis": "measured",
    "bytes": 1217859584,
@@ -357,15 +360,6 @@
    "pin": "2bba271688c1-fb511390e677",
    "source": 7233536
   },
-  "manim": {
-   "basis": "measured",
-   "bytes": 1539088384,
-   "images": 1479680000,
-   "install": 38236160,
-   "measured": "2026-11-20",
-   "pin": "16ea443e2a5f-a8514280313c",
-   "source": 21172224
-  },
   "markdownlint-cli2": {
    "basis": "measured",
    "bytes": 145547264,
@@ -393,6 +387,15 @@
    "pin": "7c07e0584ba8-6a6353bee4b1",
    "source": 10276864
   },
+  "matt-pocock-skills": {
+   "basis": "measured",
+   "bytes": 1626112,
+   "images": 0,
+   "install": 0,
+   "measured": "2026-11-24",
+   "pin": "d1478fcb140d",
+   "source": 1626112
+  },
   "mermaid-cli": {
    "basis": "measured",
    "bytes": 857657344,
@@ -419,15 +422,6 @@
    "measured": "2026-11-20",
    "pin": "11e84ecf42e1",
    "source": 14069760
-  },
-  "moneyprinter-turbo": {
-   "basis": "measured",
-   "bytes": 470556672,
-   "images": 0,
-   "install": 468045824,
-   "measured": "2026-11-20",
-   "pin": "8b0206be2c79-bd631aff85bc",
-   "source": 2510848
   },
   "motion-canvas": {
    "basis": "measured",
@@ -554,15 +548,6 @@
    "measured": "2026-11-20",
    "pin": "9af7bfd0bc47",
    "source": 774144
-  },
-  "podcastfy": {
-   "basis": "measured",
-   "bytes": 1109315584,
-   "images": 0,
-   "install": 1107881984,
-   "measured": "2026-11-20",
-   "pin": "cc3b30c08312-3f2735ec3633",
-   "source": 1433600
   },
   "ppt-master": {
    "basis": "earlier-pin",
@@ -696,15 +681,6 @@
    "measured": "2026-11-20",
    "pin": "0019fa14d12f-d3683b15bdce",
    "source": 5980160
-  },
-  "steamcmd": {
-   "basis": "measured",
-   "bytes": 11563008,
-   "images": 0,
-   "install": 11563008,
-   "measured": "2026-11-21",
-   "pin": "terms20260910-6ed3a6e37a1d",
-   "source": 0
   },
   "strix": {
    "basis": "measured",

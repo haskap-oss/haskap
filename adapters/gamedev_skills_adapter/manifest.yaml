@@ -36,11 +36,9 @@
 # * unity-* (9): the Unity editor is not open source and runs on the person's own Unity licence,
 #   so these skills are the catalog's Unity entry (adapters/unity_adapter, non-free: Unity's
 #   terms), which gives them from this pack's pinned source with the editor and Unity Hub.
-# * steam-publish: SteamCMD is Valve's own program under the Steam Subscriber Agreement, so this
-#   skill is the catalog's SteamCMD entry (adapters/steamcmd_adapter, non-free), which gives it
-#   from this pack's pinned source with SteamCMD's pinned bootstrapper (it updates itself in a
-#   folder of its own, its version recorded on each run) and the person's own Steam sign-in.
 # Not offered here (each the reason):
+# * steam-publish: it uploads builds with SteamCMD, Valve's own program under the Steam
+#   Subscriber Agreement, which Haskap does not include.
 # * unreal-* (6): Unreal Engine is downloadable only after signing in with an Epic Games account
 #   linked to GitHub, under a licence that forbids redistributing it.
 # * The router: it routes to every skill, including those above.

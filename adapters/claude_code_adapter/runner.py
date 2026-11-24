@@ -154,6 +154,7 @@ class _Runner:
     client_env = CLIENT_ENV
 
     def prepare(self, ctx):
+        from harness.entries import packs
         from harness.subscription import claude_code as cc
         from harness.subscription import claude_runtime
 
@@ -204,6 +205,10 @@ class _Runner:
             # pinned source, as the plugin ships them (harness.entries.packs.plugin_parts).
             pack_ro = (*pack_ro, *skills.link_plugin_parts(ctx.pack, plugin, shared))
             tools, pack_args = (*TOOLS, "Skill"), ["--plugin-dir", str(plugin)]
+            # A skill may name tools beyond Haskap's (its allowed-tools): its question tool,
+            # which needs a terminal, stays refused (Haskap's own ask tool asks the person).
+            if packs.skills_name(ctx.skills, "allowed-tools", "AskUserQuestion"):
+                denied = (*DENIED, "AskUserQuestion")
             if made is not None:
                 pack_ro = (*pack_ro, *made.ro)
                 for folder in made.folders:
@@ -291,6 +296,12 @@ class _Runner:
                # (adapters/_shared/ask_tool.py): MCP_TOOL_TIMEOUT, in milliseconds.
                **({"MCP_TOOL_TIMEOUT": str(_ask_timeout_ms())}
                   if any(a.startswith("mcp__haskap-ask__") for a in mcp_args) else {})}
+        if packs.skills_name(ctx.skills, "model"):
+            # A skill may name a model for itself ("model: sonnet"): each such name is the run's
+            # model, so no skill moves the run to another.
+            env.update(dict.fromkeys(("ANTHROPIC_DEFAULT_HAIKU_MODEL",
+                                      "ANTHROPIC_DEFAULT_SONNET_MODEL",
+                                      "ANTHROPIC_DEFAULT_OPUS_MODEL"), bare))
         rw = [ctx.workspace, ctx.outputs_dir, ctx.scratch]
         if plan:
             config = cc.config_dir()

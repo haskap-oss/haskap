@@ -16,12 +16,11 @@
 #       --licence LICENSEREF --extract JSON --date YYYY-MM-DD [--sha256 HEX] [--replace]
 #
 # --vendor-terms is for a vendor with no licensed repository at all (a program published only as
-# downloads under the vendor's own terms: Valve's SteamCMD under the Steam Subscriber Agreement,
-# Google's Android SDK under its licence agreement): instead of a commit, the record pins the
-# terms' URL, how their text is taken from that page (--extract: '{"whole": true}', '{"xml_element":
-# "license", "id": "android-sdk-license"}' or '{"html_id": "ssa_body"}'), the sha256 of that text
+# downloads under the vendor's own terms: Google's Android SDK under its licence agreement): instead of a commit, the record pins the
+# terms' URL, how their text is taken from that page (--extract: '{"whole": true}' or
+# '{"xml_element": "license", "id": "android-sdk-license"}'), the sha256 of that text
 # and the date the vendor gives the terms (--date, as the text states it). The folder holds the
-# text alone (TERMS.txt or TERMS.html), restored by harness.entries.upstream only while the
+# text alone (TERMS.txt), restored by harness.entries.upstream only while the
 # vendor serves the same text. --sha256, when given, must be what is fetched (the text read and
 # pinned beforehand). Only in nonfree_upstream/: terms that are a vendor's own are not free.
 #

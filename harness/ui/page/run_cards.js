@@ -306,7 +306,7 @@ function rcFollow(out){
   if (!(typeof view !== 'undefined' && view.kind === 'planner')) open('entryrun', out.run_id);
 }
 
-// What it needs connected: "Podcastfy needs your ElevenLabs account." with Connect <it>; once
+// What it needs connected: "ppt-master needs your ElevenLabs account." with Connect <it>; once
 // connected the run goes on by itself (resumes, or in its conversation a new round).
 function rcConnect(v, ctx){
   // Its entry's own account first (its failure named it), then the connections the proxy needed.

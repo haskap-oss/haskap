@@ -56,8 +56,8 @@ def test_a_steps_choice_wins_over_an_entrys_and_that_over_every_entrys():
     for step in (5, 900, "none", "recommended"):
         assert r.resolve(("goose",), step) == r.Limit(step, "step")
     # A skill pack's own wins over its host agent's.
-    assert r.save(7, entry="manim")["ok"]
-    assert r.resolve(("manim", "goose")).value == 7
+    assert r.save(7, entry="mlt")["ok"]
+    assert r.resolve(("mlt", "goose")).value == 7
     assert r.resolve(("slidev", "goose")).value == 300
     # Back to the one for every entry.
     assert r.save(None, entry="goose")["ok"] and r.resolve(("goose",)).value == 100
@@ -505,10 +505,10 @@ def test_a_plan_says_which_of_its_entries_has_no_limit(monkeypatch):
     # A skill pack runs on a host agent: its host's choice is its own unless it has one.
     request_limit.save("recommended")
     request_limit.save("none", entry="claude-code", confirmed=True)
-    pack = {"plan": [{"n": 1, "entry": "manim"}, {"n": 2, "entry": "goose"}]}
+    pack = {"plan": [{"n": 1, "entry": "mlt"}, {"n": 2, "entry": "goose"}]}
     assert planner.no_request_limit(pack) == [
-        f"No request limit for {registry.get('manim').manifest.name}"]
-    request_limit.save(20, entry="manim")
+        f"No request limit for {registry.get('mlt').manifest.name}"]
+    request_limit.save(20, entry="mlt")
     assert planner.no_request_limit(pack) == []
 
 
@@ -530,7 +530,7 @@ def test_an_entrys_page_says_what_recommended_is_and_every_run_is_counted():
         for c in getattr(e.manifest.models, "connections", {}) or {}:
             if modifiers._gated(e.manifest, c):
                 assert modifiers._metered(e.manifest), (e.manifest.id, c)
-    pack = of("manim")["recommended"]
+    pack = of("mlt")["recommended"]
     assert pack.startswith("its host agent's own (") and "60" in pack
 
 

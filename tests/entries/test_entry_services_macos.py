@@ -87,11 +87,11 @@ def test_a_vendor_signin_is_refused_on_macos(monkeypatch):
     monkeypatch.setattr(sys, "platform", "darwin")
     from harness.entries import vendor_signins
 
-    monkeypatch.setattr(vendor_signins, "vendor_of", lambda account: "Steam")
+    monkeypatch.setattr(vendor_signins, "vendor_of", lambda account: "Vendor")
     monkeypatch.setattr(vendor_signins, "launch",
                         lambda *a: pytest.fail("the sign-in must not be prepared"))
     entry = SimpleNamespace(manifest=SimpleNamespace(pack=SimpleNamespace(account=None)))
-    with pytest.raises(ValueError, match="Steam from Haskap is not available on macOS"):
+    with pytest.raises(ValueError, match="Vendor from Haskap is not available on macOS"):
         vendor_signin_session.jailed(entry)
 
 

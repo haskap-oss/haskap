@@ -871,7 +871,6 @@ class Network(_Strict):
     # with the run (adapter_control hosts_allowed) and each connection counted
     # (harness.entries.run). False (the default): only its own hosts.
     input_hosts: bool = False
-
     # Returns: ``v`` when every entry is a plain, distinct host name that is not a model
     #   provider's. Errors: ValueError naming the problem.
     @field_validator("hosts")
@@ -1498,6 +1497,10 @@ class PackWorkdir(_Strict):
 # do not run. Each agent may only narrow what Claude Code allows (its tools); each hook is a
 # command of the pinned source, run beside Haskap's own hooks, never instead of them
 # (harness.entries.packs.problems checks both).
+# With ``everywhere`` its agents are part of how the pack works, so every host is given them:
+# Codex as agent roles and OpenCode as sub-agents, as a pack of several plugins' agents are
+# (harness.entries.packs.role_sets). Such an agent may name any model (every one runs on the
+# run's) and have the front matter a project's own agents have (packs.PROJECT_AGENT_KEYS).
 class PackPlugin(_Strict):
     # Its agents folder in the source: Markdown files, one agent each.
     agents: str = ""
@@ -1506,11 +1509,15 @@ class PackPlugin(_Strict):
     # Other folders of the source its hooks run programs from, each found by its folder name
     #   at the plugin's root.
     folders: tuple[str, ...] = ()
+    # Whether its agents are given on every host it runs on, not on Claude Code alone.
+    everywhere: bool = False
 
     @model_validator(mode="after")
     def _paths(self) -> PackPlugin:
         if not self.agents and not self.hooks:
             raise ValueError("pack.plugin names its agents or its hooks folder")
+        if self.everywhere and not self.agents:
+            raise ValueError("pack.plugin everywhere gives its agents: name their folder")
         for p in (self.agents, self.hooks, *self.folders):
             if p:
                 _inside(p, "a pack.plugin folder")
@@ -1535,25 +1542,21 @@ class PackPlugin(_Strict):
 class PackAccount(_Strict):
     # The account as the person reads it ("Impeccable account").
     name: str
-    # Whether the pack cannot do its work without it (Unity's editor needs its licence, SteamCMD
-    #   uploads as the person's Steam account): a plan or run that uses it waits until the
-    #   person signed in. False: optional, ``adds`` says what signing in adds.
+    # Whether the pack cannot do its work without it (Unity's editor needs its licence): a
+    #   plan or run that uses it waits until the person signed in. False: optional, ``adds`` says what signing in adds.
     required: bool = False
     # What signing in adds, for an optional account ("signing in keeps your critiques and
     #   audits"); "" for a required one.
     adds: str = ""
-    # The vendor (as the page says "Sign in to <vendor>"): "Unity", "Steam".
+    # The vendor (as the page says "Sign in to <vendor>"): "Unity".
     vendor: str = ""
     # How its sign-in shows: "window" (the vendor's own window, opened on the person's screen:
-    #   Unity Hub, Burp Suite) or "terminal" (its questions in a guided terminal on the page).
+    #   Unity Hub) or "terminal" (its questions in a guided terminal on the page).
     signin_how: Literal["window", "terminal"] = "terminal"
-    # A question asked before the sign-in starts, its answer put where ``signin`` says
-    #   "{answer}" as one argument ("Your Steam account name"); "" for none.
-    signin_asks: str = ""
     env: dict[str, str] = Field(default_factory=dict)
     # Folders under a home where the vendor's own tools keep their sign-in, activation or
     #   licence, for tools that have no setting to keep it elsewhere (Unity's licence in
-    #   .local/share/unity3d, SteamCMD's login in Steam/): each is kept in the account folder
+    #   .local/share/unity3d): each is kept in the account folder
     #   as home/<the same path> and bound read-write at that path in its host's jail home.
     #   The person's own sign-in command, run in their terminal, is given that folder as its
     #   home ("HOME={account}/home ..."), so it writes there.
@@ -1567,28 +1570,9 @@ class PackAccount(_Strict):
     #   licence file; Haskap never reads it).
     state_file: str
     state_key: str = "signed_in"
-    # A program that updates itself in its own folder (SteamCMD, published only as a bootstrapper
-    #   that fetches the rest on its first run): {folder in the account folder: folder of its
-    #   installation}, copied from the pinned installation once, when it is not there yet, and
-    #   from then on the program's own, read-write (harness.entries.vendor_signins.seed).
-    seed: dict[str, str] = Field(default_factory=dict)
-    # Programs in the account folder its host runs by name (a seeded program's own launcher,
-    #   which finds its folder from its own path): each started through a one-line launcher
-    #   Haskap writes in the account folder, on its host's PATH.
-    tools: dict[str, str] = Field(default_factory=dict)
-    # Globs in the account folder for what a self-updating program's update leaves (SteamCMD's
-    #   package manifests and its programs): after each run, the version they name and each
-    #   file's sha256 are recorded, outside the folder the run can write
-    #   (vendor_signins.record_update).
-    version_files: tuple[str, ...] = ()
 
     @model_validator(mode="after")
     def _sound(self) -> PackAccount:
-        for rel in (*self.seed, *self.seed.values(), *self.tools.values(), *self.version_files):
-            _inside(rel, "pack.account seed, tools and version_files")
-        bad_tools = [n for n in self.tools if not _TOOL_NAME.match(n)]
-        if bad_tools:
-            raise ValueError(f"pack.account tools: {bad_tools} are not command names")
         bad = [k for k in self.env if not re.fullmatch(r"[A-Z][A-Z0-9_]{0,63}", k)
                or k in _PACK_ENV_REFUSED or k.startswith(_PACK_ENV_REFUSED_PREFIXES)]
         if bad or not (self.env or self.home):
@@ -1603,9 +1587,6 @@ class PackAccount(_Strict):
                                  f"{h!r}")
         if not self.signin.strip():
             raise ValueError("pack.account signin is the vendor's own sign-in command")
-        if ("{answer}" in self.signin) != bool(self.signin_asks):
-            raise ValueError("pack.account signin_asks is the question whose answer is "
-                             "{answer} in signin: name both or neither")
         if self.required and self.adds:
             raise ValueError("pack.account adds says what an optional account adds")
         p = Path(self.state_file)
@@ -2247,10 +2228,6 @@ class EntryManifest(_Strict):
                              "(install.method pip-venv, or a release with a lockfile)")
         self._pack_containers_coherent()
         mounted = [rel for t in self.pack.container_tools.values() for rel in t.mounts.values()]
-        # A self-updating program's bootstrapper, seeded into its account folder (pack.account
-        # seed: SteamCMD), is a tool of its installation too.
-        if self.pack.account is not None:
-            mounted += list(self.pack.account.seed.values())
         if self.pack.tools or self.pack.platform_tools or self.pack.mcp or self.pack.python \
                 or mounted:
             # Its tools and servers are its own installation's programs, installed as

@@ -15,7 +15,7 @@
 #   tests/ui/test_catalog_needs_ui.py.
 #
 # A hard requirement is one the entry's manifest declares it cannot work without: its own
-# sign-in with its vendor when required (pack.account.required: Unity, SteamCMD, Burp Suite), an
+# sign-in with its vendor when required (pack.account.required: Unity), an
 # account its main work needs (account_use required), a licence the person accepts before it is
 # installed (install.accept: the Android SDK), a GPU it is refused without (compute.gpu
 # "required" or sandbox.needs "gpu"), and a display, container or browser its sandbox needs that

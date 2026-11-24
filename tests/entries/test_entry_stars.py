@@ -48,10 +48,9 @@ def test_an_entry_with_no_repository_is_last_and_never_a_default():
     # A vendor-terms entry (its upstream is its maker's terms page) is recorded with no forge:
     # it counts as unread, so it is ordered last and setup does not install it by default.
     rows = json.loads(stars.DATA.read_text())["entries"]
-    for i in ("android-sdk", "steamcmd"):
-        assert rows[i]["forge"] is None and rows[i]["why"], i
-        assert stars.count(i) is None, i
-    assert not {"android-sdk", "steamcmd"} & set(stars.defaults(registry.entries()))
+    assert rows["android-sdk"]["forge"] is None and rows["android-sdk"]["why"]
+    assert stars.count("android-sdk") is None
+    assert "android-sdk" not in stars.defaults(registry.entries())
 
 
 def test_an_entry_whose_licence_limits_its_use_is_never_a_default():

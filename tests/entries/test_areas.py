@@ -70,9 +70,7 @@ def test_every_licence_the_catalog_uses_is_known():
                                                          "LicenseRef-Rowan-Terms",
                                                          "LicenseRef-GitHub-CodeQL-Terms",
                                                          "LicenseRef-Unity-Terms",
-                                                         "LicenseRef-PortSwigger-Burp-Terms",
-                                                         "LicenseRef-Android-SDK-License",
-                                                         "LicenseRef-Steam-Subscriber-Agreement"}
+                                                         "LicenseRef-Android-SDK-License"}
     assert all(x in areas.NON_FREE_TERMS for x in used if not areas.is_free(x))
 
 
@@ -114,16 +112,10 @@ NOT_MAIN = {
     # Unity's terms, on the person's own Unity account; it runs on Claude Code, Codex or
     # OpenCode, so it needs nothing non-free besides.
     "unity": ("non-free", ()),
-    # PortSwigger's terms (Community free, Professional on the person's licence); it runs on
-    # Claude Code, Codex or OpenCode.
-    "burp-suite": ("non-free", ()),
     # Google's Android SDK licence agreement (apps for Android only, accepted before it is
     # installed); it runs on Claude Code, Codex or OpenCode. Game Dev Skills uses it where it
     # is installed and never needs it, so stays in main.
     "android-sdk": ("non-free", ()),
-    # Valve's Steam Subscriber Agreement, with the person's own Steam account; it runs on Claude
-    # Code, Codex or OpenCode.
-    "steamcmd": ("non-free", ()),
     # CC BY-NC-SA 4.0 (the skill's own licence); it runs on Claude Code, Codex or OpenCode.
     "what-if-oracle": ("non-free", ()),
     # PolyForm Noncommercial 1.0.0 (the skill's own licence); it runs on Claude Code, Codex or

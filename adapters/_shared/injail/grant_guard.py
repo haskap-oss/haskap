@@ -21,7 +21,7 @@
 #   confined the same way; one started with it (its own next process) is not.
 # Used by: the shims of entries whose program runs in Haskap's Python process (adapters/
 #   <id>_adapter/shim/*.py: mini-swe-agent, OpenHands, AIDE, BambooAI, browser-use,
-#   ShinkaEvolve, GPT Researcher, MoneyPrinterTurbo, Podcastfy, Pynguin, VideoLingo, and
+#   ShinkaEvolve, GPT Researcher, Pynguin, VideoLingo, and
 #   others), with adapters/_shared/injail on their sys.path; confine_others() by
 #   adapters/hermes_agent_adapter/startup/sitecustomize.py. Standard library only.
 

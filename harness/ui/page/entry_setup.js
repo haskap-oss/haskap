@@ -253,19 +253,12 @@ function entrySigninBox(id, a, done){
     if (!a.can_sign_in) { box.append(el('p', 'dim', 'Install it first; then you can sign in here.')); return; }
     if (!a.signed_in && (a.steps || []).length) { const s = setSteps(a.steps); s.dataset.part = 'entry-signin-steps'; box.append(s); }
     const row = el('div', 'es-row');
-    let answer = null;
-    if (!a.signed_in && a.asks) {
-      const lab = el('label', 'set-field es-grow'); lab.append(el('span', null, a.asks));
-      answer = el('input'); answer.type = 'text'; answer.autocomplete = 'username'; answer.dataset.part = 'entry-signin-ask';
-      lab.append(answer); row.append(lab);
-    }
     const act = a.signed_in ? (a.how === 'window' ? 'Open ' + a.vendor : a.can_sign_out ? 'Sign out' : '') : 'Sign in to ' + a.vendor;
     if (act) {
       const b = el('button', a.signed_in ? 'ghost small' : 'primary small', act); b.type = 'button'; b.dataset.part = a.signed_in && a.how !== 'window' ? 'entry-signout' : 'entry-signin-button';
       b.onclick = async () => {
-        if (answer && !answer.value.trim()) { answer.focus(); return; }
         b.disabled = true;
-        const out = await post(url + (a.signed_in && a.how !== 'window' ? '/signout' : ''), answer ? {answer: answer.value.trim()} : {}).catch(e => reachError(e));
+        const out = await post(url + (a.signed_in && a.how !== 'window' ? '/signout' : ''), {}).catch(e => reachError(e));
         if (!out || out.error) { idle((out && out.error) || 'It could not start.', true); return; }
         show(out);
       };

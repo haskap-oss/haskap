@@ -1,6 +1,6 @@
 {
  "format": 1,
- "note": "The install sizes the desktop app's first start offers and ./setup.sh --size installs: each size's parts and catalog entries and their disk space, from harness.entries.sizes (entries) and harness.setup_sizes.part_bytes (the rest). Written by scripts/install_sizes.py; read by ./setup.sh check and the desktop app before Haskap's Python environment exists.",
+ "note": "The install sizes the desktop app's first start offers and ./setup.sh --size installs: each size's parts and catalog entries and their disk space, from harness.entries.sizes (entries) and harness.setup_sizes.PART_BYTES (the rest). Written by scripts/install_sizes.py; read by ./setup.sh check and the desktop app before Haskap's Python environment exists.",
  "measured": {
   "entries": "2026-11-20",
   "parts": "2026-11-22"
@@ -10,8 +10,8 @@
   "light": {
    "name": "Light",
    "default": false,
-   "bytes": 9619471806,
-   "needs_bytes": 11367303073,
+   "bytes": 5080440832,
+   "needs_bytes": 6493559808,
    "unknown_entries": 1,
    "parts": [
     {
@@ -25,14 +25,9 @@
      "bytes": 1357508608
     },
     {
-     "id": "voice",
-     "name": "Voice input",
-     "bytes": 149730863
-    },
-    {
      "id": "entries",
-     "name": "Catalog entries (15)",
-     "bytes": 7182886799
+     "name": "Catalog entries (10)",
+     "bytes": 2793586688
     }
    ],
    "components": [
@@ -41,13 +36,17 @@
     "kimi-code",
     "claude-code",
     "pnpm",
-    "copilot",
-    "voice"
+    "copilot"
    ],
    "entries": [
     {
      "id": "rea",
      "name": "REA",
+     "area": "main"
+    },
+    {
+     "id": "matt-pocock-skills",
+     "name": "Matt Pocock Skills",
      "area": "main"
     },
     {
@@ -86,60 +85,17 @@
      "area": "main"
     },
     {
-     "id": "moneyprinter-turbo",
-     "name": "MoneyPrinterTurbo",
-     "area": "main"
-    },
-    {
      "id": "codex",
      "name": "Codex CLI",
      "area": "main"
-    },
-    {
-     "id": "gpt-researcher",
-     "name": "GPT Researcher",
-     "area": "main"
-    },
-    {
-     "id": "vane",
-     "name": "Vane",
-     "area": "main"
-    },
-    {
-     "id": "premortem",
-     "name": "Premortem",
-     "area": "main"
-    },
-    {
-     "id": "plan-critique",
-     "name": "Plan Critique",
-     "area": "main"
-    },
-    {
-     "id": "explain-simply",
-     "name": "Explain Simply",
-     "area": "main"
-    }
-   ],
-   "for_agents": [
-    "gpt-researcher",
-    "vane",
-    "premortem",
-    "plan-critique",
-    "explain-simply"
-   ],
-   "sources": [
-    {
-     "id": "scientific-skills",
-     "name": "Scientific Skills"
     }
    ]
   },
   "medium": {
    "name": "Medium",
    "default": true,
-   "bytes": 42707004862,
-   "needs_bytes": 45451342270,
+   "bytes": 40463001487,
+   "needs_bytes": 43207338895,
    "unknown_entries": 3,
    "parts": [
     {
@@ -163,14 +119,9 @@
      "bytes": 2048188416
     },
     {
-     "id": "voice",
-     "name": "Voice input",
-     "bytes": 149730863
-    },
-    {
      "id": "entries",
-     "name": "Catalog entries (55)",
-     "bytes": 38218803087
+     "name": "Catalog entries (51)",
+     "bytes": 36124530575
     }
    ],
    "components": [
@@ -181,8 +132,7 @@
     "pnpm",
     "copilot",
     "documents",
-    "tool-search",
-    "voice"
+    "tool-search"
    ],
    "entries": [
     {
@@ -236,6 +186,16 @@
      "area": "main"
     },
     {
+     "id": "matt-pocock-skills",
+     "name": "Matt Pocock Skills",
+     "area": "main"
+    },
+    {
+     "id": "agent-skills",
+     "name": "Agent Skills by Addy Osmani",
+     "area": "main"
+    },
+    {
      "id": "ralph-orchestrator",
      "name": "Ralph Orchestrator",
      "area": "main"
@@ -251,11 +211,6 @@
      "area": "main"
     },
     {
-     "id": "manim",
-     "name": "Manim",
-     "area": "main"
-    },
-    {
      "id": "motion-canvas",
      "name": "Motion Canvas",
      "area": "main"
@@ -266,18 +221,13 @@
      "area": "main"
     },
     {
-     "id": "moneyprinter-turbo",
-     "name": "MoneyPrinterTurbo",
-     "area": "main"
-    },
-    {
      "id": "vhs",
      "name": "VHS",
      "area": "main"
     },
     {
-     "id": "podcastfy",
-     "name": "Podcastfy",
+     "id": "kokoro-onnx",
+     "name": "Kokoro TTS",
      "area": "main"
     },
     {
@@ -326,16 +276,6 @@
      "area": "main"
     },
     {
-     "id": "humanizer",
-     "name": "Humanizer",
-     "area": "main"
-    },
-    {
-     "id": "gamedev-skills",
-     "name": "Game Dev Skills",
-     "area": "main"
-    },
-    {
      "id": "blender-mcp",
      "name": "Blender MCP",
      "area": "main"
@@ -343,6 +283,11 @@
     {
      "id": "text-to-cad",
      "name": "text-to-cad",
+     "area": "main"
+    },
+    {
+     "id": "claude-code-game-studios",
+     "name": "Claude Code Game Studios",
      "area": "main"
     },
     {
@@ -366,16 +311,6 @@
      "area": "main"
     },
     {
-     "id": "premortem",
-     "name": "Premortem",
-     "area": "main"
-    },
-    {
-     "id": "plan-critique",
-     "name": "Plan Critique",
-     "area": "main"
-    },
-    {
      "id": "pm-skills",
      "name": "PM Skills",
      "area": "main"
@@ -393,11 +328,6 @@
     {
      "id": "pdf-math-translate",
      "name": "PDFMathTranslate",
-     "area": "main"
-    },
-    {
-     "id": "explain-simply",
-     "name": "Explain Simply",
      "area": "main"
     },
     {
@@ -460,20 +390,14 @@
      "name": "pr-agent",
      "area": "main"
     }
-   ],
-   "for_agents": [
-    "premortem",
-    "plan-critique",
-    "explain-simply"
-   ],
-   "sources": []
+   ]
   },
   "full": {
    "name": "Full",
    "default": false,
-   "bytes": 91674918334,
-   "needs_bytes": 97899746750,
-   "unknown_entries": 11,
+   "bytes": 89129645967,
+   "needs_bytes": 95354474383,
+   "unknown_entries": 10,
    "parts": [
     {
      "id": "haskap",
@@ -506,14 +430,9 @@
      "bytes": 580374528
     },
     {
-     "id": "voice",
-     "name": "Voice input",
-     "bytes": 149730863
-    },
-    {
      "id": "entries",
-     "name": "Catalog entries (98)",
-     "bytes": 85675370383
+     "name": "Catalog entries (95)",
+     "bytes": 83279828879
     }
    ],
    "components": [
@@ -526,8 +445,7 @@
     "documents",
     "tool-search",
     "cad",
-    "writing",
-    "voice"
+    "writing"
    ],
    "entries": [
     {
@@ -591,6 +509,16 @@
      "area": "main"
     },
     {
+     "id": "matt-pocock-skills",
+     "name": "Matt Pocock Skills",
+     "area": "main"
+    },
+    {
+     "id": "agent-skills",
+     "name": "Agent Skills by Addy Osmani",
+     "area": "main"
+    },
+    {
      "id": "bernstein",
      "name": "Bernstein",
      "area": "main"
@@ -626,11 +554,6 @@
      "area": "main"
     },
     {
-     "id": "manim",
-     "name": "Manim",
-     "area": "main"
-    },
-    {
      "id": "motion-canvas",
      "name": "Motion Canvas",
      "area": "main"
@@ -638,11 +561,6 @@
     {
      "id": "hyperframes",
      "name": "HyperFrames",
-     "area": "main"
-    },
-    {
-     "id": "moneyprinter-turbo",
-     "name": "MoneyPrinterTurbo",
      "area": "main"
     },
     {
@@ -668,11 +586,6 @@
     {
      "id": "kokoro-onnx",
      "name": "Kokoro TTS",
-     "area": "main"
-    },
-    {
-     "id": "podcastfy",
-     "name": "Podcastfy",
      "area": "main"
     },
     {
@@ -746,11 +659,6 @@
      "area": "main"
     },
     {
-     "id": "humanizer",
-     "name": "Humanizer",
-     "area": "main"
-    },
-    {
      "id": "godogen",
      "name": "Godogen",
      "area": "main"
@@ -776,11 +684,6 @@
      "area": "non-free"
     },
     {
-     "id": "steamcmd",
-     "name": "SteamCMD",
-     "area": "non-free"
-    },
-    {
      "id": "blender-mcp",
      "name": "Blender MCP",
      "area": "main"
@@ -788,6 +691,11 @@
     {
      "id": "text-to-cad",
      "name": "text-to-cad",
+     "area": "main"
+    },
+    {
+     "id": "claude-code-game-studios",
+     "name": "Claude Code Game Studios",
      "area": "main"
     },
     {
@@ -931,11 +839,6 @@
      "area": "non-free"
     },
     {
-     "id": "burp-suite",
-     "name": "Burp Suite",
-     "area": "non-free"
-    },
-    {
      "id": "osv-scanner",
      "name": "OSV-Scanner",
      "area": "main"
@@ -1020,10 +923,8 @@
      "name": "pr-agent",
      "area": "main"
     }
-   ],
-   "for_agents": [],
-   "sources": []
+   ]
   }
  },
- "min_needs_bytes": 11367303073
+ "min_needs_bytes": 6493559808
 }

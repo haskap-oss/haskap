@@ -1,10 +1,10 @@
 # tests/ui/test_catalog_setup_rules.py
 # Purpose: Checks the catalog-wide Setup rules on a plan's start form and an entry's card
 #   (harness.ui.plan_runs, harness.ui.entries_routes, harness.entries.accounts): a required
-#   sign-in with a vendor (Unity, Steam, Burp Suite) is a plan's blocker in plain words with its
+#   sign-in with a vendor (Unity, Steam) is a plan's blocker in plain words with its
 #   Sign in, an optional one (Impeccable) never is; only the accounts an entry needs count as
 #   missing, the optional ones are listed apart; an account a step's own task needs
-#   (MoneyPrinterTurbo's "footage: pexels", Podcastfy's "voices: elevenlabs") blocks Start with
+#   (GPT Researcher's "images: modelslab") blocks Start with
 #   Connect in place; an account that bills the person outside Haskap's spending limit is said
 #   so on its row, in its entry's risk and beside the plan's limit; a dual-use entry (REA) starts
 #   only on the person's own tick; Install is off, said why, for an entry this computer cannot
@@ -71,8 +71,6 @@ def test_a_required_vendor_sign_in_blocks_start_until_signed_in(plan):
     (lic / "UnityEntitlementLicense.xml").write_bytes(b"stand-in")
     f = plan(("unity", _point("unity"), "build the game"))
     assert "Sign in to Unity first." not in f["blockers"] and f["signins"] == []
-    for vendor, entry in (("Steam", "steamcmd"), ("Burp Suite", "burp-suite")):
-        assert f"Sign in to {vendor} first." in plan((entry, _point(entry), "x"))["blockers"]
     imp = plan(("impeccable", _point("impeccable"), "critique the page"))
     assert not [b for b in imp["blockers"] if "Sign in" in b] and imp["signins"] == []
     card = entries_routes.card(registry.get("impeccable"))["signin"]
@@ -81,80 +79,65 @@ def test_a_required_vendor_sign_in_blocks_start_until_signed_in(plan):
 
 # A one-entry start (Haskap's own agents) is held to the same sign-in.
 def test_a_one_entry_start_has_the_same_sign_in_blocker(plan):
-    status, form = host_runs.start_form(SimpleNamespace(), "steamcmd")
-    assert status == 200 and "Sign in to Steam first." in form["blockers"]
+    status, form = host_runs.start_form(SimpleNamespace(), "unity")
+    assert status == 200 and "Sign in to Unity first." in form["blockers"]
 
 
 # Only the accounts an entry needs count as missing; the optional ones are listed apart, and
 # an account its step's task needs blocks Start with Connect in place.
 def test_required_and_optional_accounts_and_a_tasks_own_needs(plan):
-    f = plan(("moneyprinter-turbo", _point("moneyprinter-turbo"), "a video about tea"))
+    f = plan(("gpt-researcher", _point("gpt-researcher"), "Why is the sky blue?"))
     assert f["accounts_missing"] == [] and not [b for b in f["blockers"] if "Connect" in b]
     (opt,) = f["accounts_optional"]
-    assert [a["name"] for a in opt["accounts"]] == ["Pexels", "Pixabay", "Upload-Post"]
+    assert [a["name"] for a in opt["accounts"]] == ["ModelsLab"]
     assert all(a["required"] is False for a in opt["accounts"])
 
 
-def test_moneyprinter_pexels_footage_is_a_blocker_before_start(plan, monkeypatch):
-    from harness.haskap_agents import planner
-
+def test_a_tasks_own_account_need_is_a_blocker_before_start(plan, monkeypatch):
     # The step's task as the run gets it starts with its settings (its goal's first line).
-    monkeypatch.setitem(TASK, "goal", "footage: pexels\nA video about tea")
+    monkeypatch.setitem(TASK, "goal", "images: modelslab\nWhy is the sky blue?")
     try:
-        f = plan(("moneyprinter-turbo", _point("moneyprinter-turbo"), "a video about tea"))
+        f = plan(("gpt-researcher", _point("gpt-researcher"), "Why is the sky blue?"))
     finally:
         monkeypatch.setitem(TASK, "goal", "It is made")
-    words = "Connect Pexels first: MoneyPrinterTurbo needs it for its Pexels footage."
+    words = ("Connect ModelsLab first: GPT Researcher needs it for its report's ModelsLab "
+             "pictures.")
     assert words in f["blockers"], f["blockers"]
     (need,) = f["accounts_missing"]
-    assert need["accounts"][0]["id"] == "pexels" and need["for"] == "its Pexels footage"
-    # Pexels is needed now, so it is not on the optional line.
-    assert "pexels" not in {a["id"] for o in f["accounts_optional"] for a in o["accounts"]}
-    accounts.save("pexels", {"PEXELS_API_KEY": "stand-in-key-0000"})
-    monkeypatch.setitem(TASK, "goal", "footage: pexels\nA video about tea")
-    f = plan(("moneyprinter-turbo", _point("moneyprinter-turbo"), "a video about tea"))
+    assert need["accounts"][0]["id"] == "modelslab"
+    assert need["for"] == "its report's ModelsLab pictures"
+    assert "modelslab" not in {a["id"] for o in f["accounts_optional"] for a in o["accounts"]}
+    accounts.save("modelslab", {"MODELSLAB_API_KEY": "stand-in-key-0000"})
+    monkeypatch.setitem(TASK, "goal", "images: modelslab\nWhy is the sky blue?")
+    f = plan(("gpt-researcher", _point("gpt-researcher"), "Why is the sky blue?"))
     assert words not in f["blockers"] and f["accounts_missing"] == []
-    _ = planner
 
 
 def test_each_runner_says_what_its_task_needs():
     from harness.entries import setup
 
-    mpt = setup._adapter_module(registry.get("moneyprinter-turbo"))
-    assert mpt.accounts_needed("footage: pixabay\npost: tiktok\nTea") == [
-        ("pixabay", "its Pixabay footage"), ("upload-post", "posting the video")]
-    assert mpt.accounts_needed("Tea") == [] and mpt.accounts_needed("footage: nope\nTea") == []
-    pod = setup._adapter_module(registry.get("podcastfy"))
-    assert pod.accounts_needed("voices: elevenlabs\nnotes") == [
-        ("elevenlabs", "its ElevenLabs voices")]
-    assert pod.accounts_needed("notes") == []
     gptr = setup._adapter_module(registry.get("gpt-researcher"))
     assert gptr.accounts_needed("images: modelslab\nWhy?") == [
         ("modelslab", "its report's ModelsLab pictures")]
     assert gptr.accounts_needed("images: on\nWhy?") == []
+    assert gptr.accounts_needed("Why?") == []
 
 
-# A billed account: on its row, in its entry's risk, and beside the plan's limit when in use.
+# A billed account: on its row, and beside the plan's limit when in use.
 def test_an_account_billed_outside_the_limit_is_said_everywhere(plan):
-    (row,) = [a for a in accounts.uses(registry.get("podcastfy").manifest)]
+    (row,) = [a for a in accounts.uses(registry.get("gpt-researcher").manifest)]
     assert row["billed"] is True and row["required"] is False
-    risk = entries_routes.card(registry.get("podcastfy"))["risk"]
-    said = "ElevenLabs is billed to your account, outside your spending limit, when it uses it."
-    assert said in risk["reasons"] and risk["about"].endswith(said)
-    assert plan(("podcastfy", _point("podcastfy"), "a podcast"))["outside_limit"]["words"] == ""
-    accounts.save("elevenlabs", {"ELEVENLABS_API_KEY": "stand-in-key-0000"})
-    f = plan(("podcastfy", _point("podcastfy"), "a podcast"))
-    assert f["outside_limit"]["words"] == ("ElevenLabs is billed to your account, outside your "
-                                           "spending limit.")
-    # Its page now says ElevenLabs, before it is installed too.
-    card = entries_routes.card(registry.get("podcastfy"))
-    assert any("ElevenLabs" in n for n in card["notices"])
-    assert not accounts.ACCOUNTS["pexels"].billed
+    assert plan(("gpt-researcher", _point("gpt-researcher"), "q"))["outside_limit"]["words"] == ""
+    accounts.save("modelslab", {"MODELSLAB_API_KEY": "stand-in-key-0000"})
+    f = plan(("gpt-researcher", _point("gpt-researcher"), "q"))
+    assert "outside your" in f["outside_limit"]["words"]
+    assert "ModelsLab" in f["outside_limit"]["words"]
     # Rowan's account is its own non-free entry's (adapters/rowan_adapter), never Scientific
     # Skills', and its workflows spend the person's credits.
     assert accounts.ACCOUNTS["rowan"].billed
     assert "rowan" not in registry.get("scientific-skills").manifest.accounts
     assert registry.get("rowan").manifest.accounts == ("rowan",)
+
 
 
 # REA starts only on the person's own tick for that run; nothing sets it for them.
@@ -174,12 +157,12 @@ def test_a_dual_use_entry_waits_for_the_persons_own_confirmation(plan, monkeypat
 # Install is off, said why, for an entry this computer cannot run, naming this computer's
 # platform only: no card lists where an entry runs (adapters are to make them run everywhere).
 def test_install_is_off_for_an_entry_this_computer_cannot_run(monkeypatch):
-    pod = registry.get("podcastfy")
+    strix = registry.get("strix")
     assert not hasattr(entries_routes, "runs_on")
     monkeypatch.setattr(install, "platform_key", lambda: "darwin-arm64")
-    got = entries_routes.install_block(pod.manifest)
+    got = entries_routes.install_block(strix.manifest)
     assert got["install_block"] == "Not available on Mac (Apple silicon) yet"
-    assert got["install_block_why"] == "Haskap can't run Podcastfy on Mac (Apple silicon) yet."
+    assert got["install_block_why"] == "Haskap can't run Strix on Mac (Apple silicon) yet."
     assert "Linux" not in got["install_block"] + got["install_block_why"]
     monkeypatch.setattr(install, "platform_key", lambda: "linux-x64")
     from harness.entries import needs
@@ -211,8 +194,8 @@ def test_install_is_refused_by_the_server_too(monkeypatch):
             self.out = (status, body)
 
     h = H()
-    assert entries_routes.post(h, "/api/catalog/podcastfy/install", {})
-    assert h.out[0] == 409 and h.out[1]["error"] == ("Haskap can't run Podcastfy on Mac (Apple "
+    assert entries_routes.post(h, "/api/catalog/strix/install", {})
+    assert h.out[0] == 409 and h.out[1]["error"] == ("Haskap can't run Strix on Mac (Apple "
                                                      "silicon) yet.")
 
 

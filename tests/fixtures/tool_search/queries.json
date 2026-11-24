@@ -1440,16 +1440,6 @@
   "query": "My colleague did the analysis in a point-and-click program and I need to reproduce her percentages with a script instead."
  },
  {
-  "id": "gamedev-skills/steam-publish",
-  "kind": "direct",
-  "query": "How do I upload my finished game to Valve's store, set up a beta channel, and push a new version live?"
- },
- {
-  "id": "gamedev-skills/steam-publish",
-  "kind": "indirect",
-  "query": "My game's done and I want people to buy it on the biggest PC storefront. I'm lost on build uploads and the approval process."
- },
- {
   "id": "claude-seo/seo-google",
   "kind": "direct",
   "query": "Pull my site's real performance data from the search engine's own webmaster tools: which queries bring clicks, whether pages are indexed, and real-user speed over recent months."
@@ -1518,26 +1508,6 @@
   "id": "anthropic-skills/frontend-design",
   "kind": "indirect",
   "query": "Every page our team builds ends up looking like the same bland template with a purple gradient, and I want our launch page to actually have a personality."
- },
- {
-  "id": "humanizer/humanizer",
-  "kind": "direct",
-  "query": "Go through my cover letter and take out everything that makes it read like ChatGPT wrote it, without changing my points."
- },
- {
-  "id": "humanizer/humanizer",
-  "kind": "direct",
-  "query": "Rewrite this blog draft so it sounds like a real person typed it instead of a bot."
- },
- {
-  "id": "humanizer/humanizer",
-  "kind": "indirect",
-  "query": "My manager says my report sounds robotic and is full of words like delve and tapestry, and I don't know how to fix it."
- },
- {
-  "id": "humanizer/humanizer",
-  "kind": "indirect",
-  "query": "Readers keep commenting that my newsletter feels machine-made, even though every fact in it is mine."
  },
  {
   "id": "pm-skills/create-prd",
@@ -1638,5 +1608,65 @@
   "id": "impeccable/impeccable",
   "kind": "indirect",
   "query": "We ship the dashboard on Friday and the empty states, error messages and mobile layout still feel unfinished."
+ },
+ {
+  "id": "matt-pocock-skills/grill-with-docs",
+  "kind": "direct",
+  "query": "Interview me about my plan for the new billing system until nothing is unclear, and keep the glossary and decisions up to date as we go."
+ },
+ {
+  "id": "matt-pocock-skills/grill-with-docs",
+  "kind": "direct",
+  "query": "Question every part of this feature idea with me and write down the terms and decisions we settle."
+ },
+ {
+  "id": "matt-pocock-skills/grill-with-docs",
+  "kind": "indirect",
+  "query": "Last time I described a feature to my coding assistant it built something completely different from what I had in my head."
+ },
+ {
+  "id": "matt-pocock-skills/grill-with-docs",
+  "kind": "indirect",
+  "query": "Half my team says customer, the other half says account, and our plans keep going wrong because nobody pins things down first."
+ },
+ {
+  "id": "agent-skills/shipping-and-launch",
+  "kind": "direct",
+  "query": "Is this release ready for production? Go through a pre-launch checklist and give me a rollback plan."
+ },
+ {
+  "id": "agent-skills/shipping-and-launch",
+  "kind": "direct",
+  "query": "Prepare our launch: staged rollout, monitoring and what to do if it goes wrong."
+ },
+ {
+  "id": "agent-skills/shipping-and-launch",
+  "kind": "indirect",
+  "query": "We deploy on Friday and I have a nagging feeling we forgot something important."
+ },
+ {
+  "id": "agent-skills/shipping-and-launch",
+  "kind": "indirect",
+  "query": "Our last release broke sign-ups for an hour because nobody knew how to undo it."
+ },
+ {
+  "id": "claude-code-game-studios/prototype",
+  "kind": "direct",
+  "query": "Make me a fishing game I can play in the browser where the rare fish only bite at dusk."
+ },
+ {
+  "id": "claude-code-game-studios/prototype",
+  "kind": "direct",
+  "query": "Build a quick playable version of my idea for a puzzle game about folding maps."
+ },
+ {
+  "id": "claude-code-game-studios/prototype",
+  "kind": "indirect",
+  "query": "I have an idea for a little game in my head and I just want to see if it is any fun."
+ },
+ {
+  "id": "claude-code-game-studios/prototype",
+  "kind": "indirect",
+  "query": "My kid dreamed up a game about a snail postman and I would love to show her something she can play tonight."
  }
 ]

@@ -1,33 +1,24 @@
 # tests/entries/test_new_skill_packs.py
-# Purpose: Checks the skill packs added on 2026-11-19 (Anthropic Skills, Humanizer, PM Skills,
+# Purpose: Checks the skill packs added on 2026-11-19 (Anthropic Skills, PM Skills,
 #   Knowledge Work Data, Cloud and DevOps Skills, Education Skills, Trail of Bits Skills):
 #   each one's pin, licence and area, its shelf, the skills it offers and those it leaves out (not imported, or kept and not offered, as its manifest says), that it works
-#   on every kind of connection, that a pack with its own Python has a hash-locked environment
-#   with what its skills need, and a run of the real, pinned Codex jailed by the broker as any
-#   pack run is, against the Responses stand-in: it reads a pack's skill, writes in the working
-#   copy, and cannot change the skill.
+#   on every kind of connection, and that a pack with its own Python has a hash-locked
+#   environment with what its skills need.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
 
-import json
-import shutil
-import tempfile
 from pathlib import Path
 
 import pytest
 
-from harness.entries import areas, broker, manifest, packs, registry, support
-from tests.entries.test_skill_packs import _codex_ready
+from harness.entries import areas, manifest, packs, registry, support
 
 # id: (repo, commit, licence, shelf, group, risk tier, how many skills it offers)
 PACKS = {
     "anthropic-skills": ("https://github.com/anthropics/skills",
                          "e4bb5d960d87126ff3b3a8af1a104b7db67560ba", "Apache-2.0",
                          "content", "design-copy", "R2", 18),
-    "humanizer": ("https://github.com/blader/humanizer",
-                  "a32f24407364c74c812b43c15926d638bee1e072", "MIT",
-                  "content", "design-copy", "R0", 1),
     "pm-skills": ("https://github.com/phuryn/pm-skills",
                   "9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef", "MIT",
                   "research", "plans", "R0", 69),
@@ -64,8 +55,7 @@ PYTHON = {
 
 
 def _skill_dirs(e) -> dict[str, Path]:
-    return {p.parent.name if p.parent != e.source_dir else "humanizer": p.parent
-            for p in e.source_dir.rglob("SKILL.md")}
+    return {p.parent.name: p.parent for p in e.source_dir.rglob("SKILL.md")}
 
 
 @pytest.mark.parametrize("pack_id", sorted(PACKS))
@@ -145,47 +135,3 @@ def test_the_data_pack_gives_no_connector():
     assert not e.manifest.pack.mcp and e.manifest.pack.plugin is None
     assert packs.mcp_servers(e) == {} and packs.plugin_parts(e) == ()
     assert e.manifest.network.hosts == () and e.manifest.network.web == "none"
-
-
-@pytest.mark.skipif(not _codex_ready(), reason="Codex is not installed or listed, or no sandbox")
-def test_codex_jailed_follows_the_humanizer_skill(tmp_path):
-    from harness.entries import run as entry_run
-    from harness.runtime import proxy, risk_checker
-    from tests.support.standin_responses import Responses, call, text
-
-    class Checker:
-        async def check(self, action, **kw):
-            return risk_checker.Decision(True, "fine")
-
-    skills = '"$CODEX_HOME/skills"'
-    steps = [call("exec_command", {"cmd": f"head -3 {skills}/humanizer/SKILL.md"}),
-             call("exec_command", {"cmd": "printf 'We shipped it on Friday.\\n' > draft.md "
-                                          "&& echo wrote"}),
-             call("exec_command", {"cmd": f"touch {skills}/humanizer/x; echo rc=$?"}),
-             text("Done.")]
-    stand = Responses(lambda body, n: steps[min(n, len(steps) - 1)])
-    (tmp_path / "ws").mkdir()
-    task = tmp_path / "task.md"
-    task.write_text("Make this sound less like AI: 'We delved into a rich tapestry of work.'\n")
-    ptmp = Path(tempfile.mkdtemp(prefix="hxh-", dir="/tmp"))
-    b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
-    try:
-        outcome = entry_run.run_entry(
-            "humanizer", "rewrite", proxy_state=proxy.ProxyState({}, generations={}),
-            proxy_port=stand.port, provider="openai", workspace=tmp_path / "ws",
-            outputs_dir=tmp_path / "out", scratch=tmp_path / "scratch",
-            inputs={"task": task}, connection="api_key", model="openai/gpt-5.4",
-            checker=Checker(), broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp)
-    finally:
-        b.stop()
-        stand.close()
-        shutil.rmtree(ptmp, ignore_errors=True)
-    assert outcome.status == "completed", outcome
-    assert "humanizer" in json.dumps(stand.responses()[0]["body"])
-    outputs = [str(i.get("output")) for r in stand.responses()
-               for i in (r["body"].get("input") or [])
-               if isinstance(i, dict) and i.get("type") == "function_call_output"]
-    assert any("name: humanizer" in o for o in outputs)
-    assert any("Read-only file system" in o or "rc=1" in o for o in outputs)
-    assert (tmp_path / "ws" / "draft.md").is_file()
-    assert registry.entries()["humanizer"].source_refusal() == ""

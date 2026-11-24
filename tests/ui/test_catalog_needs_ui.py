@@ -2,7 +2,7 @@
 # Purpose: Checks in a real Chrome the Catalog's two looks, never mixed up (page/catalog.js,
 #   harness.ui.catalog_needs): Needs from you, an amber badge (the theme's warning tone) with a
 #   filled round "!" under the name of each card with a hard requirement ("Needs from you: a
-#   Unity account", "Needs from you: accept the Android SDK licence"), a quiet "✓ Steam account
+#   Unity account", "Needs from you: accept the Android SDK licence"), a quiet "✓ Rowan account
 #   connected" once met, and in View workflow a "Needs from you before it can run" box right
 #   after the description, before the thin line, each unmet need with its action there (Sign in
 #   to Unity presses its Setup's own Sign in; off, said why, before it is installed; Read and
@@ -14,7 +14,7 @@
 #   with a requirement, Unity among them though it has the most stars. The words of both looks
 #   are at least 4.5:1 on what is behind them in every built-in theme, light and dark; 1280 and
 #   390 wide, nothing scrolls sideways.
-#   Hermetic: nothing is installed, signed in (SteamCMD's marker is a stand-in), accepted or
+#   Hermetic: nothing is installed, signed in (Rowan's account is a stand-in), accepted or
 #   connected on this computer (Unity's and Hermes's installations are stand-ins in the second
 #   test, where Hermes's Optional row's Connect one in Setup focuses its Setup's Connect); the
 #   stars, the platform and the display, container and GPU probes are stand-ins too. Nothing is
@@ -53,7 +53,7 @@ SHOTS = shots_folder("catalog-requirements")
 SIZES = ((1280, 900), (390, 844))
 # Stand-in stars: Unity has the most in its group, so its place shows the rule.
 STARS = {"gamedev-skills": 9_000, "godogen": 7_000, "godot-ai": 3_000, "unity": 90_000,
-         "android-sdk": 50_000, "steamcmd": 10}
+         "android-sdk": 50_000}
 HERMES_LINE = "Messaging from your phone needs a Telegram bot, Discord bot or Slack app."
 
 
@@ -96,7 +96,7 @@ window.pair = (sel, pseudo) => { const e = document.querySelector(sel); if (!e) 
 return 1"""
 
 
-# Nothing installed, signed in, accepted or connected but SteamCMD's sign-in (its badge is the
+# Nothing installed, signed in, accepted or connected but Rowan's account (its badge is the
 # quiet one), every platform and need given here, whatever this computer has.
 @pytest.fixture
 def world(monkeypatch, tmp_path):
@@ -113,10 +113,11 @@ def world(monkeypatch, tmp_path):
         {"name": n, "available": False} for n in ("ChatGPT", "Claude")])
     monkeypatch.setattr(install, "platform_key", lambda: "linux-x64")
     monkeypatch.setattr(setup, "_installed", lambda e: e.manifest.id in state["installed"])
-    monkeypatch.setattr(vendor_signins, "signed_in", lambda account, where: where.name == "steamcmd")
+    monkeypatch.setattr(vendor_signins, "signed_in", lambda account, where: False)
     monkeypatch.setattr(vendor_signins, "root", lambda: tmp_path / "entry-accounts")
     monkeypatch.setattr(licence_accept, "accepted", lambda e: False)
     monkeypatch.setattr(accounts, "store_path", lambda: tmp_path / "cfg" / "entry-accounts.json")
+    accounts.save("rowan", {"ROWAN_API_KEY": "stand-in"})
     monkeypatch.setattr(services, "_settings_doc", dict)
     monkeypatch.setattr(entries_routes, "_need_blocks", lambda need: "")
     monkeypatch.setattr(stars, "count", lambda i: STARS.get(i, 100))
@@ -140,7 +141,7 @@ def _sweep(page, name, scroll_to=""):
 
 
 # The Games group's cards: the ones that need nothing first, then Unity (not signed in), the
-# Android SDK (its licence) and SteamCMD (signed in, quiet), each with its badge, the unmet ones
+# Android SDK (its licence) and Rowan, each with its badge, the unmet ones
 # amber with a filled "!"; Hermes's card has its "*" optional line and no badge; no "Runs on"
 # on the page. Unity's View workflow has the box (Sign in to Unity off until it is installed),
 # the Android SDK's takes the person to its licence, and Hermes's has the Optional row right
@@ -156,20 +157,20 @@ def test_cards_and_view_workflow_say_what_they_need(journey, tmp_path, world):
             const badge = id => [...grid.querySelectorAll('[data-entry=' + id + '] [data-part=catalog-need]')].map(b => [b.textContent, b.dataset.met]);
             const first = grid.querySelector('[data-entry=unity]').children;
             return {order: cards.map(c => c.dataset.entry), unity: badge('unity'), sdk: badge('android-sdk'),
-                    steam: badge('steamcmd'), godogen: badge('godogen'),
+                    rowan: [...document.querySelectorAll('[data-part=catalog-card][data-entry=rowan] [data-part=catalog-need]')].map(b => [b.textContent, b.dataset.met]), godogen: badge('godogen'),
                     underName: first[0].tagName === 'H4' && first[1].dataset.part === 'catalog-needs',
                     runsOn: /Runs on/.test(document.querySelector('[data-part=catalog]').textContent)
                       || !!document.querySelector('[data-part=catalog-runs-on]')}""")
-        assert got["order"] == ["gamedev-skills", "godogen", "godot-ai", "unity", "android-sdk",
-                                "steamcmd"], got
+        assert got["order"] == ["gamedev-skills", "godogen", "godot-ai",
+                                "claude-code-game-studios", "unity", "android-sdk"], got
         assert got["unity"] == [["Needs from you: a Unity account", "false"]], got
         assert got["sdk"] == [["Needs from you: accept the Android SDK licence", "false"]], got
-        assert got["steam"] == [["✓ Steam account connected", "true"]], got
+        assert got["rowan"] == [["✓ Rowan account connected", "true"]], got
         assert got["godogen"] == [] and got["underName"] and not got["runsOn"], got
         # Amber: the badge's "!" is a filled round mark in the theme's warning tone; the met one
         # is a quiet chip with no mark.
         look = page.js("""const b = document.querySelector('[data-entry=unity] [data-part=catalog-need]');
-            const m = document.querySelector('[data-entry=steamcmd] [data-part=catalog-need]');
+            const m = document.querySelector('[data-entry=rowan] [data-part=catalog-need]');
             const probe = document.createElement('i'); probe.style.color = 'var(--st-warning)'; document.body.append(probe);
             const warn = getComputedStyle(probe).color; probe.remove();
             const p = getComputedStyle(b, '::before');
@@ -270,7 +271,7 @@ def test_cards_and_view_workflow_say_what_they_need(journey, tmp_path, world):
 # Unity and Hermes installed (stand-ins), Unity not signed in: its box's Sign in to Unity presses
 # its Setup's own Sign in (replaced in the page first, so nothing is signed in to) with focus
 # there; Hermes's Optional row's Connect one in Setup focuses its Setup's first bot's Connect;
-# SteamCMD's box, every need met, is quiet. For every built-in theme, light and dark, the words
+# Rowan's box, every need met, is quiet. For every built-in theme, light and dark, the words
 # of both looks read at 4.5:1 or more on what is behind them: the badge, its "!", the box's
 # heading, rows and line, the met chip and met row, and the optional line on Hermes's card and
 # in its View workflow.
@@ -294,7 +295,7 @@ def test_the_box_signs_in_and_both_looks_read_in_every_theme(journey, tmp_path, 
         assert len(themes) >= 10, themes
         parts = {"badge": ("[data-part=catalog-card][data-entry=unity] [data-part=catalog-need]", ""),
                  "bang": ("[data-part=catalog-card][data-entry=unity] [data-part=catalog-need]", "::before"),
-                 "met": ("[data-part=catalog-card][data-entry=steamcmd] [data-part=catalog-need]", ""),
+                 "met": ("[data-part=catalog-card][data-entry=rowan] [data-part=catalog-need]", ""),
                  "head": ("[data-part=catalog-needs-box] h4", ""),
                  "row": ("[data-part=catalog-needs-box] [data-part=catalog-need-row] > span", ""),
                  "until": ("[data-part=catalog-needs-box] [data-part=catalog-needs-until]", ""),
@@ -327,13 +328,13 @@ def test_the_box_signs_in_and_both_looks_read_in_every_theme(journey, tmp_path, 
             return {text, focus: document.activeElement.dataset.part, account: document.activeElement.closest('[data-part=entry-account]').dataset.account}""")
         assert got == {"text": HERMES_LINE + " Hermes works without it. Connect one in Setup",
                        "focus": "entry-account-connect", "account": "telegram"}, got
-        # SteamCMD, signed in: its box is quiet, every need a "✓" row, nothing held back.
-        page.js("location.hash = '#catalog/steamcmd'; await until(() => document.querySelector('[data-part=entry-workflow-sheet][data-entry=steamcmd] [data-part=catalog-needs-box]'), 15000); return 1")
+        # Rowan, its account connected: its box is quiet, every need a "✓" row, nothing held back.
+        page.js("location.hash = '#catalog/rowan'; await until(() => document.querySelector('[data-part=entry-workflow-sheet][data-entry=rowan] [data-part=catalog-needs-box]'), 15000); return 1")
         got = page.js("""const box = document.querySelector('[data-part=catalog-needs-box]');
             return {met: box.dataset.met, head: box.querySelector('h4').textContent, rows: [...box.querySelectorAll('[data-part=catalog-need-row]')].map(r => r.textContent),
                     until: !!box.querySelector('[data-part=catalog-needs-until]'), actions: box.querySelectorAll('button').length,
                     bang: getComputedStyle(box.querySelector('h4'), '::before').display}""")
-        assert got == {"met": "true", "head": "What it needs", "rows": ["✓ Steam account connected"],
+        assert got == {"met": "true", "head": "What it needs", "rows": ["✓ Rowan account connected"],
                        "until": False, "actions": 0, "bang": "none"}, got
         for scheme in ("light", "dark"):
             _scheme(page, scheme)

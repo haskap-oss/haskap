@@ -2,7 +2,7 @@
 # Purpose: Checks what the catalog says an entry can't work without and the catalog's order
 #   (harness.ui.catalog_needs, harness.ui.entries_routes card and catalog): a "Needs from you:
 #   ..." for each kind of hard requirement the person gives (a required vendor sign-in: Unity,
-#   Steam, Burp Suite; a required account; a licence to accept: the Android SDK) and "This
+#   a required account; a licence to accept: the Android SDK) and "This
 #   computer needs ..." for what the computer needs (a GPU; a sandbox need this computer can't
 #   give), each turning into a quiet "✓ ..." once met, with what Haskap truly holds back until it
 #   is (a plan that uses it does not start; it is not installed; it runs only where there is a
@@ -81,10 +81,6 @@ def test_a_required_sign_in_says_so_until_signed_in(world):
         "kind": "signin", "from_you": True, "text": "Needs from you: a Unity account",
         "thing": "A Unity account", "met": False, "done": "✓ Unity account connected",
         "until": "Haskap won't start a plan that uses Unity until this is done."}]
-    assert [n["text"] for n in _needs("steamcmd")] == ["Needs from you: a Steam account"]
-    (burp,) = _needs("burp-suite")
-    assert burp["text"] == "Needs from you: a Burp Suite licence"
-    assert burp["done"] == "✓ Signed in to Burp Suite"
     world["signed_in"].add("unity")
     (n,) = _needs("unity")
     assert n["met"] and n["done"] == "✓ Unity account connected"
@@ -260,10 +256,10 @@ def test_order_puts_requirements_last(monkeypatch):
 
 
 # On the real catalog: in the Games group Unity has more stars than Game Dev Skills yet comes
-# after every entry that needs nothing, signed in or not; the Android SDK and SteamCMD with it.
+# after every entry that needs nothing, signed in or not; the Android SDK with it.
 def test_the_catalog_orders_each_group(world, monkeypatch):
     counts = {"gamedev-skills": 9_000, "godogen": 7_000, "godot-ai": 3_000, "unity": 90_000,
-              "android-sdk": 50_000, "steamcmd": 10}
+              "android-sdk": 50_000}
     monkeypatch.setattr(stars, "count", lambda i: counts.get(i, 100))
     for signed in (False, True):
         if signed:
@@ -271,11 +267,9 @@ def test_the_catalog_orders_each_group(world, monkeypatch):
         cat = entries_routes.catalog()
         games = next(g for s in cat["shelves"] if s["id"] == "games" for g in s["groups"]
                      if g["id"] == "games")
-        assert games["entries"] == ["gamedev-skills", "godogen", "godot-ai", "unity",
-                                    "android-sdk", "steamcmd"], signed
-        code = next(g for s in cat["shelves"] if s["id"] == "secure" for g in s["groups"]
-                    if g["id"] == "code")
-        assert code["entries"][-1] == "burp-suite"
+        assert games["entries"] == ["gamedev-skills", "godogen", "godot-ai",
+                                    "claude-code-game-studios", "unity",
+                                    "android-sdk"], signed
         cards = {c["id"]: c for c in cat["entries"]}
         for s in cat["shelves"]:
             for g in s["groups"]:

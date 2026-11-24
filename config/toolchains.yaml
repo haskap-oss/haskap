@@ -672,7 +672,7 @@ writing:
 # ffmpeg program inside its archive member by its own sha256, which equals the ffmpeg of the
 # linux64 / linuxarm64 GPL builds of FFmpeg-Builds' autobuild-2026-10-31-12-59 (compared byte
 # for byte with those archives, themselves checked against that release's checksums.sha256).
-# Only that program, its licence and SOURCE.txt are installed. VideoLingo and Podcastfy pin
+# Only that program, its licence and SOURCE.txt are installed. VideoLingo and HyperFrames pin
 # the same wheel for their FFmpeg and FFprobe (their manifests).
 # Installed by `./setup.sh install ffmpeg`; without it a video's reviewer sees its facts.
 ffmpeg:

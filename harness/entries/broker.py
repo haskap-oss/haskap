@@ -974,29 +974,10 @@ class Broker:
 
                 where = accounts.ensure(pack_m.id).resolve()
                 mounts.append(("--bind", str(where), str(where)))
-                acct = pack_m.pack.account
-                acct_inst = None
-                if acct.seed or any("{install}" in v for v in acct.env.values()):
-                    found = install.installed(pack_entry)
-                    if found is None:
-                        raise Refused(f"{pack_m.name} is not installed as pinned")
-                    acct_inst = found.resolve()
-                    # A self-updating program's own folder (SteamCMD's), seeded once from
-                    # its pinned bootstrapper, then its own, read-write in that folder.
-                    accounts.seed(acct, where, acct_inst)
-                for k, v in accounts.env(acct, where, acct_inst).items():
+                for k, v in accounts.env(pack_m.pack.account, where).items():
                     env.setdefault(k, v)
-                from harness.entries.packs import TOOLS_INSIDE
-
-                # Its programs in that folder, by name (each through its launcher there).
-                taken = {Path(m[2]).name for m in pack_mounts if m[0] == "--symlink"}
-                for name, launcher in accounts.launchers(acct, where).items():
-                    if name not in taken:
-                        pack_mounts = [*pack_mounts,
-                                       ("--symlink", str(launcher), f"{TOOLS_INSIDE}/{name}")]
-                # The vendor's own folders under a home (pack.account home: Unity's licence,
-                # SteamCMD's login), from that folder, read-write at their places in the
-                # jail's home.
+                # The vendor's own folders under a home (pack.account home: Unity's licence),
+                # from that folder, read-write at their places in the jail's home.
                 for kept, at in accounts.home_binds(pack_m.pack.account, where,
                                                     Path(env.get("HOME") or os.path.expanduser("~"))):
                     mounts.append(("--bind", str(kept), str(at)))
@@ -2034,14 +2015,12 @@ class Broker:
             # Its model cache, recorded once nothing in its jail can change it any more.
             cache_done = got.finish_cache()
             got.unmake()
-            updated = _self_update_record(req, self.base)
             send({"event": "exited", "returncode": code,
                   **({"cache": cache_done} if cache_done else {}),
                   "stopped": stopped.is_set() or bool(ended["why"]),
                   "output": b"".join(tail).decode("utf-8", "replace")[-4000:],
                   **({"stack_events": stack_events, "stack_problems": stack_problems}
                      if stack_events or stack_problems else {}),
-                  **({"self_update": updated} if updated else {}),
                   **({"why": ended["why"]} if ended["why"] else {}),
                   **({"left_running": left_running} if left_running else {}),
                   **({"browser_memory": browser_memory} if browser_memory else {}),
@@ -2305,26 +2284,6 @@ def _daemon_tools() -> list[tuple[str, ...]]:
             out.append(("--ro-bind", str(home), str(home)))
         out.append(("--symlink", str(found.resolve()), f"{TOOLS_INSIDE}/{name}"))
     return out
-
-
-# Returns: For a launch of a skill pack whose account holds a self-updating program
-#   (pack.account version_files: SteamCMD), the record of what it updated itself to in this run
-#   (harness.entries.vendor_signins.record_update: the version, each file's sha256, whether it
-#   changed), kept beside its account folder; None for any other launch, or when it cannot be
-#   read.
-def _self_update_record(req: dict, base: Path | None) -> dict | None:
-    if not req.get("pack"):
-        return None
-    try:
-        pack = registry.get(str(req["pack"]), base)
-        acct = pack.manifest.pack.account if pack is not None and pack.manifest.pack else None
-        if acct is None or not acct.version_files:
-            return None
-        from harness.entries import vendor_signins
-
-        return vendor_signins.record_update(pack.id, acct, vendor_signins.folder(pack.id))
-    except (OSError, ValueError):
-        return None
 
 
 # Returns: (the jail arguments, the environment) giving pack ``pack``'s runs its companion packs

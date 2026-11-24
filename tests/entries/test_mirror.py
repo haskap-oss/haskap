@@ -327,9 +327,9 @@ def test_the_catalog_plan_refuses_the_proprietary_entry_and_chrome():
 
 
 def test_the_ffmpeg_pins_come_from_a_registry_and_are_not_copied():
-    _pins, items, _ = build_mirror.collect(only=("toolchains", "videolingo", "podcastfy"))
+    _pins, items, _ = build_mirror.collect(only=("toolchains", "videolingo"))
     ffmpeg = [i for i in items if "portable_ffmpeg_full" in i.url]
-    # Haskap's own FFmpeg (both machines) and the same wheel the two entries pin.
+    # Haskap's own FFmpeg (both machines) and the same wheel VideoLingo pins.
     assert len(ffmpeg) == 2
     assert all(i.kind == "registry" and i.status == "registry" for i in ffmpeg)
     assert not [i for i in items if i.kind == "dated-build"]

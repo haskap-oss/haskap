@@ -756,7 +756,7 @@ function hostPlanDraw(v, f, node, loading, {say, scope = '', picture = false}){
     const opt = typeof entryOptionalAccounts === 'function' ? entryOptionalAccounts(f.accounts_optional, refill) : null;
     if (opt) node.append(opt);
   }
-  // A required sign-in with a step's vendor (Unity, Steam, Burp Suite): "Sign in to Unity first."
+  // A required sign-in with a step's vendor (Unity): "Sign in to Unity first."
   // with its steps and Sign in, which runs the vendor's own sign-in in a sandbox of its own
   // (page/entry_setup.js entrySigninBox); once signed in the card is read again.
   for (const s of f.signins || []) {

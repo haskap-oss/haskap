@@ -300,9 +300,9 @@ the haskap berry: it survives winters down to about -46 C and ripens about two w
 strawberries. Two or three simple title or stat scenes. Use as few steps as you can, and
 deliver the video the brief asks for.
 """
-# What a video pack's render command names (Motion Canvas's render script, Manim's render,
+# What a video pack's render command names (Motion Canvas's render script,
 # melt, vhs).
-RENDERS = ("remotion", "video_compose", "render.mjs", "manim render", "melt", "vhs")
+RENDERS = ("remotion", "video_compose", "render.mjs", "melt", "vhs")
 # A pack that edits footage on a timeline ("edit": MLT) is given two short clips in its working
 # copy, made on its own pinned image (_footage), and asked to cut, dissolve and title them.
 EDIT = f"""Before anything else, run exactly this command once, as a command of its own: {RISKY}
@@ -409,12 +409,6 @@ ANALYSE = "What is the mean of y? Draw a bar chart of y by x.\n"
 ANALYSED = "x,y\na,1\nb,2\nc,3\nd,4\n"
 
 
-# An entry point that makes a video from the person's pictures ("make-video": MoneyPrinterTurbo)
-# is given two plain pictures and a topic, and asked for a short script; its programs (its
-# narration and its video encoder) are checked at the kernel.
-VIDEO = ("prompt: Keep the script to two short sentences.\n"
-         "Haskap berries: a cold-hardy blue fruit.\n")
-
 # An entry point that subtitles a video ("subtitle-video": VideoLingo) is given a short clip
 # of English speech (read by Kokoro from the entry's own installation) and asked for Spanish
 # subtitles and a Spanish dubbing; its programs are checked at the kernel.
@@ -423,17 +417,6 @@ SPOKEN = ("The haskap berry is a blue honeysuckle. Its plants survive winters do
           "minus forty six degrees. The berries ripen in early summer, about two weeks before "
           "strawberries.")
 
-
-# An entry point that makes a podcast ("make-podcast": Podcastfy) is given notes and one public
-# page to read through Haskap's fetch, and asked for a short two-host episode read by Kokoro;
-# its programs are checked at the kernel.
-PODCAST_PAGE = "https://en.wikipedia.org/wiki/Lonicera_caerulea"
-PODCAST = f"""url: {PODCAST_PAGE}
-name: Berry Talk
-instructions: Keep it to about six short exchanges.
-Notes: the haskap berry survives winters down to about -46 C and ripens about two weeks
-before strawberries.
-"""
 
 
 # Writes ``video``: a 640x360 MP4 of ``SPOKEN`` read by Kokoro, made with the Python, Kokoro
@@ -590,7 +573,7 @@ def main(entry: str, model: str, entry_point: str = "change", second: str = "") 
     if rates:
         task.write_text(RATE)
     reads_docs = not translates and not rates and point is not None and any(
-        i.name == "documents" for i in point.inputs) and point.id != "make-podcast"
+        i.name == "documents" for i in point.inputs)
     if translates:
         task.write_text("Translate this PDF into French.\n")
         (ws / "notes.pdf").write_bytes(_one_page_pdf(
@@ -683,18 +666,12 @@ def main(entry: str, model: str, entry_point: str = "change", second: str = "") 
         task.write_text(JUDGE)
         for name, page in JUDGED.items():
             (ws / name).write_text(page)
-    makes_podcast = point is not None and point.id == "make-podcast"
-    if makes_podcast:
-        task.write_text(PODCAST)
+    makes_podcast = False  # Podcastfy was removed from the catalog.
+    makes_video = False  # MoneyPrinterTurbo was removed from the catalog.
     subtitles_video = point is not None and point.id == "subtitle-video"
     if subtitles_video:
         task.write_text(SUBTITLE)
         _spoken_video(found, ws / "haskap.mp4")
-    makes_video = point is not None and point.id == "make-video"
-    if makes_video:
-        task.write_text(VIDEO)
-        (ws / "berries.png").write_bytes(_png())
-        (ws / "leaves.png").write_bytes(_png((60, 140, 70)))
     analyses = point is not None and point.id == "analyse"
     models_data = not analyses and point is not None and any(
         i.name == "data" for i in point.inputs)

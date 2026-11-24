@@ -85,8 +85,6 @@ GUARDS: dict[str, tuple[str, str]] = {
                 "process of its model client")),
     "gpt-researcher": ("no-model-code", ("started by GRANT_RUN; its MCP servers are the "
                        "person's own")),
-    "moneyprinter-turbo": ("no-model-code", "started by GRANT_RUN"),
-    "podcastfy": ("no-model-code", "started by GRANT_RUN"),
     "videolingo": ("no-model-code", "started by GRANT_RUN"),
     "promptfoo": ("no-model-code", "its graders run no command; a person's own config may"),
     "pr-agent": ("no-model-code", "runs no command"),

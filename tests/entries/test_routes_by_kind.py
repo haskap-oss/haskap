@@ -715,22 +715,3 @@ def test_a_clients_own_output_limit_reaches_the_provider_in_its_field(stand_in, 
         == {field: 321}
 
 
-# Podcastfy sends a model with "gemini" in its name to Google's own address by that name alone,
-# on any connection: it is given Haskap's name for it, read back as the run's model by the proxy.
-@pytest.mark.parametrize("model,connection", [("gemini/gemini-3-flash", "api_key"),
-                                              ("copilot/gemini-3-pro", "copilot_sub"),
-                                              ("openai/gpt-5.5", "api_key")])
-def test_podcastfy_is_never_given_a_name_it_would_send_to_google(tmp_path, model, connection):
-    if not _installed("podcastfy"):
-        pytest.skip("podcastfy is not installed here")
-    entry, ctx = _context("podcastfy", connection, model, tmp_path, "grant-token")
-    ctx.inputs["task"].write_text("https://example.com/\n")
-    plan = entry_run.load_runner(entry).prepare(ctx)
-    bare = model.split("/", 1)[1]
-    written = " ".join(map(str, plan.argv)) + "".join(
-        f.read_text(errors="replace") for f in (tmp_path / "scratch").rglob("*.json"))
-    if "gemini" in bare:
-        assert plan.model_names == {"haskap-run-model": bare}
-        assert "litellm_proxy/haskap-run-model" in written and bare not in written
-    else:
-        assert plan.model_names == {} and f"litellm_proxy/{bare}" in written

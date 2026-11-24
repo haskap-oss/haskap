@@ -133,7 +133,7 @@ def _world(monkeypatch, tmp_path, up, *, keys=None, adapter="anthropic"):
     p = proxy_mod.Proxy(keys if keys is not None else {"ANTHROPIC_API_KEY": "sk-ant-x" * 4,
                                                        "OPENROUTER_API_KEY": KEY},
                         log_path=tmp_path / "proxy.jsonl", run_id="run-i", ledger=led).start()
-    token, _ = p.state.mint(role="entry:moneyprinter", entry_id="moneyprinter",
+    token, _ = p.state.mint(role="entry:ppt-master", entry_id="ppt-master",
                             call_id="call-i", adapter=adapter, images=True)
     return p, led, token
 

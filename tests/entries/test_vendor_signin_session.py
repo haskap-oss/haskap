@@ -164,9 +164,6 @@ def test_the_routes_start_answer_and_refuse(standin, monkeypatch):
     h = H()
     assert routes.get(h, "/api/entry-signin/impeccable", {}) and h.out[1]["state"] == "idle"
     assert routes.post(h, "/api/entry-signin/gitleaks", {}) and h.out[0] == 404
-    # Steam asks its account name first: refused without one, nothing started.
-    assert routes.post(h, "/api/entry-signin/steamcmd", {"answer": "a b"}) and h.out[0] == 409
-    assert "Steam account name" in h.out[1]["error"]
     assert routes.post(h, "/api/entry-signin/impeccable", {}) and h.out[0] == 200
     _until("impeccable", lambda v: v["secret"])
     assert routes.post(h, "/api/entry-signin/impeccable/answer", {"text": "nope"})

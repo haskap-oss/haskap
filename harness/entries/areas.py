@@ -71,16 +71,6 @@ NON_FREE_TERMS: dict[str, tuple[str, str]] = {
     "LicenseRef-Unity-Terms": (("Used with your own Unity account: free with Unity Personal "
                                 "below Unity's revenue and funding limit, otherwise a paid Unity "
                                 "plan; it may not be copied or changed"), "own-plan"),
-    # PortSwigger's Burp Suite (its Professional Licence Agreement): Community free,
-    # Professional on the person's own paid licence.
-    "LicenseRef-PortSwigger-Burp-Terms": (("Used under PortSwigger's terms: Community is free, "
-                                           "Professional needs your own paid licence; it may "
-                                           "not be copied or changed"), "own-plan"),
-    # Valve's Steam Subscriber Agreement, which SteamCMD is used under with the person's own
-    # Steam account (publishing a game also needs their Steamworks partner account).
-    "LicenseRef-Steam-Subscriber-Agreement": (("Used with your own Steam account under Valve's "
-                                               "Steam Subscriber Agreement; it may not be "
-                                               "copied or changed"), "own-plan"),
     # Google's Android Software Development Kit License Agreement: the SDK may be used only to
     # develop apps for compatible implementations of Android, and the person accepts it in the
     # entry's Setup before it is installed (harness.entries.licence_accept).
@@ -109,8 +99,6 @@ SHOWN = {
     "PolyForm-Noncommercial-1.0.0": "PolyForm Noncommercial 1.0.0",
     "LicenseRef-GitHub-CodeQL-Terms": "GitHub CodeQL Terms",
     "LicenseRef-Unity-Terms": "Unity Terms",
-    "LicenseRef-PortSwigger-Burp-Terms": "PortSwigger Burp Terms",
-    "LicenseRef-Steam-Subscriber-Agreement": "Steam Subscriber Agreement",
     "LicenseRef-Android-SDK-License": "Android SDK License",
     "LicenseRef-Rowan-Terms": "Rowan Terms",
 }

@@ -515,8 +515,8 @@ def models_catalogue(source, bare: str, out: Path) -> tuple[Path, tuple[str, ...
     return out, others
 
 
-# Writes the sub-agents of the plugins of the run's skill pack (pack.plugins,
-#   harness.entries.packs.pack_plugins) as Codex agent roles in ``folder`` (its home's agents
+# Writes the sub-agents of the plugins of the run's skill pack (pack.plugins, or a plugin whose
+#   agents are given everywhere: harness.entries.packs.role_sets) as Codex agent roles in ``folder`` (its home's agents
 #   folder, read by codex-rs/agent-roles): one file each, named as Claude Code names it
 #   ("<plugin>:<agent>"), its description and its Markdown body as the role's
 #   developer_instructions, nothing else (no model, no settings: a role runs on the run's
@@ -526,7 +526,7 @@ def agent_roles(ctx, folder: Path) -> int:
     from harness.entries import packs, registry
 
     pack = registry.get(ctx.pack) if getattr(ctx, "pack", "") else None
-    plugins = packs.pack_plugins(pack) if pack is not None else ()
+    plugins = packs.role_sets(pack) if pack is not None else ()
     n = 0
     for p in plugins:
         if p.agents is None:

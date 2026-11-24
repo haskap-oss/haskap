@@ -6,6 +6,12 @@
    "repo": "Imbad0202/academic-research-skills",
    "stars": 57825
   },
+  "agent-skills": {
+   "forge": "github",
+   "read": "2026-11-24",
+   "repo": "addyosmani/agent-skills",
+   "stars": 120154
+  },
   "aide": {
    "forge": "github",
    "read": "2026-11-20",
@@ -14,7 +20,7 @@
   },
   "android-sdk": {
    "forge": null,
-   "read": "2026-11-22",
+   "read": "2026-11-24",
    "repo": "android/repository/repository2-3.xml",
    "stars": 0,
    "why": "It has no repository to read stars from (its upstream is its maker's terms), so it is ordered last in its group and is not installed by default."
@@ -67,17 +73,17 @@
    "repo": "browser-use/browser-use",
    "stars": 121555
   },
-  "burp-suite": {
-   "forge": "github",
-   "read": "2026-11-21",
-   "repo": "PortSwigger/burp-extensions-montoya-api",
-   "stars": 210
-  },
   "claude-code": {
    "forge": "github",
    "read": "2026-11-20",
    "repo": "anthropics/claude-code",
    "stars": 156377
+  },
+  "claude-code-game-studios": {
+   "forge": "github",
+   "read": "2026-11-24",
+   "repo": "Donchitos/Claude-Code-Game-Studios",
+   "stars": 40809
   },
   "claude-seo": {
    "forge": "github",
@@ -211,12 +217,6 @@
    "repo": "NousResearch/hermes-agent",
    "stars": 264965
   },
-  "humanizer": {
-   "forge": "github",
-   "read": "2026-11-20",
-   "repo": "blader/humanizer",
-   "stars": 71416
-  },
   "hyperframes": {
    "forge": "github",
    "read": "2026-09-08",
@@ -253,12 +253,6 @@
    "repo": "lycheeverse/lychee",
    "stars": 4147
   },
-  "manim": {
-   "forge": "github",
-   "read": "2026-11-20",
-   "repo": "ManimCommunity/manim",
-   "stars": 42711
-  },
   "markdownlint-cli2": {
    "forge": "github",
    "read": "2026-11-20",
@@ -277,6 +271,12 @@
    "repo": "marp-team/marp-cli",
    "stars": 3940
   },
+  "matt-pocock-skills": {
+   "forge": "github",
+   "read": "2026-11-24",
+   "repo": "mattpocock/skills",
+   "stars": 332003
+  },
   "mermaid-cli": {
    "forge": "github",
    "read": "2026-11-20",
@@ -294,12 +294,6 @@
    "read": "2026-11-20",
    "repo": "mltframework/mlt",
    "stars": 1880
-  },
-  "moneyprinter-turbo": {
-   "forge": "github",
-   "read": "2026-11-20",
-   "repo": "harry0703/MoneyPrinterTurbo",
-   "stars": 144765
   },
   "motion-canvas": {
    "forge": "github",
@@ -384,12 +378,6 @@
    "read": "2026-11-20",
    "repo": "phuryn/pm-skills",
    "stars": 28190
-  },
-  "podcastfy": {
-   "forge": "github",
-   "read": "2026-11-20",
-   "repo": "souzatharsis/podcastfy",
-   "stars": 6830
   },
   "ppt-master": {
    "forge": "github",
@@ -480,13 +468,6 @@
    "read": "2026-11-20",
    "repo": "github/spec-kit",
    "stars": 150747
-  },
-  "steamcmd": {
-   "forge": null,
-   "read": "2026-11-22",
-   "repo": "subscriber_agreement/english",
-   "stars": 0,
-   "why": "It has no repository to read stars from (its upstream is its maker's terms), so it is ordered last in its group and is not installed by default."
   },
   "strix": {
    "forge": "github",
@@ -593,5 +574,5 @@
  },
  "format": 1,
  "note": "Each catalog entry's star count on its repository's forge (GitHub unless it says otherwise), read from the forge's public API without a token on the day it says. Written by scripts/entry_stars.py; read by harness.entries.stars (the Catalog's order within a group, and which entries setup installs by default).",
- "read": "2026-11-22"
+ "read": "2026-11-24"
 }

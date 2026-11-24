@@ -86,6 +86,11 @@ const CATALOG_CSS = `
 .cat-pop-foot:empty{display:none}
 .cat-pop-foot .entry-uninstall-ask{flex:1 1 100%}
 .cat-pop-foot .entry-uninstall-acts{justify-content:flex-end}
+/* What an entry no longer in the catalog left here (catalogLeftBehind). */
+.cat-left{margin-top:28px}
+.cat-left-what{flex:1 1 240px;min-width:0;overflow-wrap:anywhere}
+.cat-left-what p{margin:2px 0 0;font-size:13px}
+.cat-left-acts{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}
 .modal.cat-pop .sheet{width:min(820px,100%);max-height:min(86vh,860px);max-height:min(86dvh,860px);border-radius:min(18px,var(--r-cap))}
 .modal.cat-pop.cat-pop-wide .sheet{width:min(1240px,100%)}
 .cat-pop-head{display:flex;align-items:flex-start;gap:12px;padding:18px 20px 0}
@@ -138,7 +143,7 @@ const CATALOG_CSS = `
 /* Needs from you ("! Needs from you: a Unity account"): amber, the theme's warning tone, with a
    filled round "!" (its glyph in --st-on, as on a status disc), on a card and as View
    workflow's box; its words are ink mixed with the warning tone on an opaque amber tint, so
-   they read in every theme. Once met, a quiet chip ("✓ Steam account connected") and quiet
+   they read in every theme. Once met, a quiet chip ("✓ Unity account connected") and quiet
    rows; a box with every need met turns quiet too. */
 .cat-needs{display:flex;flex-wrap:wrap;gap:5px;min-width:0}
 .cat-need{display:inline-flex;align-items:center;gap:7px;max-width:100%;box-sizing:border-box;padding:2px 10px 2px 3px;border:1px solid color-mix(in srgb,var(--st-warning) 70%,var(--line));
@@ -769,12 +774,54 @@ async function renderCatalog(entryId, tab){
     ev.preventDefault(); catalogSelect(all[to].dataset.tab, true);
   });
   for (const u of data.unreadable || []) page.append(el('div', 'problem', 'The entry ' + u.id + ' could not be read: ' + u.why));
+  catalogLeftBehind(page, data.left_behind || []);
   const asked = catalogShelf; catalogShelf = '';
   const start = [asked, catalogTab].find(id => full.some(s => s.id === id)) || (full[0] || {}).id;
   if (start) catalogSelect(start, !!asked);
   // The filter this browser chose last (All when none), over the shelves just drawn.
   if (full.length) catalogFilterApply(page, catalogFilterNow());
   if (entryId) catalogPopOpen(entryId, tab === 'graph' ? 'graph' : 'workflow', false);
+}
+
+// The entries no longer in the catalog that left something on this computer (harness.entries
+// .leftovers), at the end of the page: each one's name, what it left and the space it takes, with
+// Remove, asked inline first ("Remove its installation?"; focus on Cancel). Posts
+// /api/catalog/<id>/remove-leftover; nothing is drawn when none did.
+function catalogLeftBehind(page, left){
+  if (!left.length) return;
+  const sec = el('section', 'cat-left'); sec.dataset.part = 'catalog-left-behind';
+  const h = el('h4', 'cat-group', 'No longer in the catalog'); h.id = 'cat-left-h'; sec.setAttribute('aria-labelledby', h.id);
+  const list = el('div', 'set-card');
+  sec.append(h, el('p', 'cat-blurb', 'Haskap no longer offers these, so no new plan can use them. What they left on this computer stays until you remove it.'), list);
+  for (const x of left) {
+    const row = el('div', 'set-row'); row.dataset.part = 'catalog-left'; row.dataset.entry = x.id;
+    const what = [x.installed ? 'its installation' : '', x.signin ? 'its saved sign-in' : ''].filter(Boolean).join(' and ');
+    const main = el('div', 'cat-left-what'); main.append(el('b', null, x.name), el('p', 'dim', 'No longer available. Left here: ' + what + (x.size ? ', ' + x.size : '') + '.'));
+    const acts = el('div', 'cat-left-acts');
+    const idle = focus => {
+      acts.textContent = '';
+      const b = el('button', 'ghost small', 'Remove'); b.type = 'button'; b.dataset.part = 'catalog-left-remove'; b.setAttribute('aria-label', 'Remove what ' + x.name + ' left here');
+      b.onclick = ask; acts.append(b); if (focus) b.focus();
+    };
+    const ask = () => {
+      acts.textContent = '';
+      const said = el('span', 'dim', 'Remove ' + what + (x.signin ? '? You would sign in again elsewhere.' : '?'));
+      const yes = el('button', 'small', 'Remove'); yes.type = 'button'; yes.dataset.part = 'catalog-left-confirm'; yes.setAttribute('aria-label', 'Remove what ' + x.name + ' left here');
+      const no = el('button', 'ghost small', 'Cancel'); no.type = 'button'; no.dataset.part = 'catalog-left-cancel';
+      no.onclick = () => idle(true);
+      acts.onkeydown = ev => { if (ev.key === 'Escape') { ev.stopPropagation(); idle(true); } };
+      yes.onclick = async () => {
+        yes.disabled = no.disabled = true;
+        const out = await post('/api/catalog/' + encodeURIComponent(x.id) + '/remove-leftover', {}).catch(e => reachError(e));
+        if (!out || out.error) { idle(true); const p = el('p', 'problem', (out && out.error) || 'It could not be removed.'); p.setAttribute('role', 'alert'); acts.prepend(p); return; }
+        row.remove(); announce('Removed what ' + x.name + ' left here.');
+        if (!list.children.length) sec.remove();
+      };
+      acts.append(said, yes, no); no.focus();
+    };
+    idle(false); row.append(main, acts); list.append(row);
+  }
+  page.append(sec);
 }
 
 // The pop-up of entry id over the Catalog page: kind 'graph' (View graph, #catalog/<id>/graph) or
@@ -966,8 +1013,6 @@ function catalogAccount(dd, e){
   const a = e.signin;
   // Signed in or out: its "Needs from you" box here and its badge on its card behind say so at once.
   dd.append(entrySigninBox(e.id, a, v => { a.signed_in = !!v.signed_in; catalogNeedMet(e, 'signin', a.signed_in); }));
-  // A program that updates itself (SteamCMD): the version it last updated itself to.
-  if (a.updated_to) { const u = el('p', 'cat-risk-about', 'It updated itself to version ' + a.updated_to + (a.updated_at ? ' (recorded ' + String(a.updated_at).replace('T', ' ').replace('+00:00', ' UTC') + ')' : '') + '.'); u.dataset.part = 'catalog-account-updated'; dd.append(u); }
 }
 
 // A skill pack's Use it (into box), in its View workflow: Ask Haskap to use it (a new conversation
@@ -1031,7 +1076,7 @@ function catalogUse(box, e){
 }
 
 // View workflow's footer (foot) for entry e: for one not installed that this computer can't run,
-// why Install is off here in full ("Install is off on this computer. Haskap can't run Podcastfy
+// why Install is off here in full ("Install is off on this computer. Haskap can't run promptfoo
 // on Mac (Apple silicon) yet.": install_block_why; its card has the short reason beside
 // Install); a quiet Uninstall when it is installed and can be (entryCanUninstall), which asks
 // inline first; once uninstalled it says so, and its card behind is drawn again as not

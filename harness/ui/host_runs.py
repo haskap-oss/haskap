@@ -665,7 +665,7 @@ def start(state, entry_id: str, body: dict) -> tuple[int, dict]:
     # A dual-use entry starts only on the person's own confirmation for this run.
     if form["confirm"] and body.get("confirmed") is not True:
         return 409, {"error": f"{m.name} starts only once you confirm: {form['confirm']}"}
-    # An account this task needs (MoneyPrinterTurbo's "footage: pexels"), said before it starts.
+    # An account this task needs (GPT Researcher's "images: modelslab"), said before it starts.
     from harness.ui import plan_runs
 
     need = plan_runs.task_accounts_missing(e, p.id, task)

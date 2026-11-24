@@ -1,12 +1,12 @@
 # harness/entries/vendor_signin_session.py
 # Purpose: The Sign in and Sign out buttons of a skill pack's own account with its vendor
-#   (manifest pack.account: Unity, Steam, Burp Suite, Impeccable): the vendor's own command
+#   (manifest pack.account: Unity, Impeccable): the vendor's own command
 #   (harness.entries.vendor_signins.launch), run in a sandbox of its own (bubblewrap:
 #   harness.runtime.jail, the host's system places read-only, the pack's installation
 #   read-only, only its account folder writable, an empty home), with the network it needs to
 #   reach its vendor, as Haskap's own "Sign in with Claude" runs Claude Code's sign-in. A
-#   "window" sign-in (Unity Hub, Burp Suite) opens its own window on the person's screen (the
-#   display's socket bound in); a "terminal" one (SteamCMD, Impeccable) runs on a terminal of
+#   "window" sign-in (Unity Hub) opens its own window on the person's screen (the
+#   display's socket bound in); a "terminal" one (Impeccable) runs on a terminal of
 #   its own whose words the page shows in a guided box, with one field for its next answer.
 #   What it prints is shown with its folders said in words, never as paths; what the person
 #   types is written to it and never kept. One sign-in per entry at a time; each one's start
@@ -111,7 +111,7 @@ def display_binds() -> tuple[list[tuple[str, ...]], dict[str, str], str]:
 #   environment bubblewrap is started with, [(a path it may print, the words said instead)]).
 # Errors: ValueError, in the person's words, when it cannot be run (vendor_signins.launch's
 #   reasons, no screen for a window, no bubblewrap, macOS).
-def jailed(entry, action: str = "signin", answer: str = "") -> tuple[list[str], dict, list]:
+def jailed(entry, action: str = "signin") -> tuple[list[str], dict, list]:
     from harness.entries import vendor_signins
     from harness.runtime import jail
 
@@ -123,7 +123,7 @@ def jailed(entry, action: str = "signin", answer: str = "") -> tuple[list[str], 
                          "from Haskap is not available on macOS yet: its sign-in needs its own "
                          "network and window inside a sandbox, which Haskap gives only on Linux. "
                          "It was not started.")
-    got = vendor_signins.launch(entry, action, answer)
+    got = vendor_signins.launch(entry, action)
     where, inst = Path(got["folder"]), Path(got["install"])
     mounts: list[tuple[str, ...]] = [jail.ro(inst), jail.rw(where)]
     settings = dict(got["env"])
@@ -151,11 +151,11 @@ def jailed(entry, action: str = "signin", answer: str = "") -> tuple[list[str], 
     return argv, env, scrub
 
 
-# Starts ``entry``'s sign-in (``action`` "signin", with ``answer`` to its question when it asks
-# one) or sign-out ("signout") in its sandbox, unless one is already running for it.
+# Starts ``entry``'s sign-in (``action`` "signin") or sign-out ("signout") in its sandbox, unless
+# one is already running for it.
 # Returns: view() of it.
 # Errors: ValueError, in the person's words, when it cannot start.
-def start(entry, action: str = "signin", answer: str = "") -> dict:
+def start(entry, action: str = "signin") -> dict:
     eid = entry.manifest.id
     with _LOCK:
         now = _SESSIONS.get(eid)
@@ -163,7 +163,7 @@ def start(entry, action: str = "signin", answer: str = "") -> dict:
             return {**_view(now), "joined": True}
     from harness.runtime.run_env import subprocess_env
 
-    argv, fixed, scrub = jailed(entry, action, answer)
+    argv, fixed, scrub = jailed(entry, action)
     # Through subprocess_env like every spawn: what reaches the sign-in never holds a credential.
     env = subprocess_env(fixed, harness_tools=False)
     how =entry.manifest.pack.account.signin_how
