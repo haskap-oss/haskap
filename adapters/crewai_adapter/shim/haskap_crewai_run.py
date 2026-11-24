@@ -169,7 +169,6 @@ def ask_the_person_instead_of_the_terminal() -> None:
     def answered(context):
         if isinstance(context.response, str) and context.response.strip():
             last.text = context.response
-        return None
 
     from crewai.hooks import register_after_llm_call_hook
 

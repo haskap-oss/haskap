@@ -82,8 +82,8 @@ def test_agents_and_workflows(world, tmp_path, monkeypatch, width, height):  # n
             await until(() => document.querySelector('[data-part=agent-card]'), 30000);
             return got""")
         assert said["cards"]["agent-card-researcher"] == [
-            "Web search needs a ChatGPT or Claude plan, or paid web search turned on (your OpenAI "
-            "API key: $10 per 1,000 searches, plus tokens)."], said
+            ("Web search needs a ChatGPT or Claude plan, or paid web search turned on (your OpenAI "
+            "API key: $10 per 1,000 searches, plus tokens).")], said
         assert all(not v for k, v in said["cards"].items() if k != "agent-card-researcher"), said
         assert "*" in said["mark"] and said["shown"] == "flex" and said["name"] == "Needs", said
         assert said["line"] == (

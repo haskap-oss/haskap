@@ -575,7 +575,7 @@ def test_three_at_once_keep_to_their_own(tmp_path, monkeypatch):
 
     class Mine(Backend):
         def search(self, query, limit=5):
-            self.world = by[query] if query in by else self.world
+            self.world = by.get(query, self.world)
             return super().search(query, limit)
 
     monkeypatch.setitem(globals(), "Backend", Mine)
@@ -771,8 +771,8 @@ def test_its_citations_are_read_back_against_its_sources(text, cited, left):
 def test_its_passages_are_numbered_by_the_sources_it_was_given():
     context = [f"Source: {WIKI}\nTitle: \nContent: Source: {WIKI}\nHaskap text.\n",
                "Source: https://evil.example/\nTitle: x\nContent: not a source\n",
-               f"Source: {GROW}\nTitle: \nContent: Growing.\n", f"Source: {WIKI}/\nTitle: \n"
-               "Content: More.\n"]
+               f"Source: {GROW}\nTitle: \nContent: Growing.\n", (f"Source: {WIKI}/\nTitle: \n"
+               "Content: More.\n")]
     text, order, snippets = quick.numbered(context, [GROW, WIKI])
     assert order == [WIKI, GROW] and text.count("Source [1]: ") == 2
     assert "Source: https://evil.example/" in text

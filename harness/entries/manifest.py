@@ -1511,14 +1511,16 @@ class PackAccount(_Strict):
     name: str
     # Whether the pack cannot do its work without it (a vendor's editor that needs its licence,
     #   or a tool that signs in as the person's own account): a plan or run that uses it waits
-    #   until the person signed in. False: optional, ``adds`` says what signing in adds.    required: bool = False
+    #   until the person signed in. False: optional, ``adds`` says what signing in adds.
+    required: bool = False
     # What signing in adds, for an optional account ("signing in keeps your critiques and
     #   audits"); "" for a required one.
     adds: str = ""
     # The vendor (as the page says "Sign in to <vendor>"): "Impeccable".
     vendor: str = ""
     # How its sign-in shows: "window" (the vendor’s own window, opened on the person’s screen)
-    #   or "terminal" (its questions in a guided terminal on the page: Impeccable).    signin_how: Literal["window", "terminal"] = "terminal"
+    #   or "terminal" (its questions in a guided terminal on the page: Impeccable).
+    signin_how: Literal["window", "terminal"] = "terminal"
     env: dict[str, str] = Field(default_factory=dict)
     # Folders under a home where the vendor's own tools keep their sign-in, activation or
     #   licence, for tools that have no setting to keep it elsewhere: each is kept in the

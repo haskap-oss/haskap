@@ -20,7 +20,14 @@ import pytest
 from harness.entries import install, registry
 from harness.runtime import dispatch_gate
 from tests.entries import test_real_clients_on_plans as _plans
-from tests.entries.test_gpt_researcher_quick import ANSWER, QUESTION, WIKI, World, inside, jailed
+from tests.entries.test_gpt_researcher_quick import (
+    ANSWER,
+    QUESTION,
+    WIKI,
+    World,
+    inside,
+    jailed,
+)
 from tests.support.glm_coding_fixture import glm  # noqa: F401 - the GLM Coding Plan, stood in
 
 chatgpt_plan = _plans.chatgpt_plan      # the ChatGPT plan, stood in
@@ -101,7 +108,7 @@ def test_it_runs_on_every_plan(request, tmp_path, monkeypatch, plan, point):
     assert [r["query"] for r in got["rows"] if r.get("status") == "searched"] == world.queries
     if point == "quick":
         assert ANSWER in got["doc"]["answer"], got["doc"]
-        assert [s["url"] for s in got["doc"]["sources"]][0] in dict(world.hits)
+        assert next(s["url"] for s in got["doc"]["sources"]) in dict(world.hits)
     else:
         report = next(o for o in got["outcome"].outputs if o.name == "report")
         assert WIKI in report.path.read_text()

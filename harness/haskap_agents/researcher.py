@@ -148,8 +148,8 @@ def problems(answer: str, sources: list[dict], found: set[str], *, nothing_found
     if not answer:
         return ["The answer is empty."]
     if _MARKUP.search(answer + "\n" + str(disagreement or "")):
-        return ["The answer holds the markup of a tool call. Give it as plain text, and any "
-                "disagreement in its own field."]
+        return [("The answer holds the markup of a tool call. Give it as plain text, and any "
+                "disagreement in its own field.")]
     if nothing_found:
         out = []
         if sources or cited(answer):

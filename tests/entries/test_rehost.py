@@ -337,8 +337,8 @@ def test_a_model_named_as_a_reference_reaches_the_plan_by_its_own_id():
 
 
 def test_a_model_the_plan_does_not_have_is_not_retried():
-    conv, _ = _conv(("fail_detail", "There's an issue with the selected model "
-                     "(anthropic/x). It may not exist or you may not have access to it."))
+    conv, _ = _conv(("fail_detail", ("There's an issue with the selected model "
+                     "(anthropic/x). It may not exist or you may not have access to it.")))
     with pytest.raises(rehost.RehostError) as got:
         conv.answer(_req(SYSTEM, TASK))
     assert got.value.status == 400

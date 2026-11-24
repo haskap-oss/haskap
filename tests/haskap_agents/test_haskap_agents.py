@@ -583,7 +583,7 @@ def test_a_mention_brings_a_guest_in_before_and_after_there_is_a_task(tmp_path, 
     # Critic's default list is empty, so it takes a connected family other than Haskap's.
     monkeypatch.setattr(hosting, "connected_refs", lambda prefer="", paid=False: [CLAUDE, CHATGPT])
     monkeypatch.setattr(spread, "default_options", lambda rts=None: [])
-    op, made = opener([[("text", "hi")], [("text", "noted")]], [[("call", "give_verdict", {
+    op, _made = opener([[("text", "hi")], [("text", "noted")]], [[("call", "give_verdict", {
         "verdict": "concerns", "summary": "Risky."}), ("text", "risky")]])
     cid = planner.start("x", CLAUDE, root=tmp_path, opener=op)["id"]
     # Before a plan, @Critic still joins and answers from the request and what was said.

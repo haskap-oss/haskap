@@ -278,8 +278,89 @@ def card(e) -> dict:
         install_queue,
         needs,
         packs,
-            "confirm": " ".join(m.risk.confirm.split())}
+        search_service,
+        services,
+    )
+    from harness.haskap_agents.catalog_view import pinned_url
+    from harness.ui import catalog_needs
 
+    m = e.manifest
+    st = install_queue.state_of(e)
+    installed = st["installed"]
+    sup = support_of(m)
+    tier = risk_tier(m)
+    lic = areas.facts(m)
+    billed = billed_words(m)
+    blocked = install_block(m)
+    signin = _signin_of(e)
+    licence = _licence_accept_of(e)
+    accts = [{"id": a["id"], "name": a["name"], "connected": a["connected"],
+              "needs_who": bool(a.get("needs_who")), "required": a["required"],
+              "billed": a["billed"]} for a in _accounts_of(m)]
+    # Whether the person left each of its services on (its Turn off / Turn on in Setup).
+    on = {p.id: services.choice(m.id, p.id)["on"] for p in m.entry_points
+          if getattr(p, "service", False) and getattr(p, "service_accounts", ())}
+    ways = search_service.ways() if m.network.search == "haskap" else {"plans": ()}
+    return {"id": m.id, "name": m.name, "summary": " ".join(m.summary.split()),
+            "outcome": m.outcome, "shelf": m.shelf, "group": m.group or "", "kind": m.kind,
+            "area": lic["area"],
+            # How many model requests a run of it may make, for its View workflow.
+            "request_limit": request_limit_of(m),
+            "credit": {"repo": m.upstream.repo, "version": m.upstream.tag or m.upstream.commit[:12],
+                       "commit": m.upstream.commit, "licence": m.upstream.licence,
+                       "licence_line": lic["licence_line"], "allows": lic["allows"],
+                       "area": lic["area"], "authors": m.upstream.authors,
+                       "tag": m.upstream.tag, "licence_short": areas.licence_short(m),
+                       "pinned_url": pinned_url(m.upstream)},
+            "risk": {"tier": tier, "name": tiers.risk_name(tier),
+                     "words": RISK_WORDS.get(tier, ""),
+                     "reasons": list(m.risk.reasons) + ([billed] if billed else []),
+                     "about": risk_about(tier, m.risk.reasons) + (" " + billed if billed
+                                                                  else "")},
+            # Why Install is off on this computer before it is pressed ("" when it can be
+            # installed here), short and in full.
+            **blocked,
+            # What runs what, and the vendor's program Haskap gives its agent (packs.run_by), with
+            # that program's own terms (areas.requirement_facts); "" and [] for an entry that
+            # needs none.
+            "run_by": packs.run_by(m), "requires": areas.requirement_facts(m),
+            # One "Works best with" line: a GPU it uses when there is one, a companion entry
+            # (linked), the person's own programs it uses where installed.
+            "works_best": works_best(m),
+            "installed": installed, "install_command": f"harness entries install {m.id}",
+            "removable": install.removable(e),
+            "size": st["size"], "install": st["job"] if not installed else None,
+            "support": sup, "needs_model": _protocol(m) != "none",
+            # Its images: who pays for them, or what to connect (None: it makes none).
+            "images": images_of(m),
+            # Its own account with its vendor: signed in or not, and the vendor's own sign-in
+            # command for the person's terminal (harness.entries.vendor_signins; None: it has none).
+            "signin": signin,
+            # A licence to accept in its Setup before it is installed (harness.entries
+            # .licence_accept): {"title", "accepted"}, or None when it asks none.
+            "licence_accept": licence,
+            "has_graph": m.graph is not None,
+            # What a person should know before using it (its manifest's notices), plain words.
+            "notices": [" ".join(n.split()) for n in m.notices],
+            # A skill pack's skills an agent can carry (its manifest's pack.skills), by name.
+            "skills": [s.name for s in m.pack.skills] if m.pack is not None else [],
+            # Its own third-party accounts (harness.entries.accounts.uses): each with whether
+            # the person connected it (never a value), whether it needs it for its main work,
+            # and whether its service bills the person outside the spending limit.
+            "accounts": accts,
+            # What it can't work without, each met or not ("Needs from you: a Steam account",
+            # "✓ Steam account connected"), and what one feature of it needs (its gateway's
+            # bots), which is not a need of the whole entry (harness.ui.catalog_needs). On a
+            # computer of another platform only Install's reason says so, not its sandbox needs.
+            "needs": catalog_needs.needs_of(
+                m, signin=signin, licence=licence, accounts=accts,
+                cannot_give=(cannot_give(m) if install.platform_key() in m.platforms else []),
+                gpu_here=needs.gpu_mode(m) == "required" and not _need_blocks("gpu")),
+            "feature_needs": [*catalog_needs.feature_needs_of(m, accts, installed=installed,
+                                                              on=on, search=ways["plans"], paid=ways),
+                              *companion_needs(m)],
+            # What the person confirms before each run of a dual-use entry ("" for none).
+            "confirm": " ".join(m.risk.confirm.split())}
 
 # Each platform in the person's words.
 PLATFORM_WORDS = {"linux-x64": "Linux (x86-64)", "linux-arm64": "Linux (ARM64)",

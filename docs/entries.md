@@ -5,7 +5,7 @@ an adapter written and tested ahead of time. The project does the work; Haskap g
 same controls as every other entry: a sandbox, your connections and limits, a check before
 every command, checks on what it produced, your approval, and credit to the project.
 
-`harness entries list` lists the 97 catalog entries in `adapters/index.yaml`; the table below
+`harness entries list` lists the 94 catalog entries in `adapters/index.yaml`; the table below
 also names four of the six adapters kept but not listed. The other two are gastown, replaced on
 the teams shelf by its successor Gas City (its polecats would be Codex's interactive terminal on
 the ChatGPT plan), and ai-scientist-v3, which is not in `adapters/index.yaml`. The catalog puts each listed one on the shelf (and group) its

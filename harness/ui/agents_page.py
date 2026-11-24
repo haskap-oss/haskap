@@ -187,7 +187,7 @@ def _guest_runs(g) -> list[dict]:
     if g.kind == "researcher":
         # Haskap's own short skill over the catalog entries it runs (GPT Researcher).
         from harness.entries import install, registry
-        from harness.haskap_agents import catalog_view
+        from harness.haskap_agents import catalog_view, researcher
 
         rows = []
         for eid in (g.entry, *g.also):
