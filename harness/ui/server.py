@@ -1302,7 +1302,7 @@ class UIState:
     # Returns the test runner the repository names when it differs from the configured
     # default ("npm test" for a package.json with a test script), else None.
     def detected_test_command(self, repo) -> str | None:
-        from harness.decide.environment import detect_test_command
+        from harness.checks.environment import detect_test_command
 
         if not repo or not Path(repo).is_dir():
             return None
@@ -1925,7 +1925,7 @@ class UIState:
     def verification(self, session) -> dict:
         import shlex
 
-        from harness.decide.environment import detect_test_command, facts
+        from harness.checks.environment import detect_test_command, facts
 
         repo = Path(session.repo_path or self.config.repo_path)
         found = detect_test_command(repo, self.config.test_command)

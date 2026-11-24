@@ -242,7 +242,7 @@ def _project(state) -> dict | None:
 #   would be given (`harness run --test-command`, harness.ui.server.UIState.cli_argv): the one
 #   chosen with the project when path is the window's project (its test command override, from
 #   the project picker or a conversation's verification), else the runner the project's own
-#   files name (harness.decide.environment.detect_test_command, source "detected"); "" when it
+#   files name (harness.checks.environment.detect_test_command, source "detected"); "" when it
 #   has none (then no command is given, as before).
 def project_test_command(state, path: str) -> str:
     if not path or not Path(path).is_dir():
@@ -259,7 +259,7 @@ def project_test_command(state, path: str) -> str:
         override = str(getattr(state, "test_command_override", "") or "").strip()
     if override and current is not None and Path(current).resolve() == Path(path).resolve():
         return override
-    from harness.decide.environment import detect_test_command
+    from harness.checks.environment import detect_test_command
 
     config = getattr(state, "config", None)
     default = str(getattr(config, "test_command", "") or "")

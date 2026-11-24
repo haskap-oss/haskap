@@ -214,7 +214,7 @@ def _strings(v, cap: int = 50) -> tuple[str, ...]:
 #   or Rust suite, pytest's own configuration, or Node's built-in runner when it adds
 #   *.test.js / *.test.mjs files; "" when it sets up none (the check then says so).
 def tests_of_change(tree: Path) -> str:
-    from harness.decide.environment import detect_test_command
+    from harness.checks.environment import detect_test_command
 
     tree = Path(tree)
     try:

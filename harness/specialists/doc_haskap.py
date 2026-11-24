@@ -110,6 +110,10 @@ EFFECTS: dict[str, object] = {
                                   "state")),
     "machines remove": (CONSEQUENTIAL, ("removes a machine from Haskap's list and its Incus "
                                         "client")),
+    # Its action is an argument, so the one entry is its furthest-reaching action's (set-up).
+    "machines vm": (EXTERNAL, ("this Mac's Linux VM: set-up downloads Debian and Haskap's Linux "
+                               "tools; start, stop, remove and settings change the VM; status "
+                               "reads it")),
 }
 
 # ./setup.sh's own commands (its "arguments" section); any other first word
