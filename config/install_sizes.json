@@ -10,8 +10,8 @@
   "light": {
    "name": "Light",
    "default": false,
-   "bytes": 6454183471,
-   "needs_bytes": 7867302447,
+   "bytes": 6582661038,
+   "needs_bytes": 7995780014,
    "unknown_entries": 1,
    "parts": [
     {
@@ -27,7 +27,7 @@
     {
      "id": "voice",
      "name": "Voice input",
-     "bytes": 149730863
+     "bytes": 278208430
     },
     {
      "id": "entries",
@@ -132,8 +132,8 @@
   "medium": {
    "name": "Medium",
    "default": true,
-   "bytes": 38605616687,
-   "needs_bytes": 41349954095,
+   "bytes": 38734094254,
+   "needs_bytes": 41478431662,
    "unknown_entries": 3,
    "parts": [
     {
@@ -159,7 +159,7 @@
     {
      "id": "voice",
      "name": "Voice input",
-     "bytes": 149730863
+     "bytes": 278208430
     },
     {
      "id": "entries",
@@ -455,8 +455,8 @@
   "full": {
    "name": "Full",
    "default": false,
-   "bytes": 90481575471,
-   "needs_bytes": 96706403887,
+   "bytes": 90610053038,
+   "needs_bytes": 96834881454,
    "unknown_entries": 8,
    "parts": [
     {
@@ -492,7 +492,7 @@
     {
      "id": "voice",
      "name": "Voice input",
-     "bytes": 149730863
+     "bytes": 278208430
     },
     {
      "id": "entries",
@@ -989,5 +989,5 @@
    "sources": []
   }
  },
- "min_needs_bytes": 7867302447
+ "min_needs_bytes": 7995780014
 }

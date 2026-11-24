@@ -43,11 +43,16 @@ def test_voice_is_pinned_and_installable():
 # Every requirement in the engine's lock is pinned to one version with at least one sha256.
 def test_the_engine_lock_pins_every_wheel_by_hash():
     text = (harness_root() / runtime.declared()["requirements"]).read_text()
-    reqs = [b for b in re.split(r"\n(?=[a-z])", text.split("\n\n")[-1]) if "==" in b]
-    for line in [ln for ln in text.splitlines() if "==" in ln]:
-        assert re.match(r"[a-z0-9-]+==[\d.]+ \\$", line), line
-    assert {r.split("==")[0] for r in reqs} == {"sherpa-onnx", "sherpa-onnx-core"}
-    assert all("--hash=sha256:" in r for r in reqs)
+    heads = [ln for ln in text.splitlines() if re.match(r"[a-z0-9-]+==[\d.]", ln)]
+    # The speech engine's wheels pin a version and continue; the optional Smart Turn runtime
+    # (onnxruntime and numpy) adds a platform marker before the line continues.
+    for line in heads:
+        assert re.match(r"[a-z0-9-]+==[\d.]+( ; [^\\]+)? \\$", line), line
+    assert {ln.split("==")[0] for ln in heads} == {"sherpa-onnx", "sherpa-onnx-core",
+                                                   "onnxruntime", "numpy"}
+    # Each requirement stanza (its head line and the --hash lines under it) carries a hash.
+    stanzas = [s for s in re.split(r"\n(?=[a-z0-9-]+==)", text) if "==" in s]
+    assert len(stanzas) == 4 and all("--hash=sha256:" in s for s in stanzas)
 
 
 # A section missing a file's digest is refused before anything is downloaded.

@@ -391,6 +391,15 @@ Voice calls install, the first time a call starts, and speak with the same sherp
   hexgrad/misaki's dictionaries (Apache-2.0). sherpa-onnx 2.0 reads it with no espeak-ng.
 * Silero VAD (MIT, snakers4/silero-vad), the copy sherpa-onnx's examples use
   (huggingface.co/csukuangfj/vad).
+* Pipecat Smart Turn v3 (BSD-2-Clause, Copyright (c) 2024-2025, Daily), a semantic end-of-turn
+  model built on OpenAI's Whisper tiny encoder (MIT). The int8 CPU build
+  (smart-turn-v3.2-cpu.onnx) from huggingface.co/pipecat-ai/smart-turn-v3 at commit f766f81d;
+  its source is pinned, unmodified, in `system_upstream/smart-turn` (github.com/pipecat-ai/smart-turn).
+  It tells the call when a pause is really the end of a turn so the person is not cut off
+  mid-sentence; it augments Silero VAD and is never required.
+* To run Smart Turn (sherpa-onnx exposes no generic session for it), ONNX Runtime 1.32.0 (MIT,
+  microsoft/onnxruntime) and NumPy 2.5.5 (BSD-3-Clause), pinned as wheels by their sha256 in
+  `config/voice/requirements.txt` and installed only where a wheel is built for the computer.
 
 A call's stage installs, the first time it is shown, each project's own published build,
 unmodified, pinned by its npm tarball's sha256 (`config/toolchains.yaml`, voice.stage); their

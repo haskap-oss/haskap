@@ -58,8 +58,11 @@ MEMORY_MB = 4096
 WHEELS = {("linux", "x86_64"), ("linux", "aarch64"), ("darwin", "x86_64"), ("darwin", "arm64")}
 PYTHON = (3, 12)
 # The disk space the engine takes once installed, with the check clip, measured on 2026-11-24
-# (Linux on x86-64, du of engine/ and check/ in an installation made by this installer).
-ENGINE_BYTES = 45_903_872 + 212_992 + 4_096
+# (Linux on x86-64, du of engine/ and check/ in an installation made by this installer). The
+# last term is the optional Smart Turn runtime (onnxruntime and numpy, config/voice
+# /requirements.txt), installed into engine/ where a wheel is built for the computer; on a
+# platform with no wheel the engine is that much smaller and this estimate a little high.
+ENGINE_BYTES = 45_903_872 + 212_992 + 4_096 + 128_477_567
 # The memory a computer needs (MB in all) for voice input: a clip of two minutes takes the engine
 # and Whisper tiny 486 MB at most, and Whisper base 701 MB (peak resident, measured 2026-11-24). A
 # model's memory_mb is a limit on its process's address space, not memory the computer must have.
