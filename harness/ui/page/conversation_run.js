@@ -124,7 +124,7 @@ function crNotes(v, events, proposals, live){
       note(e.at, e.verdict === 'passed' ? '✓ Haskap’s checks passed' : '✗ Haskap’s checks did not pass', e.verdict === 'passed' ? '' : 'bad');
     } else if (e.kind === 'control') {
       const said = {pause: 'Paused before its next step', resume: 'Resumed', stop: 'Stopped',
-        spending_cap: 'Reached its spending limit'}[e.control];
+        spending_cap: 'Reached its limit'}[e.control];
       if (said) note(e.at, '· ' + said);
       else if (e.control === 'model_moved') note(e.at, '· ' + sentence(e.text));
       else if (e.control === 'question' && e.status === 'answered') note(e.at, '✓ You answered ' + crStepName(v, e.node) + ': “' + (e.answer || '') + '”');

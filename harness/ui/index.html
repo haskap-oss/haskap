@@ -3559,9 +3559,11 @@ async function goSection(id){
 async function drawModelsSettings(page, mine, tab){
   await drawProviders(page, mine, tab);
   if (mine !== renderSeq) return;
-  const more = setCard(null, null, 'models-limits');
+  // What may be used and spent: the cap on keys, then the model requests of one run.
+  const more = setCard('Usage and spending', null, 'models-limits');
   page.append(more);
   if (typeof keySpendCapRow === 'function') more.append(await keySpendCapRow());
+  if (typeof requestLimitRow === 'function') more.append(await requestLimitRow());
 }
 // Settings, System: Conversations (asking before deleting, moving inactive ones to Trash,
 // grouping into projects, Open Trash), Storage (the Library's use and its limit) and This

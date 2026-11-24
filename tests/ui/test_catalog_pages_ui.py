@@ -199,7 +199,7 @@ def test_catalog_shelves_as_tabs_and_view_workflow(journey, tmp_path, monkeypatc
               heads: [...s.querySelectorAll('h4')].filter(h => !h.closest('[data-part=catalog-setup]')).map(h => h.textContent),
               credit: !!s.querySelector('[data-part=entry-credit-line]'),
               text: s.innerText,
-              boxes: [...s.querySelectorAll('[data-part=catalog-entry] *')].filter(x => !x.closest('[data-part=catalog-setup]'))
+              boxes: [...s.querySelectorAll('[data-part=catalog-entry] *')].filter(x => !x.closest('[data-part=catalog-setup], [data-part=request-limit]'))
                 .filter(x => parseFloat(getComputedStyle(x).borderTopWidth) > 0).length,
               graph: !!s.querySelector('.g-host'),
               gone: ['catalog-graph', 'catalog-inside', 'compute-picker', 'entry-start', 'entry-runs', 'catalog-exceptions',
@@ -215,7 +215,8 @@ def test_catalog_shelves_as_tabs_and_view_workflow(journey, tmp_path, monkeypatc
         assert entry["slug"].startswith("SWE-agent / mini-swe-agent") and entry["slug"].endswith("↗"), entry
         assert entry["mark"] and int(entry["name"]) >= 600, entry
         assert entry["order"] == ["entry-repo", "entry-summary", "cat-sep", "catalog-credit"], entry
-        assert entry["facts"] == ["Pinned version", "Licence", "Made by", "Risk"], entry
+        assert entry["facts"] == ["Pinned version", "Licence", "Made by", "Risk",
+                                  "Requests per run"], entry
         assert entry["values"][0] == "v2.4.6" and entry["values"][1] == "MIT", entry
         assert "Runs on" not in entry["text"], entry["text"]
         assert entry["risk"] == "Low" and entry["values"][3] == "Low" + entry["about"], entry
@@ -440,7 +441,8 @@ def test_view_workflow_says_what_its_risk_means(journey, tmp_path):
         assert got["about"] == got["want"] and got["about"], (eid, width, got)
         assert got["color"] == got["dim"] and got["below"] and got["inRow"], (eid, width, got)
         assert got["size"] < 14.5 and not got["lists"] and not got["boxed"] and not got["wide"], got
-        assert got["facts"] == ["Pinned version", "Licence", "Made by", "Risk"], got
+        assert got["facts"] == ["Pinned version", "Licence", "Made by", "Risk",
+                                  "Requests per run"], got
         assert not TIER_CODE.search(got["text"]), got["text"]
     assert seen[("claude-code", 1440)]["word"] == "Low"
     assert seen[("claude-code", 1440)]["about"].startswith(

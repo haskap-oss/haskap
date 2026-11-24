@@ -897,6 +897,8 @@ function catalogWorkflow(body, e){
   // the entry, so its accounts are not listed again under Accounts.
   const optional = catalogOptional(e);
   if (optional) catalogFact(dl, 'Optional', optional).dataset.part = 'catalog-optional-fact';
+  // How many model requests one run of it may make (page/request_limit.js).
+  if (e.request_limit) requestLimitFact(dl, e);
   // Its accounts, before it is installed too: the ones it needs, then one line of the optional
   // ones, and those billed outside the spending limit; no row when nothing is left to say.
   const accts = e.accounts || [];

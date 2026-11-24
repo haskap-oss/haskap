@@ -183,9 +183,11 @@ def test_settings_has_a_section_per_purpose_and_returns_to_where_you_were(journe
     # No filled triangle anywhere, and no usage limits or "Before and after a run".
     assert ai["triangles"] == 0 and not ai["limits"]
     for gone in ("Technical information", "Check model", "Check connection", "Not checked", "Usage limits",
-                 "Before and after a run", "Model requests per run"):
+                 "Before and after a run"):
         assert gone not in ai["text"], gone
     assert "Spending cap for pay-per-use keys" in ai["text"]
+    # (The one of catalog runs, page/request_limit.js; the old engine's row of that name is gone.)
+    assert ai["text"].count("Model requests per run") == 1
     # Settings holds settings only: no Library in its section list.
     assert ai["nav"] == ai["titles"] == ["Models", "Machines", "Memory", "Voice and look", "Notifications",
                                          "Access & devices", "System"]
