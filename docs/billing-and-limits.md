@@ -55,8 +55,19 @@ whichever run or conversation sends it (`harness/runtime/key_spend_cap.py`).
 Nothing is capped until you set it. A request is refused before it is sent
 when what was spent today plus the most it can cost would pass the cap.
 Requests admitted at the same moment in different runs can together pass it
-by at most their own bounds. A cap file that cannot be read caps at $0. Plans
-are never capped here.
+by at most their own bounds (paid web searches are counted at once, below). A cap
+file that cannot be read caps at $0. Plans are never capped here.
+
+### Paid web search
+
+Off until you turn it on in **Settings > Models**. A web search is then billed to
+an API key when no connected plan can search. It counts toward the run's spending
+limit (or the conversation's) and the spending cap above. Each search holds an
+estimate of its cost against both before it is sent, and is charged its real cost
+once its answer reports it. A search already on its way can cost more than it held
+and end slightly over a limit; no further search is sent then. The run's page says
+how many searches ran, on which key, and what each cost
+([research.md](research.md#paid-search)).
 
 ## Request limits
 

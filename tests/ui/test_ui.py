@@ -154,6 +154,7 @@ def test_every_write_server_py_causes_goes_through_a_named_module():
         "token_settings.save": "saves the task token usage limit",
         "key_spend_cap.save": "saves the spending cap for pay-per-use keys",
         "search_settings_view.save": "saves the web search settings",
+        "paid_search_view.save": "saves Paid web search (on or off, and which key)",
         "uploads.save_settings": "saves the Ask about a file of the same name switch "
                                  "(harness.record.same_name)",
         # This PC's per-run compute limits, saved only when the owner changes them.

@@ -4090,6 +4090,11 @@ class Handler(BaseHTTPRequestHandler):
 
             return self._json(200, {"enabled": download_scope.enabled()})
 
+        if path == "/api/paid-search":
+            # Settings, Models: Paid web search (harness.ui.paid_search_view): local records only.
+            from harness.ui import paid_search_view
+
+            return self._json(200, paid_search_view.view())
         if path == "/api/web-search":
             # Settings → Models & usage and each profile's Web search
             # (harness.ui.search_settings_view): local records only.
@@ -4468,6 +4473,14 @@ class Handler(BaseHTTPRequestHandler):
             except TypeError as exc:
                 return self._json(400, {"ok": False, "error": str(exc)})
 
+        if path == "/api/paid-search":
+            # Settings, Models: Paid web search, on or off and which key; sends nothing. It lets
+            # searches bill a key, so a sandboxed process never saves it.
+            if self._caller().sandboxed:
+                return self._json(403, {"ok": False, "error": "not for a sandboxed process"})
+            from harness.ui import paid_search_view
+
+            return self._json(*paid_search_view.save(body))
         if path == "/api/web-search":
             # Saving sends nothing to a provider and starts no search.
             from harness.ui import search_settings_view

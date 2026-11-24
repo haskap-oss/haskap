@@ -200,7 +200,8 @@ def test_the_researcher_says_which_plans_can_search(monkeypatch):
         {"name": n, "available": False} for n in names])
     rows = {a["id"]: a for a in agents_page.library(None)["agents"]}
     [line] = rows["researcher"]["feature_needs"]
-    assert line == catalog_needs.search_need("Researcher", search_service.plans(), required=True)
+    assert line == catalog_needs.search_need("Researcher", search_service.plans(), required=True,
+                                             paid=search_service.ways())
     assert line["optional"] is False and not line["met"] and line["setup"] == "plan"
     assert all(not rows[g]["feature_needs"] for g in groupchat.GUESTS if g != "researcher")
     assert "feature_needs" not in rows["haskap"]

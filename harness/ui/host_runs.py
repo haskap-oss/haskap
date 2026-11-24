@@ -409,7 +409,30 @@ def web_search_of(m) -> dict:
         nets += [h.manifest.network for h in (registry.get(x) for x in m.pack.hosts) if h]
     offered = any("haskap" in (n.search, n.fetch) for n in nets)
     return {"offered": offered, "searches": search_service.run_limit(),
-            "pages": search_service.FETCH_LIMIT}
+            "pages": search_service.FETCH_LIMIT,
+            # The key a search of its run would bill, with its price ("" when none).
+            "bills": search_bills([m]) if offered else ""}
+
+
+# Returns: What a run of the entries ``manifests`` that search through Haskap would bill for a web
+#   search ("web search bills your OpenAI API key, $10 per 1,000 searches, plus tokens"), or "".
+def search_bills(manifests) -> str:
+    from harness.entries import registry, search_service
+
+    def searches(m) -> bool:
+        nets = [m.network]
+        if m.kind == "skill-pack" and m.pack is not None:
+            nets += [h.manifest.network for h in (registry.get(x) for x in m.pack.hosts) if h]
+        return any(n.search == "haskap" for n in nets)
+
+    try:
+        if not any(searches(m) for m in manifests):
+            return ""
+        w = search_service.ways()
+    except Exception:  # noqa: BLE001 - only words: the search itself is decided as it is sent
+        return ""
+    k = w["using"] if w["bills"] else None
+    return f"web search bills your {k['name']} key, {k['words']}" if k else ""
 
 
 # Returns: What an entry's start form says of project memory for ``project`` (the UI's
@@ -1045,9 +1068,20 @@ def searches_of(folder: Path) -> list[dict]:
                     "results": [{"title": str(x.get("title") or "")[:300],
                                  "url": str(x.get("url") or "")[:2000]}
                                 for x in results[:10] if isinstance(x, dict)],
+                    # A search billed to a key: the key, and what it cost (None: not known).
+                    **({"key": str(r.get("key") or ""), "cost_usd": search_service.shown_usd(r.get("cost_usd")),
+                        "cost_estimated": bool(r.get("cost_estimated"))}
+                       if r.get("billing") == "key" else {}),
                     "searches": int(r.get("searches") or (1 if r.get("status") == "searched"
                                                           else 0))})
     return out
+
+
+# Returns: What the run's web searches were billed to a key (search_service.paid_total), or None.
+def paid_search_of(folder: Path) -> dict | None:
+    from harness.entries import search_service
+
+    return search_service.paid_total(search_service.searches(folder))
 
 
 _ACTION_WORDS = {"login": "a login", "payment": "a payment", "purchase": "a purchase"}
@@ -1265,6 +1299,8 @@ def view(state, run_id: str) -> tuple[int, dict]:
            "not_reviewed": str(status.get("not_reviewed") or ""),
            "pause_asked": (folder / "pause.json").exists(),
            "events": events_of(folder, calls), "searches": searches_of(folder),
+           # What its web searches were billed to a key, when any was (search_service.paid_total).
+           "paid_search": paid_search_of(folder),
            # Each time the person asked for changes: the run's next round of its steps.
            "rounds": rounds_of(folder),
            # The images its entries made: how many, what they cost and which connection paid.

@@ -445,7 +445,7 @@ def plan_form(state, cid: str, version: int | None = None) -> tuple[int, dict]:
             "saved_as": (v.get("plan_saved") if (v.get("plan_saved") or {}).get(
                 "task_version") == version else None),
             "setup": chosen, "setup_line": _setup_line(chosen, connections, compute,
-                                                       works_on, needs_model),
+                                                       works_on, needs_model, manifests),
             "chips": planner.chips_of(v), "modifiers": planner.modifiers_of(v),
             "goal": task.get("goal") or "", "steps": steps, "needs_model": needs_model,
             "connections": connections, "second_connection": bool(twos and needs_model),
@@ -610,7 +610,7 @@ def _chosen(v: dict, working: list[str], default_model: str, compute: list[dict]
 # Returns: The one line the plan shows of how its run is set up (``chosen``), with "from your
 #   answers" when Haskap's questions chose any of it.
 def _setup_line(chosen: dict, connections: list[dict], compute: list[dict],
-                works_on: list[dict], needs_model: bool) -> str:
+                works_on: list[dict], needs_model: bool, manifests=()) -> str:
     c = next((x for x in connections if x["ref"] == chosen["model"]), None)
     # Each model on its connection's name ("ChatGPT plan"); an API key, which every provider
     # has, on its provider's name ("Anthropic"), as is one without a connection name.
@@ -629,6 +629,10 @@ def _setup_line(chosen: dict, connections: list[dict], compute: list[dict],
                       "empty": "works in a new empty project",
                       "nothing": "works only on the task"}.get(works["id"], works["name"]))
     parts.append(f"up to ${chosen['max_usd']:.2f}")
+    # (A step that searches the web when no plan can, on a key: said before it starts.)
+    bills = host_runs.search_bills(manifests) if manifests else ""
+    if bills:
+        parts.append(bills)
     return " · ".join(parts) + (" · from your answers" if chosen["from_answers"] else "")
 
 

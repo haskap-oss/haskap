@@ -99,6 +99,7 @@ function hostSourcesCard(c, opts) {
   const bits = [];
   if (e.name) bits.push('From ' + e.name);
   if (c.searches) bits.push(c.searches + (c.searches === 1 ? ' search' : ' searches') + ', each recorded');
+  if (c.paid_search && typeof paidSearchWords === 'function') bits.push(paidSearchWords(c.paid_search).replace(/, counted.*$/, ''));
   if (bits.length) foot.append(bits.join(' · '));
   if (e.run_id && !opts.inert && typeof open === 'function') {
     const a = el('a', null, 'Its run'); a.href = '#entryrun/' + encodeURIComponent(e.run_id);

@@ -63,7 +63,7 @@ def test_agents_and_workflows(world, tmp_path, monkeypatch, width, height):  # n
         signin.open_signed_in(page, world, "/#agent-profiles")
         page.js("await until(() => document.getElementById('aw-tab-agents'), 30000); return 1")
         # The Researcher's card, and its View agent, say what its web search needs in the
-        # Catalog's line, with the way to connect a plan; the other agents have none. An entry it
+        # Catalog's line, with the way to turn a connected key's search on; the other agents have none. An entry it
         # runs that is not installed is said under it.
         said = page.js("""const out = [...document.querySelectorAll('[data-part=agent-card]')].map(c =>
               [c.id, [...c.querySelectorAll('[data-part=catalog-feature-need]')].map(x => x.textContent)]);
@@ -82,12 +82,15 @@ def test_agents_and_workflows(world, tmp_path, monkeypatch, width, height):  # n
             await until(() => document.querySelector('[data-part=agent-card]'), 30000);
             return got""")
         assert said["cards"]["agent-card-researcher"] == [
-            "Web search needs a ChatGPT or Claude plan."], said
+            "Web search needs a ChatGPT or Claude plan, or paid web search turned on (your OpenAI "
+            "API key: $10 per 1,000 searches, plus tokens)."], said
         assert all(not v for k, v in said["cards"].items() if k != "agent-card-researcher"), said
         assert "*" in said["mark"] and said["shown"] == "flex" and said["name"] == "Needs", said
-        assert said["line"] == ("Web search needs a ChatGPT or Claude plan. Researcher can't "
-                                "answer without it. Connect one in Settings"), said
-        assert said["go"] == "Connect one in Settings", said
+        assert said["line"] == (
+            "Web search needs a ChatGPT or Claude plan, or paid web search turned on (your OpenAI "
+            "API key: $10 per 1,000 searches, plus tokens). Researcher can't answer without it. "
+            "Turn it on in Settings"), said
+        assert said["go"] == "Turn it on in Settings", said
         assert said["problem"] == ["GPT Researcher is not installed here."], said
         got = page.js("""const cards = [...document.querySelectorAll('[data-part=agent-card]')];
             return {nav: document.getElementById('nav-profiles').innerText.trim(),

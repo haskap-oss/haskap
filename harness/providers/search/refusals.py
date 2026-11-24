@@ -43,7 +43,12 @@ MAX_REASON = 300
 _WHO = {"chatgpt": ("OpenAI", "ChatGPT sign-in", "Codex", "codex"),
         "claude-code": ("Anthropic", "Claude sign-in", "Claude Code", "claude_code"),
         "kimi-code": ("Kimi", "Kimi Code sign-in", "Kimi Code CLI", "kimi_code"),
-        "glm-coding": ("Z.ai", "GLM Coding Plan key", "Claude Code", "claude_code")}
+        "glm-coding": ("Z.ai", "GLM Coding Plan key", "Claude Code", "claude_code"),
+        # An API key's (harness.providers.search.key_search): no runtime runs it, so a refusal
+        # stands until the key changes or the person chooses it again in Settings.
+        "kimi": ("Kimi", "API key", "", ""), "glm": ("Z.ai", "API key", "", ""),
+        "openrouter": ("OpenRouter", "API key", "", ""),
+        "openai": ("OpenAI", "API key", "", ""), "anthropic": ("Anthropic", "API key", "", "")}
 
 # A refusal kept in this process when the state could not be written (a
 # sandboxed run): for the rest of the run only.
@@ -90,6 +95,11 @@ def signin_of(connection: str) -> str:
 
             fp = glm_coding.fingerprint()
             fields = {"key": fp} if fp else {}
+        elif not _WHO.get(connection, ("", "", "", ""))[3]:
+            from harness.runtime import provider_keys
+
+            key, _source = provider_keys.effective_key(connection)
+            fields = {"key": provider_keys.fingerprint(key)} if key else {}
     except Exception:  # noqa: BLE001 - an unreadable record: not known here
         fields = {}
     if not any(v not in (None, "") for v in fields.values()):
@@ -102,7 +112,7 @@ def signin_of(connection: str) -> str:
 # connection; ("", "") for one without its own runtime.
 def runtime_of(connection: str) -> tuple[str, str]:
     who = _WHO.get(connection)
-    if who is None:
+    if who is None or not who[3]:
         return "", ""
     from harness.runtime import toolchains
 

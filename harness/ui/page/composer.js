@@ -25,7 +25,7 @@
 //     model: {label() -> string, title?() -> string, menu?(holder, close) -> done?} | null
 //                                   the small picker; menu fills its pop-up (choices, Change
 //                                   models) and may return done(holder), called before it closes,
-//     mentions() -> Promise<[{name, handle, by, does}]>   the agents that join conversations
+//     mentions() -> Promise<[{name, handle, by, does, search?}]>   the agents that join conversations
 //                                   (default: GET /api/agents/joiners?saved=1: the built-in
 //                                   guests, then the person's saved agents with @mention on),
 //     voice: bool (default true)    the round button talks while the box is empty,
@@ -84,6 +84,8 @@
 .cmp-mention-opt:hover{background:var(--accent-soft)}
 .cmp-mention-name{color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cmp-mention-by{justify-self:end;color:var(--link);font-size:12.5px;font-weight:500;white-space:nowrap}
+.cmp-mention-opt:has(.cmp-mention-need){padding-top:7px;row-gap:3px}
+.cmp-mention-need{grid-column:2/-1;padding:0 0 7px;font-size:12.5px;line-height:1.4;text-align:left;white-space:normal;overflow-wrap:anywhere;color:color-mix(in srgb,var(--accent) 65%,var(--ink))}
 .cmp-mention-none{padding:8px 10px;color:var(--ink);font-size:13px}
 .box-bar .cmp-model{font-weight:500;max-width:40%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* The round button (or voice mode's two) is always at the right end of the box: the approval chip,
@@ -158,6 +160,8 @@
   }
   // An agent deleted or restored (page/myagents.js, page/trash.js): the @ list is read again.
   addEventListener('haskap-agents-changed', () => { joinersCache = null; });
+  // Paid web search turned on or off (page/paid_search.js): what an agent's search needs changed.
+  addEventListener('haskap-search-changed', () => { joinersCache = null; });
 
   function attach(box, opts) {
     opts = opts || {}; addStyle();
@@ -311,6 +315,8 @@
         const o = make('button', 'cmp-mention-opt'); o.type = 'button'; o.setAttribute('role', 'option'); o.tabIndex = -1;
         o.setAttribute('aria-selected', String(i === mention.i)); o.dataset.mention = String(i); o.title = h.does || '';
         o.append(icon(PERSON), make('span', 'cmp-mention-name', h.name), make('span', 'cmp-mention-by', h.by || ''));
+        // What its web search needs, or the key it will bill, under it (the server's own line).
+        if (h.search) { const n = make('span', 'cmp-mention-need', '* ' + h.search.text); n.dataset.part = 'composer-mention-need'; o.append(n); }
         lb.append(o);
       });
       const sel = lb.querySelector('[aria-selected=true]');

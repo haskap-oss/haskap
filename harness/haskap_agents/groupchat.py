@@ -462,6 +462,12 @@ def invite(cid: str, name: str, *, connection: str = "", available: list[str] | 
     stays = spread.stays_line(g.name, pick)
     if stays:
         conv.add("system", stays, guest=g.id, spread=True)
+    # What its web search needs, or the key it will bill, as it joins (the @ list's own line).
+    from harness.haskap_agents import paid_search
+
+    line = paid_search.search_line(g)
+    if line is not None:
+        conv.add("system", line["text"], guest=g.id, search=line["setup"])
     conv.save()
     if back:
         # Its topic from before (on its row in the ledger) is its again, if no one took it.

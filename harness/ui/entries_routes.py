@@ -296,6 +296,8 @@ def card(e) -> dict:
     # Whether the person left each of its services on (its Turn off / Turn on in Setup).
     on = {p.id: services.choice(m.id, p.id)["on"] for p in m.entry_points
           if getattr(p, "service", False) and getattr(p, "service_accounts", ())}
+    # The plans and keys that can search, for one that searches through Haskap.
+    ways = search_service.ways() if m.network.search == "haskap" else {"plans": ()}
     return {"id": m.id, "name": m.name, "summary": " ".join(m.summary.split()),
             "outcome": m.outcome, "shelf": m.shelf, "group": m.group or "", "kind": m.kind,
             "area": lic["area"],
@@ -347,10 +349,8 @@ def card(e) -> dict:
                 m, signin=signin, licence=licence, accounts=accts,
                 cannot_give=(cannot_give(m) if install.platform_key() in m.platforms else []),
                 gpu_here=needs.gpu_mode(m) == "required" and not _need_blocks("gpu")),
-            # (With the plans that can search, for one that searches through Haskap.)
             "feature_needs": catalog_needs.feature_needs_of(
-                m, accts, installed=installed, on=on,
-                search=search_service.plans() if m.network.search == "haskap" else ()),
+                m, accts, installed=installed, on=on, search=ways["plans"], paid=ways),
             # What the person confirms before each run of a dual-use entry ("" for none).
             "confirm": " ".join(m.risk.confirm.split())}
 

@@ -307,8 +307,8 @@ models are the ones Haskap pins from Z.ai's model pages (read 2026-11-20):
 `glm-5.1`, `glm-5` and `glm-4.7` (200K window), each with a 128K output limit
 sent as `max_tokens`. Their prices are those on Z.ai's pricing page
 (`docs.z.ai/guides/overview/pricing`, in USD), in `config/prices.yaml`.
-Haskap does not use Z.ai's web search tool, so this connection has no web
-search. Haskap records no image input for GLM.
+An international key can search the web through Z.ai's Web Search API once Paid
+web search is on ([research.md](research.md#paid-search)). Haskap records no image input for GLM.
 
 **Disconnect** removes the saved key.
 

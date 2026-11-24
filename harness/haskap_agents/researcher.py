@@ -372,9 +372,10 @@ def use_ui(state) -> None:
 # Returns: The backend the Researcher's own searches go through on the conversation's
 #   connection ``connection``: a bounded helper turn of a plan's own client with its web
 #   search, chosen as an entry's search is (harness.entries.search_service.route_for: the
-#   plan's own when it can search, else the saved fallback, else another connected plan),
-#   each search decided again as it is sent. Errors: ResearchError when none can be used.
-def _backend(connection: str):
+#   plan's own when it can search, else the saved fallback, else another connected plan, else,
+#   with Paid web search on, an API key on conversation ``conv``'s spending limit:
+#   harness.haskap_agents.paid_search), each search decided again as it is sent. Errors: ResearchError when none can be used.
+def _backend(connection: str, conv=None):
     from harness.entries import search_service
     from harness.haskap_agents import hosting
     from harness.providers.search import routes
@@ -383,6 +384,17 @@ def _backend(connection: str):
     r, why = search_service.route_for(hosting.split(connection)[0])
     if r is None:
         raise ResearchError(f"no web search can be used now: {why}")
+    if r.billing == routes.API:
+        # No plan can search, and Paid web search is on: the person's key, within this
+        # conversation's spending limit.
+        from harness.haskap_agents import paid_search
+        from harness.providers import accounts
+        from harness.providers.search import key_search
+
+        rec = accounts.routes().get(r.connection)
+        return paid_search.ConversationSearch(conv, r, key_search.model_for(
+            r.connection, rec.offered if rec is not None else None)
+            if r.connection in key_search.MODEL_PATHS else "")
     return RuntimeSearch(r, model=routes.helper_model(r.connection),
                          counter=SearchCounter(limit=None),
                          status=lambda: routes.route_for(r.connection))
@@ -401,19 +413,27 @@ def web_search(conv, query: str, connection: str, *, backend=None, limit: int = 
         record(conv, {**row, "status": "refused", "why": why})
         raise ResearchError(why)
     try:
-        b = backend if backend is not None else _backend(connection)
+        b = backend if backend is not None else _backend(connection, conv)
         result = b.search(query, limit)
     except ResearchError as exc:
         record(conv, {**row, "status": "refused", "why": str(exc)})
         raise
     except SearchError as exc:
-        record(conv, {**row, "status": "failed", "why": str(exc)[:300]})
+        record(conv, {**row, "status": "failed", "why": str(exc)[:300], **_cost(b)})
         raise ResearchError(f"the search failed: {exc}") from None
     hits = [{"title": h.title, "url": h.url, "snippet": h.snippet, "date": h.date,
              "site": site_of(h.url)} for h in result.hits[:limit]]
     record(conv, {**row, "status": "searched", "backend": getattr(result, "backend", ""),
-                  "results": [{"title": h["title"], "url": h["url"]} for h in hits]})
+                  "results": [{"title": h["title"], "url": h["url"]} for h in hits],
+                  **_cost(b)})
     return hits
+
+
+# Returns: What backend ``b``'s search was billed to a key, for its recorded row ({} on a plan).
+def _cost(b) -> dict:
+    from harness.entries import search_service
+
+    return search_service.cost_of(b) if getattr(b, "route", None) is not None else {}
 
 
 # Reads one page through Haskap's fetch (its rules: public addresses only, each redirect
@@ -503,6 +523,7 @@ def tools_for(conv, turn: dict, connection: str, *, backend=None, fetcher=None) 
         engine.update(entry=QUICK, name="Vane", run_id=got.get("run_id", ""))
         turn["question"] = q              # the card says the question as it was answered
         turn["searches"] = turn.get("searches", 0) + len(rows)
+        turn.setdefault("paid", []).extend(rows)
         return untrusted({"answer": got.get("answer"), "sources": srcs,
                           "note": "Check each claim cites one of these sources before you give "
                                   "it; drop what no source supports."}), False
@@ -532,6 +553,9 @@ def tools_for(conv, turn: dict, connection: str, *, backend=None, fetcher=None) 
             hits = web_search(conv, str(a.get("query") or ""), connection, backend=backend)
         except ResearchError as exc:
             return str(exc), True
+        finally:
+            # (What it was billed to a key, for the card.)
+            turn.setdefault("paid", []).extend(searches(conv)[-1:])
         turn["searches"] = turn.get("searches", 0) + 1
         return untrusted({"results": hits}), False
 
@@ -561,6 +585,9 @@ def tools_for(conv, turn: dict, connection: str, *, backend=None, fetcher=None) 
                              status="nothing" if nothing else "answered", depth="quick",
                              engine=dict(engine) or None, disagreement=disagreement,
                              searches=turn.get("searches", 0), asked=turn.get("asked", "person"))
+        from harness.entries import search_service
+
+        turn["card"]["paid_search"] = search_service.paid_total(turn.get("paid") or [])
         return "Kept; it is shown to the person as your Sources card.", False
 
     src = _obj({"title": s, "url": s}, ["url"])

@@ -179,7 +179,9 @@ def test_a_feature_need_is_an_optional_line_not_a_need(world):
         "text": "Messaging from your phone needs a Telegram bot, Discord bot or Slack app",
         "without": "Hermes works without it", "state": "", "setup": "connect"}, {
         "kind": "feature", "accounts": [], "met": False, "done": "", "state": "", "setup": "plan",
-        "text": "Web search needs a ChatGPT, Claude, Kimi Code or GLM Coding plan",
+        "bills": False,
+        "text": ("Web search needs a ChatGPT, Claude, Kimi Code or GLM Coding plan, or paid web "
+                 "search on an Anthropic, GLM, Kimi, OpenAI or OpenRouter key"),
         "without": "Hermes works without it"}]
     accounts.save("telegram", {"TELEGRAM_BOT_TOKEN": "stand-in-0000"})
     f = entries_routes.card(hermes)["feature_needs"][0]
@@ -203,10 +205,11 @@ def test_a_feature_need_is_an_optional_line_not_a_need(world):
 
 
 # What searches the web through Haskap (network.search: haskap), and nothing else, says which plans
-# can search, from the search routes themselves; met once one is connected, saying which. Vane,
+# and keys can search, from the search routes themselves; met once one is connected, saying which. Vane,
 # which does nothing without search, says so and is not called optional; it is no hard need.
 def test_what_searches_says_which_plans_can(world):
-    line = "Web search needs a ChatGPT, Claude, Kimi Code or GLM Coding plan"
+    line = ("Web search needs a ChatGPT, Claude, Kimi Code or GLM Coding plan, or paid web search "
+            "on an Anthropic, GLM, Kimi, OpenAI or OpenRouter key")
     for i, e in registry.entries().items():
         found = [f for f in entries_routes.card(e)["feature_needs"] if "Web search" in f["text"]]
         assert bool(found) == (e.manifest.network.search == "haskap"), i

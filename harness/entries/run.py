@@ -559,6 +559,9 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                      workspace if m.sandbox.workspace == "rw" else None, outputs_dir,
                      stops if steering is not None else (), watch_files)
         request_lines = list(live.patterns)
+        # A search of its that is billed to a key counts toward its step's cap too.
+        if model_grants and steers and _search_bills(proxy_state, search_grant):
+            proxy_state.cap_join(model_grants[0], search_grant)
         with contextlib.ExitStack() as stack:
             if steers:
                 stack.callback(proxy_state.steer, model_grants, None)
@@ -1085,6 +1088,12 @@ def _search_grant(m, proxy_state, entry_id: str, provider: str, call_id: str,
 
     return search_service.mint(proxy_state, entry_id, provider, call_id, proxy_grant_ttl(),
                                fetch_only=fetch_only)
+
+
+# Returns: Whether search grant ``gid``'s searches are billed to one of the person's API keys.
+def _search_bills(proxy_state, gid: str) -> bool:
+    b = (getattr(proxy_state, "search_backends", None) or {}).get(gid)
+    return getattr(getattr(b, "route", None), "billing", "") == "api"
 
 
 # Returns: The connection kind of ``second`` ((provider route, model), or None for none),

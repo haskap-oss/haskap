@@ -78,7 +78,7 @@ def test_the_route_table_says_which_routes_cannot_cap_backend_searches():
                       (routes.KIMI_CODE, routes.HOOKED): True,
                       (routes.CHATGPT, routes.HOOKED): True,
                       (routes.CHATGPT, routes.BEST_EFFORT): False,
-                      (routes.KIMI_PLATFORM, routes.HARD): True}
+                      **{(c, routes.HARD): True for c in routes.PAID_ROUTES}}
     # The route classifications themselves.
     assert routes.enforcement(routes.CLAUDE).kind == routes.HARD
     assert routes.enforcement(routes.CHATGPT, "gpt-5.5").under_strict == routes.STRICT_DISABLED

@@ -6,7 +6,7 @@
 #   Haskap holds back until it is ("Haskap won't start a plan that uses Unity until this is
 #   done."); the optional line of what one of its features needs, which is not a need of the
 #   whole entry ("Messaging from your phone needs a Telegram bot, Discord bot or Slack app"),
-#   with where that feature is once one is connected, and of which plans can search the web for
+#   with where that feature is once one is connected, and of which plans and keys can search the web for
 #   an entry or one of Haskap's agents that searches through Haskap (search_need); and the catalog's order: entries with
 #   no hard requirement first, then those with one, each part by GitHub stars, most first.
 # Used by: harness.ui.entries_routes (card: "needs" and "feature_needs", drawn by
@@ -138,9 +138,10 @@ def needs_of(m, *, signin: dict | None = None, licence: dict | None = None,
 #   ({"id", "name", "connected", "needs_who"}); installed: the entry is installed here (a service
 #   runs only for an installed entry, harness.entries.services.services); on: {entry point id:
 #   whether the person left its service on (services.choice)}, on when not said; search: the
-#   plans that can search (harness.entries.search_service.plans).
+#   plans that can search (harness.entries.search_service.plans); paid: the API keys that can
+#   (search_service.ways; None: not said).
 def feature_needs_of(m, accounts=(), *, installed: bool = False, on: dict | None = None,
-                     search=()) -> list[dict]:
+                     search=(), paid: dict | None = None) -> list[dict]:
     from harness.entries import accounts as known
 
     got = {a.get("id"): a for a in accounts or ()}
@@ -179,26 +180,45 @@ def feature_needs_of(m, accounts=(), *, installed: bool = False, on: dict | None
                     else "choose" if waiting else "connect",
                     "done": f"✓ {does}: {', '.join(connected)} connected" if connected else ""})
     if search and m.network.search == "haskap":
-        out.append(search_need(short, search, required=m.network.search_required))
+        out.append(search_need(short, search, required=m.network.search_required, paid=paid))
     return out
 
 
 # Returns: The line of what web search through Haskap needs, as a feature need's
-#   (feature_needs_of): {"kind": "feature", "text" ("Web search needs a ChatGPT, Claude, Kimi Code
-#   or GLM Coding plan"), "without" ("Hermes works without it"), "accounts": [], "met" (one that
-#   can search is connected), "done" ("✓ Web search: Claude plan connected"), "state": "",
-#   "setup" ("plan": connected in Settings, Models; "" once met)}, with "optional": False (and
-#   "Vane can't answer without it") for one that does nothing without search (``required``), said
-#   without "Optional". name: what searches ("Hermes", "Researcher"); plans: the plans that can
-#   search (harness.entries.search_service.plans).
-def search_need(name: str, plans, *, required: bool = False) -> dict:
+#   (feature_needs_of): {"kind": "feature", "text", "without" ("Hermes works without it"),
+#   "accounts": [], "met" (a plan that can search is connected), "done" ("✓ Web search: Claude plan
+#   connected"), "state": "", "setup" ("plan": connected in Settings, Models; "paid": Paid web
+#   search there; "" once met), "bills" (a search now is billed to a key)}, with "optional": False
+#   (and "Vane can't answer without it") for one that does nothing without search (``required``),
+#   said without "Optional". The text, from the routes (``paid``, search_service.ways):
+#   on a key            "Web search bills your OpenAI API key: $10 per 1,000 searches, plus tokens"
+#   a key, off          "Web search needs a ChatGPT, Claude, Kimi Code or GLM Coding plan, or paid
+#                       web search turned on (your OpenAI API key: $10 per 1,000 searches, plus
+#                       tokens)"
+#   neither             "Web search needs a ChatGPT, Claude, Kimi Code or GLM Coding plan, or paid
+#                       web search on an Anthropic, GLM, Kimi, OpenAI or OpenRouter key"
+#   name: what searches ("Hermes", "Researcher"); plans: search_service.plans.
+def search_need(name: str, plans, *, required: bool = False, paid: dict | None = None) -> dict:
     connected = [p["name"] for p in plans if p.get("available")]
-    return {"kind": "feature",
-            "text": f"Web search needs {_a(_or([p['name'] for p in plans]))} plan",
+    paid = paid or {}
+    key = paid.get("using") if not connected else None
+    could = paid.get("could") if not connected and not paid.get("on") else None
+    text = f"Web search needs {_a(_or([p['name'] for p in plans]))} plan"
+    setup = "" if connected else "plan"
+    if key:
+        text = f"Web search bills your {key['name']} key: {key['words']}"
+        setup = "paid"
+    elif could:
+        text += (f", or paid web search turned on (your {could['name']} key: {could['words']})")
+        setup = "paid"
+    elif paid.get("supported"):
+        names = [n.removesuffix(" API") for n in paid["supported"]]
+        text += f", or paid web search on {_a(_or(names))} key"
+    return {"kind": "feature", "text": text,
             "without": f"{name} can't answer without it" if required
             else f"{name} works without it",
-            "accounts": [], "met": bool(connected), "state": "",
-            "setup": "" if connected else "plan",
+            "accounts": [], "met": bool(connected), "state": "", "setup": setup,
+            "bills": bool(key),
             "done": f"✓ Web search: {_or(connected)} plan connected" if connected else "",
             **({"optional": False} if required else {})}
 

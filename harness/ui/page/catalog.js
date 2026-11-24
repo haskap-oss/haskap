@@ -384,7 +384,7 @@ function catalogFeatureNeeds(e){
   return (e.feature_needs || []).map(f => {
     const met = !!(f.met && f.done);
     const p = el('p', 'cat-optional' + (met ? ' met' : '')); p.dataset.part = 'catalog-feature-need'; p.dataset.met = String(met);
-    p.append(el('span', null, met ? f.done + '.' : f.optional === false ? f.text + '.' : 'Optional: ' + f.text.charAt(0).toLowerCase() + f.text.slice(1) + '.'));
+    p.append(el('span', null, met ? f.done + '.' : f.optional === false || f.bills ? f.text + '.' : 'Optional: ' + f.text.charAt(0).toLowerCase() + f.text.slice(1) + '.'));
     return p;
   });
 }
@@ -404,7 +404,8 @@ function catalogOptionalName(e){ return (e.feature_needs || []).every(f => f.opt
 // is connected, "✓ Messaging from your phone: Telegram bot connected." with where the feature
 // is (never that it is running: it starts on its own only with a bot and who may use it). A plan
 // that can search is connected in Settings, whether or not e is installed ("Connect one in
-// Settings" closes the pop-up and opens Models).
+// Settings" closes the pop-up and opens Models); paid web search is turned on or changed there too
+// (its row). One whose search bills a key now says so without "Optional".
 // Returns the element, or null when no feature needs anything.
 function catalogOptional(e){
   const fs = e.feature_needs || [];
@@ -415,9 +416,10 @@ function catalogOptional(e){
     const p = el('p', 'cat-optional' + (met ? ' met' : '')); p.dataset.part = 'catalog-optional-line'; p.dataset.met = String(met);
     const s = el('span', null, (met ? f.done : f.text) + '.' + (f.state ? ' ' + f.state : '') + (met || !f.without ? '' : ' ' + f.without + '.'));
     const go = CATALOG_OPTIONAL_GO[f.setup];
-    if (f.setup === 'plan') {
-      const a = el('button', 'cat-optional-go', 'Connect one in Settings'); a.type = 'button'; a.dataset.part = 'catalog-optional-go';
-      a.onclick = () => { if (catalogPop) catalogPop.dismiss(false); const m = a.closest('.modal'); if (m) m.remove(); open('settings', 'models'); };
+    if (f.setup === 'plan' || f.setup === 'paid') {
+      const paid = f.setup === 'paid';
+      const a = el('button', 'cat-optional-go', paid ? (f.bills ? 'Change it in Settings' : 'Turn it on in Settings') : 'Connect one in Settings'); a.type = 'button'; a.dataset.part = 'catalog-optional-go';
+      a.onclick = () => { if (catalogPop) catalogPop.dismiss(false); const m = a.closest('.modal'); if (m) m.remove(); open('settings', 'models', paid ? 'paid-search' : undefined); };
       s.append(' ', a);
     } else if (go && e.installed) {
       const a = el('button', 'cat-optional-go', go[0]); a.type = 'button'; a.dataset.part = 'catalog-optional-go';

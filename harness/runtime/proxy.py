@@ -225,6 +225,9 @@ class Grant:
     # requests on the speech route (harness.runtime.speech.ROUTE) are sent, paid by an OpenAI
     # API key.
     speech: bool = False
+    # What its requests are decided as (dispatch_gate's purpose): "model" for most; "search" for
+    # one paid web search of Haskap's own (harness.providers.search.key_search).
+    purpose: str = "model"
 
 
 # How long a request on a held grant waits before it is refused unsent (its entry stays
@@ -487,6 +490,9 @@ class ProxyState:
         # unsent (harness.host.modifiers, spending_cap).
         self.steering: dict[str, Any] = {}
         self.caps: dict[str, dict] = {}
+        # What each paid search's grant is held at toward its step's cap (cap_join) until its
+        # request is on record.
+        self.search_holds: dict[str, float] = {}
 
     # Gives the grants ``grant_ids`` the steering mailbox ``mailbox`` (None takes it away).
     def steer(self, grant_ids, mailbox) -> None:
@@ -531,15 +537,53 @@ class ProxyState:
             cap = self.caps.get(gid)
             if cap is None:
                 return ""
-            sent = [c for c in self.calls if c.grant_id in cap["grants"] and c.status
-                    and c.status < 400 and c.route != REHOST_TURN_END]
+            sent = self._cap_sent(cap)
+            # (A paid search's own hold was admitted by cap_join already.)
+            holds = self._cap_holds(cap, gid)
         n = len(sent)
-        usd = sum(c.calculated_usd or c.reserved_usd or 0.0 for c in sent)
+        usd = sum(c.calculated_usd or c.reserved_usd or 0.0 for c in sent) + holds
         if cap["max_requests"] is not None and n >= cap["max_requests"]:
             return (f"{cap['what']} of {cap['max_requests']} model requests is "
                     "reached; not sent" + (f". {cap['where']}" if cap["where"] else ""))
         if cap["max_usd"] is not None and usd >= cap["max_usd"]:
             return f"this step's spending cap of ${cap['max_usd']:g} is reached; not sent"
+        return ""
+
+    # Returns: The requests sent under ``cap`` (those refused unsent are not, nor the searches asked
+    #   of Haskap, whose own requests are; a paid search that was not answered is). The lock is held.
+    def _cap_sent(self, cap: dict) -> list:
+        return [c for c in self.calls if c.grant_id in cap["grants"] and c.status
+                and (c.status < 400 or (c.usage_unknown and c.grant_id in self.search_holds))
+                and c.route != REHOST_TURN_END and c.provider != "haskap-search"]
+
+    # Returns: What the paid searches under ``cap`` still on their way are held at (no request of
+    #   theirs is on record yet), but for grant ``but``'s. The lock is held.
+    def _cap_holds(self, cap: dict, but: str = "") -> float:
+        if not self.search_holds:
+            return 0.0
+        done = {c.grant_id for c in self.calls} | {but}
+        return sum(u for g, u in self.search_holds.items() if g in cap["grants"] and g not in done)
+
+    # Counts grant ``gid`` toward the step's spending cap grant ``like`` is held to, when it is (a
+    #   paid search's own grant, toward the cap of the step that asked for it), held at ``usd`` (its
+    #   estimate) until its request is on record.
+    # Returns: Why it would pass the cap (nothing held), or "".
+    def cap_join(self, like: str, gid: str, usd: float = 0.0) -> str:
+        with self._lock:
+            cap = self.caps.get(like)
+            if cap is None:
+                return ""
+            if usd and cap["max_usd"] is not None:
+                used = sum(c.calculated_usd or c.reserved_usd or 0.0
+                           for c in self._cap_sent(cap))
+                if used + self._cap_holds(cap) + usd > cap["max_usd"] + 1e-9:
+                    return (f"this step's spending cap of ${cap['max_usd']:g} leaves no room for "
+                            "this search; not sent")
+            grown = {**cap, "grants": cap["grants"] | {gid}}
+            for g in grown["grants"]:
+                self.caps[g] = grown
+            if usd:
+                self.search_holds[gid] = usd
         return ""
 
     # Drops the key held for a disconnected route; it is never used again by this proxy.
@@ -569,7 +613,7 @@ class ProxyState:
              note: dict | None = None, entry_id: str = "", ttl: float | None = None,
              hosted_tools: frozenset[str] | None = None, rehost: str = "",
              images: bool = False, gemini: bool = False,
-             speech: bool = False) -> tuple[str, str]:
+             speech: bool = False, purpose: str = "model") -> tuple[str, str]:
         token = "hx-" + secrets.token_urlsafe(24)
         grant_id = "grant-" + secrets.token_hex(6)
         if entry_id and hosted_tools is None:
@@ -581,7 +625,7 @@ class ProxyState:
                 expires_at=(time.time() + ttl) if ttl is not None else None,
                 hosted_tools=hosted_tools, rehost=rehost if entry_id else "",
                 images=bool(images and entry_id), gemini=bool(gemini and entry_id),
-                speech=bool(speech and entry_id),
+                speech=bool(speech and entry_id), purpose=purpose,
             )
         return token, grant_id
 
@@ -1810,6 +1854,8 @@ class _Handler(BaseHTTPRequestHandler):
         self._steer = None
         # The run's searches a provider-hosted web search took (search_service.admit_hosted).
         self._hosted_search = None
+        # What a paid search holds of the day's cap on keys (key_spend_cap.hold) until it is charged.
+        self._search_held = None
         # The provider's own image tool a request may call: {"taken": pictures reserved,
         #   "price": the most one picture costs} (harness.runtime.images.hosted_bound).
         self._hosted_images = None
@@ -1862,6 +1908,7 @@ class _Handler(BaseHTTPRequestHandler):
         token = self._presented_token()
         grant = self.state.grant_for(token) if token else None
         route = self.path.split("?", 1)[0]
+        from harness.providers.search import key_search
         from harness.runtime import gemini as gemini_mod
         from harness.runtime import images as images_mod
 
@@ -1874,6 +1921,9 @@ class _Handler(BaseHTTPRequestHandler):
         from harness.runtime import native_media
         from harness.runtime import speech as speech_mod
 
+        if key_search.is_fixed(grant, route):
+            # A paid web search on a vendor's search API (harness.providers.search.key_search).
+            return key_search.handle_fixed(self, grant, route)
         media = native_media.kind_of(grant.adapter, route) if grant is not None else ""
         if media:
             # Pictures and speech on a provider's own API, on its key (harness.runtime
@@ -1976,7 +2026,7 @@ class _Handler(BaseHTTPRequestHandler):
             # Sent by the plan's own runtime (a relayed or re-hosted entry's request), or by
             # a model client through this proxy.
             decision = dispatch_gate.decide(
-                a.id, purpose=dispatch_gate.MODEL, auth=grant.auth,
+                a.id, purpose=grant.purpose, auth=grant.auth,
                 mode="runtime" if grant.rehost or relayed_protocol(grant, route) else "client")
         except switchgate.Unknown as exc:
             self.state.note_failure(grant.call_id, limits.classify_http(provider, 503, None))
@@ -2135,12 +2185,24 @@ class _Handler(BaseHTTPRequestHandler):
             # Recorded from the final body (the enforced output limit and the thinking guard
             # included), so the run's proxy record shows the sampling a Local request really used.
             call.sampling = _sampling_record(body, local_sampled)
+        if grant.purpose == key_search.PURPOSE:
+            # A paid search counts in the day's spending at its estimate from here on, so searches
+            # at once cannot run past the cap together.
+            from harness.runtime import key_spend_cap
+
+            self._search_held, refusal = key_spend_cap.hold(call.reserved_usd)
+            if refusal:
+                request_limit.untake(call.request_id)
+                if self.state.ledger is not None:
+                    self.state.ledger.request_done(grant.call_id, call.request_id, 0.0)
+                    self.state.ledger.refuse(grant.call_id, refusal)
+                return self._reject(400, refusal, call)
         _dispatched.at = None
         if self._hosted_search:
             self._hosted_search["sent"] = True
         try:
             status, out, headers = self._forward(provider, key, body, stream=stream,
-                                                 auth=grant.auth)
+                                                 auth=grant.auth, purpose=grant.purpose)
             call.sent_mono = getattr(_dispatched, "at", None)
             self._steer_sent(grant, call)
         except (switchgate.Refused, switchgate.Unknown) as exc:
@@ -2152,6 +2214,8 @@ class _Handler(BaseHTTPRequestHandler):
             request_limit.untake(call.request_id)
             if self.state.ledger is not None and not subscription:
                 self.state.ledger.request_done(grant.call_id, call.request_id, 0.0)
+            if self._search_held:
+                key_spend_cap.settle(self._search_held, 0.0)
             if subscription:
                 with self.state._lock:
                     self.state._sub_forwarded[grant.call_id] = max(
@@ -2168,6 +2232,9 @@ class _Handler(BaseHTTPRequestHandler):
             # its reservation, its worst case, stays counted against the call.
             if self.state.ledger is not None and not subscription:
                 self.state.ledger.request_done(grant.call_id, call.request_id, None)
+            # (A paid search that was not answered stays counted at its estimate, the day's too, as
+            # _search_held held it.)
+            call.usage_unknown = grant.purpose == key_search.PURPOSE
             if not self.state.stopping:
                 self.state.note_failure(grant.call_id, limits.classify_http(
                     provider, 502, None))
@@ -3355,6 +3422,9 @@ class _Handler(BaseHTTPRequestHandler):
             # a bare name that another provider's model could also have.
             ref = size.model if size.model.startswith(a.serves + "/") else f"{a.serves}/{size.model}"
             price = (snap.models.get(ref) if snap is not None else prices.price_of(ref))
+            if price is None and grant.purpose == "search":
+                # A paid search's own small model, which the run did not name: its pinned price.
+                price = prices.price_of(ref)
             if price is None and a.id == LOCAL:
                 # The person's own server bills nobody: $0 a token, and still every request
                 # counted and held to the run's limits.
@@ -3440,7 +3510,7 @@ class _Handler(BaseHTTPRequestHandler):
                 # The provider's own searches it may start, at their pinned price.
                 input_usd=size.bound_tokens * rate_in
                 + int(hosted.get("taken") or 0) * float(hosted.get("price") or 0.0)
-                + self._hosted_images_worst() + (more.extra_usd if more is not None else 0.0),
+                + float(hosted.get("content_usd") or 0.0) + self._hosted_images_worst() + (more.extra_usd if more is not None else 0.0),
                 output_rate=rate_out,
                 requested=requested, minimum=minimum)
         self.state.record_sent({
@@ -3491,9 +3561,9 @@ class _Handler(BaseHTTPRequestHandler):
         more = getattr(self, "_openrouter", None)
         worst = (size.bound_tokens * rate_in + int(requested or 0) * rate_out
                  + int(hosted.get("taken") or 0) * float(hosted.get("price") or 0.0)
-                 + _Handler._hosted_images_worst(self)
+                 + float(hosted.get("content_usd") or 0.0) + _Handler._hosted_images_worst(self)
                  + (more.extra_usd if more is not None else 0.0))
-        return key_spend_cap.refusal(worst)
+        return key_spend_cap.refusal(worst, estimate=bool(hosted.get("own_row")))
 
     # Checks a request's measured input against its model's context window (leaving room
     # for requested output tokens, token_enforcement.context_limit) and the run's input
@@ -3644,7 +3714,12 @@ class _Handler(BaseHTTPRequestHandler):
         # reserved for it when the answer reported no usage.
         from harness.runtime import key_spend_cap
 
-        key_spend_cap.add(cost if cost is not None else call.reserved_usd)
+        held = getattr(self, "_search_held", None)
+        if held:
+            # A paid search: in place of its estimate, what it cost (the estimate, when unknown).
+            key_spend_cap.settle(held, cost if cost is not None else call.reserved_usd)
+        else:
+            key_spend_cap.add(cost if cost is not None else call.reserved_usd)
 
     # Returns: The hx- token from Authorization: Bearer or x-api-key, or None.
     def _presented_token(self) -> str | None:
@@ -3683,7 +3758,8 @@ class _Handler(BaseHTTPRequestHandler):
                  stream: bool = False, auth=None,
                  content_type: str = "application/json", strip_base: str = "",
                  key_header: str = "", base_url: str = "",
-                 extra_headers: tuple[str, ...] = ()) -> tuple[int, Any, Any]:
+                 extra_headers: tuple[str, ...] = (),
+                 purpose: str = "model") -> tuple[int, Any, Any]:
         a = providers.adapter(provider)
         from harness.paths import is_loopback, local_only
 
@@ -3761,7 +3837,7 @@ class _Handler(BaseHTTPRequestHandler):
         lease = functools.partial(_dispatch_lease, provider,
                                   generation=self.state.generations.get(provider),
                                   fingerprint=_fingerprint(key) if key else None,
-                                  purpose="model", auth=auth, mode="client")
+                                  purpose=purpose, auth=auth, mode="client")
         try:
             # A redirect is never followed: it would carry the key elsewhere.
             resp = egress_guard.urlopen(req, timeout=a.answer_timeout if a is not None else 300,
@@ -3982,12 +4058,14 @@ class Proxy:
         self.state = ProxyState(secrets_map, log_path, run_id=run_id, ledger=ledger,
                                 generations=generations)
         handler = type("Handler", (_Handler,), {"state": self.state})
+        # (Its own address, for a paid search Haskap sends through it: key_search.)
         native_port = 0
         if sys.platform == "darwin" and os.environ.get("HASKAP_MACOS_OUTER_PROOF"):
             native_port = int(os.environ.get("HASKAP_NATIVE_MODEL_PROXY_PORT", "0"))
             if not 1 <= native_port <= 65535:
                 raise ValueError("the native model proxy has no exact listener grant")
         self._server = _Server(("127.0.0.1", native_port), handler)
+        self.state.base_url = self.base_url
         self._thread = threading.Thread(target=self._server.serve_forever, kwargs={"poll_interval": 0.05},
                                         daemon=True)
 

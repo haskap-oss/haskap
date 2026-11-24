@@ -14,7 +14,11 @@
 # is sent when what was spent today plus the most it can cost would pass the cap, so the cap
 # is never passed by a request Haskap admitted alone; requests admitted at the same moment in
 # different runs are each checked against what was spent, so together they can go past it by
-# at most their own bounds. A cap file that cannot be read caps at $0 (nothing is sent on a key
+# at most their own bounds. A paid web search (harness.providers.search.key_search) is different:
+# it holds an estimate of its cost (hold), counted in the day's spending at once, so searches at
+# once are checked against each other; it is charged what its answer reports in place of that
+# (settle), and the one that reports more than its estimate can end slightly past the cap, after
+# which the next is not sent. A cap file that cannot be read caps at $0 (nothing is sent on a key
 # until it is saved again); a day's record that cannot be read refuses while a cap is set.
 # Reading or saving sends nothing to any provider.
 
@@ -119,23 +123,51 @@ def add(usd: float | None) -> None:
     if not usd > 0:
         return
     with contextlib.suppress(Exception), private_json.locked(DAY_LOCK):
+        _count(_today(), usd, 1)
+
+
+# Holds ``usd`` (a paid search's estimate) of the day's cap: counted in today's spending until it is
+# settled, the check and the count made together, across every process.
+# Returns: ((day, usd), "") or (None, why it may not be sent: as refusal).
+def hold(usd: float | None) -> tuple[tuple[str, float] | None, str]:
+    if usd is None:
+        return None, refusal(None) or "this search's cost cannot be estimated; not sent"
+    with private_json.locked(DAY_LOCK):
+        why = refusal(usd, estimate=True)
+        if why:
+            return None, why
         day = _today()
-        try:
-            before = spent(day)
-        except (OSError, ValueError):
-            before = 0.0
-        p = _day_dir() / f"{day}.json"
-        try:
-            n = int((json.loads(p.read_text(encoding="utf-8")) or {}).get("requests") or 0)
-        except (OSError, ValueError, AttributeError):
-            n = 0
-        private_json.write_json(p, {"day": day, "usd": round(before + usd, 6),
-                                    "requests": n + 1})
+        _count(day, float(usd), 1)
+    return (day, float(usd)), ""
+
+
+# Puts what a held search cost (``usd``) in place of what it held. Never raises.
+def settle(held: tuple[str, float] | None, usd: float | None) -> None:
+    if not held:
+        return
+    with contextlib.suppress(Exception), private_json.locked(DAY_LOCK):
+        _count(held[0], float(usd or 0.0) - held[1], 0)
+
+
+# Adds ``usd`` and ``n`` requests to the record of ``day``; DAY_LOCK is held.
+def _count(day: str, usd: float, n: int) -> None:
+    p = _day_dir() / f"{day}.json"
+    try:
+        before = spent(day)
+    except (OSError, ValueError):
+        before = 0.0
+    try:
+        had = int((json.loads(p.read_text(encoding="utf-8")) or {}).get("requests") or 0)
+    except (OSError, ValueError, AttributeError):
+        had = 0
+    private_json.write_json(p, {"day": day, "usd": round(max(0.0, before + usd), 6),
+                                "requests": had + n})
 
 
 # Returns: Why a paid request that may cost up to ``worst_usd`` may not be sent now (one
 #   sentence), or "" when it may. ``worst_usd`` None is a cost that cannot be bounded.
-def refusal(worst_usd: float | None) -> str:
+#   ``estimate``: it is what the request is expected to cost (a paid search), not its most.
+def refusal(worst_usd: float | None, estimate: bool = False) -> str:
     cap = current()
     limit = cap["usd_per_day"]
     if limit is None:
@@ -154,7 +186,9 @@ def refusal(worst_usd: float | None) -> str:
                 f"${limit:,.2f} a day; not sent")
     if today + float(worst_usd) > limit + 1e-9:
         return (f"the spending cap for pay-per-use keys (${limit:,.2f} a day) would be passed: "
-                f"${today:,.2f} spent today and this request could cost up to "
+                f"${today:,.2f} spent today and this "
+                + ("search is expected to cost about " if estimate else
+                   "request could cost up to ") +
                 f"${float(worst_usd):,.2f}; not sent. Raise the cap in Settings, Models, or wait "
                 "until tomorrow")
     return ""
@@ -172,4 +206,5 @@ def view() -> dict:
             "problem": cap["problem"]}
 
 
-__all__ = ("LABEL", "MAX_USD", "add", "current", "refusal", "save", "spent", "view")
+__all__ = ("LABEL", "MAX_USD", "add", "current", "hold", "refusal", "save", "settle", "spent",
+           "view")

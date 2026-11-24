@@ -1,0 +1,98 @@
+# config/search-prices.yaml
+# What one web search costs on each API key Haskap can search with (Settings, Models, Paid web
+# search), in US dollars, from each vendor's own page, with the page and the day it was read.
+# Read by harness.providers.search.key_search. A key with no entry here has no known price, so it
+# is never searched with (its cost could not be bounded).
+#
+# per_search   what one search is charged at
+# tokens       whether the search is a model's own tool, so its tokens are billed too (the small
+#              model of config/prices.yaml that key_search.model_for chooses)
+# words        the vendor's terms as Settings says them
+# free_when    what the vendor says it does not bill, "" when its page does not say (charged then)
+# estimate_tokens  for a model's own tool, the search content one search is held at before it is
+#              sent, in tokens, and why (estimate_why): a documented size with a clear margin, not
+#              the most the vendor could ever put there. A search is held at per_search, these
+#              tokens at the model's highest input rate, and its own small request and answer; it
+#              is charged what its answer reports, at once, or this estimate when the answer
+#              reports nothing. One search on its way can so cost a little more than was held.
+pinned: "2026-11-24"
+routes:
+  kimi:
+    per_search: 0.002
+    tokens: false
+    words: "$2 per 1,000 searches"
+    free_when: "a failed call, or one with no results"
+    # "Web Search Basic, POST /v1/tools/search, $0.002 / call". Moonshot's China platform charges
+    # in yuan (0.01 a call); counted here at the dollar price, which is more.
+    source: "https://platform.kimi.ai/docs/pricing/websearch"
+    read: "2026-11-24"
+  openrouter:
+    per_search: 0.007
+    tokens: true
+    words: "$7 per 1,000 searches"
+    free_when: ""
+    # The openrouter:web_search server tool on Exa, mode auto: "$0.007 per request. Includes up to
+    # 10 results". Exa is named so the search never falls to a model provider's own.
+    source: "https://openrouter.ai/docs/guides/features/server-tools/web-search"
+    read: "2026-11-24"
+    estimate_tokens: 36000
+    estimate_why: >-
+      Each result is cut at 1,200 characters (max_characters) and there are at most 10: 12,000
+      characters, counted as a token each. The model reads them when it answers; three readings are
+      held, for a model that asks again. OpenRouter documents a loop of up to 30 steps, which one
+      search (max_uses 1) does not take.
+  openai:
+    per_search: 0.01
+    tokens: true
+    words: "$10 per 1,000 searches"
+    free_when: ""
+    # "Web search (incl. images): $10.00 / 1k calls + Search content tokens billed at model
+    # rates"; "the web search context window is limited to 128k".
+    source: "https://developers.openai.com/api/docs/pricing"
+    read: "2026-11-24"
+    estimate_tokens: 32000
+    estimate_why: >-
+      OpenAI's pricing page bills search content "as a fixed block of 8,000 input tokens per call"
+      on the models it fixes it for; four times that, asking for the least content
+      (search_context_size low). The documented ceiling is a 128k context.
+  anthropic:
+    per_search: 0.01
+    tokens: true
+    words: "$10 per 1,000 searches"
+    free_when: "a search that fails with an error"
+    # "$10 USD per 1,000 searches, plus standard token costs for search-generated content".
+    source: "https://platform.claude.com/docs/en/agents-and-tools/tool-use/web-search-tool"
+    read: "2026-11-24"
+    estimate_tokens: 60000
+    estimate_why: >-
+      Anthropic's own example answer with one search reads 6,039 input tokens in all (its web
+      search tool page, "Response"); ten times that. No limit on search content is documented
+      short of the model's context.
+  glm:
+    per_search: 0.01
+    tokens: false
+    words: "$10 per 1,000 searches"
+    free_when: ""
+    # "Web Search: $0.01 / use" (Z.ai's international platform; its China platform's price is not
+    # on this page, so a China key is not searched with).
+    source: "https://docs.z.ai/guides/overview/pricing"
+    read: "2026-11-24"
+# Keys that cannot search through Haskap, with the vendor's own words (no price is needed).
+unusable:
+  gemini:
+    why: "Google's terms allow Google Search results only in the answer shown to you, beside Google's own search suggestions. Collecting their links, or using them to find pages to read, is a violation, and that is what a search for an agent does"
+    named: "Gemini API Additional Terms, Grounding with Google Search"
+    # "it is a violation of these terms to use Grounding with Google Search to extract or collect
+    # one or more of these components for another purpose (for example, using programmatic or
+    # automated means to collect Links, ... or using Links to identify destination pages for
+    # crawling or scraping)"; storing Grounded Results is limited to an end user's own chat.
+    source: "https://aistudio.google.com/docs/terms#grounding-with-google-search"
+    read: "2026-11-24"
+  qwen:
+    why: "Alibaba's Model Studio lets the model make any number of searches in one request and documents no limit on them, so what a search costs can't be held to your spending limit"
+    named: "Model Studio, Web search"
+    # Responses web_search: "the model performs agent-style multi-turn retrieval"; no parameter
+    # caps it. Chat Completions "does not support returning search sources". The Anthropic-
+    # compatible tool takes max_uses, but only with Claude Code's own client identifier.
+    source: "https://www.alibabacloud.com/help/en/model-studio/web-search"
+    read: "2026-11-24"
