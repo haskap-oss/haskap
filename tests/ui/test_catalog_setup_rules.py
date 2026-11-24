@@ -80,9 +80,12 @@ def test_a_required_vendor_sign_in_blocks_start_until_signed_in(plan, monkeypatc
 
 
 # A one-entry start (Haskap's own agents) is held to the same sign-in.
-def test_a_one_entry_start_has_the_same_sign_in_blocker(plan):
-    status, form = host_runs.start_form(SimpleNamespace(), "unity")
-    assert status == 200 and "Sign in to Unity first." in form["blockers"]
+def test_a_one_entry_start_has_the_same_sign_in_blocker(plan, monkeypatch):
+    from tests.support import vendor_standin as vs
+
+    vs.listed(monkeypatch)
+    status, form = host_runs.start_form(SimpleNamespace(), vs.ID)
+    assert status == 200 and "Sign in to Example first." in form["blockers"]
 
 
 # Only the accounts an entry needs count as missing; the optional ones are listed apart, and

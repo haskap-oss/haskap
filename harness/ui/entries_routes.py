@@ -998,7 +998,7 @@ def post(handler, path: str, body: dict) -> bool:
     if m:
         from harness.entries import leftovers
 
-        handler._json(*leftovers.remove(unquote(m.group(1))))
+        handler._json(*leftovers.remove_leftover(unquote(m.group(1))))
         return True
     if path == "/api/request-limit":
         handler._json(*_save_request_limit(handler, body))

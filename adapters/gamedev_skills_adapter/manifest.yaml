@@ -34,12 +34,13 @@
 #
 # Given by another entry, each for its reason:
 # Not offered here (each the reason):
-# * unity-* (9): the Unity editor is not open source, runs only on the person’s own Unity
-#   licence, and Unity’s Terms of Service (16 November 2026, 17.2 (ff)) allow AI agents to use
-#   it only through Unity’s own CLI or a tool Unity has authorised; Haskap has no Unity entry
+# * unity-* (9): the Unity editor is not open source, runs only on the person's own Unity
+#   licence, and Unity's Terms of Service (16 November 2026, 17.2 (ff)) allow AI agents to use
+#   it only through Unity's own CLI or a tool Unity has authorised; Haskap has no Unity entry
 #   (removed 2026-11-24).
-# * steam-publish: it uploads builds with SteamCMD, Valve’s own program under the Steam
-#   Subscriber Agreement, which Haskap does not include (removed 2026-11-24).# * unreal-* (6): Unreal Engine is downloadable only after signing in with an Epic Games account
+# * steam-publish: it uploads builds with SteamCMD, Valve's own program under the Steam
+#   Subscriber Agreement, which Haskap does not include (removed 2026-11-24).
+# * unreal-* (6): Unreal Engine is downloadable only after signing in with an Epic Games account
 #   linked to GitHub, under a licence that forbids redistributing it.
 # * The router: it routes to every skill, including those above.
 # Platform facts, said in the skills' notes: Roblox Studio is published for Windows and macOS only,

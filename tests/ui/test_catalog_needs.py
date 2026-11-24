@@ -84,10 +84,6 @@ def test_a_required_sign_in_says_so_until_signed_in(world, monkeypatch):
         "kind": "signin", "from_you": True, "text": "Needs from you: an Example account",
         "thing": "An Example account", "met": False, "done": "✓ Example account connected",
         "until": "Haskap won't start a plan that uses Example Vendor until this is done."}]
-    assert [n["text"] for n in _needs("steamcmd")] == ["Needs from you: a Steam account"]
-    (burp,) = _needs("burp-suite")
-    assert burp["text"] == "Needs from you: a Burp Suite licence"
-    assert burp["done"] == "✓ Signed in to Burp Suite"
     world["signed_in"].add(vs.ID)
     (n,) = _needs(vs.ID)
     assert n["met"] and n["done"] == "✓ Example account connected"
@@ -275,7 +271,7 @@ def test_the_catalog_orders_each_group(world, monkeypatch):
 
     vs.listed(monkeypatch)
     counts = {"gamedev-skills": 9_000, "godogen": 7_000, "godot-ai": 3_000, vs.ID: 90_000,
-              "android-skills": 50_000, "steamcmd": 10}
+              "android-skills": 50_000}
     monkeypatch.setattr(stars, "count", lambda i: counts.get(i, 100))
     for signed in (False, True):
         if signed:
@@ -283,11 +279,8 @@ def test_the_catalog_orders_each_group(world, monkeypatch):
         cat = entries_routes.catalog()
         games = next(g for s in cat["shelves"] if s["id"] == "games" for g in s["groups"]
                      if g["id"] == "games")
-        assert games["entries"] == ["gamedev-skills", "godogen", "godot-ai", vs.ID,
-                                    "android-skills", "steamcmd"], signed
-        code = next(g for s in cat["shelves"] if s["id"] == "secure" for g in s["groups"]
-                    if g["id"] == "code")
-        assert code["entries"][-1] == "burp-suite"
+        assert games["entries"] == ["gamedev-skills", "godogen", "godot-ai",
+                                    "claude-code-game-studios", vs.ID, "android-skills"], signed
         cards = {c["id"]: c for c in cat["entries"]}
         for s in cat["shelves"]:
             for g in s["groups"]:

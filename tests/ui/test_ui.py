@@ -155,6 +155,7 @@ def test_every_write_server_py_causes_goes_through_a_named_module():
         "key_spend_cap.save": "saves the spending cap for pay-per-use keys",
         "search_settings_view.save": "saves the web search settings",
         "paid_search_view.save": "saves Paid web search (on or off, and which key)",
+        "local_models.save_params": "saves a local model’s advanced generation settings",
         "uploads.save_settings": "saves the Ask about a file of the same name switch "
                                  "(harness.record.same_name)",
         # This PC's per-run compute limits, saved only when the owner changes them.

@@ -53,7 +53,7 @@ SHOTS = shots_folder("catalog-requirements")
 SIZES = ((1280, 900), (390, 844))
 # Stand-in stars: the stand-in entry has the most in its group, so its place shows the rule.
 STARS = {"gamedev-skills": 9_000, "godogen": 7_000, "godot-ai": 3_000, "example-vendor": 90_000,
-         "android-skills": 50_000, "steamcmd": 10}
+         "android-skills": 50_000}
 HERMES_LINE = "Messaging from your phone needs a Telegram bot, Discord bot or Slack app."
 
 
@@ -160,20 +160,19 @@ def test_cards_and_view_workflow_say_what_they_need(journey, tmp_path, world):
             const badge = id => [...grid.querySelectorAll('[data-entry=' + id + '] [data-part=catalog-need]')].map(b => [b.textContent, b.dataset.met]);
             const first = grid.querySelector('[data-entry=example-vendor]').children;
             return {order: cards.map(c => c.dataset.entry), unity: badge('example-vendor'), sdk: badge('android-skills'),
-                    steam: badge('steamcmd'), godogen: badge('godogen'),
+                    godogen: badge('godogen'),
                     underName: first[0].tagName === 'H4' && first[1].dataset.part === 'catalog-needs',
                     runsOn: /Runs on/.test(document.querySelector('[data-part=catalog]').textContent)
                       || !!document.querySelector('[data-part=catalog-runs-on]')}""")
-        assert got["order"] == ["gamedev-skills", "godogen", "godot-ai", "example-vendor", "android-skills",
-                                "steamcmd"], got
+        assert got["order"] == ["gamedev-skills", "godogen", "godot-ai",
+                                "claude-code-game-studios", "example-vendor", "android-skills"], got
         assert got["unity"] == [["Needs from you: an Example account", "false"]], got
         assert got["sdk"] == [["Needs from you: accept the Android SDK licence", "false"]], got
-        assert got["rowan"] == [["✓ Rowan account connected", "true"]], got
         assert got["godogen"] == [] and got["underName"] and not got["runsOn"], got
         # Amber: the badge's "!" is a filled round mark in the theme's warning tone; the met one
         # is a quiet chip with no mark.
         look = page.js("""const b = document.querySelector('[data-entry=example-vendor] [data-part=catalog-need]');
-            const m = document.querySelector('[data-entry=steamcmd] [data-part=catalog-need]');
+            const m = document.querySelector('[data-entry=rowan] [data-part=catalog-need]');
             const probe = document.createElement('i'); probe.style.color = 'var(--st-warning)'; document.body.append(probe);
             const warn = getComputedStyle(probe).color; probe.remove();
             const p = getComputedStyle(b, '::before');
@@ -260,10 +259,13 @@ def test_cards_and_view_workflow_say_what_they_need(journey, tmp_path, world):
             l.querySelector('[data-part=catalog-optional-go]').click();
             await until(() => location.hash.startsWith('#settings') && !document.querySelector('[data-part=entry-workflow-sheet]'), 5000);
             return got""")
-        assert got["gptr"] == "Optional: web search needs a ChatGPT or Claude plan.", got
+        assert got["gptr"] == ("Optional: web search needs a ChatGPT or Claude plan, or paid web "
+                              "search turned on (your OpenAI API key: $10 per 1,000 searches, plus "
+                              "tokens)."), got
         assert got["facts"][got["facts"].index("Risk") + 1] == "Optional", got
-        assert got["line"] == ("Web search needs a ChatGPT or Claude plan. GPT Researcher works "
-                               "without it. Connect one in Settings"), got
+        assert got["line"] == ("Web search needs a ChatGPT or Claude plan, or paid web search turned "
+                               "on (your OpenAI API key: $10 per 1,000 searches, plus tokens). GPT "
+                               "Researcher works without it. Turn it on in Settings"), got
         assert not page.errors, page.errors
     finally:
         page.close()
@@ -296,7 +298,7 @@ def test_the_box_signs_in_and_both_looks_read_in_every_theme(journey, tmp_path, 
         assert len(themes) >= 10, themes
         parts = {"badge": ("[data-part=catalog-card][data-entry=example-vendor] [data-part=catalog-need]", ""),
                  "bang": ("[data-part=catalog-card][data-entry=example-vendor] [data-part=catalog-need]", "::before"),
-                 "met": ("[data-part=catalog-card][data-entry=steamcmd] [data-part=catalog-need]", ""),
+                 "met": ("[data-part=catalog-card][data-entry=rowan] [data-part=catalog-need]", ""),
                  "head": ("[data-part=catalog-needs-box] h4", ""),
                  "row": ("[data-part=catalog-needs-box] [data-part=catalog-need-row] > span", ""),
                  "until": ("[data-part=catalog-needs-box] [data-part=catalog-needs-until]", ""),

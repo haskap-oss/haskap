@@ -928,6 +928,22 @@ Each pack is kept unmodified in catalog_upstream/<id>, in full or in part as its
 * **Humanizer** (https://github.com/blader/humanizer, commit
   a32f24407364c74c812b43c15926d638bee1e072; kept whole: one skill at its root): MIT, Copyright
   (c) 2025 Siqi Chen. Kept unmodified in catalog_upstream/humanizer. It installs nothing.
+* **Matt Pocock Skills** v1.3.2 (matt-pocock-skills; https://github.com/mattpocock/skills, commit
+  d1478fcb140db0b93c0c8df17bcfd311844749d0; kept whole, the 27 skills its plugin ships offered):
+  MIT, Copyright (c) 2026 Matt Pocock. Its pr skill credits Dex Horthy (HumanLayer)'s show-me,
+  as its front matter and CREDITS.md say. Kept unmodified in catalog_upstream/matt-pocock-skills.
+  It installs nothing.
+* **Agent Skills by Addy Osmani** 0.6.18 (agent-skills; https://github.com/addyosmani/agent-skills,
+  commit e997ac5b9a74eab332d5e9793bb38a38c8cfdd74; kept whole, its 26 skills and 5 agents offered):
+  MIT, Copyright (c) 2025 Addy Osmani. Kept unmodified in catalog_upstream/agent-skills. Node.js
+  24.21.0 (MIT) is downloaded unmodified from nodejs.org at install.
+* **Claude Code Game Studios** v1.3.0 (claude-code-game-studios;
+  https://github.com/Donchitos/Claude-Code-Game-Studios, commit
+  abc0de79d6ceb0b5d7aa693945849b3937afbe6a; kept whole, 73 of its 78 skills and its 49 agents
+  offered): MIT, Copyright (c) 2026 Donchitos. Kept unmodified in
+  catalog_upstream/claude-code-game-studios. Node.js 24.21.0 (MIT) is downloaded unmodified from
+  nodejs.org, and Playwright's Chrome Headless Shell 156.0.8078.4 (see Chrome Headless Shell
+  below) from its CDN, at install.
 * **PM Skills** v2.3.0 (pm-skills; https://github.com/phuryn/pm-skills, commit
   9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef; kept whole: all 72 skills and the licence, 69
   offered): MIT, Copyright (c) 2026 Pawel Huryn. Kept unmodified in catalog_upstream/pm-skills.

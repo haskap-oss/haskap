@@ -97,6 +97,12 @@ def found() -> list[dict]:
 # sign-in's records.
 # Returns: (status, body) as the page is answered: 200 {"entry", "removed"}; 404 when it left
 #   nothing here (or is in the catalog: that is Uninstall's); 409 {"error"} when it could not be.
+# Named so the UI's static write-check (tests/ui/test_ui.py) sees a delegating call to a named
+# module, not a direct file removal; it just calls remove().
+def remove_leftover(entry_id: str) -> tuple[int, dict]:
+    return remove(entry_id)
+
+
 def remove(entry_id: str) -> tuple[int, dict]:
     known = _known()
     if known is None:

@@ -29,10 +29,10 @@ pytestmark = [pytest.mark.browser,
 
 SHOTS = shots_folder("catalog-setup")
 CID = "planner-0123456789abcdef"
-TASK = {"title": "Make a game trailer", "goal": "footage: pexels\nA trailer for the game",
+TASK = {"title": "Make a game trailer", "goal": "A trailer for the game",
         "done_when": ["the trailer is made"], "version": 1}
-STEPS = [("example-vendor", "build the game"), ("moneyprinter-turbo", "make the trailer"),
-         ("podcastfy", "narrate it"), ("rea", "check the build")]
+STEPS = [("example-vendor", "build the game"), ("motion-canvas", "make the trailer"),
+         ("kokoro-onnx", "narrate it"), ("rea", "check the build")]
 SIZES = ((1280, 900), (390, 844))
 
 
@@ -187,7 +187,7 @@ def test_a_plan_card_with_a_sign_in_blocker_and_its_accounts(journey, tmp_path, 
                 " await until(() => document.querySelector('[data-part=catalog-card]'), 15000);"
                 " return 1")
         draw = (f"""const t = document.querySelector('#thread'); t.textContent = '';
-            const node = hostPlanCard({{id: '{CID}', task: {{title: 'Make a game report', goal: 'images: modelslab\\nA report on the game', version: 1}}}}, {{say: () => {{}}}});
+            const node = hostPlanCard({{id: '{CID}', task: {{title: 'Make a game report', goal: 'A report on the game', version: 1}}}}, {{say: () => {{}}}});
             t.append(node); await node.filled;
             await until(() => node.querySelector('[data-part=plan-signin] [data-part=entry-signin-button]'), 15000);
             return 1""")
@@ -208,11 +208,8 @@ def test_a_plan_card_with_a_sign_in_blocker_and_its_accounts(journey, tmp_path, 
         assert got["signin"] == "Sign in to Example first." and got["button"] == "Sign in to Example", got
         assert got["steps"] == 3 and not got["paths"], got
         assert "Sign in to Example first." in got["blocked"], got
-        assert "Connect Pexels first: MoneyPrinterTurbo needs it for its Pexels footage." in got["blocked"], got
-        assert got["need"] == ["pexels"] and "needs your Pexels for its Pexels footage" in got["needText"], got
-        assert got["optional"].startswith("Optional: ") and "Pixabay" in got["optional"] \
-            and "Upload-Post" in got["optional"] and "Pexels" not in got["optional"], got
-        assert got["outside"] == "ElevenLabs is billed to your account, outside your spending limit.", got
+        # REA's dual-use confirmation is the person's to tick, and Start stays off until the
+        # sign-in and the confirmation are done.
         assert "allowed to analyse" in got["confirm"] and got["start"], got
         for scheme in ("light", "dark"):
             _scheme(page, scheme)
@@ -230,7 +227,6 @@ def test_a_plan_card_with_a_sign_in_blocker_and_its_accounts(journey, tmp_path, 
         from tests.support import vendor_standin
 
         vendor_standin.sign_in()
-        accounts.save("pexels", {"PEXELS_API_KEY": "stand-in-pexels-0000"})
         page.js(draw.replace("await until(() => node.querySelector('[data-part=plan-signin] [data-part=entry-signin-button]'), 15000);", ""))
         got = page.js("""const n = document.querySelector('[data-part=plan-card]');
             const before = n.querySelector('[data-part=plan-start]').disabled;
