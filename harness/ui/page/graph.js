@@ -2448,7 +2448,15 @@ body.g-full-open{overflow:hidden}
     }
     if (!found) {
       lx = r.lx; tx0 = at(lx); let y = r.ly;
-      for (let i = 1; i <= 8 && hard(y); i++) { const u = r.ly - 16 * i, dn = r.ly + 16 * i; y = !hard(u) ? u : !hard(dn) ? dn : y; }
+      // Step away from the line (down first, as a loop-back's words read below it): to a spot clear
+      // of other lines when one is within reach, else at least clear of words, cards and borders.
+      for (const test of [hits, hard]) {
+        if (!test(r.ly)) { y = r.ly; break; }
+        let got = null;
+        for (let i = 1; i <= 10 && got == null; i++) { const u = r.ly - 16 * i, dn = r.ly + 16 * i;
+          if (!test(dn)) got = dn; else if (!test(u)) got = u; }
+        if (got != null) { y = got; break; }
+      }
       found = [lx, y];
     }
     [lx] = found; tx0 = at(lx);

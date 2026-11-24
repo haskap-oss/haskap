@@ -242,7 +242,20 @@ def test_a_plan_card_with_a_sign_in_blocker_and_its_accounts(journey, tmp_path, 
 
 # Settings' Installed entries: only the accounts an entry needs are counted; the optional ones
 # are one quiet line. An optional vendor sign-in (Impeccable) says what it adds, never missing.
-def test_settings_counts_only_needed_accounts_and_an_optional_sign_in(journey, tmp_path, planned):
+def test_settings_counts_only_needed_accounts_and_an_optional_sign_in(journey, tmp_path, planned,
+                                                                      monkeypatch):
+    # Hermes Agent is the surviving multi-account entry that stands in for the old MoneyPrinter
+    # Turbo profile: none of its declared accounts is required for its main work (its messaging
+    # bots run its gateway once any one is connected, and Nous Portal and fal.ai are optional
+    # extras billed to the person's own account), so Settings counts none of them as "to connect"
+    # and lists them on the one quiet optional line. Install it alongside the plan's entries so
+    # that line has real optional accounts to show; no account is connected here.
+    installed = {e for e, _d in STEPS} | {"impeccable", "hermes-agent"}
+    monkeypatch.setattr(setup, "_installed", lambda e: e.id in installed)
+    monkeypatch.setattr(install, "installed", lambda e: tmp_path / "inst" if e.id in installed else None)
+    prior = install_queue.state_of
+    monkeypatch.setattr(install_queue, "state_of", lambda e: {**prior(e), "installed": True}
+                        if e.id in installed else prior(e))
     page = _page(journey, tmp_path)
     try:
         page.js("location.hash = '#settings/system';"
@@ -251,6 +264,8 @@ def test_settings_counts_only_needed_accounts_and_an_optional_sign_in(journey, t
             optional: (document.querySelector('[data-part=installed-entries-optional]') || {}).textContent}""")
         assert not [x for x in got["links"] if "to connect" in x], got
         assert got["optional"].startswith("Optional: ") and len(got["optional"]) > 12, got
+        # The quiet line names Hermes Agent's genuine optional accounts, none counted as needed.
+        assert "Nous Portal" in got["optional"] and "fal.ai" in got["optional"], got
         for scheme in ("light", "dark"):
             _scheme(page, scheme)
             for width, height in SIZES:
