@@ -45,9 +45,27 @@ def _shown(spec, tool_input: dict) -> str:
     return "python3 -c " + shlex.quote(text if code is not None else "")
 
 
+# Tells Haskap, where this Claude Code holds the plan's sign-in (an orchestrator's jail:
+# harness.entries.signin_hold), that it has been answered: it is asking for a tool. Best effort:
+# without it the hold is let go as it was (its transcript, its end, its longest).
+def _answered() -> None:
+    import socket
+
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+            s.settimeout(2)
+            s.connect("/run/haskap-signin.sock")
+            s.sendall(b'{"op": "answered"}\n')
+            s.recv(1)       # closed once it is done
+    except (OSError, AttributeError):
+        pass
+
+
 def main() -> int:
     sys.path.insert(0, sys.argv[1] if len(sys.argv) > 1
                     else os.path.dirname(os.path.abspath(__file__)))
+    if os.path.exists("/run/haskap-signin.sock"):
+        _answered()
     try:
         from risk_client import ask, ask_with_note
 
