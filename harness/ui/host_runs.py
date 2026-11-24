@@ -1483,7 +1483,8 @@ def _entry_view(entry_id) -> dict:
     try:
         from harness.entries import registry
 
-        e = registry.get(str(entry_id))
+        # (What ran: an entry replaced since is still what it was.)
+        e = registry.ran(str(entry_id))
     except ValueError:
         e = None
     if e is None:

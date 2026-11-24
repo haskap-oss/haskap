@@ -1,8 +1,8 @@
 # tests/ui/test_catalog_needs.py
 # Purpose: Checks what the catalog says an entry can't work without and the catalog's order
 #   (harness.ui.catalog_needs, harness.ui.entries_routes card and catalog): a "Needs from you:
-#   ..." for each kind of hard requirement the person gives (a required vendor sign-in: Unity,
-#   a required account; a licence to accept: the Android SDK) and "This
+#   ..." for each kind of hard requirement the person gives (a required vendor sign-in: a stand-in,
+#   Steam, Burp Suite; a required account; a licence to accept: the Android SDK) and "This
 #   computer needs ..." for what the computer needs (a GPU; a sandbox need this computer can't
 #   give), each turning into a quiet "✓ ..." once met, with what Haskap truly holds back until it
 #   is (a plan that uses it does not start; it is not installed; it runs only where there is a
@@ -76,34 +76,48 @@ def _needs(entry_id):
 # A required vendor sign-in is a "Needs from you: ..." in plain words, holding back a plan that
 # uses it; once the vendor's marker says signed in it is a quiet "✓ ...", still a need. An
 # optional one (Impeccable) is none.
-def test_a_required_sign_in_says_so_until_signed_in(world):
-    assert _needs("unity") == [{
-        "kind": "signin", "from_you": True, "text": "Needs from you: a Unity account",
-        "thing": "A Unity account", "met": False, "done": "✓ Unity account connected",
-        "until": "Haskap won't start a plan that uses Unity until this is done."}]
-    world["signed_in"].add("unity")
-    (n,) = _needs("unity")
-    assert n["met"] and n["done"] == "✓ Unity account connected"
+def test_a_required_sign_in_says_so_until_signed_in(world, monkeypatch):
+    from tests.support import vendor_standin as vs
+
+    vs.listed(monkeypatch)
+    assert _needs(vs.ID) == [{
+        "kind": "signin", "from_you": True, "text": "Needs from you: an Example account",
+        "thing": "An Example account", "met": False, "done": "✓ Example account connected",
+        "until": "Haskap won't start a plan that uses Example Vendor until this is done."}]
+    assert [n["text"] for n in _needs("steamcmd")] == ["Needs from you: a Steam account"]
+    (burp,) = _needs("burp-suite")
+    assert burp["text"] == "Needs from you: a Burp Suite licence"
+    assert burp["done"] == "✓ Signed in to Burp Suite"
+    world["signed_in"].add(vs.ID)
+    (n,) = _needs(vs.ID)
+    assert n["met"] and n["done"] == "✓ Example account connected"
     assert _needs("impeccable") == []
 
 
 # What the box says is held back is what Haskap really does: a plan with a step whose required
 # sign-in is not done does not start (harness.ui.plan_runs: vendor_signins.blocker).
 def test_the_sign_in_line_matches_the_plan_blocker(world):
-    assert vendor_signins.blocker(registry.get("unity")) == "Sign in to Unity first."
-    world["signed_in"].add("unity")
-    assert vendor_signins.blocker(registry.get("unity")) == ""
+    from tests.support import vendor_standin as vs
+
+    e = vs.entry()
+    assert vendor_signins.blocker(e) == "Sign in to Example first."
+    world["signed_in"].add(vs.ID)
+    assert vendor_signins.blocker(e) == ""
 
 
-# A licence to accept before it is installed: said until accepted, then quiet.
+# A licence to accept before it is installed: said until accepted, then quiet. Android Skills'
+# is the Android SDK's (the vendor program it needs), said as that program's.
 def test_a_licence_to_accept(world):
-    (n,) = _needs("android-sdk")
+    (n,) = _needs("android-skills")
     assert n == {"kind": "licence", "from_you": True,
                  "text": "Needs from you: accept the Android SDK licence",
                  "thing": "Accept the Android SDK licence", "met": False,
                  "done": "✓ Android SDK licence accepted",
-                 "until": "Haskap won't install Android SDK until its licence is accepted."}
+                 "until": ("Haskap won't install Android Skills until the Android SDK licence "
+                           "is accepted.")}
     world["accepted"].add("android-sdk")
+    assert _needs("android-skills")[0]["met"] is True
+    # Under the id it replaced, the same card.
     assert _needs("android-sdk")[0]["met"] is True
 
 
@@ -255,21 +269,27 @@ def test_order_puts_requirements_last(monkeypatch):
     assert catalog_needs.order(["a", "b", "c", "d", "e"], needy) == ["c", "a", "d", "b", "e"]
 
 
-# On the real catalog: in the Games group Unity has more stars than Game Dev Skills yet comes
-# after every entry that needs nothing, signed in or not; the Android SDK with it.
+# On the real catalog (with the stand-in of a required sign-in): in the Games group Android Skills
+# has more stars than Game Dev Skills yet comes after every entry that needs nothing, with the
+# stand-in and SteamCMD, signed in or not.
 def test_the_catalog_orders_each_group(world, monkeypatch):
-    counts = {"gamedev-skills": 9_000, "godogen": 7_000, "godot-ai": 3_000, "unity": 90_000,
-              "android-sdk": 50_000}
+    from tests.support import vendor_standin as vs
+
+    vs.listed(monkeypatch)
+    counts = {"gamedev-skills": 9_000, "godogen": 7_000, "godot-ai": 3_000, vs.ID: 90_000,
+              "android-skills": 50_000, "steamcmd": 10}
     monkeypatch.setattr(stars, "count", lambda i: counts.get(i, 100))
     for signed in (False, True):
         if signed:
-            world["signed_in"].add("unity")
+            world["signed_in"].add(vs.ID)
         cat = entries_routes.catalog()
         games = next(g for s in cat["shelves"] if s["id"] == "games" for g in s["groups"]
                      if g["id"] == "games")
-        assert games["entries"] == ["gamedev-skills", "godogen", "godot-ai",
-                                    "claude-code-game-studios", "unity",
-                                    "android-sdk"], signed
+        assert games["entries"] == ["gamedev-skills", "godogen", "godot-ai", vs.ID,
+                                    "android-skills", "steamcmd"], signed
+        code = next(g for s in cat["shelves"] if s["id"] == "secure" for g in s["groups"]
+                    if g["id"] == "code")
+        assert code["entries"][-1] == "burp-suite"
         cards = {c["id"]: c for c in cat["entries"]}
         for s in cat["shelves"]:
             for g in s["groups"]:

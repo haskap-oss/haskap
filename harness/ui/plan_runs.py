@@ -239,12 +239,16 @@ def plan_form(state, cid: str, version: int | None = None) -> tuple[int, dict]:
                     **({"missing": why_mine} if why_mine else {})}
             if why_mine:
                 blockers.append(f"Step {s['n']}: {why_mine}")
+        # A step of a plan made before its entry was replaced (Android SDK by Android Skills): the
+        # entry it runs as now, its credit that entry's, and what it was called.
+        was = str(s.get("was_entry") or "")
         steps.append({"n": s["n"], "entry": m.id, "entry_point": s["entry_point"],
+                      **({"was": _was_name(was)} if was else {}), "run_by": card["run_by"],
                       "agent": s.get("agent") or "",
                       "name": str(mine["name"]) if mine and mine.get("name") else m.name,
                       **({"saved_agent": mine} if mine else {}),
                       "does": s.get("does") or "",
-                      "credit": s.get("credit") or card["credit"],
+                      "credit": (s.get("credit") if not was else None) or card["credit"],
                       "installed": card["installed"], "install_command": card["install_command"],
                       "size": card["size"], "install": card["install"],
                       "needs_model": card["needs_model"],
@@ -270,8 +274,7 @@ def plan_form(state, cid: str, version: int | None = None) -> tuple[int, dict]:
             blockers.append(install_blocker(m.name, card["install"], card["size"]))
         why_signin = vendor_signins.blocker(e)
         if why_signin and m.id not in signing:
-            # A required sign-in with its vendor (Unity): Start waits, and
-            # the card offers Sign in with its steps (harness.entries.vendor_signin_session).
+            # A required sign-in with its vendor (Impeccable): Start waits, and            # the card offers Sign in with its steps (harness.entries.vendor_signin_session).
             signing[m.id] = len(blockers)
             blockers.append(why_signin)
             signins.append({"entry": m.id, "name": m.name, **(card["signin"] or {})})
@@ -489,6 +492,16 @@ def _read_only(form: dict, v: dict) -> dict:
             "alternatives": v.get("alternatives") or [], "workflows": [shown],
             "saved_as": None, "blockers": [], "install_blockers": {}, "accounts_missing": [],
             "accounts_optional": [], "signins": [], "signin_blockers": {}, "confirm": []}
+
+
+# Returns: The name entry ``old_id`` was listed under before it was replaced, or its id.
+def _was_name(old_id: str) -> str:
+    from harness.entries import registry
+
+    try:
+        return registry.load_one(old_id).manifest.name
+    except ValueError:
+        return old_id
 
 
 # Returns: [{"entry", "name", "accounts": [account status (harness.entries.accounts.uses)]}]

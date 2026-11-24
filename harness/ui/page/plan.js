@@ -644,7 +644,7 @@ function hostPlanDraw(v, f, node, loading, {say, scope = '', picture = false}){
   const why = el('div', 'warn-note'), installsShown = new Set();
   for (const st of f.steps || []) {
     const li = el('li'); li.dataset.entry = st.entry;
-    li.append(el('b', null, st.name), ' ' + (st.does || st.entry_point));
+    li.append(el('b', null, st.name), st.was ? ' (was ' + st.was + ') ' : ' ', st.does || st.entry_point);
     const c = st.credit || {}, cr = el('div', 'plan-credit');
     if (c.repo) { const a = el('a', null, c.repo); a.href = c.repo; a.target = '_blank'; a.rel = 'noopener noreferrer'; cr.append(a); }
     if (st.saved_agent) {
@@ -658,6 +658,8 @@ function hostPlanDraw(v, f, node, loading, {say, scope = '', picture = false}){
     } else {
       cr.append([typeof catalogVersion === 'function' ? catalogVersion(c) : c.version, c.licence_line || c.licence, st.agent ? 'its extracted agent ' + st.agent : 'run unmodified'].filter(Boolean).map(x => ' · ' + x).join(''));
       li.append(cr);
+      // What runs what, and the vendor's program it needs.
+      if (st.run_by) { const rb = el('div', 'plan-credit', st.run_by); rb.dataset.part = 'plan-step-run-by'; li.append(rb); }
     }
     // Where the plan places it, and what Haskap inferred it needs: said as Haskap's inference,
     // which the person changes by asking Haskap in the conversation.
@@ -756,8 +758,7 @@ function hostPlanDraw(v, f, node, loading, {say, scope = '', picture = false}){
     const opt = typeof entryOptionalAccounts === 'function' ? entryOptionalAccounts(f.accounts_optional, refill) : null;
     if (opt) node.append(opt);
   }
-  // A required sign-in with a step's vendor (Unity): "Sign in to Unity first."
-  // with its steps and Sign in, which runs the vendor's own sign-in in a sandbox of its own
+  // A required sign-in with a step’s vendor (Impeccable): “Sign in to Impeccable first.”  // with its steps and Sign in, which runs the vendor's own sign-in in a sandbox of its own
   // (page/entry_setup.js entrySigninBox); once signed in the card is read again.
   for (const s of f.signins || []) {
     const row = el('div', 'plan-signin'); row.dataset.part = 'plan-signin'; row.dataset.entry = s.entry;

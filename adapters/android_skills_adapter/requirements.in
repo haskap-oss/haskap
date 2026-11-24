@@ -1,0 +1,10 @@
+# adapters/android_skills_adapter/requirements.in
+# Purpose: The Python its r8-analyzer skill's scripts use (its SKILL.md: "Python and the protobuf
+#   package 6.33.4 or later are mandatory"), as one hash-locked environment first on its host's
+#   PATH (pack.python), compiled into requirements.lock:
+#   uv pip compile --python-version 3.12 --universal --only-binary :all: --generate-hashes
+#     --no-header --exclude-newer 2026-11-10 requirements.in -o requirements.lock
+#   The newest release on PyPI two weeks before it was pinned, within its bound; wheels only.
+#   Its other scripts (play-policy-insights, android-profiler) are standard library only.
+# Used by: maintainers, when the pin moves.
+protobuf>=6.33.4,<7

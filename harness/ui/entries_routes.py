@@ -274,6 +274,7 @@ def card(e) -> dict:
         install,
         install_queue,
         needs,
+        packs,
         search_service,
         services,
     )
@@ -317,6 +318,10 @@ def card(e) -> dict:
             # Why Install is off on this computer before it is pressed ("" when it can be
             # installed here), short and in full.
             **blocked,
+            # What runs what, and the vendor's program Haskap gives its agent (packs.run_by), with
+            # that program's own terms (areas.requirement_facts); "" and [] for an entry that
+            # needs none.
+            "run_by": packs.run_by(m), "requires": areas.requirement_facts(m),
             # One "Works best with" line: a GPU it uses when there is one, a companion entry
             # (linked), the person's own programs it uses where installed.
             "works_best": works_best(m),
@@ -341,17 +346,16 @@ def card(e) -> dict:
             # the person connected it (never a value), whether it needs it for its main work,
             # and whether its service bills the person outside the spending limit.
             "accounts": accts,
-            # What it can't work without, each met or not ("Needs from you: a Unity account",
-            # "✓ Unity account connected"), and what one feature of it needs (its gateway's
+            # What it can't work without, each met or not ("Needs from you: a Steam account",
+            # "✓ Steam account connected"), and what one feature of it needs (its gateway's
             # bots), which is not a need of the whole entry (harness.ui.catalog_needs). On a
             # computer of another platform only Install's reason says so, not its sandbox needs.
             "needs": catalog_needs.needs_of(
                 m, signin=signin, licence=licence, accounts=accts,
                 cannot_give=(cannot_give(m) if install.platform_key() in m.platforms else []),
                 gpu_here=needs.gpu_mode(m) == "required" and not _need_blocks("gpu")),
-            "feature_needs": catalog_needs.feature_needs_of(
-                m, accts, installed=installed, on=on, search=ways["plans"], paid=ways),
-            # What the person confirms before each run of a dual-use entry ("" for none).
+            "feature_needs": [*catalog_needs.feature_needs_of(
+                m, accts, installed=installed, on=on, search=ways["plans"], paid=ways), *companion_needs(m)],            # What the person confirms before each run of a dual-use entry ("" for none).
             "confirm": " ".join(m.risk.confirm.split())}
 
 
@@ -435,23 +439,52 @@ def works_best(m) -> list[dict]:
         out.append({"kind": "gpu", "text": "Uses a GPU when there is one; slower without"})
     pack = m.pack
     for c in (pack.companions if pack is not None else ()):
-        from harness.entries import registry
+        from harness.entries import licence_accept, registry
 
         other = registry.get(c)
-        if other is None:
+        # (One used for one feature is that feature's optional line: companion_needs.)
+        if other is None or pack.companion_uses.get(c):
             continue
-        accept = " with its licence accepted" if other.manifest.install.accept else ""
-        use = pack.companion_uses.get(c, "")
-        out.append({"kind": "companion", "entry": c, "name": other.manifest.name,
-                    "text": (f"{use} needs the {other.manifest.name} entry installed{accept}"
-                             if use else f"The {other.manifest.name} entry, "
-                             f"installed{accept}")})
+        accept = (" with its licence accepted"
+                  if licence_accept.holder(other).manifest.install.accept else "")
+        out.append({"kind": "companion", "entry": other.id, "name": other.manifest.name,
+                    "text": f"The {other.manifest.name} entry, installed{accept}"})
     tools = m.optional_tools
     if tools is not None:
         names = list(tools.names)
         listed = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " or " + names[-1]
         out.append({"kind": "tools", "text": f"Your own {listed}, where installed. "
                     + " ".join(tools.without.split()), "how": " ".join(tools.how.split())})
+    return out
+
+
+# Returns: The optional line of each feature of ``m`` that a companion entry gives
+#   (pack.companion_uses: Game Dev Skills' Android export), as catalog_needs.feature_needs_of's:
+#   "text" ("Android export needs Android Skills, installed with the Android SDK licence
+#   accepted"), "met" (what it brings is here and its licence accepted), "entry" (the companion's
+#   id, linked to its card), "companion" (its name).
+def companion_needs(m) -> list[dict]:
+    from harness.entries import install, licence_accept, registry
+
+    out = []
+    for c, use in (m.pack.companion_uses.items() if m.pack is not None else ()):
+        other = registry.get(c)
+        if other is None:
+            continue
+        # What it gives a run: the vendor program it needs, else itself.
+        given = install.requirements(other) or (other,)
+        held = licence_accept.holder(other)
+        asks = held.manifest.install.accept is not None
+        met = (all(install.own_installed(x) is not None for x in given)
+               and licence_accept.accepted(other))
+        name = other.manifest.name
+        out.append({"kind": "companion", "entry": other.id, "companion": name,
+                    "text": f"{use} needs {name}, installed"
+                    + (f" with the {held.manifest.name} licence accepted" if asks else ""),
+                    "without": f"{m.name} works without it", "accounts": [], "met": met,
+                    "state": "", "setup": "",
+                    "done": f"✓ {use}: {' and '.join(x.manifest.name for x in given)} installed"
+                    if met else ""})
     return out
 
 
@@ -471,15 +504,17 @@ def billed_words(m) -> str:
             f"{'it' if one else 'them'}.")
 
 
-# Returns: {"title", "accepted"} of the licence entry ``e`` asks to be accepted before it is
+# Returns: {"title", "accepted", "name" (whose licence it is: the vendor program's the entry needs,
+#   Android SDK for Android Skills)} of the licence entry ``e`` asks to be accepted before it is
 #   installed, or None when it asks none.
 def _licence_accept_of(e) -> dict | None:
-    acc = e.manifest.install.accept
+    from harness.entries import licence_accept as accepts
+
+    acc = accepts.holder(e).manifest.install.accept
     if acc is None:
         return None
-    from harness.entries import licence_accept
-
-    return {"title": acc.title, "accepted": licence_accept.accepted(e)}
+    held = accepts.holder(e)
+    return {"title": acc.title, "accepted": accepts.accepted(held), "name": held.manifest.name}
 
 
 # Returns: How manifest ``m`` uses each account it declares, with its status ([] for none).
@@ -495,8 +530,8 @@ def _accounts_of(m) -> list[dict]:
 #   "title", "entries": [card ids]}] (one group with id "" on a shelf without groups),
 #   "entries": [card ids]}], "entries": [card], "left_behind": [{"id", "name", "installed",
 #   "signin", "bytes", "size"}] (entries no longer in the catalog that left something here:
-#   harness.entries.leftovers), "unreadable": [{"id", "why"}]}: the shelves in
-#   their order (harness.entries.shelves), each entry on the shelf and group its manifest names,
+#   harness.entries.leftovers), "unreadable": [{"id", "why"}], "replaced": {old id: the entry
+#   that replaced it}}: the shelves in#   their order (harness.entries.shelves), each entry on the shelf and group its manifest names,
 #   each group's entries in the catalog's order (harness.ui.catalog_needs.order): those with no
 #   hard requirement first, then those with one (a sign-in, account, licence or GPU it can't
 #   work without, met or not), each part by GitHub stars, most first (one whose stars were not
@@ -523,9 +558,17 @@ def catalog() -> dict:
                         "groups": groups,
                         "entries": [i for g in groups for i in g["entries"]]})
     left = [{**x, "size": sizes.words(x["bytes"])} for x in leftovers.found()]
-    return {"shelves": shelves, "entries": cards, "left_behind": left,
-            "unreadable": [{"id": i, "why": w[:300]} for i, w in bad.items()]}
+    from harness.entries import registry
 
+    try:
+        replaced = registry.replaced()
+    except ValueError:
+        replaced = {}
+    return {"shelves": shelves, "entries": cards, "left_behind": left,
+            "unreadable": [{"id": i, "why": w[:300]} for i, w in bad.items()],
+            # An entry’s old id and the entry that replaced it, so an address saved with the old
+            # one opens the new one.
+            "replaced": replaced}
 
 # Returns: (status, GET /api/catalog/<id>/graph): the entry's own steps with Haskap's ring
 #   around them, as graph.js draws a graph (harness.entries.entry_graph.graph_object), for
@@ -664,7 +707,9 @@ def entry_page(entry_id: str) -> tuple[int, dict]:
     good, bad = _entries()
     if entry_id in bad:
         return 422, {"error": f"This entry could not be read: {bad[entry_id][:300]}"}
-    e = good.get(entry_id)
+    from harness.entries import registry
+
+    e = good.get(registry.current(entry_id))
     if e is None:
         return 404, {"error": "There is no such entry in the catalog."}
     from harness.entries import kinds as artifacts

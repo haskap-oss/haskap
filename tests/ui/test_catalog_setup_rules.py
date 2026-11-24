@@ -1,8 +1,7 @@
 # tests/ui/test_catalog_setup_rules.py
 # Purpose: Checks the catalog-wide Setup rules on a plan's start form and an entry's card
 #   (harness.ui.plan_runs, harness.ui.entries_routes, harness.entries.accounts): a required
-#   sign-in with a vendor (Unity, Steam) is a plan's blocker in plain words with its
-#   Sign in, an optional one (Impeccable) never is; only the accounts an entry needs count as
+#   sign-in with a vendor (a stand-in's, tests/support/vendor_standin.py) is a plan's blocker in plain words with its#   Sign in, an optional one (Impeccable) never is; only the accounts an entry needs count as
 #   missing, the optional ones are listed apart; an account a step's own task needs
 #   (GPT Researcher's "images: modelslab") blocks Start with
 #   Connect in place; an account that bills the person outside Haskap's spending limit is said
@@ -18,7 +17,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from harness.entries import accounts, install, registry, vendor_signins
+from harness.entries import accounts, install, registry
 from harness.ui import entries_routes, host_runs, plan_runs
 
 TASK = {"title": "Make the thing", "goal": "It is made", "done_when": ["it is made"],
@@ -59,18 +58,21 @@ def _point(entry_id):
 
 # A required sign-in not done is a blocker in plain words, with Sign in and its steps; once the
 # vendor's own marker says signed in, it is gone. An optional one never blocks.
-def test_a_required_vendor_sign_in_blocks_start_until_signed_in(plan):
-    f = plan(("unity", _point("unity"), "build the game"))
-    assert "Sign in to Unity first." in f["blockers"]
+def test_a_required_vendor_sign_in_blocks_start_until_signed_in(plan, monkeypatch):
+    from tests.support import vendor_standin as vs
+
+    vs.listed(monkeypatch)
+    f = plan((vs.ID, _point(vs.ID), "build the thing"))
+    assert "Sign in to Example first." in f["blockers"]
     (s,) = f["signins"]
-    assert s["entry"] == "unity" and s["vendor"] == "Unity" and s["how"] == "window"
+    assert s["entry"] == vs.ID and s["vendor"] == "Example" and s["how"] == "window"
     assert s["steps"] and "folder" not in s and "signin" not in s
-    assert f["signin_blockers"] == {"unity": f["blockers"].index("Sign in to Unity first.")}
-    lic = vendor_signins.ensure("unity") / "home/.config/unity3d/Unity/licenses"
-    lic.mkdir(parents=True)
-    (lic / "UnityEntitlementLicense.xml").write_bytes(b"stand-in")
-    f = plan(("unity", _point("unity"), "build the game"))
-    assert "Sign in to Unity first." not in f["blockers"] and f["signins"] == []
+    assert f["signin_blockers"] == {vs.ID: f["blockers"].index("Sign in to Example first.")}
+    vs.sign_in()
+    f = plan((vs.ID, _point(vs.ID), "build the thing"))
+    assert "Sign in to Example first." not in f["blockers"] and f["signins"] == []
+    assert "Sign in to Impeccable first." not in plan(
+        ("impeccable", _point("impeccable"), "x"))["blockers"]
     imp = plan(("impeccable", _point("impeccable"), "critique the page"))
     assert not [b for b in imp["blockers"] if "Sign in" in b] and imp["signins"] == []
     card = entries_routes.card(registry.get("impeccable"))["signin"]
@@ -199,19 +201,21 @@ def test_install_is_refused_by_the_server_too(monkeypatch):
                                                      "silicon) yet.")
 
 
-# One "Works best with" line: a GPU, a companion entry (linked), the person's own programs.
+# One "Works best with" line: a GPU, the person's own programs; a companion used for one feature
+# (Game Dev Skills' Android export) is that feature's starred optional line instead, linked.
 def test_the_works_best_with_line():
     gpu = entries_routes.works_best(registry.get("godogen").manifest)
     assert {"kind": "gpu", "text": "Uses a GPU when there is one; slower without"} in gpu
     game = entries_routes.works_best(registry.get("gamedev-skills").manifest)
-    (comp,) = [x for x in game if x["kind"] == "companion"]
-    assert comp["entry"] == "android-sdk" and comp["text"] == (
-        "Android export needs the Android SDK entry installed with its licence accepted")
+    assert not [x for x in game if x["kind"] == "companion"]
+    (comp,) = entries_routes.companion_needs(registry.get("gamedev-skills").manifest)
+    assert comp["entry"] == "android-skills" and comp["text"] == (
+        "Android export needs Android Skills, installed with the Android SDK licence accepted")
     (tools,) = [x for x in entries_routes.works_best(registry.get("rea").manifest)
                 if x["kind"] == "tools"]
     assert "Ghidra" in tools["text"] and "JavaScript" in tools["text"] and tools["how"]
     assert entries_routes.works_best(registry.get("gitleaks").manifest) == []
-    for e in ("godogen", "godot-ai", "blender-mcp", "unity", "gamedev-skills",
+    for e in ("godogen", "godot-ai", "blender-mcp", "gamedev-skills",
               "scientific-skills"):
         local = entries_routes.compute_of(registry.get(e).manifest)[0]
         assert local["note"] == "Uses a GPU when there is one; slower without.", e

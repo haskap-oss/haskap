@@ -159,9 +159,20 @@ def resolve(ids, step=None, settings: Settings | None = None) -> Limit:
         return Limit(c, "step")
     s = settings if settings is not None else current()
     for i in ids:
-        if i and i in s.entries:
-            return Limit(s.entries[i], "entry", i)
+        # (A choice saved under the id an entry went by before it was replaced is its own.)
+        for k in (i, *_formerly(i)) if i else ():
+            if k in s.entries:
+                return Limit(s.entries[k], "entry", i)
     return Limit(s.all, "all")
+
+
+def _formerly(entry_id: str) -> tuple[str, ...]:
+    from harness.entries import registry
+
+    try:
+        return registry.formerly(entry_id)
+    except ValueError:
+        return ()
 
 
 # Returns: ``limit`` held to at most ``n`` requests (a saved agent's own limit, which only ever
@@ -200,7 +211,8 @@ def save(value, *, entry: str = "", confirmed: bool = False) -> dict:
         if not entry:
             every = c
         elif c is None:
-            own.pop(entry, None)
+            for k in (entry, *_formerly(entry)):
+                own.pop(k, None)
         else:
             own[entry] = c
         doc[KEY] = {"all": every, "entries": own, "saved_at": time.time()}

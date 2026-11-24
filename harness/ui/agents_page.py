@@ -353,14 +353,17 @@ def workflows(state, you: str = "@you") -> list[dict]:
     return [card_of(r, you) for r in rows]
 
 
-# Returns: The name of catalog entry ``eid`` as its card says it, or ``eid``.
+# Returns: The name of catalog entry ``eid`` as its card says it; for one no longer in the
+#   catalog (removed: Unity), its id and that it is not ("unity (no longer in the catalog)").
 def _entry_name(eid: str) -> str:
     from harness.entries import registry
 
     try:
         e = registry.get(eid)
     except ValueError:
-        e = None
+        return eid
+    if e is None and eid:
+        return f"{eid} (no longer in the catalog)"
     return e.manifest.name if e is not None else eid
 
 

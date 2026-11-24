@@ -60,8 +60,7 @@ def test_anything_not_on_the_list_or_unreadable_is_not_free(expr):
 def test_every_licence_the_catalog_uses_is_known():
     # Each licence a manifest names today is on the list, but Claude Code's, Academic
     # Research Skills' (CC BY-NC 4.0), What-If Oracle's (CC BY-NC-SA 4.0), DeepSpot-M's
-    # (PolyForm Noncommercial), CodeQL's (GitHub's CodeQL Terms), Unity's (Unity's terms, on
-    # the person's own plan) and Rowan's (Rowan's terms, on the person's own account), whose
+    # (PolyForm Noncommercial), CodeQL's (GitHub's CodeQL Terms) and Rowan's (Rowan's terms, on the person's own account), whose
     # limit Haskap knows (NON_FREE_TERMS).
     used = {m.upstream.licence for m in ALL.values()}
     assert {x for x in used if not areas.is_free(x)} == {"proprietary", "CC-BY-NC-4.0",
@@ -69,7 +68,6 @@ def test_every_licence_the_catalog_uses_is_known():
                                                          "PolyForm-Noncommercial-1.0.0",
                                                          "LicenseRef-Rowan-Terms",
                                                          "LicenseRef-GitHub-CodeQL-Terms",
-                                                         "LicenseRef-Unity-Terms",
                                                          "LicenseRef-Android-SDK-License"}
     assert all(x in areas.NON_FREE_TERMS for x in used if not areas.is_free(x))
 
@@ -109,13 +107,13 @@ NOT_MAIN = {
     # GitHub's CodeQL Terms (open-source code, research and demonstrations only); it runs on
     # Claude Code, Codex or OpenCode, so it needs nothing non-free besides.
     "codeql": ("non-free", ()),
-    # Unity's terms, on the person's own Unity account; it runs on Claude Code, Codex or
-    # OpenCode, so it needs nothing non-free besides.
-    "unity": ("non-free", ()),
-    # Google's Android SDK licence agreement (apps for Android only, accepted before it is
-    # installed); it runs on Claude Code, Codex or OpenCode. Game Dev Skills uses it where it
-    # is installed and never needs it, so stays in main.
-    "android-sdk": ("non-free", ()),
+    # Claude Code, Codex or OpenCode.
+    # Apache-2.0, but every run needs Google's Android SDK (apps for Android only, its licence
+    # accepted before it is installed: a vendor program, adapters/index.yaml requirements). Game
+    # Dev Skills uses it where it is installed and never needs it, so stays in main.
+    "android-skills": ("contrib", ("Android SDK",)),
+    # (Not listed: a vendor program, adapters/index.yaml requirements.) Google's Android SDK
+    # licence agreement; Android Skills needs it.    "android-sdk": ("non-free", ()),
     # CC BY-NC-SA 4.0 (the skill's own licence); it runs on Claude Code, Codex or OpenCode.
     "what-if-oracle": ("non-free", ()),
     # PolyForm Noncommercial 1.0.0 (the skill's own licence); it runs on Claude Code, Codex or

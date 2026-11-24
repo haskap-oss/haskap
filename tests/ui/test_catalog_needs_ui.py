@@ -2,20 +2,20 @@
 # Purpose: Checks in a real Chrome the Catalog's two looks, never mixed up (page/catalog.js,
 #   harness.ui.catalog_needs): Needs from you, an amber badge (the theme's warning tone) with a
 #   filled round "!" under the name of each card with a hard requirement ("Needs from you: a
-#   Unity account", "Needs from you: accept the Android SDK licence"), a quiet "✓ Rowan account
+#   Example account" (a stand-in entry: tests/support/vendor_standin.py), "Needs from you: accept the Android SDK licence"), a quiet "✓ Steam account
 #   connected" once met, and in View workflow a "Needs from you before it can run" box right
 #   after the description, before the thin line, each unmet need with its action there (Sign in
-#   to Unity presses its Setup's own Sign in; off, said why, before it is installed; Read and
+#   to Example presses its Setup's own Sign in; off, said why, before it is installed; Read and
 #   accept the licence takes the person to the licence's text) and what Haskap holds back until
 #   it is done; Optional, Hermes's bots as a "*" line in the theme's highlight colour (accent on
 #   its soft tint) on its card and as View workflow's Optional row right after Risk, never a
 #   badge and not again under Accounts; no "Runs on" anywhere on the Catalog page or View
 #   workflow; and in the Games group the entries that need nothing first by stars, then those
-#   with a requirement, Unity among them though it has the most stars. The words of both looks
+#   with a requirement, the stand-in of a required sign-in among them though it has the most stars. The words of both looks
 #   are at least 4.5:1 on what is behind them in every built-in theme, light and dark; 1280 and
 #   390 wide, nothing scrolls sideways.
-#   Hermetic: nothing is installed, signed in (Rowan's account is a stand-in), accepted or
-#   connected on this computer (Unity's and Hermes's installations are stand-ins in the second
+#   Hermetic: nothing is installed, signed in (SteamCMD's marker is a stand-in), accepted or
+#   connected on this computer (the stand-in's and Hermes's installations are stand-ins in the second
 #   test, where Hermes's Optional row's Connect one in Setup focuses its Setup's Connect); the
 #   stars, the platform and the display, container and GPU probes are stand-ins too. Nothing is
 #   signed in to: the Setup's Sign in is replaced in the page before it is pressed.
@@ -51,9 +51,9 @@ pytestmark = [pytest.mark.browser,
 
 SHOTS = shots_folder("catalog-requirements")
 SIZES = ((1280, 900), (390, 844))
-# Stand-in stars: Unity has the most in its group, so its place shows the rule.
-STARS = {"gamedev-skills": 9_000, "godogen": 7_000, "godot-ai": 3_000, "unity": 90_000,
-         "android-sdk": 50_000}
+# Stand-in stars: the stand-in entry has the most in its group, so its place shows the rule.
+STARS = {"gamedev-skills": 9_000, "godogen": 7_000, "godot-ai": 3_000, "example-vendor": 90_000,
+         "android-skills": 50_000, "steamcmd": 10}
 HERMES_LINE = "Messaging from your phone needs a Telegram bot, Discord bot or Slack app."
 
 
@@ -121,6 +121,9 @@ def world(monkeypatch, tmp_path):
     monkeypatch.setattr(services, "_settings_doc", dict)
     monkeypatch.setattr(entries_routes, "_need_blocks", lambda need: "")
     monkeypatch.setattr(stars, "count", lambda i: STARS.get(i, 100))
+    from tests.support import vendor_standin
+
+    vendor_standin.listed(monkeypatch)
     return state
 
 
@@ -140,11 +143,11 @@ def _sweep(page, name, scroll_to=""):
     page.size(1280, 900)
 
 
-# The Games group's cards: the ones that need nothing first, then Unity (not signed in), the
-# Android SDK (its licence) and Rowan, each with its badge, the unmet ones
+# The Games group's cards: the ones that need nothing first, then the stand-in (not signed in), the
+# Android Skills (the Android SDK's licence) and SteamCMD (signed in, quiet), each with its badge, the unmet ones
 # amber with a filled "!"; Hermes's card has its "*" optional line and no badge; no "Runs on"
-# on the page. Unity's View workflow has the box (Sign in to Unity off until it is installed),
-# the Android SDK's takes the person to its licence, and Hermes's has the Optional row right
+# on the page. The stand-in's View workflow has the box (Sign in to Example off until it is installed),
+# Android Skills' takes the person to the Android SDK's licence, and Hermes's has the Optional row right
 # after Risk, its bots not again under Accounts.
 def test_cards_and_view_workflow_say_what_they_need(journey, tmp_path, world):
     page = _page(journey, tmp_path)
@@ -155,22 +158,22 @@ def test_cards_and_view_workflow_say_what_they_need(journey, tmp_path, world):
         got = page.js("""const grid = document.querySelector('[data-part=catalog-shelf][data-shelf=games] .cat-grid[data-group=games]');
             const cards = [...grid.querySelectorAll('[data-part=catalog-card]')];
             const badge = id => [...grid.querySelectorAll('[data-entry=' + id + '] [data-part=catalog-need]')].map(b => [b.textContent, b.dataset.met]);
-            const first = grid.querySelector('[data-entry=unity]').children;
-            return {order: cards.map(c => c.dataset.entry), unity: badge('unity'), sdk: badge('android-sdk'),
-                    rowan: [...document.querySelectorAll('[data-part=catalog-card][data-entry=rowan] [data-part=catalog-need]')].map(b => [b.textContent, b.dataset.met]), godogen: badge('godogen'),
+            const first = grid.querySelector('[data-entry=example-vendor]').children;
+            return {order: cards.map(c => c.dataset.entry), unity: badge('example-vendor'), sdk: badge('android-skills'),
+                    steam: badge('steamcmd'), godogen: badge('godogen'),
                     underName: first[0].tagName === 'H4' && first[1].dataset.part === 'catalog-needs',
                     runsOn: /Runs on/.test(document.querySelector('[data-part=catalog]').textContent)
                       || !!document.querySelector('[data-part=catalog-runs-on]')}""")
-        assert got["order"] == ["gamedev-skills", "godogen", "godot-ai",
-                                "claude-code-game-studios", "unity", "android-sdk"], got
-        assert got["unity"] == [["Needs from you: a Unity account", "false"]], got
+        assert got["order"] == ["gamedev-skills", "godogen", "godot-ai", "example-vendor", "android-skills",
+                                "steamcmd"], got
+        assert got["unity"] == [["Needs from you: an Example account", "false"]], got
         assert got["sdk"] == [["Needs from you: accept the Android SDK licence", "false"]], got
         assert got["rowan"] == [["✓ Rowan account connected", "true"]], got
         assert got["godogen"] == [] and got["underName"] and not got["runsOn"], got
         # Amber: the badge's "!" is a filled round mark in the theme's warning tone; the met one
         # is a quiet chip with no mark.
-        look = page.js("""const b = document.querySelector('[data-entry=unity] [data-part=catalog-need]');
-            const m = document.querySelector('[data-entry=rowan] [data-part=catalog-need]');
+        look = page.js("""const b = document.querySelector('[data-entry=example-vendor] [data-part=catalog-need]');
+            const m = document.querySelector('[data-entry=steamcmd] [data-part=catalog-need]');
             const probe = document.createElement('i'); probe.style.color = 'var(--st-warning)'; document.body.append(probe);
             const warn = getComputedStyle(probe).color; probe.remove();
             const p = getComputedStyle(b, '::before');
@@ -195,9 +198,9 @@ def test_cards_and_view_workflow_say_what_they_need(journey, tmp_path, world):
         assert got["line"] == "Optional: " + HERMES_LINE[0].lower() + HERMES_LINE[1:], got
         assert "*" in got["mark"] and got["color"] == got["accent"] and got["bg"] == got["soft"], got
         _sweep(page, "hermes-card", "[data-part=catalog-card][data-entry=hermes-agent]")
-        # Unity's View workflow: the box after the description, before the thin line; Sign in to
+        # The stand-in's View workflow: the box after the description, before the thin line; Sign in to
         # Unity off until it is installed, said why; what Haskap holds back; no Needs or Runs on.
-        page.js("location.hash = '#catalog/unity'; await until(() => document.querySelector('[data-part=entry-workflow-sheet][data-entry=unity] [data-part=catalog-needs-box]'), 15000); return 1")
+        page.js("location.hash = '#catalog/example-vendor'; await until(() => document.querySelector('[data-part=entry-workflow-sheet][data-entry=example-vendor] [data-part=catalog-needs-box]'), 15000); return 1")
         got = page.js("""const s = document.querySelector('[data-part=entry-workflow-sheet]');
             const box = s.querySelector('[data-part=catalog-needs-box]'), b = box.querySelector('[data-part=catalog-need-action]');
             return {order: [...s.querySelector('[data-part=catalog-entry]').children].map(x => x.dataset.part || x.className).slice(0, 4),
@@ -209,20 +212,21 @@ def test_cards_and_view_workflow_say_what_they_need(journey, tmp_path, world):
                     runsOn: /Runs on/.test(s.innerText)}""")
         assert got["order"] == ["entry-repo", "entry-summary", "catalog-needs-box", "cat-sep"], got
         assert got["head"] == "Needs from you before it can run" and "!" in got["bang"], got
-        assert got["rows"] == ["A Unity account"] and got["button"] == "Sign in to Unity", got
+        assert got["rows"] == ["An Example account"] and got["button"] == "Sign in to Example", got
         assert got["off"] and got["why"] == "Install it first; then you can sign in here.", got
-        assert got["until"] == "Haskap won't start a plan that uses Unity until this is done.", got
+        assert got["until"] == "Haskap won't start a plan that uses Example Vendor until this is done.", got
         assert "Needs" not in got["facts"] and "Runs on" not in got["facts"] and not got["runsOn"], got
-        _sweep(page, "unity-workflow")
-        # The Android SDK's: Read and accept the licence takes the person to its text in Setup.
-        page.js("location.hash = '#catalog/android-sdk'; await until(() => document.querySelector('[data-part=entry-workflow-sheet][data-entry=android-sdk] [data-part=entry-setup-licence]'), 15000);"
+        _sweep(page, "standin-workflow")
+        # Android Skills': Read and accept the Android SDK's licence takes the person to its text in Setup.
+        page.js("location.hash = '#catalog/android-skills'; await until(() => document.querySelector('[data-part=entry-workflow-sheet][data-entry=android-skills] [data-part=entry-setup-licence]'), 15000);"
                 " document.querySelector('[data-part=catalog-needs-box] [data-part=catalog-need-action]').click();"
                 # Its text when there is one to read (else the licence's part itself).
                 " await until(() => document.activeElement && document.activeElement.closest('[data-part=entry-setup-licence]'), 5000); return 1")
         got = page.js("""const b = document.querySelector('[data-part=catalog-needs-box] [data-part=catalog-need-action]');
             return {button: b.textContent, until: document.querySelector('[data-part=catalog-needs-until]').textContent}""")
         assert got == {"button": "Read and accept the licence",
-                       "until": "Haskap won't install Android SDK until its licence is accepted."}, got
+                       "until": ("Haskap won't install Android Skills until the Android SDK "
+                                 "licence is accepted.")}, got
         # Hermes's View workflow: no box; the Optional row right after Risk, in the accent with
         # its "*"; its bots not again under Accounts.
         page.js("location.hash = '#catalog/hermes-agent'; await until(() => document.querySelector('[data-part=entry-workflow-sheet][data-entry=hermes-agent] [data-part=catalog-optional-fact]'), 15000); return 1")
@@ -268,7 +272,7 @@ def test_cards_and_view_workflow_say_what_they_need(journey, tmp_path, world):
         page.close()
 
 
-# Unity and Hermes installed (stand-ins), Unity not signed in: its box's Sign in to Unity presses
+# The stand-in and Hermes installed (stand-ins), the stand-in not signed in: its box's Sign in to Example presses
 # its Setup's own Sign in (replaced in the page first, so nothing is signed in to) with focus
 # there; Hermes's Optional row's Connect one in Setup focuses its Setup's first bot's Connect;
 # Rowan's box, every need met, is quiet. For every built-in theme, light and dark, the words
@@ -276,11 +280,11 @@ def test_cards_and_view_workflow_say_what_they_need(journey, tmp_path, world):
 # heading, rows and line, the met chip and met row, and the optional line on Hermes's card and
 # in its View workflow.
 def test_the_box_signs_in_and_both_looks_read_in_every_theme(journey, tmp_path, world):
-    world["installed"].update({"unity", "hermes-agent"})
+    world["installed"].update({"example-vendor", "hermes-agent"})
     page = _page(journey, tmp_path)
     try:
-        page.js("location.hash = '#catalog/unity';"
-                " await until(() => document.querySelector('[data-part=entry-workflow-sheet][data-entry=unity] [data-part=catalog-account] [data-part=entry-signin-button]'), 15000);"
+        page.js("location.hash = '#catalog/example-vendor';"
+                " await until(() => document.querySelector('[data-part=entry-workflow-sheet][data-entry=example-vendor] [data-part=catalog-account] [data-part=entry-signin-button]'), 15000);"
                 " window.signedIn = 0; document.querySelector('[data-part=catalog-account] [data-part=entry-signin-button]').onclick = () => { window.signedIn += 1; };"
                 " return 1")
         got = page.js("""const b = document.querySelector('[data-part=catalog-needs-box] [data-part=catalog-need-action]');
@@ -288,14 +292,14 @@ def test_the_box_signs_in_and_both_looks_read_in_every_theme(journey, tmp_path, 
             b.click();
             await until(() => window.signedIn === 1, 5000);
             return {...was, focus: document.activeElement.dataset.part, inSetup: !!document.activeElement.closest('[data-part=catalog-account]')}""")
-        assert got == {"text": "Sign in to Unity", "off": False, "why": False,
+        assert got == {"text": "Sign in to Example", "off": False, "why": False,
                        "focus": "entry-signin-button", "inSetup": True}, got
         page.js(PAIR)
         themes = page.js("return HaskapAppearance.builtinIds()")
         assert len(themes) >= 10, themes
-        parts = {"badge": ("[data-part=catalog-card][data-entry=unity] [data-part=catalog-need]", ""),
-                 "bang": ("[data-part=catalog-card][data-entry=unity] [data-part=catalog-need]", "::before"),
-                 "met": ("[data-part=catalog-card][data-entry=rowan] [data-part=catalog-need]", ""),
+        parts = {"badge": ("[data-part=catalog-card][data-entry=example-vendor] [data-part=catalog-need]", ""),
+                 "bang": ("[data-part=catalog-card][data-entry=example-vendor] [data-part=catalog-need]", "::before"),
+                 "met": ("[data-part=catalog-card][data-entry=steamcmd] [data-part=catalog-need]", ""),
                  "head": ("[data-part=catalog-needs-box] h4", ""),
                  "row": ("[data-part=catalog-needs-box] [data-part=catalog-need-row] > span", ""),
                  "until": ("[data-part=catalog-needs-box] [data-part=catalog-needs-until]", ""),
@@ -310,7 +314,7 @@ def test_the_box_signs_in_and_both_looks_read_in_every_theme(journey, tmp_path, 
                     if _contrast(fg, bg) < 4.5:
                         low.append((theme, scheme, name, fg, bg, round(_contrast(fg, bg), 2)))
                 if SHOTS.name and theme in ("pearl", "parchment", "terminal", "neon"):
-                    page.shot(SHOTS / f"unity-box-{theme}-{scheme}.png")
+                    page.shot(SHOTS / f"standin-box-{theme}-{scheme}.png")
         # Hermes's Optional row in its View workflow, in every theme too.
         page.js("location.hash = '#catalog/hermes-agent'; await until(() => document.querySelector('[data-part=entry-workflow-sheet][data-entry=hermes-agent] [data-part=catalog-optional-line]'), 15000); return 1")
         for scheme in ("light", "dark"):

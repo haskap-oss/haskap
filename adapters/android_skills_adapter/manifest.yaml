@@ -1,0 +1,196 @@
+# adapters/android_skills_adapter/manifest.yaml
+# Purpose: Android Skills ("Build apps for Android"): Google's own agent skills for Android
+#   (android/skills v1.0.24), unmodified in catalog_upstream/android-skills, run on a host agent
+#   (Claude Code, Codex or OpenCode) with Google's Android SDK and Eclipse Temurin JDK 17, which it
+#   needs (adapters/android_sdk_adapter, a vendor program: adapters/index.yaml requirements).
+# Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.packs,
+#   tests/entries/test_android_skills.py.
+#
+# 41 of its 42 skills, each read-only from its pinned source as its plugin manifest lists it. Not
+# offered: android-cli, which installs Google's `android` command line from a "latest" address
+# with no version to pin: a closed program that updates itself and reports its use to Google
+# unless every command says --no-metrics, and whose own work is devices, emulators, sign-in and
+# SDK downloads, none of which a run here has.
+#
+# The SDK's licence is accepted by the person before it is installed, as it always was
+# (install.accept of adapters/android_sdk_adapter; harness.entries.licence_accept): the skills
+# themselves are Apache-2.0 and Google's SDK stays under Google's agreement, said on the card.
+# A Gradle build's dependencies and an app project's own Gradle come from their public
+# repositories through the public-web way out; a build that needs none of them (the SDK's own
+# aapt2, javac, d8, apksigner) works with no network.
+schema: 1
+id: android-skills
+name: Android Skills
+summary: >-
+  Builds and modernises Android apps with Google's own agent skills: Jetpack Compose, Navigation 3,
+  adaptive layouts, CameraX, Android Gradle Plugin 9, R8, performance, security, Wear, XR, on-device
+  AI, testing and moving an iOS app to Android.
+outcome: Build apps for Android
+kind: skill-pack
+shelf: games
+group: games
+upstream:
+  repo: https://github.com/android/skills
+  commit: 7f7b21730a605d112ca9f79b6e40105ce7b670ee
+  tag: v1.0.24
+  licence: Apache-2.0
+  licence_files: [LICENSE.txt]
+  authors: Google LLC (the skills); The Android Open Source Project (their Kotlin samples and Perfetto's script)
+source:
+  path: catalog_upstream/android-skills
+install:
+  # r8-analyzer's protobuf (requirements.in says what and why), every wheel by its hash; the
+  # skills are instructions, read from the pinned source.
+  method: pip-venv
+  lockfile: requirements.lock
+  python: "3.12"
+  source_use: path
+pack:
+  # Claude Code first: it is the Claude plan's own client; Codex is the ChatGPT plan's.
+  hosts: [claude-code, codex, opencode]
+  requires: {android-sdk: Google's Android SDK and your acceptance of its licence}
+  skills:
+    - {name: agp-9-upgrade, path: build-system/agp/agp-9-upgrade, risk: R0}
+    - {name: camerax, path: camera/camerax, risk: R0}
+    - {name: android-for-cars-parked-apps, path: cars/android-for-cars-parked-apps, risk: R0}
+    - {name: appfunctions, path: device-ai/appfunctions, risk: R0}
+    - {name: litert-lm, path: device-ai/litert/litert-lm, risk: R0}
+    - {name: litert-runtime, path: device-ai/litert/litert-runtime, risk: R0}
+    - {name: ml-kit-genai-prompt-api, path: device-ai/ml-kit-genai-prompt-api, risk: R0}
+    - {name: mlkit-agent-api, path: device-ai/mlkit-agent-api, risk: R0}
+    - {name: credential-holder, path: identity/digital-credentials/credential-holder, risk: R0}
+    - {name: credential-issuer, path: identity/digital-credentials/credential-issuer, risk: R0}
+    - {name: credential-verifier, path: identity/digital-credentials/credential-verifier, risk: R0}
+    - {name: phone-number-verification, path: identity/digital-credentials/phone-number-verification, risk: R0}
+    - {name: restore-credentials, path: identity/restore-credentials, risk: R0}
+    - {name: verified-email, path: identity/verified-email, risk: R0}
+    - {name: adaptive, path: jetpack-compose/adaptive, risk: R0}
+    - {name: ink-app-builder, path: jetpack-compose/ink/ink-app-builder, risk: R0}
+    - {name: ink-custom-brush-builder, path: jetpack-compose/ink/ink-custom-brush-builder, risk: R0}
+    - {name: jetpack-compose-performance, path: jetpack-compose/jetpack-compose-performance, risk: R0}
+    - {name: migrate-xml-views-to-jetpack-compose, path: jetpack-compose/migration/migrate-xml-views-to-jetpack-compose, risk: R0}
+    - {name: media3-cast-integration, path: media/media3-cast-integration, risk: R0}
+    - {name: ios-to-android, path: migration/ios-to-android, risk: R0}
+    - {name: navigation-3, path: navigation/navigation-3, risk: R0}
+    - {name: navigation-event, path: navigation/navigation-event, risk: R0}
+    - {name: anr-audit-and-fix, path: performance/anr-audit-and-fix, risk: R0}
+    - {name: r8-analyzer, path: performance/r8-analyzer, risk: R1}
+    - {name: engage-sdk-integration, path: play/engage-sdk-integration, risk: R0}
+    - {name: play-billing-library-version-upgrade, path: play/play-billing-library-version-upgrade, risk: R0}
+    - name: play-policy-insights
+      path: play/play-policy-insights
+      risk: R1
+      note: >-
+        It reads the app's public Play Store page when the app is published.
+    - name: android-profiler
+      path: profilers/android-profiler
+      risk: R1
+      note: >-
+        Recording a trace needs a connected device or emulator, which Haskap does not give; analysing a trace or heap dump file you have works (it fetches Perfetto's trace processor, checked by its own sha256).
+    - {name: android-intent-security, path: security/android-intent-security, risk: R0}
+    - {name: android-jni-security, path: security/android-jni-security, risk: R0}
+    - {name: android-permissions-security, path: security/android-permissions-security, risk: R0}
+    - {name: edge-to-edge, path: system/edge-to-edge, risk: R0}
+    - {name: glance-appwidget-updates-and-memory, path: system/glance-appwidget-updates-and-memory, risk: R0}
+    - {name: glance-canonical-layouts, path: system/glance-canonical-layouts, risk: R0}
+    - {name: testing-setup, path: testing/testing-setup, risk: R0}
+    - {name: leanback-to-compose-tv-migration, path: tv/leanback-to-compose-tv-migration, risk: R0}
+    - {name: wear-compose-m3, path: wear/wear-compose-m3, risk: R0}
+    - {name: wear-widgets, path: wear/wear-widgets, risk: R0}
+    - {name: display-glasses-with-jetpack-compose-glimmer, path: xr/display-glasses-with-jetpack-compose-glimmer, risk: R0}
+    - {name: projected-hardware, path: xr/projected-hardware, risk: R0}
+  python: venv
+  brief: brief.md
+  env:
+    DO_NOT_TRACK: "1"
+entry_points:
+  # (The id the earlier Android SDK entry's had, so what was saved with it keeps working.)
+  - id: build
+    summary: >-
+      Builds, changes, reviews or checks the Android app in the working copy as the task asks,
+      following the Android skills that fit, with the Android SDK and the project's own build.
+    uses: change
+    inputs:
+      - {name: task, kind: task}
+      # Files from the person's Library, read-only, outside the working copy
+      # (harness.record.library_inputs; harness.entries.run binds them and names
+      # each in the task).
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: change, kind: files}
+    timeout_s: 3600
+network:
+  models: proxy-only
+  search: none
+  # A Gradle build's dependencies (Google's Maven repository, Maven Central, the Gradle plugin
+  # portal), more hosts than a manifest names: through the public-web way out, each connection
+  # checked, recorded and counted.
+  web: public
+sandbox:
+  workspace: rw
+compute:
+  local: true
+  machine: true
+  # Google publishes the SDK's Linux tools for x86-64 only, and its macOS downloads are not
+  # pinned yet.
+  platforms: [linux-x64]
+  gpu: none
+  # A Gradle build's daemon and the NDK's compilers beside its host.
+  memory_mb: 8192
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search: recorded
+  risky_commands: hooks
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R2
+  reasons:
+    - "It runs Google's Android SDK, programs that are not open source, under Google's licence agreement, which you accept before it is installed; Haskap asks before a plan uses it whether the work is an Android app."
+    - The project's own Gradle build scripts and the SDK's tools run in the sandbox; each command the agent runs is checked first.
+    - "A Gradle build's dependencies come from public repositories through the public-web way out; each connection is recorded."
+tests:
+  offline: [tests/entries/test_skill_packs.py, tests/entries/test_android_skills.py,
+            tests/entries/test_android_sdk.py, tests/entries/test_licence_accept.py]
+  live: [claude_sub, chatgpt_sub]
+graph:
+  rows:
+    - id: choose
+      label: Choose skills
+      steps:
+        - id: developer
+          kind: agent
+          label: Android developer
+          note: Your coding agent
+          does: >-
+            Claude Code, Codex or OpenCode picks the Android skills that fit the task by their
+            descriptions, and changes the app as they say.
+    - id: build
+      label: Build the app
+      steps:
+        - id: sdk
+          kind: tool
+          label: Android SDK
+          note: Google's own
+          does: >-
+            The project's own build (Gradle) on Google's Android SDK and JDK 17, the SDK you
+            accepted the licence of.
+    - id: check
+      label: Check the package
+      steps:
+        - id: sign
+          kind: check
+          label: apksigner verify
+          note: Signed and aligned
+          does: >-
+            Checks the APK or app bundle it built is aligned and signed (the debug keystore for
+            a debug build), and looks inside it with apkanalyzer.
+  loops:
+    - {id: rounds, rows: [choose, build, check], label: Until its checks pass}
+  edges:
+    - {from: developer, to: sdk}
+    - {from: sdk, to: sign}
+    - {from: sign, to: developer, back: true, label: "A check fails: fix it"}
+    - {from: sign, to: end, label: When they pass}

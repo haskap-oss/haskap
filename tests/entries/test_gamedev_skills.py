@@ -27,7 +27,8 @@ from harness.entries import accounts, broker, install, manifest, packs, registry
 
 # What its source has that it does not offer, each for the reason its manifest gives.
 NOT_OFFERED = {
-    # The Unity Editor: proprietary, its licence activated only by signing in in Unity Hub.
+    # The Unity Editor: proprietary, on the person's own licence, its use by AI agents limited by
+    # Unity's terms; Haskap has no Unity entry.
     "unity-animation", "unity-build-pipeline", "unity-build-size", "unity-csharp-scripting",
     "unity-input-system", "unity-navmesh", "unity-physics", "unity-scriptableobjects",
     "unity-tilemap-2d",
@@ -56,7 +57,7 @@ def test_every_skill_but_the_named_few_is_offered():
     assert offered == found - NOT_OFFERED
     # The reasons are in its manifest for the person reading it.
     text = (e.adapter_dir / "manifest.yaml").read_text()
-    for word in ("Unity Hub", "Epic Games account", "SteamCMD", "Roblox Studio"):
+    for word in ("Unity's Terms of Service", "Epic Games account", "SteamCMD", "Roblox Studio"):
         assert word in text, word
     # Publishing acts in the world: its tier says so, and the pack's covers it.
     by_name = {s.name: s for s in e.manifest.pack.skills}

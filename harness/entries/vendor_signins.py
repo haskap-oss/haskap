@@ -115,7 +115,7 @@ def steps_of(account) -> list[str]:
 
 
 # Returns: Why a run of ``entry`` cannot start for its own account, in plain words ("Sign in to
-#   Unity first."), or "" when it has none, it is optional, or the person is signed in.
+#   Steam first."), or "" when it has none, it is optional, or the person is signed in.
 def blocker(entry) -> str:
     m = entry.manifest
     account = m.pack.account if m.pack is not None else None

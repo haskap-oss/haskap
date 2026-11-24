@@ -55,6 +55,19 @@ def hosts(m: EntryManifest, base: Path | None = None) -> list[registry.Entry]:
     return out
 
 
+# Returns: What runs what, plainly, for a pack that needs a vendor's program (pack.requires):
+#   "Android Skills, run by Claude Code, Codex or OpenCode. Needs Google's Android SDK and your
+#   acceptance of its licence."; "" for a pack that needs none. Haskap supplies the vendor's
+#   program to the agent: its card, View workflow and a plan's step say so in these words.
+def run_by(m: EntryManifest, base: Path | None = None) -> str:
+    if m.pack is None or not m.pack.requires:
+        return ""
+    names = [h.manifest.name.removesuffix(" CLI") for h in hosts(m, base)]
+    by = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " or " + names[-1]
+    needs = " and ".join(m.pack.requires.values())
+    return f"{m.name}, run by {by}. Needs {needs}."
+
+
 # Returns: Why skill pack ``m`` cannot run on ``connection`` and ``compute`` ("" when one of
 #   its hosts can): its support is its hosts', never more (harness.entries.support.refusal,
 #   which also checks the pack's own compute and needs).
@@ -776,7 +789,8 @@ def prepare_workdir(pack: registry.Entry, scratch: Path) -> Path | None:
 #   entry point ``point``'s own brief instead, when it names one) with "{outputs}" made ``outputs_dir``, "{workdir}" its working copy (``workdir``,
 #   prepare_workdir), "{install}" its installation, "{source}" its
 #   pinned source (bound read-only into its host's jail by the broker, so the host runs the
-#   pack's own programs, unmodified) and "{entry_point}" the id of the entry point it runs
+#   pack's own programs, unmodified), "{<id>}" the installation of a vendor program it needs
+#   (pack.requires) and "{entry_point}" the id of the entry point it runs
 #   as (one brief for a pack whose entry points each start a different skill of it); "" for
 #   a pack without one.
 # Errors: ValueError when the brief names its installation and the pack is not installed.
@@ -793,6 +807,16 @@ def brief(pack: registry.Entry, outputs_dir: Path, workdir: Path | None = None,
     if "{install}" in text:
         root, _found = tools(pack)
         text = text.replace("{install}", str(root))
+    from harness.entries import install
+
+    for need in install.requirements(pack):
+        # A vendor program it needs (pack.requires): where it is installed.
+        if "{" + need.id + "}" in text:
+            here = install.own_installed(need)
+            if here is None:
+                raise ValueError(f"{need.manifest.name} is not installed as pinned (harness "
+                                 f"entries install {pack.id})")
+            text = text.replace("{" + need.id + "}", str(here.resolve()))
     text = text.replace("{source}", str(pack.source_dir))
     text = text.replace("{entry_point}", str(getattr(point, "id", "") or ""))
     if workdir is not None:

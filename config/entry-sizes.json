@@ -28,10 +28,22 @@
    "source": 1597440
   },
   "android-sdk": {
-   "basis": "unknown",
-   "bytes": null,
-   "measured": "2026-11-21",
-   "why": "It is not installed on the computer its size was measured on, and its pinned downloads give no unpacked size."
+   "basis": "measured",
+   "bytes": 3148914688,
+   "images": 0,
+   "install": 3148886016,
+   "measured": "2026-11-24",
+   "pin": "terms20190116-fd97730385cd",
+   "source": 28672
+  },
+  "android-skills": {
+   "basis": "measured",
+   "bytes": 9052160,
+   "images": 0,
+   "install": 1576960,
+   "measured": "2026-11-24",
+   "pin": "7f7b21730a60-ca6e1ecb0fed",
+   "source": 7475200
   },
   "anthropic-skills": {
    "basis": "unknown",
@@ -772,12 +784,6 @@
    "pin": "a38d04c3d5c2",
    "source": 3801088
   },
-  "unity": {
-   "basis": "unknown",
-   "bytes": null,
-   "measured": "2026-11-21",
-   "why": "It is not installed on the computer its size was measured on, and its downloads are pinned by hash; their sizes alone leave out what unpacking adds."
-  },
   "vale": {
    "basis": "measured",
    "bytes": 30060544,
@@ -830,5 +836,5 @@
  "format": 1,
  "measured": "2026-11-20",
  "note": "Each catalog entry's disk space once installed (its installation, its pinned source and its pinned container images, a shared file counted once), measured from the copies installed on the computer this was made on, on the day it says. Written by scripts/entry_sizes.py; read by harness.entries.sizes.",
- "total_bytes": 83567642511
+ "total_bytes": 88833337231
 }

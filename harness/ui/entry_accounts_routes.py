@@ -12,9 +12,8 @@
 # POST /api/entry-accounts/<id> {values: {env: value}}   saves what is given; answers its status
 # POST /api/entry-accounts/<id>/disconnect               removes it; answers its status
 #
-# A skill pack's own account with its vendor (harness.entries.vendor_signins: Unity,
-# Impeccable), signed in by the vendor's own command in a sandbox of its own
-# (harness.entries.vendor_signin_session):
+# A skill pack’s own account with its vendor (harness.entries.vendor_signins: Impeccable),
+# signed in by the vendor’s own command in a sandbox of its own# (harness.entries.vendor_signin_session):
 # GET  /api/entry-signin/<entry id>                 where its sign-in stands (its view)
 # POST /api/entry-signin/<entry id>                 starts its sign-in
 # POST /api/entry-signin/<entry id>/signout         starts its sign-out

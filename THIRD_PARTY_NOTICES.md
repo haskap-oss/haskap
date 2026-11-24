@@ -11,7 +11,7 @@ not part of Haskap. Those in `nonfree_upstream/` are carried under their own lic
 which allow redistribution, but for Rowan's skill, whose terms do not: Haskap keeps only its
 record, and each install fetches it from its original repository at the pinned commit.
 Claude Code, and the publishers' own programs that some of them install (the Android SDK,
-Burp Suite, CodeQL, SteamCMD and the Unity editor), are downloaded from their publishers at
+Burp Suite, CodeQL and SteamCMD), are downloaded from their publishers at
 install and never carried.
 Nothing in Haskap requires any of them. Every entry ships its licence text word for word, in
 its upstream folder. Which licences are free is decided by one list,
@@ -1256,14 +1256,17 @@ Each pack is kept unmodified in catalog_upstream/<id>, in full or in part as its
 * **Poly Haven** assets (HDRIs, textures, models) that Blender MCP imports on request: CC0
   1.0 (public domain), downloaded from Poly Haven at run time; none ships with Haskap.
 
-The three entries below install a publisher's own program, which Haskap downloads from that
+The entries below install a publisher's own program, which Haskap downloads from that
 publisher at install and never carries. Each is **non-free and not part of Haskap**; nothing
-in Haskap requires it. The skills they give are Game Dev Skills' (awesome-gamedev-agent-skills,
-Apache-2.0, above), read unmodified from that pack's pinned source.
+in Haskap requires it. The skill SteamCMD gives is Game Dev Skills' (awesome-gamedev-agent-skills,
+Apache-2.0, above), read unmodified from that pack's pinned source; the Android SDK is what
+Android Skills (below) needs.
 
-* **Android SDK** (Google LLC). Google's Android Software Development Kit License Agreement
-  (LicenseRef-Android-SDK-License), which allows the SDK only for making apps for Android and
-  which the person reads and accepts in its Setup before anything is installed. Its record,
+* **Android SDK** (Google LLC), a program Android Skills needs (adapters/index.yaml
+  requirements; until 2026-11 an entry of its own). Google's Android Software Development Kit
+  License Agreement (LicenseRef-Android-SDK-License), which allows the SDK only for making apps
+  for Android and which the person reads and accepts in Android Skills' Setup before anything
+  is installed. Its record,
   `nonfree_upstream/android-sdk`, is the agreement's text (`TERMS.txt`, dated 2019-01-16), as
   Google's https://dl.google.com/android/repository/repository2-3.xml gives it (its
   `<license id="android-sdk-license">`), pinned by sha256
@@ -1282,15 +1285,6 @@ Apache-2.0, above), read unmodified from that pack's pinned source.
   Linux it runs on Ubuntu 26.04's i386 glibc 2.43 (LGPL-2.1-or-later), libgcc-s1 (GPL-3.0 with
   the GCC runtime library exception) and zlib 1.3.1 (Zlib), downloaded from archive.ubuntu.com
   by sha256. It gives Game Dev Skills' steam-publish skill.
-* **Unity** editor 6000.3.29f1 (Unity 6.3 LTS; Unity Technologies). Unity's terms
-  (LicenseRef-Unity-Terms), on the person's own Unity account. Its record,
-  `nonfree_upstream/unity`, keeps Unity's UnityCsReference repository at commit
-  57970a4a61eb897e77ed004f1b60a783cbe7fea3 (the 6000.3.29f1 tag), its LICENSE.md (which points
-  to https://unity3d.com/legal/licenses/Unity_Reference_Only_License) and README only; the
-  editor is not open source. The editor, its build support modules, Unity's OpenJDK 17 build,
-  Unity Hub 4.0.1 and the Android SDK parts the release names (Google's downloads, under the
-  agreement above) are downloaded from Unity and Google at install, each by sha256. It gives Game
-  Dev Skills' nine unity-* skills. Unity's licence file names no copyright line.
 
 ## Catalog entries: media
 
@@ -1496,6 +1490,17 @@ Apache-2.0, above), read unmodified from that pack's pinned source.
   (BSD-2-Clause), **jq** and **libjq** 1.8.1 (MIT), **Oniguruma** 6.9.10 (BSD-2-Clause),
   **lsof** 4.99.4 (its own permissive licence) and **libtirpc** 1.3.7 (BSD-3-Clause): Ubuntu
   26.04 packages, downloaded at install, not redistributed.
+
+**Android Skills** (https://github.com/android/skills) v1.0.24, commit
+7f7b21730a605d112ca9f79b6e40105ce7b670ee.
+
+* Apache License 2.0 (`LICENSE.txt`), Google LLC; its Kotlin samples and Perfetto's
+  `trace_processor` script carry The Android Open Source Project's Apache-2.0 headers. Kept
+  unmodified in catalog_upstream/android-skills (41 of its 42 skills offered; android-cli is not).
+* It needs Google's Android SDK (non-free, above), installed with it once the person accepts
+  Google's licence agreement.
+* Its r8-analyzer skill's protobuf 6.33.6 (BSD-3-Clause) is installed from PyPI by hash
+  (adapters/android_skills_adapter/requirements.lock).
 
 **Godot AI** (https://github.com/hi-godot/godot-ai) v4.4.1, commit
 643c64f3edf984a9668b3043f4d20ebb2bbec6b6.

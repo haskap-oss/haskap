@@ -10,8 +10,8 @@
   "light": {
    "name": "Light",
    "default": false,
-   "bytes": 5080440832,
-   "needs_bytes": 6493559808,
+   "bytes": 5549371392,
+   "needs_bytes": 6962490368,
    "unknown_entries": 1,
    "parts": [
     {
@@ -27,7 +27,7 @@
     {
      "id": "entries",
      "name": "Catalog entries (10)",
-     "bytes": 2793586688
+     "bytes": 3262517248
     }
    ],
    "components": [
@@ -42,11 +42,6 @@
     {
      "id": "rea",
      "name": "REA",
-     "area": "main"
-    },
-    {
-     "id": "matt-pocock-skills",
-     "name": "Matt Pocock Skills",
      "area": "main"
     },
     {
@@ -85,6 +80,11 @@
      "area": "main"
     },
     {
+     "id": "moneyprinter-turbo",
+     "name": "MoneyPrinterTurbo",
+     "area": "main"
+    },
+    {
      "id": "codex",
      "name": "Codex CLI",
      "area": "main"
@@ -94,8 +94,8 @@
   "medium": {
    "name": "Medium",
    "default": true,
-   "bytes": 40463001487,
-   "needs_bytes": 43207338895,
+   "bytes": 42555729807,
+   "needs_bytes": 45300067215,
    "unknown_entries": 3,
    "parts": [
     {
@@ -120,8 +120,8 @@
     },
     {
      "id": "entries",
-     "name": "Catalog entries (51)",
-     "bytes": 36124530575
+     "name": "Catalog entries (52)",
+     "bytes": 38217258895
     }
    ],
    "components": [
@@ -186,16 +186,6 @@
      "area": "main"
     },
     {
-     "id": "matt-pocock-skills",
-     "name": "Matt Pocock Skills",
-     "area": "main"
-    },
-    {
-     "id": "agent-skills",
-     "name": "Agent Skills by Addy Osmani",
-     "area": "main"
-    },
-    {
      "id": "ralph-orchestrator",
      "name": "Ralph Orchestrator",
      "area": "main"
@@ -211,6 +201,11 @@
      "area": "main"
     },
     {
+     "id": "manim",
+     "name": "Manim",
+     "area": "main"
+    },
+    {
      "id": "motion-canvas",
      "name": "Motion Canvas",
      "area": "main"
@@ -221,13 +216,18 @@
      "area": "main"
     },
     {
+     "id": "moneyprinter-turbo",
+     "name": "MoneyPrinterTurbo",
+     "area": "main"
+    },
+    {
      "id": "vhs",
      "name": "VHS",
      "area": "main"
     },
     {
-     "id": "kokoro-onnx",
-     "name": "Kokoro TTS",
+     "id": "podcastfy",
+     "name": "Podcastfy",
      "area": "main"
     },
     {
@@ -276,6 +276,16 @@
      "area": "main"
     },
     {
+     "id": "humanizer",
+     "name": "Humanizer",
+     "area": "main"
+    },
+    {
+     "id": "gamedev-skills",
+     "name": "Game Dev Skills",
+     "area": "main"
+    },
+    {
      "id": "blender-mcp",
      "name": "Blender MCP",
      "area": "main"
@@ -283,11 +293,6 @@
     {
      "id": "text-to-cad",
      "name": "text-to-cad",
-     "area": "main"
-    },
-    {
-     "id": "claude-code-game-studios",
-     "name": "Claude Code Game Studios",
      "area": "main"
     },
     {
@@ -395,9 +400,9 @@
   "full": {
    "name": "Full",
    "default": false,
-   "bytes": 89129645967,
-   "needs_bytes": 95354474383,
-   "unknown_entries": 10,
+   "bytes": 94683154319,
+   "needs_bytes": 100907982735,
+   "unknown_entries": 9,
    "parts": [
     {
      "id": "haskap",
@@ -431,8 +436,8 @@
     },
     {
      "id": "entries",
-     "name": "Catalog entries (95)",
-     "bytes": 83279828879
+     "name": "Catalog entries (97)",
+     "bytes": 88833337231
     }
    ],
    "components": [
@@ -509,16 +514,6 @@
      "area": "main"
     },
     {
-     "id": "matt-pocock-skills",
-     "name": "Matt Pocock Skills",
-     "area": "main"
-    },
-    {
-     "id": "agent-skills",
-     "name": "Agent Skills by Addy Osmani",
-     "area": "main"
-    },
-    {
      "id": "bernstein",
      "name": "Bernstein",
      "area": "main"
@@ -554,6 +549,11 @@
      "area": "main"
     },
     {
+     "id": "manim",
+     "name": "Manim",
+     "area": "main"
+    },
+    {
      "id": "motion-canvas",
      "name": "Motion Canvas",
      "area": "main"
@@ -561,6 +561,11 @@
     {
      "id": "hyperframes",
      "name": "HyperFrames",
+     "area": "main"
+    },
+    {
+     "id": "moneyprinter-turbo",
+     "name": "MoneyPrinterTurbo",
      "area": "main"
     },
     {
@@ -586,6 +591,11 @@
     {
      "id": "kokoro-onnx",
      "name": "Kokoro TTS",
+     "area": "main"
+    },
+    {
+     "id": "podcastfy",
+     "name": "Podcastfy",
      "area": "main"
     },
     {
@@ -659,6 +669,11 @@
      "area": "main"
     },
     {
+     "id": "humanizer",
+     "name": "Humanizer",
+     "area": "main"
+    },
+    {
      "id": "godogen",
      "name": "Godogen",
      "area": "main"
@@ -674,13 +689,13 @@
      "area": "main"
     },
     {
-     "id": "unity",
-     "name": "Unity",
-     "area": "non-free"
+     "id": "android-skills",
+     "name": "Android Skills",
+     "area": "contrib"
     },
     {
-     "id": "android-sdk",
-     "name": "Android SDK",
+     "id": "steamcmd",
+     "name": "SteamCMD",
      "area": "non-free"
     },
     {
@@ -691,11 +706,6 @@
     {
      "id": "text-to-cad",
      "name": "text-to-cad",
-     "area": "main"
-    },
-    {
-     "id": "claude-code-game-studios",
-     "name": "Claude Code Game Studios",
      "area": "main"
     },
     {
@@ -839,6 +849,11 @@
      "area": "non-free"
     },
     {
+     "id": "burp-suite",
+     "name": "Burp Suite",
+     "area": "non-free"
+    },
+    {
      "id": "osv-scanner",
      "name": "OSV-Scanner",
      "area": "main"
@@ -926,5 +941,5 @@
    ]
   }
  },
- "min_needs_bytes": 6493559808
+ "min_needs_bytes": 6962490368
 }

@@ -4,7 +4,8 @@
 #   Guidelines, https://www.debian.org/social_contract): a written list of free licences
 #   decides, never the entry. "main": its licence is free and it runs without anything
 #   non-free; "contrib": its licence is free but every way it can run needs a non-free entry
-#   or runtime (a skill pack whose only host is Claude Code); "non-free": its licence is not
+#   or runtime (a skill pack whose only host is Claude Code, or one that needs a vendor's program,
+#   pack.requires: Google's Android SDK for Android Skills); "non-free": its licence is not
 #   on the list (Claude Code's "proprietary", a non-commercial licence: the DFSG's point 6,
 #   no discrimination against fields of endeavour). The area is classified here from the
 #   manifest's licence, kind, hosts, agents, connections and toolchain; a manifest cannot
@@ -65,12 +66,6 @@ NON_FREE_TERMS: dict[str, tuple[str, str]] = {
     "LicenseRef-GitHub-CodeQL-Terms": (("Free only for open-source code, academic research and "
                                         "demonstrations; any other code needs a GitHub Advanced "
                                         "Security licence"), "open-source-only"),
-    # A program used under its maker's own terms with the person's own account and plan with
-    # that maker (Unity's editor with a Unity Personal or paid plan): what the plan allows is
-    # the person's to say, so Haskap asks.
-    "LicenseRef-Unity-Terms": (("Used with your own Unity account: free with Unity Personal "
-                                "below Unity's revenue and funding limit, otherwise a paid Unity "
-                                "plan; it may not be copied or changed"), "own-plan"),
     # Google's Android Software Development Kit License Agreement: the SDK may be used only to
     # develop apps for compatible implementations of Android, and the person accepts it in the
     # entry's Setup before it is installed (harness.entries.licence_accept).
@@ -98,7 +93,6 @@ SHOWN = {
     "CC-BY-SA-4.0": "CC BY-SA 4.0", "CC0-1.0": "CC0 1.0",
     "PolyForm-Noncommercial-1.0.0": "PolyForm Noncommercial 1.0.0",
     "LicenseRef-GitHub-CodeQL-Terms": "GitHub CodeQL Terms",
-    "LicenseRef-Unity-Terms": "Unity Terms",
     "LicenseRef-Android-SDK-License": "Android SDK License",
     "LicenseRef-Rowan-Terms": "Rowan Terms",
 }
@@ -324,7 +318,39 @@ def needs(m, lookup=None) -> tuple[str, ...]:
     tool = getattr(m.install, "toolchain", "") or ""
     if tool and tool != m.id and look(tool) is not None:
         out += nonfree([tool])
+    for r in required(m, look):
+        # A vendor's program it needs (pack.requires): every run uses it.
+        out += nonfree([r.id])
     return tuple(dict.fromkeys(out))
+
+
+# Returns: The manifests of the vendor programs ``m`` needs (pack.requires), in its order.
+def required(m, lookup=None) -> list:
+    look = lookup or _manifest_of
+    pack = getattr(m, "pack", None)
+    got = [look(i) for i in (getattr(pack, "requires", None) or ())]
+    return [r for r in got if r is not None]
+
+
+# Returns: The manifest whose licence limits what ``m`` may be used for: its own when that is not
+#   free, else the vendor program's it needs whose terms do (Google's Android SDK for Android Skills), else
+#   ``m`` itself, whose licence limits nothing.
+def limiting(m, lookup=None):
+    if not is_free(m.upstream.licence):
+        return m
+    return next((r for r in required(m, lookup) if not is_free(r.upstream.licence)), m)
+
+
+# Returns: The credit lines of the vendor programs ``m`` needs, as its card shows them beside its
+#   own licence: [{"id", "name", "words" (what it asks, pack.requires), "licence_line", "allows",
+#   "repo", "version"}]; [] for none.
+def requirement_facts(m, lookup=None) -> list[dict]:
+    return [{"id": r.id, "name": r.name, "words": m.pack.requires.get(r.id, ""),
+             "licence_line": licence_line(r, lookup),
+             "allows": terms(r.upstream.licence)[0] + ".",
+             "authors": r.upstream.authors, "repo": r.upstream.repo,
+             "version": r.upstream.tag or r.upstream.commit[:12]}
+            for r in required(m, lookup)]
 
 
 # Returns: The area of manifest ``m``: "non-free" when its licence is not free, "contrib" when
@@ -359,9 +385,16 @@ def licence_short(m, lookup=None) -> str:
 # Returns: What Haskap asks before a plan uses ``m``, or "" when it asks nothing (a free
 #   licence, or a non-free program used on the person's own subscription's terms): whether the
 #   work is non-commercial, open-source code (CodeQL's terms), covered by the person's own plan
-#   with the maker (Unity's), or allowed by a licence Haskap does not know.
+#   with the maker (Burp Suite's), or allowed by a licence Haskap does not know.
+#   A free project that needs a vendor's program is asked about for that program's terms.
 def question(m) -> str:
-    limit = terms(m.upstream.licence)[1]
+    held = limiting(m)
+    limit = terms(held.upstream.licence)[1]
+    if held is not m:
+        its = m.pack.requires.get(held.id, held.name)
+        if limit == "android-apps":
+            return (f"{m.name} needs {its}: Google's licence allows the SDK only to make apps "
+                    "for Android. Is this work an Android app?")
     if limit == "non-commercial":
         return f"{m.id} is free for non-commercial use only. Is this work non-commercial?"
     if limit == "open-source-only":

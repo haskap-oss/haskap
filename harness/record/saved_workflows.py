@@ -177,7 +177,16 @@ def _read(p: Path) -> dict | None:
         rec = json.loads(p.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
-    return rec if isinstance(rec, dict) and isinstance(rec.get("workflow"), dict) else None
+    if not isinstance(rec, dict) or not isinstance(rec.get("workflow"), dict):
+        return None
+    from harness.entries import registry
+
+    try:
+        # One saved when an entry went by an id since replaced uses its replacement.
+        return {**rec, "workflow": registry.renamed_workflow(rec["workflow"]),
+                **({"steps": registry.renamed(rec["steps"])} if "steps" in rec else {})}
+    except ValueError:
+        return rec
 
 
 def _write(path: Path, rec: dict) -> None:

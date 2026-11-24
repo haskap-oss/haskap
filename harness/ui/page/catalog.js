@@ -24,10 +24,10 @@
 //   with the reason beside it before it is pressed (install_block), and the longer reason in
 //   View workflow's footer (install_block_why). Two looks, never mixed: an entry that can't
 //   work without something (a sign-in, an account, a licence to accept, a GPU: its needs,
-//   harness.ui.catalog_needs) has an amber "! Needs from you: a Unity account" badge under its
-//   name (the theme's warning tone), quiet once met ("✓ Unity account connected"), and in View
+//   harness.ui.catalog_needs) has an amber "! Needs from you: a Steam account" badge under its
+//   name (the theme's warning tone), quiet once met ("✓ Steam account connected"), and in View
 //   workflow a "Needs from you before it can run" box after its description, each unmet need
-//   with its action there (Sign in to Unity, Read and accept the licence, Connect) and what
+//   with its action there (Sign in to Steam, Read and accept the licence, Connect) and what
 //   Haskap holds back until it is done (catalogNeeds, catalogNeedsBox); what one feature needs
 //   (Hermes's bots) is an optional line in the theme's highlight colour marked "*", on its card
 //   and as View workflow's Optional row after Risk, with where that feature is once a bot is
@@ -140,7 +140,7 @@ const CATALOG_CSS = `
 /* A notice in an entry's View workflow: what to know before using it. */
 .cat-notice{margin:10px 0 0;padding:10px 12px;border:1px solid color-mix(in srgb,var(--st-warning) 40%,var(--line));border-radius:var(--r-box);background:color-mix(in srgb,var(--st-warning) 7%,transparent);font-size:13px;line-height:1.5}
 .cat-filter-note:empty{display:none}
-/* Needs from you ("! Needs from you: a Unity account"): amber, the theme's warning tone, with a
+/* Needs from you ("! Needs from you: a Steam account"): amber, the theme's warning tone, with a
    filled round "!" (its glyph in --st-on, as on a status disc), on a card and as View
    workflow's box; its words are ink mixed with the warning tone on an opaque amber tint, so
    they read in every theme. Once met, a quiet chip ("✓ Unity account connected") and quiet
@@ -173,8 +173,8 @@ const CATALOG_CSS = `
 .cat-card.cat-card-off>p.cat-optional{color:color-mix(in srgb,var(--accent) 65%,var(--ink))}
 .cat-optional::before{content:"*";content:"*"/"";flex:none;font-weight:700;font-size:14px;line-height:1}
 .cat-optional.met::before{display:none}
-.cat-entry .cat-optional,.aw-agent .cat-optional{padding:8px 10px;font-size:13.5px;line-height:1.5}
-.cat-optional>span{min-width:0}
+.cat-card p.cat-runby,.cat-entry p.cat-runby{color:var(--dim);font-size:12.5px;line-height:1.45;margin:2px 0 0;text-wrap:pretty}
+.cat-entry .cat-optional,.aw-agent .cat-optional{padding:8px 10px;font-size:13.5px;line-height:1.5}.cat-optional>span{min-width:0}
 .cat-optional .cat-optional-go{font:inherit;font-weight:600;color:inherit;background:none;border:0;padding:0;min-height:0;text-decoration:underline;cursor:pointer}
 .cat-optional .cat-optional-go:focus-visible{outline:2px solid var(--link);outline-offset:2px}
 /* Why Install is off here, in full, in View workflow's footer. */
@@ -278,9 +278,9 @@ function catalogWorksBest(e, full){
 }
 
 // The card's badges of what entry e can't work without (its needs, harness.ui.catalog_needs):
-// "! Needs from you: a Unity account" in amber (the "!" drawn by CSS, so the words are the
+// "! Needs from you: a Steam account" in amber (the "!" drawn by CSS, so the words are the
 // badge's text), "This computer needs a GPU" for what the computer needs, or, once met, a quiet
-// "✓ Unity account connected". Returns the element, or null for an entry that needs nothing.
+// "✓ Steam account connected". Returns the element, or null for an entry that needs nothing.
 function catalogNeeds(e){
   const needs = e.needs || [];
   if (!needs.length) return null;
@@ -297,8 +297,8 @@ function catalogNeeds(e){
 }
 // View workflow's "Needs from you before it can run" box of entry e (after its description):
 // one row per need, an unmet one with its action right there (catalogNeedAction), a met one
-// quiet ("✓ Unity account connected"), then one line of what Haskap holds back until the unmet
-// ones are done (each need's until: "Haskap won't start a plan that uses Unity until this is
+// quiet ("✓ Steam account connected"), then one line of what Haskap holds back until the unmet
+// ones are done (each need's until: "Haskap won't start a plan that uses SteamCMD until this is
 // done."). A need only the computer can meet (a GPU) is headed "Needed before it can run"; with
 // every need met the box turns quiet, headed "What it needs". Returns the element, or null for
 // an entry that needs nothing.
@@ -429,6 +429,11 @@ function catalogOptional(e){
     } else if (go && e.installed) {
       const a = el('button', 'cat-optional-go', go[0]); a.type = 'button'; a.dataset.part = 'catalog-optional-go';
       a.onclick = () => catalogSetupGo(a, go[1], go[2], false);
+      s.append(' ', a);
+    } else if (f.kind === 'companion' && f.entry && !met) {
+      // The entry that gives the feature what it needs: its own View workflow.
+      const a = el('button', 'cat-optional-go', 'Open ' + f.companion); a.type = 'button'; a.dataset.part = 'catalog-optional-go'; a.dataset.entry = f.entry;
+      a.onclick = () => catalogPopOpen(f.entry, 'workflow', true);
       s.append(' ', a);
     } else if (go && f.setup !== 'turn_on') s.append(' Its Setup has this once ' + e.name + ' is installed.');
     p.append(s); box.append(p);
@@ -572,6 +577,8 @@ function catalogCard(e){
   // What it can't work without, under its name, where it is seen first.
   const needs = catalogNeeds(e); if (needs) c.append(needs);
   c.append(el('p', null, e.summary));
+  // What runs what, for an entry that needs a vendor's program.
+  if (e.run_by) { const rb = el('p', 'cat-runby', e.run_by); rb.dataset.part = 'catalog-run-by'; c.append(rb); }
   const meta = el('div', 'cat-meta');
   const inst = el('span', null, entryInstallWords(e)); inst.dataset.part = 'catalog-installed';
   meta.append(el('span', null, catalogVersion(e.credit) + ' · ' + catalogLicence(e.credit)),
@@ -833,6 +840,9 @@ function catalogLeftBehind(page, left){
 // the Catalog's address.
 function catalogPopOpen(id, kind, pushed){
   if (catalogPop) catalogPop.dismiss(false);
+  // An entry's old id (one replaced since: android-sdk) opens the entry that replaced it.
+  const now = ((catalogData || {}).replaced || {})[id];
+  if (now) { id = now; if (!pushed) history.replaceState(null, '', '#catalog/' + id + (kind === 'graph' ? '/graph' : '')); }
   const e = ((catalogData || {}).entries || []).find(x => x.id === id);
   if (!e || (kind === 'graph' && !e.has_graph)) {
     if (!pushed) history.replaceState(null, '', '#catalog');
@@ -948,6 +958,11 @@ function catalogWorkflow(body, e){
   }
   catalogFact(dl, 'Licence', c.licence_short || catalogLicence(c)).dataset.part = 'catalog-licence';
   if (c.authors) catalogFact(dl, 'Made by', c.authors);
+  // The vendor's program it needs (its requires): whose it is, and its own terms.
+  for (const r of e.requires || []) {
+    const dd = catalogFact(dl, 'Needs', r.name + ', by ' + r.authors + ' (' + r.licence_line + ')'); dd.dataset.part = 'catalog-requires';
+    dd.append(el('p', 'cat-risk-about', r.allows));
+  }
   const risk = catalogFact(dl, 'Risk', ''), word = el('span', null, catalogRisk(e.risk));
   word.dataset.part = 'catalog-risk'; risk.append(word);
   if ((e.risk || {}).about) {
@@ -974,6 +989,7 @@ function catalogWorkflow(body, e){
   const foot = el('div', 'cat-pop-foot'); foot.dataset.part = 'entry-workflow-foot';
   // What it can't work without: a box of its own after the description, before the thin line.
   page.append(catalogRepoLine(c), desc);
+  if (e.run_by) { const rb = el('p', 'cat-runby', e.run_by); rb.dataset.part = 'catalog-run-by'; page.append(rb); }
   const needs = catalogNeedsBox(e); if (needs) page.append(needs);
   page.append(el('div', 'cat-sep'), dl);
   const best = catalogWorksBest(e, true); if (best) page.append(best);

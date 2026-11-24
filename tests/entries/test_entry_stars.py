@@ -52,7 +52,6 @@ def test_an_entry_with_no_repository_is_last_and_never_a_default():
     assert stars.count("android-sdk") is None
     assert "android-sdk" not in stars.defaults(registry.entries())
 
-
 def test_an_entry_whose_licence_limits_its_use_is_never_a_default():
     # Non-commercial or vendor-terms entries are installed only by name, never by default,
     # however many stars they have; Claude Code (the person's own plan) is not limited.
@@ -62,7 +61,7 @@ def test_an_entry_whose_licence_limits_its_use_is_never_a_default():
     popular = set(stars.defaults(listed))
     limited = {i for i, e in listed.items() if areas.question(e.manifest)}
     assert {"academic-research-skills", "what-if-oracle", "deepspot-m", "rowan",
-            "unity"} <= limited
+            "android-skills"} <= limited
     assert not popular & limited
     assert "claude-code" in popular
 

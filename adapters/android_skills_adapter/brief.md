@@ -1,11 +1,20 @@
-<!-- adapters/android_sdk_adapter/brief.md
-Purpose: What the Android SDK's host is told before the task: where the SDK, the JDK and the
-  debug keystore are, and how to build and check an Android app with them. {install} and
-  {outputs} are filled in per run; this comment is left out.
+<!-- adapters/android_skills_adapter/brief.md
+Purpose: What Android Skills' host is told before the task: which skills it has, where the SDK,
+  the JDK and the debug keystore are, and how to build and check an Android app with them.
+  {android-sdk} (the SDK's installation) and {outputs} are filled in per run; this comment is
+  left out.
 Used by: harness.entries.packs.brief (manifest pack.brief). -->
-# The Android SDK here
+# Android Skills here
 
-**Google's Android SDK** is installed at `{install}/sdk` (`ANDROID_HOME`), read-only: the
+Google's **Android skills** (https://github.com/android/skills, unmodified) are offered to you: pick
+the ones that fit the task by their descriptions. The `android` command line some of their pages
+name is **not here**: use the SDK's own tools and the project's Gradle wrapper instead. There is
+no device, emulator or Android Studio here: do a skill's other steps, and say which need one.
+`python3` has the `protobuf` that r8-analyzer needs; do not install packages.
+
+## The Android SDK here
+
+**Google's Android SDK** is installed at `{android-sdk}/sdk` (`ANDROID_HOME`), read-only: the
 command-line tools (`sdkmanager`, `avdmanager`, `apkanalyzer`), platform-tools (`adb`),
 build-tools 36.0.0 (`apksigner`, `zipalign`, `aapt2`, `d8`), the Android 36 and 37 platforms,
 NDK r27c (`ANDROID_NDK_HOME`) and CMake 3.22.1. **Temurin JDK 17** is `java`, `javac` and
@@ -13,7 +22,7 @@ NDK r27c (`ANDROID_NDK_HOME`) and CMake 3.22.1. **Temurin JDK 17** is `java`, `j
 installed; it allows the SDK only for making apps for Android.
 
 - **Debug builds** are signed with the debug keystore made when it was installed:
-  `{install}/debug.keystore` (alias `androiddebugkey`, password `android`). Godot's Android
+  `{android-sdk}/debug.keystore` (alias `androiddebugkey`, password `android`). Godot's Android
   export finds it through `GODOT_ANDROID_KEYSTORE_DEBUG_*`, and the SDK and JDK through
   `ANDROID_HOME` and `JAVA_HOME`. **Release builds** are signed with the project's own keystore,
   never this one.

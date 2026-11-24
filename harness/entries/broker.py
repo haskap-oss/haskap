@@ -976,8 +976,8 @@ class Broker:
                 mounts.append(("--bind", str(where), str(where)))
                 for k, v in accounts.env(pack_m.pack.account, where).items():
                     env.setdefault(k, v)
-                # The vendor's own folders under a home (pack.account home: Unity's licence),
-                # from that folder, read-write at their places in the jail's home.
+                # The vendor’s own folders under a home (pack.account home), from that folder,
+                # read-write at their places in the jail’s home.
                 for kept, at in accounts.home_binds(pack_m.pack.account, where,
                                                     Path(env.get("HOME") or os.path.expanduser("~"))):
                     mounts.append(("--bind", str(kept), str(at)))
@@ -2286,33 +2286,28 @@ def _daemon_tools() -> list[tuple[str, ...]]:
     return out
 
 
-# Returns: (the jail arguments, the environment) giving pack ``pack``'s runs its companion packs
-#   (manifest pack.companions) that are here: each one installed as pinned and, when it asks for
-#   a licence to be accepted (install.accept), accepted as pinned (harness.entries.
-#   licence_accept); its installation read-only at its own path, each of its tools a link in
-#   packs.TOOLS_INSIDE unless ``taken`` (the pack's own jail arguments) already links that name,
-#   and its settings (its pack.env, "{install}" filled in). One not installed or not accepted is
-#   left out, so the pack runs as it does without it. ([], {}) for a pack with none.
+# Returns: (the jail arguments, the environment) giving pack ``pack``’s runs the vendor programs
+#   it needs (manifest pack.requires) and its companion packs (pack.companions) that are here:
+#   each one installed as pinned and, when it asks for a licence to be accepted (install.accept),
+#   accepted as pinned (harness.entries.licence_accept); its installation read-only at its own
+#   path, each of its tools a link in packs.TOOLS_INSIDE unless ``taken`` (the pack’s own jail
+#   arguments) already links that name, and its settings (its pack.env, "{install}" filled in).
+#   A companion not installed or not accepted is left out, so the pack runs as it does without
+#   it (a companion that itself only brings a vendor program, Android Skills’ SDK, gives that
+#   program alone). ([], {}) for a pack with none.
+# Errors: Refused when a program it needs is not installed as pinned or its licence not accepted.
 def _companions(pack, base: Path | None,
                 taken: list[tuple[str, ...]]) -> tuple[list[tuple[str, ...]], dict[str, str]]:
     p = pack.manifest.pack if pack is not None else None
-    if p is None or not p.companions:
+    if p is None or not (p.companions or p.requires):
         return [], {}
     from harness.entries import licence_accept, packs
 
     names = {Path(m[2]).name for m in taken if m[0] == "--symlink"}
     out: list[tuple[str, ...]] = []
     env: dict[str, str] = {}
-    for cid in p.companions:
-        other = registry.get(cid, base)
-        if other is None or other.manifest.pack is None or not licence_accept.accepted(other):
-            continue
-        try:
-            root, found = packs.tools(other)
-        except ValueError:
-            continue
-        if root is None or other.source_refusal():
-            continue
+
+    def given(other, root, found) -> None:
         out.append(("--ro-bind", str(root), str(root)))
         for name, prog in found:
             if name not in names:
@@ -2322,6 +2317,35 @@ def _companions(pack, base: Path | None,
             v = v.replace("{install}", str(root))
             if not (v.startswith(str(root) + "/") and not Path(v).exists()):
                 env.setdefault(k, v)
+
+    for rid in p.requires:
+        other = registry.requirement(rid, base)
+        if other is None or other.manifest.pack is None:
+            raise Refused(f"{pack.manifest.name} needs {rid}, which this catalog does not have")
+        try:
+            licence_accept.require(other)
+            root, found = packs.tools(other)
+        except (licence_accept.NotAccepted, ValueError) as exc:
+            raise Refused(str(exc)) from exc
+        why = other.source_refusal()
+        if why:
+            raise Refused(f"{other.manifest.name}: {why}")
+        if root is not None:
+            given(other, root, found)
+    for cid in p.companions:
+        entry = registry.get(cid, base)
+        more = (() if entry is None or entry.manifest.pack is None
+                else registry.requirements_of(entry, base) or (entry,))
+        for other in more:
+            if not licence_accept.accepted(other):
+                continue
+            try:
+                root, found = packs.tools(other)
+            except ValueError:
+                continue
+            if root is None or other.source_refusal():
+                continue
+            given(other, root, found)
     return out, env
 
 

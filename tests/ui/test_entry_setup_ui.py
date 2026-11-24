@@ -220,7 +220,8 @@ def test_the_connect_in_place_opens_the_connect_pop_up(journey, tmp_path, monkey
         page.close()
 
 
-# An entry that asks for a licence to be accepted before it is installed (the Android SDK):
+# An entry that asks for a licence to be accepted before it is installed (Android Skills, for the
+# Android SDK it needs):
 # its card's Install says to read it, its pop-up's Setup shows the licence text with Accept
 # before it is installed, and Accept records who accepted it and when (shown in place).
 def test_a_licence_is_read_and_accepted_before_install(journey, tmp_path, monkeypatch):
@@ -232,7 +233,7 @@ def test_a_licence_is_read_and_accepted_before_install(journey, tmp_path, monkey
                                                               "state": "not_installed"})
     page = _page(journey, tmp_path)
     try:
-        page.js("location.hash = '#catalog/android-sdk'; return 1")
+        page.js("location.hash = '#catalog/android-skills'; return 1")
         page.js(POP + " await until(() => document.querySelector('[data-part=entry-setup-licence]'),"
                 " 15000); return 1")
         got = page.js("""const g = document.querySelector('[data-part=entry-setup-licence]');
@@ -246,7 +247,8 @@ def test_a_licence_is_read_and_accepted_before_install(journey, tmp_path, monkey
             return 1""")
         who = page.js("return document.querySelector('[data-part=entry-licence-who]').textContent")
         assert who.startswith("Accepted by ") and " on " in who, who
-        assert licence_accept.accepted(registry.get("android-sdk"))
+        assert licence_accept.accepted(registry.get("android-skills"))
+        assert licence_accept.accepted(registry.requirement("android-sdk"))
         assert not page.errors, page.errors
     finally:
         page.close()

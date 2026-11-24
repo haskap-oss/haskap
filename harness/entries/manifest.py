@@ -187,10 +187,7 @@ class Download(_Strict):
     #   way (its control files and scripts are never read or run); "file": kept as it is,
     #   at path ``to``; "gz": one gzip-compressed file, kept decompressed at path ``to`` (a
     #   project that publishes each file compressed, such as DuckDB's extensions).
-    #   "pkg": a macOS installer package, each Payload's files unpacked the same way
-    #   (harness.entries.pkg_unpack; its scripts are never read or run), for a vendor that
-    #   publishes a cross-platform part only as one (Unity's Android build support).
-    unpack: Literal["tar.gz", "tar.xz", "zip", "deb", "file", "gz", "pkg"]
+    unpack: Literal["tar.gz", "tar.xz", "zip", "deb", "file", "gz"]
     to: str = ""
     # An archive's leading folders left out when it is unpacked (its one top folder named
     #   by version and platform), so the program has the same path on every platform.
@@ -435,7 +432,7 @@ class Install(_Strict):
     release: dict[str, Download] = Field(default_factory=dict)
     program: str = ""
     # release: the program's path on a platform where its project lays it out otherwise (the
-    #   Unity editor is Unity.app/Contents/MacOS/Unity on a Mac), by platform; ``program``
+    #   editor of a Mac app is <App>.app/Contents/MacOS/<App>), by platform; ``program``
     #   everywhere else.
     programs: dict[str, str] = Field(default_factory=dict)
     # release, pip-venv and npm-ci: pinned files it needs on every platform (a rule set, a
@@ -1368,8 +1365,7 @@ class PackSkill(_Strict):
 
 
 # A command name a pack's tool is called by on its host's PATH ("godot", "blender",
-# "clang++", and a vendor's own capitalised name its instructions use: "Unity",
-# "UnrealEditor-Cmd").
+# "clang++", and a vendor's own capitalised name its instructions use: "UnrealEditor-Cmd").
 _TOOL_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$")
 
 
@@ -1542,22 +1538,20 @@ class PackPlugin(_Strict):
 class PackAccount(_Strict):
     # The account as the person reads it ("Impeccable account").
     name: str
-    # Whether the pack cannot do its work without it (Unity's editor needs its licence): a
-    #   plan or run that uses it waits until the person signed in. False: optional, ``adds`` says what signing in adds.
-    required: bool = False
+    # Whether the pack cannot do its work without it (a vendor's editor that needs its licence,
+    #   or a tool that signs in as the person's own account): a plan or run that uses it waits
+    #   until the person signed in. False: optional, ``adds`` says what signing in adds.    required: bool = False
     # What signing in adds, for an optional account ("signing in keeps your critiques and
     #   audits"); "" for a required one.
     adds: str = ""
-    # The vendor (as the page says "Sign in to <vendor>"): "Unity".
+    # The vendor (as the page says "Sign in to <vendor>"): "Impeccable".
     vendor: str = ""
-    # How its sign-in shows: "window" (the vendor's own window, opened on the person's screen:
-    #   Unity Hub) or "terminal" (its questions in a guided terminal on the page).
-    signin_how: Literal["window", "terminal"] = "terminal"
+    # How its sign-in shows: "window" (the vendor’s own window, opened on the person’s screen)
+    #   or "terminal" (its questions in a guided terminal on the page: Impeccable).    signin_how: Literal["window", "terminal"] = "terminal"
     env: dict[str, str] = Field(default_factory=dict)
     # Folders under a home where the vendor's own tools keep their sign-in, activation or
-    #   licence, for tools that have no setting to keep it elsewhere (Unity's licence in
-    #   .local/share/unity3d): each is kept in the account folder
-    #   as home/<the same path> and bound read-write at that path in its host's jail home.
+    #   licence, for tools that have no setting to keep it elsewhere: each is kept in the
+    #   account folder    #   as home/<the same path> and bound read-write at that path in its host's jail home.
     #   The person's own sign-in command, run in their terminal, is given that folder as its
     #   home ("HOME={account}/home ..."), so it writes there.
     home: tuple[str, ...] = ()
@@ -1600,7 +1594,7 @@ class Pack(_Strict):
     skills: tuple[PackSkill, ...] = ()
     # The listed entry whose pinned source ``skills``' folders are in, when not this pack's own
     #   ("" for its own): a non-free entry that gives a free pack's skills for its vendor's
-    #   program (Unity's editor for Game Dev Skills' unity-* skills), those skills read from
+    #   program (SteamCMD for Game Dev Skills' steam-publish skill), those skills read from
     #   that pack's source, unmodified at its pin and under its licence.
     skills_from: str = ""
     # Listed skill packs whose tools and settings its runs are given too, when the person has
@@ -1613,6 +1607,13 @@ class Pack(_Strict):
     # What each companion is used for, in the person's words ({"android-sdk": "Android
     #   export"}), said on its card's "Works best with" line beside a link to its card.
     companion_uses: dict[str, str] = Field(default_factory=dict)
+    # The vendor programs its runs cannot do without (adapters/index.yaml requirements, each
+    #   with a manifest, pins, licence and installation of its own and no card), with what each
+    #   asks of the person, in words its card says after "Needs" ({"android-sdk": "Google's
+    #   Android SDK and your acceptance of its licence"}). Installed with it, its licence accepted
+    #   first; its tools and settings given to every run as a companion's are
+    #   (harness.entries.broker, _companions).
+    requires: dict[str, str] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def _companion_uses_named(self) -> Pack:
@@ -2222,6 +2223,10 @@ class EntryManifest(_Strict):
         if self.pack is None or self.models is not None or self.source is None:
             raise ValueError("a skill pack names its hosts and skills (pack), keeps its "
                              "pinned source (source), and has no models of its own")
+        if any(not re.fullmatch(r"[a-z0-9][a-z0-9-]{1,62}", i) or i == self.id or not w.strip()
+               for i, w in self.pack.requires.items()):
+            raise ValueError("pack.requires names the vendor programs it needs by their ids, "
+                             "each with what it asks of the person in words")
         if self.pack.python and not (self.install.method == "pip-venv" or (
                 self.install.method == "release" and self.install.lockfile)):
             raise ValueError("a skill pack's pack.python is its own Python environment "

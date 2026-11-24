@@ -5,8 +5,7 @@ an adapter written and tested ahead of time. The project does the work; Haskap g
 same controls as every other entry: a sandbox, your connections and limits, a check before
 every command, checks on what it produced, your approval, and credit to the project.
 
-`harness entries list` lists the 95 catalog entries in `adapters/index.yaml`; the table below
-also names four of the six adapters kept but not listed. The other two are gastown, replaced on
+`harness entries list` lists the 95 catalog entries in `adapters/index.yaml`; the table belowalso names four of the six adapters kept but not listed. The other two are gastown, replaced on
 the teams shelf by its successor Gas City (its polecats would be Codex's interactive terminal on
 the ChatGPT plan), and ai-scientist-v3, which is not in `adapters/index.yaml`. The catalog puts each listed one on the shelf (and group) its
 manifest names; within a group the cards are ordered by their GitHub stars, most first
@@ -109,9 +108,8 @@ manifest names; within a group the cards are ordered by their GitHub stars, most
 | [Marp](https://github.com/marp-team/marp-cli) v4.5.1 (skill pack) | Make slides from Markdown: an HTML deck, a PDF and a PowerPoint file from Marp's Markdown | MIT | Yes |
 | [Typst](https://github.com/typst/typst) v0.15.1 (skill pack) | Typeset a poster, report or CV: Typst markup compiled to PDF (or PNG or SVG pages) | Apache-2.0 | Yes |
 | [CodeQL](https://github.com/github/codeql-cli-binaries) v2.27.5 (skill pack) | Find security bugs with CodeQL: a CodeQL database of the working copy, its security queries, each finding traced from source to sink | GitHub CodeQL Terms · non-free | Yes |
-| [Unity](https://github.com/Unity-Technologies/UnityCsReference) 6000.3.29f1 (skill pack) | Build a game in Unity: the Unity editor in batch mode on your own Unity account | Unity Terms · non-free | Yes |
-| [Android SDK](https://dl.google.com/android/repository/repository2-3.xml) 2019-01-16 (skill pack) | Build apps for Android: Google's command-line tools, platform-tools, build-tools, platforms, NDK and CMake, with JDK 17 | Android SDK License · non-free | Yes |
-| [What-If Oracle](https://github.com/K-Dense-AI/scientific-agent-skills) 2d2065f (skill pack, part) | Stress-test a research plan with scenarios | CC BY-NC-SA 4.0 · non-free | Yes |
+| [Android Skills](https://github.com/android/skills) v1.0.24 (skill pack) | Build apps for Android: Google's own agent skills (41 of 42), run by Claude Code, Codex or OpenCode; needs Google's Android SDK (below) and your acceptance of its licence | Apache-2.0 · needs Android SDK | Yes |
+| [Android SDK](https://dl.google.com/android/repository/repository2-3.xml) 2019-01-16 (vendor program) | Google's command-line tools, platform-tools, build-tools, platforms, NDK and CMake, with JDK 17: what Android Skills needs (and Game Dev Skills' Android export uses); no card of its own since 2026-11 | Android SDK License · non-free | No (a requirement) || [What-If Oracle](https://github.com/K-Dense-AI/scientific-agent-skills) 2d2065f (skill pack, part) | Stress-test a research plan with scenarios | CC BY-NC-SA 4.0 · non-free | Yes |
 | [DeepSpot-M](https://github.com/K-Dense-AI/scientific-agent-skills) 2d2065f (skill pack, part) | Predict spatial gene expression from H&E slides | PolyForm Noncommercial 1.0.0 · non-free | Yes |
 | [Rowan](https://github.com/K-Dense-AI/scientific-agent-skills) 2d2065f (skill pack, part) | Run computational chemistry on Rowan | Rowan Terms · non-free | Yes |
 
@@ -171,9 +169,22 @@ Guidelines](https://www.debian.org/social_contract)):
   whose only agent is). *non-free*: its licence is not on the list. A manifest cannot set its
   own area. Today eight listed entries are non-free: Claude Code (proprietary), Academic
   Research Skills (CC BY-NC 4.0), What-If Oracle (CC BY-NC-SA 4.0), DeepSpot-M (PolyForm
-  Noncommercial 1.0.0), and Rowan, CodeQL, Unity and the Android SDK (each under its vendor's
-  own terms). No entry is in contrib; every other listed entry is main.
-* **The area is a label, not a shelf.** An entry stays on its shelf, in the same search. Its
+  Noncommercial 1.0.0), and Rowan and CodeQL (each under its vendor's own
+  terms). Unity was removed on 2026-11-24: Unity's Terms of Service (16 November 2026, 17.2 (ff))
+  allow AI agents to use the editor only through Unity's own CLI or a tool Unity has authorised,
+  so Haskap has no Unity entry; what was saved with it says it is not in the catalog. One is in contrib: Android Skills (Apache-2.0), every run of which needs
+  Google's Android SDK. Every other listed entry is main.
+* **A vendor's program an entry needs is no card of its own.** `adapters/index.yaml`'s
+  `requirements` names them (the Android SDK), each with its own manifest, pins, licence and
+  installation; the entry that needs it says so (`pack.requires`), installs it with itself
+  (one already installed as pinned is kept, never fetched again), asks for its licence before
+  it is installed, gives its tools to every run, and on its card says what runs what ("Android
+  Skills, run by Claude Code, Codex or OpenCode. Needs Google's Android SDK and your acceptance
+  of its licence."), with the program's terms under Needs. Uninstall takes it too unless another
+  installed entry needs it. `replaced` maps an old id to the entry that replaced it
+  (android-sdk: android-skills): what was saved under the old id (a plan, a workflow, a
+  schedule, a request limit, a remembered licence answer, an accepted licence) is the new
+  entry's, a plan's step says "(was Android SDK)", and a past run stays credited to what ran.* **The area is a label, not a shelf.** An entry stays on its shelf, in the same search. Its
   credit says the area beside the licence (`MIT`, `CC BY-NC 4.0 · non-free`, `MIT · needs
   Claude Code`), and View workflow adds what the licence allows in one sentence. `harness
   entries list`, `GET /api/catalog` and `GET /api/library` give the area too.

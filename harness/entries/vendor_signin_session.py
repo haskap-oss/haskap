@@ -1,13 +1,11 @@
 # harness/entries/vendor_signin_session.py
 # Purpose: The Sign in and Sign out buttons of a skill pack's own account with its vendor
-#   (manifest pack.account: Unity, Impeccable): the vendor's own command
-#   (harness.entries.vendor_signins.launch), run in a sandbox of its own (bubblewrap:
+#   (manifest pack.account: Impeccable): the vendor’s own command#   (harness.entries.vendor_signins.launch), run in a sandbox of its own (bubblewrap:
 #   harness.runtime.jail, the host's system places read-only, the pack's installation
 #   read-only, only its account folder writable, an empty home), with the network it needs to
 #   reach its vendor, as Haskap's own "Sign in with Claude" runs Claude Code's sign-in. A
-#   "window" sign-in (Unity Hub) opens its own window on the person's screen (the
-#   display's socket bound in); a "terminal" one (Impeccable) runs on a terminal of
-#   its own whose words the page shows in a guided box, with one field for its next answer.
+#   "window" sign-in opens its own window on the person’s screen (the
+#   display’s socket bound in); a "terminal" one (Impeccable) runs on a terminal of#   its own whose words the page shows in a guided box, with one field for its next answer.
 #   What it prints is shown with its folders said in words, never as paths; what the person
 #   types is written to it and never kept. One sign-in per entry at a time; each one's start
 #   and end (and whether it signed in) is recorded beside the account folder (records), never

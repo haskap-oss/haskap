@@ -348,7 +348,7 @@ def _marker_write(folder: Path, text: str) -> None:
 # this one was working), that one is kept and ``work`` is left to its temporary folder.
 def _replace(entry: Entry, work: Path, dest: Path) -> None:
     with _entry_lock(entry):
-        if installed(entry) == dest:
+        if own_installed(entry) == dest:
             return
         shutil.rmtree(dest, ignore_errors=True)
         move_dir(work, dest)
@@ -415,7 +415,33 @@ def _staging(entry: Entry, parent: Path):
 
 # Returns: The installation of ``entry`` as pinned (its folder), or None when it is not
 #   installed or what is there was installed for another pin.
+#   Not installed either while a vendor program it needs (pack.requires) is not.
 def installed(entry: Entry) -> Path | None:
+    found = own_installed(entry)
+    return found if found is None or not missing_requirements(entry) else None
+
+
+# Returns: The vendor programs ``entry`` needs (manifest pack.requires), as entries.
+# Errors: ValueError when one is not named in adapters/index.yaml.
+def requirements(entry: Entry) -> tuple[Entry, ...]:
+    from harness.entries import registry
+
+    pack = getattr(entry.manifest, "pack", None)
+    if pack is None or not getattr(pack, "requires", None):
+        return ()
+    base = Path(entry.adapter_dir).resolve().parents[1]
+    from harness.paths import harness_root
+
+    return registry.requirements_of(entry, None if base == harness_root().resolve() else base)
+
+
+# Returns: Those of ``requirements(entry)`` not installed as pinned.
+def missing_requirements(entry: Entry) -> tuple[Entry, ...]:
+    return tuple(r for r in requirements(entry) if own_installed(r) is None)
+
+
+# Returns: As ``installed``, of ``entry`` itself, whatever vendor program it needs.
+def own_installed(entry: Entry) -> Path | None:
     m = entry.manifest.install
     if m.method == "none":
         # A skill pack: nothing to install; it is its pinned source (checked unchanged when
@@ -538,6 +564,10 @@ def install(entry: Entry, *, index_url: str = "", data_url: str = "") -> str:
     why = mac_refusal(entry)
     if why:
         _refuse(f"refused: {why}")
+    # The vendor programs it needs (pack.requires) first, each as it installs itself; one
+    # already here as pinned is kept as it is, never downloaded again.
+    for need in missing_requirements(entry):
+        install(need, index_url=index_url, data_url=data_url)
     if installed(entry) is not None:
         done = f"{entry.manifest.name} is installed as pinned"
     else:
@@ -1109,13 +1139,6 @@ def _place(d, got: Path, work: Path) -> None:
     elif d.unpack == "zip":
         target.mkdir(parents=True, exist_ok=True)
         _unzip(got, target, d.strip, d.only)
-    elif d.unpack == "pkg":
-        from harness.entries import pkg_unpack
-
-        try:
-            pkg_unpack.unpack(got, target, d.strip, d.only)
-        except (pkg_unpack.PkgError, OSError, EOFError, ValueError) as exc:
-            _refuse(f"refused: {Path(d.url).name} could not be unpacked: {exc}")
     elif d.unpack == "deb":
         target.mkdir(parents=True, exist_ok=True)
         try:
@@ -1824,7 +1847,31 @@ def _remove_tree(path: Path) -> None:
 # Errors: InstallError when its method keeps no folder of its own (a binary, a skill pack), or
 #   its folder is not where an entry's installations are kept (a link, another name, holding
 #   or inside its pinned source); OSError when it could not be removed.
+#   A vendor program it needs (pack.requires) goes with it, unless another installed entry
+#   needs it too (requirements_freed); the person's account and accepted licence stay.
 def uninstall(entry: Entry) -> Path | None:
+    freed = requirements_freed(entry)
+    removed = _uninstall_one(entry)
+    for need in freed:
+        removed = _uninstall_one(need) or removed
+    return removed
+
+
+# Returns: The vendor programs ``entry`` needs that uninstalling it removes: those here that no
+#   other installed entry needs.
+def requirements_freed(entry: Entry) -> tuple[Entry, ...]:
+    from harness.entries import registry
+
+    mine = requirements(entry)
+    if not mine:
+        return ()
+    kept = {r.id for e in registry.entries().values()
+            if e.id != entry.id and e.manifest.pack is not None and e.manifest.pack.requires
+            and own_installed(e) is not None for r in requirements(e)}
+    return tuple(r for r in mine if r.id not in kept and install_dir(r).parent.exists())
+
+
+def _uninstall_one(entry: Entry) -> Path | None:
     name = entry.manifest.name
     if not removable(entry):
         _refuse(f"refused: {name} keeps no installation of its own to remove")

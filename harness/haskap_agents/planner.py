@@ -370,8 +370,19 @@ class Planner(Conversation):
     #   and "in_trash" while it waits there. The plan keeps its own copy, as it was.
     def view(self) -> dict:
         out = super().view()
-        _workflow_gone(out.get("from_workflow"))
-        # The plan's entries whose licence check an answer remembered for the project satisfies
+        from harness.entries import registry
+
+        # A plan made before an entry was replaced uses its replacement now, and says so.
+        out["plan"] = registry.renamed(out.get("plan"), note=True)
+        out["workflow"] = registry.renamed_workflow(out.get("workflow"))
+        fw = out.get("from_workflow")
+        if isinstance(fw, dict):
+            with contextlib.suppress(Exception):
+                from harness.record import saved_workflows
+
+                fid = str(fw.get("id") or "")
+                if saved_workflows.get(fid) is None:
+                    fw.update(deleted=True, in_trash=saved_workflows.in_trash(fid) is not None)        # The plan's entries whose licence check an answer remembered for the project satisfies
         # (the plan card's quiet line, with Forget).
         out["licence_remembered"] = []
         with contextlib.suppress(Exception):
@@ -1593,10 +1604,11 @@ def licence_question(entry_id: str, alternative: str = "",
     if not text:
         return None, (f"{m.id}'s licence ({areas.shown(m.upstream.licence)}) does not limit "
                       "its use: there is nothing to ask")
+    held = areas.limiting(m)
     alt = free_alternative(m, alternative)
     if alternative and alt is None:
         return None, f"{alternative!r} is not a listed entry whose licence is free"
-    allows, limit = areas.terms(m.upstream.licence)
+    allows, limit = areas.terms(held.upstream.licence)
     # (The first answer confirms and names what it uses, "Yes, use CodeQL"; the free
     # alternative, when there is one, is the other clear answer: the run's licence card.)
     if limit == "non-commercial":
@@ -1643,15 +1655,22 @@ def _licence_entries(steps) -> list[str]:
 #   or None: the conversation's own answer first, then the answer remembered for its project
 #   (harness.haskap_agents.licence_memory). A remembered answer counts exactly as one given here.
 def licence_answer(doc: dict, eid: str) -> dict | None:
+    from harness.entries import registry
     from harness.haskap_agents import licence_memory
 
-    got = ((doc.get("setup") or {}).get("licence_use") or {}).get(eid)
-    if isinstance(got, dict):
-        return got
     project = doc.get("project")
     path = str(project.get("path") or "") if isinstance(project, dict) else ""
-    kept = licence_memory.remembered(path, eid) if path else None
-    return {**kept, "remembered": True} if kept is not None else None
+    # An answer given about an entry before it was replaced is about the same licence.
+    ids = (eid, *registry.formerly(eid))
+    used = (doc.get("setup") or {}).get("licence_use") or {}
+    for i in ids:
+        if isinstance(used.get(i), dict):
+            return used[i]
+    for i in ids if path else ():
+        kept = licence_memory.remembered(path, i)
+        if kept is not None:
+            return {**kept, "remembered": True}
+    return None
 
 
 # Returns: The entries of the plan of conversation view ``v`` whose licence check is satisfied by
@@ -1692,7 +1711,7 @@ def licence_problems(doc: dict, steps: list[dict]) -> list[str]:
             continue
         alt = free_alternative(m)
         instead = f" Use {alt.id} instead, or another entry." if alt is not None else ""
-        allows = areas.terms(m.upstream.licence)[0]
+        allows = areas.terms(areas.limiting(m).upstream.licence)[0]
         got = licence_answer(doc, eid)
         if got is None:
             offer = f" and offers {alt.id}, the free alternative" if alt is not None else ""
@@ -1719,13 +1738,13 @@ def licence_blockers(v: dict) -> list[str]:
         m = _manifest(eid)
         if m is None or not areas.question(m):
             continue
-        allows = areas.terms(m.upstream.licence)[0]
+        allows = areas.terms(areas.limiting(m).upstream.licence)[0]
         got = licence_answer(v, eid)
         if got is None:
-            out.append(f"{m.name}'s licence: {allows.lower()}. Haskap has not asked whether "
+            out.append(f"{areas.limiting(m).name}'s licence: {allows.lower()}. Haskap has not asked whether "
                        "this work is within it: ask Haskap to check.")
         elif got.get("answer") not in _ALLOWED:
-            out.append(f"{m.name}'s licence: {allows.lower()}, and you said "
+            out.append(f"{areas.limiting(m).name}'s licence: {allows.lower()}, and you said "
                        f'"{got.get("label")}". Ask Haskap for a plan without it.')
     return out
 
@@ -1867,15 +1886,20 @@ def forget_licence(cid: str, entry: str, *, root: Path | None = None) -> dict:
     if not path or not entry:
         raise AgentError("this conversation has no project to forget a licence answer for")
     try:
-        forgot = licence_memory.forget(path, entry)
+        from harness.entries import registry
+
+        # (Kept under the id it was given for, which the entry may have replaced since.)
+        ids = (entry, *registry.formerly(entry))
+        forgot = [i for i in ids if licence_memory.forget(path, i)]
     except OSError as exc:
         raise AgentError(f"the remembered answer could not be forgotten: {exc}") from exc
     with conv.mu:
         answers = (conv.doc.get("setup") or {}).get("licence_use") or {}
-        mine = answers.get(entry)
-        if isinstance(mine, dict) and mine.get("remembered"):
-            del answers[entry]
-            forgot = True
+        for i in ids:
+            mine = answers.get(i)
+            if isinstance(mine, dict) and mine.get("remembered"):
+                del answers[i]
+                forgot.append(i)
     if not forgot:
         raise AgentError(f"nothing is remembered about {entry} for this project")
     conv.save()

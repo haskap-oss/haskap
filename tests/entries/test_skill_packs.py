@@ -57,13 +57,9 @@ NON_FREE: dict[str, str] = {"academic-research-skills": "CC-BY-NC-4.0",
                             # CodeQL, under its maker's CodeQL Terms: the non-free home of the
                             # CodeQL that Trail of Bits Skills names (2026-11-20).
                             "codeql": "LicenseRef-GitHub-CodeQL-Terms",
-                            # Unity's editor, under Unity's terms on the person's own account,
-                            # with Game Dev Skills' unity-* skills (2026-11-21).
-                            "unity": "LicenseRef-Unity-Terms",
                             # Google's Android SDK, under its licence agreement, accepted in its
                             # Setup before it is installed (2026-11-21).
-                            "android-sdk": "LicenseRef-Android-SDK-License"}
-# Where a pack's own repository may be.
+                            "android-sdk": "LicenseRef-Android-SDK-License"}# Where a pack's own repository may be.
 FORGES = ("https://github.com/", "https://codeberg.org/")
 
 
