@@ -149,6 +149,9 @@ class LaunchPlan:
     # report to (harness.entries.meter_service): the most model requests it may make, past
     # which Haskap stops it. 0 for most.
     meter_bound: int = 0
+    # Seconds the entry's own program has, past that bound, to end its agents itself and keep what
+    # they made (adapters/_shared/injail/limit_watch.py) before Haskap stops it. 0 for most.
+    meter_grace_s: int = 0
     # For an orchestrator whose Codex agents run interactively (host_agents ``interactive``:
     # Codex's terminal, whose "!command" escape has no hook): Haskap's checked shell
     # (Hosted.login_shell, in one of its ``sealed`` folders), which the broker names as this

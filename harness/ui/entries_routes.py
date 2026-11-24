@@ -706,8 +706,8 @@ def _save_request_limit(handler, body) -> tuple[int, dict]:
 
 
 # Returns: m's request limit as its View workflow shows it: the person's choice for it ("own",
-#   None when it follows the one for every entry, "all"), what Recommended is for it in words,
-#   and where it is not counted ("notes"); None for an entry that calls no model.
+#   None when it follows the one for every entry, "all"), and what Recommended is for it in words;
+#   None for an entry that calls no model.
 def request_limit_of(m) -> dict | None:
     from harness.entries import registry
     from harness.host import modifiers
@@ -723,7 +723,6 @@ def request_limit_of(m) -> dict | None:
         return f"{x.limits.requests}" + (" for each of its agents' turns"
                                          if x.limits.per == "agent" else "")
 
-    notes = []
     if m.kind == "skill-pack":
         hosts = []
         for hid in m.pack.hosts if getattr(m, "pack", None) else ():
@@ -733,17 +732,7 @@ def request_limit_of(m) -> dict | None:
         said = "its host agent's own" + (f" ({', '.join(hosts)})" if hosts else "")
     else:
         said = words(m)
-        for c in m.models.connections:
-            if modifiers._gated(m, c) and not modifiers._metered(m):
-                where = f"On a {CONNECTION_WORDS.get(c, c)}"
-                # (Its requests there go through Claude Code's own sign-in, uncounted: the
-                # number reaches each agent's turn, or, where the project sets its own for each
-                # of its agents, none of them.)
-                notes.append(f"{where}, the limit applies to each agent's turn, not the whole run."
-                             if m.limits is not None and m.limits.per == "agent" else
-                             f"{where}, this limit does not apply: {m.name} sets its own for "
-                             "each of its agents.")
-    return {"own": s.entries.get(m.id), "all": s.all, "recommended": said, "notes": notes,
+    return {"own": s.entries.get(m.id), "all": s.all, "recommended": said,
             "min": request_limit.MIN, "max": request_limit.MAX}
 
 

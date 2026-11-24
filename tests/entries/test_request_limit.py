@@ -512,28 +512,24 @@ def test_a_plan_says_which_of_its_entries_has_no_limit(monkeypatch):
     assert planner.no_request_limit(pack) == []
 
 
-def test_an_entrys_page_says_what_recommended_is_and_where_it_is_not_counted():
+def test_an_entrys_page_says_what_recommended_is_and_every_run_is_counted():
     from harness.ui import entries_routes as er
 
     def of(i):
         return er.request_limit_of(registry.get(i).manifest)
 
     assert of("mermaid-cli") is None
-    assert of("goose") == {"own": None, "all": "recommended", "recommended": "60", "notes": [],
+    assert of("goose") == {"own": None, "all": "recommended", "recommended": "60",
                            "min": 1, "max": 1_000_000}
     assert of("codex")["recommended"] == "no limit of requests"
     ralph = of("ralph-orchestrator")
     assert ralph["recommended"] == "40 for each of its agents' turns"
-    assert ralph["notes"] == [
-        "On a Claude plan, the limit applies to each agent's turn, not the whole run."]
-    # (Bernstein passes its own --max-turns to each agent: the sentence would not be true of it.)
-    assert of("bernstein")["notes"] == ["On a Claude plan, this limit does not apply: Bernstein "
-                                        "sets its own for each of its agents."]
-    # Nowhere else: every other project's requests are counted on every connection.
-    assert {i for i, e in registry.entries().items()
-            if (er.request_limit_of(e.manifest) or {}).get("notes")} == {
-                "ralph-orchestrator", "bernstein"}
-    assert of("claude-code")["notes"] == [] and of("gascity")["notes"] == []
+    # Nowhere is a run left uncounted: each project whose requests pass no proxy on a connection
+    # is counted by Haskap's meter there.
+    for e in registry.entries().values():
+        for c in getattr(e.manifest.models, "connections", {}) or {}:
+            if modifiers._gated(e.manifest, c):
+                assert modifiers._metered(e.manifest), (e.manifest.id, c)
     pack = of("manim")["recommended"]
     assert pack.startswith("its host agent's own (") and "60" in pack
 

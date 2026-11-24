@@ -1656,9 +1656,9 @@ whole run or one step, without changing its workflow. Haskap attaches them from 
 
 Each entry honours each modifier, or it does not apply to it by what its manifest says (a
 model for an entry that calls none, tests for one that changes no files), or its manifest
-declares an exception with its reason (`modifiers.exceptions`). Today the declared ones are a
-spending cap for Bernstein and Ralph Orchestrator on the Claude plan, whose agents' requests
-Haskap does not count while they run. `tests/entries/test_modifiers.py` holds every listed
+declares an exception with its reason (`modifiers.exceptions`). Today none does. A dollar cap is
+refused for a step on a plan's own client, whose requests have no price: cap its requests.
+`tests/entries/test_modifiers.py` holds every listed
 entry to this both ways, so Haskap never offers a modifier an entry cannot honour.
 
 ## Extracting an entry's agents

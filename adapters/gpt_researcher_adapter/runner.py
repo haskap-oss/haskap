@@ -135,7 +135,7 @@ def mcp_servers(ctx, question: str) -> tuple[str, list[dict]]:
     if isinstance(doc, dict):
         named = doc.get("mcpServers", doc.get("servers"))
         if not isinstance(named, dict):
-            raise ValueError(  # noqa: TRY004 - what the person gave, read
+            raise ValueError(
                 "its MCP servers are a list, or {\"mcpServers\": {name: ...}}")
         doc = [{**({"connection_url": v.get("url")} if isinstance(v, dict) and v.get("url")
                    else {}),

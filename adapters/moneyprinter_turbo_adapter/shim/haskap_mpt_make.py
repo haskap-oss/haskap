@@ -101,7 +101,7 @@ def serve(speech: Speech, port: int) -> ThreadingHTTPServer:
             body = self.rfile.read(min(size, 1 << 20)) if size else b""
             try:
                 status, ctype, out = speech.answer(method, self.path, body)
-            except Exception as exc:  # noqa: BLE001 - reported to the client, not raised
+            except Exception as exc:
                 status, ctype, out = 500, "application/json", json.dumps(
                     {"error": str(exc)[:300]}).encode()
             self.send_response(status)

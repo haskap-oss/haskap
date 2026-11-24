@@ -163,11 +163,11 @@ def test_one_entrys_limit_in_its_view_workflow(journey, tmp_path):
         _choose(page, f, "follow")
         page.js(f"await until(() => /Saved/.test(document.querySelector('#{f}-status').textContent), 8000); return 1")
         assert request_limit.current().entries == {}
-        # Where Haskap cannot count them, said beside it; none for one that calls no model.
+        # What Recommended is, in words when it is more than a number; none for one that calls no model.
         _open_entry(page, "ralph-orchestrator")
         said = page.js(
             "return document.querySelector('[data-part=catalog-request-limit]').textContent")
-        assert "On a Claude plan, the limit applies to each agent's turn, not the whole run." in said
+        assert "plan" not in said
         assert "Recommended: 40 for each of its agents' turns." in said
         _fits(page, "entry-note")
         page.js("""location.hash = '#settings/look'; await new Promise(r => setTimeout(r, 300)); location.hash = '#catalog/mermaid-cli';

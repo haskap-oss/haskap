@@ -87,10 +87,13 @@ host agent's. A saved agent's own limit only ever lowers the result. An adapter 
 and never caps yours.
 
 A number is held at Haskap's model proxy for every entry that calls a model, and by Haskap's own
-count where an entry's requests go through Claude Code's sign-in (Claude Code and Gas City on a
-Claude plan). Bernstein and Ralph Orchestrator on a Claude plan are the exceptions: Haskap does
-not count those requests. Ralph gives the number to each of its agents' turns; Bernstein sets its
-own for each of its agents, so the number stops nothing there. Their View workflow says so.
+count where an entry's requests go through Claude Code's sign-in (Claude Code, Gas City, Bernstein
+and Ralph Orchestrator on a Claude plan). That count is the whole run's: every agent, in parallel
+or resumed, with a resumed session's earlier messages counted once. Each session reports after a
+tool call and when it ends, so a few requests already under way can pass the number before the run
+stops. Bernstein and Ralph stop their own agents there and keep what they made: Bernstein each
+attempt's change in its record (none is applied), Ralph's build its changes so far and its review
+the reviews written. A run on two connections counts both together.
 
 A run that stops at its limit names it and where to raise it. Time limits, the spending limit and
 a step's dollar cap hold whatever you choose, as do limits that are part of how an entry works

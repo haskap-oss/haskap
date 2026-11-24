@@ -115,5 +115,5 @@ function requestLimitFact(dl, e){
   dd.append(requestLimitField({id: 'request-limit-' + e.id, label: 'Model requests per run of ' + e.name, entry: e.id, name: e.name,
     value: r.own, all: r.all, recommended: short ? r.recommended : '', min: r.min, max: r.max, saved: v => { r.own = v; }}));
   // (What Recommended is, when it is more than a number: a pack's host's, each agent's turn.)
-  for (const n of [...(short ? [] : ['Recommended: ' + r.recommended + '.']), ...(r.notes || [])]) dd.append(el('p', 'req-limit-note', n));
+  if (!short) dd.append(el('p', 'req-limit-note', 'Recommended: ' + r.recommended + '.'));
 }

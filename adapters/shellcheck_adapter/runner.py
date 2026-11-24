@@ -62,12 +62,12 @@ def find_scripts(workspace: Path) -> list[str]:
 def sarif(data: object) -> dict:
     comments = data.get("comments") if isinstance(data, dict) else None
     if not isinstance(comments, list):
-        raise ValueError("not ShellCheck's json1 report")  # noqa: TRY004
+        raise ValueError("not ShellCheck's json1 report")
     rules: dict[str, dict] = {}
     results = []
     for c in comments:
         if not isinstance(c, dict) or not isinstance(c.get("code"), int):
-            raise ValueError("a comment of its report has no code")  # noqa: TRY004
+            raise ValueError("a comment of its report has no code")
         rule = f"SC{c['code']}"
         level = LEVELS.get(str(c.get("level")), "warning")
         rules.setdefault(rule, {"id": rule, "helpUri": f"https://www.shellcheck.net/wiki/{rule}",

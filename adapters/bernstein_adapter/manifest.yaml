@@ -217,10 +217,3 @@ injection:
       reason: >-
         On the Claude plan its Claude Code agents use their own sign-in, not Haskap's proxy,
         and a note through their hooks is not delivered or tested yet.
-modifiers:
-  exceptions:
-    - modifier: spending_cap
-      connection: claude_sub
-      reason: >-
-        On the Claude plan its agents' requests go through Claude Code's own sign-in, which
-        Haskap does not count while it runs.

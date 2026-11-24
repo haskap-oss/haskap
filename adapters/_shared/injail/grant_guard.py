@@ -70,7 +70,7 @@ def install(*, forked: bool = False) -> dict:
         guarded = object.__new__(_Held)
         guarded.__dict__.update(os.environ.__dict__)
         guarded.__dict__["_held"] = held
-        os.environ = guarded  # noqa: B003 - the same environment, held names answered
+        os.environ = guarded
     child = confine.prepared()
     _patch_popen(child, set(names))
     _patch_system()

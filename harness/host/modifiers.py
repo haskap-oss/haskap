@@ -362,7 +362,12 @@ def check(given, wf, model: str) -> list[dict]:
             if e is None:
                 continue
             route = (getattr(n, "model", "") or model).split("/", 1)[0]
-            status, why = support(e.manifest, k.id, sup.connection_of(route) if route else "")
+            conn = sup.connection_of(route) if route else ""
+            status, why = support(e.manifest, k.id, conn)
+            if k.id == "spending_cap" and settings.get("max_usd") is not None \
+                    and _gated(e.manifest, conn):
+                status, why = "unsupported", ("a plan's requests have no price to count there: "
+                                              "cap its model requests")
             if status in ("unsupported", "exception") or (
                     status == "not_applicable" and node is not None):
                 refused.append(f"{e.manifest.name} at {n.id}: {why}")

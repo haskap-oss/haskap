@@ -75,7 +75,7 @@ def handler(speech, prompts: Path):
             body = self.rfile.read(min(size, 1 << 20)) if size else b""
             try:
                 self._send(*speech.answer("POST", self.path, body))
-            except Exception as exc:  # noqa: BLE001 - reported to the client, not raised
+            except Exception as exc:
                 self._send(500, "application/json",
                            json.dumps({"error": str(exc)[:300]}).encode())
 
@@ -202,7 +202,7 @@ def main(argv: list[str] | None = None) -> int:
             image_paths=images or None, topic=topic,
             conversation_config=req["conversation"], llm_model_name=req["model"],
             api_key_label=req["key_label"], longform=req["longform"])
-    except Exception as exc:  # noqa: BLE001 - its own failure, reported in the summary
+    except Exception as exc:
         summary["error"] = f"{type(exc).__name__}: {exc}"[:1000]
         code = 1
     finally:

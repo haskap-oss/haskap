@@ -84,7 +84,7 @@ def convert(src: Path, out: Path) -> int:
         rows.append(row)
         try:
             res = conv.convert(path, raises_on_error=False)
-        except Exception as exc:  # noqa: BLE001 - one unreadable document is reported, not fatal
+        except Exception as exc:
             row["errors"].append(f"{type(exc).__name__}: {exc}"[:500])
             continue
         row["status"] = str(getattr(res.status, "value", res.status))

@@ -112,7 +112,7 @@ def _limits(ctx) -> dict:
     route, _, bare = ctx.model.partition("/")
     try:
         c = capabilities.capability(route, bare)
-    except Exception:  # noqa: BLE001 - a catalogue that cannot be read gives no limits
+    except Exception:
         return {}
     if c is None or not c.context:
         return {}

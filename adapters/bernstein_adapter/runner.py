@@ -47,9 +47,13 @@ class _Runner:
         if not Path(task).read_text(encoding="utf-8").strip():
             raise ValueError("the task is empty")
         host = host_agents.choose(ctx, ctx.entry.manifest.agents)
+        # The person's limit of model requests on the whole run, where its agents' requests pass
+        # no proxy: its agents report to Haskap's meter, and its program ends them at it
+        # (Bernstein's own turn limit of each stays).
+        bound = host_agents.meter_bound(ctx, [(host, ctx.connection)])
         # Each attempt's agent works in its own worktree (and its reviewer after it).
         hosted = host_agents.prepare(
-            ctx, host, ctx.scratch / "bin",
+            ctx, host, ctx.scratch / "bin", **host_agents.metered(host, bound),
             **({"workdirs": tuple(attempt_dir(ctx, n) for n in range(1, ATTEMPTS + 1))}
                if host == "codex" else {}))
         python = ctx.install_dir / "venv" / "bin" / "python"
@@ -61,6 +65,11 @@ class _Runner:
         tests = ctx.inputs.get("tests")
         if tests is not None:
             argv += ["--tests", str(tests)]
+        if bound:
+            from harness.entries import meter_service
+
+            argv += ["--meter", meter_service.SOCKET_INSIDE,
+                     "--agent-program", str(hosted.binary)]
         shared = HERE.parent / "_shared" / "injail"
         env = {
             # The grant token its agents' wrappers read (never written into them), and kept out
@@ -95,7 +104,8 @@ class _Runner:
                           hidden=hosted.hidden, sealed=(*hosted.sealed, hosted.bin_dir),
                           # Its Codex agents' login shell: Haskap's confined shell, so no
                           # command an agent runs can read a start environment through /proc.
-                          login_shell=hosted.login_shell)
+                          login_shell=hosted.login_shell, meter_bound=bound,
+                          meter_grace_s=host_agents.METER_GRACE if bound else 0)
 
     # Returns: Completed when the winning attempt's change is in the workspace; failed with
     #   Bernstein's own reason otherwise (no attempt changed anything, none passed the tests).

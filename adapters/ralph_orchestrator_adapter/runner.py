@@ -43,6 +43,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from adapters._shared import host_agents
+from harness.entries import meter_service
 from harness.entries.contract import LaunchPlan, Outcome, request_bound
 
 HERE = Path(__file__).resolve().parent
@@ -278,6 +279,7 @@ class _Runner:
             # Ralph starts its agents in the review folder.
             hosts.append(host_agents.prepare(
                 c, host, bin_dir, own_jail=apart,
+                **host_agents.metered(host, host_agents.meter_bound(c, [(host, c.connection)])),
                 **({"workdirs": (review,)} if host == "codex" else {})))
             bare = c.model.split("/", 1)[1] if "/" in c.model else c.model
             agents.append((host, bare, c.connection))
@@ -299,6 +301,11 @@ class _Runner:
                 "--timeout", str(runtime + 60)]
         if diff is not None:
             argv += ["--diff", str(diff)]
+        # The person's limit of model requests on the whole run, where an agent's requests pass no
+        # proxy: its program ends the loop at it.
+        bound = host_agents.meter_bound(ctx, [(h, c) for h, _m, c in agents])
+        if bound:
+            argv += ["--meter", meter_service.SOCKET_INSIDE]
         shared = HERE.parent / "_shared" / "injail"
         env = {
             "HOME": str(ctx.scratch / "home"), "TMPDIR": str(ctx.scratch), "LANG": "C.UTF-8",
@@ -338,7 +345,8 @@ class _Runner:
                                             if h.login_shell is not None), None),
                           agents=({conn: host for host, _m, conn in agents}
                                   if len(agents) > 1 else {}),
-                          agent_jails=jails)
+                          agent_jails=jails, meter_bound=bound,
+                          meter_grace_s=host_agents.METER_GRACE if bound else 0)
 
     # Returns: The launch of the build program: Ralph's own code-assist hats in the working
     #   copy (writable), every hat on the agent that serves this connection, through its
@@ -359,12 +367,14 @@ class _Runner:
                              "collection gives no hat a backend of its own")
         bin_dir = ctx.scratch / "bin"
         host = host_agents.choose(ctx, ctx.entry.manifest.agents)
-        hosted = host_agents.prepare(ctx, host, bin_dir)
+        bound = host_agents.meter_bound(ctx, [(host, ctx.connection)])
+        hosted = host_agents.prepare(ctx, host, bin_dir, **host_agents.metered(host, bound))
         bare = ctx.model.split("/", 1)[1] if "/" in ctx.model else ctx.model
         hat = Hat("build", "Build hats", "", host, bare, ctx.connection)
         runtime = max(60, ctx.entry_point.timeout_s - 120)
         cfg = ctx.scratch / "ralph.yml"
-        cfg.write_text(json.dumps(build_config(hat, runtime, request_bound(ctx)), indent=2), encoding="utf-8")
+        cfg.write_text(json.dumps(build_config(hat, runtime, request_bound(ctx)), indent=2),
+                       encoding="utf-8")
         given = ctx.scratch / "build-task.md"
         given.write_text(text + "\n", encoding="utf-8")
         program = install.program(ctx.entry, ctx.install_dir)
@@ -373,6 +383,8 @@ class _Runner:
                 "--state", str(ctx.scratch / "ralph-state"), "--out", str(ctx.outputs_dir),
                 "--record", str(ctx.scratch / "build.json"),
                 "--max-iterations", str(iterations), "--timeout", str(runtime + 60)]
+        if bound:
+            argv += ["--meter", meter_service.SOCKET_INSIDE]
         env = {
             # The grant token its agent's wrapper reads (never written into it).
             **hosted.orchestrator_env,
@@ -390,7 +402,8 @@ class _Runner:
                           rw=tuple(dict.fromkeys(rw)), hidden=tuple(hosted.hidden),
                           # Its agent's wrapper is read-only to it and to its sessions.
                           sealed=(*hosted.sealed, bin_dir),
-                          login_shell=hosted.login_shell)
+                          login_shell=hosted.login_shell, meter_bound=bound,
+                          meter_grace_s=host_agents.METER_GRACE if bound else 0)
 
     # Returns: Completed with the coordinated verdict when the loop left a valid one; failed
     #   with what the program found otherwise (the loop's stop reason, a missing verdict).

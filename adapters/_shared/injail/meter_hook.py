@@ -91,7 +91,7 @@ def main() -> int:
         if seen:
             ask(meter, {"op": "add", "session": session, "role": "claude-code",
                         "ids": list(seen), "usage": seen, "models": sorted(models)})
-    except Exception:  # noqa: BLE001, S110 - a meter never stands in the agent's way
+    except Exception:
         pass
     return 0
 

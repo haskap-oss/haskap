@@ -35,7 +35,7 @@ def main(argv: list[str]) -> int:
             from risk_client import ask
 
             allowed, reason = ask(shown, os.getcwd())
-        except Exception as exc:  # noqa: BLE001 - every failure blocks
+        except Exception as exc:
             allowed, reason = False, f"it could not decide ({type(exc).__name__})"
         if not allowed:
             sys.stderr.write(f"Haskap's safety check did not allow this plugin hook: "

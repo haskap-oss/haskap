@@ -30,6 +30,10 @@ import subprocess
 import sys
 from pathlib import Path
 
+# Haskap's in-jail helpers, beside every adapter's own.
+sys.path.append(str(Path(__file__).resolve().parents[2] / "_shared" / "injail"))
+import limit_watch
+
 VERDICTS = ("accept", "revise", "reject")
 SEVERITIES = ("critical", "major", "minor")
 # Git with nothing of the user's or the system's configuration, never waiting for a person,
@@ -102,6 +106,14 @@ def files_of(diff: str) -> list[str]:
     names = re.findall(r"^diff --git a/(\S+) b/(\S+)", diff, re.MULTILINE)
     return sorted({b if b != "dev/null" else a for a, b in names}
                   | set(re.findall(r"^\+\+\+ b/(\S+)", diff, re.MULTILINE)))
+
+
+# Returns: The text of the file at PATH, "" for none.
+def _text(path: Path) -> str:
+    try:
+        return path.read_text(encoding="utf-8", errors="replace").strip()[:100_000]
+    except OSError:
+        return ""
 
 
 # Returns: The object in the JSON file at PATH, or None.
@@ -193,6 +205,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--record", required=True, type=Path)
     ap.add_argument("--diff", type=Path, default=None)
     ap.add_argument("--timeout", type=int, default=3500)
+    ap.add_argument("--meter", default="")
     args = ap.parse_args(argv)
 
     plan = json.loads(args.plan.read_text(encoding="utf-8"))
@@ -224,14 +237,10 @@ def main(argv: list[str] | None = None) -> int:
             f"({args.workspace}), which is read-only.\n", encoding="utf-8")
         log = args.record.with_name("ralph.log")
         with open(log, "wb") as out:
-            try:
-                ran = subprocess.run(
-                    [args.ralph, "run", "-c", str(args.config), "-a", "--skip-preflight",
-                     "-P", str(prompt)], cwd=review, stdin=subprocess.DEVNULL, stdout=out,
-                    stderr=subprocess.STDOUT, timeout=args.timeout, check=False)
-                record["exit"] = ran.returncode
-            except subprocess.TimeoutExpired:
-                record["exit"] = "timeout"
+            record["exit"], limited = limit_watch.run(
+                [args.ralph, "run", "-c", str(args.config), "-a", "--skip-preflight",
+                 "-P", str(prompt)], args.meter, args.timeout, cwd=review,
+                stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT)
         ralph_dir = review / ".ralph"
         record["iterations"] = iterations(ralph_dir)
         reviewers = []
@@ -246,9 +255,18 @@ def main(argv: list[str] | None = None) -> int:
         verdict, why = checked_verdict(ralph_dir / "review" / "verdict.json")
         if verdict is None:
             tail = log.read_text(encoding="utf-8", errors="replace").strip().splitlines()[-3:]
-            record["why"] = (f"{why}; Ralph exited with {record['exit']}"
-                             + (f" ({' / '.join(tail)[:400]})" if tail else ""))
+            record["why"] = limited or (f"{why}; Ralph exited with {record['exit']}"
+                                        + (f" ({' / '.join(tail)[:400]})" if tail else ""))
             status = 2
+            if limited:
+                # The reviews written by then, kept as they are.
+                args.out.mkdir(parents=True, exist_ok=True)
+                kept = [f"## {r['lens']} ({r['agent']})\n\n" + text for r in reviewers
+                        if (text := _text(ralph_dir / "review" / f"{r['id']}.md"))]
+                (args.out / "report.md").write_text(
+                    f"# Review, stopped early\n\n{limited[:1].upper()}{limited[1:]}. No verdict was coordinated.\n\n"
+                    + ("\n\n".join(kept) or "No review was written by then.") + "\n",
+                    encoding="utf-8")
         else:
             c = plan["coordinator"]
             verdict.update({
@@ -267,7 +285,7 @@ def main(argv: list[str] | None = None) -> int:
                 report_text(ralph_dir / "review" / "report.md", verdict), encoding="utf-8")
             record["verdict"] = verdict["verdict"]
             status = 0
-    except Exception as exc:  # noqa: BLE001 - recorded; the run fails
+    except Exception as exc:
         record["why"] = f"{type(exc).__name__}: {exc}"[:2000]
     finally:
         args.record.write_text(json.dumps(record, indent=2), encoding="utf-8")

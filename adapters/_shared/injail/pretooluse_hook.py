@@ -97,7 +97,7 @@ def main() -> int:
             allowed, reason, note = ask_with_note(str(command or ""), where)
         else:
             allowed, reason = ask(str(command or ""), where)
-    except Exception as exc:  # noqa: BLE001 - every failure blocks
+    except Exception as exc:
         print(f"Haskap's safety check could not decide ({type(exc).__name__}); not run.",
               file=sys.stderr)
         return 2

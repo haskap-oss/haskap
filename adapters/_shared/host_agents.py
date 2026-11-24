@@ -129,6 +129,9 @@ class Hosted:
     rw: tuple[Path, ...]
     # Its interactive sessions get the same controls as its headless ones (Claude Code).
     interactive: bool = False
+    # Its sessions are kept (in the run's own files) though the orchestrator asks for none
+    # (--no-session-persistence): Haskap's meter counts their requests from them.
+    keep_sessions: bool = False
     # Folders its jail must cover and bind read-only (its own adapter's LaunchPlan.hidden
     # and .sealed, and for Codex each of ``workdirs``' repository skill folders): the
     # orchestrator's adapter adds them to its own LaunchPlan.
@@ -213,7 +216,7 @@ def choose(ctx, offered: tuple[str, ...]) -> str:
 def prepare(ctx, host: str, bin_dir: Path, *, interactive: bool = False,
             hooks: dict | None = None, workdirs: tuple[Path, ...] = (),
             own_jail: bool = False, pin_model: str = "",
-            rendered_skills: str = "") -> Hosted:
+            rendered_skills: str = "", keep_sessions: bool = False) -> Hosted:
     from harness.entries import install, registry
     from harness.entries import run as entry_run
 
@@ -308,7 +311,7 @@ def prepare(ctx, host: str, bin_dir: Path, *, interactive: bool = False,
                     interactive=interactive, hidden=hidden, sealed=sealed,
                     login_shell=login_shell,
                     workdirs=dirs, own_jail=own_jail, pin_model=pin_model,
-                    rendered_skills=rendered_skills,
+                    rendered_skills=rendered_skills, keep_sessions=keep_sessions,
                     signin=host == "claude-code" and ctx.connection == "claude_sub"
                     and not own_jail,
                     # The grant token, from the orchestrator's environment (HOST_GRANT_ENV).
@@ -317,6 +320,44 @@ def prepare(ctx, host: str, bin_dir: Path, *, interactive: bool = False,
     write_wrapper(hosted)
     return hosted
 
+
+# Returns: The most model requests the whole run of an orchestrator may make, for Haskap's meter
+#   (LaunchPlan.meter_bound), when one of ``agents`` ((host, connection) pairs) is a plan's own
+#   client, whose requests pass no proxy: the number the person chose. 0 for any other run: a
+#   run through the proxy is held there, Recommended is each agent's own turn limit, and with no
+#   limit nothing is.
+def meter_bound(ctx, agents) -> int:
+    from harness.entries import registry, support
+
+    n = ctx.request_limit
+    if not isinstance(n, int):
+        return 0
+    for host, connection in agents:
+        e = registry.get(host)
+        if e is not None and support.NATIVE_WAY.get(connection) == "gate" \
+                and e.manifest.models.connections.get(connection) == "native":
+            return n
+    return 0
+
+
+# Returns: The keyword arguments of ``prepare`` that have ``host``'s sessions report their model
+#   requests to Haskap's meter, for a run it bounds (``bound``, meter_bound); {} for any other.
+#   (A hook may add a count: it cannot allow a tool or a command, _checked_hooks.)
+def metered(host: str, bound: int) -> dict:
+    if not bound or host != "claude-code":
+        return {}
+    from harness.entries import meter_service
+
+    hook = Path(__file__).resolve().parent / "injail" / "meter_hook.py"
+    run = [{"type": "command", "timeout": 60,
+            "command": f"/usr/bin/python3 -I {hook} {meter_service.SOCKET_INSIDE}"}]
+    return {"keep_sessions": True, "hooks": {
+        "PostToolUse": [{"matcher": "*", "hooks": run}], "Stop": [{"hooks": run}],
+        "SubagentStop": [{"hooks": run}], "SessionEnd": [{"hooks": run}]}}
+
+
+# Seconds an orchestrator's program has to end its agents at the limit and keep what they made.
+METER_GRACE = 20
 
 # The variable of an orchestrator's environment its agents' wrappers read the run's grant token
 # from (Hosted.env_refs, orchestrator_env).
@@ -489,13 +530,13 @@ def _controls(host: str, argv: list[str]) -> tuple[str, tuple[str, ...]]:
 # Errors: ValueError naming what is not allowed.
 def _checked_hooks(hooks: dict) -> dict:
     if not isinstance(hooks, dict):
-        raise ValueError("added hooks are a mapping of hook events to entries")  # noqa: TRY004
+        raise ValueError("added hooks are a mapping of hook events to entries")
     for event, entries in hooks.items():
         if event not in EXTRA_HOOK_EVENTS:
             raise ValueError(f"an orchestrator's adapter may not add {event!r} hooks: only "
                              f"{', '.join(sorted(EXTRA_HOOK_EVENTS))}")
         if not isinstance(entries, list):
-            raise ValueError(f"the {event} hooks are a list of entries")  # noqa: TRY004
+            raise ValueError(f"the {event} hooks are a list of entries")
         for entry in entries:
             if not isinstance(entry, dict) or set(entry) - {"matcher", "hooks"} \
                     or not isinstance(entry.get("matcher", ""), str) \
@@ -631,7 +672,9 @@ def wrapper_text(h: Hosted) -> str:
         lines += ["headless=0",
                   'for a do case "$a" in -p|--print) headless=1;; esac; done',
                   'if [ "$headless" = 1 ]; then',
-                  *("  " + x for x in _drop_overrides("claude-code", pinned)),
+                  *("  " + x for x in _drop_overrides(
+                      "claude-code", pinned,
+                      ("--no-session-persistence",) if h.keep_sessions else ())),
                   *offer,
                   *([f'  {held}{binary} {flags}{plugin} "$@"'] if held else []),
                   f'  exec {binary} {flags}{plugin} "$@"',

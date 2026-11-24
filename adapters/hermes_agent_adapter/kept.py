@@ -91,7 +91,7 @@ def front_matter(text: str) -> tuple[dict, str]:
         import yaml
 
         doc = yaml.safe_load(text[3:end])
-    except Exception:  # noqa: BLE001 - front matter it cannot read is none
+    except Exception:
         doc = None
     rest = text[end + 4:]
     return (doc if isinstance(doc, dict) else {}), rest.split("\n", 1)[1] if "\n" in rest else ""

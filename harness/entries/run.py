@@ -419,6 +419,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
     account_env = None
     ctx = None
     counted = None
+    meter = None
     try:
         ctx = RunContext(
             entry=entry, entry_point=point, install_dir=installed, workspace=workspace,
@@ -580,14 +581,17 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                     entry_id=(pack or entry).id, parent=tmp))
             # The count of its agents' requests Haskap keeps outside the jail, and its bound
             # (harness.entries.meter_service).
-            meter = None
             if plan.meter_bound:
                 from harness.entries import meter_service
 
                 meter = stack.enter_context(meter_service.serve(
                     bound=int(plan.meter_bound),
                     record=(Path(checker.run_dir) / meter_service.RECORD
-                            if getattr(checker, "run_dir", None) else None), parent=tmp))
+                            if getattr(checker, "run_dir", None) else None), parent=tmp,
+                    # Its agents in jails of their own: those on a plan's own client report to
+                    # it, the others are counted at the proxy, and both are the run's.
+                    also=((lambda: proxy_state.requests_on(model_grants))
+                          if plan.agent_jails and steers else None)))
             # The person asked a question by its tool, the run held until they answer
             # (harness.entries.ask_person): kept in the run's folder, where its page reads it.
             from harness.entries import ask_person
@@ -598,7 +602,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                 step=str(getattr(steering, "step", "") or ""), parent=tmp))
             agents = (_agent_jails(stack, plan.agent_jails, grant_of, tmp, emit, proxy_port,
                                    broker_path, risk if risky else None, exec_record, base,
-                                   gates)
+                                   gates, meter)
                       if plan.agent_jails else None)
             request = {
                 "op": "launch", "entry": entry.id,
@@ -701,7 +705,8 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                                       stop_when=lambda: next(
                                           (g.stopped_why for g in gates
                                            if getattr(g, "stopped_why", "")), "")
-                                      or _meter_over(meter, where_limit) or live.over(),
+                                      or _meter_over(meter, where_limit,
+                                                      plan.meter_grace_s) or live.over(),
                                       tick=live.tick)
             if _vm is not None:
                 # What it wrote there, back in the run's places here before they are read.
@@ -783,6 +788,12 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
 
                 outcome = replace(outcome,
                                   detail=(outcome.detail + "\n" + tail[-1500:]).strip())
+        if outcome.status == "failed" and _meter_over(meter, where_limit):
+            # Its own program stopped its agents at the limit, with what they made kept.
+            from dataclasses import replace as _replace_stopped
+
+            outcome = _replace_stopped(outcome, status="stopped", detail=(
+                f"{_meter_over(meter, where_limit)}\n{outcome.detail}").strip())
         # (Asked as the run had them: its grants are revoked, their calls are kept.)
         made = max(int((counted or {}).get("requests") or 0),
                    proxy_state.requests_on(model_grants)
@@ -875,7 +886,7 @@ def _grants_ended(revoked: list[tuple[dict, str]], entry_id: str, why: str, emit
 # Errors: EntryRefused when an agent is not a catalog entry.
 def _agent_jails(stack, specs, grant_of: dict, tmp: Path, emit, proxy_port: int,
                  broker_path: str, risk, exec_record: str, base: Path | None = None,
-                 gates: list | None = None):
+                 gates: list | None = None, meter=None):
     from harness.entries import agent_jails
 
     launches: dict[str, dict] = {}
@@ -891,7 +902,11 @@ def _agent_jails(stack, specs, grant_of: dict, tmp: Path, emit, proxy_port: int,
         launches[spec.command] = {"proxy_socket": _as_tmp(relay, tmp) if relay else "",
                                   "signin": gated,
                                   "risk_socket": _as_tmp(risk, tmp) if risk else "",
-                                  "exec_record": exec_record}
+                                  "exec_record": exec_record,
+                                  # A plan's own client's requests are counted by its sessions;
+                                  # any other's at the proxy, and not twice.
+                                  **({"meter_socket": _as_tmp(meter.path, tmp)}
+                                     if gated and meter is not None else {})}
     return stack.enter_context(agent_jails.serve(
         {s.command: s for s in specs}, launches, broker_path, parent=tmp, emit=emit))
 
@@ -1350,8 +1365,13 @@ def _browser_of(m, pack, checker, scratch: Path, plan, proxy_state, emit, entry_
 # Returns: Why the entry must stop because its agents passed the request bound Haskap counts
 #   itself (harness.entries.meter_service), or "".
 #   ``where`` is where the person changes it, in words.
-def _meter_over(meter, where: str = "") -> str:
-    if meter is None or not meter.over.is_set():
+#   ``grace_s`` is how long its own program has to end its agents itself first.
+def _meter_over(meter, where: str = "", grace_s: float = 0) -> str:
+    if meter is None:
+        return ""
+    if meter.also is not None:
+        meter.total()
+    if not meter.over.is_set() or time.monotonic() - meter.over_at < grace_s:
         return ""
     return (f"stopped: its agents made more than the {meter.bound} model requests this run "
             "allows (counted by Haskap)" + (f". {where}" if where else ""))

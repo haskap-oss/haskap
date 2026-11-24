@@ -77,7 +77,7 @@ def context_window(ctx: RunContext) -> int:
         from harness.catalog import capabilities
 
         n = (capabilities.models().get(ctx.model) or {}).get("context")
-    except Exception:  # noqa: BLE001 - an unreadable catalogue or server: not known
+    except Exception:
         return 0
     return n if isinstance(n, int) and n > 0 else 0
 
