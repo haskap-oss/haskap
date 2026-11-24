@@ -163,6 +163,8 @@ details[open]>summary:not(:has(svg)):not(.no-chev):not(.er-dd>summary)::before{t
   .set-fold-head:has(.set-route-label){flex-wrap:nowrap}
   .set-fold-head:has(.set-route-label) .set-fold-toggle{flex:1 1 0}
   .set-route-label .set-t .set-mono{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;overflow-wrap:normal}
+  /* Turned off: "Turned off." stands in its tag's place, so the name keeps its width and the row its shape. */
+  .set-fold-head:has(.set-route-off) .set-tag{display:none}
   .set-card>.set-hd{padding-left:16px;padding-right:16px}.set-card>.set-sub{padding-left:16px;padding-right:16px}
   .set-row.set-appearance{padding:14px 16px 16px}
   .set-pop-head{padding:14px 16px 4px}.modal.set-pop .sheet>.body{padding:8px 16px 16px}.modal.set-pop{padding:12px}}

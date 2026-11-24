@@ -108,7 +108,7 @@ def test_codex_renders_a_scene_in_its_container_as_the_brief_says(tmp_path):
     from harness.runtime import proxy
     from harness.workflow import artifacts
     from tests.entries.test_codex_pack_mcp import Checker
-    from tests.support.standin_responses import Responses, call, text
+    from tests.support.standin_responses import Responses, call, text, waiting
 
     ws = tmp_path / "ws"
     ws.mkdir()
@@ -124,7 +124,7 @@ def test_codex_renders_a_scene_in_its_container_as_the_brief_says(tmp_path):
            f"|| touch {out}/hidden.txt\n"
            "echo ok")
     steps = [call("exec_command", {"cmd": cmd}), text("Done: a one-second berry title.")]
-    stand = Responses(lambda body, n: steps[min(n, len(steps) - 1)])
+    stand = Responses(waiting(steps))
     task = tmp_path / "task.md"
     task.write_text("Animate a one-second title about the haskap berry.\n")
     ptmp = Path(tempfile.mkdtemp(prefix="hxe-", dir="/tmp"))

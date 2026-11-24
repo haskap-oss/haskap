@@ -72,6 +72,11 @@ def quick(monkeypatch):
     for c in list(call.CALLS.values()):
         c.ended = True
     call.CALLS.clear()
+    # No test's live conversation is left for another's idle pass to find (whether one looks
+    # idle there depends on how long this computer has been up).
+    from harness.haskap_agents import conversation
+
+    conversation._LIVE.clear()
 
 
 VERDICT = {"verdict": "concerns", "summary": "No art step.", "points": ["add one"]}

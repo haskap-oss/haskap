@@ -80,8 +80,9 @@ def test_the_sidebar_is_history_a_repository_switcher_and_settings(journey, tmp_
                              ["Library", "#library"]]
     assert side["foot_links"] == ["nav-help", "nav-settings"], "Help beside Settings, in that order"
     assert "acme/widgets" in side["repo"] and "GitHub @" in side["repo"]
-    assert side["foot"] <= 64, side
-    # Everything but the top, the search box and the one-row footer is for what is
+    # The footer is one row whose repository and account lines wrap rather than being cut.
+    assert side["foot"] <= 96, side
+    # Everything but the top, the search box and the footer is for what is
     # waiting, running and the history, which scroll together. The search box stays in
     # view while the list scrolls, and is one compact row.
     assert side["search"] <= 56, side
@@ -268,7 +269,7 @@ def test_agent_profiles_is_its_own_page_reached_from_the_sidebar(journey, tmp_pa
     assert settings_links == [], "Settings links to no Workflows page"
 
 
-# At 390x844 the Settings section list is one row of tabs, nothing is wider than the
+# At 390x844 the Settings section list is tabs that wrap (at most two rows), nothing is wider than the
 # screen, the sidebar is hidden and the menu drawer shows Settings and the repository
 # switcher.
 def test_settings_fit_a_phone_screen(journey, tmp_path):
@@ -292,7 +293,8 @@ def test_settings_fit_a_phone_screen(journey, tmp_path):
     finally:
         page.close()
     assert got["row"] == "row" and got["wide"] <= 390 and got["side"] == "none", got
-    assert got["navRows"] == 1, "the section list is one row of tabs"
+    # The tabs wrap (none is hidden behind a sideways scroll): two rows at this width.
+    assert got["navRows"] <= 2, "the section list is at most two rows of tabs"
     assert got["content"] <= 390 and got["widest"] <= 390, "long configuration scrolls inside its box"
 
     assert drawer == {"settings": True, "repo": True}

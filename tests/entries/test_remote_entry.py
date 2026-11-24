@@ -413,10 +413,32 @@ def _xvfb_here() -> bool:
 @pytest.mark.skipif(not _xvfb_here(), reason="no Xvfb here to ship or use (Settings: install it)")
 def test_an_entry_that_needs_a_display_gets_an_x_server_of_its_own_there(tmp_path, monkeypatch):
     w, close = _world(tmp_path, monkeypatch, script=DISPLAY_CHECK, sandbox={"needs": ["display"]})
+    # (Its own: the jail it runs in binds its socket folder, under this machine's root. Another
+    # test's X server is also "Xvfb :99".)
+    def mine() -> list[str]:
+        out = []
+        for p in Path("/proc").glob("[0-9]*/cmdline"):
+            with contextlib.suppress(OSError):
+                argv = p.read_bytes()
+                if b"Xvfb" in argv and str(w["root"]).encode() in argv:
+                    out.append(p.parent.name)
+        return out
+
+    seen, ended = [], threading.Event()
+
+    def watch() -> None:
+        while not ended.is_set() and not seen:
+            seen.extend(mine())
+            ended.wait(0.02)
+
+    watching = threading.Thread(target=watch, daemon=True)
+    watching.start()
     try:
         outcome = _run(w)
         trees = {p.name for p in (w["root"] / "trees").iterdir()}
     finally:
+        ended.set()
+        watching.join(10)
         close()
     assert outcome.status == "completed", outcome
     assert (w["run"] / "out" / "x11.txt").read_text() == "display :99 answered True\n"
@@ -427,9 +449,8 @@ def test_an_entry_that_needs_a_display_gets_an_x_server_of_its_own_there(tmp_pat
     pinned = display.pinned()
     if pinned is not None and not os.access("/usr/bin/Xvfb", os.X_OK):
         assert remote_agent.tree_digest(pinned.binds[0]) in trees
-    left = subprocess.run(["pgrep", "-u", str(os.getuid()), "-f", "Xvfb :99"],
-                          capture_output=True, text=True, check=False).stdout.split()
-    assert not [p for p in left if p.strip()], left
+    assert seen, "its X server was not seen while it ran"
+    assert not mine(), mine()
 
 
 SCOPE_CHECK = ECHO + r'''

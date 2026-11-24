@@ -352,6 +352,8 @@ def test_the_routes_switch(world):
     assert code == 200 and body["denoise"]["on"] is True
     code, body = _call({"op": "denoise", "on": False})
     assert code == 200 and body["denoise"]["on"] is False
+    # The download the switch started has ended, so there is none to cancel.
+    _until(lambda: not denoise.download_state())
     assert _call({"op": "denoise_cancel"})[0] == 409
 
 

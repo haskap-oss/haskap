@@ -120,7 +120,7 @@ def test_codex_exports_and_builds_a_deck_in_the_jail(tmp_path):
     from harness.runtime import proxy
     from harness.workflow import artifacts
     from tests.entries.test_codex_pack_mcp import Checker
-    from tests.support.standin_responses import Responses, call, text
+    from tests.support.standin_responses import Responses, call, text, waiting
 
     ws = tmp_path / "ws"
     ws.mkdir()
@@ -135,7 +135,7 @@ def test_codex_exports_and_builds_a_deck_in_the_jail(tmp_path):
            "slidev build slides.md --out dist && echo ok")
     steps = [call("exec_command", {"cmd": cmd, "yield_time_ms": 600000}),
              text("Done: a two-slide deck.")]
-    stand = Responses(lambda body, n: steps[min(n, len(steps) - 1)])
+    stand = Responses(waiting(steps))
     task = tmp_path / "task.md"
     task.write_text("Make two slides about the haskap berry.\n")
     ptmp = Path(tempfile.mkdtemp(prefix="hxe-", dir="/tmp"))

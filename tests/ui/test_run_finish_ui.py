@@ -207,7 +207,10 @@ def test_corner_toasts_for_the_pull_request(journey, tmp_path, monkeypatch):
         row = page.js("return document.querySelector('[data-part=finish-settings]').innerText")
         assert row.startswith("When you approve, open a pull request"), row
         # The sidebar's first read says nothing; then the checks pass.
-        page.js("await loadSidebar(); await new Promise(r => setTimeout(r, 1500)); await loadSidebar(); return 1")
+        # (Asked for, not waited for: a page nobody uses reads its notifications every 10 s, and
+        # what changes is said only against an earlier read.)
+        page.js("await loadSidebar(); await new Promise(r => setTimeout(r, 1500)); await loadSidebar();"
+                " await notifPoll(true); return 1")
         g["fake"].check_runs[final] = [{"name": "ci", "status": "completed", "conclusion": "success"}]
         page.js("await until(async () => { await loadSidebar(); return [...document.querySelectorAll('[data-part=pr-toast]')]"
                 ".some(t => /#1 is ready to merge/.test(t.innerText)); }, 40000); return 1", timeout=60)

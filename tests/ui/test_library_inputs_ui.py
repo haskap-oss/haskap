@@ -150,8 +150,9 @@ def test_from_library_opens_the_picker_filters_work_and_items_attach_as_chips(lw
     page = Page(tmp_path / "chrome", width=1440, height=900)
     try:
         signin.open_signed_in(page, lw, "/")
-        page.js("await until(() => document.getElementById('attach') && !document.getElementById('attach').disabled, 30000);"
-                " return 1")
+        # (Attach is in the page before its script has wired it.)
+        page.js("await until(() => document.readyState === 'complete' && document.getElementById('attach')"
+                " && !document.getElementById('attach').disabled, 30000); return 1")
         menu = page.js("document.getElementById('attach').click();"
                        " await until(() => document.querySelector('[data-part=attach-menu]'), 10000);"
                        " return {opts: [...document.querySelectorAll('[data-part=attach-menu] [role=menuitem]')].map(b => b.innerText),"
