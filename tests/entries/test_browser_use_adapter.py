@@ -160,9 +160,9 @@ def test_its_settings(tmp_path):
     from adapters.browser_use_adapter import runner
     from harness.entries.contract import RunContext
 
-    assert runner.task_of("steps: 7\nRead the heading") == ("Read the heading", 7)
-    assert runner.task_of("Read it") == ("Read it", runner.MAX_STEPS)
-    assert runner.task_of("steps: 999\nx")[1] == runner.MOST_STEPS
+    assert runner.task_of("steps: 7\nRead the heading", 25) == ("Read the heading", 7)
+    assert runner.task_of("Read it", 25) == ("Read it", 25)
+    assert runner.task_of("steps: 999\nx", 25)[1] == runner.MOST_STEPS
     e = registry.entries()["browser-use"]
     task = tmp_path / "task.md"
     task.write_text("Read the heading of example.com\n")

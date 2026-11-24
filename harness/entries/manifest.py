@@ -42,7 +42,14 @@ from pathlib import Path
 from typing import Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictInt,
+    field_validator,
+    model_validator,
+)
 
 from harness.entries.entry_graph import Graph
 from harness.entries.injection import Injection
@@ -1274,6 +1281,15 @@ class ModifierSupport(_Strict):
         return self
 
 
+# The model requests its adapter recommends for one run (harness.runtime.request_limit): the
+# number used while the person leaves the limit at Recommended, never a cap on what they choose.
+# ``per`` "agent": an orchestrator that gives the number to each of its agents' sessions, with
+# no total of its own. An entry without ``limits`` has no recommended limit of requests.
+class Limits(_Strict):
+    requests: StrictInt = Field(ge=1, le=1_000_000)
+    per: Literal["run", "agent"] = "run"
+
+
 class Risk(_Strict):
     tier: Literal["R0", "R1", "R2", "R3"] = "R0"
     reasons: tuple[str, ...] = ()
@@ -1966,6 +1982,8 @@ class EntryManifest(_Strict):
     # The run modifiers its adapter does not honour on purpose, each with its reason
     # (harness.host.modifiers; held by tests/entries/test_modifiers.py as connections are).
     modifiers: ModifierSupport | None = None
+    # The model requests recommended for one run of it, or None (Limits).
+    limits: Limits | None = None
 
     # Returns: ``v`` when each account is one Haskap knows (harness.entries.accounts), once.
     @field_validator("accounts")

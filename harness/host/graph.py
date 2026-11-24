@@ -509,9 +509,7 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict,
         if mine_seconds:
             limit = min(int(limit), mine_seconds) if limit else mine_seconds
         if mine_requests:
-            cap = dict(cap or {})
-            cap["max_requests"] = min(int(cap.get("max_requests") or mine_requests),
-                                      mine_requests)
+            cap = {**dict(cap or {}), "at_most": mine_requests}
         notes = "\n\n".join(x for x in (mine_notes.strip(), notes.strip()) if x)
     oid = journal_mod.op_id(root_run_id=run.run_id, phase="host", state=node.id,
                             iteration=visit, kind="entry",

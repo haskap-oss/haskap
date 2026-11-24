@@ -2625,9 +2625,13 @@ def _supervise_in_sandbox(args, config, func, run_id, binds, records, argv,
     # every sandboxed command that may make a model request.
     from harness.runtime import agent_profiles as _agent_profiles
     from harness.runtime import context_strategy as _ctx_settings
+    from harness.runtime import request_limit as _req_limit
     from harness.runtime import token_settings as _tok_settings
 
     keys = {**keys, _tok_settings.ENV: _tok_settings.handoff(),
+            # The model requests one run of an entry may make, as the person chose
+            # (harness.runtime.request_limit).
+            _req_limit.ENV: _req_limit.handoff(),
             _ctx_settings.ENV: _ctx_settings.handoff(),
             _agent_profiles.SPREAD_REVIEWERS_ENV: _agent_profiles.spread_reviewers_handoff()}
     if run_id:

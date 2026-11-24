@@ -107,6 +107,10 @@ risk:
     - It runs commands and edits files in the working copy; each command is checked before it runs, and it reaches only Haskap's proxy and its browser.
     - "Acts on public websites through its browser tool: reads pages, clicks, types and fills forms in a headless browser. Every page it opens must be at a public address, counts against the run's page-visit limit and is recorded; a login, a payment or a purchase waits for your approval, every time."
     - The browser runs in a jail of its own, reached only through Haskap's relay.
+# The model requests recommended for one run (harness.runtime.request_limit): the person may
+# choose another number, or no limit. Its iterations (max_iteration_per_run).
+limits:
+  requests: 60
 tests:
   offline: [tests/entries/test_openhands_adapter.py]
   live: [claude_sub, chatgpt_sub]

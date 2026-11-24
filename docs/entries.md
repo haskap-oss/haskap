@@ -1646,7 +1646,7 @@ whole run or one step, without changing its workflow. Haskap attaches them from 
 |---|---|---|
 | `spread_reviewers` | run | Reviews by models of other families than the builders' (attached when Haskap's own Spread models pill is on: its View agent on Agents and workflows, with a `model` for each step Spread placed on another family; harness/haskap_agents/spread.py) |
 | `model` | step | The step's model |
-| `spending_cap` | step | At most $N or N model requests: past it a request is refused unsent and the entry stopped (on Claude Code's own sign-in, by Haskap's meter) |
+| `spending_cap` | step | At most $N or N model requests (`max_requests`, or `"none"`, wins over the person's choice for the entry, higher or lower: [Model requests per run](billing-and-limits.md#model-requests-per-run)): past it a request is refused unsent and the entry stopped (on Claude Code's own sign-in, by Haskap's meter) |
 | `time_limit` | step | The step stops after N seconds |
 | `checkpoint` | step | Asks you before the step, or holds it after one of its entry's declared own steps (`after_own`) |
 | `approval_mode` | run | This run's approval mode; real-world actions (Very high risk), a change no other family reviewed and a GitHub project's change still always ask |
@@ -1826,6 +1826,14 @@ write the outputs folder), its memory limit and its MCP server (its port, the to
 may call, the tools that run code and their language, and the token file and parameter the
 gate adds). Every address in its settings must be the stack's own loopback; a "{secret}" is a
 random secret made for the run. Penpot's manifest is the example.
+
+A limit of model requests that makes sense for most runs is declared as `limits: {requests: N}`
+(`per: agent` for an orchestrator that gives the number to each of its agents' turns, with no
+total of its own). It is what Recommended means for the entry, never a cap: a runner whose client
+takes a limit gives it `harness.entries.contract.request_bound(ctx)` (the number in force, or
+None for no limit) and keeps no number of its own, and Haskap holds a number the person chose
+whatever the runner does
+([Model requests per run](billing-and-limits.md#model-requests-per-run)).
 
 Web search is declared in the manifest's `network`: `search: haskap` for an entry that needs
 Haskap's search service (it is given `HASKAP_SEARCH_URL` and `HASKAP_SEARCH_TOKEN` through

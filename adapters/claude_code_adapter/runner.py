@@ -14,7 +14,7 @@
 #   against the same bound: a meter hook (adapters/_shared/injail/meter_hook.py, on every
 #   PostToolUse, Stop and SubagentStop) reports every request of the session and of each
 #   sub-agent to Haskap's meter outside the jail (harness.entries.meter_service), which stops
-#   the run past MAX_TURNS requests in all (LaunchPlan.meter_bound); --max-turns still bounds
+#   the run past its request limit in all (LaunchPlan.meter_bound); --max-turns still bounds
 #   its own loop.
 #   On a Claude plan it uses its own sign-in (Claude Code's configuration folder, bound in by
 #   the broker; Haskap never reads it) and reaches only Anthropic through the run's allow-list
@@ -74,7 +74,8 @@ import json
 from pathlib import Path
 
 from adapters._shared import model_env, skills
-from harness.entries.contract import LaunchPlan, Outcome, OutputFile
+from harness.entries.contract import LaunchPlan, Outcome, OutputFile, request_bound
+from harness.runtime import request_limit
 
 HERE = Path(__file__).resolve().parent
 HOOK_TIMEOUT = 120
@@ -88,9 +89,6 @@ TOOLS = ("Bash", "Read", "Edit", "Write", "MultiEdit", "Glob", "Grep", "LS", "No
 # Off whatever the mode, for it and its sub-agents: its own web search and fetch (the run's
 # search and pages are through Haskap, and its sandbox reaches no web).
 DENIED = ("WebSearch", "WebFetch")
-# The most model requests one run of it may make unless the run says otherwise: its own loop's
-# turn limit, and the bound of Haskap's meter on its requests and its sub-agents' together.
-MAX_TURNS = 60
 METER_HOOK = "meter_hook.py"
 # The documented switch that turns its built-in sub-agents off (harness.subscription
 # .claude_code.QUIET sets it for Haskap's own sessions): left out here.
@@ -245,7 +243,8 @@ class _Runner:
                  "--setting-sources", "", "--settings", json.dumps(settings),
                  *mcp_args[:2], "--strict-mcp-config", "--permission-mode", "dontAsk",
                  "--allowedTools", ",".join(tools), "--disallowedTools", ",".join(denied),
-                 "--max-turns", str(MAX_TURNS), *pack_args, *_notes_args(ctx),
+                 *(["--max-turns", str(bound)] if (bound := request_bound(ctx)) else []),
+                 *pack_args, *_notes_args(ctx),
                  *_library_args(ctx)]
         # Its stream (every message with its usage) kept whole in its scratch for
         # ``interpret``: a shell started as `exec`, the arguments passed as arguments.
@@ -334,7 +333,7 @@ class _Runner:
                           sealed=((ctx.scratch / PACK_PLUGIN,
                                    *((ctx.scratch / PACK_PLUGINS,) if made is not None else ()))
                                   if ctx.skills else ()),
-                          meter_bound=MAX_TURNS)
+                          meter_bound=request_bound(ctx) or request_limit.NO_LIMIT)
 
     def interpret(self, ctx, returncode, outputs, problems):
         result = _result(ctx.scratch / STREAM)

@@ -54,9 +54,11 @@ class ModelOfStep(_Settings):
     model: StrictStr
 
 
+# ``max_requests`` is the step's own request limit, which wins over the person's choice for the
+# entry and for every entry (harness.runtime.request_limit), higher or lower, or "none".
 class SpendingCap(_Settings):
     max_usd: StrictFloat | StrictInt | None = None
-    max_requests: StrictInt | None = None
+    max_requests: StrictInt | Literal["none"] | None = None
 
 
 class TimeLimit(_Settings):
@@ -123,8 +125,12 @@ class Kind:
 
 
 def _cap_words(s: dict) -> str:
-    parts = ([f"${s['max_usd']:g}"] if s.get("max_usd") is not None else []) + (
-        [f"{s['max_requests']} model requests"] if s.get("max_requests") is not None else [])
+    most, n = s.get("max_usd"), s.get("max_requests")
+    parts = ([f"${most:g}"] if most is not None else []) + (
+        [f"{n} model requests"] if n is not None and n != "none" else [])
+    if n == "none":
+        return ("No request limit for this step" + (f"; at most {parts[0]}" if parts else "")
+                + "; its time limit still applies")
     return "At most " + " and ".join(parts) + " for this step"
 
 
@@ -182,7 +188,7 @@ def _gated(m, connection: str) -> bool:
 
 
 # Returns: Whether ``m``'s adapter has Haskap count its requests itself (its LaunchPlan's
-#   meter_bound: harness.entries.meter_service), which a spending cap in requests lowers.
+#   meter_bound: harness.entries.meter_service), which a spending cap in requests sets.
 def _metered(m) -> bool:
     from harness.entries import registry
 
@@ -377,11 +383,15 @@ def _settings_problem(kind: str, s: dict, node, model: str) -> str:
     if kind == "model" and ("/" not in s["model"] or not s["model"].split("/", 1)[1]):
         return f"the model is route/model, not {s['model']!r}"
     if kind == "spending_cap":
+        from harness.runtime import request_limit
+
         if s["max_usd"] is None and s["max_requests"] is None:
             return "give at most how many dollars or model requests (or both)"
         if (s["max_usd"] is not None and s["max_usd"] <= 0) or (
-                s["max_requests"] is not None and s["max_requests"] < 1):
+                s["max_requests"] not in (None, "none") and s["max_requests"] < 1):
             return "a cap is more than nothing"
+        if s["max_requests"] not in (None, "none") and s["max_requests"] > request_limit.MAX:
+            return f"a limit of requests is at most {request_limit.MAX:,}, or none"
     if kind == "spread_reviewers":
         bad = hw.check_setting_problems([], [], s["models"])
         if bad:

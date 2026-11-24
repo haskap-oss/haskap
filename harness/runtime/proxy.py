@@ -498,7 +498,8 @@ class ProxyState:
     # (at the run's pinned prices) and ``max_requests`` requests across them (None: no such
     # bound); None for both takes it away.
     def cap(self, grant_ids, *, max_usd: float | None = None,
-            max_requests: int | None = None) -> None:
+            max_requests: int | None = None, what: str = "this step's spending cap",
+            where: str = "") -> None:
         ids = [g for g in grant_ids if g]
         with self._lock:
             for g in ids:
@@ -506,7 +507,15 @@ class ProxyState:
                     self.caps.pop(g, None)
                 else:
                     self.caps[g] = {"max_usd": max_usd, "max_requests": max_requests,
-                                    "grants": frozenset(ids)}
+                                    "what": what, "where": where, "grants": frozenset(ids)}
+
+    # Returns: How many model requests the grants ``grant_ids`` carried so far (those refused
+    #   are not counted).
+    def requests_on(self, grant_ids) -> int:
+        ids = frozenset(grant_ids)
+        with self._lock:
+            return sum(1 for c in self.calls if c.grant_id in ids and c.status
+                       and c.status < 400 and c.route != REHOST_TURN_END)
 
     # Returns: Why a new request on ``grant`` would pass its step's spending cap ("" when it
     #   would not, or it has none): what its grants carried so far (requests refused unsent
@@ -522,8 +531,8 @@ class ProxyState:
         n = len(sent)
         usd = sum(c.calculated_usd or c.reserved_usd or 0.0 for c in sent)
         if cap["max_requests"] is not None and n >= cap["max_requests"]:
-            return (f"this step's spending cap of {cap['max_requests']} model requests is "
-                    "reached; not sent")
+            return (f"{cap['what']} of {cap['max_requests']} model requests is "
+                    "reached; not sent" + (f". {cap['where']}" if cap["where"] else ""))
         if cap["max_usd"] is not None and usd >= cap["max_usd"]:
             return f"this step's spending cap of ${cap['max_usd']:g} is reached; not sent"
         return ""

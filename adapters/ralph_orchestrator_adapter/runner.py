@@ -43,7 +43,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from adapters._shared import host_agents
-from harness.entries.contract import LaunchPlan, Outcome
+from harness.entries.contract import LaunchPlan, Outcome, request_bound
 
 HERE = Path(__file__).resolve().parent
 SHIM = HERE / "shim" / "haskap_ralph_review.py"
@@ -56,8 +56,6 @@ LENSES = (
      ("security and robustness: unsafe input handling, injection, secrets, permissions, "
       "data loss, resource use, and failure modes")),
 )
-# The most model requests one reviewer's or the coordinator's turn of Claude Code may make.
-MAX_TURNS = 40
 # Iterations beyond one per hat Ralph may take (a hat that forgot to publish, retried).
 SLACK = 2
 # Seconds without output before Ralph stops an agent (its adapters' inactivity timeout).
@@ -87,9 +85,11 @@ def assign(hosts: Sequence[tuple[str, ...]]) -> tuple[list[Hat], Hat]:
 #   Ralph adds after its own (its model; for Claude Code, a turn limit). Everything else of
 #   Claude Code's or Codex's controls is its wrapper's, which drops any of Ralph's own flags
 #   that would replace one (adapters/_shared/host_agents.py, _OVERRIDES).
-def backend(hat: Hat) -> dict:
+#   ``turns`` is the most model requests one turn of Claude Code may make (None: no limit).
+def backend(hat: Hat, turns: int | None) -> dict:
     if hat.host == "claude-code":
-        return {"type": "claude", "args": ["--model", hat.model, "--max-turns", str(MAX_TURNS)]}
+        return {"type": "claude", "args": [
+            "--model", hat.model, *(["--max-turns", str(turns)] if turns else [])]}
     if hat.host == "codex":
         return {"type": "codex", "args": ["-m", hat.model]}
     raise ValueError(f"no Ralph backend for {hat.host!r}")
@@ -148,7 +148,8 @@ Then publish: ralph emit "{COMPLETE}" "verdict: <your verdict>"
 
 # Returns: Ralph's configuration for the review loop: reviewers in turn, each triggered by
 #   the one before, then the coordinator; ``runtime`` its time limit in seconds.
-def config(reviewers: Sequence[Hat], coordinator: Hat, runtime: int) -> dict:
+def config(reviewers: Sequence[Hat], coordinator: Hat, runtime: int,
+           turns: int | None) -> dict:
     hats: dict[str, dict] = {}
     trigger = "review.start"
     for r in reviewers:
@@ -156,15 +157,15 @@ def config(reviewers: Sequence[Hat], coordinator: Hat, runtime: int) -> dict:
         hats[f"reviewer_{r.id}"] = {
             "name": r.title, "description": f"Reviews the change for {r.lens.split(':')[0]}.",
             "triggers": [trigger], "publishes": [done], "default_publishes": done,
-            "max_activations": 1, "backend": backend(r),
+            "max_activations": 1, "backend": backend(r, turns),
             "instructions": _review_text(r, done)}
         trigger = done
     hats["coordinator"] = {
         "name": coordinator.title,
         "description": "Weighs the reviewers' verdicts into one report and verdict.",
         "triggers": [trigger], "publishes": [COMPLETE], "max_activations": 2,
-        "backend": backend(coordinator), "instructions": _coordinate_text(reviewers)}
-    own = backend(coordinator)
+        "backend": backend(coordinator, turns), "instructions": _coordinate_text(reviewers)}
+    own = backend(coordinator, turns)
     return {
         "event_loop": {"prompt_file": "PROMPT.md", "completion_promise": COMPLETE,
                        "starting_event": "review.start",
@@ -224,8 +225,8 @@ def build_settings(text: str) -> tuple[str, int]:
 #   (``hat``'s: its model and turn limit), and the rest as by its own defaults: its task
 #   queue, memories, built-in skills and parallel loops on, no lifecycle hook configured,
 #   preflight only when asked.
-def build_config(hat: Hat, runtime: int) -> dict:
-    own = backend(hat)
+def build_config(hat: Hat, runtime: int, turns: int | None) -> dict:
+    own = backend(hat, turns)
     return {
         "event_loop": {"max_runtime_seconds": runtime, "idle_timeout_secs": INACTIVITY},
         "cli": {"backend": own["type"], "args": own["args"]},
@@ -284,7 +285,8 @@ class _Runner:
         runtime = max(60, ctx.entry_point.timeout_s - 120)
         cfg = ctx.scratch / "ralph.yml"
         # JSON is YAML: Ralph reads it as its configuration, the program as its plan.
-        cfg.write_text(json.dumps(config(reviewers, coordinator, runtime), indent=2),
+        cfg.write_text(json.dumps(config(reviewers, coordinator, runtime,
+                                         request_bound(ctx)), indent=2),
                        encoding="utf-8")
         plan = ctx.scratch / "review-plan.json"
         plan.write_text(json.dumps(plan_of(reviewers, coordinator), indent=2),
@@ -362,7 +364,7 @@ class _Runner:
         hat = Hat("build", "Build hats", "", host, bare, ctx.connection)
         runtime = max(60, ctx.entry_point.timeout_s - 120)
         cfg = ctx.scratch / "ralph.yml"
-        cfg.write_text(json.dumps(build_config(hat, runtime), indent=2), encoding="utf-8")
+        cfg.write_text(json.dumps(build_config(hat, runtime, request_bound(ctx)), indent=2), encoding="utf-8")
         given = ctx.scratch / "build-task.md"
         given.write_text(text + "\n", encoding="utf-8")
         program = install.program(ctx.entry, ctx.install_dir)

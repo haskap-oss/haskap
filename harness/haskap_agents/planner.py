@@ -2056,6 +2056,35 @@ def modifiers_of(doc: dict, wf: dict | None = None, run_model: str = "") -> list
     return out
 
 
+# Returns: The chip of each entry of ``doc``'s plan whose run has no limit of model requests by
+#   the person's own choice (harness.runtime.request_limit); one for them all when they chose it
+#   for every entry.
+def no_request_limit(doc: dict) -> list[str]:
+    from harness.entries import registry
+    from harness.host import modifiers
+    from harness.runtime import request_limit
+
+    s = request_limit.current()
+    if s.all != request_limit.NONE and request_limit.NONE not in s.entries.values():
+        return []
+    calling = []
+    for i in dict.fromkeys(str(st.get("entry") or "") for st in doc.get("plan") or []):
+        e = registry.get(i) if i else None
+        if e is not None and modifiers._calls_model(e.manifest):
+            calling.append(e.manifest)
+
+    def unlimited(m) -> bool:
+        # A skill pack's run is its host agent's: whichever of its hosts it gets.
+        hosts = m.pack.hosts if getattr(m, "pack", None) is not None else ()
+        return any(request_limit.resolve((m.id, h), settings=s).value == request_limit.NONE
+                   for h in (*hosts, *(() if hosts else ("",))))
+
+    none = [m for m in calling if unlimited(m)]
+    if none and len(none) == len(calling):
+        return ["No request limit"]
+    return [f"No request limit for {m.name}" for m in none]
+
+
 # Returns: The chips "Modifiers for this run" shows on the plan: each modifier in words, and
 #   what else the answers set of how it runs (project memory, each guest, where it runs).
 def chips_of(doc: dict) -> list[str]:
@@ -2077,6 +2106,7 @@ def chips_of(doc: dict) -> list[str]:
         if st.get("machine") and st["machine"] != "local":
             out.append(f"Step {st['n']} on {st.get('machine_label') or st['machine']}"
                        + (f" (needs {st['needs_words']})" if st.get("needs_words") else ""))
+    out += no_request_limit(doc)
     if s.get("memory"):
         out.append("Project memory")
     from harness.catalog import agent_trash

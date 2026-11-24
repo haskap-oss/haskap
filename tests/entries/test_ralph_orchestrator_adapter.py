@@ -123,7 +123,7 @@ def test_the_hat_collection_reviewers_in_turn_then_the_coordinator(tmp_path):
     assert [(h.id, h.host) for h in reviewers] == [("correctness", "claude-code"),
                                                    ("safety", "codex")]
     assert coord.host == "claude-code"
-    cfg = r.config(reviewers, coord, 600)
+    cfg = r.config(reviewers, coord, 600, 40)
     hats = cfg["hats"]
     assert hats["reviewer_correctness"]["triggers"] == ["review.start"]
     assert hats["reviewer_safety"]["triggers"] == ["review.correctness.done"]
@@ -163,12 +163,13 @@ def test_a_hat_gives_its_agent_only_per_run_arguments():
 
     r = _runner()
     claude, codex = r.assign([("claude-code", "claude-x"), ("codex", "gpt-y")])[0]
-    assert r.backend(claude)["args"] == ["--model", "claude-x", "--max-turns", str(r.MAX_TURNS)]
-    assert r.backend(codex)["args"] == ["-m", "gpt-y"]
+    assert r.backend(claude, 40)["args"] == ["--model", "claude-x", "--max-turns", "40"]
+    assert r.backend(claude, None)["args"] == ["--model", "claude-x"]
+    assert r.backend(codex, 40)["args"] == ["-m", "gpt-y"]
     # None of them is one the wrappers drop as replacing a control.
     for hat in (claude, codex):
         valued, alone = host_agents._OVERRIDES[hat.host]
-        assert not set(r.backend(hat)["args"]) & {*valued, *alone}
+        assert not set(r.backend(hat, 40)["args"]) & {*valued, *alone}
 
 
 # ------------------------------------------------------------------ the scripted agents
@@ -272,7 +273,7 @@ def test_two_families_review_in_one_loop_and_are_coordinated(tmp_path, monkeypat
     reviewers, coord = r.assign([(h.host, m) for h, m in hosted])
     work.mkdir()
     cfg = work / "ralph.yml"
-    cfg.write_text(json.dumps(r.config(reviewers, coord, 300)))
+    cfg.write_text(json.dumps(r.config(reviewers, coord, 300, 40)))
     plan = work / "plan.json"
     plan.write_text(json.dumps(r.plan_of(reviewers, coord)))
     ws = _repo(tmp_path / "ws")

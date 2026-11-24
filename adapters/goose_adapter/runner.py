@@ -16,10 +16,9 @@ from __future__ import annotations
 from pathlib import Path
 
 from adapters._shared import model_env
-from harness.entries.contract import LaunchPlan, Outcome
+from harness.entries.contract import LaunchPlan, Outcome, request_bound
+from harness.runtime import request_limit
 
-# The most turns one run of it may take unless the run says otherwise.
-MAX_TURNS = 60
 # Haskap's in-jail helpers, and the shell it is given (adapters/_shared/injail/tool_shell.py).
 SHARED = Path(__file__).resolve().parent.parent / "_shared" / "injail"
 TOOL_SHELL = "tool_shell.py"
@@ -47,7 +46,8 @@ class _Runner:
         provider = _provider(ctx.model)
         argv = [str(program), "run", "--text", Path(task).read_text(encoding="utf-8"),
                 "--no-session", "--no-profile", "--with-builtin", "developer",
-                "--max-turns", str(MAX_TURNS), "--output-format", "json", "--quiet",
+                # (No limit: a number past any run's, as its own default is 1000.)
+                "--max-turns", str(request_bound(ctx) or request_limit.MAX), "--output-format", "json", "--quiet",
                 "--provider", provider, "--model", bare]
         # Started as itself, never through a shell: the launch Haskap makes is the one the
         # kernel's exec check trusts, so the task's own words (which may name a command) are

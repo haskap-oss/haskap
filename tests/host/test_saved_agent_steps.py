@@ -82,7 +82,7 @@ def test_a_saved_agent_step_runs_its_pinned_version_under_its_limits(tmp_path, m
     assert not (w.workspace / "notes.md").exists()
     # Only the tools its capabilities name; its own limits as the step's.
     assert call["kw"]["capabilities"] == frozenset({"read_files"})
-    assert call["kw"]["timeout_s"] == 300 and call["kw"]["cap"]["max_requests"] == 12
+    assert call["kw"]["timeout_s"] == 300 and call["kw"]["cap"] == {"at_most": 12}
     # Read files without Edit files: its own copy of the work, never the run's working copy.
     assert call["workspace"] != w.workspace and (call["workspace"] / "app.py").is_file()
     result = next(e for e in w.events() if type(e).__name__ == "HostStep"
@@ -111,8 +111,9 @@ def test_an_editing_agent_works_in_the_runs_copy_and_a_lower_step_cap_stays(tmp_
     call = w.calls[0]
     assert call["workspace"] == w.workspace
     assert call["kw"]["capabilities"] == frozenset({"read_files", "edit_files", "run_commands"})
-    # The step's own cap (20) is lower than the agent's (30): it stays. No time limit of its own.
-    assert call["kw"]["cap"]["max_requests"] == 20 and call["kw"].get("timeout_s") is None
+    # The step's own cap (20) is lower than the agent's (30): it stays (the lower of the two is
+    # taken by the run: harness.runtime.request_limit.lowered). No time limit of its own.
+    assert call["kw"]["cap"] == {"max_requests": 20, "at_most": 30} and call["kw"].get("timeout_s") is None
 
 
 def test_a_deleted_agent_fails_its_step_plainly_and_nothing_runs(tmp_path, monkeypatch):

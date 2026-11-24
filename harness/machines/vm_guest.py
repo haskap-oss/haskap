@@ -82,7 +82,7 @@ def context_data(ctx) -> dict:
             "skills": [[n, str(p)] for n, p in ctx.skills], "pack": ctx.pack,
             "more": [[c.connection, c.model, c.proxy_token] for c in ctx.more],
             "search_token": ctx.search_token, "search_refusal": ctx.search_refusal,
-            "asks": ctx.asks,
+            "asks": ctx.asks, "request_limit": ctx.request_limit,
             "capabilities": sorted(ctx.capabilities) if ctx.capabilities is not None else None}
 
 
@@ -113,7 +113,8 @@ def context_from(data: dict):
                    for c, m, t in data.get("more") or ()),
         search_token=data.get("search_token") or "",
         search_refusal=data.get("search_refusal") or "", asks=bool(data.get("asks")),
-        capabilities=frozenset(caps) if caps is not None else None)
+        capabilities=frozenset(caps) if caps is not None else None,
+        request_limit=data.get("request_limit") or "recommended")
 
 
 def _installed(entry_id: str, do_install: bool) -> int:

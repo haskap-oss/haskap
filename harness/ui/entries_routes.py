@@ -30,6 +30,8 @@
 # POST /api/catalog/<entry id>/install  queues its installation (202 its job; 409 no room, or
 #                                       an entry this computer cannot run: install_block)
 # POST /api/catalog/<entry id>/uninstall  removes its installation (200; 409 refused, said why)
+# GET  /api/request-limit              Settings > Models: model requests per run, for every entry
+# POST /api/request-limit {entry, value, confirm}  saves it, or one entry's ("" for every entry)
 # GET  /api/approval-mode              Settings > Approval
 # POST /api/approval-mode {mode}       saves it
 # GET  /api/run/<id>/results           what the run's entries produced, with each viewer
@@ -290,6 +292,8 @@ def card(e) -> dict:
     return {"id": m.id, "name": m.name, "summary": " ".join(m.summary.split()),
             "outcome": m.outcome, "shelf": m.shelf, "group": m.group or "", "kind": m.kind,
             "area": lic["area"],
+            # How many model requests a run of it may make, for its View workflow.
+            "request_limit": request_limit_of(m),
             "credit": {"repo": m.upstream.repo, "version": m.upstream.tag or m.upstream.commit[:12],
                        "commit": m.upstream.commit, "licence": m.upstream.licence,
                        "licence_line": lic["licence_line"], "allows": lic["allows"],
@@ -678,6 +682,67 @@ def entry_page(entry_id: str) -> tuple[int, dict]:
                  "exceptions": exceptions_of(m), "limits": support.declared(m)}
 
 
+# Saves how many model requests a run may make (harness.runtime.request_limit): ``body`` is
+# {"entry": "" for every entry or one's id, "value", "confirm": true for No limit}.
+# Returns: (status, answer).
+def _save_request_limit(handler, body) -> tuple[int, dict]:
+    from harness.runtime import request_limit
+
+    if handler._caller().sandboxed:
+        return 403, {"ok": False, "error": "not for a sandboxed process"}
+    if not isinstance(body, dict) or "value" not in body:
+        return 400, {"ok": False, "error": "Send the limit as an object with its value."}
+    eid = body.get("entry") or ""
+    if eid:
+        e = _entries()[0].get(eid) if isinstance(eid, str) else None
+        if e is None:
+            return 404, {"ok": False, "error": "There is no such entry in the catalog."}
+        if request_limit_of(e.manifest) is None:
+            return 422, {"ok": False, "error": f"{e.manifest.name} calls no model."}
+    out = request_limit.save(body["value"], entry=eid, confirmed=body.get("confirm") is True)
+    if out["ok"] and eid:
+        out["request_limit"] = request_limit_of(e.manifest)
+    return (200 if out["ok"] else 409 if out.get("confirm") else 422), out
+
+
+# Returns: m's request limit as its View workflow shows it: the person's choice for it ("own",
+#   None when it follows the one for every entry, "all"), what Recommended is for it in words,
+#   and where it is not counted ("notes"); None for an entry that calls no model.
+def request_limit_of(m) -> dict | None:
+    from harness.entries import registry
+    from harness.host import modifiers
+    from harness.runtime import request_limit
+
+    if not modifiers._calls_model(m):
+        return None
+    s = request_limit.current()
+
+    def words(x) -> str:
+        if x.limits is None:
+            return "no limit of requests"
+        return f"{x.limits.requests}" + (" for each of its agents' turns"
+                                         if x.limits.per == "agent" else "")
+
+    notes = []
+    if m.kind == "skill-pack":
+        hosts = []
+        for hid in m.pack.hosts if getattr(m, "pack", None) else ():
+            h = registry.get(hid)
+            if h is not None:
+                hosts.append(f"{h.manifest.name} {words(h.manifest)}")
+        said = "its host agent's own" + (f" ({', '.join(hosts)})" if hosts else "")
+    else:
+        said = words(m)
+        for c in m.models.connections:
+            if modifiers._gated(m, c) and not modifiers._metered(m):
+                notes.append(f"On a {CONNECTION_WORDS.get(c, c)} its agents' requests go through "
+                             "Claude Code's own sign-in, which Haskap does not count: "
+                             + ("a number is given to each of its agents' turns."
+                                if m.limits is not None else "a number does not stop them."))
+    return {"own": s.entries.get(m.id), "all": s.all, "recommended": said, "notes": notes,
+            "min": request_limit.MIN, "max": request_limit.MAX}
+
+
 # Returns: m's exceptions as its page shows them: [{"connection", "compute", "why"}], the
 #   connection and compute in words.
 def exceptions_of(m) -> list[dict]:
@@ -771,6 +836,11 @@ def get(handler, path: str, query: dict) -> bool:
             return True
         handler._json(*entry_page(eid))
         return True
+    if path == "/api/request-limit":
+        from harness.runtime import request_limit
+
+        handler._json(200, {"settings": request_limit.current().view()})
+        return True
     if path == "/api/approval-mode":
         from harness.runtime import approval_settings
 
@@ -863,6 +933,9 @@ def post(handler, path: str, body: dict) -> bool:
             handler._json(404, {"error": "There is no such entry in the catalog."})
             return True
         handler._json(*install_queue.uninstall(eid, runs_using(handler.state, eid)))
+        return True
+    if path == "/api/request-limit":
+        handler._json(*_save_request_limit(handler, body))
         return True
     if path == "/api/approval-mode":
         from harness.runtime import approval_settings

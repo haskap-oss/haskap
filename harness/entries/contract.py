@@ -69,7 +69,21 @@ class RunContext:
     # it only the tools they name (a runner that cannot is never given one: harness.entries.run
     # refuses it). None for every other run: its tools as its adapter sets them.
     capabilities: frozenset[str] | None = None
+    # How many model requests the run may make (harness.runtime.request_limit): "recommended"
+    # (its manifest's own number), "none", or the number the person chose. A runner whose client
+    # takes a limit of its own gives it ``request_bound(ctx)``.
+    request_limit: str | int = "recommended"
 
+
+# Returns: The model requests the run's own client is held to: the number the person chose, the
+#   entry's recommended one, or None for no limit.
+def request_bound(ctx: RunContext) -> int | None:
+    if ctx.request_limit == "none":
+        return None
+    if isinstance(ctx.request_limit, int):
+        return ctx.request_limit
+    limits = ctx.entry.manifest.limits
+    return limits.requests if limits is not None else None
 
 
 # One more connection of a run, beside its own (RunContext.connection, model, proxy_token):

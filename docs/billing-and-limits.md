@@ -68,6 +68,36 @@ their provider directly, the client's own step or turn limit holds each turn
 to its grant where the registry records one (`request_bound` in
 `harness/catalog/models.yaml`).
 
+### Model requests per run
+
+How many model requests one run of a catalog entry may make. You choose between three:
+
+* **Recommended**: the entry's own number, from its adapter. Claude Code, goose and OpenHands
+  60, browser-use 25, Gas City 250, Gas Town 80, and Ralph Orchestrator 40 for each turn of one
+  of its agents. Every other entry recommends no limit of requests.
+* **A number**, from 1 to 1,000,000.
+* **No limit**. Haskap asks you to confirm it first, because scheduled and Full auto runs go on
+  with nobody watching. A plan whose run has no limit says so.
+
+Set it for every entry in **Settings > Models**, under **Usage and spending**, or for one entry in **Catalog > View
+workflow**, which wins. A step's own spending cap wins over both, higher or lower, and may be
+"none". A skill pack uses its own choice, then its host agent's. A saved agent's own limit only
+ever lowers the result. An adapter recommends a number and never caps yours.
+
+A number is held at Haskap's model proxy for every entry that calls a model, and by Haskap's own
+count where an entry's requests go through Claude Code's sign-in (Claude Code and Gas City on a
+Claude plan). Bernstein and Ralph Orchestrator on a Claude plan are the exceptions: Haskap does
+not count those requests. Ralph gives the number to each of its agents' turns; for Bernstein it
+stops nothing. Their View workflow says so.
+
+A run that stops at its limit names it and where to raise it. Time limits, the spending limit and
+a step's dollar cap hold whatever you choose, as do limits that are part of how an entry works
+(Gas City's 2 beads, Ralph's iterations).
+
+The choice is kept in `run-requests.json` with the other request settings
+(`harness/runtime/request_limit.py`) and handed to sandboxed runs. A saved value Haskap cannot
+read counts as Recommended, never as no limit.
+
 ### Sessions at the same time
 
 Haskap runs at most 2 sessions at the same time on each subscription account,
