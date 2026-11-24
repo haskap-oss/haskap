@@ -2567,6 +2567,21 @@ class UIState:
         return {"ok": check["ok"], "check": check,
                 "route": self.route_view(local_models.ADAPTER)}
 
+    # Saves one local model's advanced generation settings (temperature, top_p, top_k, min_p, max
+    # output tokens, thinking budget), from Settings → Models → Local model. ``model`` is the model
+    # name; ``values`` its fields (a field left on Auto is unset; an empty set clears the model).
+    # Nothing secret is saved. Returns: {"ok", "saved": the clean settings, "route"} or
+    #   {"ok": False, "error"}.
+    def local_params(self, body: dict) -> dict:
+        from harness.providers import local_models
+
+        try:
+            saved = local_models.save_params(str(body.get("model") or ""),
+                                             body.get("values") or {})
+        except local_models.LocalModelError as exc:
+            return {"ok": False, "error": str(exc)}
+        return {"ok": True, "saved": saved, "route": self.route_view(local_models.ADAPTER)}
+
     # Disconnects one route (harness.providers.accounts.disconnect): the saved key, or the
     # runtime's own sign-out; no other route changes.
     # Returns: {"ok", ..., "route", "provider"}.
@@ -4592,6 +4607,9 @@ class Handler(BaseHTTPRequestHandler):
             if refusal:
                 return self._json(403, {"error": refusal})
             return self._json(200, self.state.local_setup(body))
+        if path == "/api/providers/local/params":
+            # Settings, Models, Local model: one model's advanced generation settings.
+            return self._json(200, self.state.local_params(body))
         if path == "/api/local-models":
             # Settings, Models, Local model, "Haskap runs it for you" (harness.local_llm.route):
             # opt in or out, which way, Install, Download, Cancel, pick, Remove, Delete. No Start:

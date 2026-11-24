@@ -4349,6 +4349,12 @@ function localActions(r, row, msg, redraw){
     }
   };
   if (typeof localModelsPanel === 'function') localModelsPanel(panel, msg, onWay).catch(() => null);
+  // Per-model advanced generation settings, under the card once a model is set up (page/
+  // local_params.js); shown for both ways (the model Haskap runs, or each own-server model).
+  if (r.connected && typeof localParamsSection === 'function') {
+    const adv = el('div'); pre.push(adv);
+    try { localParamsSection(adv, got.advanced, redraw, msg); } catch (e) { /* draw nothing */ }
+  }
   return {form, pre};
 }
 // ChatGPT plan: OpenAI's own page, opened in a new tab from this computer; the page never sees a

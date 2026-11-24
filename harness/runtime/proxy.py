@@ -333,6 +333,11 @@ class CallRecord:
     # recorded; "" when unknown. And the provider-hosted tools it asked for.
     family: str = ""
     hosted_tools: list[str] = field(default_factory=list)
+    # The effective generation settings a Local model request was sent with: the sampling and
+    # thinking fields present in the forwarded body ({} for every other connection, and when the
+    # body is not JSON). ``set_by_panel`` names the fields the person's per-model Local settings
+    # set (harness.providers.local_models), so the record shows what was applied and by whom.
+    sampling: dict = field(default_factory=dict)
     # The web searches the provider ran for it, recorded on the run's search count
     # (harness.entries.search_service.settle_hosted; 0 for a request that asked for none).
     searches: int = 0
@@ -1113,6 +1118,80 @@ def _thinking_capped(body: bytes, field: str, window: int = 0) -> bytes:
         return body
     doc[field] = limit // 2
     return json.dumps(doc).encode("utf-8")
+
+
+# The sampling and thinking fields read back from a forwarded Local request to record what it was
+# effectively sent with (the ``field`` kind thinking budgets, and enable_thinking when off).
+_SAMPLING_KEYS = ("temperature", "top_p", "top_k", "min_p", "max_tokens",
+                  "thinking_budget_tokens", "thinking_token_budget")
+
+
+# Returns: Chat Completions ``body`` with the person's per-model Local generation settings written
+#   in, each set field in the wire name its runtime reads (harness.providers.local_models), and
+#   the set of field ids they set. A set field OVERRIDES what the calling agent put there; a field
+#   left on Auto is not touched, so Auto is exactly today's behaviour (the thinking guard still
+#   runs below). Thinking: a token budget goes in the runtime's budget field; Off sets
+#   ``enable_thinking`` false where the runtime allows. Only called for the Local connection, so a
+#   person's settings never reach any other connection. Unchanged when the body is not JSON.
+def _local_sampling(body: bytes) -> tuple[bytes, set[str]]:
+    from harness.providers import local_models
+
+    try:
+        doc = json.loads(body)
+    except (ValueError, TypeError, RecursionError):
+        return body, set()
+    if not isinstance(doc, dict):
+        return body, set()
+    vals = local_models.params_for(str(doc.get("model") or ""))
+    if not vals:
+        return body, set()
+    kind = local_models.runtime_kind()
+    supported = local_models._PARAM_SUPPORT.get(kind, local_models._PARAM_SUPPORT["server"])
+    applied: set[str] = set()
+    for fid, (wire_name, *_rest) in local_models.PARAM_FIELDS.items():
+        if fid in vals and fid in supported:
+            doc[wire_name] = vals[fid]
+            applied.add(fid)
+    t = vals.get("thinking")
+    if t is not None and local_models.thinking_supported():
+        if t == "off":
+            kw = doc.get("chat_template_kwargs")
+            if not isinstance(kw, dict):
+                kw = {}
+            kw["enable_thinking"] = False
+            doc["chat_template_kwargs"] = kw
+            applied.add("thinking")
+        elif isinstance(t, int) and not isinstance(t, bool):
+            budget = local_models.thinking_budget_field()
+            if budget:
+                doc[budget] = t
+                applied.add("thinking")
+    if not applied:
+        return body, set()
+    return json.dumps(doc).encode("utf-8"), applied
+
+
+# Returns: What a Local request was effectively sent with, for its proxy.jsonl record: the sampling
+#   and thinking fields present in the final ``body`` (the person's, the caller's, and the thinking
+#   guard's alike), with ``set_by_panel`` naming the fields the person's Local settings set. {} when
+#   the body carries none, or is not JSON.
+def _sampling_record(body: bytes, set_by_panel: set[str]) -> dict:
+    try:
+        doc = json.loads(body)
+    except (ValueError, TypeError, RecursionError):
+        return {}
+    if not isinstance(doc, dict):
+        return {}
+    eff = {k: doc[k] for k in _SAMPLING_KEYS if k in doc}
+    kw = doc.get("chat_template_kwargs")
+    if isinstance(kw, dict) and "enable_thinking" in kw:
+        eff["enable_thinking"] = kw["enable_thinking"]
+    if not eff and not set_by_panel:
+        return {}
+    out: dict = {"effective": eff}
+    if set_by_panel:
+        out["set_by_panel"] = sorted(set_by_panel)
+    return out
 
 
 # A request body without the top-level fields `names` (a provider's undocumented ones,
@@ -2023,6 +2102,13 @@ class _Handler(BaseHTTPRequestHandler):
             body = _own_limit_field(body)
         if a.one_system_message and protocol == wire.OPENAI_CHAT:
             body = _one_system_message(body)
+        local_sampled: set[str] = set()
+        if a.id == LOCAL and protocol == wire.OPENAI_CHAT:
+            # The person's per-model Local generation settings (override for the fields they set),
+            # before the thinking guard: a set thinking budget adds a reasoning field, so the guard
+            # below then leaves it be (its _REASONING_FIELDS check); Auto adds none, so the guard
+            # runs as today.
+            body, local_sampled = _local_sampling(body)
         if a.cap_thinking and protocol == wire.OPENAI_CHAT:
             from harness.providers import local_models
 
@@ -2045,6 +2131,10 @@ class _Handler(BaseHTTPRequestHandler):
         if refusal:
             request_limit.untake(call.request_id)
             return self._reject(400, refusal, call)
+        if a.id == LOCAL and protocol == wire.OPENAI_CHAT:
+            # Recorded from the final body (the enforced output limit and the thinking guard
+            # included), so the run's proxy record shows the sampling a Local request really used.
+            call.sampling = _sampling_record(body, local_sampled)
         _dispatched.at = None
         if self._hosted_search:
             self._hosted_search["sent"] = True
