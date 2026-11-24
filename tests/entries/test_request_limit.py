@@ -186,7 +186,7 @@ def test_the_bound_a_runner_reads(tmp_path):
     assert request_bound(_ctx(tmp_path, "codex", "recommended")) is None
 
 
-@pytest.mark.parametrize("limit,want", zip(CHOICES, ["60", "7", "500", None]))
+@pytest.mark.parametrize("limit,want", list(zip(CHOICES, ["60", "7", "500", None], strict=True)))
 def test_claude_code_is_given_it_and_the_meter_too(tmp_path, limit, want):
     _needs("claude-code")
     plan = entry_run.load_runner(registry.get("claude-code")).prepare(
@@ -195,7 +195,7 @@ def test_claude_code_is_given_it_and_the_meter_too(tmp_path, limit, want):
     assert plan.meter_bound == (int(want) if want else request_limit.NO_LIMIT)
 
 
-@pytest.mark.parametrize("limit,want", zip(CHOICES, ["60", "7", "500", "1000000"]))
+@pytest.mark.parametrize("limit,want", list(zip(CHOICES, ["60", "7", "500", "1000000"], strict=True)))
 def test_goose_and_openhands_are_given_it(tmp_path, limit, want):
     for entry_id in ("goose", "openhands"):
         plan = entry_run.load_runner(registry.get(entry_id)).prepare(
@@ -205,7 +205,7 @@ def test_goose_and_openhands_are_given_it(tmp_path, limit, want):
         assert got == want, entry_id
 
 
-@pytest.mark.parametrize("limit,want", zip(CHOICES, ["25", "7", "500", "1000000"]))
+@pytest.mark.parametrize("limit,want", list(zip(CHOICES, ["25", "7", "500", "1000000"], strict=True)))
 def test_browser_use_is_given_it_and_a_tasks_own_steps_stay_within_it(tmp_path, limit, want):
     runner = entry_run.load_runner(registry.get("browser-use"))
     ctx = _ctx(tmp_path, "browser-use", limit)
@@ -218,7 +218,7 @@ def test_browser_use_is_given_it_and_a_tasks_own_steps_stay_within_it(tmp_path, 
 
 
 @pytest.mark.parametrize("point", ["review", "build"])
-@pytest.mark.parametrize("limit,want", zip(CHOICES, ["40", "7", "500", None]))
+@pytest.mark.parametrize("limit,want", list(zip(CHOICES, ["40", "7", "500", None], strict=True)))
 def test_ralphs_claude_code_turns_are_given_it(tmp_path, limit, want, point):
     _needs("ralph-orchestrator", "claude-code")
     ctx = _ctx(tmp_path, "ralph-orchestrator", limit, point=point)
@@ -390,7 +390,7 @@ def test_a_steps_dollar_cap_stays_with_no_limit_of_requests(tmp_path, monkeypatc
     request_limit.save("none", confirmed=True)
     outcome, asked, got, _e, _c = _asked(tmp_path, monkeypatch, 40, cap={"max_usd": 1e-9})
     assert got == 1, (got, outcome)
-    assert "spending cap of $1e-09 is reached" in outcome.detail + asked["said"]
+    assert "spending cap of $1e-09 is reached" in outcome.detail + asked.get("said", "")
 
 
 # Its own client ended at its recommended limit, in words of its own: Haskap counted as many,
@@ -524,8 +524,15 @@ def test_an_entrys_page_says_what_recommended_is_and_where_it_is_not_counted():
     assert of("codex")["recommended"] == "no limit of requests"
     ralph = of("ralph-orchestrator")
     assert ralph["recommended"] == "40 for each of its agents' turns"
-    assert len(ralph["notes"]) == 1 and "does not count" in ralph["notes"][0]
-    assert "does not stop them" in of("bernstein")["notes"][0]
+    assert ralph["notes"] == [
+        "On a Claude plan, the limit applies to each agent's turn, not the whole run."]
+    # (Bernstein passes its own --max-turns to each agent: the sentence would not be true of it.)
+    assert of("bernstein")["notes"] == ["On a Claude plan, this limit does not apply: Bernstein "
+                                        "sets its own for each of its agents."]
+    # Nowhere else: every other project's requests are counted on every connection.
+    assert {i for i, e in registry.entries().items()
+            if (er.request_limit_of(e.manifest) or {}).get("notes")} == {
+                "ralph-orchestrator", "bernstein"}
     assert of("claude-code")["notes"] == [] and of("gascity")["notes"] == []
     pack = of("manim")["recommended"]
     assert pack.startswith("its host agent's own (") and "60" in pack

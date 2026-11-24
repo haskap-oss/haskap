@@ -8,15 +8,22 @@
 //   saves with GET and POST /api/request-limit. Works at 390px wide.
 
 const REQUEST_LIMIT_CSS = `
-.req-limit{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}
+.req-limit{flex-wrap:nowrap;min-width:0}
 .req-limit select{width:auto;max-width:100%;min-height:34px;font-size:13px}
 .req-limit input[type=number]{width:84px}
 .req-limit [hidden]{display:none}
 .req-limit-note{margin:4px 0 0;font-size:12.5px;color:var(--dim);overflow-wrap:anywhere}
-.req-limit-ctl{display:flex;flex-direction:column;gap:4px;min-width:0;max-width:100%}
-/* The status has a line of its own, kept while it says nothing, and is never what makes the
-   control wider: saving moves nothing. */
-.req-limit-ctl .set-status.set-status{display:block;margin:0;min-height:1.45em;width:0;min-width:100%;overflow-wrap:anywhere}
+/* What was saved, or why not, is said beside the control: in the room its row already leaves, so
+   nothing moves, and nothing is kept for it while it says nothing. */
+.req-limit-ctl{display:flex;align-items:center;gap:8px;min-width:0;max-width:100%}
+.req-limit-ctl .set-status{flex:0 1 auto;min-width:0}
+#request-limit{align-items:center}
+@media(min-width:621px){#request-limit .set-grow{flex:0 1 250px}
+  #request-limit .req-limit-ctl{flex:1 1 0;flex-direction:row-reverse}
+  #request-limit .req-limit-ctl .set-status{max-width:72px;text-align:right}}
+@media(max-width:620px){#request-limit .set-unit{display:none}
+  .req-limit-ctl{flex-wrap:wrap}
+  .cat-facts dd[data-part=catalog-request-limit]{grid-column:1/-1}}
 .req-limit-pop p{margin:0 0 10px}
 `;
 (() => { const s = document.createElement('style'); s.id = 'request-limit-css'; s.textContent = REQUEST_LIMIT_CSS; document.head.append(s); })();
@@ -46,14 +53,14 @@ function requestLimitConfirm(name, go, no){
   cancel.focus();
 }
 
-// The control: a menu (Recommended, A number, No limit, and for an entry Follow Settings), its
+// The control: a menu (Recommended, A number, No limit, and for an entry Default, the one in Settings), its
 // number, and a status line. o: {id, label, entry, name, value (null follows), all, recommended,
 // min, max, saved(answer)}.
 function requestLimitField(o){
   const box = el('div', 'set-field req-limit'); box.dataset.part = 'request-limit'; if (o.entry) box.dataset.entry = o.entry;
   const sel = el('select'); sel.id = o.id; sel.setAttribute('aria-label', o.label);
   const add = (v, words) => { const x = el('option', null, words); x.value = v; sel.append(x); };
-  if (o.entry) add('follow', 'Settings: ' + (typeof o.all === 'number' ? o.all.toLocaleString('en-US') : requestLimitWords(o.all)));
+  if (o.entry) add('follow', 'Default (' + (typeof o.all === 'number' ? o.all.toLocaleString('en-US') : requestLimitWords(o.all)) + ')');
   add('recommended', 'Recommended' + (o.recommended ? ' (' + o.recommended + ')' : ''));
   add('number', 'A number');
   add('none', 'No limit');
@@ -69,7 +76,7 @@ function requestLimitField(o){
     const r = await post('/api/request-limit', {entry: o.entry || '', value, confirm: !!confirm}).catch(e => ({ok: false, error: String(e.message || e)}));
     if (!r.ok) { status.textContent = 'Not saved: ' + (r.error || 'try again.'); show(); return; }
     now = value; show();
-    status.textContent = value === 'none' ? 'Saved: no limit of requests.' : value == null ? 'Saved: follows Settings.' : 'Saved: ' + requestLimitWords(value) + '.';
+    status.textContent = 'Saved.';
     if (o.saved) o.saved(value);
   };
   sel.onchange = () => {
@@ -80,18 +87,18 @@ function requestLimitField(o){
   };
   num.onchange = () => {
     const n = Number(num.value);
-    if (!num.value || !Number.isInteger(n) || n < o.min || n > o.max) { status.textContent = 'A whole number, ' + o.min + ' to ' + Number(o.max).toLocaleString('en-US') + '.'; return; }
+    if (!num.value || !Number.isInteger(n) || n < o.min || n > o.max) { status.textContent = o.min + ' to ' + Number(o.max).toLocaleString('en-US') + '.'; return; }
     save(n);
   };
   show();
-  const out = el('div', 'req-limit-ctl'); box.append(sel, num, unit); out.append(box, status);
+  const out = el('div', 'req-limit-ctl'); box.append(sel, num, ...(o.entry ? [] : [unit])); out.append(box, status);
   return out;
 }
 
 // Settings, Models (Usage and spending): the row for every entry.
 async function requestLimitRow(){
   const data = await api('/api/request-limit').catch(e => ({error: String(e)}));
-  const title = 'Model requests per run', say = 'When a run reaches this, Haskap stops it. Recommended is set for each open-source project.';
+  const title = 'Model requests per run', say = 'When a run reaches this, Haskap stops it. Recommended is set for each open-source project. A number here replaces every project’s recommended limit.';
   if (data.error) { const row = setRow(title, null, el('p', 'problem', 'Could not load this setting: ' + data.error)); row.id = 'request-limit'; return row; }
   const s = data.settings;
   const row = setRow(title, say, requestLimitField({id: 'request-limit-all', label: title, value: s.all, min: s.min, max: s.max}));

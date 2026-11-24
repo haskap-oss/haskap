@@ -735,10 +735,14 @@ def request_limit_of(m) -> dict | None:
         said = words(m)
         for c in m.models.connections:
             if modifiers._gated(m, c) and not modifiers._metered(m):
-                notes.append(f"On a {CONNECTION_WORDS.get(c, c)} its agents' requests go through "
-                             "Claude Code's own sign-in, which Haskap does not count: "
-                             + ("a number is given to each of its agents' turns."
-                                if m.limits is not None else "a number does not stop them."))
+                where = f"On a {CONNECTION_WORDS.get(c, c)}"
+                # (Its requests there go through Claude Code's own sign-in, uncounted: the
+                # number reaches each agent's turn, or, where the project sets its own for each
+                # of its agents, none of them.)
+                notes.append(f"{where}, the limit applies to each agent's turn, not the whole run."
+                             if m.limits is not None and m.limits.per == "agent" else
+                             f"{where}, this limit does not apply: {m.name} sets its own for "
+                             "each of its agents.")
     return {"own": s.entries.get(m.id), "all": s.all, "recommended": said, "notes": notes,
             "min": request_limit.MIN, "max": request_limit.MAX}
 

@@ -79,16 +79,18 @@ How many model requests one run of a catalog entry may make. You choose between 
 * **No limit**. Haskap asks you to confirm it first, because scheduled and Full auto runs go on
   with nobody watching. A plan whose run has no limit says so.
 
-Set it for every entry in **Settings > Models**, under **Usage and spending**, or for one entry in **Catalog > View
-workflow**, which wins. A step's own spending cap wins over both, higher or lower, and may be
-"none". A skill pack uses its own choice, then its host agent's. A saved agent's own limit only
-ever lowers the result. An adapter recommends a number and never caps yours.
+Set it for every entry in **Settings > Models**, under **Usage and spending**, or for one entry in
+**Catalog > View workflow** (which starts as **Default**, the one in Settings). A number in Settings
+replaces every entry's recommended one; an entry's own choice wins over it. A step's own spending
+cap wins over both, higher or lower, and may be "none". A skill pack uses its own choice, then its
+host agent's. A saved agent's own limit only ever lowers the result. An adapter recommends a number
+and never caps yours.
 
 A number is held at Haskap's model proxy for every entry that calls a model, and by Haskap's own
 count where an entry's requests go through Claude Code's sign-in (Claude Code and Gas City on a
 Claude plan). Bernstein and Ralph Orchestrator on a Claude plan are the exceptions: Haskap does
-not count those requests. Ralph gives the number to each of its agents' turns; for Bernstein it
-stops nothing. Their View workflow says so.
+not count those requests. Ralph gives the number to each of its agents' turns; Bernstein sets its
+own for each of its agents, so the number stops nothing there. Their View workflow says so.
 
 A run that stops at its limit names it and where to raise it. Time limits, the spending limit and
 a step's dollar cap hold whatever you choose, as do limits that are part of how an entry works

@@ -49,7 +49,7 @@ def test_the_build_entry_point_and_its_settings():
     with pytest.raises(ValueError, match="between 1 and"):
         r.build_settings("iterations: 99\nx")
     hat = r.Hat("build", "Build hats", "", "codex", "gpt-6-luna", "api_key")
-    cfg = r.build_config(hat, 600)
+    cfg = r.build_config(hat, 600, 40)
     assert cfg["cli"] == {"backend": "codex", "args": ["-m", "gpt-6-luna"]}
     assert "hats" not in cfg, "the hats are Ralph's own built-in collection"
     assert cfg["tasks"]["enabled"] and cfg["memories"]["enabled"]

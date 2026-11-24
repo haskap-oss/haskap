@@ -99,13 +99,14 @@ def test_every_entrys_limit_in_settings(journey, tmp_path):
                     text: document.querySelector('#request-limit').innerText}""")
         assert card["title"] == "Usage and spending" and card["rows"][:2] == ["key-cap", "request-limit"], card
         assert "When a run reaches this, Haskap stops it. Recommended is set for each open-source project." in card["text"]
+        assert "A number here replaces every project’s recommended limit." in card["text"]
         _fits(page, "settings")
         _choose(page, f, "number")
         assert not _shows(page, f)["hidden"]
         _number(page, f, 0)
-        assert "A whole number, 1 to 1,000,000." in _shows(page, f)["status"]
+        assert "1 to 1,000,000." in _shows(page, f)["status"]
         _number(page, f, 120)
-        assert _shows(page, f)["status"] == "Saved: 120 requests."
+        assert _shows(page, f)["status"] == "Saved."
         assert request_limit.current().all == 120
         _fits(page, "settings-number")
         # No limit asks first; Escape and Cancel put the number back.
@@ -123,7 +124,7 @@ def test_every_entrys_limit_in_settings(journey, tmp_path):
         _choose(page, f, "none")
         _fits(page, "confirm")
         page.js("document.querySelector('[data-part=request-limit-yes]').click();"
-                " await until(() => /no limit/.test(document.querySelector('#request-limit-all-status').textContent), 8000); return 1")
+                " await until(() => /Saved/.test(document.querySelector('#request-limit-all-status').textContent), 8000); return 1")
         assert request_limit.current().all == "none"
         _open_settings(page)
         got = _shows(page, f)
@@ -144,7 +145,7 @@ def test_one_entrys_limit_in_its_view_workflow(journey, tmp_path):
         _open_entry(page, "goose")
         got = _shows(page, f)
         assert got["value"] == "follow" and got["options"] == [
-            "Settings: 90", "Recommended (60)", "A number", "No limit"], got
+            "Default (90)", "Recommended (60)", "A number", "No limit"], got
         _fits(page, "entry")
         _choose(page, f, "number")
         _number(page, f, 300)
@@ -157,21 +158,50 @@ def test_one_entrys_limit_in_its_view_workflow(journey, tmp_path):
         assert "A run of goose may then ask" in page.js(
             "return document.querySelector('[data-part=request-limit-confirm]').textContent")
         page.js("document.querySelector('[data-part=request-limit-yes]').click();"
-                f" await until(() => /no limit/.test(document.querySelector('#{f}-status').textContent), 8000); return 1")
+                f" await until(() => /Saved/.test(document.querySelector('#{f}-status').textContent), 8000); return 1")
         assert request_limit.current().entries == {"goose": "none"}
         _choose(page, f, "follow")
-        page.js(f"await until(() => /follows Settings/.test(document.querySelector('#{f}-status').textContent), 8000); return 1")
+        page.js(f"await until(() => /Saved/.test(document.querySelector('#{f}-status').textContent), 8000); return 1")
         assert request_limit.current().entries == {}
         # Where Haskap cannot count them, said beside it; none for one that calls no model.
         _open_entry(page, "ralph-orchestrator")
         said = page.js(
             "return document.querySelector('[data-part=catalog-request-limit]').textContent")
-        assert "does not count" in said
+        assert "On a Claude plan, the limit applies to each agent's turn, not the whole run." in said
         assert "Recommended: 40 for each of its agents' turns." in said
         _fits(page, "entry-note")
         page.js("""location.hash = '#settings/look'; await new Promise(r => setTimeout(r, 300)); location.hash = '#catalog/mermaid-cli';
             await until(() => document.querySelector('[data-part=entry-workflow-sheet][data-entry=mermaid-cli]'), 15000); return 1""")
         assert page.js("return !document.querySelector('[data-part=request-limit]')")
+        assert not page.errors, page.errors
+    finally:
+        page.close()
+
+
+# What the menu says when it follows Settings, whole at a phone's width for each choice there (its
+# longest words included), and a message beside it moves nothing.
+@pytest.mark.parametrize("every,words", [("recommended", "Default (Recommended)"),
+                                         ("none", "Default (No limit)"),
+                                         (1_000_000, "Default (1,000,000)")])
+def test_the_default_is_whole_on_a_phone(journey, tmp_path, every, words):
+    request_limit.save(every, confirmed=True)
+    page = _page(journey, tmp_path)
+    f = "request-limit-goose"
+    try:
+        page.size(390, 844)
+        _open_entry(page, "goose")
+        assert _shows(page, f)["options"][0] == words
+        got = page.js(f"""const s = document.querySelector('#{f}'), c = s.cloneNode(true);
+            c.style.maxWidth = 'none'; c.style.position = 'absolute'; c.style.visibility = 'hidden'; s.parentNode.append(c); c.value = 'follow';
+            const want = c.offsetWidth; c.remove();
+            const st = document.querySelector('#{f}-status'), box = s.closest('dd').getBoundingClientRect();
+            const before = [s.getBoundingClientRect().left, s.getBoundingClientRect().top, box.height];
+            st.textContent = 'Saved.';
+            const after = [s.getBoundingClientRect().left, s.getBoundingClientRect().top, s.closest('dd').getBoundingClientRect().height];
+            const line = Math.abs((st.getBoundingClientRect().top + st.getBoundingClientRect().bottom) / 2 - (s.getBoundingClientRect().top + s.getBoundingClientRect().bottom) / 2);
+            return {{want, has: s.offsetWidth, before, after, line}}""")
+        assert got["has"] >= got["want"], got
+        assert got["before"] == got["after"] and got["line"] <= 2, got
         assert not page.errors, page.errors
     finally:
         page.close()
