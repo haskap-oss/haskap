@@ -308,3 +308,6 @@ def test_on_the_claude_plan_it_is_given_the_plans_own_model_id(tmp_path, monkeyp
                               proxy_token=HOST, skills=(), pack=None)
     argv = list(runner.RUNNER.prepare(ctx).argv)
     assert argv[argv.index("--model") + 1] == "claude-haiku-5-5"
+    # Its temporary folder is the step's own, never /tmp/claude-<uid>.
+    plan = runner.RUNNER.prepare(ctx)
+    assert plan.env["CLAUDE_CODE_TMPDIR"] == str(ctx.scratch)

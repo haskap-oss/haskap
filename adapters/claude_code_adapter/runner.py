@@ -264,6 +264,10 @@ class _Runner:
         # Haskap's own Claude Code sessions have its built-in sub-agents off; an entry's are on.
         quiet = {k: v for k, v in cc.QUIET.items() if k != BUILTIN_AGENTS_OFF}
         env = {**quiet, "HOME": str(home), "TMPDIR": str(ctx.scratch), "LANG": "C.UTF-8",
+               # Its own temporary folder (claude-<uid>), which it otherwise makes in /tmp
+               # whatever TMPDIR says: on a Mac /tmp/claude-<uid> is the person's own Claude
+               # Code's, which the jail does not give it.
+               "CLAUDE_CODE_TMPDIR": str(ctx.scratch),
                "PULSE_RUNTIME_PATH": str(ctx.scratch / "pulse"),
                "TERM": "dumb", "NO_COLOR": "1", "HASKAP_STREAM": str(stream),
                "CLAUDE_CODE_DISABLE_TERMINAL_TITLE": "1",
