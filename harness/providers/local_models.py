@@ -324,3 +324,129 @@ def check(address: str | None = None, names=None, key: str | None = None,
     missing = [n for n in wanted if n not in served]
     return {"ok": not missing, "served": served, "missing": missing,
             "reason": (f"the server does not list {', '.join(missing)}" if missing else "")}
+
+
+# Returns: The context window, in tokens, model ``name`` is served with (0 when it cannot be
+#   told): for a model Haskap runs, the context it starts its server with (the catalogue's
+#   ``context``, harness.local_llm.catalogue); for the person's own server, what it reports,
+#   asked with the saved key and following no redirect: the model's row in its list (GET
+#   <address>/models): vLLM's ``max_model_len``, llama.cpp's server's ``meta.n_ctx`` (the
+#   context it runs with, not ``n_ctx_train``); else llama.cpp's ``n_ctx`` (GET <root>/props).
+#   Ollama reports none (it cuts a longer prompt to its own context): 0.
+def context(name: str, timeout: float = CHECK_TIMEOUT) -> int:
+    s = load()
+    if s is None:
+        return 0
+    if s.managed:
+        from harness.local_llm import catalogue
+
+        m = next((m for r in catalogue.runtimes() for m in r.models
+                  if m.id == s.managed and m.served == name), None)
+        return int(m.context) if m is not None else 0
+    if not s.address:
+        return 0
+    from harness.providers import wire
+    from harness.runtime import egress_guard, provider_keys
+
+    key, _ = provider_keys.effective_key(ADAPTER)
+
+    def get(url: str):
+        req = urllib.request.Request(url, method="GET")
+        req.add_header("User-Agent", wire.user_agent())
+        if key:
+            req.add_header("Authorization", f"Bearer {key}")
+        try:
+            with egress_guard.urlopen(req, timeout=timeout, redirects=False) as r:
+                return json.loads(r.read() or b"{}")
+        except (urllib.error.URLError, OSError, ValueError):
+            return None
+
+    listed = get(s.address + "/models")
+    for row in (listed.get("data") or ()) if isinstance(listed, dict) else ():
+        if not isinstance(row, dict) or row.get("id") != name:
+            continue
+        for n in (row.get("max_model_len"), (row.get("meta") or {}).get("n_ctx")):
+            if isinstance(n, int) and n > 0:
+                return n
+    props = get(s.address.removesuffix("/v1") + "/props")
+    n = ((props.get("default_generation_settings") or {}).get("n_ctx")
+         if isinstance(props, dict) else None)
+    return n if isinstance(n, int) and n > 0 else 0
+
+
+# vLLM's reasoning parsers whose thinking is marked by a start and an end token, so that the
+# pinned vLLM honours a request's thinking_token_budget (vllm/config/reasoning.py: reasoning is
+# on only when the parser's tokens are found): the pinned catalogue's Qwen models' parser.
+VLLM_BUDGET_PARSERS = frozenset({"qwen3"})
+# llama.cpp's server lists its models as owned by "llamacpp" (GET <address>/models).
+_LLAMA_CPP_OWNER = "llamacpp"
+_BUDGET_SEEN: dict[str, tuple[float, str]] = {}
+_BUDGET_FOR = 300.0
+
+
+# Returns: The request field the local server reads as a cap on a model's thinking, in tokens
+#   ("" when it reads none, or which server it is cannot be told): llama.cpp's server's
+#   thinking_budget_tokens (a model Haskap runs on it, or the person's own server whose model
+#   list says llama.cpp); vLLM's thinking_token_budget for a model Haskap runs with a parser of
+#   VLLM_BUDGET_PARSERS. Ollama reads none. The person's server's answer is kept for
+#   _BUDGET_FOR seconds.
+def thinking_budget_field() -> str:
+    import time
+
+    s = load()
+    if s is None:
+        return ""
+    if s.managed:
+        from harness.local_llm import server
+
+        r, m = server.picked()
+        if r is None or m is None:
+            return ""
+        if r.id == "llama_cpp":
+            return "thinking_budget_tokens"
+        if r.id == "vllm" and m.reasoning_parser in VLLM_BUDGET_PARSERS:
+            return "thinking_token_budget"
+        return ""
+    if not s.address:
+        return ""
+    seen = _BUDGET_SEEN.get(s.address)
+    if seen is not None and time.monotonic() - seen[0] < _BUDGET_FOR:
+        return seen[1]
+    from harness.providers import wire
+    from harness.runtime import egress_guard, provider_keys
+
+    key, _ = provider_keys.effective_key(ADAPTER)
+    req = urllib.request.Request(s.address + "/models", method="GET")
+    req.add_header("User-Agent", wire.user_agent())
+    if key:
+        req.add_header("Authorization", f"Bearer {key}")
+    field = ""
+    try:
+        with egress_guard.urlopen(req, timeout=3.0, redirects=False) as r:
+            doc = json.loads(r.read() or b"{}")
+        rows = doc.get("data") if isinstance(doc, dict) else None
+        if any(isinstance(x, dict) and x.get("owned_by") == _LLAMA_CPP_OWNER for x in rows or ()):
+            field = "thinking_budget_tokens"
+    except (urllib.error.URLError, OSError, ValueError):
+        pass
+    _BUDGET_SEEN[s.address] = (time.monotonic(), field)
+    return field
+
+
+_WINDOW_SEEN: dict[tuple, tuple[float, int]] = {}
+
+
+# Returns: The smallest context window of the connection's models (context; 0 when none can be
+#   told), kept for _BUDGET_FOR seconds.
+def window() -> int:
+    import time
+
+    s = load()
+    if s is None:
+        return 0
+    key = (s.address, s.managed, s.models)
+    seen = _WINDOW_SEEN.get(key)
+    if seen is None or time.monotonic() - seen[0] >= _BUDGET_FOR:
+        known = [n for n in (context(m, timeout=3.0) for m in s.models) if n]
+        seen = _WINDOW_SEEN[key] = (time.monotonic(), min(known, default=0))
+    return seen[1]

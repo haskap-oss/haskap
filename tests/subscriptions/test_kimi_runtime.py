@@ -801,3 +801,25 @@ def test_on_kimi_sign_in_a_role_has_the_api_step_bound_unless_the_environment_se
 def test_a_turns_end_is_classified_from_the_clis_own_record(journal, rpc, kind, code):
     f = kimi_runtime.classify_turn(journal, rpc)
     assert (f.kind, f.code) == (kind, code)
+
+
+# A re-hosted entry's client names its model bare ("kimi-for-coding"), and the CLI lists each
+# model under its provider ("kimi-code/kimi-for-coding"): the one listed model of that name is
+# set; a name that matches none, or more than one, is refused as before.
+def test_a_bare_model_name_is_the_one_the_cli_lists_under_its_provider():
+    rt = kimi_runtime.AcpRuntime.__new__(kimi_runtime.AcpRuntime)
+    sent = []
+    rt.request = lambda method, params, **kw: sent.append((method, params)) or {}
+    opened = {"configOptions": [{"id": "model", "options": [
+        {"value": "kimi-code/kimi-for-coding"}, {"value": "kimi-code/k3"}]}]}
+    rt._configure("s1", "kimi-for-coding", opened)
+    assert sent[-1] == ("session/set_config_option", {"sessionId": "s1", "configId": "model",
+                                                      "value": "kimi-code/kimi-for-coding"})
+    rt._configure("s1", "kimi-code/k3", opened)
+    assert sent[-1][1]["value"] == "kimi-code/k3"
+    with pytest.raises(kimi_runtime.RpcError):
+        rt._configure("s1", "kimi-k9", opened)
+    twice = {"configOptions": [{"id": "model", "options": [
+        {"value": "kimi-code/k3"}, {"value": "other/k3"}]}]}
+    with pytest.raises(kimi_runtime.RpcError):
+        rt._configure("s1", "k3", twice)

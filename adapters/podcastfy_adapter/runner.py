@@ -256,6 +256,13 @@ def conversation(req: dict) -> dict:
     return out
 
 
+# The name Podcastfy is given for a model with "gemini" in its own, which it would send to
+# Google's own address by that name alone (content_generator.LLMBackend), whatever connection
+# serves it (a Gemini key, OpenRouter, a Copilot plan): the proxy reads it back as the run's
+# model on this run's grant alone (LaunchPlan.model_names).
+MODEL_NAME = "haskap-run-model"
+
+
 class _Runner:
 
     # Returns: The launch of the shim, which reads the pages, serves Kokoro and the prompts, and
@@ -282,6 +289,7 @@ class _Runner:
             raise ValueError("it reads pages through Haskap's fetch, which this run does not "
                              "have" + (f": {ctx.search_refusal}" if ctx.search_refusal else ""))
         bare = ctx.model.split("/", 1)[1] if "/" in ctx.model else ctx.model
+        named = MODEL_NAME if "gemini" in bare.lower() else bare
         request = {"urls": req["urls"], "notes": req["notes"],
                    "pdfs": [str(p) for p in pdfs], "texts": [str(p) for p in texts],
                    "images": [str(p) for p in images], "topic": req["topic"],
@@ -289,7 +297,7 @@ class _Runner:
                    "voices": req["voices"], "tts": req["tts"], "longform": req["longform"],
                    "transcript_only": req["transcript_only"],
                    "conversation": conversation(req),
-                   "model": f"litellm_proxy/{bare}", "key_label": "LITELLM_PROXY_API_KEY"}
+                   "model": f"litellm_proxy/{named}", "key_label": "LITELLM_PROXY_API_KEY"}
         work = ctx.scratch / "podcastfy"
         work.mkdir(parents=True, exist_ok=True)
         # Its package writes its sound's temporary files inside its own folder
@@ -365,7 +373,8 @@ class _Runner:
         # With Haskap's grant guard in its process: no program it starts holds, or can read,
         # the grant token (it runs no command or code of its model's).
         return grant_env.guard_python(LaunchPlan(argv=tuple(argv), env=env, chdir=work,
-                          ro=tuple(dict.fromkeys(ro)), rw=(ctx.outputs_dir, ctx.scratch)))
+                          ro=tuple(dict.fromkeys(ro)), rw=(ctx.outputs_dir, ctx.scratch),
+                          model_names={named: bare} if named != bare else {}))
 
     # Returns: Completed when it made the podcast (or its transcript, when only that was
     #   asked); failed with its reason otherwise.

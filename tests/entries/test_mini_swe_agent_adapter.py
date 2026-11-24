@@ -114,3 +114,22 @@ def test_it_runs_jailed_makes_a_change_and_is_refused_a_risky_command(tmp_path):
     assert all(s["auth"].startswith("Bearer hx-") for s in seen)
     told = json.dumps(seen[2]["body"]["messages"])
     assert "did not allow this command" in told
+
+
+# It exits 0 however it ended: only a run its own trajectory says was submitted is said to be (a
+# model that kept answering without its tool ends in RepeatedFormatError, said plainly).
+def test_a_run_that_submitted_nothing_is_not_reported_as_submitted(tmp_path):
+    import json
+    from types import SimpleNamespace
+
+    from adapters.mini_swe_agent_adapter import runner
+
+    ctx = SimpleNamespace(outputs_dir=tmp_path)
+    said = {}
+    for how in ("Submitted", "RepeatedFormatError", "LimitsExceeded"):
+        (tmp_path / "trajectory.traj.json").write_text(json.dumps({"info": {"exit_status": how}}))
+        out = runner.RUNNER.interpret(ctx, 0, (), ())
+        said[how] = (out.status, out.detail)
+    assert said["Submitted"] == ("completed", "mini-swe-agent finished and submitted its work.")
+    for how in ("RepeatedFormatError", "LimitsExceeded"):
+        assert said[how][0] == "completed" and "without submitting" in said[how][1], said

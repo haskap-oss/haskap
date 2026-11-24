@@ -1619,6 +1619,8 @@ local_models:
           gpu_mb: 4096
           context: 32768
           native_context: 262144
+          tool_parser: qwen3_coder             # the pinned vLLM's names (vllm/tool_parsers, vllm/reasoning): its chat template writes <tool_call><function=...><parameter=...>
+          reasoning_parser: qwen3
           files:
             - {path: LICENSE, size: 11544, sha256: bbedc3fda3305820b977265f01b8619d87570a6739de3a5582c3464840f1e57a}
             - {path: chat_template.jinja, size: 7755, sha256: 273d8e0e683b885071fb17e08d71e5f2a5ddfb5309756181681de4f5a1822d80}
@@ -1643,6 +1645,8 @@ local_models:
           gpu_mb: 12288
           context: 32768
           native_context: 262144
+          tool_parser: qwen3_coder             # the pinned vLLM's names (vllm/tool_parsers, vllm/reasoning): its chat template writes <tool_call><function=...><parameter=...>
+          reasoning_parser: qwen3
           files:
             - {path: LICENSE, size: 11544, sha256: bbedc3fda3305820b977265f01b8619d87570a6739de3a5582c3464840f1e57a}
             - {path: chat_template.jinja, size: 7756, sha256: a4aee8afcf2e0711942cf848899be66016f8d14a889ff9ede07bca099c28f715}
@@ -1668,6 +1672,8 @@ local_models:
           gpu_mb: 22528
           context: 32768
           native_context: 262144
+          tool_parser: qwen3_coder             # the pinned vLLM's names (vllm/tool_parsers, vllm/reasoning): its chat template writes <tool_call><function=...><parameter=...>
+          reasoning_parser: qwen3
           files:
             - {path: LICENSE, size: 11544, sha256: bbedc3fda3305820b977265f01b8619d87570a6739de3a5582c3464840f1e57a}
             - {path: chat_template.jinja, size: 7756, sha256: a4aee8afcf2e0711942cf848899be66016f8d14a889ff9ede07bca099c28f715}
@@ -1695,6 +1701,8 @@ local_models:
           gpu_mb: 16384
           context: 32768
           native_context: 131072
+          tool_parser: openai             # the pinned vLLM's names (vllm/tool_parsers, vllm/reasoning): harmony
+          reasoning_parser: openai_gptoss
           files:
             - {path: LICENSE, size: 11357, sha256: 58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd}
             - {path: USAGE_POLICY, size: 200, sha256: d6387ef7985019c45db8d9801e6ac5fd9f98f02b9f1c56f8c5af80c3e8f385d0}

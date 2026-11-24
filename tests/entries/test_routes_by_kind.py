@@ -37,7 +37,9 @@ KEYS = {"ANTHROPIC_API_KEY": "sk-ant-fixture-never-real-0123456789",
         "OPENAI_API_KEY": "sk-fixture-never-real-0123456789abcd",
         "OPENROUTER_API_KEY": OPENROUTER_KEY,
         "ZAI_API_KEY": "zai-api-fixture-never-real-0123456789",
-        "KIMI_API_KEY": "sk-kimi-fixture-never-real-0123456789"}
+        "KIMI_API_KEY": "sk-kimi-fixture-never-real-0123456789",
+        "GEMINI_API_KEY": "gemini-fixture-never-real-0123456789",
+        "DASHSCOPE_API_KEY": "sk-dashscope-fixture-never-real-0123456789"}
 # Each route: (connection kind, provider route, a model on it).
 ROUTES = {
     "anthropic-key": ("api_key", "anthropic", "anthropic/claude-haiku-4-5"),
@@ -46,6 +48,8 @@ ROUTES = {
     # Z.ai's pay-per-use GLM API: Chat Completions only, sent with max_tokens.
     "glm-key": ("api_key", "glm", "glm/glm-5.3"),
     "kimi-key": ("api_key", "kimi", "kimi/kimi-k3"),
+    "gemini-key": ("api_key", "gemini", "gemini/gemini-3-flash"),
+    "qwen-key": ("api_key", "qwen", "qwen/qwen3-coder-plus"),
     "kimi-plan": ("kimi_sub", "kimi-code", "kimi-code/kimi-for-coding"),
     "glm-plan": ("glm_sub", "glm-coding", "glm-coding/glm-5.3"),
     "local": ("local", "local", "local/qwen3-coder:30b"),
@@ -53,9 +57,11 @@ ROUTES = {
     # re-hosted through the plan's runtime).
     "claude-plan": ("claude_sub", "claude-code", "claude-code/claude-haiku-5-5"),
     "chatgpt-plan": ("chatgpt_sub", "chatgpt", "chatgpt/gpt-6-luna"),
+    # A GitHub Copilot plan: every entry re-hosted through the pinned GitHub Copilot CLI.
+    "copilot-plan": ("copilot_sub", "copilot", "copilot/gpt-5.5"),
 }
-# One entry of each kind, on each route (Codex for the OpenAI key: Claude Code speaks only
-# Messages, which an OpenAI key does not).
+# One entry of each kind, on each route (Codex for the OpenAI key, where it is the agent that
+# key's provider speaks; Claude Code there too, translated, below).
 KINDS = {"host-agent": "claude-code", "own-client": "mini-swe-agent",
          "skill-pack": "marketing-skills", "orchestrator": "bernstein"}
 CASES = [(kind, entry_id if not (route == "openai-key" and kind == "host-agent") else "codex",
@@ -68,6 +74,10 @@ CASES += [("host-agent", "codex", "glm-key"), ("host-agent", "codex", "kimi-key"
 CASES += [("host-agent", "codex", "anthropic-key"), ("host-agent", "claude-code", "openai-key")]
 # Codex on the plans (its own client on the ChatGPT plan; re-hosted on the Claude plan).
 CASES += [("host-agent", "codex", "claude-plan"), ("host-agent", "codex", "chatgpt-plan")]
+# Across the two families on a key: Codex's Responses on an Anthropic key (sent as Messages)
+# and Claude Code's Messages on an OpenAI key (sent as Chat Completions), each translated by
+# Haskap's proxy (harness.providers.translation), never moved to another model.
+CASES += [("host-agent", "codex", "anthropic-key"), ("host-agent", "claude-code", "openai-key")]
 
 
 # The stand-in for every provider at once: Messages, Chat Completions and the Responses API,
@@ -123,13 +133,14 @@ def stand_in(monkeypatch):
     base = f"http://127.0.0.1:{srv.server_address[1]}"
     Provider.base = base
     for route, path in (("anthropic", ""), ("openai", "/v1"), ("openrouter", "/api/v1"),
-                        ("glm", "/api/paas/v4"), ("kimi", "/v1")):
+                        ("glm", "/api/paas/v4"), ("kimi", "/v1"),
+                        ("gemini", "/v1beta/openai"), ("qwen", "/compatible-mode/v1")):
         monkeypatch.setitem(proxy.UPSTREAM, route, base + path)
     local_models.save(base + "/v1", ["qwen3-coder:30b"])
 
     # Each connection is on and allowed; a plan's is a subscription.
     def decide(route, **_kw):
-        sub = route in ("kimi-code", "glm-coding", "claude-code", "chatgpt")
+        sub = route in ("kimi-code", "glm-coding", "claude-code", "chatgpt", "copilot")
         return SimpleNamespace(ok=True, billing="subscription" if sub else "api", state="on",
                                reason="", code="")
 
@@ -161,7 +172,15 @@ def _installed(entry_id: str) -> bool:
 # The entry point whose requests are the model's, where the entry's first makes none.
 MODEL_POINT = {"pynguin": "generate-with-model"}
 # A task an entry reads as settings, not prose.
-SETTINGS_TASK = {"auto-editor": "margin: 0.1s\n"}
+SETTINGS_TASK = {"auto-editor": "margin: 0.1s\n",
+                 # The translators need the language to translate into, each as it reads it.
+                 "videolingo": "target: French\n",
+                 "pdf-math-translate": "Translate it into French.\n"}
+# A minimal PDF (one empty page) for the entries that read one from the working copy.
+PDF = (b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n"
+       b"2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n"
+       b"3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]>>endobj\n"
+       b"trailer<</Root 1 0 R>>\n%%EOF\n")
 
 
 def _context(entry_id: str, connection: str, model: str, tmp_path: Path, token: str):
@@ -175,14 +194,18 @@ def _context(entry_id: str, connection: str, model: str, tmp_path: Path, token: 
     for d in ("ws", "out", "scratch"):
         (tmp_path / d).mkdir(exist_ok=True)
     # What entries read from their working copy: an image, a clip, a paper, an evaluator, a
-    # data file, a Python module, a D2 file, a Mermaid file and a page; and each input the entry point needs, as a file.
+    # data file, a Python module, a D2, Mermaid and DOT file, a web page and a PDF; and each
+    # input the entry point needs, as a file.
     for name, text in (("image.png", "x"), ("clip.mp4", "x"), ("paper.md", "A paper.\n"),
                        ("evaluate.py", "def evaluate():\n    return 1\n"),
                        ("initial.py", "def solve():\n    return 1\n"),
                        ("data.csv", "a,b\n1,2\n"), ("mod.py", "def f():\n    return 1\n"),
                        ("g.d2", "a -> b\n"), ("g.mmd", "graph TD\n  a --> b\n"),
-                       ("index.html", "<!doctype html><title>t</title><p>Hello</p>\n")):
+                       ("g.dot", "digraph { a -> b }\n"),
+                       ("index.html", ("<!doctype html><html lang=en><title>Page</title>"
+                                       "<p>Hello.</p></html>\n"))):
         (tmp_path / "ws" / name).write_text(text)
+    (tmp_path / "ws" / "doc.pdf").write_bytes(PDF)
     inputs = {}
     for port in point.inputs:
         if port.required or port.name == "task":
@@ -306,9 +329,10 @@ def check_cell(stand_in, tmp_path, monkeypatch, entry_id: str, route: str) -> No
     assert token not in json.dumps(sent)
     want = {"anthropic": KEYS["ANTHROPIC_API_KEY"], "openai": KEYS["OPENAI_API_KEY"],
             "openrouter": OPENROUTER_KEY, "glm": KEYS["ZAI_API_KEY"],
-            "kimi": KEYS["KIMI_API_KEY"], "chatgpt": PLAN_TOKEN, "local": ""}[provider]
+            "kimi": KEYS["KIMI_API_KEY"], "gemini": KEYS["GEMINI_API_KEY"],
+            "qwen": KEYS["DASHSCOPE_API_KEY"], "chatgpt": PLAN_TOKEN, "local": ""}[provider]
     assert (want in auth) if want else auth == "", (route, auth)
-    if provider in ("openrouter", "local", "glm", "kimi"):
+    if provider in ("openrouter", "local", "glm", "kimi", "gemini", "qwen"):
         assert sent["path"].endswith("/chat/completions")
     if provider == "chatgpt":
         # The plan's own client's request, relayed with the plan's token.
@@ -373,19 +397,340 @@ def test_a_messages_or_responses_client_on_a_chat_only_key_is_translated(stand_i
     assert all(key in s["headers"].get("Authorization", "") for s in Provider.seen)
 
 
-# Boundary: the real proxy. On an Anthropic key (Messages only), an entry's Responses requests
-# (Codex's) are sent as Messages with the key and answered as the Responses API: one
-# connection is enough for every entry that takes an API key.
-def test_a_responses_client_on_an_anthropic_key_is_translated(stand_in):
+# Boundary: the real proxy. A client on a key whose provider does not speak its protocol, across
+# the two families (Codex's Responses API on an Anthropic key, which speaks only Messages;
+# Claude Code's Messages on an OpenAI key), is translated into one the provider speaks, with the
+# route's own key, and answered in the client's own protocol, whole or streamed as it asked.
+@pytest.mark.parametrize("protocol,provider,model,sent_path,kind", [
+    ("openai-responses", "anthropic", "anthropic/claude-haiku-4-5", "messages", "response"),
+    ("anthropic-messages", "openai", "openai/gpt-5.5", "completions", "message"),
+])
+@pytest.mark.parametrize("stream", [False, True])
+def test_a_client_on_a_key_of_the_other_family_is_translated(stand_in, protocol, provider, model,
+                                                            sent_path, kind, stream):
     Provider.seen = []
     with proxy.Proxy(dict(KEYS), generations={}) as p:
-        token, _ = p.state.mint(role="entry:x", entry_id="x", adapter="anthropic",
-                                call_id="call-r")
-        status, answer = _post(p, token, *_request("openai-responses",
-                                                   "anthropic/claude-haiku-4-5"))
-        assert status == 200 and answer.get("object") == "response", answer
-        assert "stand-in ok" in json.dumps(answer)
+        token, _ = p.state.mint(role="entry:x", entry_id="x", adapter=provider,
+                                call_id="call-" + kind)
+        path, body = _request(protocol, model)
+        req = urllib.request.Request(
+            p.base_url + path, data=json.dumps({**body, "stream": stream}).encode(),
+            headers={"Authorization": f"Bearer {token}", "x-api-key": token,
+                     "Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            status, kind_header, out = r.status, r.headers.get("Content-Type"), r.read().decode()
+        call = p.state.calls[-1]
+    assert status == 200 and "stand-in ok" in out, out
+    if stream:
+        assert kind_header == "text/event-stream"
+        assert ("response.completed" if kind == "response" else "message_stop") in out, out
+    else:
+        assert json.loads(out).get("type", json.loads(out).get("object")) == kind, out
     (sent,) = Provider.seen
-    assert sent["path"].endswith("/messages"), sent["path"]
-    assert KEYS["ANTHROPIC_API_KEY"] in json.dumps(sent["headers"])
-    assert sent["body"]["messages"] and sent["body"]["max_tokens"]
+    assert sent["path"].rsplit("/", 1)[-1] == sent_path, sent["path"]
+    assert sent["body"].get("stream") is not True
+    headers = {k.lower(): v for k, v in sent["headers"].items()}
+    want = KEYS["ANTHROPIC_API_KEY" if provider == "anthropic" else "OPENAI_API_KEY"]
+    assert want in headers.get("authorization", "") + headers.get("x-api-key", "")
+    assert token not in json.dumps(sent)
+    assert call.provider == provider and call.status == 200 and call.billing == "api", call
+
+
+# Boundary: the real proxy. A Codex turn as Codex sends it (its instructions, a function tool and
+# its freeform apply_patch tool, reasoning and include fields, the earlier call and its output)
+# on an Anthropic key: sent as one Messages request (its tools as Anthropic tools, the call and
+# result as tool_use and tool_result), and the model's tool call back as Codex's own items: a
+# custom_tool_call carrying apply_patch's raw text.
+def test_a_codex_turn_with_tools_on_an_anthropic_key(stand_in, monkeypatch):
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)))
+        Provider.seen.append({"path": self.path, "body": body})
+        out = json.dumps({"id": "m2", "type": "message", "role": "assistant",
+                          "model": body["model"], "stop_reason": "tool_use",
+                          "content": [{"type": "text", "text": "Patching."},
+                                      {"type": "tool_use", "id": "toolu_1", "name": "apply_patch",
+                                       "input": {"input": "*** Begin Patch\n*** End Patch"}}],
+                          "usage": {"input_tokens": 40, "output_tokens": 9}}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(out)))
+        self.end_headers()
+        self.wfile.write(out)
+
+    monkeypatch.setattr(Provider, "do_POST", do_POST)
+    Provider.seen = []
+    turn = {"model": "claude-haiku-4-5", "instructions": "You are Codex.", "stream": True,
+            "reasoning": {"effort": "medium", "summary": "auto"}, "store": False,
+            "include": ["reasoning.encrypted_content"], "parallel_tool_calls": False,
+            "tool_choice": "auto",
+            "tools": [{"type": "function", "name": "shell", "description": "Run a command",
+                       "strict": False, "parameters": {
+                           "type": "object", "properties": {"command": {
+                               "type": "array", "items": {"type": "string"}}},
+                           "required": ["command"]}},
+                      {"type": "custom", "name": "apply_patch", "description": "Patch files",
+                       "format": {"type": "grammar", "syntax": "lark",
+                                  "definition": "start: /.+/"}}],
+            "input": [{"type": "message", "role": "user",
+                       "content": [{"type": "input_text", "text": "Fix the bug."}]},
+                      {"type": "function_call", "call_id": "call_1", "name": "shell",
+                       "arguments": json.dumps({"command": ["cat", "a.py"]})},
+                      {"type": "function_call_output", "call_id": "call_1",
+                       "output": "print(1"}]}
+    with proxy.Proxy(dict(KEYS), generations={}) as p:
+        token, _ = p.state.mint(role="entry:codex", entry_id="codex", adapter="anthropic",
+                                call_id="call-codex")
+        req = urllib.request.Request(p.base_url + "/responses", data=json.dumps(turn).encode(),
+                                     headers={"Authorization": f"Bearer {token}",
+                                              "Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            out = r.read().decode()
+    (sent,) = Provider.seen
+    assert sent["path"].endswith("/v1/messages")
+    body = sent["body"]
+    assert "You are Codex." in json.dumps(body.get("system"))
+    assert {t["name"] for t in body["tools"]} == {"shell", "apply_patch"}
+    blocks = [b for m in body["messages"] for b in m["content"] if isinstance(b, dict)]
+    assert any(b["type"] == "tool_use" and b["id"] == "call_1" for b in blocks), body
+    assert any(b["type"] == "tool_result" and b["tool_use_id"] == "call_1" for b in blocks), body
+    assert "response.completed" in out and "custom_tool_call" in out, out
+    assert "*** Begin Patch" in out and "Patching." in out, out
+
+
+# Boundary: the real proxy. On a local server, whose model's own chat template renders the
+# messages (Qwen3.5's refuses any system message but one, first: llama.cpp and vLLM answer 500),
+# a request as Pydantic AI sends it (browser-use's: its instructions as two system messages) is
+# sent with one system message, first, holding both texts in order; a later system message is
+# sent as a user message where it was. On an OpenAI key the request is sent as it came.
+def test_a_local_server_gets_one_system_message_first(stand_in):
+    messages = [{"role": "system", "content": "You are a browser agent."},
+                {"role": "system", "content": [{"type": "text", "text": "Answer briefly."}]},
+                {"role": "user", "content": "hi"},
+                {"role": "assistant", "content": "ok"},
+                {"role": "developer", "content": "Five steps left."},
+                {"role": "user", "content": "go on"}]
+    Provider.seen = []
+    with proxy.Proxy(dict(KEYS), generations={}) as p:
+        for provider, model in (("local", "qwen3-coder:30b"), ("openai", "gpt-5.5")):
+            token, _ = p.state.mint(role="entry:x", entry_id="x", adapter=provider,
+                                    call_id="call-" + provider)
+            status, answer = _post(p, token, "/chat/completions",
+                                   {"model": model, "messages": messages})
+            assert status == 200 and "stand-in ok" in json.dumps(answer), answer
+    local, openai = (s["body"]["messages"] for s in Provider.seen)
+    assert local == [{"role": "system", "content": "You are a browser agent.\n\nAnswer briefly."},
+                     {"role": "user", "content": "hi"},
+                     {"role": "assistant", "content": "ok"},
+                     {"role": "user", "content": "Five steps left."},
+                     {"role": "user", "content": "go on"}]
+    assert openai == messages
+
+
+def test_one_system_message_leaves_a_request_that_has_one_alone():
+    one = json.dumps({"model": "m", "messages": [{"role": "system", "content": "a"},
+                                                 {"role": "user", "content": "b"}]}).encode()
+    assert proxy._one_system_message(one) is one
+    assert proxy._one_system_message(b"not json system") == b"not json system"
+    alone = json.dumps({"model": "m", "messages": [{"role": "developer", "content": "a"},
+                                                   {"role": "user", "content": "b"}]}).encode()
+    assert json.loads(proxy._one_system_message(alone))["messages"][0] == \
+        {"role": "system", "content": "a"}
+
+
+# Boundary: the real proxy. A translated client whose prompt is longer than the model's window
+# gets the error its own provider would answer: Claude Code (Messages) Anthropic's "prompt is
+# too long: N tokens > M maximum", which it reads to compact its conversation; Codex
+# (Responses) code context_length_exceeded, which it reads as a full window. The provider's
+# error is llama.cpp's server's, as it answered a live run (2026-11-23); any other error keeps
+# its message under the status's type.
+@pytest.mark.parametrize("protocol", ["anthropic-messages", "openai-responses"])
+def test_a_too_long_prompt_is_refused_as_the_clients_own_provider_says_it(stand_in, monkeypatch,
+                                                                         protocol):
+    answers = [(400, {"error": {"code": 400, "type": "exceed_context_size_error",
+                                "message": "request (33375 tokens) exceeds the available "
+                                           "context size (32768 tokens), try increasing it",
+                                "n_prompt_tokens": 33375, "n_ctx": 32768}}),
+               (503, {"error": {"code": 503, "message": "Loading model",
+                                "type": "unavailable_error"}})]
+
+    def do_POST(self):
+        self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        status, doc = answers.pop(0)
+        data = json.dumps(doc).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    monkeypatch.setattr(Provider, "do_POST", do_POST)
+    got = []
+    with proxy.Proxy(dict(KEYS), generations={}) as p:
+        for i in range(2):
+            token, _ = p.state.mint(role="entry:x", entry_id="x", adapter="local",
+                                    call_id=f"call-{i}")
+            req = urllib.request.Request(
+                p.base_url + _request(protocol, "local/qwen3-coder:30b")[0],
+                data=json.dumps(_request(protocol, "local/qwen3-coder:30b")[1]).encode(),
+                headers={"Authorization": f"Bearer {token}", "x-api-key": token,
+                         "Content-Type": "application/json"})
+            with pytest.raises(urllib.error.HTTPError) as exc:
+                urllib.request.urlopen(req, timeout=30)
+            got.append((exc.value.code, json.loads(exc.value.read())))
+    (long_status, long_doc), (busy_status, busy_doc) = got
+    assert (long_status, busy_status) == (400, 503)
+    if protocol == "anthropic-messages":
+        assert long_doc == {"type": "error", "error": {
+            "type": "invalid_request_error",
+            "message": "prompt is too long: 33375 tokens > 32768 maximum"}}
+        assert busy_doc == {"type": "error", "error": {"type": "api_error",
+                                                       "message": "Loading model"}}
+    else:
+        assert long_doc["error"]["code"] == "context_length_exceeded"
+        assert busy_doc["error"]["message"] == "Loading model"
+        assert busy_doc["error"]["code"] != "context_length_exceeded"
+
+
+# A client that does not know the run's model is told its context window, so it compacts its
+# conversation before the provider refuses a longer one: Claude Code on a local model or a
+# model on another key (CLAUDE_CODE_MAX_CONTEXT_TOKENS), Codex on one its catalogue does not
+# know below its 272,000-token fallback (model_context_window); a local server's window as it
+# reports it (vLLM's max_model_len, llama.cpp's meta.n_ctx), a hosted model's from the model
+# catalogue. A model each knows is left to it.
+@pytest.mark.parametrize("listed,window", [
+    ({"id": "qwen3-coder:30b", "max_model_len": 32768}, 32768),
+    ({"id": "qwen3-coder:30b", "meta": {"n_ctx": 16384, "n_ctx_train": 262144}}, 16384),
+    ({"id": "qwen3-coder:30b"}, 0)])
+def test_a_client_is_told_a_window_it_does_not_know(stand_in, tmp_path, monkeypatch, listed,
+                                                    window):
+    from harness.catalog import capabilities
+
+    def do_GET(self):
+        data = json.dumps({"data": [listed]}).encode()
+        self.send_response(200 if self.path.endswith("/models") else 404)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    monkeypatch.setattr(Provider, "do_GET", do_GET)
+    for entry_id in ("claude-code", "codex"):
+        if not _installed(entry_id):
+            pytest.skip(f"{entry_id} is not installed here")
+    told = {}
+    for entry_id, model in (("claude-code", "local/qwen3-coder:30b"),
+                            ("codex", "local/qwen3-coder:30b"),
+                            ("claude-code", "glm/glm-5.1"),
+                            ("claude-code", "anthropic/claude-haiku-4-5"),
+                            ("codex", "openai/gpt-5.5")):
+        connection = "local" if model.startswith("local/") else "api_key"
+        own = tmp_path / f"{entry_id}-{model.replace('/', '_')}"
+        own.mkdir()
+        entry, ctx = _context(entry_id, connection, model, own, "grant-token")
+        plan = entry_run.load_runner(entry).prepare(ctx)
+        told[entry_id, model] = (plan.env.get("CLAUDE_CODE_MAX_CONTEXT_TOKENS"),
+                                 next((a.split("=", 1)[1] for a in plan.argv
+                                       if a.startswith("model_context_window=")), None))
+    local = str(window) if window else None
+    assert told["claude-code", "local/qwen3-coder:30b"] == (local, None)
+    assert told["codex", "local/qwen3-coder:30b"] == (None, local)
+    glm = capabilities.models()["glm/glm-5.1"]["context"]
+    assert told["claude-code", "glm/glm-5.1"] == (str(glm), None)
+    assert told["claude-code", "anthropic/claude-haiku-4-5"] == (None, None)
+    assert told["codex", "openai/gpt-5.5"] == (None, None)
+
+
+# Boundary: the real proxy. On a local server that reads a cap on thinking (llama.cpp's,
+# known by its model list's owned_by), a request's thinking is capped at half its own output
+# limit, so a model that thinks first (Qwen3.5) still has room to answer; a request that sets
+# a reasoning control of its own, a server that reads none, and a hosted API are sent as they
+# came.
+@pytest.mark.parametrize("owner", ["llamacpp", "vllm"])
+def test_a_local_models_thinking_leaves_room_for_its_answer(stand_in, monkeypatch, owner):
+    def do_GET(self):
+        data = json.dumps({"data": [{"id": "qwen3-coder:30b", "owned_by": owner,
+                                     "meta": {"n_ctx": 32768}}]}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    monkeypatch.setattr(Provider, "do_GET", do_GET)
+    hi = [{"role": "user", "content": "hi"}]
+    sends = [("local", {"model": "qwen3-coder:30b", "max_tokens": 4000, "messages": hi}),
+             ("local", {"model": "qwen3-coder:30b", "max_tokens": 400, "messages": hi,
+                        "reasoning_effort": "none"}),
+             ("openai", {"model": "gpt-5.5", "max_completion_tokens": 4000, "messages": hi}),
+             ("local", {"model": "qwen3-coder:30b", "messages": hi})]
+    Provider.seen = []
+    with proxy.Proxy(dict(KEYS), generations={}) as p:
+        for i, (provider, body) in enumerate(sends):
+            token, _ = p.state.mint(role="entry:x", entry_id="x", adapter=provider,
+                                    call_id=f"call-{i}")
+            assert _post(p, token, "/chat/completions", body)[0] == 200
+    capped, own, hosted, unlimited = (s["body"] for s in Provider.seen)
+    # With no limit of its own: an eighth of the window the server runs with.
+    assert unlimited.get("thinking_budget_tokens") == (4096 if owner == "llamacpp" else None)
+    assert capped.get("thinking_budget_tokens") == (2000 if owner == "llamacpp" else None)
+    assert "thinking_budget_tokens" not in own and own["reasoning_effort"] == "none"
+    assert "thinking_budget_tokens" not in hosted
+
+
+# A model Haskap runs: llama.cpp's server reads thinking_budget_tokens; the pinned vLLM reads
+# thinking_token_budget for a model whose reasoning parser marks thinking (Qwen's), not for
+# gpt-oss's Harmony; Ollama reads none.
+def test_the_thinking_cap_is_the_field_each_runtime_reads(monkeypatch):
+    from harness.local_llm import catalogue, server
+    from harness.providers import local_models
+
+    picks = {("llama_cpp", "qwen3.5-4b"): "thinking_budget_tokens",
+             ("vllm", "qwen3.5-4b"): "thinking_token_budget", ("vllm", "gpt-oss-20b"): "",
+             ("ollama", "qwen3.5-4b"): ""}
+    for (rid, mid), want in picks.items():
+        r = catalogue.runtime(rid)
+        m = r.model(mid)
+        monkeypatch.setattr(local_models, "load",
+                            lambda m=m: local_models.Setup("", (m.served,), managed=m.id))
+        monkeypatch.setattr(server, "picked", lambda r=r, m=m: (r, m))
+        assert local_models.thinking_budget_field() == want, (rid, mid)
+
+
+# Boundary: the real proxy. A Chat Completions client's own ``max_tokens`` (BambooAI's,
+# ShinkaEvolve's, promptfoo's) reaches each provider in the field it takes: OpenAI's models
+# refuse max_tokens; the GLM API and a local server document it.
+@pytest.mark.parametrize("provider,model,field", [
+    ("openai", "gpt-5.5", "max_completion_tokens"), ("glm", "glm-5.3", "max_tokens"),
+    ("local", "qwen3-coder:30b", "max_tokens")])
+def test_a_clients_own_output_limit_reaches_the_provider_in_its_field(stand_in, provider, model,
+                                                                      field):
+    Provider.seen = []
+    with proxy.Proxy(dict(KEYS), generations={}) as p:
+        token, _ = p.state.mint(role="entry:x", entry_id="x", adapter=provider, call_id="call-1")
+        assert _post(p, token, "/chat/completions", {
+            "model": model, "max_tokens": 321,
+            "messages": [{"role": "user", "content": "hi"}]})[0] == 200
+    (sent,) = Provider.seen
+    assert {k: v for k, v in sent["body"].items() if "tokens" in k and "budget" not in k} \
+        == {field: 321}
+
+
+# Podcastfy sends a model with "gemini" in its name to Google's own address by that name alone,
+# on any connection: it is given Haskap's name for it, read back as the run's model by the proxy.
+@pytest.mark.parametrize("model,connection", [("gemini/gemini-3-flash", "api_key"),
+                                              ("copilot/gemini-3-pro", "copilot_sub"),
+                                              ("openai/gpt-5.5", "api_key")])
+def test_podcastfy_is_never_given_a_name_it_would_send_to_google(tmp_path, model, connection):
+    if not _installed("podcastfy"):
+        pytest.skip("podcastfy is not installed here")
+    entry, ctx = _context("podcastfy", connection, model, tmp_path, "grant-token")
+    ctx.inputs["task"].write_text("https://example.com/\n")
+    plan = entry_run.load_runner(entry).prepare(ctx)
+    bare = model.split("/", 1)[1]
+    written = " ".join(map(str, plan.argv)) + "".join(
+        f.read_text(errors="replace") for f in (tmp_path / "scratch").rglob("*.json"))
+    if "gemini" in bare:
+        assert plan.model_names == {"haskap-run-model": bare}
+        assert "litellm_proxy/haskap-run-model" in written and bare not in written
+    else:
+        assert plan.model_names == {} and f"litellm_proxy/{bare}" in written

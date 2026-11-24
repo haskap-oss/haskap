@@ -297,7 +297,7 @@ def step_machines(raw, steps: list[dict]) -> list[str]:
 
 # Puts on each checked step of ``steps`` the model its raw step pins ("model": route/model), so
 #   that step runs on it whatever the run's model and Spread models pick; each checked now: it
-#   must be connected, and the step's agent must be able to use it (harness.host.step_model).
+#   must be connected, and the step's agent must run on it (harness.entries.support.runs_on).
 # Returns: The problems found, with the models that would work instead.
 def step_models(raw, steps: list[dict], connected: list[str] | None = None) -> list[str]:
     raw = raw if isinstance(raw, list) else []
@@ -332,15 +332,14 @@ def step_models(raw, steps: list[dict], connected: list[str] | None = None) -> l
     return problems
 
 
-# Returns: Whether plan step ``s``'s entry can use ``ref`` (True when its entry is not known
-#   here: the run says so if it cannot).
+# Returns: Whether plan step ``s``'s entry runs on ``ref`` (harness.entries.support.runs_on;
+#   True when its entry is not known here: the run says so if it cannot).
 def _entry_speaks(s: dict, ref: str) -> bool:
     try:
-        from harness.entries import registry
-        from harness.host import step_model
+        from harness.entries import registry, support
 
         e = registry.get(str(s.get("entry") or ""))
-        return e is None or step_model.speaks(e.manifest, ref)
+        return e is None or support.runs_on(e.manifest, ref)
     except Exception:  # noqa: BLE001 - unknown: let the run say
         return True
 

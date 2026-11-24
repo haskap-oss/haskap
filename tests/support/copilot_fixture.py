@@ -23,8 +23,11 @@ USER = {"login": "octocat", "host": "https://github.com", "copilot_plan": "indiv
         "quota_reset_date_utc": "2026-12-01T00:00:00.000Z"}
 
 
-# Returns: The processes below this one that run the stand-in (zombies left out).
-def descendants() -> set[int]:
+# Returns: The processes that run the stand-in (zombies left out); with ``world``, only those
+#   serving that world file (its path is in their environment, HASKAP_COPILOT_STANDIN_WORLD), so a
+#   test counts its own and never another test's running beside it (run_tests.py's workers).
+def descendants(world: Path | None = None) -> set[int]:
+    mark = f"HASKAP_COPILOT_STANDIN_WORLD={world}".encode() if world is not None else None
     out = set()
     for p in Path("/proc").iterdir():
         if not p.name.isdigit():
@@ -32,10 +35,13 @@ def descendants() -> set[int]:
         try:
             cmd = (p / "cmdline").read_bytes()
             stat = (p / "stat").read_text()
+            if b"copilot_standin.py" not in cmd or ") Z " in stat:
+                continue
+            if mark is not None and mark not in (p / "environ").read_bytes().split(b"\0"):
+                continue
         except OSError:
             continue
-        if b"copilot_standin.py" in cmd and ") Z " not in stat:
-            out.add(int(p.name))
+        out.add(int(p.name))
     return out
 
 
@@ -96,11 +102,12 @@ class Copilot:
 def copilot(monkeypatch):
     from harness.subscription import copilot_cli, copilot_signin
 
-    before = descendants()
     monkeypatch.setenv("HASKAP_LOCAL_ONLY", "1")
     monkeypatch.setenv(copilot_cli.STANDIN_ENV, str(STANDIN))
     root = copilot_cli.copilot_home() / "standin"
     root.mkdir(parents=True, exist_ok=True)
+    world = root / "world.json"
+    before = descendants(world)
     monkeypatch.setenv("HASKAP_COPILOT_STANDIN_WORLD", str(root / "world.json"))
     monkeypatch.setenv("HASKAP_COPILOT_STANDIN_SWITCHES", str(root / "switches"))
     copilot_signin._attempt.clear()
@@ -113,9 +120,9 @@ def copilot(monkeypatch):
                 copilot_signin._kill(aid)
             copilot_signin._attempt.clear()
         deadline = time.monotonic() + 10
-        while descendants() - before and time.monotonic() < deadline:
+        while descendants(world) - before and time.monotonic() < deadline:
             time.sleep(0.05)
-        left = descendants() - before
+        left = descendants(world) - before
         assert not left, f"processes left running: {sorted(left)}"
 
 

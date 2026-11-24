@@ -102,6 +102,9 @@ class _Runner:
                 "--api-base", model_env.base_url(ctx),
                 # A re-hosted plan answers one request at a time.
                 "--max-concurrent", "1" if rehosted else "4",
+                # Each answer waited for as long as the proxy waits (its own default is 60
+                # seconds, which a local model thinking first on a CPU outlasts).
+                "--timeout", str(int(model_env.answer_timeout(ctx))),
                 *(("--web",) if web else ()))
         env = {
             "HOME": str(ctx.scratch), "TMPDIR": str(ctx.scratch), "LANG": "C.UTF-8",

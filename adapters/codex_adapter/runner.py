@@ -259,7 +259,7 @@ class _Runner:
 
     def prepare(self, ctx):
         from harness import providers
-        from harness.providers import wire
+        from harness.providers import translation, wire
 
         found = pinned_codex()
         if found is None:
@@ -272,14 +272,12 @@ class _Runner:
         # Re-hosted on a plan, its Responses requests are answered by the plan's own client
         # (harness.entries.rehost).
         rehosted = ctx.entry.manifest.models.connections.get(ctx.connection) == "rehost"
-        # On a key whose provider speaks another protocol (Chat Completions only, or
-        # Anthropic's Messages only), Haskap's proxy translates its Responses requests
-        # (model_env.translated).
+        # On a provider that does not speak the Responses API (an Anthropic key, the Kimi
+        # Platform), Haskap's proxy translates its requests (harness.providers.translation).
         if a is None or wire.protocol_of(a.id) != wire.OPENAI_RESPONSES \
-                and not a.protocol_for("/responses") and not relayed and not rehosted \
-                and not model_env.translated(ctx, "/responses"):
-            raise ValueError("Codex speaks OpenAI's Responses API, which this connection's "
-                             "model does not")
+                and not translation.way(a, translation.RESPONSES_PATH) and not relayed \
+                and not rehosted:
+            raise ValueError(f"Haskap cannot carry Codex's Responses API requests to {ctx.model}")
         task = ctx.inputs.get("task")
         if task is None:
             raise ValueError("Codex needs a task")
@@ -303,6 +301,11 @@ class _Runner:
             "agents.enabled=true", f"agents.max_threads={MAX_AGENTS}", "agents.max_depth=1",
             "features.multi_agent=true", "features.multi_agent_v2=false",
             f"model_catalog_json={_toml(str(catalogue))}",
+            # A model its catalogue does not know has Codex's fallback window (272,000 tokens,
+            # models-manager/src/model_info.rs): told the model's own when it is smaller (a
+            # local server's), so it compacts at 90% of it, before the provider refuses it.
+            *([f"model_context_window={window}"]
+              if (window := _unknown_window(ctx, bare)) else []),
             "check_for_update_on_startup=false", "analytics.enabled=false",
             'history.persistence="none"', "project_doc_max_bytes=0",
             # Headless: nothing that waits for a person.
@@ -454,6 +457,26 @@ def nested_settings(base_url: str, key_env: str, hook: str) -> dict[str, list[st
         f"shell_environment_policy.exclude=[{_toml(key_env)}]",
     ]
     return {"before": ['web_search="disabled"'], "after": after}
+
+
+# Returns: ``ctx``'s model's context window (model_env.context_window) when the pinned Codex's
+#   bundled catalogue does not know ``bare`` and the window is below the fallback it then
+#   assumes (FALLBACK_WINDOW); else 0.
+def _unknown_window(ctx, bare: str) -> int:
+    try:
+        bundled = json.loads((Path(ctx.entry.source_dir) / "codex-rs" / "models-manager"
+                              / "models.json").read_text(encoding="utf-8"))
+        slugs = [str(m.get("slug") or "") for m in bundled["models"] if isinstance(m, dict)]
+    except (OSError, ValueError, KeyError, TypeError):
+        return 0
+    if any(s and bare.startswith(s) for s in slugs):
+        return 0
+    window = model_env.context_window(ctx)
+    return window if 0 < window < FALLBACK_WINDOW else 0
+
+
+# Codex's window for a model its catalogue does not know (model_info_from_slug).
+FALLBACK_WINDOW = 272_000
 
 
 # Writes the model catalogue Codex is given for a run on model ``bare`` to ``out``, from the

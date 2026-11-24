@@ -310,3 +310,40 @@ def test_a_checker_that_has_a_model_or_a_step_with_no_connection_is_left_alone(t
     assert bare.model_caller is None
     stand_in = object()
     entry_step._on_run_connection(stand_in, proxy, "claude-code", "claude-code/m", "c", "e")
+
+
+# On a local server, whose model may think before it answers (Qwen3.5 spends a 400-token
+# verdict thinking and never writes it), the check asks for no reasoning ("none": llama.cpp,
+# Ollama and vLLM turn thinking off); a server that refuses that effort (vLLM's gpt-oss takes
+# low, medium or high only: 400) is asked again with "low", on a grant of its own.
+@pytest.mark.parametrize("refuses_none", [False, True])
+def test_a_local_models_check_asks_it_not_to_think(tmp_path, refuses_none):
+    state = proxy_mod.ProxyState({}, generations={})
+    sent = []
+
+    def post(url, token, body, timeout):
+        grant = state.grant_for(token)
+        sent.append((grant.grant_id, body))
+        refused = refuses_none and body.get("reasoning_effort") == "none"
+        state.record(proxy_mod.CallRecord(
+            grant_id=grant.grant_id, role=grant.role, builder_id=None, provider="local",
+            route="/chat/completions", status=400 if refused else 200,
+            answered_model="qwen3.5-4b"))
+        if refused:
+            return 400, None
+        return 200, {"choices": [{"message": {"role": "assistant", "content": PASS}}]}
+
+    caller = rm.RunConnectionCaller(state=state, base_url="http://127.0.0.1:1", route="local",
+                                    model="local/qwen3.5-4b", post=post)
+    decision = run(rc.RiskChecker(tmp_path, model_caller=caller).check({"command": heredoc()}))
+    assert decision.allowed and decision.source == "model"
+    assert [b["reasoning_effort"] for _, b in sent] == (["none", "low"] if refuses_none
+                                                         else ["none"])
+    assert len({g for g, _ in sent}) == len(sent)
+
+
+# A hosted API's check carries no effort of Haskap's choosing.
+def test_a_hosted_apis_check_names_no_reasoning_effort():
+    for route in ("openai", "glm", "kimi", "anthropic"):
+        _path, body = rm._request(route, "m", "{}", False, "")
+        assert "reasoning_effort" not in body

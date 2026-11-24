@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 from adapters._shared import model_env
@@ -27,6 +28,21 @@ def _protocol(model: str) -> str:
 
     a = providers.adapter_of(model)
     return wire.protocol_of(a.id) if a is not None else wire.OPENAI_CHAT
+
+
+# mini-swe-agent's own names for how it ended, in words (its exceptions: minisweagent.exceptions).
+WHY_ENDED = {"RepeatedFormatError": "its model kept answering without calling the tool it was "
+                                    "given",
+             "LimitsExceeded": "it reached its step limit"}
+
+
+# Returns: How mini-swe-agent ended, as its trajectory file says ("" when it does not).
+def _ended(trajectory: Path) -> str:
+    try:
+        info = json.loads(trajectory.read_text(encoding="utf-8")).get("info") or {}
+    except (OSError, ValueError, AttributeError):
+        return ""
+    return str(info.get("exit_status") or "")
 
 
 class _Runner:
@@ -69,9 +85,15 @@ class _Runner:
                           rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch))
 
     def interpret(self, ctx, returncode, outputs, problems):
+        # It exits 0 however it ended (a model that never called its tool, a limit): how, its
+        # own trajectory says (info.exit_status).
+        ended = _ended(ctx.outputs_dir / "trajectory.traj.json")
         if returncode == 0 and not problems:
-            return Outcome(status="completed", outputs=outputs,
-                           detail="mini-swe-agent finished and submitted its work.")
+            # (Each is a completed run, as its extraction specifies; only what is said differs.)
+            return Outcome(status="completed", outputs=outputs, detail=(
+                "mini-swe-agent finished and submitted its work." if ended == "Submitted" else
+                "mini-swe-agent ended without submitting its work: "
+                + WHY_ENDED.get(ended, ended or "it gave no reason") + "."))
         return Outcome(status="failed", outputs=outputs, problems=problems,
                        detail=f"mini-swe-agent exited with status {returncode}.")
 

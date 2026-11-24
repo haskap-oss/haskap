@@ -63,7 +63,7 @@ _HOOK_PATH = 'export PATH="$HOME/go/bin:$HOME/.local/bin:$PATH" && '
 # Witness and the Refinery make requests of their own: their patrols). Past the bound
 # Haskap stops the city.
 PER_BEAD = 25
-TOWN_BOUND = 90
+TOWN_BOUND = 250
 # The most beads the Mayor may file for one run, and the polecats pooled for it.
 MAX_BEADS = 2
 HOOK_TIMEOUT = 120

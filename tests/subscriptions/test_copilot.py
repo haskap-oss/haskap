@@ -170,6 +170,22 @@ def test_cancel_ends_the_login(copilot):
     assert copilot_signin.poll(view["id"])["status"] == "cancelled"
 
 
+# The fixture's check for stand-in processes left running counts this test's own (they serve
+# its world file) and never another test's beside it (run_tests.py's parallel workers): a login
+# under way is seen by its own world and not by another's.
+def test_the_leftover_check_sees_its_own_stand_in_and_not_anothers(copilot):
+    from tests.support.copilot_fixture import descendants
+
+    view = copilot_signin.start()
+    assert view["status"] == "pending"
+    deadline = time.monotonic() + 10
+    while not descendants(copilot.path) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert descendants(copilot.path), "the login's stand-in is not seen by its own world"
+    assert not descendants(copilot.path.with_name("another-world.json"))
+    assert copilot_signin.cancel()["status"] == "cancelled"
+
+
 # A page that is not GitHub's (or a loopback stand-in's in a local-only process) is never shown.
 def test_only_githubs_own_page_is_shown(monkeypatch):
     assert copilot_signin._openable("https://github.com/login/device")

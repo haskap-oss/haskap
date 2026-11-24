@@ -185,28 +185,19 @@ def choose(ctx, offered: tuple[str, ...]) -> str:
     route = ctx.entry.manifest.models.connections.get(ctx.connection)
     if route == "proxy":
         from harness import providers
-        from harness.providers import wire
+        from harness.providers import translation
 
         a = providers.adapter_of(ctx.model)
-        protocol = wire.protocol_of(a.id) if a is not None else ""
-        if protocol == wire.ANTHROPIC and "claude-code" in offered:
-            return "claude-code"
-        if a is not None and "codex" in offered and (
-                protocol == wire.OPENAI_RESPONSES or a.protocol_for("/responses")):
-            return "codex"
-        # A key whose provider speaks only Chat Completions: either agent, its requests
-        # translated by Haskap's proxy (model_env.chat_only); Claude Code first.
-        if a is not None and a.protocol_for("/chat/completions") and not a.protocol_for(
-                "/v1/messages") and not a.protocol_for("/responses"):
-            return "claude-code" if "claude-code" in offered else offered[0]
-        # Its own client is not offered (Codex alone on an Anthropic key, Claude Code alone on
-        # an OpenAI key): the one offered, its requests translated by Haskap's proxy
-        # (model_env.translated).
-        if a is not None and (a.protocol_for("/chat/completions")
-                              or a.protocol_for("/v1/messages")):
-            return offered[0]
-        raise ValueError(f"none of its agents ({', '.join(offered)}) speaks the protocol of "
-                         f"{ctx.model}")
+        paths = {"claude-code": translation.MESSAGES_PATH, "codex": translation.RESPONSES_PATH}
+        ways = {h: translation.way(a, paths[h]) for h in offered if h in paths}
+        # The agent whose protocol the provider speaks; else one whose requests Haskap's proxy
+        # translates (harness.providers.translation), Claude Code first.
+        for want in (translation.DIRECT, translation.VIA_CHAT, translation.VIA_MESSAGES):
+            for h in ("claude-code", "codex"):
+                if ways.get(h) == want:
+                    return h
+        raise ValueError(f"Haskap cannot carry the requests of any of its agents "
+                         f"({', '.join(offered)}) to {ctx.model}")
     return offered[0]
 
 

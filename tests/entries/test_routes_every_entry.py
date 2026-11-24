@@ -20,6 +20,7 @@ from functools import cache
 
 import pytest
 
+from harness import providers
 from harness.entries import packs, registry, support
 from harness.entries import run as entry_run
 from harness.entries.manifest import CONNECTIONS
@@ -48,9 +49,12 @@ def _calls_model(m) -> bool:
 CALLS_MODEL = [i for i, e in ENTRIES.items() if _calls_model(e.manifest)]
 NO_MODEL = [i for i, e in ENTRIES.items() if not _calls_model(e.manifest)]
 CELLS = [(i, r) for i in CALLS_MODEL for r in ROUTES]
-# Every connection kind Haskap offers has a route here, but the GitHub Copilot plan's (its own
-# client is not a catalog entry):
-assert {c for c, _, _ in ROUTES.values()} == set(CONNECTIONS) - {"copilot_sub"}
+# Every connection kind Haskap offers has a route here, and every provider of each: the rows of
+# Settings, Models.
+assert {c for c, _, _ in ROUTES.values()} == set(CONNECTIONS)
+assert {p for _, p, _ in ROUTES.values()} == {a.id for a in providers.registry().values()
+                                              if providers.supported(a.id)}
+
 
 
 # Returns: The entry whose installation a cell of ``entry_id`` on ``route`` needs (a skill
@@ -62,22 +66,6 @@ def _runner_of(entry_id: str, route: str):
         connection, _provider, model = ROUTES[route]
         return packs.choose_host(entry, connection, model)
     return entry
-
-
-# Whether ``host`` (the entry that makes the requests) can use the API key of ``provider``: a
-# client that speaks only Responses (Codex) has no way to Anthropic's Messages-only key, and
-# one that speaks only Messages (Claude Code) none to OpenAI's. On an API key such an entry
-# runs on the key it can use, so the other key is not a cell of it (an orchestrator's agent is
-# chosen by the key, so it takes both).
-def _can_use_key(host, provider: str) -> bool:
-    m = host.manifest
-    if m.agents:
-        return True
-    if m.models.protocol == "openai-responses":
-        return provider != "anthropic"
-    if m.models.protocol == "anthropic-messages":
-        return provider != "openai"
-    return True
 
 
 @pytest.mark.parametrize("entry_id,route", CELLS)
@@ -95,8 +83,6 @@ def test_every_entry_works_on_every_connection_offline(request, tmp_path, monkey
         if not why:
             raise
         pytest.skip(why)
-    if ROUTES[route][0] == "api_key" and not _can_use_key(runner, ROUTES[route][1]):
-        pytest.skip(f"{runner.id} speaks a protocol this key's provider does not")
     if not _is_installed(entry_id) or not _is_installed(runner.id):
         pytest.skip(f"{entry_id} is not installed here")
     # The stand-ins start only for a cell that runs (a skipped cell costs nothing).

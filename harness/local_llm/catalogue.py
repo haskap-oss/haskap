@@ -62,6 +62,11 @@ class Model:
     gpu_mb: int = 0
     context: int = 8192
     native_context: int = 0
+    # vLLM only: the parsers its server reads the model's tool calls and reasoning with (its
+    # --tool-call-parser and --reasoning-parser; without a tool parser vLLM returns a tool call
+    # as text and a client never gets it).
+    tool_parser: str = ""
+    reasoning_parser: str = ""
 
     # Returns: The bytes its download takes.
     @property
@@ -169,7 +174,9 @@ def _model(rid: str, mid: str, d: dict) -> Model | None:
                      declared_size=int(d.get("size") or 0) if rid == "ollama" else 0,
                      memory_mb=int(d.get("memory_mb") or 4096), gpu_mb=int(d.get("gpu_mb") or 0),
                      context=int(d.get("context") or 8192),
-                     native_context=int(d.get("native_context") or 0))
+                     native_context=int(d.get("native_context") or 0),
+                     tool_parser=str(d.get("tool_parser") or ""),
+                     reasoning_parser=str(d.get("reasoning_parser") or ""))
     except (TypeError, ValueError):
         return None
 

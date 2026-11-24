@@ -44,31 +44,51 @@ def litellm_model(ctx: RunContext, protocol: str) -> str:
     return ("anthropic/" if protocol == "anthropic_messages" else "openai/") + bare
 
 
-# Returns: Whether ``ctx``'s connection is an API key whose provider speaks only Chat
-#   Completions (the Kimi Platform, the Qwen API, the GLM API): Haskap's proxy then reads a
-#   Messages or Responses client's requests in their own protocol and sends them as Chat
-#   Completions (harness.runtime.proxy, harness.entries.rehost), so Claude Code and Codex run
-#   there too.
-def translated(ctx: RunContext, path: str) -> bool:
-    """Whether Haskap's proxy translates a client's ``path`` requests (/responses, /v1/messages,
-    /chat/completions) for ``ctx``'s key: on an API key whose provider does not speak that
-    protocol but speaks Chat Completions or Anthropic Messages, which the proxy translates to
-    (harness.runtime.proxy: crossed, bridged). Every key's provider speaks one of the two, so
-    each entry that takes an API key runs on any provider's key."""
+# Returns: Whether Haskap's proxy translates ``ctx``'s requests: its connection is one the
+#   entry reaches through the proxy, and the provider does not speak the entry's client
+#   protocol (Claude Code's Messages on an OpenAI key or the GLM API; Codex's Responses on an
+#   Anthropic key or the Kimi Platform). The proxy then reads each request in the client's own
+#   protocol, sends it in one the provider speaks and answers in the client's
+#   (harness.providers.translation), so the client runs unchanged. Its side requests (titles,
+#   summaries) then name the run's own model, not one of its maker's that provider lacks.
+def translated(ctx: RunContext) -> bool:
+    from harness import providers
+    from harness.providers import translation
+
+    m = ctx.entry.manifest
+    if m.models.connections.get(ctx.connection) != "proxy":
+        return False
+    path = translation.CLIENT_PATHS.get(m.models.protocol)
+    return bool(path and translation.translated(providers.adapter_of(ctx.model), path))
+
+
+# Returns: The context window, in tokens, of ``ctx``'s model as Haskap knows it (0 when it does
+#   not): a local model's as its server is run with or reports (local_models.context), any
+#   other's from the model catalogue (harness.catalog.capabilities, ``context``). A client
+#   that does not know the model (Claude Code on a model not Anthropic's, Codex on one not
+#   OpenAI's) is told it, so it compacts its conversation before the provider refuses it.
+def context_window(ctx: RunContext) -> int:
+    route, _, bare = ctx.model.partition("/")
+    try:
+        if route == "local":
+            from harness.providers import local_models
+
+            return int(local_models.context(bare))
+        from harness.catalog import capabilities
+
+        n = (capabilities.models().get(ctx.model) or {}).get("context")
+    except Exception:  # noqa: BLE001 - an unreadable catalogue or server: not known
+        return 0
+    return n if isinstance(n, int) and n > 0 else 0
+
+
+# Returns: How many seconds a client should wait for one answer of ``ctx``'s model: as long as
+#   Haskap's proxy waits for its provider (Adapter.answer_timeout: an hour for a local server,
+#   which writes a whole answer on a computer's CPU before it sends any; five minutes for a
+#   hosted API), so a client's own shorter wait (PaperQA's 60 seconds) does not end a request
+#   the provider is still answering.
+def answer_timeout(ctx: RunContext) -> float:
     from harness import providers
 
-    if ctx.connection != "api_key":
-        return False
     a = providers.adapter_of(ctx.model)
-    return bool(a is not None and not a.protocol_for(path)
-                and (a.protocol_for("/chat/completions") or a.protocol_for("/v1/messages")))
-
-
-def chat_only(ctx: RunContext) -> bool:
-    from harness import providers
-
-    if ctx.connection != "api_key":
-        return False
-    a = providers.adapter_of(ctx.model)
-    return bool(a is not None and a.protocol_for("/chat/completions")
-                and not a.protocol_for("/v1/messages") and not a.protocol_for("/responses"))
+    return float(a.answer_timeout) if a is not None else 300.0

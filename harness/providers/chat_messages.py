@@ -377,6 +377,104 @@ def error(status: int, out: bytes) -> bytes:
                                  "param": None, "code": kind or None}}).encode()
 
 
+# What a provider says when a prompt is longer than its model's context window, as each
+# documents or answers it: (pattern, which group is the prompt's tokens, which the window's;
+# 0 where the message gives none). llama.cpp's server; vLLM's and OpenAI's; vLLM's other check;
+# Anthropic's; Gemini's; the Kimi Platform's; Qwen's (DashScope).
+_TOO_LONG = (
+    (r"request \((\d+) tokens\) exceeds the available context size \((\d+) tokens\)", 1, 2),
+    ((r"maximum context length is (\d+) tokens\..*?(?:contains|resulted in|requested) "
+     r"(?:at least )?(\d+)"), 2, 1),
+    (r"input length \((\d+)\) exceeds model's maximum context length \((\d+)\)", 1, 2),
+    (r"prompt is too long: (\d+) tokens > (\d+) maximum", 1, 2),
+    (r"input token count \((\d+)\) exceeds the maximum number of tokens allowed \((\d+)\)",
+     1, 2),
+    (r"exceeded model token limit: (\d+)", 0, 1),
+    (r"range of input length should be \[1, (\d+)\]", 0, 1),
+)
+# The error codes that say so without a message to read: OpenAI's, llama.cpp's server's,
+# Z.ai's (1261, harness.providers.zai) and a finish reason some providers answer with.
+_TOO_LONG_CODES = frozenset({"context_length_exceeded", "exceed_context_size_error", "1261",
+                             "model_context_window_exceeded"})
+
+
+# Returns: (the prompt's tokens, the model's window) when error body ``out`` says the prompt is
+#   longer than the model's context window (either 0 when it does not say), else None.
+def too_long(out: bytes) -> tuple[int, int] | None:
+    import re
+
+    try:
+        doc = json.loads(out or b"{}")
+    except ValueError:
+        doc = {}
+    err = doc.get("error") if isinstance(doc, dict) else None
+    err = err if isinstance(err, dict) else {}
+    message = str(err.get("message") or (doc.get("message") if isinstance(doc, dict) else "")
+                  or "")
+    for pattern, n, m in _TOO_LONG:
+        found = re.search(pattern, message, re.IGNORECASE | re.DOTALL)
+        if found:
+            return (int(found.group(n)) if n else 0, int(found.group(m)) if m else 0)
+    codes = {str(err.get(k)) for k in ("code", "type") if err.get(k) is not None}
+    if codes & _TOO_LONG_CODES:
+        return (int(err.get("n_prompt_tokens") or 0), int(err.get("n_ctx") or 0))
+    return None
+
+
+# Anthropic's error type for each status (docs.claude.com/en/api/errors).
+MESSAGES_ERROR_TYPES = {400: "invalid_request_error", 401: "authentication_error",
+                        403: "permission_error", 404: "not_found_error",
+                        413: "request_too_large", 429: "rate_limit_error",
+                        500: "api_error", 529: "overloaded_error"}
+
+
+# Returns: Error body ``out`` of a provider that speaks Chat Completions (any body) as the error
+#   Anthropic answers with, for a Messages client: a prompt longer than the model's window as
+#   Anthropic says it ("prompt is too long: N tokens > M maximum", which Claude Code reads to
+#   compact its conversation), anything else with its own message under the status's type.
+def messages_error(status: int, out: bytes) -> bytes:
+    try:
+        doc = json.loads(out or b"{}")
+    except ValueError:
+        doc = {}
+    err = doc.get("error") if isinstance(doc, dict) else None
+    message = (str(err.get("message") or "") if isinstance(err, dict) else str(err or "")) \
+        or (str(doc.get("message") or "") if isinstance(doc, dict) else "") \
+        or f"the provider answered HTTP {status}"
+    kind = MESSAGES_ERROR_TYPES.get(status, "api_error" if status >= 500
+                                    else "invalid_request_error")
+    long = too_long(out)
+    if long is not None:
+        kind = "invalid_request_error"
+        n, m = long
+        message = (f"prompt is too long: {n} tokens > {m} maximum" if n and m
+                   else f"prompt is too long: {message}")
+    return json.dumps({"type": "error",
+                       "error": {"type": kind, "message": message}}).encode()
+
+
+# Returns: Error body ``out`` (OpenAI's shape, or Anthropic's: chat_messages.error) for a
+#   Responses client: as it was, with code context_length_exceeded when it says the prompt is
+#   longer than the model's window (the code Codex reads as its window being full).
+def responses_error(status: int, out: bytes) -> bytes:
+    long = too_long(out)
+    try:
+        doc = json.loads(out or b"{}")
+        if isinstance(doc, dict) and doc.get("type") == "error":
+            doc = json.loads(error(status, out))
+    except ValueError:
+        doc = {}
+    err = doc.get("error") if isinstance(doc, dict) else None
+    if not isinstance(err, dict):
+        err = {"message": str(err or f"the provider answered HTTP {status}")}
+    if long is not None:
+        err = {**err, "code": "context_length_exceeded"}
+    return json.dumps({"error": {"message": str(err.get("message") or ""),
+                                 "type": err.get("type") or "invalid_request_error",
+                                 "param": err.get("param"),
+                                 "code": err.get("code")}}).encode()
+
+
 def _sse(doc: dict) -> bytes:
     return b"data: " + json.dumps(doc).encode() + b"\n\n"
 

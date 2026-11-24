@@ -974,6 +974,138 @@ def _set_output_limit(provider: str, doc: dict, limit: int) -> None:
     wire.set_output_limit(provider, doc, limit)
 
 
+# Returns: Chat Completions ``body`` with JSON Schema keywords ``names`` removed from its tools'
+#   parameters at every depth (a property's own name under ``properties`` is kept); unchanged
+#   when it names none or is not JSON.
+def _without_schema_keywords(body: bytes, names: tuple[str, ...]) -> bytes:
+    if not any(f'"{n}"'.encode() in body for n in names):
+        return body
+    try:
+        doc = json.loads(body)
+    except (ValueError, TypeError, RecursionError):
+        return body
+    if not isinstance(doc, dict) or not isinstance(doc.get("tools"), list):
+        return body
+
+    def clean(schema):
+        if isinstance(schema, list):
+            return [clean(x) for x in schema]
+        if not isinstance(schema, dict):
+            return schema
+        out = {}
+        for k, v in schema.items():
+            if k in names:
+                continue
+            if k in ("properties", "patternProperties", "$defs", "definitions") \
+                    and isinstance(v, dict):
+                out[k] = {name: clean(sub) for name, sub in v.items()}
+            else:
+                out[k] = clean(v)
+        return out
+
+    for t in doc["tools"]:
+        f = t.get("function") if isinstance(t, dict) else None
+        if isinstance(f, dict) and isinstance(f.get("parameters"), dict):
+            f["parameters"] = clean(f["parameters"])
+    return json.dumps(doc).encode("utf-8")
+
+
+# Returns: Chat Completions ``body`` with one system message, first (Adapter.one_system_message):
+#   its leading system and developer messages joined into one system message (their text in
+#   order, a blank line between), and any later one a user message in its place, its content
+#   unchanged; unchanged when it already has at most one system message, first, or is not
+#   JSON. (Qwen3.5's template knows no developer role: vLLM, which passes the role on, would
+#   refuse one; llama.cpp renames it itself.)
+def _one_system_message(body: bytes) -> bytes:
+    if b'"system"' not in body and b'"developer"' not in body:
+        return body
+    try:
+        doc = json.loads(body)
+    except (ValueError, TypeError, RecursionError):
+        return body
+    msgs = doc.get("messages") if isinstance(doc, dict) else None
+    if not isinstance(msgs, list):
+        return body
+
+    def system(m):
+        return isinstance(m, dict) and m.get("role") in ("system", "developer")
+
+    lead = 0
+    while lead < len(msgs) and system(msgs[lead]):
+        lead += 1
+    if lead <= 1 and not any(system(m) for m in msgs[lead:]) \
+            and (not lead or msgs[0].get("role") == "system"):
+        return body
+
+    def text(content):
+        if isinstance(content, str):
+            return content
+        if isinstance(content, list):
+            return "\n\n".join(p.get("text", "") for p in content
+                                if isinstance(p, dict) and p.get("type") == "text")
+        return ""
+
+    head = []
+    if lead:
+        head = [{"role": "system",
+                 "content": "\n\n".join(t for m in msgs[:lead] if (t := text(m.get("content"))))}]
+    rest = [{**m, "role": "user"} if system(m) else m for m in msgs[lead:]]
+    doc["messages"] = head + rest
+    return json.dumps(doc).encode("utf-8")
+
+
+# Returns: Chat Completions ``body`` with an output limit a client wrote as ``max_tokens`` in
+#   the field its provider takes (wire.set_output_limit: max_completion_tokens, which OpenAI's
+#   models require; they refuse max_tokens, as BambooAI, ShinkaEvolve and promptfoo send it);
+#   unchanged without one, or when it names its own max_completion_tokens.
+def _own_limit_field(body: bytes) -> bytes:
+    if b'"max_tokens"' not in body:
+        return body
+    try:
+        doc = json.loads(body)
+    except (ValueError, TypeError, RecursionError):
+        return body
+    if not isinstance(doc, dict) or "max_tokens" not in doc:
+        return body
+    limit = doc["max_tokens"]
+    if doc.get("max_completion_tokens") is not None or limit is None:
+        doc.pop("max_tokens")
+    elif isinstance(limit, int) and not isinstance(limit, bool):
+        wire.set_output_limit(wire.OPENAI_CHAT, doc, limit)
+    else:
+        return body
+    return json.dumps(doc).encode("utf-8")
+
+
+# A request's own reasoning controls: one that sets any is sent as it came (Adapter.cap_thinking).
+_REASONING_FIELDS = ("thinking_budget_tokens", "reasoning_budget_tokens", "thinking_token_budget",
+                     "reasoning_effort", "chat_template_kwargs", "reasoning", "thinking")
+
+
+# Returns: Chat Completions ``body`` with its thinking capped in ``field``: at half its output
+#   limit (max_tokens, else max_completion_tokens), so the model's answer has room; with no
+#   limit of its own, at an eighth of the model's ``window`` (a small model can otherwise think
+#   until its window is full: PaperQA's one request, half an hour, live 2026-11-23). Unchanged
+#   without a field, without a limit or a known window, when it sets a reasoning control of its
+#   own (_REASONING_FIELDS), or when it is not JSON.
+def _thinking_capped(body: bytes, field: str, window: int = 0) -> bytes:
+    if not field:
+        return body
+    try:
+        doc = json.loads(body)
+    except (ValueError, TypeError, RecursionError):
+        return body
+    if not isinstance(doc, dict) or any(k in doc for k in _REASONING_FIELDS):
+        return body
+    limit = doc.get("max_tokens") or doc.get("max_completion_tokens")
+    if limit is None and window >= 8:
+        limit = window // 4
+    if not isinstance(limit, int) or isinstance(limit, bool) or limit < 2:
+        return body
+    doc[field] = limit // 2
+    return json.dumps(doc).encode("utf-8")
+
+
 # A request body without the top-level fields `names` (a provider's undocumented ones,
 # Adapter.undocumented_fields), re-encoded only when one was there.
 # Returns: the body unchanged when it is not a JSON object or holds none of them.
@@ -1678,25 +1810,27 @@ class _Handler(BaseHTTPRequestHandler):
         # A Chat Completions request on a route that speaks only Anthropic Messages (an
         # entry's OpenAI-compatible client on an Anthropic API key): read as Chat
         # Completions, sent as Messages, answered as Chat Completions (chat_messages).
-        bridged = crossed = False
+        # Which translation a request takes is harness.providers.translation's to say.
+        bridged = crossed = via_messages = False
         if grant is not None and grant.adapter:
+            from harness.providers import translation
+
             a = providers.adapter(grant.adapter)
-            bridged = bool(a is not None and not grant.rehost and route == "/chat/completions"
-                           and a.protocol_for(route) is None
-                           and a.protocol_for("/v1/messages") == wire.ANTHROPIC)
+            how = translation.way(a, route)
+            bridged = bool(not grant.rehost and route == translation.CHAT_PATH
+                           and how == translation.VIA_MESSAGES)
             # The other way: an entry's Messages or Responses client (Claude Code, Codex) on
-            # a key whose provider speaks only Chat Completions (the Kimi Platform, the Qwen
-            # API, the GLM API): read in its own protocol and sent as Chat Completions, as on
-            # OpenRouter (harness.entries.rehost), its answer translated back.
-            # On a key whose provider speaks only Anthropic Messages (Codex on an Anthropic
-            # key), the Chat Completions it is sent as are then sent on as Messages (bridged
-            # below, after the translation).
+            # a provider that does not speak it: read in its own protocol and sent as Chat
+            # Completions (harness.entries.rehost), its answer translated back. On a provider
+            # that speaks only Messages (Codex on an Anthropic key), that Chat Completions
+            # request then goes on as Messages (chat_messages), and its answer comes back the
+            # same two steps.
+            # (Chat Completions itself is the bridge's, above, never translated twice.)
             crossed = bool(a is not None and not grant.rehost and grant.entry_id
-                           and not bridged
-                           and route in _rehost_paths() and a.protocol_for(route) is None
-                           and not relayed_protocol(grant, route)
-                           and (a.protocol_for("/chat/completions") == wire.OPENAI_CHAT
-                                or a.protocol_for("/v1/messages") == wire.ANTHROPIC))
+                           and route in _rehost_paths() and route != translation.CHAT_PATH
+                           and translation.translated(a, route)
+                           and not relayed_protocol(grant, route))
+            via_messages = crossed and how == translation.VIA_MESSAGES
             provider = (a.id if a is not None and (
                 a.protocol_for(route) or relayed_protocol(grant, route) or bridged or crossed
                 or (grant.rehost and route in _rehost_paths())) else None)
@@ -1854,26 +1988,37 @@ class _Handler(BaseHTTPRequestHandler):
                 translated = rehost.parse(protocol, doc if isinstance(doc, dict) else {})
             except (ValueError, RecursionError, rehost.RehostError) as exc:
                 return self._reject(400, f"the request could not be read: {exc}", call)
-            body = json.dumps(rehost.to_chat(translated, doc)).encode()
+            chat_req = rehost.to_chat(translated, doc)
             protocol, self.path = wire.OPENAI_CHAT, "/chat/completions"
-            if crossed and a.protocol_for("/chat/completions") is None:
-                # A provider that speaks only Messages: the Chat Completions request is sent
-                # on as Messages, and its answer read back as Chat Completions (bridge) before
-                # it is translated to the entry's own protocol.
+            if chat_req.get("max_tokens") and not via_messages and not a.output_limit_field:
+                # The provider's own field for the limit (OpenAI's models refuse max_tokens and
+                # take max_completion_tokens); one that documents max_tokens (output_limit_field)
+                # has it written so in _admit.
+                wire.set_output_limit(wire.OPENAI_CHAT, chat_req, chat_req["max_tokens"])
+            if via_messages:
                 from harness.providers import chat_messages
 
                 try:
-                    chat = json.loads(body)
-                    body = json.dumps(chat_messages.request(chat)).encode()
-                except (ValueError, TypeError, RecursionError,
-                        chat_messages.TranslationError) as exc:
+                    chat_req = chat_messages.request(chat_req)
+                except chat_messages.TranslationError as exc:
                     return self._reject(400, f"the request could not be read: {exc}", call)
-                bridge = chat_messages.Stream(include_usage=False)
                 protocol, self.path = wire.ANTHROPIC, "/v1/messages"
+            body = json.dumps(chat_req).encode()
         if protocol == wire.OPENAI_RESPONSES:
             body = _documented_tool_outputs(body)
         if a.undocumented_fields:
             body = _without_fields(body, a.undocumented_fields)
+        if a.tool_schema_unsupported and protocol == wire.OPENAI_CHAT:
+            body = _without_schema_keywords(body, a.tool_schema_unsupported)
+        if protocol == wire.OPENAI_CHAT and not a.output_limit_field and not grant.rehost:
+            body = _own_limit_field(body)
+        if a.one_system_message and protocol == wire.OPENAI_CHAT:
+            body = _one_system_message(body)
+        if a.cap_thinking and protocol == wire.OPENAI_CHAT:
+            from harness.providers import local_models
+
+            field = local_models.thinking_budget_field()
+            body = _thinking_capped(body, field, local_models.window() if field else 0)
         stream, body = _stream_request(protocol, body, not a.reports_stream_usage, a.tool_stream)
         call.call_id = grant.call_id
         call.request_id = "req-" + secrets.token_hex(6)
@@ -1949,12 +2094,27 @@ class _Handler(BaseHTTPRequestHandler):
                 status = 502
         if translated is not None and status == 200:
             try:
+                chat_answer = json.loads(out)
+                if via_messages:
+                    from harness.providers import chat_messages
+
+                    chat_answer = chat_messages.answer(chat_answer)
                 _doc, out, kind = rehost.encode(translated,
-                                                rehost.from_chat(translated, json.loads(out)))
+                                                rehost.from_chat(translated, chat_answer))
             except (ValueError, AttributeError, TypeError):
                 out = json.dumps({"error": {"message": "the provider's answer could not be "
                                                        "translated"}}).encode()
                 status = 502
+        elif translated is not None:
+            # The provider's error in the client's own protocol: a Messages client's as
+            # Anthropic's, a Responses client's in OpenAI's shape; a prompt longer than the
+            # model's window as each client's own provider says it, which the client reads to
+            # compact its conversation (Claude Code) or to stop on a full window (Codex).
+            from harness.providers import chat_messages
+
+            out = (chat_messages.messages_error(status, out)
+                   if translated.protocol == rehost.MESSAGES
+                   else chat_messages.responses_error(status, out))
         self.send_response(status)
         self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(out)))
@@ -3505,7 +3665,8 @@ class _Handler(BaseHTTPRequestHandler):
                                   purpose="model", auth=auth, mode="client")
         try:
             # A redirect is never followed: it would carry the key elsewhere.
-            resp = egress_guard.urlopen(req, timeout=300, redirects=False, handlers=(
+            resp = egress_guard.urlopen(req, timeout=a.answer_timeout if a is not None else 300,
+                                      redirects=False, handlers=(
                 _TrackedHTTP(self.state, lease), _TrackedHTTPS(self.state, lease)))
         except urllib.error.HTTPError as exc:
             if 300 <= exc.code < 400:
