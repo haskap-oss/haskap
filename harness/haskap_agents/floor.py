@@ -30,6 +30,7 @@
 from __future__ import annotations
 
 import collections
+import hashlib
 import re
 import threading
 import time
@@ -402,17 +403,136 @@ def mark_joined(doc: dict, aid: str, key: str) -> None:
         del rows[:-JOINED_KEEP]
 
 
-# Returns: The agents here in ``conv`` (ids, in the order they joined) whose topic ``text`` is
-#   about and who have not joined in on event ``key`` yet, less ``but`` (the event's author, the
-#   agents already speaking this round).
-def area(conv, text: str, key: str, but=()) -> list[str]:
-    out = []
-    for c in claims(conv):
-        if c["id"] in but or joined(conv.doc, c["id"], key):
-            continue
-        if about(c["topic"], text):
-            out.append(c["id"])
+# ----------------------------------------------------------------- semantic candidacy
+#
+# Who is a candidate to take the floor is decided by two passes, and never by a model's choice:
+# the harness still arbitrates turn-taking (order/REPLY_CAP), this only widens the set of present
+# guests that *could* join in.
+#   1. The fast lexical pass (``about``): zero latency, no model, always run. @mentions are handled
+#      by the caller (groupchat.mention) before this.
+#   2. A local semantic pass that is purely *additive*: a present guest is also a candidate when the
+#      cosine similarity between the utterance and the guest's profile (its name and its claimed
+#      topic, see _profile) is at least AREA_THRESHOLD. It reuses the installed tool-search embedder
+#      (Qwen3-Embedding-0.6B, harness.tool_search, the same confined worker and unit-vector format
+#      tool_search uses); no second model is stood up and no LLM is called here.
+# Determinism: the same utterance and profiles give the same vectors and so the same decision.
+# Graceful fallback: when the embedder is not installed or cannot run, the semantic pass yields
+# nothing and candidacy is exactly the old lexical ``about`` (so a minimal install is unchanged).
+#
+# AREA_THRESHOLD was calibrated (see tests/haskap_agents/test_group_floor.py, the calibration
+# test) against (a) the floor-order/area scenarios of that test — e.g. a guest on "test coverage"
+# must NOT be pulled into the utterance about an API default changing — and (b) a labelled set of
+# clear matches, clear non-matches and paraphrase/synonym cases the old keyword version missed.
+# Measured cosines with the pinned model (Qwen3-Embedding-0.6B at revision 97b0c614, its query
+# instruction on the utterance, the profile "<name>: <topic>." as a document) run LOWER than a
+# naive guess because the topics are short: paraphrase matches cluster at ~0.34-0.53 ("login is
+# broken" -> a guest on "authentication" = 0.44; "users can't log in" -> "user authentication" =
+# 0.53; "the service is really slow" -> "performance" = 0.34; "what could go wrong here" ->
+# "failure modes" = 0.53), while unrelated or near-miss topics stay <= ~0.27 ("login is broken" ->
+# "documentation" = 0.26, -> "test coverage" = 0.26; "the service is really slow" -> "authentication"
+# = 0.27; the existing-test pair "export() now streams; its API default changed" -> "test coverage"
+# = 0.23). The empirical gap is [0.27, 0.34]; 0.32 sits in it (margin ~+0.02 on the match side,
+# ~+0.05 on the non-match side): a value that catches the paraphrases the keyword pass missed while
+# keeping every existing scenario's candidate set unchanged. Calibration also showed that adding
+# the guest's full role one-liner to the profile *diluted* the topical signal (it dragged every
+# cosine down and narrowed the gap), so _profile keeps the profile to the name and the topic.
+AREA_THRESHOLD = 0.32
+
+# Cached profile unit vectors: {(embedder name, agent id): {"digest", "vector"}}. Mirrors
+# tool_search's index: a profile is embedded once and kept until its text (its topic) changes,
+# which changes the digest and forces a re-embed; a different embedder (model/revision) is a
+# different name and so a different cache key.
+_AREA_VECS: dict[tuple[str, str], dict] = {}
+_AREA_MU = threading.Lock()
+
+
+# Returns: The embedder for the semantic pass, or None (fall back to lexical ``about``):
+#   ``embed`` "model" uses the installed tool-search model (none installed -> None); None forces
+#   the lexical-only fallback; a callable (tests) is used as given.
+def _area_embedder(embed):
+    if embed is None:
+        return None
+    if embed == "model":
+        try:
+            from harness.haskap_agents.tool_search import model_embedder
+
+            return model_embedder()[0]
+        except Exception:      # noqa: BLE001 - any trouble resolving it: lexical fallback
+            return None
+    return embed
+
+
+# Returns: A guest's profile text for embedding: its name and its claimed topic. Calibration
+#   showed the guest's full role one-liner diluted the topical signal (it dragged every cosine down
+#   and narrowed the match/non-match gap), so the profile stays to the name and the topic.
+def _profile(name: str, topic: str) -> str:
+    return f"{name}: {topic}."
+
+
+# Returns: The sha256 hex digest of ``text`` (the cache key's content part).
+def _digest(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+# Returns: The cached unit vector of guest ``aid``'s profile ``text`` under embedder ``name``, or
+#   None when it is missing or stale (its text, i.e. its topic, has changed since). The caller
+#   holds _AREA_MU.
+def _profile_vector(name: str, aid: str, text: str):
+    row = _AREA_VECS.get((name, aid))
+    return row["vector"] if row is not None and row.get("digest") == _digest(text) else None
+
+
+# Returns: The ids of ``cands`` (claim dicts) whose profile is at least AREA_THRESHOLD similar to
+#   ``text`` under ``embed`` (unit-vector cosine, i.e. dot product); None when the embedder is not
+#   available or cannot run (the caller then uses the lexical pass alone). Embeds the utterance
+#   once (query=True) and any un-cached profiles once (query=False), caching the profiles.
+def _semantic_area(text: str, cands: list[dict], embed) -> set | None:
+    emb = _area_embedder(embed)
+    if emb is None:
+        return None
+    if not cands:
+        return set()
+    name = str(getattr(emb, "name", "embedder"))
+    profiles = {c["id"]: _profile(c["name"], c["topic"]) for c in cands}
+    try:
+        with _AREA_MU:
+            todo = [(aid, p) for aid, p in profiles.items()
+                    if _profile_vector(name, aid, p) is None]
+        if todo:
+            vecs = emb([p for _, p in todo], query=False)
+            with _AREA_MU:
+                for (aid, p), v in zip(todo, vecs):
+                    _AREA_VECS[(name, aid)] = {"digest": _digest(p), "vector": v}
+        q = emb([text], query=True)[0]
+    except Exception:          # noqa: BLE001 - the model could not run here: lexical fallback
+        return None
+    from harness.haskap_agents.tool_search import _dot
+
+    out = set()
+    with _AREA_MU:
+        for c in cands:
+            vec = _profile_vector(name, c["id"], profiles[c["id"]])
+            if vec is not None and _dot(q, vec) >= AREA_THRESHOLD:
+                out.add(c["id"])
     return out
+
+
+# Returns: The agents here in ``conv`` (ids, in the order they joined) that ``text`` lands in the
+#   area of and who have not joined in on event ``key`` yet, less ``but`` (the event's author, the
+#   agents already speaking this round). A guest is in the area when ``text`` is lexically ``about``
+#   its topic (the fast pass) OR its profile is semantically close enough (AREA_THRESHOLD); the
+#   semantic pass is additive and falls back to the lexical one when the embedder is absent.
+# Inputs: ``embed`` the embedder (the installed model's "model" by default; None forces the lexical
+#   fallback; tests pass a stand-in). Turn-taking (order/REPLY_CAP) is unchanged: this only decides
+#   who is a candidate.
+def area(conv, text: str, key: str, but=(), *, embed="model") -> list[str]:
+    cands = [c for c in claims(conv)
+             if c["id"] not in but and not joined(conv.doc, c["id"], key)]
+    chosen = {c["id"] for c in cands if about(c["topic"], text)}
+    extra = _semantic_area(text, [c for c in cands if c["id"] not in chosen], embed)
+    if extra:
+        chosen |= extra
+    return [c["id"] for c in cands if c["id"] in chosen]
 
 
 # Marks agent ``aid`` active now (something landed in its area, or the person @ed it): its idle

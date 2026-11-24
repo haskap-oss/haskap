@@ -15,8 +15,10 @@
 
 from __future__ import annotations
 
+import array
 import threading
 import time
+import types
 
 import pytest
 
@@ -34,8 +36,10 @@ def quiet(monkeypatch):
     monkeypatch.setattr(planner, "install_problems", lambda doc, steps: [])
     monkeypatch.setattr(floor, "STOP_WAIT", 5.0)
     floor.reset()
+    floor._AREA_VECS.clear()
     yield
     floor.reset()
+    floor._AREA_VECS.clear()
 
 
 def claim(topic):
@@ -476,3 +480,143 @@ def test_a_mention_names_the_longest_guest_it_spells():
     assert ids("@checker and @checker-2") == ["a1", "a2"]
     assert ids("write to me@checker.com") == []
     assert ids("@checker-x look") == []
+
+
+# ----------------------------------------------------------------- semantic candidacy
+#
+# floor.area adds a local semantic pass on top of the fast lexical one: a present guest is also a
+# candidate to take the floor when the utterance is close enough to its profile (its claimed topic
+# and role one-liner) by the tool-search embedder. It is additive (never drops a lexical match),
+# deterministic, and falls back to the lexical pass alone when the embedder is absent. Turn-taking
+# (order/REPLY_CAP) is untouched: this only widens who is a candidate.
+
+
+# A stand-in embedder: unit vectors keyed by the words in the text, so a test sets who matches
+# whom without the model. ``query`` texts and document texts are embedded the same here (the real
+# model prepends its query instruction; the stand-in only needs the vectors to be controllable).
+class _FakeEmbedder:
+    def __init__(self, vectors: dict, name: str = "fake@1"):
+        self.vectors = vectors
+        self.name = name
+        self.doc_calls = 0          # how many document (profile) texts were embedded
+
+    def _vec(self, text: str) -> array.array:
+        # The most specific (longest) needle present wins, so an utterance that contains a short
+        # topic word can still be steered onto its own axis.
+        hit = max((n for n in self.vectors if n in text), key=len, default=None)
+        if hit is not None:
+            return array.array("f", self.vectors[hit])
+        return array.array("f", [0.0, 0.0, 1.0])      # orthogonal to every test unit axis
+
+    def __call__(self, texts, *, query: bool):
+        if not query:
+            self.doc_calls += len(texts)
+        return [self._vec(t) for t in texts]
+
+
+def _fake_conv(claims):
+    # A conversation stand-in for floor.area: claims come from the list, joined() reads doc.
+    conv = types.SimpleNamespace(doc={"floor": {"joined": {}}}, id="c", root=None)
+    return conv, claims
+
+
+def test_semantic_candidacy_is_additive_deterministic_and_cached(tmp_path, monkeypatch):
+    claims = [{"id": "critic", "name": "Critic", "topic": "failure modes"},
+              {"id": "reviewer", "name": "Reviewer", "topic": "authentication"}]
+    conv, cs = _fake_conv(claims)
+    monkeypatch.setattr(floor, "claims", lambda c: cs)
+    # Profiles: critic -> x axis, reviewer(authentication) -> y axis. The utterance "login is
+    # broken" (a paraphrase the keyword pass misses) is embedded onto the y axis, so it lands in
+    # the Reviewer's area semantically though "login"/"broken" share no stem with "authentication".
+    emb = _FakeEmbedder({"failure modes": [1.0, 0.0, 0.0], "authentication": [0.0, 1.0, 0.0],
+                         "login is broken": [0.0, 1.0, 0.0]}, name="emb")
+    assert floor.about("authentication", "login is broken") is False     # the old pass misses it
+    assert floor.area(conv, "login is broken", "k1", embed=emb) == ["reviewer"]
+    # Additive: a lexical match is always kept, and a semantic match is added to it.
+    emb2 = _FakeEmbedder({"failure modes": [1.0, 0.0, 0.0], "authentication": [0.0, 1.0, 0.0],
+                          "the failure modes and login is broken": [0.0, 1.0, 0.0]}, name="emb2")
+    assert floor.area(conv, "the failure modes and login is broken", "k2", embed=emb2) == [
+        "critic", "reviewer"]                                            # order they joined
+    # Deterministic: the same inputs give the same decision.
+    assert floor.area(conv, "login is broken", "k3", embed=emb) == ["reviewer"]
+    # Below the threshold is not a candidate (cosine 0.3 < AREA_THRESHOLD of 0.32).
+    near = _FakeEmbedder({"failure modes": [1.0, 0.0, 0.0], "authentication": [1.0, 0.0, 0.0],
+                          "mild": [0.3, (1 - 0.3 ** 2) ** 0.5, 0.0]}, name="near")
+    assert floor.area(conv, "mild overlap only", "k4", embed=near) == []
+    # Cached: the two profiles are embedded once, not again on the next utterance; a changed topic
+    # re-embeds only that profile.
+    floor._AREA_VECS.clear()
+    count = _FakeEmbedder({"failure modes": [1.0, 0.0, 0.0], "authentication": [0.0, 1.0, 0.0],
+                           "q": [0.0, 1.0, 0.0]}, name="count")
+    floor.area(conv, "q one", "k5", embed=count)
+    floor.area(conv, "q two", "k6", embed=count)
+    assert count.doc_calls == 2                                          # both profiles, once each
+    cs[1] = {"id": "reviewer", "name": "Reviewer", "topic": "user sign-in"}
+    floor.area(conv, "q three", "k7", embed=count)
+    assert count.doc_calls == 3                                          # only the changed profile
+
+
+def test_semantic_falls_back_to_lexical_when_the_embedder_is_absent(tmp_path, monkeypatch):
+    claims = [{"id": "critic", "name": "Critic", "topic": "failure modes"},
+              {"id": "reviewer", "name": "Reviewer", "topic": "authentication"}]
+    conv, cs = _fake_conv(claims)
+    monkeypatch.setattr(floor, "claims", lambda c: cs)
+    # embed=None forces the lexical-only fallback: the paraphrase is missed, the lexical hit kept.
+    assert floor.area(conv, "login is broken", "k1", embed=None) == []
+    assert floor.area(conv, "what are the failure modes", "k2", embed=None) == ["critic"]
+    # The default embed="model" with no model installed must behave exactly like the fallback
+    # (nothing breaks on a minimal install). We simulate the absent model the way the code sees it:
+    # model_embedder() returns (None, why).
+    from harness.haskap_agents import tool_search as ts
+    monkeypatch.setattr(ts, "model_embedder", lambda: (None, "not installed"))
+    assert floor.area(conv, "login is broken", "k3") == []
+    assert floor.area(conv, "what are the failure modes", "k4") == ["critic"]
+    # An embedder that raises (installed but cannot run here) also falls back, never propagates.
+    def boom(texts, *, query):
+        raise RuntimeError("the search model could not run here")
+    boom.name = "boom@1"
+    assert floor.area(conv, "login is broken", "k5", embed=boom) == []
+
+
+# The labelled calibration set: an utterance, the guest topic it should (or should not) route to,
+# and the cosine measured with the pinned model (Qwen3-Embedding-0.6B at revision 97b0c614, the
+# profile "Guest: <topic>.") that fixed AREA_THRESHOLD = 0.32. The should-match pairs are
+# paraphrases/synonyms the old keyword pass misses; the should-not pairs are unrelated or near-miss
+# topics, including the floor-order scenario's "test coverage" guest against the API-default-change
+# event (which must stay out).
+_SHOULD_MATCH = [
+    ("login is broken", "authentication"),              # ~0.44
+    ("users can't log in", "user authentication"),      # ~0.53
+    ("what could go wrong here", "failure modes"),       # ~0.53
+    ("the service is really slow", "performance"),       # ~0.34
+]
+_SHOULD_NOT_MATCH = [
+    ("login is broken", "test coverage"),                               # ~0.26
+    ("login is broken", "documentation"),                               # ~0.26
+    ("the service is really slow", "authentication"),                   # ~0.27
+    ("export() now streams; its API default changed", "test coverage"),  # ~0.23
+    ("tell me a joke about cats", "failure modes"),                      # ~0.24
+]
+
+
+def test_semantic_threshold_separates_the_labelled_set_with_the_real_model():
+    # Calibration check: runs only when the pinned tool-search model is reachable (a minimal
+    # install, and the isolated test harness which repoints HASKAP_HOME, skip it and rely on the
+    # lexical fallback, covered above). Every should-match pair is at or above AREA_THRESHOLD and
+    # every should-not-match pair below it, so floor.area routes the paraphrases the keyword pass
+    # missed without pulling in unrelated topics. The exact vectors are deterministic for the pinned
+    # model, so these assertions are stable.
+    emb = floor._area_embedder("model")
+    if emb is None:
+        pytest.skip("the tool-search model is not installed; the lexical fallback is used")
+    from harness.haskap_agents.tool_search import _dot
+
+    def cos(utterance, topic):
+        qv = emb([utterance], query=True)[0]
+        pv = emb([floor._profile("Guest", topic)], query=False)[0]
+        return _dot(qv, pv)
+
+    for utt, topic in _SHOULD_MATCH:
+        assert cos(utt, topic) >= floor.AREA_THRESHOLD, (utt, topic, cos(utt, topic))
+    for utt, topic in _SHOULD_NOT_MATCH:
+        assert cos(utt, topic) < floor.AREA_THRESHOLD, (utt, topic, cos(utt, topic))
