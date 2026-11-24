@@ -40,7 +40,11 @@ if CHROME is None and BROWSER_REQUIRED:
 # A condition that throws (the page is between documents, an element not
 # drawn yet) is not yet true: it is asked again, and its last error is shown
 # if the wait times out.
-_UNTIL = ("const until = async (f, ms = 15000) => { const t = Date.now(); let err = '';"
+# First, the page whole: its scripts are parts of it (page/*.js), so a script run while it is still
+# loading would call what is not there yet.
+_UNTIL = ("if (document.readyState === 'loading') await new Promise(r =>"
+          " document.addEventListener('DOMContentLoaded', r, {once: true}));"
+          " const until = async (f, ms = 15000) => { const t = Date.now(); let err = '';"
           " while (Date.now() - t < ms) { let v; try { v = await f(); } catch (e) { err = String(e); }"
           " if (v) return v;"
           " await new Promise(r => setTimeout(r, 50)); }"

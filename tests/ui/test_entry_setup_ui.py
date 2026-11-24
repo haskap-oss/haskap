@@ -24,6 +24,7 @@ import pytest
 from harness.entries import accounts, homes, install_queue, setup
 from harness.runtime import confine
 from tests.journeys.test_ui_journey import CAN, CHROME, WHY
+from tests.planning.test_team_tree_ui import Exited
 from tests.ui.test_entry_run_ui import _page
 
 pytestmark = [pytest.mark.browser,
@@ -82,7 +83,8 @@ def test_an_uninstalled_entry_shows_no_setup_and_settings_no_row(journey, tmp_pa
                     facts: [...s.querySelectorAll('[data-part=catalog-credit] dt')].map(d => d.textContent),
                     text: s.innerText}""")
         assert not got["setup"] and got["facts"] == ["Pinned version", "Licence", "Made by",
-                                                     "Risk", "Optional", "Accounts"], got
+                                                     "Risk", "Optional", "Requests per run",
+                                                     "Accounts"], got
         # Its accounts are named before it is installed: its gateway's bots in the Optional row
         # (Setup has them once it is installed), the other optional ones on one quiet line.
         assert ("Messaging from your phone needs a Telegram bot, Discord bot or Slack app. Hermes "
@@ -101,6 +103,13 @@ def test_an_uninstalled_entry_shows_no_setup_and_settings_no_row(journey, tmp_pa
 def test_an_installed_entry_shows_its_setup_and_connects_an_account(journey, tmp_path,
                                                                     monkeypatch):
     _installed(monkeypatch, tmp_path)
+    # Connecting a service's account starts its run in the background: recorded, not run.
+    from harness.runtime import child_reaper
+
+    monkeypatch.setattr(child_reaper, "watch", lambda proc: None)
+    started: list[list[str]] = []
+    monkeypatch.setattr(journey["state"], "host_spawn",
+                        lambda argv, **kw: started.append(list(argv)) or Exited(), raising=False)
     page = _page(journey, tmp_path)
     try:
         page.js("location.hash = '#catalog/hermes-agent'; return 1")
