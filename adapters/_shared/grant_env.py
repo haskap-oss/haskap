@@ -34,6 +34,10 @@ MECHANISMS = {
     # split): the token is a run-scoped grant, revoked when the run ends, and the entry's Risk
     # line says so.
     "same-process": "model-written code shares the model client's process",
+    # The model's commands run only in containers of the engine Haskap gives the program
+    # (harness.runtime.container_engine): each a sandbox of its own whose environment is its
+    # image's alone, with none of the program's processes in sight.
+    "container": "commands run in Haskap's container sandboxes",
     # The program runs no command and no code of the model's (its own fixed programs only),
     # which the jail's own protections cover.
     "no-model-code": "runs no command or code of the model's",
@@ -87,8 +91,10 @@ GUARDS: dict[str, tuple[str, str]] = {
     "promptfoo": ("no-model-code", "its graders run no command; a person's own config may"),
     "pr-agent": ("no-model-code", "runs no command"),
     "paper-qa": ("no-model-code", "runs no command"),
-    "codex-security": ("no-model-code", "runs no command"),
-    "strix": ("no-model-code", "runs no command"),
+    "codex-security": ("confined-shell", ("its Codex's login shell is Haskap's confined shell; "
+                       "its shell environment policy excludes OPENAI_API_KEY (shim/codex)")),
+    "strix": ("container", ("its model's commands run only in its containers, each checked by "
+              "the engine Haskap gives it")),
     "tradingagents": ("no-model-code", "runs no command"),
     "vane": ("no-model-code", "runs no command"),
     "pdf-math-translate": ("no-model-code", "runs no command"),

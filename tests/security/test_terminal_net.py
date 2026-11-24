@@ -962,7 +962,9 @@ def test_an_open_terminal_uses_the_public_proxy_but_not_haskaps_own_services(rea
     assert r["own_thread_v4"] == r["own_any"] == r["own_child_v6"] == "connected"
     assert r["own_http"] == 200 and r["own_unix"] == "connected"
     assert r["udp"] == r["netlink_diag"] == "PermissionError"
-    assert r["unix_dgram"] == r["pair_dgram"] == "made"
+    # Unix datagrams refused as in registry-only: a datagram's sendto is never checked, so it
+    # could reach any Unix socket on the host (confine_net, the public network).
+    assert r["unix_dgram"] == r["pair_dgram"] == "PermissionError"
 
 
 # ------------------------------------------------------------------ the terminal's shell

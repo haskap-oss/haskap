@@ -377,6 +377,12 @@ class Install(_Strict):
     lockfile: str = ""
     python: str = ""
     node: str = ""
+    # npm-ci: whether this platform's optional packages are installed too (npm ci without
+    #   --omit=optional; each still checked against the lock's integrity hash, no install
+    #   script run): a lock whose platform builds are optional packages, one per platform, as
+    #   npm publishes native binaries (promptfoo's libsql and esbuild, the Codex binary
+    #   @openai/codex runs). Off, as npm ci is run for every other entry.
+    optional_packages: bool = False
     # release: the project's own Node package lock (a package-lock.json in its pinned source,
     #   beside its package.json), installed with npm ci (every package checked against the
     #   lock's integrity hashes, no install scripts run) on the pinned Node into the

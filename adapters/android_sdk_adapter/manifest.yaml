@@ -142,8 +142,9 @@ pack:
   brief: brief.md
   # The SDK's and the JDK's own settings, and Godot's for its Android export: the SDK and JDK
   # (Godot's editor takes ANDROID_HOME and JAVA_HOME as its export/android paths) and the debug
-  # keystore made at install (Godot's documented GODOT_ANDROID_KEYSTORE_DEBUG_PATH and _USER;
-  # its password is Godot's own default for a debug keystore, "android").
+  # keystore made at install (Godot's documented GODOT_ANDROID_KEYSTORE_DEBUG_PATH, _USER and
+  # _PASSWORD: the pinned 4.7.2 refuses an export with only some of the three). "android" is the
+  # debug keystore's well-known password (as Android Studio's own), no secret.
   env:
     ANDROID_HOME: "{install}/sdk"
     ANDROID_SDK_ROOT: "{install}/sdk"
@@ -151,6 +152,7 @@ pack:
     JAVA_HOME: "{install}/jdk"
     GODOT_ANDROID_KEYSTORE_DEBUG_PATH: "{install}/debug.keystore"
     GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
+    GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
 entry_points:
   - id: build
     summary: >-

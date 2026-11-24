@@ -78,7 +78,10 @@ def test_its_parts_are_the_files_unity_names_laid_out_as_sdkmanager_does():
     assert "androiddebugkey" in keystore.steps[0]
     env = m.pack.env
     assert env["ANDROID_HOME"] == "{install}/sdk" and env["JAVA_HOME"] == "{install}/jdk"
+    # All three: Godot refuses an export with only some of them.
     assert env["GODOT_ANDROID_KEYSTORE_DEBUG_PATH"] == "{install}/debug.keystore"
+    assert env["GODOT_ANDROID_KEYSTORE_DEBUG_USER"] == "androiddebugkey"
+    assert env["GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD"] == "android"
     assert m.risk.tier == "R2" and packs.problems(_sdk()) == []
 
 

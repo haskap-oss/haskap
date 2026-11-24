@@ -10,11 +10,11 @@
 #   resident memory on the Mac while the guest is idle and while the entry runs.
 #   The entry's own program is not run (no model, no account): its own interpreter runs a short
 #   probe, as scripts/macos_entry_smoke.py does natively. Nothing asks for a password.
+# Used by: a person on a Mac, once config/toolchains.yaml holds the VM's pins
+#   (scripts/macos_vm_pin.py).
 # Usage: python3 scripts/macos_vm_smoke.py [entry-id] [--keep] [--remove] [--idle-seconds N]
 #   --keep leaves the VM running at the end (it stops by itself when idle); --remove deletes
 #   the VM afterwards (the next set-up downloads Debian again).
-# Used by: a person on a Mac, once config/toolchains.yaml holds the VM's pins
-#   (scripts/macos_vm_pin.py).
 
 from __future__ import annotations
 

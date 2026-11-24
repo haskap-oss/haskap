@@ -103,6 +103,20 @@ def unit_name(entry_id: str) -> str:
     return f"haskap-entry-{safe}-{secrets.token_hex(6)}"
 
 
+# Returns: systemd-run's option that leaves ``$`` in the command as it is, where it has one (254
+#   and later, which otherwise replace ${...} in it: the command run would not be the one
+#   checked); none before, which changed nothing in a scope's command.
+@functools.cache
+def literal() -> tuple[str, ...]:
+    try:
+        said = subprocess.run([shutil.which("systemd-run") or "systemd-run", "--help"],
+                              capture_output=True, text=True, timeout=30, check=False,
+                              env=subprocess_env(harness_tools=False)).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return ()
+    return ("--expand-environment=no",) if "--expand-environment" in said else ()
+
+
 # Returns: The command prefix that starts what follows it in scope ``unit`` (unit_name)
 #   held to ``limit_mb`` megabytes and no swap (and to ``tasks_max`` processes and threads
 #   when given), in this process's own slice. systemd-run
@@ -115,7 +129,7 @@ def argv(limit_mb: int, unit: str, tasks_max: int | None = None) -> list[str]:
         raise Unavailable("a memory limit needs this user's systemd manager")
     tasks = ["-p", f"TasksMax={int(tasks_max)}"] if tasks_max else []
     return [shutil.which("systemd-run") or "systemd-run", "--user", "--scope", "--quiet",
-            f"--unit={unit}", f"--slice={where}", "-p", f"MemoryMax={int(limit_mb)}M",
+            *literal(), f"--unit={unit}", f"--slice={where}", "-p", f"MemoryMax={int(limit_mb)}M",
             "-p", "MemorySwapMax=0", *tasks, "--",
             "/usr/bin/env", *(x for k in BUS_VARS for x in ("-u", k))]
 

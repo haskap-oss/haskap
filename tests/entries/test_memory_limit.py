@@ -40,6 +40,20 @@ def test_the_scope_holds_its_limit_with_no_swap_in_this_slice(monkeypatch):
     assert "MemoryMax=512M" in cmd and "MemorySwapMax=0" in cmd
 
 
+# The command runs as it was given (and checked): systemd-run 254 and later would otherwise
+# replace ${...} in it.
+@pytest.mark.skipif(bool(memory_limit.problem()), reason=memory_limit.problem() or "x")
+def test_a_command_in_the_scope_is_run_as_given():
+    import os
+    import subprocess
+
+    said = "${HOME} $HOME ${path##*/} $$ ${unset_here}"
+    out = subprocess.run([*memory_limit.argv(64, memory_limit.unit_name("literal")),
+                          "/usr/bin/printf", "%s", said], capture_output=True, text=True,
+                         timeout=60, check=True, env={**os.environ, **memory_limit.bus_env()})
+    assert out.stdout == said and out.stderr == ""
+
+
 def test_no_scope_outside_the_users_manager(monkeypatch):
     monkeypatch.setattr(memory_limit, "current_slice", lambda: "")
     with pytest.raises(memory_limit.Unavailable):

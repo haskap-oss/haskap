@@ -177,7 +177,8 @@ def lock_sha256(entry: Entry) -> str:
     lock = hashlib.sha256((entry.adapter_dir / m.lockfile).read_bytes()).hexdigest()
     interpreter = _pinned_interpreter(m.python)
     if not m.data and not m.build and not interpreter and not m.extra and not m.record_source \
-            and not m.node_packages and not m.environments and not m.source_builds:
+            and not m.node_packages and not m.environments and not m.source_builds \
+            and not m.optional_packages:
         # (Unchanged for an environment without data files, a build or a pinned interpreter,
         # so no existing pin moves.)
         return lock
@@ -196,6 +197,9 @@ def lock_sha256(entry: Entry) -> str:
     if m.record_source:
         # Its environment records the upstream folder as its install of the project.
         pinned["record_source"] = True
+    if m.optional_packages:
+        # Its platform's optional packages are part of it (npm ci without --omit=optional).
+        pinned["optional_packages"] = True
     if m.node_packages:
         # Its Node packages: the adapter's lock (and package.json) pin them.
         pinned["node_packages_sha256"] = _node_packages_sha256(entry)
@@ -875,7 +879,7 @@ def _npm_ci(entry: Entry, *, index_url: str = "", data_url: str = "") -> str:
             work.mkdir()
             shutil.copyfile(lock.with_name("package.json"), work / "package.json")
             shutil.copyfile(lock, work / "package-lock.json")
-            proc = npm_ci(work, Path(node["bin"]), Path(tmp))
+            proc = npm_ci(work, Path(node["bin"]), Path(tmp), optional=m.optional_packages)
             if proc.returncode != 0:
                 _refuse(f"refused: npm ci did not install {entry.manifest.name}: "
                         + (proc.stderr.strip().splitlines() or ["no detail"])[-1][:300])

@@ -116,11 +116,14 @@ def test_claude_jail_argv_golden_with_forwarder(host, tmp_path, monkeypatch):
     monkeypatch.setattr(claude_code, "home", lambda profile=None: prof_home)
     monkeypatch.setattr(claude_code, "work_dir", lambda profile=None: work)
     monkeypatch.setattr(claude_code, "system_python", lambda: "/usr/bin/python3")
+    # With no network of its own, the host's resolver is covered (test_no_network_hides_...).
+    monkeypatch.setattr(host_view, "resolver_dirs", lambda: ["/run/systemd/resolve"])
     got = claude_code.jail_argv(["-p", "hi"], net={"socket": out})
     assert got == [*BASE, "--tmpfs", str(host), "--ro-bind", str(pkg), str(pkg),
                    "--bind", str(prof_home), str(prof_home),
                    "--unshare-net", "--bind", str(out), "/run/haskap-standin.sock",
                    "--ro-bind", str(claude_code.FORWARD), "/run/haskap-forward.py",
+                   "--tmpfs", "/run/systemd/resolve",
                    "--chdir", str(work), "--", "/usr/bin/python3", "-I",
                    "/run/haskap-forward.py", str(claude_code.STANDIN_PORT),
                    "/run/haskap-standin.sock", "--", str(pkg / "claude"), "-p", "hi"]

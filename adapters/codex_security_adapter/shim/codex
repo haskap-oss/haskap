@@ -1,0 +1,71 @@
+#!/usr/bin/python3 -I
+# adapters/codex_security_adapter/shim/codex
+# Purpose: The Codex that Codex Security starts for its scans and workers (its documented
+#   CODEX_CLI_PATH): its own pinned Codex (HASKAP_CS_CODEX) with no sandbox of its own, which
+#   cannot start inside Haskap's jail (it needs a user namespace, which the jail refuses). The
+#   jail is its sandbox: the code read-only, no way out but Haskap's proxy. In exchange every
+#   shell command its model asks for is checked first by Haskap's PreToolUse hook
+#   (adapters/_shared/injail/pretooluse_hook.py), as the Codex entry's are, and the grant never
+#   reaches a command. Haskap's settings are given last, so they win over the scanner's.
+#   * `codex sandbox -- <that Codex> --version`, the scanner's test that a command can run in
+#     Codex's sandbox before it scans, runs that command in the jail; no other is run so.
+#   * `codex exec ...` runs with Haskap's settings added; `codex app-server` too.
+#   * anything else (its plugin set-up, --version) is that Codex's own, unchanged.
+# Used by: adapters/codex_security_adapter/runner.py. Standard library only.
+
+import json
+import os
+import sys
+
+
+def main(argv: list[str]) -> int:
+    binary = os.environ.get("HASKAP_CS_CODEX", "")
+    settings = json.loads(os.environ.get("HASKAP_CS_SETTINGS") or "[]")
+    if not binary or not os.path.isfile(binary) or not settings:
+        sys.stderr.write("codex: Haskap's settings for Codex Security's Codex were not given\n")
+        return 127
+    me = os.path.realpath(__file__)
+    sub = next((a for a in argv if not a.startswith("-")), "")
+    if sub == "sandbox":
+        inner = argv[argv.index("--") + 1:] if "--" in argv else []
+        if len(inner) == 2 and inner[1] == "--version" and os.path.realpath(inner[0]) in (
+                me, os.path.realpath(binary)):
+            os.execv(binary, [binary, "--version"])
+        sys.stderr.write("codex: only Codex's own test command is run outside its sandbox\n")
+        return 2
+    added = [x for s in settings for x in ("-c", s)]
+    if sub in ("exec", "e"):
+        # Codex's own settings for a run inside another sandbox (the jail), its hooks (Haskap's
+        # command check) run without asking to trust them.
+        at = argv.index(sub)
+        rest = argv[at + 1:]
+        os.execv(binary, [binary, *argv[:at], sub, *_without_sandbox(rest),
+                          "--dangerously-bypass-approvals-and-sandbox",
+                          "--dangerously-bypass-hook-trust", *added])
+    if sub == "app-server":
+        os.execv(binary, [binary, *added, *argv])
+    os.execv(binary, [binary, *argv])
+    return 127
+
+
+# Returns: ``args`` without a --sandbox choice and without the settings the bypass replaces (a
+#   permission profile, its approvals).
+def _without_sandbox(args: list[str]) -> list[str]:
+    out, i = [], 0
+    while i < len(args):
+        a, nxt = args[i], args[i + 1] if i + 1 < len(args) else ""
+        if a in ("--sandbox", "-s"):
+            i += 2
+            continue
+        if a in ("--config", "-c") and nxt.split("=", 1)[0].strip().split(".")[0] in (
+                "default_permissions", "permissions", "sandbox_mode", "approval_policy",
+                "approvals_reviewer"):
+            i += 2
+            continue
+        out.append(a)
+        i += 1
+    return out
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -173,6 +173,20 @@ def test_a_container_is_a_haskap_sandbox_through_the_docker_socket(tmp_path, mon
             cid, ["/usr/bin/bash", "-c",
                   "exec 3<>/dev/tcp/1.1.1.1/80 && echo reached || echo blocked"])
         assert "blocked" in (_ + err) or code != 0
+        # What a command leaves in /tmp is there for the next (Strix puts a program of its own
+        # there, then runs it), as is what is copied there; a program is found on its PATH.
+        code, _, err = c.exec_run(cid, ["bash", "-c", "echo kept > /tmp/left"])
+        assert code == 0, err
+        code, out, _ = c.exec_run(cid, ["bash", "-c", "echo \"$(</tmp/left)\""])
+        assert code == 0 and out.strip() == "kept"
+        # It runs as it was given and checked, ${...} and all.
+        code, out, err = c.exec_run(cid, ["bash", "-c", 'p=a/b; echo "${p##*/}" "${none:-d}"'])
+        assert code == 0 and out.split() == ["b", "d"], (out, err)
+        # Nothing of the Haskap process's environment is in sight, its first process's included.
+        monkeypatch.setenv("HASKAP_SEEN_HERE", "1")
+        code, out, _ = c.exec_run(
+            cid, ["bash", "-c", "while read -r -d '' x; do echo $x; done < /proc/1/environ"])
+        assert code == 0 and "HASKAP" not in out and "PATH=" in out, out
         # A refused command never runs in the container.
         code, _, err = c.exec_run(cid, ["/usr/bin/bash", "-c", "rm -rf /"])
         assert code == 126 and "Haskap refused" in err

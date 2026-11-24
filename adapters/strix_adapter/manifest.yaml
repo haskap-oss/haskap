@@ -91,7 +91,9 @@ controls:
   pause: proxy-hold-and-stop
   resume: restart
   search: blocked
-  risky_commands: no-commands
+  # It runs commands in its containers, each checked first by the container engine Haskap gives
+  # it (harness.runtime.container_engine).
+  risky_commands: environment-shim
   result_checks: by-output-kind
   approval: settings-mode
   credit: graph-node

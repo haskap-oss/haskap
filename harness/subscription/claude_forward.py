@@ -95,9 +95,10 @@ def main() -> None:
     os.close(w)
     os.read(r, 1)           # listening before the command starts
     os.close(r)
+    # (A bare name, such as the "sh" of a container's command, is found on the PATH there.)
     if env_fd is None:
-        os.execv(command[0], command)
-    os.execve(command[0], command, _read_env(env_fd))
+        os.execvp(command[0], command)
+    os.execvpe(command[0], command, _read_env(env_fd))
 
 
 # Returns: The environment written as JSON to descriptor ``fd``, read to its end (closed);

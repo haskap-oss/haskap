@@ -78,6 +78,9 @@ def test_each_mechanism_is_really_there():
         elif mechanism == "no-model-code":
             assert (manifest.get("controls") or {}).get("risky_commands") == "no-commands" \
                 or "no command or code of its model" in risk, eid
+        elif mechanism == "container":
+            assert "container-engine" in ((manifest.get("sandbox") or {}).get("needs") or []), eid
+            assert (manifest.get("controls") or {}).get("risky_commands") != "no-commands", eid
         elif mechanism == "program-scrub":
             assert "not confined by Haskap" in risk, (f"{eid}: its Risk line must say its "
                                                       "commands are not confined by Haskap")
