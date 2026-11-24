@@ -2320,9 +2320,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     en = sub.add_parser("entries", help="the catalog's entries: list them with where they "
                                         "work, check their pinned sources, install one")
-    en.add_argument("action", choices=("list", "check", "install"))
+    en.add_argument("action", choices=("list", "check", "install", "leftovers", "remove"))
     en.add_argument("entry", nargs="?", default="",
-                    help="install: the entry to install")
+                    help="install: the entry to install; remove: the leftover installation "
+                         "of an entry the catalog no longer has")
     en.set_defaults(func=cmd_entries)
     # `harness host`: workflows on the LangGraph host (harness.host.cli).
     from harness.host import cli as host_cli
@@ -2340,7 +2341,8 @@ def build_parser() -> argparse.ArgumentParser:
 # is installed as pinned, and each connection on this
 # computer as supported or why not; check verifies every entry's upstream copy is the pinned
 # commit unchanged (and each fetched system_upstream/ copy too); install installs one exactly
-# as pinned.
+# as pinned; leftovers lists what is left installed of entries the catalog no longer has, and
+# remove removes one of those (harness.entries.leftovers).
 # Returns: 0, or 1 when a check fails or an install is refused; 2 for an unknown entry.
 def cmd_entries(args: argparse.Namespace) -> int:
     from harness.entries import areas, install, registry, support, upstream
@@ -2375,6 +2377,24 @@ def cmd_entries(args: argparse.Namespace) -> int:
             print(line)
             bad += not ok
         return 1 if bad else 0
+    if args.action in ("leftovers", "remove"):
+        # What is left installed of entries the catalog no longer has (harness.entries.leftovers).
+        from harness.entries import leftovers
+
+        if args.action == "leftovers":
+            for x in leftovers.found():
+                print(f"{x['id']}: {x['name']}, {x['bytes'] / 1e6:.0f} MB at {x['path']}")
+                print(f"  {x['why']} Remove it: harness entries remove {x['id']}")
+            return 0
+        try:
+            print(f"removed {leftovers.remove(args.entry)}")
+        except ValueError as exc:
+            print(str(exc), file=sys.stderr)
+            return 2
+        except OSError as exc:
+            print(f"it could not be removed: {exc}", file=sys.stderr)
+            return 1
+        return 0
     e = entries.get(args.entry)
     if e is None:
         print(f"no catalog entry {args.entry!r}", file=sys.stderr)

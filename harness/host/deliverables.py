@@ -108,7 +108,7 @@ def _item(o: dict, run_dir: Path) -> dict:
 #   "view", "view_words", "renderable", "check", "check_words", "check_detail", "earlier"
 #   ([{"version", "items", "check"}]), "in_progress"}]}], "total", "ready"}.
 def of_run(run_dir: Path, expected: dict | None = None) -> dict:
-    from harness.entries import registry
+    from harness.entries import leftovers, registry
     from harness.host import graph
 
     run_dir = Path(run_dir)
@@ -202,7 +202,7 @@ def of_run(run_dir: Path, expected: dict | None = None) -> dict:
             dels.append({
                 "id": f"{nid}:{name}", "name": "Code change" if code else name,
                 "kind": kind, "kind_name": _kind_name(kind), "entry": eid,
-                "entry_name": m.name if m is not None else eid, "node": nid,
+                "entry_name": m.name if m is not None else leftovers.name_of(eid), "node": nid,
                 "version": latest_v, "versions": len(have) + (1 if in_progress else 0),
                 "set": len(latest) > 1 or bool(port is not None and "*" in (port.glob or "")
                                                and (exp or in_progress)),
@@ -219,7 +219,7 @@ def of_run(run_dir: Path, expected: dict | None = None) -> dict:
                 "in_progress": in_progress, "pending": pending})
         state = ("working" if running else str(finished[-1].get("status")) if finished
                  else "waiting")
-        groups.append({"node": nid, "entry": eid, "entry_name": m.name if m else eid,
+        groups.append({"node": nid, "entry": eid, "entry_name": m.name if m else leftovers.name_of(eid),
                        "state": state, "check": verdict, "check_words": CHECK_WORDS.get(
                            verdict, verdict), "deliverables": dels})
     return {"groups": groups, "total": total, "ready": ready}

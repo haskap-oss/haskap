@@ -69,7 +69,6 @@ entries:
   - claude-code-game-studios
   # research
   - gpt-researcher
-  - vane
   - paper-qa
   - scientific-skills
   - scientific-writer

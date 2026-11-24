@@ -248,25 +248,22 @@ def test_cards_and_view_workflow_say_what_they_need(journey, tmp_path, world):
         assert "*" in got["mark"] and got["color"] == got["accent"] and not got["go"], got
         assert "Telegram" not in got["accounts"] and "Nous Portal" in got["accounts"], got
         _sweep(page, "hermes-workflow")
-        # What searches the web: the same line with the plans that can and the key that could; GPT Researcher's is
-        # optional, Vane's (which does nothing without search) is not called so. Its View
-        # workflow has it under Needs, and the link there opens Settings, Models.
-        got = page.js("""location.hash = '#catalog/vane';
-            const s = await until(() => document.querySelector('[data-part=entry-workflow-sheet][data-entry=vane]'), 15000);
+        # What searches the web: the same line with the plans that can, optional (GPT Researcher
+        # works without it, on documents). Its View workflow has it under Optional, and the link
+        # there opens Settings, Models.
+        got = page.js("""location.hash = '#catalog/gpt-researcher';
+            const s = await until(() => document.querySelector('[data-part=entry-workflow-sheet][data-entry=gpt-researcher]'), 15000);
             const l = await until(() => s.querySelector('[data-part=catalog-optional-line]'), 15000);
             const line = id => document.querySelector('[data-part=catalog-card][data-entry=' + id + '] [data-part=catalog-feature-need]').textContent;
             const facts = [...s.querySelectorAll('[data-part=catalog-credit] dt')].map(d => d.textContent);
-            const got = {vane: line('vane'), gptr: line('gpt-researcher'), facts, line: l.textContent};
+            const got = {gptr: line('gpt-researcher'), facts, line: l.textContent};
             l.querySelector('[data-part=catalog-optional-go]').click();
             await until(() => location.hash.startsWith('#settings') && !document.querySelector('[data-part=entry-workflow-sheet]'), 5000);
             return got""")
-        needs = ("eb search needs a ChatGPT or Claude plan, or paid web search turned on (your "
-                 "OpenAI API key: $10 per 1,000 searches, plus tokens).")
-        assert got["vane"] == "W" + needs, got
-        assert got["gptr"] == "Optional: w" + needs, got
-        assert got["facts"][got["facts"].index("Risk") + 1] == "Needs", got
-        assert got["line"] == ("W" + needs + " Vane can't answer without it. Turn it on in "
-                               "Settings"), got
+        assert got["gptr"] == "Optional: web search needs a ChatGPT or Claude plan.", got
+        assert got["facts"][got["facts"].index("Risk") + 1] == "Optional", got
+        assert got["line"] == ("Web search needs a ChatGPT or Claude plan. GPT Researcher works "
+                               "without it. Connect one in Settings"), got
         assert not page.errors, page.errors
     finally:
         page.close()

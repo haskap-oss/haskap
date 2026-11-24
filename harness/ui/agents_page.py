@@ -185,12 +185,13 @@ def _guest_runs(g) -> list[dict]:
     from harness.haskap_agents import groupchat
 
     if g.kind == "researcher":
-        # Haskap's own short skill over the catalog entries it runs (Vane, GPT Researcher).
+        # Haskap's own short skill over the catalog entries it runs (GPT Researcher).
         from harness.entries import install, registry
         from harness.haskap_agents import catalog_view
 
         rows = []
-        for eid, how in ((g.entry, "quick answers"), *((e, "research in depth") for e in g.also)):
+        for eid in (g.entry, *g.also):
+            how = " and ".join(use for entry, use in researcher.USES if entry == eid)
             e = registry.get(eid)
             if e is None:
                 rows.append({"text": eid, "detail": "not listed in this catalog"})

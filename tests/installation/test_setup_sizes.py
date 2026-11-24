@@ -290,12 +290,21 @@ def test_a_size_leaves_out_what_has_no_build_here(monkeypatch, capsys):
     monkeypatch.setattr(entry_install, "platform_key", lambda: "linux-arm64")
     monkeypatch.setattr(upstream, "missing_source", lambda root: False)
     assert setup_cli.install_entries(
+        ["entry:" + i for i in setup_sizes.entry_ids("medium")], size="medium") == 0
+    said = capsys.readouterr().out
+    assert "Not installed: VHS runs only on " in said
+    assert "vhs" not in done and "gpt-researcher" in done
+    assert setup_cli.install_entries(["entry:vhs"]) == 0 and "vhs" in done
+    # One an agent uses says so (GPT Researcher, were it for x86-64 alone).
+    done.clear()
+    real = setup_cli._not_for_here
+    monkeypatch.setattr(setup_cli, "_not_for_here", lambda m: (
+        "GPT Researcher runs only on Linux on x86-64" if m.id == "gpt-researcher" else real(m)))
+    assert setup_cli.install_entries(
         ["entry:" + i for i in setup_sizes.entry_ids("light")], size="light") == 0
     said = capsys.readouterr().out
-    assert "Not installed: Vane runs only on " in said
-    assert "Haskap's Researcher uses it." in said
-    assert "vane" not in done and "gpt-researcher" in done
-    assert setup_cli.install_entries(["entry:vane"]) == 0 and "vane" in done
+    assert "Not installed: GPT Researcher runs only on " in said
+    assert "Haskap's Researcher uses it." in said and "gpt-researcher" not in done
 
     # A pack left out whose skill an agent is given: its source is fetched all the same.
     from harness.entries.registry import Entry

@@ -14,12 +14,12 @@ before or after there is a plan, or invite it onto a voice call. Haskap can also
 hand it a question (its `ask_researcher` tool). Like the other built-in agents it
 can be deleted from **Agents and workflows** and restored from Trash.
 
-- **Quick answer** (the default): it asks Vane, an open-source answer engine run
-  as a catalog entry, and gives a short answer. Each claim cites its source by
-  number, and the sources are listed under it as a Sources card.
+- **Quick answer** (the default): it runs GPT Researcher (a catalog entry) for its
+  quick answer, and gives a short answer. Each claim cites its source by number,
+  and the sources are listed under it as a Sources card.
 - **In depth**: when the owner asks for depth, or the question needs a report,
-  it starts GPT Researcher (a catalog entry). That run writes a cited report,
-  which replaces the card when the run ends.
+  it starts GPT Researcher's report. That run writes a cited report, which
+  replaces the card when the run ends.
 - **Checking a point**: it can also search and read pages through Haskap's own
   search and fetch.
 
@@ -27,8 +27,8 @@ Its rules are checked by Haskap, not left to the model:
 
 - Every claim must cite a source.
 - Each source must be a link that a search or page read in that conversation
-  returned. For Vane and GPT Researcher, that means what their runs' searches
-  returned, as Haskap recorded it.
+  returned. For GPT Researcher, that means what its runs' searches returned, as
+  Haskap recorded it.
 - Where sources disagree, it says so and cites both.
 - When nothing reliable is found, it says that and gives no answer.
 
@@ -36,10 +36,20 @@ Its own searches and page reads are recorded in the conversation's research reco
 (`<conversation>.research/searches.jsonl`). Each engine run's searches are in that
 run's `searches.jsonl`, and the card names the run.
 
-Vane runs without its web UI. Haskap answers Vane's searches in the shape of a
-SearxNG instance (`GET /haskap/searxng/<grant>/search` on the run's proxy). These
-are the same searches, with the same grant checks and the same record as any
-entry's search. The grant token in that path is never written to a record.
+GPT Researcher's quick answer is its own research on the question with one round of
+searches (the question, and one query its model writes from what that found), up to
+five pages of each read through Haskap's fetch, and the passages that match the
+question best given to its model, each with its source's number. Its model writes a
+short answer instead of a report, two model requests in all. Its citations are read
+back against those numbers: a link or number of a page it was not given is taken out
+of the answer and listed as unverified, and an answer that cites nothing it found
+fails. When its sources do not answer the question it says so, and the Researcher
+searches again in other words before it says nothing reliable was found.
+
+An entry whose own search provider is a SearxNG instance (Hermes Agent's web search) is
+answered by Haskap in that shape (`GET /haskap/searxng/<grant>/search` on the run's
+proxy). These are the same searches, with the same grant checks and the same record as
+any entry's search. The grant token in that path is never written to a record.
 
 ## Who may search
 

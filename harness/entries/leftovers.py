@@ -34,6 +34,20 @@ def name_of(entry_id: str) -> str:
     return " ".join(w[:1].upper() + w[1:] for w in entry_id.split("-"))
 
 
+# Entries removed from the catalog, with their proper names, so a saved plan, workflow, schedule
+# or address that still names one can say it is no longer in the catalog by name.
+RETIRED = {
+    "humanizer": "Humanizer", "burp-suite": "Burp Suite", "steamcmd": "SteamCMD",
+    "moneyprinter-turbo": "MoneyPrinter Turbo", "podcastfy": "Podcastfy", "manim": "Manim",
+    "unity": "Unity", "vane": "Vane",
+}
+
+
+# Returns: A plain sentence that entry ``entry_id`` is no longer in the catalog.
+def gone(entry_id: str) -> str:
+    return f"{RETIRED.get(entry_id) or name_of(entry_id)} is no longer in the catalog."
+
+
 # Returns: The ids the catalog or an adapter knows; None when the catalog cannot be read.
 def _known() -> set[str] | None:
     try:

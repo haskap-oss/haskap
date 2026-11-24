@@ -23,6 +23,10 @@
 #   the shim (risky_commands: environment-shim); a remote one is reached through its one way out, which
 #   allows exactly the hosts the servers name (LaunchPlan.hosts, port 443, recorded with the
 #   run).
+#   Its quick answer (the "quick" entry point) is the same research through its documented Python
+#   API instead (shim/haskap_gptr_quick.py): one round of queries on the web, then a short answer
+#   with numbered citations instead of a report (its write_report's custom_prompt). It takes only
+#   the question; it needs web search.
 # Used by: harness.entries.run (loaded from this file as RUNNER).
 
 from __future__ import annotations
@@ -94,6 +98,12 @@ def _protocol(model: str) -> str:
     return wire.protocol_of(a.id) if a is not None else wire.OPENAI_CHAT
 
 
+# Its quick answer's entry point, and how it is set (gpt_researcher/config/variables/default.py,
+# gpt_researcher/context/select.py): one query beside the question itself, and the passages that
+# fit it best, so it stays quick and fits a small model's context.
+QUICK = "quick"
+QUICK_SETTINGS = {"MAX_ITERATIONS": "1", "MAX_SEARCH_RESULTS_PER_QUERY": "5",
+                  "KEYWORD_MAX_RESULTS": "12", "HASKAP_GPTR_ONCE": "1"}
 # The notes its retriever plugin keeps of the searches it made, in its scratch.
 SEARCH_NOTES = "haskap-searches.jsonl"
 # The MCP servers it was given, as its shim reads them, in its scratch.
@@ -251,6 +261,24 @@ def searched_urls(ctx) -> list[str]:
     return out
 
 
+# Returns: The run's quick answer document from its outputs ({} when it cannot be read).
+def quick_document(outputs) -> dict:
+    got = next((o for o in outputs if o.name == "sources"), None)
+    try:
+        doc = json.loads(got.path.read_text(encoding="utf-8")) if got else {}
+    except (OSError, ValueError):
+        doc = {}
+    return doc if isinstance(doc, dict) else {}
+
+
+# Returns: The numbers ``text`` cites ([1], [2][3], [1, 2]).
+def cited_numbers(text: str) -> set[int]:
+    out: set[int] = set()
+    for m in re.finditer(r"\[(\d{1,3}(?:\s*,\s*\d{1,3})*)\]", text or ""):
+        out |= {int(x) for x in m.group(1).split(",")}
+    return out
+
+
 # Returns: The names of the documents under ``folder`` it reads, sorted.
 def documents_in(folder: Path) -> list[str]:
     return sorted(p.name for p in folder.rglob("*")
@@ -270,6 +298,34 @@ def _llm(ctx) -> tuple[str, dict[str, str]]:
     return f"openai:{bare}", model_env.for_manifest(ctx)
 
 
+# Returns: The environment every run of it has: its folders, its retriever plugin and source, its
+#   three models at the proxy with the run's grant token, Haskap's search when the run has it, and
+#   every telemetry, tracing and download off.
+def _env(ctx) -> dict[str, str]:
+    llm, client_env = _llm(ctx)
+    cache = ctx.scratch / "cache"
+    return {
+        "HOME": str(ctx.scratch), "TMPDIR": str(ctx.scratch), "LANG": "C.UTF-8",
+        "TERM": "dumb", "NO_COLOR": "1", "PYTHONDONTWRITEBYTECODE": "1",
+        "PYTHONUNBUFFERED": "1", "XDG_CACHE_HOME": str(cache),
+        # Its retriever plugin (shim/) first, then its own source.
+        "PYTHONPATH": f"{HERE / 'shim'}:{ctx.entry.source_dir}",
+        **search_env.for_run(ctx),
+        **({"HASKAP_SEARCH_NOTES": str(ctx.scratch / SEARCH_NOTES)} if ctx.search_token else {}),
+        "FAST_LLM": llm, "SMART_LLM": llm, "STRATEGIC_LLM": llm,
+        # No telemetry, tracing or downloads (LangSmith, unstructured's analytics,
+        # Hugging Face, NLTK data, LiteLLM's model map).
+        "LANGSMITH_TRACING": "false", "LANGCHAIN_TRACING_V2": "false",
+        "SCARF_NO_ANALYTICS": "true", "DO_NOT_TRACK": "true",
+        "ANONYMIZED_TELEMETRY": "false", "HF_HUB_OFFLINE": "1",
+        "HF_HUB_DISABLE_TELEMETRY": "1", "TRANSFORMERS_OFFLINE": "1",
+        "NLTK_DATA": str(cache / "nltk_data"), "LITELLM_LOCAL_MODEL_COST_MAP": "True",
+        # tiktoken's encodings from LiteLLM's wheel, never downloaded.
+        **offline.tiktoken_env(ctx.install_dir),
+        **client_env,
+    }
+
+
 class _Runner:
 
     # Returns: The launch of cli.py for the task's question: over the web through Haskap's
@@ -280,6 +336,8 @@ class _Runner:
         task = ctx.inputs.get("task")
         if task is None:
             raise ValueError("GPT Researcher needs a question (the task)")
+        if ctx.entry_point.id == QUICK:
+            return self._quick(ctx, Path(task).read_text(encoding="utf-8").strip())
         question, settings = settings_of(Path(task).read_text(encoding="utf-8"))
         if not question:
             raise ValueError("the question is empty")
@@ -328,19 +386,11 @@ class _Runner:
                 *(() if settings["docx"] else ("--no-docx",)))
         retrievers = ["haskap" if web else "haskap_none", *(["arxiv"] if settings["arxiv"]
                                                              else [])]
-        llm, client_env = _llm(ctx)
-        cache = ctx.scratch / "cache"
         env = {
-            "HOME": str(ctx.scratch), "TMPDIR": str(ctx.scratch), "LANG": "C.UTF-8",
-            "TERM": "dumb", "NO_COLOR": "1", "PYTHONDONTWRITEBYTECODE": "1",
-            "PYTHONUNBUFFERED": "1", "XDG_CACHE_HOME": str(cache),
-            # Its retriever plugin (shim/) first, then its own source.
-            "PYTHONPATH": f"{HERE / 'shim'}:{source}",
+            **_env(ctx),
             # What it researches and how (gpt_researcher/config/variables/default.py).
             "REPORT_SOURCE": report_source, "RETRIEVER": ",".join(retrievers),
             **({"DOC_PATH": str(docs)} if docs is not None else {}),
-            **search_env.for_run(ctx),
-            **({"HASKAP_SEARCH_NOTES": str(ctx.scratch / SEARCH_NOTES)} if web else {}),
             # Its MCP retriever, on the servers it was given (its documented default strategy,
             # "fast": one round of tool calls on the question), else off.
             "CONTEXT_FILTER": "keyword", "MCP_STRATEGY": "fast" if servers else "disabled",
@@ -365,17 +415,6 @@ class _Runner:
                if settings["images"] == "google" else {}),
             **({"IMAGE_GENERATION_PROVIDER": "modelslab",
                 "HASKAP_GPTR_ACCOUNTS": str(accounts_file)} if accounts_file else {}),
-            "FAST_LLM": llm, "SMART_LLM": llm, "STRATEGIC_LLM": llm,
-            # No telemetry, tracing or downloads (LangSmith, unstructured's analytics,
-            # Hugging Face, NLTK data, LiteLLM's model map).
-            "LANGSMITH_TRACING": "false", "LANGCHAIN_TRACING_V2": "false",
-            "SCARF_NO_ANALYTICS": "true", "DO_NOT_TRACK": "true",
-            "ANONYMIZED_TELEMETRY": "false", "HF_HUB_OFFLINE": "1",
-            "HF_HUB_DISABLE_TELEMETRY": "1", "TRANSFORMERS_OFFLINE": "1",
-            "NLTK_DATA": str(cache / "nltk_data"), "LITELLM_LOCAL_MODEL_COST_MAP": "True",
-            # tiktoken's encodings from LiteLLM's wheel, never downloaded.
-            **offline.tiktoken_env(ctx.install_dir),
-            **client_env,
         }
         from harness.entries import install
 
@@ -391,6 +430,64 @@ class _Runner:
         return grant_env.guard_python(LaunchPlan(argv=argv, env=env, chdir=ctx.outputs_dir, ro=tuple(ro),
                           rw=(ctx.outputs_dir, ctx.scratch), hosts=hosts))
 
+    # Returns: The launch of its quick answer (shim/haskap_gptr_quick.py) on ``question``.
+    # Errors: ValueError without a question or without web search.
+    def _quick(self, ctx, question: str):
+        from harness.entries import install
+
+        if not question:
+            raise ValueError("the question is empty")
+        if not ctx.search_token:
+            raise ValueError("a quick answer comes from the web, and this run has no web search"
+                             + (f": {ctx.search_refusal}" if ctx.search_refusal else ""))
+        qfile = ctx.scratch / "question.txt"
+        qfile.parent.mkdir(parents=True, exist_ok=True)
+        qfile.write_text(question + "\n", encoding="utf-8")
+        env = {**_env(ctx), **QUICK_SETTINGS, "REPORT_SOURCE": "web", "RETRIEVER": "haskap",
+               "CONTEXT_FILTER": "keyword", "MCP_STRATEGY": "disabled", "CURATE_SOURCES": "false",
+               "IMAGE_GENERATION_ENABLED": "false",
+               "HASKAP_QUICK_QUESTION": str(qfile), "HASKAP_QUICK_OUT": str(ctx.outputs_dir)}
+        python = ctx.install_dir / "venv" / "bin" / "python"
+        interpreter = install.interpreter_root(ctx.install_dir)
+        # GPT Researcher keeps its log beside where it runs (logs/), which is its scratch.
+        return grant_env.guard_python(LaunchPlan(
+            argv=(str(python), str(HERE / "shim" / "haskap_gptr_quick.py")), env=env,
+            chdir=ctx.scratch,
+            ro=(ctx.install_dir, ctx.entry.source_dir, HERE / "shim", ctx.workspace,
+                *((interpreter,) if interpreter else ())),
+            rw=(ctx.outputs_dir, ctx.scratch)))
+
+    # Returns: How a quick answer ended: completed when it cites its sources (each a link its
+    #   searches returned, each number one of them) or says nothing reliable was found; failed
+    #   when it cites nothing, or a source no search returned.
+    def _quick_outcome(self, ctx, outputs):
+        doc = quick_document(outputs)
+        answer = str(doc.get("answer") or "").strip()
+        sources = [s for s in doc.get("sources") or [] if isinstance(s, dict)]
+        found = searched_urls(ctx)
+        if doc.get("nothing_found") is True and answer and not sources:
+            return Outcome(status="completed", outputs=outputs,
+                           detail="GPT Researcher found nothing reliable, and said so.")
+        numbers = cited_numbers(answer)
+        why = [f"answer: a source no search returned: {s.get('url')}" for s in sources
+               if s.get("url") not in found][:3]
+        why += [f"answer: it cites [{n}], which is not one of its sources"
+                for n in sorted(numbers) if n < 1 or n > len(sources)][:3]
+        if not answer or not sources or not numbers:
+            why = ["answer: it cites no source"]
+        if why:
+            return Outcome(status="failed", outputs=outputs, problems=tuple(why),
+                           detail="GPT Researcher's quick answer cites no source it had."
+                           if why == ["answer: it cites no source"] else
+                           "GPT Researcher's quick answer cites what its searches did not return.")
+        extra = len(doc.get("unverified") or [])
+        return Outcome(status="completed", outputs=outputs,
+                       detail=f"GPT Researcher answered, citing {len(sources)} of the "
+                              f"{len(found)} links its searches returned"
+                              + (f"; {extra} it named that no search returned left out"
+                                 if extra else "")
+                              + ("; its answer was cut off" if doc.get("cut_off") else "") + ".")
+
     # Returns: Completed when it exited cleanly with its report, and the report cites at
     #   least one of the documents it was given or of the links its searches returned (a
     #   report from them names them).
@@ -398,6 +495,8 @@ class _Runner:
         if returncode != 0 or problems:
             return Outcome(status="failed", outputs=outputs, problems=problems,
                            detail=f"GPT Researcher exited with status {returncode}.")
+        if ctx.entry_point.id == QUICK:
+            return self._quick_outcome(ctx, outputs)
         report = next((o for o in outputs if o.name == "report"), None)
         text = report.path.read_text(encoding="utf-8", errors="replace") if report else ""
         try:

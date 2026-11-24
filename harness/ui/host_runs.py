@@ -575,6 +575,13 @@ def _alive(run_id: str, kind: str | None = None) -> bool:
     return held is not None and (kind is None or held[1] == kind) and held[0].poll() is None
 
 
+# Returns: True while the process this window started for run_id (its start, resume or decision)
+#   still runs: a run so new that it has not made its folder yet is starting, not missing.
+def working(run_id: str) -> bool:
+    with _LOCK:
+        return _alive(run_id)
+
+
 # Starts the process for _spawn.
 def _spawn_new(state, run_id: str, argv: list[str], kind: str) -> subprocess.Popen:
     from harness.runtime import child_reaper
@@ -1488,7 +1495,11 @@ def _entry_view(entry_id) -> dict:
     except ValueError:
         e = None
     if e is None:
-        return {"entry": {"id": str(entry_id), "name": str(entry_id), "credit": None}}
+        # One the catalog no longer has (harness.entries.leftovers): its name, and that it is gone.
+        from harness.entries import leftovers
+
+        return {"entry": {"id": str(entry_id), "name": leftovers.name_of(str(entry_id)),
+                          "credit": None, "gone": leftovers.gone(str(entry_id))}}
     from harness.entries import areas
 
     m = e.manifest

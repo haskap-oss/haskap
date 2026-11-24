@@ -117,16 +117,29 @@ def test_what_the_agents_need_is_only_a_model_connection():
                 assert "linux-x64" in m.platforms, n
 
 
-# Checks where an agent's entry has no build: only the Researcher's two, said on their Catalog
-# cards and by setup.
+# Checks where an agent's entry has no build: only the Researcher's one, on the systems that are not
+# Linux, said on its Catalog card and by setup.
 def test_the_platforms_an_agent_s_entry_does_not_run_on_are_known():
     listed = registry.entries()
     gaps = {(n.entry, p) for n in agent_entries.needs() if n.use == "run"
             for p in ("linux-x64", "linux-arm64", "darwin-x64", "darwin-arm64", "windows-x64",
                       "windows-arm64")
             if p not in listed[n.entry].manifest.platforms}
-    assert {g for g in gaps if g[1].startswith("linux")} == {("vane", "linux-arm64")}
-    assert {g[0] for g in gaps} == {"vane", "gpt-researcher"}
+    assert not {g for g in gaps if g[1].startswith("linux")}
+    assert {g[0] for g in gaps} == {"gpt-researcher"}
+
+
+# Checks that the Researcher is complete without Vane, which left the catalog: no agent needs it,
+# no size installs it, the catalog does not list it, and it is known as an entry that left
+# (harness.entries.leftovers).
+def test_nothing_needs_vane_which_left_the_catalog():
+    from harness.entries import leftovers
+
+    assert "vane" not in {n.entry for n in agent_entries.needs()}
+    assert "vane" not in registry.entries() and registry.get("vane") is None
+    for name in INSTALLS:
+        assert "vane" not in _installs(name)[0], name
+    assert leftovers.RETIRED["vane"] == "Vane"
 
 
 # Checks that Light's and Medium's entries wait for nothing only the person can give, that Light's
@@ -222,7 +235,8 @@ def test_an_entry_not_installed_is_said_in_the_runs_row(monkeypatch):
     monkeypatch.setattr(install, "platform_key", lambda: "linux-x64")
     monkeypatch.setattr(catalog_view, "pack_installed", lambda e: e.id != "gpt-researcher")
     assert [r["problem"] for r in agents_page._guest_runs(g)] == [
-        "", "GPT Researcher is not installed here. Install it from the Catalog first."]
+        "GPT Researcher is not installed here. Install it from the Catalog first."]
     monkeypatch.setattr(catalog_view, "pack_installed", lambda e: False)
-    monkeypatch.setattr(install, "platform_key", lambda: "linux-arm64")
-    assert [bool(r["problem"]) for r in agents_page._guest_runs(g)] == [False, True]
+    assert [bool(r["problem"]) for r in agents_page._guest_runs(g)] == [True]
+    monkeypatch.setattr(install, "platform_key", lambda: "darwin-arm64")
+    assert [bool(r["problem"]) for r in agents_page._guest_runs(g)] == [False]

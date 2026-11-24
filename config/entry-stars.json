@@ -12,11 +12,12 @@
    "repo": "WecoAI/aideml",
    "stars": 1627
   },
-  "android-skills": {
-   "forge": "github",
+  "android-sdk": {
+   "forge": null,
    "read": "2026-11-24",
-   "repo": "android/skills",
-   "stars": 10741
+   "repo": "android/repository/repository2-3.xml",
+   "stars": 0,
+   "why": "It has no repository to read stars from (its upstream is its maker's terms), so it is ordered last in its group and is not installed by default."
   },
   "anthropic-skills": {
    "forge": "github",
@@ -547,17 +548,17 @@
    "repo": "nextlevelbuilder/ui-ux-pro-max-skill",
    "stars": 151924
   },
+  "unity": {
+   "forge": "github",
+   "read": "2026-11-21",
+   "repo": "Unity-Technologies/UnityCsReference",
+   "stars": 13075
+  },
   "vale": {
    "forge": "github",
    "read": "2026-11-20",
    "repo": "vale-cli/vale",
    "stars": 6411
-  },
-  "vane": {
-   "forge": "github",
-   "read": "2026-11-20",
-   "repo": "ItzCrazyKns/Vane",
-   "stars": 38267
   },
   "vhs": {
    "forge": "github",

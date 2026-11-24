@@ -213,7 +213,10 @@ def plan_form(state, cid: str, version: int | None = None) -> tuple[int, dict]:
     for s in plan:
         e = good.get(s["entry"])
         if e is None:
-            why = bad.get(s["entry"], "it is not in the catalog")
+            from harness.entries import leftovers
+
+            why = bad.get(s["entry"], leftovers.gone(s["entry"]) if s["entry"] in leftovers.RETIRED
+                          else "it is not in the catalog")
             blockers.append(f"Step {s['n']} names {s['entry']}, which cannot be used: {why[:300]}")
             if earlier:
                 # An earlier version's card keeps its step, as it was proposed.

@@ -569,7 +569,7 @@ def test_the_explainer_runs_the_catalogs_explain_simply_skill(tmp_path):
     assert "# Explain Simply" in told and "Simple, Not Wrong" in told
     # Every guest runs a catalog skill: Haskap keeps no skill of its own for one.
     # Every guest comes from a catalog entry; each carries that entry's skill, except the
-    # Researcher, which runs its entry (Vane) itself rather than a skill.
+    # Researcher, which runs its entry (GPT Researcher) itself rather than a skill.
     assert all(g.entry and (g.skill or k == "researcher") for k, g in groupchat.GUESTS.items())
     skills = Path(groupchat.__file__).parent / "skills"
     assert not (skills / "placeholder_explainer.md").exists()

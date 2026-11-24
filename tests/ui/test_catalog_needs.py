@@ -225,14 +225,12 @@ def test_what_searches_says_which_plans_can(world):
         assert bool(found) == (e.manifest.network.search == "haskap"), i
         if found:
             assert found[0]["text"] == line and found[0]["setup"] == "plan", i
-            assert (found[0].get("optional") is False) == (i == "vane"), i
-    vane = entries_routes.card(registry.get("vane"))
-    assert vane["feature_needs"][0]["without"] == "Vane can't answer without it"
-    assert vane["needs"] == []
+            assert found[0].get("optional") is not False, i
     gptr = entries_routes.card(registry.get("gpt-researcher"))
     assert gptr["feature_needs"][0]["without"] == "GPT Researcher works without it"
+    assert gptr["needs"] == []
     world["searching"] |= {"Claude", "GLM Coding"}
-    [f] = entries_routes.card(registry.get("vane"))["feature_needs"]
+    [f] = entries_routes.card(registry.get("gpt-researcher"))["feature_needs"]
     assert f["met"] and f["setup"] == ""
     assert f["done"] == "✓ Web search: Claude or GLM Coding plan connected"
 

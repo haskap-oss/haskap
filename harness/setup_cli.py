@@ -247,7 +247,7 @@ def install_entries(names: list[str], *, size: str | None = None, progress=None)
     return failed
 
 
-# Returns: Why manifest ``m``'s entry has no build for this computer ("Vane runs only on Linux on
+# Returns: Why manifest ``m``'s entry has no build for this computer ("VHS runs only on Linux on
 #   x86-64, and this computer is Linux on ARM64"), or "". Linux only, the system the sizes are
 #   for: a Mac's entries may run in its Linux VM (harness.machines.local_vm).
 def _not_for_here(m) -> str:

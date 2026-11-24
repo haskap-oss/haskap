@@ -192,7 +192,7 @@ def feature_needs_of(m, accounts=(), *, installed: bool = False, on: dict | None
 #   "accounts": [], "met" (a plan that can search is connected), "done" ("✓ Web search: Claude plan
 #   connected"), "state": "", "setup" ("plan": connected in Settings, Models; "paid": Paid web
 #   search there; "" once met), "bills" (a search now is billed to a key)}, with "optional": False
-#   (and "Vane can't answer without it") for one that does nothing without search (``required``),
+#   (and "the Researcher can't answer without it") for one that does nothing without search (``required``),
 #   said without "Optional". The text, from the routes (``paid``, search_service.ways):
 #   on a key            "Web search bills your OpenAI API key: $10 per 1,000 searches, plus tokens"
 #   a key, off          "Web search needs a ChatGPT, Claude, Kimi Code or GLM Coding plan, or paid

@@ -5,7 +5,8 @@ an adapter written and tested ahead of time. The project does the work; Haskap g
 same controls as every other entry: a sandbox, your connections and limits, a check before
 every command, checks on what it produced, your approval, and credit to the project.
 
-`harness entries list` lists the 95 catalog entries in `adapters/index.yaml`; the table belowalso names four of the six adapters kept but not listed. The other two are gastown, replaced on
+`harness entries list` lists the 97 catalog entries in `adapters/index.yaml`; the table below
+also names four of the six adapters kept but not listed. The other two are gastown, replaced on
 the teams shelf by its successor Gas City (its polecats would be Codex's interactive terminal on
 the ChatGPT plan), and ai-scientist-v3, which is not in `adapters/index.yaml`. The catalog puts each listed one on the shelf (and group) its
 manifest names; within a group the cards are ordered by their GitHub stars, most first
@@ -22,8 +23,7 @@ manifest names; within a group the cards are ordered by their GitHub stars, most
 | [Claude Code](https://github.com/anthropics/claude-code) 2.1.328 | Anthropic's coding agent, run as itself | Proprietary: pinned by its binary's hash, never copied | Yes |
 | [OpenCode](https://github.com/anomalyco/opencode) v2.2.7 | An open-source coding agent for any provider, run as itself; also a host for skill packs | MIT | Yes |
 | [Playwright Test](https://github.com/microsoft/playwright) v1.64.1 (tools pack) | Test my app in a browser: tests written and run headless against the app, with a report and screenshots | Apache-2.0 | Yes (Linux x86-64 and arm64) |
-| [GPT Researcher](https://github.com/assafelovic/gpt-researcher) v3.7.0 | Researches a question on the web (through Haskap's search, each search recorded) and in the documents you give it, and writes a cited report | Apache-2.0 | Yes |
-| [Vane](https://github.com/ItzCrazyKns/Vane) v1.12.1 | Answers a question from the web like Perplexity: a short answer with numbered citations and its sources, from Haskap's search (each search recorded); run headless on its own API, never its web UI. The Researcher agent uses it for quick answers | MIT | Yes |
+| [GPT Researcher](https://github.com/assafelovic/gpt-researcher) v3.7.0 | Researches a question on the web (through Haskap's search, each search recorded) and in the documents you give it, and writes a cited report; or answers it in a short paragraph with numbered citations (its `quick` way of working, which the Researcher agent uses) | Apache-2.0 | Yes |
 | [PaperQA](https://github.com/Future-House/paper-qa) v2026.08.12 | Answers a question from your papers and the web pages one search finds (through Haskap, within your run's limits), citing the passages it used | Apache-2.0 | Yes |
 | [gitleaks](https://github.com/gitleaks/gitleaks) v8.30.1 | Finds leaked secrets in the working copy; secrets redacted | MIT | Yes |
 | [opengrep](https://github.com/opengrep/opengrep) v1.33.1 | Matches the code against a pinned set of security rules | LGPL-2.1-only, run unmodified | Yes |
@@ -443,7 +443,12 @@ zipline-reloaded, axe-core and Lighthouse CI there).
   tools do whatever that server does. Run live on the Claude plan on 2026-11-14 with limits of 3 searches and 3
   pages: 3 searches ran and 2 more were refused unsent, 3 pages were opened (two PDFs), and
   the quote check found both of the report's quotations, one a sentence of a page it had
-  read.
+  read. Its quick answer (the `quick` entry point) is the same research through its Python
+  API with one round of queries, its short answer asked for with its documented custom prompt;
+  a page is read once in a run and several at once, and its planner is shown the beginning of
+  each page, so long pages do not overflow a small model's context. Run live on the Claude plan
+  on 2026-11-24: five answers, two model requests each, one of them on a live search (2
+  searches, 5 pages, 23 seconds).
 * **PaperQA** uses its local sparse keyword embedding and looks up no paper details online.
   On the ChatGPT plan, use a model that follows its agent's steps: GPT-6.1 Sol answered from
   the given document; GPT-6 Luna answered from the web pages and marked it unsure.

@@ -12,7 +12,7 @@
 #   host   the pinned program its session (or a saved agent's step) runs on: Claude Code and
 #          Codex, of which each connection uses one (a skill pack's step chooses between the
 #          same two, harness.entries.packs.choose_host).
-#   run    it starts the entry as a run, so the entry is installed (the Researcher: Vane and GPT
+#   run    it starts the entry as a run, so the entry is installed (the Researcher: GPT
 #          Researcher).
 #   skill  it is given the pack's SKILL.md as text, from the pack's pinned source. Nothing of
 #          the pack runs, so only its source has to be here: a pack that is nothing else is

@@ -298,7 +298,7 @@ def test_a_guests_turn_has_its_own_timeline_and_is_in_the_activity_tab(journey, 
         g = page.js(GUEST)
         assert g["who"].startswith("Researcher") and g["card"], g
         assert g["head"].startswith("Worked for "), g
-        assert "asked vane, checked its answer" in g["head"].lower(), g
+        assert "asked gpt researcher, checked its answer" in g["head"].lower(), g
         act = page.js("""document.querySelector('[data-part=ws-open]').click();
             (await until(() => document.querySelector('[data-part=ws-tab][data-tab=activity]'), 10000)).click();
             const s = await until(() => document.querySelector('[data-part=ws-activity]'), 5000);

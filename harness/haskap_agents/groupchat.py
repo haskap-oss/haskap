@@ -47,8 +47,8 @@
 # Who may be invited (GUESTS) is fixed here. Every critic guest runs a skill from a catalog
 # entry; Haskap writes none of its own (the Explainer: the Explain Simply pack's explain-simply).
 # The Researcher is the one guest of another kind (kind "researcher", harness.haskap_agents
-# .researcher): it answers questions from the web through two catalog entries (Vane, GPT
-# Researcher), its know-how Haskap's own skill file (skills/researcher.md); it may be asked
+# .researcher): it answers questions from the web through a catalog entry (GPT Researcher: its
+# quick answer and its report), its know-how Haskap's own skill file (skills/researcher.md); it may be asked
 # before there is a plan, stays after it answers (a follow-up keeps its thread) until it is
 # dismissed, and its answer is a Sources card, not a verdict.
 
@@ -124,8 +124,8 @@ GUESTS: dict[str, Guest] = {g.id: g for g in (
           skill="explain-simply"),
     Guest("researcher", "Researcher", "Answers questions from the web like Perplexity: a short "
           "answer with numbered citations and its sources; on request it researches in depth "
-          "and writes a cited report.", entry="vane", skill="", kind="researcher",
-          own_skill="researcher.md", also=("gpt-researcher",)),
+          "and writes a cited report.", entry="gpt-researcher", skill="",
+          kind="researcher", own_skill="researcher.md"),
 )}
 
 _VERDICTS = ("agree", "concerns", "disagree")

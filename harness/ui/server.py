@@ -4965,7 +4965,7 @@ def serve(*, config: PipelineConfig, config_path: Path, tickets_root: Path,
     except Exception as exc:  # noqa: BLE001 - the page asks for a repository as before
         print(f"choosing the last repository again failed: {type(exc).__name__}", file=sys.stderr)
     handler = type("BoundHandler", (Handler,), {"state": state})
-    # The Researcher starts its catalog runs (Vane, GPT Researcher) as host runs of this UI.
+    # The Researcher starts its catalog runs (GPT Researcher) as host runs of this UI.
     from harness.haskap_agents import researcher
 
     researcher.use_ui(state)

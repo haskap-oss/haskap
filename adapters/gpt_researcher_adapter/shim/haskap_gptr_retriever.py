@@ -23,10 +23,32 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 
 TIMEOUT = 240
+# The most pages opened at once, and the most of a page's text its planner is shown.
+TOGETHER = 5
+PLAN_CHARS = 1200
+# What this run's searches returned ({url: its title}), the queries that found nothing, and why
+#   a search failed (haskap_gptr_quick reads them).
+SEEN: dict[str, str] = {}
+EMPTY: list[str] = []
+FAILED: list[str] = []
+_PAGES: dict[str, object] = {}
+_ASKED: set[str] = set()
+_MU = threading.Lock()
+
+
+class PageText(str):
+    """A page's text, which prints as its beginning (what a planner's prompt is given)."""
+
+    __slots__ = ()
+
+    def __repr__(self) -> str:
+        return repr(str(self[:PLAN_CHARS]) + (" [...]" if len(self) > PLAN_CHARS else ""))
 
 
 class NoWebSearch:
@@ -62,6 +84,12 @@ class HaskapSearch:
         q = self.query
         if self.query_domains:
             q += " " + " ".join(f"site:{d}" for d in self.query_domains[:5])
+        if os.environ.get("HASKAP_GPTR_ONCE"):
+            same = " ".join(q.lower().split()).rstrip("?.!")
+            with _MU:
+                if same in _ASKED:
+                    return []
+                _ASKED.add(same)
         req = urllib.request.Request(
             url, data=json.dumps({"query": q, "max_results": int(max_results or 5)}).encode(),
             method="POST", headers={"Authorization": f"Bearer {token}",
@@ -70,23 +98,66 @@ class HaskapSearch:
             with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
                 doc = json.loads(r.read() or b"{}")
         except (urllib.error.URLError, OSError, ValueError) as exc:
-            _note({"query": q, "results": [], "error": str(exc)[:300]})
+            why = _why(exc)
+            FAILED.append(why)
+            # A search that failed was not made: asked again, it is sent again.
+            _ASKED.discard(" ".join(q.lower().split()).rstrip("?.!"))
+            _note({"query": q, "results": [], "error": why})
             return []
+        hits = [h for h in doc.get("results") or [] if isinstance(h, dict)
+                and str(h.get("url") or "").startswith("http")]
+        pages = _pages([h["url"] for h in hits], token)
         out, read = [], []
-        for h in doc.get("results") or []:
-            if not isinstance(h, dict) or not str(h.get("url") or "").startswith("http"):
-                continue
+        for h, page in zip(hits, pages, strict=True):
             title, snippet = str(h.get("title") or ""), str(h.get("snippet") or "")
-            page = _fetch(h["url"], token)
             if page:
                 read.append(h["url"])
                 text = "\n".join(x for x in (page.get("title") or title, page["text"]) if x)
             else:
                 text = "\n".join(x for x in (title, snippet, h.get("date") or "") if x)
             out.append({"href": h["url"], "url": h["url"], "title": title, "body": snippet,
-                        "raw_content": f"Source: {h['url']}\n{text}"})
+                        "raw_content": PageText(f"Source: {h['url']}\n{text}")})
+            SEEN[h["url"]] = title
+        if not out:
+            EMPTY.append(q)
         _note({"query": q, "results": [r["url"] for r in out], "read": read})
         return out
+
+
+# Returns: Why a search failed, in the words its answer gave (else the error's).
+def _why(exc) -> str:
+    if isinstance(exc, urllib.error.HTTPError):
+        try:
+            said = (json.loads(exc.read() or b"{}").get("error") or {}).get("message")
+        except (OSError, ValueError, AttributeError):
+            said = None
+        return str(said or exc)[:300]
+    return str(exc)[:300]
+
+
+# Returns: The pages at ``urls`` (_page), in their order: the first on its own, which says how many
+#   fetches are left, then the others side by side, the first of them while any is left.
+def _pages(urls, token):
+    if not urls:
+        return []
+    first = _page(urls[0], token)
+    left = _LEFT["fetches"]
+    with _MU:
+        fresh = [u for u in dict.fromkeys(urls[1:]) if u not in _PAGES]
+    over = set(fresh[left:]) if left is not None else set()
+    with ThreadPoolExecutor(TOGETHER) as pool:
+        return [first, *pool.map(lambda u: None if u in over else _page(u, token), urls[1:])]
+
+
+# Returns: The page at url (_fetch), fetched once in this run; another search that returns it
+#   while it is being read waits for it.
+def _page(url, token):
+    with _MU:
+        lock = _PAGES.setdefault(url, [threading.Lock(), None, False])
+    with lock[0]:
+        if not lock[2]:
+            lock[1], lock[2] = _fetch(url, token), True
+        return lock[1]
 
 
 # The fetches left, as the last answer said (None before the first); a fetch is not asked

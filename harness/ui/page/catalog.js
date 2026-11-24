@@ -38,7 +38,8 @@
 //   is remembered by this browser only (catalogFilter*).
 // Used by: index.html (render, the popstate handler: catalogKeep); reads GET
 //   /api/catalog, /api/catalog/<id>/graph and /api/catalog/installs, and posts
-//   /api/catalog/<id>/install and /api/catalog/<id>/uninstall (harness.ui.entries_routes,
+//   /api/catalog/<id>/install, /api/catalog/<id>/uninstall and /api/catalog/leftovers/<id>/remove
+//   (harness.ui.entries_routes,
 //   harness.entries.install_queue: the files are the installer's to remove, never this page's), and
 //   GET /api/entry-runs (harness.ui.host_runs). Nothing here starts a run: Use it asks Haskap in a
 //   new conversation. Graphs are drawn by page/graph.js
@@ -382,8 +383,8 @@ function catalogNeedMet(e, kind, met){
 // The card's optional lines of what one feature of entry e needs (its feature_needs), never a
 // need of the whole entry: "* Optional: messaging from your phone needs a Telegram bot, Discord
 // bot or Slack app." in the theme's highlight colour, or, once one is connected, "✓ Messaging
-// from your phone: Telegram bot connected."; one it does nothing without (optional: false, Vane's
-// web search) says it without "Optional:". Also an agent's, on Agents and workflows
+// from your phone: Telegram bot connected."; one it does nothing without (optional: false, the
+// Researcher's web search) says it without "Optional:". Also an agent's, on Agents and workflows
 // (page/myagents.js). Returns the elements ([] for none).
 function catalogFeatureNeeds(e){
   return (e.feature_needs || []).map(f => {

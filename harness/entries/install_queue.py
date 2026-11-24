@@ -16,7 +16,9 @@
 # (install.reporting). A finished job is kept for this process's life, so a card can say
 # "Installed" or show its error with Try again; asking again after a failure queues it anew.
 # Uninstall (uninstall) removes one through the installer (install.uninstall), never while it is
-# being installed or a run uses it; its job is then dropped, so Install queues it anew.
+# being installed or a run uses it; its job is then dropped, so Install queues it anew. What is
+# left installed of an entry the catalog no longer has is removed by remove_leftover
+# (harness.entries.leftovers).
 
 from __future__ import annotations
 
@@ -321,6 +323,22 @@ def request(entry_id: str) -> tuple[int, dict]:
 # Returns: INSTALLS.uninstall(entry_id, in_use).
 def uninstall(entry_id: str, in_use=()) -> tuple[int, dict]:
     return INSTALLS.uninstall(entry_id, in_use)
+
+
+# Removes what is left installed of entry ``entry_id`` that the catalog no longer has
+#   (harness.entries.leftovers.remove: its folder alone, and its data files nothing else needs).
+# Returns: (200, {"removed": its id}), or (409, {"error"}) said plainly when it is refused or
+#   could not be removed.
+def remove_leftover(entry_id: str) -> tuple[int, dict]:
+    from harness.entries import leftovers
+
+    try:
+        removed = leftovers.remove(entry_id)
+    except ValueError as exc:
+        return 409, {"error": str(exc)}
+    except OSError as exc:
+        return 409, {"error": f"It could not be removed: {exc.strerror or exc}."}
+    return 200, {"removed": removed.name}
 
 
 # Returns: INSTALLS.view(entry_id).

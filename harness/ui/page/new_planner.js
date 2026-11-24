@@ -448,7 +448,7 @@ const NP_TL_WORDS = {
   library: ['Looking in your Library for', 'Looked in your Library for', 'look in your Library for'],
   memory: ['Searching the conversation for', 'Searched the conversation for', 'search the conversation for'],
   web_search: ['Searching the web for', 'Searched the web for', 'search the web for'], read_page: ['Reading', 'Read', 'read'],
-  quick_answer: ['Asking Vane', 'Asked Vane', 'ask Vane'], deep_research: ['Starting research on', 'Started research on', 'start research on'],
+  quick_answer: ['Asking GPT Researcher', 'Asked GPT Researcher', 'ask GPT Researcher'], deep_research: ['Starting research on', 'Started research on', 'start research on'],
   give_answer: ['Checking its answer', 'Checked its answer', 'keep its answer'],
   ask_questions: ['Asking you', 'Asked you', 'ask you'], propose_task: ['Proposing the plan', 'Proposed the plan', 'propose the plan'],
   propose_workflow: ['Proposing a workflow', 'Proposed a workflow', 'propose a workflow'], invite_guest: ['Inviting', 'Invited', 'invite'],
@@ -473,7 +473,7 @@ const NP_TL_SUM = {read: ['read', 'file'], search: ['searched', 'time'], query: 
 const NP_TL_OWN = {ask_questions: 'asked you questions', propose_task: 'proposed a plan', propose_workflow: 'proposed a workflow',
   invite_guest: 'invited a guest', ask_researcher: 'asked the Researcher', propose_agent: 'proposed an agent',
   remember: 'remembered what you asked', claim_topic: 'claimed its topic', give_verdict: 'gave its verdict',
-  give_answer: 'checked its answer', quick_answer: 'asked Vane', deep_research: 'started research', standing: 'updated your standing requests',
+  give_answer: 'checked its answer', quick_answer: 'asked GPT Researcher', deep_research: 'started research', standing: 'updated your standing requests',
   show_deliverable: 'showed a deliverable', propose_change: 'proposed a change', tell_step: 'passed on your note',
   ask_yes: 'asked for your yes'};
 const NP_TL_LOOK = new Set(['list_entries', 'read_entry', 'search_tools', 'list_agents', 'list_machines', 'check_fit']);

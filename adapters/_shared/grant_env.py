@@ -94,7 +94,6 @@ GUARDS: dict[str, tuple[str, str]] = {
     "strix": ("container", ("its model's commands run only in its containers, each checked by "
               "the engine Haskap gives it")),
     "tradingagents": ("no-model-code", "runs no command"),
-    "vane": ("no-model-code", "runs no command"),
     "pdf-math-translate": ("no-model-code", "runs no command"),
     "hermes-agent": ("confined-shell", ("the bash its terminal runs is Haskap's confined shell "
                      "(first on its PATH, and its SHELL); every program its processes holding "

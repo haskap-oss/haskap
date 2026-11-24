@@ -65,7 +65,7 @@ SEARCH_ADAPTER = "haskap-search"
 PATH = "/haskap/search"
 FETCH_PATH = "/haskap/fetch"
 # The same search in the shape of a SearxNG instance's JSON API, for an entry whose search
-# provider is a SearxNG URL it is configured with (Vane): GET
+# provider is a SearxNG URL it is configured with (Hermes Agent's web search): GET
 # SEARXNG_PATH<grant token>/search?q=...&format=json answers {"query", "results": [{"title",
 # "url", "content", "publishedDate"}], "number_of_results", "suggestions": [], ...}. The token
 # is in the path because such a client sends no header of its own; it is never recorded.

@@ -414,7 +414,11 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict,
     except ValueError as exc:
         return _failed(f"the catalog cannot be read: {exc}")
     if e is None:
-        return _failed(f"there is no catalog entry {entry_id!r}")
+        # (One the catalog no longer has is said so, by name: harness.entries.leftovers.)
+        from harness.entries import leftovers
+
+        return _failed(f"there is no catalog entry {entry_id!r}" if entry_id not in leftovers.RETIRED
+                       else leftovers.gone(entry_id))
     m = e.manifest
     if node.type == "agent" and m.kind != "host-agent":
         return _failed(f"{m.name} is not a host agent (its kind is {m.kind})")

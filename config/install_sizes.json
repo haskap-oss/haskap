@@ -1,6 +1,6 @@
 {
  "format": 1,
- "note": "The install sizes the desktop app's first start offers and ./setup.sh --size installs: each size's parts and catalog entries and their disk space, from harness.entries.sizes (entries) and harness.setup_sizes.PART_BYTES (the rest). Written by scripts/install_sizes.py; read by ./setup.sh check and the desktop app before Haskap's Python environment exists.",
+ "note": "The install sizes the desktop app's first start offers and ./setup.sh --size installs: each size's parts and catalog entries and their disk space, from harness.entries.sizes (entries) and harness.setup_sizes.part_bytes (the rest). Written by scripts/install_sizes.py; read by ./setup.sh check and the desktop app before Haskap's Python environment exists.",
  "measured": {
   "entries": "2026-11-20",
   "parts": "2026-11-22"
@@ -10,8 +10,8 @@
   "light": {
    "name": "Light",
    "default": false,
-   "bytes": 5549371392,
-   "needs_bytes": 6962490368,
+   "bytes": 6923114031,
+   "needs_bytes": 8336233007,
    "unknown_entries": 1,
    "parts": [
     {
@@ -25,9 +25,14 @@
      "bytes": 1357508608
     },
     {
+     "id": "voice",
+     "name": "Voice input",
+     "bytes": 149730863
+    },
+    {
      "id": "entries",
-     "name": "Catalog entries (10)",
-     "bytes": 3262517248
+     "name": "Catalog entries (14)",
+     "bytes": 4486529024
     }
    ],
    "components": [
@@ -36,7 +41,8 @@
     "kimi-code",
     "claude-code",
     "pnpm",
-    "copilot"
+    "copilot",
+    "voice"
    ],
    "entries": [
     {
@@ -88,14 +94,46 @@
      "id": "codex",
      "name": "Codex CLI",
      "area": "main"
+    },
+    {
+     "id": "gpt-researcher",
+     "name": "GPT Researcher",
+     "area": "main"
+    },
+    {
+     "id": "premortem",
+     "name": "Premortem",
+     "area": "main"
+    },
+    {
+     "id": "plan-critique",
+     "name": "Plan Critique",
+     "area": "main"
+    },
+    {
+     "id": "explain-simply",
+     "name": "Explain Simply",
+     "area": "main"
+    }
+   ],
+   "for_agents": [
+    "gpt-researcher",
+    "premortem",
+    "plan-critique",
+    "explain-simply"
+   ],
+   "sources": [
+    {
+     "id": "scientific-skills",
+     "name": "Scientific Skills"
     }
    ]
   },
   "medium": {
    "name": "Medium",
    "default": true,
-   "bytes": 42555729807,
-   "needs_bytes": 45300067215,
+   "bytes": 40010647087,
+   "needs_bytes": 42754984495,
    "unknown_entries": 3,
    "parts": [
     {
@@ -119,9 +157,14 @@
      "bytes": 2048188416
     },
     {
+     "id": "voice",
+     "name": "Voice input",
+     "bytes": 149730863
+    },
+    {
      "id": "entries",
-     "name": "Catalog entries (52)",
-     "bytes": 38217258895
+     "name": "Catalog entries (54)",
+     "bytes": 35522445312
     }
    ],
    "components": [
@@ -132,7 +175,8 @@
     "pnpm",
     "copilot",
     "documents",
-    "tool-search"
+    "tool-search",
+    "voice"
    ],
    "entries": [
     {
@@ -301,11 +345,6 @@
      "area": "main"
     },
     {
-     "id": "vane",
-     "name": "Vane",
-     "area": "main"
-    },
-    {
      "id": "scientific-skills",
      "name": "Scientific Skills",
      "area": "main"
@@ -313,6 +352,16 @@
     {
      "id": "promptfoo",
      "name": "promptfoo",
+     "area": "main"
+    },
+    {
+     "id": "premortem",
+     "name": "Premortem",
+     "area": "main"
+    },
+    {
+     "id": "plan-critique",
+     "name": "Plan Critique",
      "area": "main"
     },
     {
@@ -333,6 +382,11 @@
     {
      "id": "pdf-math-translate",
      "name": "PDFMathTranslate",
+     "area": "main"
+    },
+    {
+     "id": "explain-simply",
+     "name": "Explain Simply",
      "area": "main"
     },
     {
@@ -395,14 +449,20 @@
      "name": "pr-agent",
      "area": "main"
     }
-   ]
+   ],
+   "for_agents": [
+    "premortem",
+    "plan-critique",
+    "explain-simply"
+   ],
+   "sources": []
   },
   "full": {
    "name": "Full",
    "default": false,
-   "bytes": 94683154319,
-   "needs_bytes": 100907982735,
-   "unknown_entries": 9,
+   "bytes": 88978560559,
+   "needs_bytes": 95203388975,
+   "unknown_entries": 11,
    "parts": [
     {
      "id": "haskap",
@@ -435,9 +495,14 @@
      "bytes": 580374528
     },
     {
+     "id": "voice",
+     "name": "Voice input",
+     "bytes": 149730863
+    },
+    {
      "id": "entries",
      "name": "Catalog entries (97)",
-     "bytes": 88833337231
+     "bytes": 82979012608
     }
    ],
    "components": [
@@ -450,7 +515,8 @@
     "documents",
     "tool-search",
     "cad",
-    "writing"
+    "writing",
+    "voice"
    ],
    "entries": [
     {
@@ -689,9 +755,14 @@
      "area": "main"
     },
     {
-     "id": "android-skills",
-     "name": "Android Skills",
-     "area": "contrib"
+     "id": "unity",
+     "name": "Unity",
+     "area": "non-free"
+    },
+    {
+     "id": "android-sdk",
+     "name": "Android SDK",
+     "area": "non-free"
     },
     {
      "id": "steamcmd",
@@ -711,11 +782,6 @@
     {
      "id": "gpt-researcher",
      "name": "GPT Researcher",
-     "area": "main"
-    },
-    {
-     "id": "vane",
-     "name": "Vane",
      "area": "main"
     },
     {
@@ -938,8 +1004,10 @@
      "name": "pr-agent",
      "area": "main"
     }
-   ]
+   ],
+   "for_agents": [],
+   "sources": []
   }
  },
- "min_needs_bytes": 6962490368
+ "min_needs_bytes": 8336233007
 }
