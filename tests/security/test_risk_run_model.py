@@ -231,7 +231,7 @@ def test_an_api_requests_spend_is_charged_to_the_steps_call(tmp_path, monkeypatc
                         lambda *a, **k: SimpleNamespace(ok=True, billing="api"))
     sent = []
 
-    def forward(self, provider, key, body, stream=False, auth=None):
+    def forward(self, provider, key, body, stream=False, auth=None, purpose=None):
         sent.append((provider, key, json.loads(body)))
         return 200, json.dumps({
             "id": "msg_1", "type": "message", "role": "assistant",
