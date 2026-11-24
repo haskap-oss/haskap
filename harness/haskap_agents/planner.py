@@ -296,9 +296,11 @@ def step_machines(raw, steps: list[dict]) -> list[str]:
 
 
 # Puts on each checked step of ``steps`` the model its raw step pins ("model": route/model), so
-#   that step runs on it whatever the run's model and Spread models pick; each checked now: it
-#   must be connected, and the step's agent must run on it (harness.entries.support.runs_on).
-# Returns: The problems found, with the models that would work instead.
+#   that step runs on it whatever the run's model and Spread models pick; each checked now: a
+#   connection of the person's must offer it (any of its models: _offered, as for the run's own
+#   model), and the step's agent must run on it (harness.entries.support.runs_on).
+# Returns: The problems found, with models that would work instead: those of the connection
+#   asked for, else one of each connection.
 def step_models(raw, steps: list[dict], connected: list[str] | None = None) -> list[str]:
     raw = raw if isinstance(raw, list) else []
     asked = {n: str(s.get("model") or "").strip() for n, s in enumerate(raw, 1)
@@ -307,9 +309,7 @@ def step_models(raw, steps: list[dict], connected: list[str] | None = None) -> l
         return []
     if connected is None:
         try:
-            from harness.haskap_agents import hosting
-
-            connected = hosting.connected_refs(paid=True)
+            connected = _offered()
         except Exception:  # noqa: BLE001 - connections that cannot be read: none known
             connected = []
     problems = []
@@ -317,7 +317,7 @@ def step_models(raw, steps: list[dict], connected: list[str] | None = None) -> l
         want = asked.get(s["n"])
         if not want:
             continue
-        works = [r for r in connected if _entry_speaks(s, r)]
+        works = _instead(want, [r for r in connected if _entry_speaks(s, r)])
         if want not in connected:
             problems.append(f"step {s['n']}: {want} is not one of the connected models; the "
                             "ones this step can use are: " + (", ".join(works) or "none"))
@@ -330,6 +330,22 @@ def step_models(raw, steps: list[dict], connected: list[str] | None = None) -> l
             s.pop("spread", None)
             s.pop("model_why", None)
     return problems
+
+
+# Returns: The models of ``works`` to name in place of ``want``: those of its connection (at most
+#   INSTEAD), else the first of each connection.
+INSTEAD = 12
+
+
+def _instead(want: str, works: list[str]) -> list[str]:
+    route = want.split("/", 1)[0] + "/"
+    same = [r for r in works if r.startswith(route)]
+    if same:
+        return same[:INSTEAD]
+    first: dict[str, str] = {}
+    for r in works:
+        first.setdefault(r.split("/", 1)[0], r)
+    return list(first.values())
 
 
 # Returns: Whether plan step ``s``'s entry runs on ``ref`` (harness.entries.support.runs_on;
