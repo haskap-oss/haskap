@@ -300,6 +300,12 @@
    "repo": "mltframework/mlt",
    "stars": 1880
   },
+  "modern-web-guidance": {
+   "forge": "github",
+   "read": "2026-11-25",
+   "repo": "GoogleChrome/modern-web-guidance",
+   "stars": 25874
+  },
   "motion-canvas": {
    "forge": "github",
    "read": "2026-11-20",
@@ -567,5 +573,5 @@
  },
  "format": 1,
  "note": "Each catalog entry's star count on its repository's forge (GitHub unless it says otherwise), read from the forge's public API without a token on the day it says. Written by scripts/entry_stars.py; read by harness.entries.stars (the Catalog's order within a group, and which entries setup installs by default).",
- "read": "2026-11-24"
+ "read": "2026-11-25"
 }

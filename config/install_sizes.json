@@ -132,8 +132,8 @@
   "medium": {
    "name": "Medium",
    "default": true,
-   "bytes": 38707997923,
-   "needs_bytes": 41452335331,
+   "bytes": 38968708323,
+   "needs_bytes": 41713045731,
    "unknown_entries": 3,
    "parts": [
     {
@@ -163,8 +163,8 @@
     },
     {
      "id": "entries",
-     "name": "Catalog entries (53)",
-     "bytes": 34117414912
+     "name": "Catalog entries (54)",
+     "bytes": 34378125312
     }
    ],
    "components": [
@@ -237,6 +237,11 @@
     {
      "id": "agent-skills",
      "name": "Agent Skills by Addy Osmani",
+     "area": "main"
+    },
+    {
+     "id": "modern-web-guidance",
+     "name": "Modern Web Guidance",
      "area": "main"
     },
     {
@@ -455,8 +460,8 @@
   "full": {
    "name": "Full",
    "default": false,
-   "bytes": 90583956707,
-   "needs_bytes": 96808785123,
+   "bytes": 90844667107,
+   "needs_bytes": 97069495523,
    "unknown_entries": 8,
    "parts": [
     {
@@ -496,8 +501,8 @@
     },
     {
      "id": "entries",
-     "name": "Catalog entries (94)",
-     "bytes": 84482027520
+     "name": "Catalog entries (95)",
+     "bytes": 84742737920
     }
    ],
    "components": [
@@ -582,6 +587,11 @@
     {
      "id": "agent-skills",
      "name": "Agent Skills by Addy Osmani",
+     "area": "main"
+    },
+    {
+     "id": "modern-web-guidance",
+     "name": "Modern Web Guidance",
      "area": "main"
     },
     {

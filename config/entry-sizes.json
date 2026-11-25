@@ -444,6 +444,15 @@
    "pin": "11e84ecf42e1",
    "source": 14069760
   },
+  "modern-web-guidance": {
+   "basis": "measured",
+   "bytes": 260710400,
+   "images": 0,
+   "install": 257929216,
+   "measured": "2026-11-25",
+   "pin": "2b4aa13a72dd-a09b7ed45d22",
+   "source": 2781184
+  },
   "motion-canvas": {
    "basis": "measured",
    "bytes": 721104896,
@@ -836,5 +845,5 @@
  "format": 1,
  "measured": "2026-11-20",
  "note": "Each catalog entry's disk space once installed (its installation, its pinned source and its pinned container images, a shared file counted once), measured from the copies installed on the computer this was made on, on the day it says. Written by scripts/entry_sizes.py; read by harness.entries.sizes.",
- "total_bytes": 88833337231
+ "total_bytes": 84742737920
 }

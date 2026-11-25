@@ -1,0 +1,12 @@
+{
+  "repo": "https://github.com/GoogleChrome/modern-web-guidance.git",
+  "commit": "2b4aa13a72dd47cd135b06ce5abfccd92e19b24f",
+  "tag": "v1.0.2",
+  "licence": "Apache-2.0",
+  "imported": "2026-11-24",
+  "tree_sha256": "dcc0c1a4ccbebadfb5d1fefe7dfcb83be1a8cee8c7aa35b91ced0a3e99b525d8",
+  "paths": [
+    "LICENSE",
+    "skills"
+  ]
+}

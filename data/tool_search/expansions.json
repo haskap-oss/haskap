@@ -7711,6 +7711,24 @@
         "People ask for this when they need commits summarised for the team.",
         "People ask for this when they want a version's changes listed."
       ]
+    },
+    "modern-web-guidance/modern-web-guidance": {
+      "pinned": "2b4aa13a72dd47cd135b06ce5abfccd92e19b24f",
+      "lines": [
+        "People ask for this when they are building or updating a web UI, CSS layout or animation and want current web platform best practices instead of the outdated patterns a model tends to produce.",
+        "People ask for this when they need a modern dialog, popover, custom select, responsive data table, dark mode, container query, anchor positioning or view transition done the way the platform now supports, with fallbacks.",
+        "People ask for this when a page needs better Core Web Vitals (LCP, INP, CLS), content-visibility, fetch priority or image optimization.",
+        "People ask for this when they want accessible forms, validation, autofill or focus management, or to modernize a legacy client-side approach into a standardized one."
+      ]
+    },
+    "modern-web-guidance/chrome-extensions": {
+      "pinned": "2b4aa13a72dd47cd135b06ce5abfccd92e19b24f",
+      "lines": [
+        "People ask for this when they want to build, modify, debug or understand a Chrome browser extension using Manifest V3 best practices.",
+        "People ask for this when they are wiring up a service worker, content script, popup, side panel, context menu, omnibox, userScripts or declarativeNetRequest in an extension.",
+        "People ask for this when they need to prepare and publish an extension to the Chrome Web Store, or respond to a store review rejection.",
+        "People ask for this when an extension's offscreen document, message passing or chrome.* API is not behaving and they need the correct pattern."
+      ]
     }
   }
 }

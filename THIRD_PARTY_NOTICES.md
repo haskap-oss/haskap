@@ -935,6 +935,25 @@ Each pack is kept unmodified in catalog_upstream/<id>, in full or in part as its
   42203085cfc5736204bf0f6d436dff7e1da0bf3f; kept whole: every plugin and the licence; 185
   skills offered): MIT, Copyright (c) 2024 Seth Hobson. Kept unmodified in
   catalog_upstream/devops-skills. It installs nothing.
+* **Modern Web Guidance** (modern-web-guidance; https://github.com/GoogleChrome/modern-web-guidance,
+  commit 2b4aa13a72dd47cd135b06ce5abfccd92e19b24f; part: its `skills/` folder, with the
+  modern-web-guidance and chrome-extensions skills both offered, and its LICENSE): Apache-2.0,
+  Copyright Google LLC / the Chrome team. Kept unmodified in
+  catalog_upstream/modern-web-guidance. Its ~211 web-platform guides are **CC-BY-4.0**
+  (Creative Commons Attribution 4.0), text derived from MDN, W3C, WHATWG and IETF material, as
+  the project states. Its search CLI and the prebuilt static embedding index the git
+  repository does not track are pinned to the project's own npm package (npm 1.0.2,
+  skill-version 2026_11_16-268fb9ea): modern-web-guidance-1.0.2.tgz from the npm registry (a
+  permanent registry, listed and not redistributed), checked against its sha256; it is
+  self-contained (no npm dependencies and no model download) and runs fully offline on the
+  pinned Node 26.13.1 (MIT, from nodejs.org by sha256). The tarball bundles, webpacked into its
+  CLI, @ts-morph/common, boolbase, css-select, css-what, cssom, cssomnom, dom-serializer,
+  domelementtype, domhandler, domutils, entities, fdir, linkedom, nth-check, path-browserify,
+  picomatch, tinyglobby, ts-morph and uhyphen (MIT, ISC and BSD-2-Clause; their notices are in
+  the package's own THIRD_PARTY_NOTICES). Telemetry (Google Clearcut) is turned off
+  (DISABLE_TELEMETRY=1). The `npx` wrapper that makes the skill's documented
+  `npx -y modern-web-guidance@latest ...` resolve to the pinned CLI offline is Haskap's own
+  (adapters/modern_web_guidance_adapter/shim/npx.mjs), not part of the upstream.
 * **Humanizer** (https://github.com/blader/humanizer, commit
   a32f24407364c74c812b43c15926d638bee1e072; kept whole: one skill at its root): MIT, Copyright
   (c) 2025 Siqi Chen. Kept unmodified in catalog_upstream/humanizer. It installs nothing.

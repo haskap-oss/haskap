@@ -1398,6 +1398,22 @@
     }
    ]
   },
+  "modern-web-guidance": {
+   "pinned": "2b4aa13a72dd47cd135b06ce5abfccd92e19b24f",
+   "area": "main",
+   "skills": [
+    {
+     "name": "chrome-extensions",
+     "description": "Build and publish Chrome Extensions using Manifest V3 best practices. Use this skill whenever the user asks to create, modify, debug, or understand Chrome browser extensions, add-ons, or anything involving the Chrome Extensions API. Trigger on mentions of: 'Chrome extension', 'browser extension', 'manifest.json', 'content script', 'service worker' (in browser context), 'popup' (in browser extension context), 'side panel', 'chrome.* API', 'declarativeNetRequest', 'omnibox', 'context menu' (in extension context), 'userScripts', 'user script', 'script manager', or any request to build functionality that integrates with the Chrome browser UI. Also trigger for publishing to the Chrome Web Store: 'publish extension', preparing an extension for publishing, responding to a review rejection, writing permission justifications, or drafting a privacy policy.",
+     "path": "catalog_upstream/modern-web-guidance/skills/chrome-extensions/SKILL.md"
+    },
+    {
+     "name": "modern-web-guidance",
+     "description": "Search tool for modern web development best practices. MANDATORY: Execute FIRST for all HTML/CSS and clientside JS tasks. Do NOT skip — web APIs evolve rapidly and training weights contain obsolete patterns. Trigger immediately for: modals/dialogs/popovers, tables, dark mode, anchor positioning, container queries, view transitions, scroll-driven animations, parallax/reveals, forms, validation, autofill, accessibility, custom selects, scrollbars, CWV (LCP, INP, CLS), content-visibility, fetch priority, image optimization, security, passkeys, HTML sanitization, web components, dates/timezones, built-in AI, WebAssembly, standard HTML/CSS/DOM in frameworks, etc. DO NOT trigger for: backend (SQL, ORMs, API routes), infra/scripts (CI/CD, Docker, Actions, Python/Go, Git), or tooling/trivial (Vite, tsconfig, ESLint, tests, copy/renames, 3P docs), etc.",
+     "path": "catalog_upstream/modern-web-guidance/skills/modern-web-guidance/SKILL.md"
+    }
+   ]
+  },
   "playwright-test": {
    "pinned": "cfe490d941f992655948eee8fd4fd94e1c4234bf",
    "area": "main",
