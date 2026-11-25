@@ -35,8 +35,10 @@ install:
   method: npm-ci
   lockfile: package-lock.json
   node: "24.21.0"
-  # Its pinned Node, which the runner starts (node/bin/node); the same build the other
-  # Node entries pin, checked against nodejs.org's sha256.
+  # The Codex binary it runs is @openai/codex's optional package for this platform.
+  optional_packages: true
+  # The Node its runner starts it with (node/bin/node), pinned for each platform it runs on:
+  # the same Node 24.21.0 downloads, at the same sha256, that promptfoo and axe-core pin.
   extra:
     linux-x64:
       - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-x64.tar.xz
@@ -104,15 +106,19 @@ controls:
   pause: proxy-hold-and-stop
   resume: restart
   search: blocked
-  risky_commands: no-commands
+  # Its Codex runs commands to read and probe the code: each is checked first by Haskap's hook
+  # (shim/codex).
+  risky_commands: hooks
   result_checks: by-output-kind
   approval: settings-mode
   credit: graph-node
 risk:
-  tier: R2
+  tier: R3
   reasons:
-    - "Read-only scan: Codex Security reads the codebase and reports vulnerabilities. It does
-      not modify the working copy."
+    - "Its model runs commands on the code it scans, and its own Codex sandbox is off: it cannot
+      start inside Haskap's sandbox, so Haskap's is the only one."
+    - "Haskap's sandbox gives it your code read-only and no way out but Haskap's proxy, and each
+      shell command is checked before it runs, without the run's grant token."
     - Its model requests go only through Haskap's proxy, with the run's grant token and
       budget.
     - No login or account needed. No telemetry (DO_NOT_TRACK=1).

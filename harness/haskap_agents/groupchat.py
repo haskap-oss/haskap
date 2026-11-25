@@ -47,8 +47,8 @@
 # Who may be invited (GUESTS) is fixed here. Every critic guest runs a skill from a catalog
 # entry; Haskap writes none of its own (the Explainer: the Explain Simply pack's explain-simply).
 # The Researcher is the one guest of another kind (kind "researcher", harness.haskap_agents
-# .researcher): it answers questions from the web through two catalog entries (Vane, GPT
-# Researcher), its know-how Haskap's own skill file (skills/researcher.md); it may be asked
+# .researcher): it answers questions from the web through a catalog entry (GPT Researcher: its
+# quick answer and its report), its know-how Haskap's own skill file (skills/researcher.md); it may be asked
 # before there is a plan, stays after it answers (a follow-up keeps its thread) until it is
 # dismissed, and its answer is a Sources card, not a verdict.
 
@@ -97,6 +97,14 @@ class Guest:
     own_skill: str = ""
     also: tuple[str, ...] = ()
 
+    # Returns: The catalog entries it needs, each with how it uses it ((entry id, use), ...):
+    #   "skill", the pinned SKILL.md it is given (the entry's source, nothing of it is run); or
+    #   "run", an entry it starts as a run (installed). What every install size installs for it
+    #   is taken from here (harness.haskap_agents.agent_entries); () for a saved agent.
+    def needs(self) -> tuple[tuple[str, str], ...]:
+        own = ((self.entry, "skill" if self.skill else "run"),) if self.entry else ()
+        return (*own, *((e, "run") for e in self.also))
+
 
 GUESTS: dict[str, Guest] = {g.id: g for g in (
     Guest("critic", "Critic", "Assumes the plan already failed and works back to why: what is "
@@ -116,8 +124,8 @@ GUESTS: dict[str, Guest] = {g.id: g for g in (
           skill="explain-simply"),
     Guest("researcher", "Researcher", "Answers questions from the web like Perplexity: a short "
           "answer with numbered citations and its sources; on request it researches in depth "
-          "and writes a cited report.", entry="vane", skill="", kind="researcher",
-          own_skill="researcher.md", also=("gpt-researcher",)),
+          "and writes a cited report.", entry="gpt-researcher", skill="",
+          kind="researcher", own_skill="researcher.md"),
 )}
 
 _VERDICTS = ("agree", "concerns", "disagree")
@@ -454,6 +462,12 @@ def invite(cid: str, name: str, *, connection: str = "", available: list[str] | 
     stays = spread.stays_line(g.name, pick)
     if stays:
         conv.add("system", stays, guest=g.id, spread=True)
+    # What its web search needs, or the key it will bill, as it joins (the @ list's own line).
+    from harness.haskap_agents import paid_search
+
+    line = paid_search.search_line(g)
+    if line is not None:
+        conv.add("system", line["text"], guest=g.id, search=line["setup"])
     conv.save()
     if back:
         # Its topic from before (on its row in the ledger) is its again, if no one took it.

@@ -152,6 +152,11 @@ risk:
   reasons:
     - Its review reads the working copy read-only and writes only its report and verdict; every command its reviewers run passes Haskap's check.
     - Its build changes the working copy through Claude Code or Codex, each with its own adapter's controls; every command they run passes Haskap's check, and the change is Haskap's checks' candidate.
+# The model requests recommended for one run (harness.runtime.request_limit): the person may
+# choose another number, or no limit. One reviewer's, coordinator's or builder's turn of Claude Code (--max-turns).
+limits:
+  requests: 40
+  per: agent
 tests:
   offline: [tests/entries/test_ralph_orchestrator_adapter.py,
             tests/entries/test_second_connection.py]
@@ -294,10 +299,3 @@ injection:
       reason: >-
         On the Claude plan its Claude Code agents use their own sign-in, not Haskap's proxy,
         and a note through their hooks is not delivered or tested yet.
-modifiers:
-  exceptions:
-    - modifier: spending_cap
-      connection: claude_sub
-      reason: >-
-        On the Claude plan its agents' requests go through Claude Code's own sign-in, which
-        Haskap does not count while it runs.

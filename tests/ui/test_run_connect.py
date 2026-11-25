@@ -23,7 +23,7 @@ from tests.ui.test_entry_start import (  # noqa: F401 - the fixture
 
 def _account(connected: bool) -> dict:
     return {"id": "elevenlabs", "name": "ElevenLabs", "what": "w", "url": "", "steps": [],
-            "connected": connected, "fields": [], "entries": ["Podcastfy"]}
+            "connected": connected, "fields": [], "entries": ["ppt-master"]}
 
 
 def test_what_a_run_needs_connected_is_found_and_goes_once_connected(tmp_path, monkeypatch):
@@ -36,9 +36,9 @@ def test_what_a_run_needs_connected_is_found_and_goes_once_connected(tmp_path, m
     connected: set[str] = {"kimi"}
     monkeypatch.setattr(run_connect, "_connected", lambda pid: pid in connected)
     monkeypatch.setattr(accounts, "status", lambda ids=None: [_account(False)])
-    why = [("Podcastfy cannot run this: its ElevenLabs voices need your ElevenLabs account: "
-            "connect it on Podcastfy's page (Setup)")]
-    got = run_connect.needed(tmp_path, "podcastfy", why)
+    why = [("ppt-master cannot run this: its ElevenLabs voices need your ElevenLabs account: "
+            "connect it on ppt-master's page (Setup)")]
+    got = run_connect.needed(tmp_path, "ppt-master", why)
     assert [(n["kind"], n.get("id") or n["account"]["id"]) for n in got] == [
         ("provider", "openai"), ("provider", "openrouter"), ("provider", "gemini"),
         ("account", "elevenlabs")]
@@ -46,10 +46,10 @@ def test_what_a_run_needs_connected_is_found_and_goes_once_connected(tmp_path, m
     # Connected since: nothing more to offer.
     connected |= {"openai", "openrouter", "gemini"}
     monkeypatch.setattr(accounts, "status", lambda ids=None: [_account(True)])
-    assert run_connect.needed(tmp_path, "podcastfy", why) == []
+    assert run_connect.needed(tmp_path, "ppt-master", why) == []
     # An account its failure does not name is not offered.
     monkeypatch.setattr(accounts, "status", lambda ids=None: [_account(False)])
-    assert run_connect.needed(tmp_path, "podcastfy", ["it failed"]) == []
+    assert run_connect.needed(tmp_path, "ppt-master", ["it failed"]) == []
 
 
 def test_a_run_that_needed_a_connection_is_offered_connect_in_place(ui, ready,  # noqa: F811

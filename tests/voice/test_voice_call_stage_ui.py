@@ -382,8 +382,13 @@ def test_slides_show_the_real_card_and_graph_and_ink_finds_their_steps(auth, rea
         fit = page.js("const d = document.querySelector('[data-part=vc-deck]').getBoundingClientRect();"
                       " return [document.documentElement.scrollWidth, d.right, d.width]")
         assert fit[0] <= 390 and fit[1] <= 390, fit
-        on_card = page.js(where % ("card", "card", "gitleaks"))
-        ell = next(e for e in page.js(INK.format(key=f"deck:{deck}:1")) if e[0] == "ellipse")
+        # (The deck's frame measures its slide again in its own time; the ink follows it.)
+        for _ in range(40):
+            on_card = page.js(where % ("card", "card", "gitleaks"))
+            ell = next(e for e in page.js(INK.format(key=f"deck:{deck}:1")) if e[0] == "ellipse")
+            if _around(ell, on_card, 2):
+                break
+            page.js("await new Promise(r => setTimeout(r, 250)); return 1")
         assert _around(ell, on_card, 2), (ell, on_card)
         _shot(page, "stage-deck-card-phone-dark")
         page.size(1280, 900)

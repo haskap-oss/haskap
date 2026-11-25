@@ -9,6 +9,8 @@
 
 from __future__ import annotations
 
+import contextlib
+
 import pytest
 
 from harness.config import BuilderSpec, GateConfig, ModelSpec, PipelineConfig
@@ -311,6 +313,26 @@ def _own_request_limit():
     request_limit.reset()
     yield
     request_limit.reset()
+
+
+# Autouse, per test: closes and clears conversation._LIVE (the process’s live in-process
+#   sessions), so a session a prior test left open never makes a later test’s close_idle()
+#   reap it and fail an assertion like `close_idle() == []`. Some conversation tests already do
+#   this clear by hand in their own fixtures; this makes every test order-independent.
+@pytest.fixture(autouse=True)
+def _own_live_sessions():
+    from harness.haskap_agents import conversation
+
+    def clear():
+        for conv in list(conversation._LIVE.values()):
+            # A stray session from a prior test must never fail this test’s teardown.
+            with contextlib.suppress(Exception):
+                conv.close()
+        conversation._LIVE.clear()
+
+    clear()
+    yield
+    clear()
 
 
 # Autouse, per test: when harness.subscription.plan_role is loaded, gives it empty _gates

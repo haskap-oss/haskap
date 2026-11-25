@@ -2,31 +2,42 @@
 # Purpose: The three install sizes the desktop app's first start offers (and ./setup.sh --size
 #   installs): Light, Medium and Full; which parts and catalog entries each installs, and how
 #   much disk space each takes, from Haskap's own size data (harness.entries.sizes) and the
-#   popularity order setup already uses (harness.entries.stars).
+#   hand-picked tiers in config/install-tiers.yaml.
 # Used by: harness.setup_cli (`harness setup run --size`), scripts/install_sizes.py (which
 #   writes config/install_sizes.json, read by ./setup.sh check and the desktop app before
 #   Haskap's Python exists), tests/installation/test_setup_sizes.py.
 #
 #   light   Haskap and its sandbox, the model clients (Codex, Claude Code, the Kimi Code CLI, the
-#           GitHub Copilot CLI and what they run on: Node, pnpm) and the TOP most popular catalog
-#           entries (stars.order, first TOP). The document readers, CAD, the writing tools and
-#           tool search are installed the first time a task needs them.
-#   medium  Light, the popular entries (stars.defaults, what setup installs by default), the
-#           document readers and tool search's model. The default.
+#           GitHub Copilot CLI and what they run on: Node, pnpm), the catalog entries hand-picked
+#           for Light in config/install-tiers.yaml (a first taste across the catalog's shelves,
+#           each running on a model connection alone), and voice input: the speech engine with
+#           the lightest pinned model. The document readers, CAD, the writing tools and tool
+#           search are installed the first time a task needs them.
+#   medium  Light, the entries hand-picked for Medium (the everyday workhorses across every
+#           shelf), the document readers and tool search's model. The default.
 #   full    Medium, every catalog entry, the CAD tools and the writing tools (offline LaTeX,
 #           Graphviz, Mermaid).
+#
+# The tiers are curated, not ranked by stars: a new catalog entry ships in Full only until it is
+# added to config/install-tiers.yaml by hand (stars now only order a shelf for display). Every
+# size still installs each catalog entry Haskap's own agents need, as those agents declare them
+# (harness.haskap_agents.agent_entries): the entries they run or are hosted by, and the pinned
+# source of a pack whose skill one of them is given when its whole installation is not needed
+# (``sources``). The default installation, without --size (``popular``), installs Medium's.
 #
 # A size only adds: what is installed already is kept, whatever size is chosen.
 
 from __future__ import annotations
+
+from functools import cache
 
 from harness.paths import harness_root
 
 SIZES = ("light", "medium", "full")
 DEFAULT = "medium"
 NAMES = {"light": "Light", "medium": "Medium", "full": "Full"}
-# How many of the most popular entries Light installs.
-TOP = 10
+# The hand-picked tiers (config/install-tiers.yaml): `light` in full, `medium` what it adds.
+TIERS = harness_root() / "config" / "install-tiers.yaml"
 # The generated file ./setup.sh and the desktop app read (scripts/install_sizes.py).
 DATA = harness_root() / "config" / "install_sizes.json"
 
@@ -41,12 +52,14 @@ PARTS = (
     ("tool-search", "Tool search model", ("tool-search",)),
     ("cad", "CAD tools", ("cad",)),
     ("writing", "Offline LaTeX, Graphviz and Mermaid", ("writing",)),
+    ("voice", "Voice input", ("voice",)),
     ("entries", "Catalog entries", ()),
 )
 SIZE_PARTS = {
-    "light": ("haskap", "clients", "entries"),
-    "medium": ("haskap", "clients", "documents", "tool-search", "entries"),
-    "full": ("haskap", "clients", "documents", "tool-search", "cad", "writing", "entries"),
+    "light": ("haskap", "clients", "voice", "entries"),
+    "medium": ("haskap", "clients", "documents", "tool-search", "voice", "entries"),
+    "full": ("haskap", "clients", "documents", "tool-search", "cad", "writing", "voice",
+             "entries"),
 }
 # Google Chrome is a system package (apt, with sudo): installed with the model clients from a
 # terminal (./setup.sh --size), never by the desktop app, which has no sudo; outside the data
@@ -67,9 +80,22 @@ PART_BYTES = {
     "writing": 580_374_528,
 }
 
+# Returns: The disk space part ``pid`` takes: PART_BYTES, and for voice input its engine and check
+#   clip as measured (harness.voice.runtime.ENGINE_BYTES) with the lightest pinned model's files
+#   (what a fresh computer gets, whatever is installed here).
+def part_bytes(pid: str) -> int:
+    if pid != "voice":
+        return PART_BYTES[pid]
+    from harness.voice import runtime
+
+    raw = runtime.section()
+    light = runtime.with_default(raw, runtime.lightest(raw))
+    return runtime.ENGINE_BYTES + sum(int(f["size"]) for f in light["model"]["files"].values())
+
+
 NOTE = ("The install sizes the desktop app's first start offers and ./setup.sh --size installs: "
         "each size's parts and catalog entries and their disk space, from "
-        "harness.entries.sizes (entries) and harness.setup_sizes.PART_BYTES (the rest). Written "
+        "harness.entries.sizes (entries) and harness.setup_sizes.part_bytes (the rest). Written "
         "by scripts/install_sizes.py; read by ./setup.sh check and the desktop app before "
         "Haskap's Python environment exists.")
 
@@ -81,21 +107,81 @@ def _check(size: str) -> str:
     return size
 
 
-# Returns: The catalog entry ids size ``size`` installs, most popular first for Light, else in
-#   the catalog's order. ``listed``: the catalog ({id: Entry}, default registry.entries()).
+# Returns: The hand-picked tier lists from config/install-tiers.yaml as {"light": [...],
+#   "medium": [...]}: `light` is Light in full, `medium` is what Medium adds on top of Light.
+#   Unknown or missing keys read as empty; read once.
+@cache
+def _tiers() -> dict:
+    import yaml
+
+    data = yaml.safe_load(TIERS.read_text(encoding="utf-8")) or {}
+    return {"light": list(data.get("light") or []), "medium": list(data.get("medium") or [])}
+
+
+# Returns: The ids hand-picked for ``size`` (config/install-tiers.yaml), that of a smaller size
+#   included: Light its own list, Medium Light's and its additions, in the file's order; [] for
+#   Full (every entry, chosen by nothing). Not every id need be a real entry; entry_ids filters.
+def chosen(size: str) -> list[str]:
+    tiers = _tiers()
+    if size == "light":
+        return list(tiers["light"])
+    if size == "medium":
+        return list(dict.fromkeys([*tiers["light"], *tiers["medium"]]))
+    return []
+
+
+# Returns: The catalog entry ids the default installation and `entries:popular` install: the
+#   entries of the default size (Medium) and those Haskap's own agents need, in the catalog's
+#   order.
+def popular(listed: dict) -> list[str]:
+    return entry_ids(DEFAULT, listed)
+
+
+# Returns: The catalog entry ids size ``size`` installs: for Light and Medium the ones hand-picked
+#   for it (config/install-tiers.yaml) together with those Haskap's own agents need, in the
+#   catalog's order; for Full every entry. ``listed``: the catalog ({id: Entry}, default
+#   registry.entries()). An id picked for a tier but no longer in the catalog is skipped.
 def entry_ids(size: str, listed: dict | None = None) -> list[str]:
-    from harness.entries import registry, stars
+    from harness.entries import registry
+    from harness.haskap_agents import agent_entries
 
     _check(size)
     listed = registry.entries() if listed is None else listed
-    ids = list(listed)
-    top = stars.order(ids)[:TOP]
-    if size == "light":
-        return top
-    if size == "medium":
-        keep = set(top) | set(stars.defaults(listed))
-        return [i for i in ids if i in keep]
-    return ids
+    if size == "full":
+        return list(listed)
+    keep = {*chosen(size), *agent_entries.entries(listed)}
+    return [i for i in listed if i in keep]
+
+
+# Returns: The ids among size ``size``'s entries that it installs only because one of Haskap's own
+#   agents needs them (not hand-picked for the tier), in its order; [] for Full, which installs
+#   every entry.
+def for_agents(size: str, listed: dict | None = None) -> list[str]:
+    from harness.entries import registry
+
+    listed = registry.entries() if listed is None else listed
+    if size == "full":
+        return []
+    picked = set(chosen(size))
+    return [i for i in entry_ids(size, listed) if i not in picked]
+
+
+# Returns: The ids of the packs whose pinned source alone is fetched where entries ``ids`` are
+#   installed: those Haskap's own agents are given a skill of and that are not among ``ids``
+#   (an installed entry has its source).
+def sources(ids, listed: dict) -> list[str]:
+    from harness.haskap_agents import agent_entries
+
+    return [i for i in agent_entries.sources(listed) if i not in set(ids)]
+
+
+# Returns: The bytes pack ``entry_id``'s pinned source takes (config/entry-sizes.json), or None
+#   when not measured.
+def source_bytes(entry_id: str) -> int | None:
+    from harness.entries import sizes
+
+    n = ((sizes.data().get("entries") or {}).get(entry_id) or {}).get("source")
+    return int(n) if isinstance(n, (int, float)) and not isinstance(n, bool) and n >= 0 else None
 
 
 # Returns: The harness.install component ids size ``size`` installs (Light's model clients, and
@@ -115,10 +201,12 @@ def part_of(cid: str) -> str | None:
 
 
 # Returns: Size ``size``'s parts in install order: [{"id", "name", "bytes"}], the entries' part
-#   named with how many ("Catalog entries (49)") and counting the entries' known sizes.
+#   named with how many ("Catalog entries (49)") and counting the entries' known sizes and those
+#   of the sources fetched alone (``sources``).
 def parts(size: str, listed: dict | None = None) -> list[dict]:
-    from harness.entries import sizes
+    from harness.entries import registry, sizes
 
+    listed = registry.entries() if listed is None else listed
     ids = entry_ids(size, listed)
     out = []
     for pid, name, _ in PARTS:
@@ -126,9 +214,10 @@ def parts(size: str, listed: dict | None = None) -> list[dict]:
             continue
         if pid == "entries":
             out.append({"id": pid, "name": f"{name} ({len(ids)})",
-                        "bytes": sum(sizes.estimate(i)["bytes"] or 0 for i in ids)})
+                        "bytes": sum(sizes.estimate(i)["bytes"] or 0 for i in ids)
+                        + sum(source_bytes(i) or 0 for i in sources(ids, listed))})
         else:
-            out.append({"id": pid, "name": name, "bytes": PART_BYTES[pid]})
+            out.append({"id": pid, "name": name, "bytes": part_bytes(pid)})
     return out
 
 
@@ -138,12 +227,14 @@ def parts(size: str, listed: dict | None = None) -> list[dict]:
 #   harness.entries.sizes.MARGIN), "unknown_entries": how many of its entries have no size yet
 #   (not counted)}.
 def totals(size: str, listed: dict | None = None) -> dict:
-    from harness.entries import sizes
+    from harness.entries import registry, sizes
 
+    listed = registry.entries() if listed is None else listed
     ids = entry_ids(size, listed)
-    entry_bytes = [sizes.estimate(i)["bytes"] for i in ids]
+    entry_bytes = [sizes.estimate(i)["bytes"] for i in ids] + [
+        source_bytes(i) for i in sources(ids, listed)]
     known = [n for n in entry_bytes if n is not None]
-    rest = [PART_BYTES[p] for p in SIZE_PARTS[size] if p != "entries"]
+    rest = [part_bytes(p) for p in SIZE_PARTS[size] if p != "entries"]
     total = sum(known) + sum(rest)
     largest = max([*known, *rest], default=0)
     return {"bytes": total, "needs_bytes": int(total + largest * sizes.WORKING_SHARE) + sizes.MARGIN,
@@ -152,8 +243,10 @@ def totals(size: str, listed: dict | None = None) -> dict:
 
 # Returns: config/install_sizes.json's content as Haskap computes it now: for each size its
 #   name, whether it is the default, its parts, its entries ({"id", "name", "area"}: "non-free"
-#   entries are labelled where they are listed), its totals; and "min_needs_bytes", the space the
-#   smallest size needs (./setup.sh check's free-space line).
+#   entries are labelled where they are listed), those of them it has only for Haskap's own agents
+#   ("for_agents", their ids), the packs whose source alone it fetches for one ("sources"), its
+#   totals; and "min_needs_bytes", the space the smallest size needs (./setup.sh check's
+#   free-space line).
 def build(listed: dict | None = None) -> dict:
     from harness.entries import areas, registry
     from harness.entries import sizes as entry_sizes
@@ -171,6 +264,9 @@ def build(listed: dict | None = None) -> dict:
             "components": components(size, sudo=False),
             "entries": [{"id": i, "name": listed[i].manifest.name,
                          "area": areas.area(listed[i].manifest)} for i in ids],
+            "for_agents": for_agents(size, listed),
+            "sources": [{"id": i, "name": listed[i].manifest.name}
+                        for i in sources(ids, listed)],
         }
     out["min_needs_bytes"] = min(s["needs_bytes"] for s in out["sizes"].values())
     return out

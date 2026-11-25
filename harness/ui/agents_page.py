@@ -27,7 +27,8 @@ def handle_of(g) -> str:
     return (g.name if len(g.name.split()) == 1 else g.id).lower()
 
 
-# Returns: {"agents": [{"id", "name", "handle", "by", "does"}]}: every agent that joins a
+# Returns: {"agents": [{"id", "name", "handle", "by", "does", "search"? (what its web search needs
+#   or the key it will bill: harness.haskap_agents.paid_search.search_line)}]}: every agent that joins a
 #   conversation when it is @mentioned (harness.haskap_agents.groupchat.GUESTS), less the ones
 #   this person deleted (harness.catalog.agent_trash).
 #   With ``saved`` (the composer's @ list: GET /api/agents/joiners?saved=1), then the person's own
@@ -36,9 +37,13 @@ def handle_of(g) -> str:
 #   out (the built-in one answers to it).
 def joiners(saved: bool = False) -> dict:
     from harness.catalog import agent_trash
+    from harness.haskap_agents import paid_search
 
-    out = [{"id": g.id, "name": g.name, "handle": handle_of(g), "by": MAKER,
-            "does": g.does} for g in agent_trash.guests()]
+    out = []
+    for g in agent_trash.guests():
+        line = paid_search.search_line(g)
+        out.append({"id": g.id, "name": g.name, "handle": handle_of(g), "by": MAKER,
+                    "does": g.does, **({"search": line} if line else {})})
     if saved:
         out += _saved_joiners({x["handle"] for x in out} | {x["id"] for x in out})
     return {"agents": out}
@@ -173,17 +178,20 @@ def _pill(aid: str) -> bool:
 
 # Returns: What guest ``g`` runs, as View agent's Runs row says it: [{"name", "repo",
 #   "pinned_url", "detail"}] for the catalog skill it runs ("its premortem skill · MIT"), or
-#   [{"text", "detail"}] for an entry this build does not list.
+#   [{"text", "detail"}] for an entry this build does not list. An entry it runs that has a build
+#   for this computer and is not installed has "problem" (catalog_view.not_installed), shown as a
+#   skill's is.
 def _guest_runs(g) -> list[dict]:
     from harness.haskap_agents import groupchat
 
     if g.kind == "researcher":
-        # Haskap's own short skill over the catalog entries it runs (Vane, GPT Researcher).
-        from harness.entries import registry
-        from harness.haskap_agents import catalog_view
+        # Haskap's own short skill over the catalog entries it runs (GPT Researcher).
+        from harness.entries import install, registry
+        from harness.haskap_agents import catalog_view, researcher
 
         rows = []
-        for eid, how in ((g.entry, "quick answers"), *((e, "research in depth") for e in g.also)):
+        for eid in (g.entry, *g.also):
+            how = " and ".join(use for entry, use in researcher.USES if entry == eid)
             e = registry.get(eid)
             if e is None:
                 rows.append({"text": eid, "detail": "not listed in this catalog"})
@@ -191,7 +199,9 @@ def _guest_runs(g) -> list[dict]:
             c = catalog_view.credit(e)
             rows.append({"name": str(c.get("name") or eid), "repo": str(c.get("repo") or ""),
                          "pinned_url": str(c.get("pinned_url") or c.get("repo") or ""),
-                         "detail": f"its {how} · {c.get('licence_short') or c.get('licence')}"})
+                         "detail": f"its {how} · {c.get('licence_short') or c.get('licence')}",
+                         "problem": catalog_view.not_installed(e)
+                         if install.platform_key() in e.manifest.platforms else ""})
         return rows
     src = groupchat.source_of(g)
     if src.get("missing"):
@@ -199,6 +209,24 @@ def _guest_runs(g) -> list[dict]:
     return [{"name": str(src.get("name") or g.entry), "repo": str(src.get("repo") or ""),
              "pinned_url": str(src.get("pinned_url") or src.get("repo") or ""),
              "detail": f"its {g.skill} skill · {src.get('licence_short') or src.get('licence')}"}]
+
+
+# Returns: The line of what guest ``g`` needs to search the web, as a catalog card's feature needs
+#   are ([harness.ui.catalog_needs.search_need], drawn by the same code), when an entry it runs
+#   searches through Haskap; [] for one that never searches. ``plans``: the plans that can search;
+#   ``paid``: the API keys that can (harness.entries.search_service.plans, ways).
+def _guest_feature_needs(g, plans, paid: dict | None = None) -> list[dict]:
+    from harness.haskap_agents import agent_entries
+    from harness.ui import catalog_needs
+
+    try:
+        found = [m for m in agent_entries.runs(g) if m.network.search == "haskap"]
+    except Exception:  # noqa: BLE001 - an unreadable catalog: the agent is still listed
+        return []
+    if not found or not plans:
+        return []
+    return [catalog_needs.search_need(g.name, plans, paid=paid,
+                                      required=g.kind == "researcher" or any(m.network.search_required for m in found))]
 
 
 # Returns: What custom agent ``a`` runs: its own instructions, with the tools its capabilities
@@ -244,9 +272,10 @@ YOU = "@you"
 #   on), "deletable" (every agent but Haskap: Delete moves it to Trash, agent_trash), "roster"
 #   (its models in order, which View agent edits: _roster), "follows_default" (a built-in
 #   guest's list is its default, following what is connected), "spread" (its own Spread models
-#   pill, default on), and for an agent of the person's "mention" and "mention_handle"
-#   (_mention_of)}. A deleted agent is not listed. "spread": {"agents": {id: bool}} is every
-#   agent's pill (harness.haskap_agents.spread.state), which the page's button for all counts.
+#   pill, default on), "feature_needs" (a built-in guest: what its web search needs,
+#   _guest_feature_needs), and for an agent of the person's "mention" and
+#   "mention_handle" (_mention_of)}. A deleted agent is not listed. "spread": {"agents": {id:
+#   bool}} is every agent's pill (harness.haskap_agents.spread.state), which the page's button for all counts.
 #   workflow: {"id", "name", "by", "does", "model", "steps": [{"name", "does", "agent" (the id of
 #   the agent the step is, when it is one listed here, else "")}], "checks": [str],
 #   "delivers": [str], "graph"}.
@@ -274,6 +303,10 @@ def library(state) -> dict:
     # The models the guests' default lists are built from, read once for the page.
     options = spread.default_options()
     api_only = any(getattr(o, "available", False) for o in options)
+    # The plans that can search the web, for the guests that search.
+    from harness.entries import search_service
+
+    ways = search_service.ways()
     for g in agent_trash.guests():
         rows, default = _roster(g.id, options), _follows(g.id)
         agents.append({
@@ -281,7 +314,7 @@ def library(state) -> dict:
             "model": _guest_model(rows, default, api_only), "runs": _guest_runs(g),
             "joins": True, "handle": handle_of(g), "profile": "", "own": False,
             "deletable": True, "roster": rows, "follows_default": default, "api_only": api_only,
-            "spread": _pill(g.id)})
+            "spread": _pill(g.id), "feature_needs": _guest_feature_needs(g, ways["plans"], ways)})
     you = YOU
     try:
         from harness.catalog import custom
@@ -321,14 +354,15 @@ def workflows(state, you: str = "@you") -> list[dict]:
     return [card_of(r, you) for r in rows]
 
 
-# Returns: The name of catalog entry ``eid`` as its card says it, or ``eid``.
+# Returns: The name of catalog entry ``eid`` as its card says it; for one no longer in the
+#   catalog (removed: Unity), its id and that it is not ("unity (no longer in the catalog)").
 def _entry_name(eid: str) -> str:
     from harness.entries import registry
 
     try:
         e = registry.get(eid)
     except ValueError:
-        e = None
+        return eid
     return e.manifest.name if e is not None else eid
 
 

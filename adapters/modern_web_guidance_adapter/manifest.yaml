@@ -1,0 +1,257 @@
+# adapters/modern_web_guidance_adapter/manifest.yaml
+# Modern Web Guidance (GoogleChrome/modern-web-guidance): Google Chrome's web-platform guidance
+# skill pack, run on a host agent (Claude Code, Codex or OpenCode), unmodified at the pinned
+# commit in catalog_upstream/modern-web-guidance, with its own search CLI.
+# A skill pack (harness.entries.packs): its two skills, unmodified at the pinned commit, are
+# offered read-only to a host agent entry, which does the work under the host's adapter and
+# Haskap's controls. Its code is Apache-2.0 (free, DFSG: main area); its ~211 guides are
+# CC-BY-4.0 text derived from MDN/W3C/WHATWG/IETF (see THIRD_PARTY_NOTICES.md). Run unmodified.
+#
+# What it is: modern-web-guidance loads standardized modern web best-practice guides into a
+# coding agent's context at the START of an HTML/CSS/client-side-JS task, so the agent writes
+# current patterns instead of the obsolete ones in its training weights; chrome-extensions is
+# Manifest V3 extension guidance (advisory markdown only). The web-guidance skill queries a
+# tiny bundled CLI (search / retrieve / list / legacy-scan); chrome-extensions runs nothing.
+#
+# How it is pinned and why the SOURCE is git while the RUNTIME is the npm tarball:
+# * The SKILL.md files, the ~211 markdown guides and the chrome-extensions references are in
+#   the git repository and are offered to the host from catalog_upstream/modern-web-guidance
+#   (import kept skills/ and LICENSE; tree hash checked before every install and by the test
+#   suite). Verified byte-identical to the npm tarball's copies.
+# * The git repository does NOT track the CLI or its search index (its .gitignore and build
+#   leave gen/, modern-web.mjs and search.mjs out), so the RUNTIME is pinned to the npm tarball
+#   modern-web-guidance-1.0.2.tgz (install.release, by url + sha256 + size): a self-contained
+#   package with the CLI and a PREBUILT STATIC int8 embedding index in
+#   skills/modern-web-guidance/gen/, loaded with fs/zlib. No @huggingface/transformers, no
+#   onnx, no model download, no runtime npm/registry fetch, zero npm dependencies, no
+#   postinstall script. So search / retrieve / list / legacy-scan all run FULLY OFFLINE on the
+#   pinned Node (provenance: repo GoogleChrome/modern-web-guidance @ 2b4aa13a, npm 1.0.2,
+#   skill-version 2026_11_16-268fb9ea; the tarball's bundled THIRD_PARTY_NOTICES, MIT/ISC/BSD,
+#   is in THIRD_PARTY_NOTICES.md).
+#
+# The offline seam (the reason the entry is sound). The shipped SKILL.md documents the CLI as
+# `npx -y modern-web-guidance@latest <search|retrieve|list|legacy-scan> ...`, a runtime fetch
+# of an unpinnable @latest from the npm registry. Seeding an offline npm cache was proven NOT
+# deterministic (a local tarball install caches no packument, so @latest cannot resolve with
+# the network denied: npm error ENOTCACHED). Instead Haskap puts a small wrapper named `npx`
+# first on the host's PATH (pack.tools.npx -> bin/npx; broker's TOOLS_INSIDE is first on PATH):
+# it recognises the `modern-web-guidance[@ver]` package spec, drops npx's own flags, and execs
+# the pinned Node on the bundled CLI with the remaining arguments. The wrapper is self-locating
+# (it finds the installation from its own real path) and forces DISABLE_TELEMETRY=1. So the
+# documented command runs verbatim, offline, resolving to the pinned 1.0.2 with zero network,
+# and no OSS file is edited. The wrapper is Haskap's own (adapters/.../shim/npx.mjs); it is
+# written into the installation by an install build step (its bytes pinned as base64 here, and
+# checked against the committed shim by tests/entries/test_modern_web_guidance.py).
+#
+# Telemetry is on by default to Google Clearcut (fire-and-forget, never blocks offline);
+# Haskap turns it off with DISABLE_TELEMETRY=1 (pack.env, and again in the wrapper), mirroring
+# the Android SDK pack's DO_NOT_TRACK pattern.
+#
+# Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.packs,
+#   harness.entries.broker, tests/entries/test_skill_packs.py,
+#   tests/entries/test_modern_web_guidance.py.
+schema: 1
+id: modern-web-guidance
+name: Modern Web Guidance
+summary: >-
+  Google Chrome's web-platform best-practice skill pack: before writing HTML, CSS or
+  client-side JavaScript, your coding agent searches and retrieves standardized modern
+  guidance (dialogs, forms, accessibility, Core Web Vitals, view transitions, and more) so it
+  writes current patterns instead of obsolete ones, with a Manifest V3 Chrome-extensions skill
+  alongside. Its bundled search CLI runs fully offline on the pinned Node.
+outcome: Build web UIs with modern web best practices
+kind: skill-pack
+shelf: software
+group: skills
+upstream:
+  repo: https://github.com/GoogleChrome/modern-web-guidance
+  commit: 2b4aa13a72dd47cd135b06ce5abfccd92e19b24f
+  tag: v1.0.2
+  licence: Apache-2.0
+  licence_files: [LICENSE]
+  authors: Google Chrome (the Chrome team); guides derived from MDN, W3C, WHATWG and IETF (CC-BY-4.0)
+source:
+  path: catalog_upstream/modern-web-guidance
+install:
+  # Its SKILL.md files and guides are read from the read-only upstream folder (catalog_upstream);
+  # this installation adds only its runtime: the self-contained npm tarball (the CLI and its
+  # prebuilt static index) and the pinned Node its CLI runs on, plus the offline npx wrapper.
+  method: release
+  # The npm tarball, the project's own published 1.0.2 build (self-contained: CLI + static
+  # int8 index). Cross-platform (pure JS), so the same download on every platform.
+  release:
+    linux-x64:   &tgz
+      url: https://registry.npmjs.org/modern-web-guidance/-/modern-web-guidance-1.0.2.tgz
+      sha256: 8c346df178c96284a6516920e182f70789d4641f0fb8acb221364259536c500d
+      size: 8904305
+      unpack: tar.gz
+      to: ""
+      strip: 1
+    linux-arm64: *tgz
+    darwin-arm64: *tgz
+    darwin-x64: *tgz
+  # The CLI's bin, run by the offline npx wrapper (never fetched or built from source).
+  program: skills/modern-web-guidance/modern-web.mjs
+  extra:
+    # Node 26.13.1, the release Haskap pins (config/toolchains.yaml: the same URLs and sha256,
+    # checked against nodejs.org's SHASUMS256.txt with its signature verified), so the CLI runs
+    # on the shared Node pin.
+    linux-x64:
+      - url: https://nodejs.org/dist/v26.13.1/node-v26.13.1-linux-x64.tar.xz
+        sha256: 5c063e46bab0fbc1c17cc445d7ff129cbdcd0471be6ed83b6ab864f8143bc864
+        size: 34093052
+        unpack: tar.xz
+        to: node
+        strip: 1
+    linux-arm64:
+      - url: https://nodejs.org/dist/v26.13.1/node-v26.13.1-linux-arm64.tar.xz
+        sha256: 89e1853138db51e8b82d3e98ba9c0d3f2956a28e5e55ea1b7e12d25aae92d5dd
+        size: 33053848
+        unpack: tar.xz
+        to: node
+        strip: 1
+    darwin-arm64:
+      - url: https://nodejs.org/dist/v26.13.1/node-v26.13.1-darwin-arm64.tar.xz
+        sha256: af6202f5370a3a5209e85dc543758dfd9f44c8726626a236730cd603a67a8559
+        size: 30638176
+        unpack: tar.xz
+        to: node
+        strip: 1
+    darwin-x64:
+      - url: https://nodejs.org/dist/v26.13.1/node-v26.13.1-darwin-x64.tar.xz
+        sha256: 2693310b2820f9350d29524f21344e1c623875bab773457d55b2aceb9670716f
+        size: 32743416
+        unpack: tar.xz
+        to: node
+        strip: 1
+  # The offline npx wrapper, written into the installation by the pinned Node (no network, no
+  # adapter files, deterministic): its bytes are the base64 below (= adapters/.../shim/npx.mjs,
+  # checked by tests/entries/test_modern_web_guidance.py). bin/npx becomes pack.tools.npx.
+  builds:
+    linux-x64:   &shim
+      - name: Offline npx wrapper for modern-web-guidance
+        source: skills/modern-web-guidance
+        path: [node/bin]
+        steps:
+          - [node, "-e", 'const fs=require("node:fs"),p=require("node:path");const o=process.argv[1];fs.mkdirSync(p.dirname(o),{recursive:true});fs.writeFileSync(o,Buffer.from(process.argv[2],"base64"));fs.chmodSync(o,0o755);',
+             "{install}/bin/npx",
+             "IyEvdXNyL2Jpbi9lbnYgbm9kZQovLyBIYXNrYXAgb2ZmbGluZSBzaGltIGZvciBgbnB4IC4uLiBtb2Rlcm4td2ViLWd1aWRhbmNlW0B2ZXJdIDxzdWJjb21tYW5kLi4uPmAuCi8vIFJlc29sdmVzIHRoZSBkb2N1bWVudGVkIGBucHggLXkgbW9kZXJuLXdlYi1ndWlkYW5jZUBsYXRlc3QgLi4uYCBpbnZvY2F0aW9uIHRvIHRoZSBwaW5uZWQsCi8vIGJ1bmRsZWQgMS4wLjIgQ0xJIHdpdGggWkVSTyBuZXR3b3JrLiBTZWxmLWxvY2F0aW5nOiBmaW5kcyB0aGUgaW5zdGFsbGF0aW9uIGZyb20gaXRzIG93bgovLyByZWFsIHBhdGgsIHNvIG5vdGhpbmcgaXMgYmFrZWQgaW4uIFRlbGVtZXRyeSBpcyBmb3JjZWQgb2ZmLgppbXBvcnQgeyByZWFscGF0aFN5bmMgfSBmcm9tICJub2RlOmZzIjsKaW1wb3J0IHsgZGlybmFtZSwgam9pbiB9IGZyb20gIm5vZGU6cGF0aCI7CmltcG9ydCB7IHNwYXduU3luYyB9IGZyb20gIm5vZGU6Y2hpbGRfcHJvY2VzcyI7Cgpjb25zdCBhcmd2ID0gcHJvY2Vzcy5hcmd2LnNsaWNlKDIpOwovLyBucHggb3B0aW9ucyB0aGF0IHRha2Ugbm8gdmFsdWUsIGFuZCB0aG9zZSB0aGF0IHRha2Ugb25lIHZhbHVlIChza2lwcGVkIGFzIGEgcGFpcikuCmNvbnN0IGZsYWcgPSBuZXcgU2V0KFsiLXkiLCAiLS15ZXMiLCAiLS1ubyIsICItcSIsICItLXF1aWV0IiwgIi0tcHJlZmVyLW9mZmxpbmUiLAogICItLW9mZmxpbmUiLCAiLS1pZ25vcmUtZXhpc3RpbmciLCAiLS1pbnN0YWxsLWxpbmtzIl0pOwpjb25zdCBmbGFnQXJnID0gbmV3IFNldChbIi1wIiwgIi0tcGFja2FnZSIsICItLXVzZXJjb25maWciLCAiLS1jYWNoZSIsICItLWxvZ2xldmVsIiwKICAiLS1ub2RlLWFyZyIsICItLWNhbGwiLCAiLWMiXSk7CmxldCBpID0gMDsKd2hpbGUgKGkgPCBhcmd2Lmxlbmd0aCkgewogIGNvbnN0IHQgPSBhcmd2W2ldOwogIGlmICh0ID09PSAiLS0iKSB7IGkrKzsgYnJlYWs7IH0KICBpZiAoZmxhZ0FyZy5oYXModCkpIHsgaSArPSAyOyBjb250aW51ZTsgfQogIGlmIChmbGFnLmhhcyh0KSB8fCB0LnN0YXJ0c1dpdGgoIi0iKSkgeyBpKys7IGNvbnRpbnVlOyB9CiAgYnJlYWs7IC8vIGZpcnN0IHBvc2l0aW9uYWw6IHRoZSBwYWNrYWdlIHNwZWMgKGUuZy4gbW9kZXJuLXdlYi1ndWlkYW5jZUBsYXRlc3QpCn0KY29uc3Qgc3BlYyA9IGFyZ3ZbaV0gfHwgIiI7CmNvbnN0IHBrZyA9IHNwZWMucmVwbGFjZSgvXi4qXC8vLCAiIikucmVwbGFjZSgvQC4qJC8sICIiKTsKY29uc3QgcmVzdCA9IGFyZ3Yuc2xpY2UoaSArIDEpOwoKY29uc3Qgcm9vdCA9IGRpcm5hbWUoZGlybmFtZShyZWFscGF0aFN5bmMocHJvY2Vzcy5hcmd2WzFdKSkpOyAgIC8vIDxpbnN0YWxsPi9iaW4vbnB4IC0+IDxpbnN0YWxsPgpjb25zdCBjbGkgPSBqb2luKHJvb3QsICJza2lsbHMiLCAibW9kZXJuLXdlYi1ndWlkYW5jZSIsICJtb2Rlcm4td2ViLm1qcyIpOwoKaWYgKHBrZyAhPT0gIm1vZGVybi13ZWItZ3VpZGFuY2UiKSB7CiAgcHJvY2Vzcy5zdGRlcnIud3JpdGUoCiAgICAibW9kZXJuLXdlYi1ndWlkYW5jZTogdGhpcyBvZmZsaW5lIHNraWxsIHBhY2sgcHJvdmlkZXMgb25seSAiICsKICAgICJgbnB4IC15IG1vZGVybi13ZWItZ3VpZGFuY2VAbGF0ZXN0IDxzZWFyY2h8cmV0cmlldmV8bGlzdHxsZWdhY3ktc2Nhbj4gLi4uYC5cbiIpOwogIHByb2Nlc3MuZXhpdCgxKTsKfQpjb25zdCByID0gc3Bhd25TeW5jKHByb2Nlc3MuZXhlY1BhdGgsIFtjbGksIC4uLnJlc3RdLAogIHsgc3RkaW86ICJpbmhlcml0IiwgZW52OiB7IC4uLnByb2Nlc3MuZW52LCBESVNBQkxFX1RFTEVNRVRSWTogIjEiIH0gfSk7CnByb2Nlc3MuZXhpdChyLnN0YXR1cyA9PT0gbnVsbCA/IDEgOiByLnN0YXR1cyk7Cg=="]
+        makes: [bin/npx]
+    linux-arm64: *shim
+    darwin-arm64: *shim
+    darwin-x64: *shim
+pack:
+  # Claude Code first: it is the Claude plan's own client; Codex is the ChatGPT plan's.
+  hosts: [claude-code, codex, opencode]
+  skills:
+    # Guidance skills, offered read-only. modern-web-guidance queries the bundled CLI (through
+    # the offline npx wrapper); chrome-extensions is advisory markdown that runs nothing.
+    - {name: modern-web-guidance, path: skills/modern-web-guidance, risk: R1}
+    - {name: chrome-extensions, path: skills/chrome-extensions, risk: R1}
+  # The programs its host runs, first on its PATH (broker TOOLS_INSIDE). `npx` is Haskap's
+  # offline wrapper (bin/npx, built at install), so the SKILL.md's `npx -y
+  # modern-web-guidance@latest ...` resolves to the pinned CLI with no network.
+  tools:
+    node: node/bin/node
+    npx: bin/npx
+    modern-web-guidance: skills/modern-web-guidance/modern-web.mjs
+  brief: brief.md
+  env:
+    # Telemetry off for every command in the jail (the wrapper forces it too).
+    DISABLE_TELEMETRY: "1"
+entry_points:
+  - id: guidance
+    summary: >-
+      Builds or updates the web UI, CSS or client-side JS the task asks for, consulting Modern
+      Web Guidance first, in the working copy.
+    # Its host's entry point, run with the pack's skills offered.
+    uses: change
+    inputs:
+      - {name: task, kind: task}
+      # Files from the person's Library, read-only, outside the working copy
+      # (harness.record.library_inputs; harness.entries.run binds them and names
+      # each in the task).
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: change, kind: files}
+    timeout_s: 3600
+network:
+  models: proxy-only
+  search: none
+  # Its CLI and its index are bundled and run fully offline; nothing is fetched at run time.
+  web: none
+sandbox:
+  workspace: rw
+compute:
+  local: true
+  machine: true
+  gpu: none
+  # Node plus a prebuilt static int8 index (a few MB), loaded into memory; no model.
+  memory_mb: 2048
+# Delivered by its host's adapter, exactly as the host delivers them (checked by
+# tests/entries/test_skill_packs.py).
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search: recorded
+  risky_commands: hooks
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R1
+  reasons:
+    - >-
+      Advisory content: it loads web best-practice guidance into the agent's context. Its only
+      program is a small bundled Apache-2.0 JavaScript CLI, run on the pinned Node fully
+      offline; legacy-scan reads files in the working copy to flag legacy patterns.
+    - The skill itself makes no change to your project; your coding agent does, under its host's checks.
+tests:
+  offline: [tests/entries/test_skill_packs.py, tests/entries/test_modern_web_guidance.py]
+  live: [claude_sub, chatgpt_sub]
+# Its own steps, from its skills (catalog_upstream/modern-web-guidance/skills/): the
+# modern-web-guidance skill searches for the web platform capability the task needs, retrieves
+# the matching guide(s), writes code that follows them, then verifies the result against the
+# guidance; chrome-extensions gives Manifest V3 patterns for extension work. Your coding agent
+# picks the skill by its description.
+graph:
+  rows:
+    - id: consult
+      label: Consult the guidance
+      steps:
+        - id: search
+          kind: tool
+          label: Search and retrieve
+          note: modern-web-guidance CLI, offline
+          does: >-
+            Searches Modern Web Guidance for the web platform capability or UI pattern the task
+            needs and retrieves the matching standardized guide(s), on the pinned Node with no
+            network.
+    - id: build
+      label: Build
+      steps:
+        - id: agent
+          kind: agent
+          label: Your coding agent
+          note: Following the guidance
+          does: >-
+            Writes or updates the HTML, CSS or client-side JavaScript in the working copy,
+            applying the retrieved modern patterns and their fallbacks (and Manifest V3
+            patterns from chrome-extensions when the task is a Chrome extension).
+    - id: verify
+      label: Verify
+      steps:
+        - id: check
+          kind: check
+          label: Guidance compliance
+          note: Cross-check against the guide
+          does: >-
+            Cross-checks the implementation against the retrieved guide before concluding, and
+            discloses which guides shaped the code.
+  loops:
+    - {id: rounds, rows: [consult, build, verify], label: Until it complies}
+  edges:
+    - {from: search, to: agent}
+    - {from: agent, to: check}
+    - {from: check, to: search, back: true, label: "Needs another pattern"}
+    - {from: check, to: end, label: When it complies}

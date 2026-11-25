@@ -242,7 +242,7 @@ def _project(state) -> dict | None:
 #   would be given (`harness run --test-command`, harness.ui.server.UIState.cli_argv): the one
 #   chosen with the project when path is the window's project (its test command override, from
 #   the project picker or a conversation's verification), else the runner the project's own
-#   files name (harness.decide.environment.detect_test_command, source "detected"); "" when it
+#   files name (harness.checks.environment.detect_test_command, source "detected"); "" when it
 #   has none (then no command is given, as before).
 def project_test_command(state, path: str) -> str:
     if not path or not Path(path).is_dir():
@@ -259,7 +259,7 @@ def project_test_command(state, path: str) -> str:
         override = str(getattr(state, "test_command_override", "") or "").strip()
     if override and current is not None and Path(current).resolve() == Path(path).resolve():
         return override
-    from harness.decide.environment import detect_test_command
+    from harness.checks.environment import detect_test_command
 
     config = getattr(state, "config", None)
     default = str(getattr(config, "test_command", "") or "")
@@ -409,7 +409,30 @@ def web_search_of(m) -> dict:
         nets += [h.manifest.network for h in (registry.get(x) for x in m.pack.hosts) if h]
     offered = any("haskap" in (n.search, n.fetch) for n in nets)
     return {"offered": offered, "searches": search_service.run_limit(),
-            "pages": search_service.FETCH_LIMIT}
+            "pages": search_service.FETCH_LIMIT,
+            # The key a search of its run would bill, with its price ("" when none).
+            "bills": search_bills([m]) if offered else ""}
+
+
+# Returns: What a run of the entries ``manifests`` that search through Haskap would bill for a web
+#   search ("web search bills your OpenAI API key, $10 per 1,000 searches, plus tokens"), or "".
+def search_bills(manifests) -> str:
+    from harness.entries import registry, search_service
+
+    def searches(m) -> bool:
+        nets = [m.network]
+        if m.kind == "skill-pack" and m.pack is not None:
+            nets += [h.manifest.network for h in (registry.get(x) for x in m.pack.hosts) if h]
+        return any(n.search == "haskap" for n in nets)
+
+    try:
+        if not any(searches(m) for m in manifests):
+            return ""
+        w = search_service.ways()
+    except Exception:  # noqa: BLE001 - only words: the search itself is decided as it is sent
+        return ""
+    k = w["using"] if w["bills"] else None
+    return f"web search bills your {k['name']} key, {k['words']}" if k else ""
 
 
 # Returns: What an entry's start form says of project memory for ``project`` (the UI's
@@ -552,6 +575,13 @@ def _alive(run_id: str, kind: str | None = None) -> bool:
     return held is not None and (kind is None or held[1] == kind) and held[0].poll() is None
 
 
+# Returns: True while the process this window started for run_id (its start, resume or decision)
+#   still runs: a run so new that it has not made its folder yet is starting, not missing.
+def working(run_id: str) -> bool:
+    with _LOCK:
+        return _alive(run_id)
+
+
 # Starts the process for _spawn.
 def _spawn_new(state, run_id: str, argv: list[str], kind: str) -> subprocess.Popen:
     from harness.runtime import child_reaper
@@ -642,7 +672,7 @@ def start(state, entry_id: str, body: dict) -> tuple[int, dict]:
     # A dual-use entry starts only on the person's own confirmation for this run.
     if form["confirm"] and body.get("confirmed") is not True:
         return 409, {"error": f"{m.name} starts only once you confirm: {form['confirm']}"}
-    # An account this task needs (MoneyPrinterTurbo's "footage: pexels"), said before it starts.
+    # An account this task needs (GPT Researcher's "images: modelslab"), said before it starts.
     from harness.ui import plan_runs
 
     need = plan_runs.task_accounts_missing(e, p.id, task)
@@ -1045,9 +1075,20 @@ def searches_of(folder: Path) -> list[dict]:
                     "results": [{"title": str(x.get("title") or "")[:300],
                                  "url": str(x.get("url") or "")[:2000]}
                                 for x in results[:10] if isinstance(x, dict)],
+                    # A search billed to a key: the key, and what it cost (None: not known).
+                    **({"key": str(r.get("key") or ""), "cost_usd": search_service.shown_usd(r.get("cost_usd")),
+                        "cost_estimated": bool(r.get("cost_estimated"))}
+                       if r.get("billing") == "key" else {}),
                     "searches": int(r.get("searches") or (1 if r.get("status") == "searched"
                                                           else 0))})
     return out
+
+
+# Returns: What the run's web searches were billed to a key (search_service.paid_total), or None.
+def paid_search_of(folder: Path) -> dict | None:
+    from harness.entries import search_service
+
+    return search_service.paid_total(search_service.searches(folder))
 
 
 _ACTION_WORDS = {"login": "a login", "payment": "a payment", "purchase": "a purchase"}
@@ -1265,6 +1306,8 @@ def view(state, run_id: str) -> tuple[int, dict]:
            "not_reviewed": str(status.get("not_reviewed") or ""),
            "pause_asked": (folder / "pause.json").exists(),
            "events": events_of(folder, calls), "searches": searches_of(folder),
+           # What its web searches were billed to a key, when any was (search_service.paid_total).
+           "paid_search": paid_search_of(folder),
            # Each time the person asked for changes: the run's next round of its steps.
            "rounds": rounds_of(folder),
            # The images its entries made: how many, what they cost and which connection paid.
@@ -1447,11 +1490,16 @@ def _entry_view(entry_id) -> dict:
     try:
         from harness.entries import registry
 
-        e = registry.get(str(entry_id))
+        # (What ran: an entry replaced since is still what it was.)
+        e = registry.ran(str(entry_id))
     except ValueError:
         e = None
     if e is None:
-        return {"entry": {"id": str(entry_id), "name": str(entry_id), "credit": None}}
+        # One the catalog no longer has (harness.entries.leftovers): its name, and that it is gone.
+        from harness.entries import leftovers
+
+        return {"entry": {"id": str(entry_id), "name": str(entry_id),
+                          "credit": None, "gone": leftovers.gone(str(entry_id))}}
     from harness.entries import areas
 
     m = e.manifest

@@ -76,6 +76,8 @@ def voice_world(tmp_path, monkeypatch):
     monkeypatch.setenv("HASKAP_TOOLCHAINS", str(tmp_path / "toolchains"))
     state = {"rt": rt, "installed": True}
     monkeypatch.setattr(runtime, "find", lambda: rt if state["installed"] else None)
+    # Installed with Whisper base, so that stays the default (runtime.default_id).
+    monkeypatch.setattr(runtime, "default_id", lambda raw: choices.DEFAULT_ID)
     monkeypatch.setattr(runtime, "preflight", lambda: {
         "state": "ready" if state["installed"] else "not_installed",
         "detail": "Voice input: ready." if state["installed"] else "Voice input is not installed.",

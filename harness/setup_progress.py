@@ -29,6 +29,7 @@ import os
 import stat
 import threading
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 PROGRESS = "setup-progress.json"
@@ -283,4 +284,81 @@ def start(size: str, parts: list[dict], **kw) -> Progress:
     prog = Progress(size, parts, **kw)
     prog.done("haskap")
     return prog
+
+
+# Returns: The next one-line progress note for an entry installing into ``here`` (named
+#   ``name``, expected ``total`` bytes, 0 when not known), measured as the bytes that have
+#   landed in the install root since ``before`` (its folders then) — so pip's and npm's own
+#   downloads, which this process cannot count, show as the files they leave. ``phase``: a
+#   callable giving the phase word the installation reports, or None. ``shown`` remembers what
+#   was last said, so the same note is not repeated; a note is given every 5% of a known size,
+#   or every 25 MB when the size is not known, and whenever the phase word changes. None when
+#   there is nothing new to say.
+def _progress_line(name: str, here: Path | None, before: set[Path], total: int,
+                   phase, shown: dict) -> str | None:
+    from harness.entries import sizes
+
+    made = _tops(here) - before
+    # entries/ and entries/<id>/ can both be new (the first entry makes entries/ itself); keep
+    # only the top-most so _tree_bytes, which recurses, counts each file once.
+    made = {p for p in made if not any(q in p.parents for q in made)}
+    taken = sum(_tree_bytes(d) for d in made) if made else 0
+    if taken <= 0:
+        return None
+    word = ""
+    if phase is not None:
+        try:
+            word = phase() or ""
+        except Exception:  # noqa: BLE001 - progress is shown, never needed
+            word = ""
+    if total > 0:
+        key = (min(taken * 20 // total, 19), word)      # every 5% of the expected size
+        label = f"{sizes.amount(taken)} of {sizes.amount(total)} ({min(int(taken * 100 / total), 99)}%)"
+    else:
+        key = (taken // 25_000_000, word)               # every 25 MB when the size is unknown
+        label = f"{sizes.amount(taken)} so far"
+    if key == shown.get("key"):
+        return None
+    shown["key"] = key
+    lead = f"    {name}:" + (f" {word} —" if word else "")
+    return f"{lead} {label}"
+
+
+# A context manager that, while a catalog entry installs, calls ``say`` with a throttled
+# progress note (``_progress_line``) every ``sample`` seconds: how many bytes the entry has
+# written so far and, when known, its share of the entry's expected size. It samples disk, so
+# every install method is covered — pip-venv and npm-ci included, whose own downloads run in a
+# subprocess this process cannot meter. It never raises and says nothing it cannot measure; the
+# caller still prints the entry's start line and its "completed"/failure line. ``phase``: a
+# callable giving the phase word the installation reports (harness.entries.install.reporting), or
+# None. With ``sample`` <= 0 nothing is sampled (tests, or when progress is off).
+@contextmanager
+def text_meter(say, name: str, total: int = 0, *, phase=None, sample: float = SAMPLE_SECONDS,
+               root=_root):
+    here = root() if callable(root) else root
+    before = _tops(here)
+    shown: dict = {}
+    stop = threading.Event()
+
+    def meter() -> None:
+        while not stop.wait(sample):
+            try:
+                text = _progress_line(name, here, before, int(total or 0), phase, shown)
+            except Exception:  # noqa: BLE001 - progress never stops an install
+                text = None
+            if text:
+                try:
+                    say(text)
+                except Exception:  # noqa: BLE001, S110 - progress is shown, never needed
+                    pass
+
+    thread = threading.Thread(target=meter, name="setup-text-progress", daemon=True)
+    if sample > 0:
+        thread.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        if sample > 0:
+            thread.join(timeout=sample + 1)
 

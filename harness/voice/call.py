@@ -68,6 +68,18 @@ MAX_EVENTS = 600
 MAX_CLIPS = 80
 # How long a turn waits for the conversation while someone else speaks in it (a typed turn).
 BUSY_WAIT = 900.0
+# Smart Turn (semantic end-of-turn, harness.voice.speech): after the VAD hears a pause, the
+# person's trailing speech is scored; a score at least SMART_TURN_THRESHOLD counts the pause as
+# the end of the turn (commit it), a lower one keeps listening (the pause was mid-sentence) and
+# joins what comes next, up to SMART_TURN_MAX_WAIT seconds, after which it is committed anyway.
+# The default threshold; the engine's own (the pin's) wins when it has one. When the engine
+# offers no end-of-turn score (Smart Turn not installed, or it failed), the call commits each
+# VAD segment at once, exactly as before.
+SMART_TURN_THRESHOLD = 0.5
+SMART_TURN_MAX_WAIT = 4.0
+# The most trailing speech held across pauses before it is committed (bytes of 16-bit PCM at
+# 16 kHz): long enough for a few joined phrases, bounded so a run of pauses cannot grow it.
+SMART_TURN_MAX_HELD = 30 * 16000 * 2
 
 CALLS: dict[str, Call] = {}
 _MU = threading.Lock()
@@ -265,6 +277,12 @@ class Call:
         self.played = 0
         self.talk: dict | None = None
         self.recent: collections.deque = collections.deque(maxlen=12)
+        # Smart Turn's held trailing speech: the VAD segments of a turn not yet committed (the
+        # last score said the pause was mid-sentence), when they began waiting, and whether a
+        # commit-on-timeout job is already queued.
+        self._held: bytes | None = None
+        self._held_since: float = 0.0
+        self._flush_pending: bool = False
         self.jobs: collections.deque = collections.deque()
         self.wake = threading.Condition()
         self.mu = threading.RLock()
@@ -440,6 +458,8 @@ class Call:
                     continue
                 if job[0] == "heard":
                     self._heard(job[1])
+                elif job[0] == "flush_turn":
+                    self._flush_held()
                 elif job[0] == "confirm":
                     self._confirmed(job[1], job[2])
                 elif job[0] == "text":
@@ -471,7 +491,19 @@ class Call:
             self._set_state(you, "listening")
         for seg in got.get("segments") or []:
             self._put(("heard", seg))
+        self._maybe_flush_held()
         return {"speech": bool(got.get("speech")), "barge": barge}
+
+    # Commits a turn held by Smart Turn once it has waited longer than SMART_TURN_MAX_WAIT (the
+    # person paused mid-sentence but did not go on): queues the commit on the call's own thread,
+    # once.
+    def _maybe_flush_held(self) -> None:
+        with self.mu:
+            if (self._held is None or not self._held_since or self._flush_pending
+                    or time.monotonic() - self._held_since <= SMART_TURN_MAX_WAIT):
+                return
+            self._flush_pending = True
+        self._put(("flush_turn",))
 
     # Stops the member speaking now, because the person started talking: its words not yet
     #   played, and a guest's reply still being written (the floor's stop,
@@ -513,11 +545,56 @@ class Call:
                   text=f"You started talking, so {name} stopped")
         return True
 
+    # A VAD segment (what the person said up to a pause). Smart Turn decides whether the pause is
+    #   the end of the turn: a score at least the threshold commits it (transcribe and route); a
+    #   lower one holds it and joins what comes next, until the next segment scores high enough or
+    #   the hold times out (_maybe_flush_held). When the engine offers no end-of-turn score (Smart
+    #   Turn not installed or it failed), the segment is committed at once, as before.
     def _heard(self, pcm: bytes) -> None:
+        fn = getattr(self.engine, "endofturn", None)
+        if fn is None:
+            self._commit(pcm)
+            return
+        with self.mu:
+            buf = (self._held or b"") + pcm
+            buf = buf[-SMART_TURN_MAX_HELD:]
+        prob = None
+        try:
+            prob = fn(buf)
+        except Exception:  # noqa: BLE001 - a failed end-of-turn check falls back to the VAD
+            prob = None
+        threshold = float(getattr(self.engine, "turn_threshold", SMART_TURN_THRESHOLD))
+        if prob is None or prob >= threshold:
+            with self.mu:
+                self._held = None
+                self._held_since = 0.0
+                self._flush_pending = False
+            self._commit(buf)
+            return
+        # Mid-sentence pause: keep listening, join what comes next.
+        with self.mu:
+            self._held = buf
+            if not self._held_since:
+                self._held_since = time.monotonic()
+        self.emit("listening", prob=round(float(prob), 3))
+
+    # Transcribes pcm and routes it as what the person said (nothing for silence or an echo of a
+    #   member's own voice).
+    def _commit(self, pcm: bytes) -> None:
         text = self.engine.transcribe(pcm).strip()
         if not text or self._echo(text):
             return
         self.route(text, spoken=True)
+
+    # Commits the turn Smart Turn has been holding (it timed out waiting for more).
+    def _flush_held(self) -> None:
+        with self.mu:
+            buf = self._held
+            self._held = None
+            self._held_since = 0.0
+            self._flush_pending = False
+        if buf:
+            self._commit(buf)
 
     # Returns: Whether text is only what members said in the last ECHO_SECONDS (their voices
     #   from the speakers).
@@ -543,6 +620,9 @@ class Call:
         you = self.member("you")
         self._set_state(you, "muted" if on else "listening")
         if on:
+            with self.mu:                          # drop any half-heard turn Smart Turn held
+                self._held = None
+                self._held_since = 0.0
             with contextlib.suppress(Exception):   # muting never fails
                 self.engine.reset()
 

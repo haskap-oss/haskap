@@ -10,8 +10,8 @@
 # source:
 # * Godot 4.7.2 (MIT), the standard and the .NET builds, with every platform's export templates
 #   for both, and the .NET 9 SDK 9.0.319 (MIT): the godot-* skills; Godot's Android exports use
-#   the catalog's Android SDK entry (non-free: Google's licence) where the person installed it
-#   (pack.companions), never needed;
+#   Google's Android SDK (under Google's licence) where the person installed it with the
+#   catalog's Android Skills entry (pack.companions), never needed;
 # * Rust 1.99.1 (MIT or Apache-2.0): bevy-ecs, with the ALSA, libudev, Wayland and xkbcommon
 #   files Bevy links against on Linux (Ubuntu 26.04's packages, LGPL-2.1-or-later and MIT);
 # * Go 1.27.4 (BSD-3-Clause): ebitengine-game, with the X11 and GL headers (Ubuntu 26.04's
@@ -33,14 +33,13 @@
 # the public-web way out (network.web), each connection checked, recorded and counted.
 #
 # Given by another entry, each for its reason:
-# * unity-* (9): the Unity editor is not open source and runs on the person's own Unity licence,
-#   so these skills are the catalog's Unity entry (adapters/unity_adapter, non-free: Unity's
-#   terms), which gives them from this pack's pinned source with the editor and Unity Hub.
-# * steam-publish: SteamCMD is Valve's own program under the Steam Subscriber Agreement, so this
-#   skill is the catalog's SteamCMD entry (adapters/steamcmd_adapter, non-free), which gives it
-#   from this pack's pinned source with SteamCMD's pinned bootstrapper (it updates itself in a
-#   folder of its own, its version recorded on each run) and the person's own Steam sign-in.
 # Not offered here (each the reason):
+# * unity-* (9): the Unity editor is not open source, runs only on the person's own Unity
+#   licence, and Unity's Terms of Service (16 November 2026, 17.2 (ff)) allow AI agents to use
+#   it only through Unity's own CLI or a tool Unity has authorised; Haskap has no Unity entry
+#   (removed 2026-11-24).
+# * steam-publish: it uploads builds with SteamCMD, Valve's own program under the Steam
+#   Subscriber Agreement, which Haskap does not include (removed 2026-11-24).
 # * unreal-* (6): Unreal Engine is downloadable only after signing in with an Epic Games account
 #   linked to GitHub, under a licence that forbids redistributing it.
 # * The router: it routes to every skill, including those above.
@@ -1967,10 +1966,10 @@ pack:
   # computer it is installed on; the other is not there).
   libraries: [sysroot/usr/lib/x86_64-linux-gnu, sysroot/usr/lib/aarch64-linux-gnu]
   # Non-free companions its skills use where the person installed them, never needed: the
-  # Android SDK (Google's licence, accepted in its Setup), with which godot-export's Android
-  # export runs (its SDK, JDK 17 and debug keystore are Godot's export settings).
-  companions: [android-sdk]
-  companion_uses: {android-sdk: Android export}
+  # Android SDK that comes with Android Skills (Google's licence, accepted in its Setup), with
+  # which godot-export's Android export runs (its SDK, JDK 17 and debug keystore are Godot's export settings).
+  companions: [android-skills]
+  companion_uses: {android-skills: Android export}
   python: venv
   brief: brief.md
   # Its toolchains' own switches: no telemetry, first-run messages or update notices; Cargo's

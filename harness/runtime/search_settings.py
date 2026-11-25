@@ -12,8 +12,12 @@
 #      "enabled": false,             # retired global switch: preserved on read, ignored
 #      "fallback": "",               # preferred fallback search connection; "" = Automatic
 #      "limit_per_run": 20,          # retired (no search limit): preserved on read, ignored
-#      "paid": {"enabled": false},   # paid search may be chosen for a run (still per run,
-#                                    # with that run's API spending approval and cap)
+#      "paid": {"enabled": false,    # searches may be sent on an API key (Paid web search in
+#                                    # Settings, Models: off until the person turns it on)
+#               "confirmed": true,   # the person was told it bills the key and turned it on
+#                                    # there; an "enabled" saved before that setting existed
+#                                    # allows only a run's own choice of Kimi Platform search
+#               "connection": ""},   # the key it uses; "" = Automatic (routes.PAID_ROUTES)
 #      "strict": true,               # retired Strict search limits: preserved, ignored
 #      "profiles": {"<profile id>": "auto" | "on" | "off"},   # retired: preserved, ignored
 #      "profile_settings": {"<profile id>": {"downloads": "offline" | "registries" | "open",
@@ -95,6 +99,10 @@ class Settings:
     # No search limit: retired with Strict search limits (None and False, whatever was saved).
     limit_per_run: int | None = None
     paid_enabled: bool = False
+    # Paid web search (Settings, Models) is on: turned on there, the person told it bills a key;
+    # and the key it uses ("" Automatic).
+    paid_on: bool = False
+    paid_connection: str = ""
     strict: bool = False
     profiles: dict = field(default_factory=dict)
     profile_settings: dict = field(default_factory=dict)
@@ -203,13 +211,20 @@ def _of(doc: dict, source: str = "file") -> Settings:
 
     # The retired global "enabled", "strict" and "limit_per_run" values are deliberately
     # ignored, valid or not: web search has no search limit.
-    paid = False
+    paid, confirmed, key = False, False, ""
     if "paid" in doc:
         raw = doc["paid"]
         if isinstance(raw, dict) and isinstance(raw.get("enabled", False), bool):
             paid = raw.get("enabled", False)
+            confirmed = raw.get("confirmed") is True
+            key = raw.get("connection", "")
         else:
             problems.append("\"Allow paid search\" is not on or off, so off is used")
+        if not (isinstance(key, str) and (key == "" or key in routes.PAID_ROUTES)):
+            # Never another key than the one the person chose.
+            problems.append("The key chosen for paid web search is not one Haskap can search "
+                            "with, so paid web search is off")
+            key, confirmed = "", False
     lim = _default_limit()
     fallback = doc.get("fallback", "")
     if not (isinstance(fallback, str) and (fallback == "" or fallback in
@@ -254,6 +269,7 @@ def _of(doc: dict, source: str = "file") -> Settings:
         problems.append("The agent profiles' Downloads, Communication and Interrupts cannot be read, "
                         "so every agent's are Offline, Blind and Silent")
     return Settings(fallback=fallback, limit_per_run=lim, paid_enabled=paid,
+                    paid_on=bool(paid and confirmed), paid_connection=key,
                     strict=False, profiles=profiles, profile_settings=profile_settings,
                     saved_at=private_json.number(doc.get("saved_at")),
                     problems=tuple(problems), source=source)
@@ -295,7 +311,9 @@ def saved() -> Settings:
 # (without saved_at). harness.cli puts it in a sandboxed turn's environment.
 def handoff() -> str:
     s = current()
-    return json.dumps({"fallback": s.fallback, "paid": {"enabled": s.paid_enabled},
+    return json.dumps({"fallback": s.fallback,
+                       "paid": {"enabled": s.paid_enabled, "confirmed": s.paid_on,
+                                "connection": s.paid_connection},
                        "profiles": s.profiles,
                        "profile_settings": s.profile_settings}, sort_keys=True)
 
@@ -360,6 +378,42 @@ def save(changes: dict, rts=None) -> dict:
             paid = doc.get("paid") if isinstance(doc.get("paid"), dict) else {}
             doc["paid"] = {**paid, "enabled": new.pop("paid_enabled")}
         _write({**doc, **new})
+    return {"ok": True, "settings": current().view()}
+
+
+# Saves Settings, Models, Paid web search.
+# Inputs: on (bool; None keeps it) turns it on only with ``confirm`` True, the person having been
+#   told it bills the key; connection ("" Automatic, or one of routes.PAID_ROUTES that can search
+#   now; None keeps it). Turning it on, or choosing a key, forgets a refusal the provider gave for
+#   search on that key, so it is asked again.
+# Returns: {"ok": True, "settings": view()} or {"ok": False, "error"} with nothing written.
+# Errors: OSError through _write.
+# Side effects: Rewrites the file's "paid" under the web-search.lock flock.
+def save_paid(on=None, connection=None, confirm: bool = False, rts=None) -> dict:
+    from harness.providers.search import refusals, routes
+
+    if on is not None and not isinstance(on, bool):
+        return {"ok": False, "error": "Paid web search must be on or off."}
+    if connection is not None and (not isinstance(connection, str) or (
+            connection and connection not in routes.PAID_ROUTES)):
+        return {"ok": False, "error": "That key has no search Haskap can use."}
+    with private_json.locked(LOCK):
+        doc, _ = _migrate_doc(_read())
+        now = _of(doc)
+        if on and not now.paid_on and confirm is not True:
+            return {"ok": False, "error": "Confirm that it bills your key first."}
+        if connection and not routes.route_for(connection, rts, with_refusal=False).available:
+            r = routes.route_for(connection, rts, with_refusal=False)
+            return {"ok": False, "error": f"{r.name} can't be used: "
+                                          f"{(r.reason or 'it cannot search now').rstrip('.')}."}
+        paid = doc.get("paid") if isinstance(doc.get("paid"), dict) else {}
+        paid = {**paid, "connection": now.paid_connection if connection is None else connection}
+        if on is not None:
+            paid.update(enabled=on, confirmed=on)
+        _write({**doc, "paid": paid})
+    if on or connection:
+        for c in ([connection] if connection else routes.PAID_ROUTES):
+            refusals.clear(c)
     return {"ok": True, "settings": current().view()}
 
 

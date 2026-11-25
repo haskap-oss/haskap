@@ -28,6 +28,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import re
@@ -39,9 +40,15 @@ import urllib.request
 import uuid
 from pathlib import Path
 
+# Haskap's in-jail helpers, beside every adapter's own.
+sys.path.append(str(Path(__file__).resolve().parents[2] / "_shared" / "injail"))
+import limit_watch
+
 # Bernstein's own runtime folders in a worktree, never part of an attempt's change.
 OWN = (".sdd", ".claude/settings.local.json")
 SERVER_PORT = 8052
+# The most of an attempt's change kept in the record of a run stopped at its limit.
+MAX_KEPT = 200_000
 GIT_ID = ("-c", "user.name=Haskap", "-c", "user.email=haskap@localhost",
           "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null")
 
@@ -103,7 +110,7 @@ class Server:
 
     def __init__(self, base: Path, env: dict[str, str]) -> None:
         self.url = f"http://127.0.0.1:{SERVER_PORT}"
-        self.log = open(base.parent / "bernstein-serve.log", "wb")  # noqa: SIM115
+        self.log = open(base.parent / "bernstein-serve.log", "wb")
         self.proc = subprocess.Popen(
             # Its console script names the interpreter of the folder it was installed in, so
             # it is started as its module (bernstein/__main__.py).
@@ -245,6 +252,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--attempts", type=int, default=2)
     ap.add_argument("--review", choices=("on", "off"), default="on")
     ap.add_argument("--attempt-timeout", type=int, default=1800)
+    ap.add_argument("--meter", default="")
+    ap.add_argument("--agent-program", default="")
     args = ap.parse_args(argv)
 
     import bernstein
@@ -269,6 +278,9 @@ def main(argv: list[str] | None = None) -> int:
                     "attempts": args.attempts, "tests": test_cmd, "review": args.review,
                     "candidates": [], "winner": None}
     attempts: dict[str, dict] = {}
+    # Past the run's limit of model requests every agent is ended, whoever started it.
+    watch = limit_watch.Watch(args.meter, lambda: limit_watch.end(
+        *limit_watch.running(args.agent_program)))
 
     def adapter():
         a = get_adapter(args.agent)
@@ -291,6 +303,8 @@ def main(argv: list[str] | None = None) -> int:
     def spawner(parent: Task, n: int) -> list[str]:
         ids = []
         for i in range(n):
+            if watch.hit.is_set():
+                raise RuntimeError(watch.why)
             sub = server.call("POST", "/tasks", {
                 "title": title, "description": task_text, "role": parent.role,
                 "parent_task_id": parent.id})
@@ -343,6 +357,10 @@ def main(argv: list[str] | None = None) -> int:
         scored = []
         for c in cands:
             at = attempts[c.task_id]
+            if watch.hit.is_set():
+                # No more requests: the attempt stays as it is, unreviewed.
+                scored.append(c)
+                continue
             prompt = (f"{rubric}\n\nThe task:\n{task_text}\n\nThe candidate diff:\n"
                       f"```diff\n{c.diff[:60000]}\n```\n")
             sid, _a, result = spawn(at["worktree"], "reviewer", prompt)
@@ -376,7 +394,9 @@ def main(argv: list[str] | None = None) -> int:
                 "score": round(best_of_n.score_candidate(c, runner.weights), 4)})
         win = outcome.winner
         record["winner"] = attempts[win.task_id]["n"]
-        if not win.diff:
+        if watch.hit.is_set():
+            status = 2
+        elif not win.diff:
             record["why"] = "no attempt made a change"
             status = 2
         elif test_cmd and not win.tests_passing:
@@ -385,9 +405,26 @@ def main(argv: list[str] | None = None) -> int:
         else:
             apply_winner(base, base_sha, win.diff, args.work, args.workspace)
             status = 0
-    except Exception as exc:  # noqa: BLE001 - recorded; the run fails
+    except Exception as exc:
         record["error"] = f"{type(exc).__name__}: {exc}"[:2000]
     finally:
+        if watch.hit.is_set() and status != 0:
+            # Stopped at the run's limit: none is applied, and what each attempt changed by then,
+            # in its own worktree, is kept in the record (Bernstein may have ended with an error
+            # of its own, an agent it was starting being ended).
+            limit_watch.end(*limit_watch.running(args.agent_program))
+            rows = {c["attempt"]: c for c in record["candidates"]}
+            record.pop("error", None)
+            record.update(winner=None, why=watch.why, candidates=[])
+            for n in range(1, args.attempts + 1):
+                wt = args.work / f"attempt-{n}"
+                if wt.is_dir():
+                    with contextlib.suppress(Exception):
+                        patch = change_of(wt, base_sha)
+                        record["candidates"].append({
+                            "attempt": n, **rows.get(n, {}), "files": files_of(patch),
+                            "patch": patch[:MAX_KEPT]})
+        watch.close()
         server.close()
         (args.out / "compete.json").write_text(json.dumps(record, indent=2), encoding="utf-8")
     print(json.dumps({k: record[k] for k in ("winner", "candidates")} | (

@@ -337,16 +337,23 @@ class Conversation:
             out["activity"] = activity.view(self.id, self.root)
         out["requests"] = {"used": self.requests_used(), "limit": self.request_allowance()}
         if hosting.through_gateway(self.doc.get("connection") or ""):
-            from harness.haskap_agents import gateway
-
-            out["spending"] = {"usd": gateway.spending(self.place())["usd"],
-                               "limit": self.spend_allowance()}
+            out["spending"] = {"usd": self._spent(), "limit": self.spend_allowance()}
         return out
 
     # The conversation's folder for a session through Haskap's proxy (its spending ledger, and
     # each agent's Claude Code directory).
     def place(self) -> Path:
         return self.root / f"{self.id}.gateway"
+
+    # Returns: What the conversation spent on keys: its sessions through Haskap's proxy, and the
+    #   Researcher's searches on a key (harness.haskap_agents.paid_search); its whole limit when
+    #   what its searches spent cannot be read.
+    def _spent(self) -> float:
+        from harness.haskap_agents import gateway, paid_search
+
+        searches = paid_search.spent(self.place())
+        return self.spend_allowance() if searches == float("inf") \
+            else gateway.spending(self.place())["usd"] + searches
 
     # Returns: The conversation's spending limit through Haskap's proxy (USD): the larger one
     #   the person approved, else the planning ceiling (gateway.planning_usd).
@@ -552,11 +559,9 @@ class Conversation:
         # use); a key's is, besides its spending limit below.
         if not self.on_plan() and self.requests_used() >= self.request_allowance():
             return self._stop("planning_requests", sent=False)
-        if hosting.through_gateway(self.doc["connection"]):
-            from harness.haskap_agents import gateway
-
-            if gateway.spending(self.place())["usd"] >= self.spend_allowance():
-                return self._stop("planning_spend", sent=False)
+        if hosting.through_gateway(self.doc["connection"]) \
+                and self._spent() >= self.spend_allowance():
+            return self._stop("planning_spend", sent=False)
         return None
 
     # Returns: The stop a turn's failed result ``r`` makes (see _stop).
@@ -618,10 +623,8 @@ class Conversation:
                         "this conversation only) to retry this saved message, or leave it "
                         "stopped.")
         elif kind == "planning_spend":
-            from harness.haskap_agents import gateway
-
             limit = self.spend_allowance()
-            used = gateway.spending(self.place())["usd"]
+            used = self._spent()
             fields.update(used_usd=round(used, 4), limit_usd=limit,
                           new_limit_usd=min(limit * 2, MOST_USD))
             error = (f"{who} paused before sending: this conversation spent ${used:.2f} of "

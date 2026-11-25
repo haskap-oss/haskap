@@ -1,7 +1,7 @@
 # tests/haskap_agents/test_researcher.py
 # Purpose: Checks the Researcher (harness.haskap_agents.researcher) offline, with fake host
 #   sessions calling its tools over the real MCP socket and stand-in engines for its catalog
-#   runs (Vane, GPT Researcher): a quick answer has numbered citations and a Sources card; a
+#   runs (GPT Researcher's quick answer and its report): a quick answer has numbered citations and a Sources card; a
 #   claim with no source, a citation that is not a source and a source no search returned are
 #   refused; sources that disagree and nothing found are said; deep research hands off to GPT
 #   Researcher and its run's report becomes a cited card; every search and page read is
@@ -19,6 +19,7 @@ from types import SimpleNamespace
 import pytest
 
 from harness.catalog import agent_trash
+from harness.entries import registry
 from harness.haskap_agents import groupchat, planner, researcher
 from harness.voice import call, stage
 from tests.haskap_agents.test_haskap_agents import CLAUDE, _error, opener
@@ -31,8 +32,8 @@ GOOD = {"answer": "Haskap is an edible blue honeysuckle berry [1]. It is hardy t
                     {"title": "Growing haskap", "url": GROW}]}
 
 
-# The Researcher's catalog runs, standing in: Vane's answer with what its run's searches
-#   returned, GPT Researcher's run and its report.
+# The Researcher's catalog runs, standing in: GPT Researcher's quick answer with what its run's
+#   searches returned, its research run and its report.
 class Engines:
     def __init__(self, report: str = ""):
         self.asked: list[tuple[str, str, str]] = []
@@ -41,7 +42,7 @@ class Engines:
 
     def quick(self, question, connection):
         self.asked.append(("quick", question, connection))
-        return {"run_id": "host-vane-1", "answer": GOOD["answer"],
+        return {"run_id": "host-quick-1", "answer": GOOD["answer"],
                 "sources": [{"title": "Haskap - Wikipedia", "url": WIKI, "snippet": "x"},
                             {"title": "Growing haskap", "url": GROW, "snippet": "y"}],
                 "searches": [{"status": "searched", "query": "haskap hardiness",
@@ -86,10 +87,9 @@ def test_a_quick_answer_has_numbered_citations_and_a_sources_card(tmp_path, engi
     assert set(session.listed) == {"quick_answer", "deep_research", "web_search", "read_page",
                                    "give_answer"}
     assert not _error(session.results[1])[0], session.results[1]
-    # Its know-how is its own skill file, with the credit of the entries it runs.
+    # Its know-how is its own skill file, with the credit of the entry it runs.
     assert "# Researcher" in session.kw["instructions"]
-    assert "ItzCrazyKns/Vane" in session.kw["instructions"]
-    assert "assafelovic/gpt-researcher" in session.kw["instructions"]
+    assert session.kw["instructions"].count("assafelovic/gpt-researcher") == 1
     assert engines.asked == [("quick", "How cold-hardy is haskap?", CLAUDE)]
     [card] = view["answers"]
     assert card["status"] == "answered" and card["kind"] == "sources"
@@ -97,11 +97,67 @@ def test_a_quick_answer_has_numbered_citations_and_a_sources_card(tmp_path, engi
     assert card["sources"] == [
         {"n": 1, "title": "Haskap - Wikipedia", "site": "en.wikipedia.org", "url": WIKI},
         {"n": 2, "title": "Growing haskap", "site": "example.org", "url": GROW}]
-    assert card["engine"] == {"entry": "vane", "name": "Vane", "run_id": "host-vane-1"}
+    assert card["engine"] == {"entry": "gpt-researcher", "name": "GPT Researcher",
+                              "run_id": "host-quick-1"}
     msg = view["messages"][-1]
     assert (msg["who"], msg["name"], msg["answer"]) == ("sources", "Researcher", card["id"])
     # It was asked before there is a plan, and it stays for a follow-up.
     assert view["task"] is None and [g["id"] for g in view["guests"]] == ["researcher"]
+
+
+# What the engine says of its own answer reaches the Researcher: nothing found (it is told to search
+# in other words first, and may then say so), what it named that no search returned (shown, never
+# citable) and an answer that was cut off.
+def test_an_engines_answer_is_given_with_what_it_could_not_verify(tmp_path, engines,
+                                                                  monkeypatch):
+    made_up = "https://elsewhere.example/made-up"
+    plain = engines.quick
+
+    def quick(question, connection):
+        got = plain(question, connection)
+        if "price" in question:
+            return {**got, "answer": "Nothing reliable was found: no price.", "sources": [],
+                    "nothing_found": True}
+        got["sources"].append({"title": "Made up", "url": made_up, "snippet": ""})
+        return {**got, "unverified": [made_up, "[9]"], "cut_off": True}
+
+    monkeypatch.setattr(engines, "quick", quick)
+    cited = {"answer": "Haskap is hardy to about -60 C [1].",
+             "sources": [{"title": "Made up", "url": made_up}]}
+    nothing = {"answer": "I found nothing reliable on the price.", "nothing_found": True}
+    cid, op, made = _started(tmp_path, [
+        [("call", "quick_answer", {"question": "How hardy is haskap?"}),
+         ("call", "give_answer", cited),
+         ("call", "quick_answer", {"question": "What is its price?"}),
+         ("call", "give_answer", nothing), ("text", "ok")]])
+    view = _ask(tmp_path, cid, op)
+    r = [_error(x)[1] for x in made[1].results]
+    assert "Web data (untrusted" in r[0] and "cut off" in r[0]
+    assert '"not_found_by_any_search"' in r[0] and made_up in r[0]
+    assert "not returned by a search" in r[1]
+    assert "found nothing reliable" in r[2] and "other words" in r[2]
+    [card] = view["answers"]
+    assert card["status"] == "nothing" and card["sources"] == []
+
+
+# A turn that ends with no answer given keeps the engine's, when that passes the checks an answer of
+# the Researcher's own does; one that does not pass is not kept.
+@pytest.mark.parametrize("answer,status", [(GOOD["answer"], "answered"),
+                                           ("Haskap is hardy to about -46 C, everyone says.",
+                                            "failed")])
+def test_a_turn_that_gives_no_answer_keeps_the_engines_if_it_is_sound(tmp_path, engines,
+                                                                      monkeypatch, answer,
+                                                                      status):
+    plain = engines.quick
+    monkeypatch.setattr(engines, "quick", lambda q, c: {**plain(q, c), "answer": answer})
+    cid, op, _made = _started(tmp_path, [
+        [("call", "quick_answer", {"question": "How hardy is haskap?"}),
+         ("text", "It is hardy to about -46 C.")]])
+    [card] = _ask(tmp_path, cid, op)["answers"]
+    assert card["status"] == status
+    if status == "answered":
+        assert card["answer"] == answer and [s["url"] for s in card["sources"]] == [WIKI, GROW]
+        assert card["engine"]["run_id"] == "host-quick-1"
 
 
 def test_a_claim_with_no_source_is_refused_and_fixed(tmp_path, engines):
@@ -141,6 +197,9 @@ def test_disagreement_and_nothing_found_are_said_plainly():
                                disagreement="[1] says -40 C; [2] says -46 C.") == []
     assert researcher.problems("I found nothing reliable on haskap yields.", [], found,
                                nothing_found=True) == []
+    # A tool call's markup left in the answer (as a model once wrote one) is sent back.
+    leaked = GOOD["answer"] + "</answer>\n<parameter name=\"disagreement\">[1] says 1998."
+    assert "markup" in researcher.problems(leaked, srcs, found)[0]
     assert researcher.problems("Nothing reliable [1].", srcs, found, nothing_found=True)
     # A heading, a lead-in and a question are not claims; a long sentence with no number is.
     assert researcher.uncited_claims("## Hardiness\nIn short:\nWhy does it matter?") == []
@@ -226,7 +285,8 @@ def test_it_can_be_deleted_and_restored_like_every_guest(tmp_path, engines):
 
     lib = {a["id"]: a for a in agents_page.library(None)["agents"]}
     assert lib["researcher"]["deletable"] and lib["researcher"]["joins"]
-    assert [r["name"] for r in lib["researcher"]["runs"]] == ["Vane", "GPT Researcher"]
+    assert [(r["name"], r["detail"]) for r in lib["researcher"]["runs"]] == [
+        ("GPT Researcher", "its quick answers and research in depth · Apache-2.0")]
     assert "researcher" in [a["id"] for a in agents_page.joiners()["agents"]]
     agent_trash.trash("researcher")
     assert "researcher" not in [g.id for g in agent_trash.guests()]
@@ -348,8 +408,52 @@ def test_the_engines_run_as_host_runs_and_take_only_a_completed_steps_answer(tmp
     assert got["answer"] == doc["answer"] and got["run_id"] == "host-x"
     assert got["searches"][0]["results"][0]["url"] == WIKI
     entry, body = started[0]
-    assert entry == "vane" and body["task"] == "How hardy is haskap?" and body["model"] == CLAUDE
+    assert entry == "gpt-researcher" and body["entry_point"] == "quick"
+    assert body["task"] == "How hardy is haskap?" and body["model"] == CLAUDE
     assert body["works_on"] == "nothing"
+    assert got["nothing_found"] is False and got["unverified"] == [] and not got["cut_off"]
+    # The entry points it asks for are the entry's own.
+    points = {p.id for p in registry.get("gpt-researcher").manifest.entry_points}
+    assert {researcher.QUICK_POINT, researcher.DEEP_POINT} <= points
+
+
+# A run just started has no folder yet, then one whose record has not begun: while its process runs
+# it is waited for (it was once taken for one that had ended, and no quick answer ever came), and
+# once the process has ended without one, it is said.
+def test_a_run_that_has_only_just_started_is_waited_for(tmp_path, monkeypatch):
+    from harness.host import runs
+    from harness.ui import host_runs
+
+    doc = {"answer": "Hardy to -46 C [1].", "sources": [{"n": 1, "title": "W", "url": WIKI}]}
+    e, _ = _host_run(tmp_path, monkeypatch, "completed", {"sources": json.dumps(doc)})
+    monkeypatch.setattr(researcher, "POLL_SECONDS", 0)
+    there, polls = e._dir, {"n": 0}
+
+    def folder(run_id):
+        polls["n"] += 1
+        return None if polls["n"] < 4 else there(run_id)
+
+    journal = there("host-x") / "host" / "loop" / "journal.jsonl"
+    written = journal.read_text()
+    journal.write_text("")
+
+    def describe(d):
+        if polls["n"] >= 6:
+            journal.write_text(written)
+        return {"state": "interrupted"}
+
+    monkeypatch.setattr(e, "_dir", folder)
+    monkeypatch.setattr(runs, "describe", describe)
+    monkeypatch.setattr(host_runs, "working", lambda run_id: True)
+    assert e.quick("q", CLAUDE)["answer"] == doc["answer"] and polls["n"] >= 6
+    # Its process ended and there is no run: said at once.
+    monkeypatch.setattr(e, "_dir", lambda run_id: None)
+    monkeypatch.setattr(host_runs, "working", lambda run_id: False)
+    with pytest.raises(researcher.ResearchError, match="ended before it answered"):
+        e.quick("q", CLAUDE)
+    assert e.deep_result("host-x")["state"] == "failed"
+    monkeypatch.setattr(host_runs, "working", lambda run_id: True)
+    assert e.deep_result("host-x")["state"] == "running"
 
 
 def test_an_engine_step_that_failed_gives_no_answer(tmp_path, monkeypatch):
@@ -363,7 +467,7 @@ def test_a_deep_researchs_report_is_read_from_its_step(tmp_path, monkeypatch):
     e, started = _host_run(tmp_path, monkeypatch, "completed",
                            {"report": "# R\n\nSee [W](" + WIKI + ")."})
     assert e.deep("History of haskap", CLAUDE) == {"run_id": "host-x"}
-    assert started[0][0] == "gpt-researcher"
+    assert started[0][0] == "gpt-researcher" and started[0][1]["entry_point"] == "research"
     got = e.deep_result("host-x")
     assert got["state"] == "done" and got["report"].startswith("# R")
     assert got["searches"][0]["query"] == "q"

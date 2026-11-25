@@ -157,9 +157,6 @@ def test_its_weights_are_pinned_by_url_size_and_sha256():
         assert len(d.sha256) == 64 and d.size > 10_000_000 and d.to.startswith("assets/")
     model = next(d for d in data if d.to.endswith(kokoro.MODEL))
     assert model.size < 120_000_000  # the int8 export, not the 310 MB one
-    # MoneyPrinterTurbo pins the very same files, so they are stored once for both.
-    mpt = registry.entries()["moneyprinter-turbo"].manifest.install.data
-    assert {(d.sha256, d.size, d.to) for d in mpt} == {(d.sha256, d.size, d.to) for d in data}
 
 
 def test_a_missing_or_cut_weight_file_is_never_used(tmp_path):

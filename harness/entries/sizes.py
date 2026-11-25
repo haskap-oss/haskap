@@ -79,9 +79,16 @@ def amount(n: int) -> str:
 #   "basis" ("measured": an installed copy; "earlier-pin": an earlier pin of it; "unknown"),
 #   "why" (when it is not known), "frees" (what uninstalling its installation frees, in
 #   words: its installation's part when measured, else its whole size; "" when not known)}.
-def estimate(entry_id: str) -> dict:
+#   The vendor programs it needs (manifest pack.requires: Google's Android SDK) are counted in;
+#   ``here``: without those installed on this computer already, which Install does not fetch.
+def estimate(entry_id: str, here: bool = False) -> dict:
     d = data()
-    row = (d.get("entries") or {}).get(entry_id) or {}
+    rows = d.get("entries") or {}
+    row = rows.get(entry_id) or {}
+    needs = _requirements(entry_id)
+    if needs:
+        row = _with(row, [rows.get(e.id) or {} for e in needs
+                          if not (here and _is_here(e))])
 
     def count(v):
         return int(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0 \
@@ -93,6 +100,38 @@ def estimate(entry_id: str) -> dict:
            "frees": words(own if own else n)}
     if n is None:
         out["why"] = str(row.get("why") or "Its size has not been measured yet.")
+    return out
+
+
+# Returns: The vendor programs entry ``entry_id`` needs (its manifest's pack.requires).
+def _requirements(entry_id: str) -> tuple:
+    from harness.entries import install, registry
+
+    try:
+        e = registry.get(entry_id)
+        return install.requirements(e) if e is not None else ()
+    except ValueError:
+        return ()
+
+
+def _is_here(entry) -> bool:
+    from harness.entries import install
+
+    try:
+        return install.own_installed(entry) is not None
+    except Exception:  # noqa: BLE001 - an installation that cannot be read is not here
+        return False
+
+
+# Returns: Estimate ``row`` with the estimates ``more`` counted in, unknown when one of them is.
+def _with(row: dict, more: list[dict]) -> dict:
+    out = dict(row)
+    for r in more:
+        for k in ("bytes", "install"):
+            a, b = out.get(k), r.get(k)
+            out[k] = a + b if isinstance(a, int) and isinstance(b, int) else None
+        if out["bytes"] is None:
+            out["why"] = str(r.get("why") or out.get("why") or "")
     return out
 
 
@@ -132,7 +171,7 @@ def parts(entry) -> dict[str, list[Path]]:
     m = entry.manifest
     out: dict[str, list[Path]] = {"install": [], "source": [], "images": []}
     try:
-        here = install.installed(entry)
+        here = install.own_installed(entry)
     except Exception:  # noqa: BLE001 - an installation that cannot be read is not counted
         here = None
     if here is not None and m.install.method != "none":
@@ -183,7 +222,7 @@ def free_space() -> int:
 def needed(ids) -> int:
     total = 0
     for i in ids:
-        n = estimate(i)["bytes"]
+        n = estimate(i, here=True)["bytes"]
         total += UNKNOWN_NEEDS if n is None else int(n * (1 + WORKING_SHARE))
     return total + MARGIN
 
@@ -201,7 +240,7 @@ def room_problem(ids, names=None, ahead=()) -> str:
     need = needed([*ahead, *ids])
     if free >= need:
         return ""
-    sizes = [estimate(i) for i in ids]
+    sizes = [estimate(i, here=True) for i in ids]
     what = ", ".join(f"{n} ({s['words'] or 'size not known'})" for n, s in zip(names, sizes))
     queued = (f", with the {len(ahead)} entr{'y' if len(ahead) == 1 else 'ies'} waiting before "
               "it" if ahead else "")

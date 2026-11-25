@@ -184,7 +184,18 @@ def command(r, m, port: int, scratch: Path, rt_home: Path | None = None,
                  "--alias", m.served, "--ctx-size", str(m.context), "--parallel", "1",
                  "--jinja", "--no-webui"], "/health", "/v1")
     if r.id == "ollama":
-        env = {"HOME": str(scratch), "OLLAMA_HOST": f"{HOST}:{port}", "OLLAMA_MODELS": str(where),
+        # Ollama writes a cache of each model's metadata (models/metadata/sha256-*.json) into
+        # its models folder the first time it loads it, and answers 500 when it cannot; the
+        # model's own folder stays read-only (checked files), so its models folder is one in
+        # the server's scratch: the model's blobs and manifests linked read-only, and the cache
+        # its own.
+        models = scratch / "models"
+        (models / "metadata").mkdir(parents=True, exist_ok=True)
+        for part in ("blobs", "manifests"):
+            link = models / part
+            if not link.is_symlink():
+                link.symlink_to(Path(where) / part, target_is_directory=True)
+        env = {"HOME": str(scratch), "OLLAMA_HOST": f"{HOST}:{port}", "OLLAMA_MODELS": str(models),
                "OLLAMA_CONTEXT_LENGTH": str(m.context), "OLLAMA_KEEP_ALIVE": "-1",
                "OLLAMA_NOPRUNE": "1", "OLLAMA_NO_CLOUD": "1", "OLLAMA_NUM_PARALLEL": "1",
                "OLLAMA_MAX_LOADED_MODELS": "1"}
@@ -198,7 +209,14 @@ def command(r, m, port: int, scratch: Path, rt_home: Path | None = None,
                  "vllm.entrypoints.openai.api_server", "--model", str(where),
                  "--served-model-name", m.served, "--host", HOST, "--port", str(port),
                  "--max-model-len", str(m.context), "--gpu-memory-utilization", "0.9",
-                 "--disable-log-requests"], "/health", "/v1")
+                 "--disable-log-requests",
+                 # Its tool calls as the client's tool calls, and its reasoning apart from its
+                 # answer (the parsers its pin names): without them vLLM gives a tool call back
+                 # as text, and an agent never runs it.
+                 *(["--enable-auto-tool-choice", "--tool-call-parser", m.tool_parser]
+                   if m.tool_parser else []),
+                 *(["--reasoning-parser", m.reasoning_parser] if m.reasoning_parser else [])],
+                "/health", "/v1")
     raise ServerError(f"Haskap does not know how to run {r.label}.")
 
 

@@ -1,6 +1,6 @@
 # harness/runtime/cloud_tts.py
 # Purpose: Speech an entry makes with Google Cloud Text-to-Speech (text:synthesize, REST: what
-#   Podcastfy's Google voices send when its texttospeech.googleapis.com is intercepted), through
+#   an entry's Google voices send when its texttospeech.googleapis.com is intercepted), through
 #   Haskap's proxy on the run's grant, paid by the Gemini API key (a Google API key; Cloud
 #   Text-to-Speech must be on for its Google Cloud project). Each request is read for its text
 #   (plain, SSML, markup or a multi-speaker script), its voice and its audio encoding, reserved at

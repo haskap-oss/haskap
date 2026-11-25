@@ -137,6 +137,24 @@ def _bus_env() -> dict:
     return out
 
 
+# Returns: systemd-run's option that leaves ``$`` in the command as it is, where it has one (as
+#   harness.runtime.memory_limit.literal at home).
+def _literal() -> tuple:
+    global _LITERAL
+    if _LITERAL is None:
+        try:
+            said = subprocess.run([shutil.which("systemd-run") or "systemd-run", "--help"],
+                                  capture_output=True, text=True, timeout=30, check=False,
+                                  env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin"}).stdout
+        except (OSError, subprocess.TimeoutExpired):
+            said = ""
+        _LITERAL = ("--expand-environment=no",) if "--expand-environment" in said else ()
+    return _LITERAL
+
+
+_LITERAL = None
+
+
 # Returns: The command prefix that runs what follows in a systemd user scope ``unit`` held
 #   to ``memory_mb`` and no swap (and ``tasks_max`` processes and threads when given), the
 #   manager's variables removed again before the jail starts (as harness.runtime
@@ -144,7 +162,7 @@ def _bus_env() -> dict:
 def _scope_argv(memory_mb: int, unit: str, tasks_max: int = 0) -> list:
     tasks = ["-p", f"TasksMax={int(tasks_max)}"] if tasks_max else []
     return [shutil.which("systemd-run") or "systemd-run", "--user", "--scope", "--quiet",
-            f"--unit={unit}", "-p", f"MemoryMax={int(memory_mb)}M", "-p", "MemorySwapMax=0",
+            *_literal(), f"--unit={unit}", "-p", f"MemoryMax={int(memory_mb)}M", "-p", "MemorySwapMax=0",
             *tasks, "--", "/usr/bin/env", *(x for k in BUS_VARS for x in ("-u", k))]
 
 

@@ -534,6 +534,11 @@ def _connection_gap(m: EntryManifest, connection: str, compute: str) -> str:
         return f"{m.name} does not work on {name}"
     if route not in AVAILABLE_ROUTES:
         return f"{m.name} on {name} {_MISSING[route]}"
+    if route == "proxy":
+        unreached = _unreached_providers(m, connection)
+        if unreached:
+            return (f"{m.name}'s model client speaks {m.models.protocol}, which Haskap does not "
+                    f"carry to {', '.join(unreached)} on {name} yet")
     if route == "rehost":
         if connection not in REHOST_PLANS | TRANSLATED:
             return (f"{m.name} on {name} needs its requests translated into a protocol that "
@@ -551,6 +556,33 @@ def _connection_gap(m: EntryManifest, connection: str, compute: str) -> str:
             return (f"{m.name} is not {name}'s own client, so it cannot use the plan's "
                     "sign-in")
     return ""
+
+
+# Returns: The providers of ``connection`` (an API key's: Anthropic, OpenAI, the GLM API...)
+#   that ``m``'s model client cannot reach through Haskap's proxy, as it is or translated
+#   (harness.providers.translation): a connection is supported only when every provider of it
+#   is, so a run never meets the gap the matrix did not show.
+def _unreached_providers(m: EntryManifest, connection: str) -> list[str]:
+    from harness import providers
+    from harness.providers import translation
+
+    protocol = getattr(m.models, "protocol", "none")
+    return [a.id for a in providers.registry().values()
+            if providers.supported(a.id) and connection_of(a.id) == connection
+            and not translation.way_for(a, protocol)]
+
+
+# Returns: Whether an entry with manifest ``m`` runs on ``model`` ("route/model"): its matrix
+#   cell for that model's connection is open, so its client reaches that provider as it is or
+#   translated by Haskap's proxy (harness.providers.translation); an entry that calls no model
+#   runs on any. The one rule Spread models and a plan's pinned step models place a step by.
+def runs_on(m: EntryManifest, model: str) -> bool:
+    if getattr(getattr(m, "models", None), "protocol", "none") == "none" or "/" not in (model or ""):
+        return True
+    connection = connection_of(model.split("/", 1)[0])
+    if (m.models.connections or {}).get(connection, "unsupported") == "unsupported":
+        return False
+    return not refusal(m, connection)
 
 
 # Returns: The whole matrix: {connection: {compute: reason or ""}}.

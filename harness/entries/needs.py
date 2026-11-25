@@ -5,6 +5,8 @@
 #   Xvfb). The same rules for every entry: a need is given exactly as declared or the
 #   entry is refused, with the missing piece named.
 # Used by: harness.entries.support (each need's cell of the support matrix),
+#   harness.entries.stars and harness.setup_sizes (external, from_person: what the smaller
+#   install sizes leave out),
 #   harness.entries.broker (what to add to the jail), harness.cli and scripts (installing
 #   an entry's needs), tests/entries.
 #
@@ -252,6 +254,40 @@ def report(m: EntryManifest) -> dict[str, str]:
     for host in m.network.hosts:
         out[f"host:{host}"] = ""
     return out
+
+
+# Returns: What ``m`` waits for that only the person can give it, in words: the accounts and the
+#   vendor's sign-in it cannot do its main work without (account_use, pack.account: required
+#   ones only), a licence it asks accepted before it is installed, and a GPU it is refused
+#   without; [] for none. Read from its manifest alone, so it is the same on every computer
+#   (problem and report say what THIS computer lacks). A model connection is not one, nor is
+#   what Haskap installs itself with the entry (the pinned Xvfb for a display, the relay's
+#   pinned browser, its programs).
+def from_person(m: EntryManifest) -> list[str]:
+    out = [f"an account ({a})" for a, use in sorted((getattr(m, "account_use", None) or {}).items())
+           if use.required]
+    account = getattr(getattr(m, "pack", None), "account", None)
+    if account is not None and account.required:
+        out.append(f"a sign-in ({account.name})")
+    if getattr(getattr(m, "install", None), "accept", None) is not None:
+        out.append("a licence accepted")
+    if gpu_mode(m) == "required":
+        out.append("a GPU")
+    return out
+
+
+# The sandbox needs built from containers, which a computer may not be able to give and whose
+# pinned images are large.
+CONTAINERS = ("container", "container-engine", "container-daemon", "service-stack")
+
+
+# Returns: Everything ``m`` needs from outside beyond a model connection (from_person, then each
+#   of its sandbox needs built from containers), in words; [] for an entry that runs on a model
+#   connection alone. The entries the smaller install sizes prefer have none
+#   (harness.setup_sizes, harness.entries.stars).
+def external(m: EntryManifest) -> list[str]:
+    return from_person(m) + [_WHAT[n] for n in (getattr(getattr(m, "sandbox", None), "needs", ())
+                                                or ()) if n in CONTAINERS]
 
 
 # Installs what ``entry``'s needs can have installed: its pinned container image (pulled

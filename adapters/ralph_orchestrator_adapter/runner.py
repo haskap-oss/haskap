@@ -43,7 +43,8 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from adapters._shared import host_agents
-from harness.entries.contract import LaunchPlan, Outcome
+from harness.entries import meter_service
+from harness.entries.contract import LaunchPlan, Outcome, request_bound
 
 HERE = Path(__file__).resolve().parent
 SHIM = HERE / "shim" / "haskap_ralph_review.py"
@@ -56,8 +57,6 @@ LENSES = (
      ("security and robustness: unsafe input handling, injection, secrets, permissions, "
       "data loss, resource use, and failure modes")),
 )
-# The most model requests one reviewer's or the coordinator's turn of Claude Code may make.
-MAX_TURNS = 40
 # Iterations beyond one per hat Ralph may take (a hat that forgot to publish, retried).
 SLACK = 2
 # Seconds without output before Ralph stops an agent (its adapters' inactivity timeout).
@@ -87,9 +86,11 @@ def assign(hosts: Sequence[tuple[str, ...]]) -> tuple[list[Hat], Hat]:
 #   Ralph adds after its own (its model; for Claude Code, a turn limit). Everything else of
 #   Claude Code's or Codex's controls is its wrapper's, which drops any of Ralph's own flags
 #   that would replace one (adapters/_shared/host_agents.py, _OVERRIDES).
-def backend(hat: Hat) -> dict:
+#   ``turns`` is the most model requests one turn of Claude Code may make (None: no limit).
+def backend(hat: Hat, turns: int | None) -> dict:
     if hat.host == "claude-code":
-        return {"type": "claude", "args": ["--model", hat.model, "--max-turns", str(MAX_TURNS)]}
+        return {"type": "claude", "args": [
+            "--model", hat.model, *(["--max-turns", str(turns)] if turns else [])]}
     if hat.host == "codex":
         return {"type": "codex", "args": ["-m", hat.model]}
     raise ValueError(f"no Ralph backend for {hat.host!r}")
@@ -148,7 +149,8 @@ Then publish: ralph emit "{COMPLETE}" "verdict: <your verdict>"
 
 # Returns: Ralph's configuration for the review loop: reviewers in turn, each triggered by
 #   the one before, then the coordinator; ``runtime`` its time limit in seconds.
-def config(reviewers: Sequence[Hat], coordinator: Hat, runtime: int) -> dict:
+def config(reviewers: Sequence[Hat], coordinator: Hat, runtime: int,
+           turns: int | None) -> dict:
     hats: dict[str, dict] = {}
     trigger = "review.start"
     for r in reviewers:
@@ -156,15 +158,15 @@ def config(reviewers: Sequence[Hat], coordinator: Hat, runtime: int) -> dict:
         hats[f"reviewer_{r.id}"] = {
             "name": r.title, "description": f"Reviews the change for {r.lens.split(':')[0]}.",
             "triggers": [trigger], "publishes": [done], "default_publishes": done,
-            "max_activations": 1, "backend": backend(r),
+            "max_activations": 1, "backend": backend(r, turns),
             "instructions": _review_text(r, done)}
         trigger = done
     hats["coordinator"] = {
         "name": coordinator.title,
         "description": "Weighs the reviewers' verdicts into one report and verdict.",
         "triggers": [trigger], "publishes": [COMPLETE], "max_activations": 2,
-        "backend": backend(coordinator), "instructions": _coordinate_text(reviewers)}
-    own = backend(coordinator)
+        "backend": backend(coordinator, turns), "instructions": _coordinate_text(reviewers)}
+    own = backend(coordinator, turns)
     return {
         "event_loop": {"prompt_file": "PROMPT.md", "completion_promise": COMPLETE,
                        "starting_event": "review.start",
@@ -224,8 +226,8 @@ def build_settings(text: str) -> tuple[str, int]:
 #   (``hat``'s: its model and turn limit), and the rest as by its own defaults: its task
 #   queue, memories, built-in skills and parallel loops on, no lifecycle hook configured,
 #   preflight only when asked.
-def build_config(hat: Hat, runtime: int) -> dict:
-    own = backend(hat)
+def build_config(hat: Hat, runtime: int, turns: int | None) -> dict:
+    own = backend(hat, turns)
     return {
         "event_loop": {"max_runtime_seconds": runtime, "idle_timeout_secs": INACTIVITY},
         "cli": {"backend": own["type"], "args": own["args"]},
@@ -277,6 +279,7 @@ class _Runner:
             # Ralph starts its agents in the review folder.
             hosts.append(host_agents.prepare(
                 c, host, bin_dir, own_jail=apart,
+                **host_agents.metered(host, host_agents.meter_bound(c, [(host, c.connection)])),
                 **({"workdirs": (review,)} if host == "codex" else {})))
             bare = c.model.split("/", 1)[1] if "/" in c.model else c.model
             agents.append((host, bare, c.connection))
@@ -284,7 +287,8 @@ class _Runner:
         runtime = max(60, ctx.entry_point.timeout_s - 120)
         cfg = ctx.scratch / "ralph.yml"
         # JSON is YAML: Ralph reads it as its configuration, the program as its plan.
-        cfg.write_text(json.dumps(config(reviewers, coordinator, runtime), indent=2),
+        cfg.write_text(json.dumps(config(reviewers, coordinator, runtime,
+                                         request_bound(ctx)), indent=2),
                        encoding="utf-8")
         plan = ctx.scratch / "review-plan.json"
         plan.write_text(json.dumps(plan_of(reviewers, coordinator), indent=2),
@@ -297,6 +301,11 @@ class _Runner:
                 "--timeout", str(runtime + 60)]
         if diff is not None:
             argv += ["--diff", str(diff)]
+        # The person's limit of model requests on the whole run, where an agent's requests pass no
+        # proxy: its program ends the loop at it.
+        bound = host_agents.meter_bound(ctx, [(h, c) for h, _m, c in agents])
+        if bound:
+            argv += ["--meter", meter_service.SOCKET_INSIDE]
         shared = HERE.parent / "_shared" / "injail"
         env = {
             "HOME": str(ctx.scratch / "home"), "TMPDIR": str(ctx.scratch), "LANG": "C.UTF-8",
@@ -336,7 +345,8 @@ class _Runner:
                                             if h.login_shell is not None), None),
                           agents=({conn: host for host, _m, conn in agents}
                                   if len(agents) > 1 else {}),
-                          agent_jails=jails)
+                          agent_jails=jails, meter_bound=bound,
+                          meter_grace_s=host_agents.METER_GRACE if bound else 0)
 
     # Returns: The launch of the build program: Ralph's own code-assist hats in the working
     #   copy (writable), every hat on the agent that serves this connection, through its
@@ -357,12 +367,14 @@ class _Runner:
                              "collection gives no hat a backend of its own")
         bin_dir = ctx.scratch / "bin"
         host = host_agents.choose(ctx, ctx.entry.manifest.agents)
-        hosted = host_agents.prepare(ctx, host, bin_dir)
+        bound = host_agents.meter_bound(ctx, [(host, ctx.connection)])
+        hosted = host_agents.prepare(ctx, host, bin_dir, **host_agents.metered(host, bound))
         bare = ctx.model.split("/", 1)[1] if "/" in ctx.model else ctx.model
         hat = Hat("build", "Build hats", "", host, bare, ctx.connection)
         runtime = max(60, ctx.entry_point.timeout_s - 120)
         cfg = ctx.scratch / "ralph.yml"
-        cfg.write_text(json.dumps(build_config(hat, runtime), indent=2), encoding="utf-8")
+        cfg.write_text(json.dumps(build_config(hat, runtime, request_bound(ctx)), indent=2),
+                       encoding="utf-8")
         given = ctx.scratch / "build-task.md"
         given.write_text(text + "\n", encoding="utf-8")
         program = install.program(ctx.entry, ctx.install_dir)
@@ -371,6 +383,8 @@ class _Runner:
                 "--state", str(ctx.scratch / "ralph-state"), "--out", str(ctx.outputs_dir),
                 "--record", str(ctx.scratch / "build.json"),
                 "--max-iterations", str(iterations), "--timeout", str(runtime + 60)]
+        if bound:
+            argv += ["--meter", meter_service.SOCKET_INSIDE]
         env = {
             # The grant token its agent's wrapper reads (never written into it).
             **hosted.orchestrator_env,
@@ -388,7 +402,8 @@ class _Runner:
                           rw=tuple(dict.fromkeys(rw)), hidden=tuple(hosted.hidden),
                           # Its agent's wrapper is read-only to it and to its sessions.
                           sealed=(*hosted.sealed, bin_dir),
-                          login_shell=hosted.login_shell)
+                          login_shell=hosted.login_shell, meter_bound=bound,
+                          meter_grace_s=host_agents.METER_GRACE if bound else 0)
 
     # Returns: Completed with the coordinated verdict when the loop left a valid one; failed
     #   with what the program found otherwise (the loop's stop reason, a missing verdict).

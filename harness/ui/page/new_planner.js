@@ -8,7 +8,8 @@
 //   ‹ n of N ›, × to reject Haskap's, no skipping; Send and voice off while it is open; Haskap's
 //   answers posted together as your message, an entry's at once to it), the run of its plan,
 //   which lives here (page/conversation_run.js: its strip, panels, quiet notes, what Haskap
-//   showed and proposed), the Proposed plan card (page/plan.js hostPlanCard: one document of the goal, the
+//   showed and proposed), the Proposed plan card (page/plan.js hostPlanChat, one for each version of the
+//   plan, where it was proposed: one document of the goal, the
 //   steps, the workflow and its graph, one line of how it runs from your answers, the modifiers
 //   for this run and Start run), agents brought in by @mention or Haskap and their replies (they
 //   stay: the "In this chat" strip at the top has a chip for Haskap and each agent with its model
@@ -447,7 +448,7 @@ const NP_TL_WORDS = {
   library: ['Looking in your Library for', 'Looked in your Library for', 'look in your Library for'],
   memory: ['Searching the conversation for', 'Searched the conversation for', 'search the conversation for'],
   web_search: ['Searching the web for', 'Searched the web for', 'search the web for'], read_page: ['Reading', 'Read', 'read'],
-  quick_answer: ['Asking Vane', 'Asked Vane', 'ask Vane'], deep_research: ['Starting research on', 'Started research on', 'start research on'],
+  quick_answer: ['Asking GPT Researcher', 'Asked GPT Researcher', 'ask GPT Researcher'], deep_research: ['Starting research on', 'Started research on', 'start research on'],
   give_answer: ['Checking its answer', 'Checked its answer', 'keep its answer'],
   ask_questions: ['Asking you', 'Asked you', 'ask you'], propose_task: ['Proposing the plan', 'Proposed the plan', 'propose the plan'],
   propose_workflow: ['Proposing a workflow', 'Proposed a workflow', 'propose a workflow'], invite_guest: ['Inviting', 'Invited', 'invite'],
@@ -472,7 +473,7 @@ const NP_TL_SUM = {read: ['read', 'file'], search: ['searched', 'time'], query: 
 const NP_TL_OWN = {ask_questions: 'asked you questions', propose_task: 'proposed a plan', propose_workflow: 'proposed a workflow',
   invite_guest: 'invited a guest', ask_researcher: 'asked the Researcher', propose_agent: 'proposed an agent',
   remember: 'remembered what you asked', claim_topic: 'claimed its topic', give_verdict: 'gave its verdict',
-  give_answer: 'checked its answer', quick_answer: 'asked Vane', deep_research: 'started research', standing: 'updated your standing requests',
+  give_answer: 'checked its answer', quick_answer: 'asked GPT Researcher', deep_research: 'started research', standing: 'updated your standing requests',
   show_deliverable: 'showed a deliverable', propose_change: 'proposed a change', tell_step: 'passed on your note',
   ask_yes: 'asked for your yes'};
 const NP_TL_LOOK = new Set(['list_entries', 'read_entry', 'search_tools', 'list_agents', 'list_machines', 'check_fit']);
@@ -507,6 +508,13 @@ function npTlMark(state){
   const H = window.HaskapStatus;
   const word = {done: 'Done', failed: 'Failed', refused: 'Refused', waiting: 'Waiting for you', stopped: 'Stopped'}[state] || 'Done';
   return H ? H.icon({done: 'completed', failed: 'failed', refused: 'blocked', waiting: 'waiting', stopped: 'stopped'}[state] || 'completed', word) : el('span', 'st-ic');
+}
+// A finished turn's mark, for its folded line: a turn that failed, one that was stopped, one that
+// went on to its end though `failed` of its steps failed (a warning, never the check), or done.
+function npTlTurnMark(state, failed){
+  if (state === 'failed' || state === 'stopped' || !failed) return npTlMark(state === 'failed' || state === 'stopped' ? state : 'done');
+  const H = window.HaskapStatus;
+  return H ? H.icon('warning', 'Done, but ' + npPlural(failed, 'step') + ' failed') : el('span', 'st-ic');
 }
 // The page's chevron (page/settings_kit.js uiChevron), or a space where a step has nothing to open.
 const npTlChev = () => typeof uiChevron === 'function' ? uiChevron() : el('span', 'np-chev-space');
@@ -696,7 +704,7 @@ function npTimeline(cid, t, o){
     let mark;
     if (compact && waiting.length) { words.append(el('span', 'np-tl-t', 'Waiting for you'), ' · ' + count); mark = npTlMark('waiting'); }
     else if (live) { words.append(el('span', 'np-tl-t', 'Working'), ' ', npTimer(t.t0)); if (acts.length) words.append(' · ' + count); mark = uiWorkingArcs(); }
-    else { words.append((stopped ? 'Stopped after ' : 'Worked for ') + npDur((t.t1 || t.t0) - t.t0) + ' · ' + (compact ? count : npTlSummary(acts))); mark = npTlMark(stopped ? 'stopped' : 'done'); }
+    else { words.append((stopped ? 'Stopped after ' : 'Worked for ') + npDur((t.t1 || t.t0) - t.t0) + ' · ' + (compact ? count : npTlSummary(acts))); mark = npTlTurnMark(t.state, failed.length); }
     if (!live) {
       if (refused.length) { const r = el('span', 'np-tl-attn', ' · ' + refused.length + ' refused'); r.dataset.part = 'np-tl-refused-count'; words.append(r); }
       if (failed.length) { const f = el('span', 'np-tl-attn', ' · ' + failed.length + ' failed'); f.dataset.tone = 'bad'; f.dataset.part = 'np-tl-failed-count'; words.append(f); }
@@ -1138,6 +1146,8 @@ async function renderAgentConversation(cid){
   // The conversation's chat box is the composer (index.html).
   const b = {box: el('div'), bar: el('div'), input: $('#input'), spoken: () => false, clear: () => {}};
   let last = '', following = false;
+  // The newest version of the plan drawn (null before the first draw), and those a run was started from.
+  let planDrawn = null, planStarted = new Set();
   // Reads the conversation and draws it when it changed; reads again while a turn runs.
   const refresh = async () => {
     if (mine !== renderSeq) return;
@@ -1180,8 +1190,13 @@ async function renderAgentConversation(cid){
   };
   // Draws view v into body.
   const draw = v => {
+    // The plan's cards stay the same nodes across redraws (page/plan.js): held aside meanwhile.
+    const plans = typeof hostPlanChat === 'function', seen = plans ? hostPlanSeen(page) : null;
+    const aside = plans ? hostPlanAside(cid, page) : null;
+    // (Not scrolled by the browser after a control in one of them while they are moved.)
+    if (seen) requestAnimationFrame(hostPlanNoAnchor(seen.chat));
     body.textContent = '';
-    if (v.error && !v.messages) { body.append(el('div', 'problem', v.error)); return; }
+    if (v.error && !v.messages) { if (aside) aside.remove(); body.append(el('div', 'problem', v.error)); return; }
     // (No lines about which client it runs on or which project: the sidebar says the project.)
     if (v.spending) body.append(el('p', 'dim', 'Billed to the connection’s key: ' + money(v.spending.usd) + ' of its ' + money(v.spending.limit) + ' spending limit used.'));
     // What it started from: a workflow of yours, or a conversation with the earlier planner.
@@ -1246,6 +1261,19 @@ async function renderAgentConversation(cid){
     }
     if (running && (running.actions || []).length) msgs.append(npTurnBubble(cid, running));
     body.append(msgs);
+    // Haskap's task and plan: the Proposed plan card (page/plan.js) with the workflow that runs
+    // it, to start on the host, where it was proposed; each earlier version's, read only, where it
+    // was. One that came just now eases in, the one before it collapsing in place. Once a run was
+    // started from a version, its card stays where it was started, above the run's divider; the
+    // conversation (and the run) go on below it.
+    let planRows = [], planLast = null;
+    if (v.task && plans) {
+      const version = v.task.version || 0;
+      planRows = hostPlanChat(v, {live: planDrawn !== null && version > planDrawn,
+        say: async text => { const r = await post('/api/agents/c/' + cid + '/say', {text}).catch(e => reachError(e));
+          if (!r.accepted) body.append(el('p', 'np-problem', r.error || 'Not sent.')); setTimeout(refresh, 200); }});
+      planLast = hostPlanPlace(v, planRows, msgs);
+    }
     // An agent not used in a while: a quiet line here, with Remove and Keep (npIdleLines).
     const idle = npIdleLines(cid, v, refresh); if (idle) body.append(idle);
     // Working: the running turn's own bubble says it once it has done something (npTimeline).
@@ -1258,32 +1286,29 @@ async function renderAgentConversation(cid){
     if (q && q.answer == null && !v.speaking) body.append(npQuestion(cid, q, refresh));
     // Haskap's questions before a plan: a panel above the chat box (npSurvey).
     npSurvey(cid, v, refresh);
-    // Haskap's task and plan: the Proposed plan card (page/plan.js) with the workflow that runs
-    // it, to start on the host.
-    if (v.task && typeof hostPlanCard === 'function') {
-      const card = hostPlanCard(v, {
-        say: async text => { const r = await post('/api/agents/c/' + cid + '/say', {text}).catch(e => reachError(e));
-          if (!r.accepted) body.append(el('p', 'np-problem', r.error || 'Not sent.')); setTimeout(refresh, 200); }});
-      // Once this version of the plan was started, its card stays where it was started, above
-      // the run's divider; the conversation (and the run) go on below it.
-      const started = (v.runs || []).filter(r => r && r.run_id && r.task_version === (v.task || {}).version);
-      if (started.length) {
-        card.dataset.at = String(Number(started[0].at || 0) - 0.01);
-        const after = [...msgs.children].find(k => Number(k.dataset.at) > Number(card.dataset.at));
-        if (after) msgs.insertBefore(card, after); else msgs.append(card);
-      } else body.append(card);
-    } else if (v.task) body.append(npTask(v));
+    // (A conversation from before its plan's time was kept: the plan last.)
+    if (planLast) hostPlanMove(body, planLast.node);
+    if (aside) aside.remove();
+    if (v.task && !plans) body.append(npTask(v));
     if (v.agent && v.agent.fields) body.append(npAgent(cid, v, refresh));
     // A reusable workflow Haskap proposed: its own piece of the reply, with Save workflow.
     if (v.recipe && v.recipe.workflow) npPlaceWorkflowPiece(cid, v, refresh, msgs);
     // (Project memory and guests are asked in Haskap's questions and by @mention, not here.)
     send.disabled = !!v.speaking;
     stop.hidden = !v.speaking; stop.disabled = false; stop.textContent = 'Stop';
-    // Haskap's own workspace: its button at the top, and its panel kept up to date
+    // Haskap's own workspace: its button in the top bar, and its panel kept up to date
     // (page/workspace_panel.js).
-    if (typeof wsDraw === 'function') wsDraw(cid, v, body);
+    if (typeof wsDraw === 'function') wsDraw(cid, v);
     // The run of its plan lives here: its strip, its notes and Haskap's card for it.
     if (typeof crDraw === 'function') crDraw(cid, v, page, msgs);
+    if (plans) {
+      const first = planDrawn === null;
+      planDrawn = (v.task || {}).version || 0;
+      for (const r of planRows) { if (r.replaced) hostPlanReplaced(r.node); if (r.fresh) hostPlanIn(r.node); }
+      const moved = first ? null : planRows.find(r => r.started && !r.fresh && !planStarted.has(r.version));
+      planStarted = new Set(planRows.filter(r => r.started).map(r => r.version));
+      hostPlanView(page, planRows, seen, moved);
+    }
   };
   await refresh();
 }

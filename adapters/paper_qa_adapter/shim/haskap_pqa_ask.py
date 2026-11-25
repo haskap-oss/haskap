@@ -79,9 +79,16 @@ def web_papers(question: str, papers: Path) -> dict[str, dict]:
 def settings_for(args: argparse.Namespace):
     from paperqa import Settings
 
-    config = {"model_list": [{"model_name": args.model,
-                              "litellm_params": {"model": args.model,
-                                                 "api_base": args.api_base}}]}
+    # Its LLM client's wait for each answer (fhlmi's router_kwargs, over its default of 60
+    # seconds, lmi.utils.get_litellm_retrying_config), its three retries kept.
+    params = {"model": args.model, "api_base": args.api_base}
+    if args.model.startswith("openai/"):
+        # Its own tool calls' parameters, sent on the OpenAI-compatible route for a model newer
+        # than this LiteLLM's list knows (it refuses tool_choice for gpt-5.5); on the Anthropic
+        # route LiteLLM translates them itself.
+        params["allowed_openai_params"] = ["tools", "tool_choice"]
+    config = {"model_list": [{"model_name": args.model, "litellm_params": params}],
+              "router_kwargs": {"timeout": args.timeout, "num_retries": 3}}
     return Settings(
         llm=args.model, llm_config=config,
         summary_llm=args.model, summary_llm_config=config,
@@ -137,6 +144,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--model", required=True)
     ap.add_argument("--api-base", required=True)
     ap.add_argument("--max-concurrent", type=int, default=4)
+    ap.add_argument("--timeout", type=float, default=60.0)
     ap.add_argument("--web", action="store_true",
                     help="first add the pages a web search finds as text papers")
     args = ap.parse_args(argv)

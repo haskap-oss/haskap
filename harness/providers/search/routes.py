@@ -14,10 +14,12 @@
 # Included search (billing INCLUDED, executes RUNTIME): the subscription's runtime runs
 # the search itself with its own sign-in, through the one tool in SearchRoute.tool. It
 # uses the plan's usage; how much one search takes is not reported.
-# Paid search (billing API, executes HASKAP): Kimi Platform web search, sent by the
-# Haskap process with the Kimi Platform API key. resolve gives it to a call only when it
+# Paid search (billing API, executes HASKAP): a search on one of the person's API keys (PAID_ROUTES),
+# sent by the Haskap process with the key. resolve gives Kimi Platform's to a call only when it
 # is the run's selected search connection, the run has an approved API allowance and
-# that allowance is at least one search's maximum cost.
+# that allowance is at least one search's maximum cost. A catalog entry and the Researcher search
+# on a key only when no connected plan can search and the person turned Paid web search on in
+# Settings, Models (paid_choice; harness.providers.search.key_search sends it).
 # resolve never falls back from a selected route to another one: a selection that
 # cannot run is a refusal. Fetching a known URL and reading the repository are not
 # search and are not decided here.
@@ -45,6 +47,7 @@ OWN, HELPER, PAID = "own", "helper", "paid"
 
 CHATGPT, CLAUDE, KIMI_CODE, GLM_CODING, KIMI_PLATFORM = (
     "chatgpt", "claude-code", "kimi-code", "glm-coding", "kimi")
+ANTHROPIC_API, OPENAI_API, OPENROUTER, GLM_API = "anthropic", "openai", "openrouter", "glm"
 
 # The exact tool each runtime is allowed when search is granted, and nothing
 # else of its own: Codex's is its config switch (``web_search``), not a tool
@@ -98,6 +101,8 @@ LIMIT_NOTES = {
              "request, which Haskap cannot cap; it shows how many Claude Code reports."),
     GLM_CODING: "Search limit: hard. Claude Code asks Haskap before each search.",
     KIMI_PLATFORM: "Search limit: hard. Haskap sends each search itself, within the run's limit.",
+    **{c: ("Search limit: hard. Haskap sends each search itself, one a request, within the run's "
+           "spending limit.") for c in (ANTHROPIC_API, OPENAI_API, OPENROUTER, GLM_API)},
 }
 
 
@@ -137,6 +142,11 @@ class SearchRoute:
     @property
     def billing_words(self) -> str:
         if self.billing != INCLUDED:
+            if self.connection != KIMI_PLATFORM:
+                from harness.providers.search import key_search
+
+                return f"billed to your {key_search.key_name(self.connection)} key: " \
+                       f"{key_search.words(self.connection)}"
             return API_WORDS
         note = self.billing_note
         return INCLUDED_WORDS + (f"; {note[:1].lower()}{note[1:].rstrip('.')}" if note else "")
@@ -156,9 +166,9 @@ class SearchRoute:
                 "billing_words": self.billing_words, "billing_note": self.billing_note,
                 # Check again (``refusals.check_again``): offered only for a
                 # route the provider refused search on.
-                "check_again": self.status == REFUSED,
+                "check_again": self.status == REFUSED and self.billing == INCLUDED,
                 "confirmed": bool(self.confirmed_at),
-                **({"warning": PAID_WARNING} if self.billing == API else {})}
+                **({"warning": PAID_WARNING} if self.connection == KIMI_PLATFORM else {})}
 
 
 # The search route one role call gets (route and via), or why it gets none (refusal).
@@ -191,16 +201,27 @@ _FACTS: dict[str, tuple[str, str, str, str, str, str, float]] = {
                  "mcp", INCLUDED, RUNTIME, GLM_TOOL, 0.0),
     KIMI_PLATFORM: ("kimi-platform", "Kimi Platform web search (paid API)", "api", API,
                     HASKAP, KIMI_PLATFORM_TOOL, 0.002),
+    # (What a search on these is held at depends on the model it runs on:
+    # key_search.estimate_usd; the cost here is the vendor's price of one search.)
+    GLM_API: ("glm-web-search", "Z.ai Web Search (your GLM API key)", "api", API, HASKAP,
+              "web_search", 0.01),
+    OPENROUTER: ("openrouter-web-search", "OpenRouter web search (your OpenRouter key)", "api",
+                 API, HASKAP, "openrouter:web_search", 0.007),
+    OPENAI_API: ("openai-web-search", "OpenAI web search (your OpenAI API key)", "api", API,
+                 HASKAP, "web_search", 0.01),
+    ANTHROPIC_API: ("anthropic-web-search", "Anthropic web search (your Anthropic API key)",
+                    "api", API, HASKAP, "web_search", 0.01),
 }
 SUBSCRIPTION_ROUTES = (CHATGPT, CLAUDE, KIMI_CODE, GLM_CODING)
+# The API keys a search can be sent on, in the order Automatic takes them: the lowest known price
+# first (key_search.price); at one price, the one billed for the search alone before those billed
+# for a model's tokens too, then the one whose search is held at less.
+PAID_ROUTES = (KIMI_PLATFORM, OPENROUTER, GLM_API, OPENAI_API, ANTHROPIC_API)
 # Connections that cannot search through Haskap, and why (plain words).
 _NO_SEARCH = {
-    "openai": "Haskap's OpenAI API requests carry its own tools only; it has no search on "
-              "this connection",
-    "anthropic": "Haskap's Anthropic API requests carry its own tools only; it has no search "
-                 "on this connection",
-    "glm": "Haskap's GLM API requests carry its own tools only; it does not use Z.ai's web "
-           "search tool on this connection",
+    "copilot": "the GitHub Copilot CLI's web search can't be limited or checked by Haskap, so it "
+               "stays off",
+    "local": "a local model has no web search of its own",
 }
 
 
@@ -323,6 +344,21 @@ ENFORCEMENT: tuple[Enforcement, ...] = (
     Enforcement(KIMI_PLATFORM, "every model", HARD,
                 "Haskap sends each search itself, taken from the run's limit and held against "
                 "the API spending cap before it is sent", "none", KIMI_PLATFORM_TOOL),
+    Enforcement(GLM_API, "every model", HARD,
+                "Haskap sends each search itself, held against the run's spending limit and the "
+                "spending cap for keys before it is sent", "none", "web_search"),
+    Enforcement(OPENROUTER, "the small model its search runs on", HARD,
+                "Haskap sends each search itself, one a request (max_uses 1, on the Exa engine), "
+                "held against the run's spending limit and the spending cap for keys before it is "
+                "sent", "none", "openrouter:web_search"),
+    Enforcement(OPENAI_API, "the small model its search runs on", HARD,
+                "Haskap sends each search itself, one a request (max_tool_calls 1), held against "
+                "the run's spending limit and the spending cap for keys before it is sent",
+                "none", "web_search"),
+    Enforcement(ANTHROPIC_API, "the small model its search runs on", HARD,
+                "Haskap sends each search itself, one a request (max_uses 1), held against the "
+                "run's spending limit and the spending cap for keys before it is sent",
+                "none", "web_search"),
 )
 
 
@@ -423,6 +459,32 @@ def _status(connection: str, r) -> tuple[str, str]:
             # Z.ai documents the search MCP's address for api.z.ai only.
             return UNSUPPORTED, ("the GLM Coding Plan search server's address is documented "
                                  "for the international region only")
+    if connection in PAID_ROUTES and connection != KIMI_PLATFORM:
+        return _key_status(connection, r)
+    return AVAILABLE, ""
+
+
+# Returns: (status, reason) of a search on API key ``connection`` (route record ``r``, ready): not
+#   when its price is not known, its region's search is not documented, or no model it offers can
+#   run one. Paid search being off is not said here (paid_choice).
+def _key_status(connection: str, r) -> tuple[str, str]:
+    from harness.providers.search import key_search
+
+    if key_search.price(connection).per_search is None:
+        return UNSUPPORTED, "its price per search is not published"
+    if connection == GLM_API:
+        from harness.runtime import provider_keys
+
+        try:
+            region = provider_keys.settings(GLM_API).get("region") or ""
+        except (OSError, ValueError):
+            region = ""
+        if region and region != providers.GLOBAL:
+            return UNSUPPORTED, ("Z.ai documents its search and its price for international "
+                                 "keys only")
+    if connection in key_search.MODEL_PATHS \
+            and not key_search.model_for(connection, r.offered):
+        return UNSUPPORTED, "none of the models this key offers can run a search"
     return AVAILABLE, ""
 
 
@@ -459,7 +521,10 @@ def route_for(connection: str, rts: Mapping | None = None, *,
         rts = accounts.routes()
     facts = _FACTS.get(connection)
     if facts is None:
-        why = _NO_SEARCH.get(connection, "this connection has no search Haskap can use")
+        from harness.providers.search import key_search
+
+        why = _NO_SEARCH.get(connection) or key_search.unusable(connection) \
+            or "this connection has no search Haskap can use"
         return SearchRoute(connection=connection, route=f"{connection}-search", engine="",
                            name=connection, mode="", billing=INCLUDED, executes=RUNTIME,
                            tool="", needs_approval=False, max_cost_usd=0.0,
@@ -467,7 +532,8 @@ def route_for(connection: str, rts: Mapping | None = None, *,
     engine, name, mode, billing, executes, tool, cost = facts
     status, reason = _status(connection, rts.get(connection))
     refused_at = confirmed_at = ""
-    if status == AVAILABLE and with_refusal and billing == INCLUDED:
+    if status == AVAILABLE and with_refusal and (billing == INCLUDED
+                                                 or connection in PAID_ROUTES):
         from harness.providers.search import refusals
 
         entry = refusals.current(connection)
@@ -490,6 +556,61 @@ def routes(rts: Mapping | None = None) -> dict[str, SearchRoute]:
 
         rts = accounts.routes()
     return {c: route_for(c, rts) for c in (*SUBSCRIPTION_ROUTES, KIMI_PLATFORM)}
+
+
+# Returns every API key's SearchRoute (PAID_ROUTES), in Automatic's order.
+def paid_routes(rts: Mapping | None = None) -> dict[str, SearchRoute]:
+    if rts is None:
+        from harness.providers import accounts
+
+        rts = accounts.routes()
+    return {c: route_for(c, rts) for c in PAID_ROUTES}
+
+
+# Decides which API key a search goes to when no connected plan can search.
+# Inputs: ``settings`` the search settings (harness.runtime.search_settings, read as saved when
+#   None): paid_on, and paid_connection ("" Automatic: the first of PAID_ROUTES that can now).
+# Returns: (the key's route, "") or (None, why none is used): paid search off (naming the key that
+#   could, what it costs and where to turn it on), the chosen key not able to search, or no key.
+def paid_choice(rts: Mapping | None = None, settings=None) -> tuple[SearchRoute | None, str]:
+    from harness.providers.search import key_search
+
+    if settings is None:
+        from harness.runtime import search_settings
+
+        settings = search_settings.saved()
+    table = paid_routes(rts)
+    can = [r for r in table.values() if r.available]
+    chosen = settings.paid_connection
+    if not settings.paid_on:
+        if not can:
+            return None, "no connected plan or API key can search the web"
+        r = next((x for x in can if x.connection == chosen), can[0])
+        return None, (f"no connected plan can search; your {key_search.key_name(r.connection)} key "
+                      f"can ({key_search.words(r.connection)}): turn on Paid web search in "
+                      "Settings, Models")
+    if chosen:
+        r = table.get(chosen)
+        if r is not None and r.available:
+            return r, ""
+        return None, (f"the key chosen for paid web search ({key_search.key_name(chosen)}) can't "
+                      f"search now: {(r.reason if r else 'it has no search').rstrip('.')}")
+    if not can:
+        return None, "paid web search is on, but no connected API key can search now"
+    return can[0], ""
+
+
+# Returns: Key ``conn``'s SearchRoute as a paid search on it would be decided now: not available
+#   while Paid web search is off, whatever the key can do.
+def paid_now(conn: str) -> SearchRoute:
+    from dataclasses import replace
+
+    from harness.runtime import search_settings
+
+    r = route_for(conn)
+    if r.available and not search_settings.saved().paid_on:
+        return replace(r, status=DISABLED, reason="paid web search is off (Settings, Models)")
+    return r
 
 
 # Decides the search route one role call on role_connection gets.
@@ -538,8 +659,10 @@ def resolve(role_connection: str, *, selected: str | None = None, paid_approved:
         if own.billing == API:
             # A role on the paid connection's model does not search on it
             # unless that search was selected.
-            return Resolution(None, refusal=("paid Kimi Platform search is used only when it "
-                                             "is selected as the search connection"))
+            return Resolution(None, refusal=(
+                "paid Kimi Platform search is used only when it is selected as the search "
+                "connection" if own.connection == KIMI_PLATFORM else
+                "no connected plan can search, and a search on an API key is not used for this"))
         if not own.available:
             return Resolution(None, refusal=f"{own.name}: {own.reason}; select a search "
                                             "connection that can search")
@@ -549,6 +672,9 @@ def resolve(role_connection: str, *, selected: str | None = None, paid_approved:
     chosen = route_for(selected, rts)
     if not chosen.available:
         return Resolution(None, refusal=f"{chosen.name}: {chosen.reason}")
+    if chosen.billing == API and chosen.connection != KIMI_PLATFORM:
+        return Resolution(None, refusal=f"{chosen.name} is chosen in Settings, Models (Paid web "
+                                        "search), never for one run")
     if chosen.billing == INCLUDED and selected == role_connection and model \
             and strict_refusal(selected, model, strict=strict):
         # Its own runtime's search is best effort on this model: a helper
@@ -621,7 +747,9 @@ def role_view(role_connection: str, rts: Mapping | None = None) -> dict:
     itself = own.available and own.billing == INCLUDED
     limitation = "" if itself else (
         f"{own.name} cannot search here: {own.reason}" if own.reason
-        else "paid Kimi Platform search runs only when it is selected")
+        else "paid Kimi Platform search runs only when it is selected"
+        if own.connection == KIMI_PLATFORM else
+        f"{own.name} runs only when no connected plan can search and Paid web search is on")
     alts = [r.view() for c, r in routes(rts).items() if c != role_connection and r.selectable]
     return {"connection": role_connection, "own": own.view(), "searches_itself": itself,
             "limitation": limitation, "alternatives": alts}
@@ -689,6 +817,15 @@ EGRESS = {
     KIMI_PLATFORM: (("api.moonshot.ai", "api.moonshot.cn"),
                     ("Kimi Platform search is sent by Haskap with the Kimi Platform key, "
                      "through its leased connection")),
+    # Each at the host its model requests go to already.
+    GLM_API: (("api.z.ai",), "Z.ai's Web Search API, posted by Haskap with the GLM API key"),
+    OPENROUTER: (("openrouter.ai",),
+                 "OpenRouter's web search runs inside the request Haskap posts with its key"),
+    OPENAI_API: (("api.openai.com",),
+                 "OpenAI's web search runs inside the Responses request Haskap posts with its key"),
+    ANTHROPIC_API: (("api.anthropic.com",),
+                    ("Anthropic's web search runs inside the Messages request Haskap posts with "
+                    "its key")),
 }
 
 

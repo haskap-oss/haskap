@@ -17,3 +17,31 @@ sherpa-onnx-core==2.0.3 \
     --hash=sha256:ca19ab0ae8c78b9a0a987ebd1aa69b73e3b7490733646e831db46260dab85316 \
     --hash=sha256:6a86b5dc271aca8aa69e8311cb6f1c0726cb6c0f94f1547b14e3eb9f9375c9fb \
     --hash=sha256:867f910966e7eb22b6e7a52227b469eb6acd9a98536562655e4bc404cf017c9c
+
+# --- SMART TURN ---
+# The semantic end-of-turn runtime of a voice call (harness/voice/smart_turn_driver.py): the
+# ONNX Runtime (MIT, microsoft/onnxruntime) that runs Pipecat Smart Turn v3 (sherpa-onnx 2.0.3
+# exposes no generic InferenceSession), and numpy (BSD-3-Clause) for its log-mel frontend
+# (harness/voice/melspec.py) and ONNX Runtime's own tensors. Both --no-deps, wheels only,
+# --require-hashes. onnxruntime 1.23.2 is the newest release whose cp312 wheels cover the whole
+# set the speech engine does (runtime.WHEELS): Linux x86_64/aarch64 (manylinux_2_27, glibc 2.27+;
+# Haskap itself needs a far newer kernel) and macOS 13+ on both Apple silicon and Intel
+# (macosx_13_0 arm64 and x86_64). ONNX Runtime 1.24 and later dropped the Intel-mac wheel and
+# raised the macOS floor to 14, so they would narrow Smart Turn below the voice set; 1.23.2 does
+# not, so no platform marker is needed and Smart Turn is present wherever the voice call runs.
+# One hash per platform build, CPython 3.12; uv takes the one for this computer. The pure-VAD
+# fallback is for a genuine runtime failure only (the model not yet downloaded, or inference
+# failing), never a platform exclusion. checked 2026-11-24 against
+# https://pypi.org/pypi/onnxruntime/1.23.2/json and https://pypi.org/pypi/numpy/2.5.5/json.
+onnxruntime==1.23.2 \
+    --hash=sha256:0f9b4ae77f8e3c9bee50c27bc1beede83f786fe1d52e99ac85aa8d65a01e9b77 \
+    --hash=sha256:76ff670550dc23e58ea9bc53b5149b99a44e63b34b524f7b8547469aaa0dcb8c \
+    --hash=sha256:b8f029a6b98d3cf5be564d52802bb50a8489ab73409fa9db0bf583eabb7c2321 \
+    --hash=sha256:218295a8acae83905f6f1aed8cacb8e3eb3bd7513a13fe4ba3b2664a19fc4a6b
+numpy==2.5.5 \
+    --hash=sha256:704d819265e5d1064d932968e9ee85fff2103ccc78c05b878c06943ba27b8507 \
+    --hash=sha256:a0750f2156d53446caca85663d0b65d67214e1664b9050454a731ea1418d176a \
+    --hash=sha256:b96e9ee49ccbdb5676359f852a4497f7a9c5df6c377d8877f5330d6fd3ff42e4 \
+    --hash=sha256:a3856a97e48ed8371c680fb04120b99fbcc29f2076ebe6dc3deb34f77947c5ca \
+    --hash=sha256:7da9a248f149cfbb220c6da964a59c8d051d516704f7758acfb81eb382a05d97 \
+    --hash=sha256:f5e8603f0892d1b848e12124863b5b29af72383ee9b25ddc6fe4967d4c1ee6ef

@@ -113,7 +113,7 @@ def _world(monkeypatch, tmp_path, up, *, keys=None, speaks=True):
     p = proxy_mod.Proxy(keys if keys is not None else {"ANTHROPIC_API_KEY": "sk-ant-x" * 4,
                                                        "OPENAI_API_KEY": KEY},
                         log_path=tmp_path / "proxy.jsonl", run_id="run-s", ledger=led).start()
-    token, _ = p.state.mint(role="entry:podcastfy", entry_id="podcastfy", call_id="call-s",
+    token, _ = p.state.mint(role="entry:ppt-master", entry_id="ppt-master", call_id="call-s",
                             adapter="anthropic", speech=speaks)
     return p, led, token
 

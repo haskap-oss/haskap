@@ -64,7 +64,10 @@ def _entry(handler, entry_id: str, part: str = ""):
     from harness.entries import registry, setup
 
     e = registry.get(entry_id)
-    if e is not None and part in _BEFORE_INSTALL and e.manifest.install.accept is not None:
+    from harness.entries import licence_accept
+
+    if e is not None and part in _BEFORE_INSTALL \
+            and licence_accept.holder(e).manifest.install.accept is not None:
         return e
     if e is None or not setup._installed(e):
         handler._json(404, {"error": "It is not installed here."})

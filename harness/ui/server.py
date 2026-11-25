@@ -1302,7 +1302,7 @@ class UIState:
     # Returns the test runner the repository names when it differs from the configured
     # default ("npm test" for a package.json with a test script), else None.
     def detected_test_command(self, repo) -> str | None:
-        from harness.decide.environment import detect_test_command
+        from harness.checks.environment import detect_test_command
 
         if not repo or not Path(repo).is_dir():
             return None
@@ -1925,7 +1925,7 @@ class UIState:
     def verification(self, session) -> dict:
         import shlex
 
-        from harness.decide.environment import detect_test_command, facts
+        from harness.checks.environment import detect_test_command, facts
 
         repo = Path(session.repo_path or self.config.repo_path)
         found = detect_test_command(repo, self.config.test_command)
@@ -2566,6 +2566,21 @@ class UIState:
         check = local_models.check()
         return {"ok": check["ok"], "check": check,
                 "route": self.route_view(local_models.ADAPTER)}
+
+    # Saves one local model's advanced generation settings (temperature, top_p, top_k, min_p, max
+    # output tokens, thinking budget), from Settings → Models → Local model. ``model`` is the model
+    # name; ``values`` its fields (a field left on Auto is unset; an empty set clears the model).
+    # Nothing secret is saved. Returns: {"ok", "saved": the clean settings, "route"} or
+    #   {"ok": False, "error"}.
+    def local_params(self, body: dict) -> dict:
+        from harness.providers import local_models
+
+        try:
+            saved = local_models.save_params(str(body.get("model") or ""),
+                                             body.get("values") or {})
+        except local_models.LocalModelError as exc:
+            return {"ok": False, "error": str(exc)}
+        return {"ok": True, "saved": saved, "route": self.route_view(local_models.ADAPTER)}
 
     # Disconnects one route (harness.providers.accounts.disconnect): the saved key, or the
     # runtime's own sign-out; no other route changes.
@@ -4075,6 +4090,11 @@ class Handler(BaseHTTPRequestHandler):
 
             return self._json(200, {"enabled": download_scope.enabled()})
 
+        if path == "/api/paid-search":
+            # Settings, Models: Paid web search (harness.ui.paid_search_view): local records only.
+            from harness.ui import paid_search_view
+
+            return self._json(200, paid_search_view.view())
         if path == "/api/web-search":
             # Settings → Models & usage and each profile's Web search
             # (harness.ui.search_settings_view): local records only.
@@ -4453,6 +4473,14 @@ class Handler(BaseHTTPRequestHandler):
             except TypeError as exc:
                 return self._json(400, {"ok": False, "error": str(exc)})
 
+        if path == "/api/paid-search":
+            # Settings, Models: Paid web search, on or off and which key; sends nothing. It lets
+            # searches bill a key, so a sandboxed process never saves it.
+            if self._caller().sandboxed:
+                return self._json(403, {"ok": False, "error": "not for a sandboxed process"})
+            from harness.ui import paid_search_view
+
+            return self._json(*paid_search_view.save(body))
         if path == "/api/web-search":
             # Saving sends nothing to a provider and starts no search.
             from harness.ui import search_settings_view
@@ -4592,6 +4620,9 @@ class Handler(BaseHTTPRequestHandler):
             if refusal:
                 return self._json(403, {"error": refusal})
             return self._json(200, self.state.local_setup(body))
+        if path == "/api/providers/local/params":
+            # Settings, Models, Local model: one model's advanced generation settings.
+            return self._json(200, self.state.local_params(body))
         if path == "/api/local-models":
             # Settings, Models, Local model, "Haskap runs it for you" (harness.local_llm.route):
             # opt in or out, which way, Install, Download, Cancel, pick, Remove, Delete. No Start:
@@ -4934,7 +4965,7 @@ def serve(*, config: PipelineConfig, config_path: Path, tickets_root: Path,
     except Exception as exc:  # noqa: BLE001 - the page asks for a repository as before
         print(f"choosing the last repository again failed: {type(exc).__name__}", file=sys.stderr)
     handler = type("BoundHandler", (Handler,), {"state": state})
-    # The Researcher starts its catalog runs (Vane, GPT Researcher) as host runs of this UI.
+    # The Researcher starts its catalog runs (GPT Researcher) as host runs of this UI.
     from harness.haskap_agents import researcher
 
     researcher.use_ui(state)

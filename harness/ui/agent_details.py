@@ -195,14 +195,14 @@ def _researcher(g) -> dict:
     return {
         "id": g.id, "name": g.name, "kind": "researcher", "version": 0, "editable": False,
         "does": g.does,
-        "tools": ["Quick answer (Vane)", "Deep research (GPT Researcher)", "Web search",
+        "tools": ["Quick answer (GPT Researcher)", "Deep research (GPT Researcher)", "Web search",
                   "Read a page", "Give its answer"],
         "tools_note": "Haskap's tools are its only tools.",
         "skills": [{"pack": "Haskap", "entry": "", "count": 1, "skills": [
             {"name": "researcher",
              "line": "Haskap's own skill for answering from the web with numbered citations."}]}],
-        "skills_note": ("Its know-how is Haskap's own skill file; it runs Vane and GPT Researcher "
-                        "as catalog entries."),
+        "skills_note": ("Its know-how is Haskap's own skill file; it runs GPT Researcher as a "
+                        "catalog entry."),
         "context": [
             {"label": "Each turn it sees",
              "text": ("a new session with its instructions, what the conversation is about (its "
@@ -217,7 +217,7 @@ def _researcher(g) -> dict:
         "limits": _guest_limits(),
         "can_touch": [
             "Searches the web and reads pages through Haskap's recorded search and fetch.",
-            "Runs Vane and GPT Researcher as catalog entries, with the controls every run has.",
+            "Runs GPT Researcher as a catalog entry, with the controls every run has.",
             "No files of yours. None of its tools reach your accounts, keys or sign-ins."],
         "instructions": groupchat.instructions(g),
         "used_in": {"workflows": [], "conversations": _conversations_with(g.id)}}

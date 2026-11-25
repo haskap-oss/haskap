@@ -5,8 +5,7 @@
 #   program, a Mach-O one for another processor without Rosetta, an unsigned one on Apple
 #   silicon) is refused with nothing installed, one it would run is installed; a build from
 #   source is refused before anything is downloaded (and by source_build and py_source_build
-#   themselves on macOS); on Linux none of it applies. A .pkg's link is never made through
-#   another link. The tests marked darwin check codesign and the quarantine mark on a real Mac.
+#   themselves on macOS); on Linux none of it applies. The tests marked darwin check codesign and the quarantine mark on a real Mac.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 # ruff: noqa: F811 - ``world`` is a pytest fixture, imported to be used as one.
@@ -21,9 +20,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from harness.entries import install, pkg_unpack, py_source_build, source_build
+from harness.entries import install, py_source_build, source_build
 from harness.runtime.toolchain_install import InstallError
-from tests.entries.test_pkg_unpack import _newc, _xar
 from tests.entries.test_release_install import (  # noqa: F401 - the fixture
     BASE,
     DATA,
@@ -172,37 +170,6 @@ def test_the_builders_refuse_on_macos_themselves(tmp_path, monkeypatch):
     with pytest.raises(py_source_build.BuildError, match="not built unconfined"):
         py_source_build.build_into(tmp_path, [archive], tmp_path, uv=Path("uv"),
                                    interpreter=None, tmp=tmp_path)
-
-
-# A package whose link "d/l" leads to its own top, and whose second link "d/l/m" is placed
-# through the first: it lands at the top and leads out from there.
-def test_a_pkg_link_made_through_another_link_is_refused(tmp_path):
-    pkg = tmp_path / "x.pkg"
-    pkg.write_bytes(_xar([gzip_bytes(_newc([
-        ("d", 0o040755, b"", 1, 2),
-        ("d/l", 0o120777, b"..", 2, 1),
-        ("d/l/m", 0o120777, b"../x", 3, 1)]))]))
-    out = tmp_path / "out"
-    with pytest.raises(pkg_unpack.PkgError, match="through another link|leads outside"):
-        pkg_unpack.unpack(pkg, out)
-    assert not (tmp_path / "x").exists()
-
-
-def test_a_pkg_keeps_a_framework_link_made_after_its_files(tmp_path):
-    pkg = tmp_path / "x.pkg"
-    pkg.write_bytes(_xar([gzip_bytes(_newc([
-        ("F.framework/Versions/Current", 0o120777, b"A", 1, 1),
-        ("F.framework/Versions/A/F", 0o100755, b"bin", 2, 1)]))]))
-    out = tmp_path / "out"
-    pkg_unpack.unpack(pkg, out)
-    assert (out / "F.framework/Versions/Current").is_symlink()
-    assert (out / "F.framework/Versions/Current/F").read_bytes() == b"bin"
-
-
-def gzip_bytes(b: bytes) -> bytes:
-    import gzip
-
-    return gzip.compress(b)
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="macOS only: codesign and xattrs")

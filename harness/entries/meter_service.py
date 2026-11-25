@@ -28,7 +28,8 @@ import shutil
 import socket
 import tempfile
 import threading
-from collections.abc import Iterator
+import time
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 from harness.runtime import sock_compat
@@ -42,12 +43,21 @@ USAGE = ("input_tokens", "output_tokens", "cache_creation_input_tokens",
          "cache_read_input_tokens")
 
 
+# A message id of Anthropic's, the same wherever the message is kept: a session resumed under
+# another id keeps its earlier messages in its own transcript, and they are counted once.
+_MESSAGE = re.compile(r"^msg_[A-Za-z0-9]{20,}$")
+
+
 # The count for one entry run (see the module header). ``bound`` is the most requests it may
-# make; ``record`` is the run's meter.json (None for none).
+# make; ``record`` is the run's meter.json (None for none); ``also`` is how many more were made
+# that no session reports (an orchestrator's other agents, through the proxy).
 class MeterService:
 
-    def __init__(self, path: Path, *, bound: int, record: Path | None = None) -> None:
+    def __init__(self, path: Path, *, bound: int, record: Path | None = None,
+                 also: Callable[[], int] | None = None) -> None:
         self.path = Path(path)
+        self.also = also
+        self.over_at = 0.0
         self.bound = int(bound)
         self.record = Path(record) if record is not None else None
         self._sessions: dict[str, dict] = {}
@@ -122,9 +132,7 @@ class MeterService:
                                    if isinstance(u, dict) and isinstance(u.get(k), int)}
             if isinstance(models, list):
                 s["models"].update(str(m)[:100] for m in models[:20])
-            total = sum(len(x["ids"]) for x in self._sessions.values())
-        if self.bound and total > self.bound:
-            self.over.set()
+        self.total()
         self._write()
 
     # Returns: The count now: requests, usage, each session's, the bound and whether it passed.
@@ -132,9 +140,18 @@ class MeterService:
         with self._lock:
             sessions = [{"role": s["role"], "requests": len(s["ids"]),
                          "models": sorted(s["models"])} for s in self._sessions.values()]
-            usage = {k: sum(u.get(k, 0) for s in self._sessions.values()
-                            for u in s["ids"].values()) for k in USAGE}
-        requests = sum(s["requests"] for s in sessions)
+            once: dict = {}
+            for n, s in enumerate(self._sessions.values()):
+                for i, u in s["ids"].items():
+                    once[i if _MESSAGE.match(i) else (n, i)] = u
+            usage = {k: sum(u.get(k, 0) for u in once.values()) for k in USAGE}
+            seen = [i for s in self._sessions.values() for i in s["ids"]]
+        shared = {i for i in seen if _MESSAGE.match(i)}
+        requests = len(shared) + sum(1 for i in seen if i not in shared) + (
+            int(self.also()) if self.also is not None else 0)
+        if self.bound and requests > self.bound and not self.over.is_set():
+            self.over_at = time.monotonic()
+            self.over.set()
         return {"requests": requests, "usage": usage, "sessions": sessions,
                 "bound": self.bound, "over": self.over.is_set()}
 
@@ -151,13 +168,14 @@ class MeterService:
 # Yields: The service (its ``path`` is the socket to bind into the jail).
 @contextlib.contextmanager
 def serve(*, bound: int, record: Path | None = None,
-          parent: Path | None = None) -> Iterator[MeterService]:
+          parent: Path | None = None,
+          also: Callable[[], int] | None = None) -> Iterator[MeterService]:
     from harness.runtime import socket_path
 
     socket_path.check_mac_in(parent, "hm-", "meter.sock")
     d = tempfile.mkdtemp(prefix="hm-", dir=parent)
     os.chmod(d, 0o700)
-    svc = MeterService(Path(d) / "meter.sock", bound=bound, record=record).start()
+    svc = MeterService(Path(d) / "meter.sock", bound=bound, record=record, also=also).start()
     try:
         yield svc
     finally:

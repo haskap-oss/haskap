@@ -40,7 +40,7 @@ SHARED = ("harness/providers", "harness/documents", "harness/runtime", "harness/
 # The earlier names of the modules the new system uses that moved out of the old packages (each
 # a re-export kept for the old system): read nowhere in the checked files, by any package.
 MOVED = ("harness.loop.journal", "harness.agents.output_allowance", "harness.cad.licences",
-         "harness.decide.attachments", "harness.decide.conversations", "harness.decide.checks.deps",
+         "harness.decide.attachments", "harness.decide.conversations", "harness.decide.environment", "harness.decide.checks.deps",
          "harness.decide.checks.secrets", "harness.decide.checks.dependency_status",
          *(f"harness.decide.{m}" for m in ("gate", "efficacy", "exit_codes", "runner_end",
                                            "protected", "requirement_changes",

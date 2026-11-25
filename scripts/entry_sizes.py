@@ -11,6 +11,8 @@
 # entry not installed here is measured from an earlier pin of it here (the newest), when one is;
 # else, with --keep, its earlier estimate is kept; else its size is unknown and the file says why
 # (its lockfile pins hashes, not sizes, and its image's size is known only once it is pulled).
+# A vendor program entries need (adapters/index.yaml requirements) has a row of its own, counted
+# in with each entry that needs it (sizes.estimate).
 # Nothing is downloaded. The output is sorted, so a refresh's diff shows only what changed.
 
 from __future__ import annotations
@@ -48,7 +50,7 @@ def earlier_pin(entry) -> Path | None:
 # Returns: Entry ``entry``'s row of the estimates, as measured on this computer now.
 def row(entry) -> dict:
     m = entry.manifest
-    here = install.installed(entry)
+    here = install.own_installed(entry)
     if here is not None:
         got = sizes.measure(entry)
         images = sizes.images_of(m)
@@ -87,7 +89,8 @@ def main(argv: list[str] | None = None) -> int:
     before = (sizes.data(args.out).get("entries") or {}) if args.keep else {}
     today = dt.datetime.now(dt.UTC).date().isoformat()
     rows: dict[str, dict] = {}
-    for e in registry.entries().values():
+    vendors = [registry.requirement(i) for i in registry.required()]
+    for e in [*registry.entries().values(), *vendors]:
         r = row(e)
         if r["basis"] == "unknown" and before.get(e.id, {}).get("bytes") is not None:
             r = {**before[e.id], "note": "kept from an earlier measurement"}

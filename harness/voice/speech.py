@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import array
 import base64
+import contextlib
 import hashlib
 import io
 import json
@@ -45,10 +46,14 @@ LOCAL = "local"
 LAYOUT = 1
 MODEL = "model"
 VAD = "vad"
+SMART_TURN = "smart_turn"
 PARTS = ("model", "voices", "tokens", "lexicon")
 CHECK_SENTENCE = "Hello, this is Haskap on a call."
 # The sample rate the listener reads and voice input transcribes.
 RATE = 16000
+# The default end-of-turn threshold when the Smart Turn pin names none: a pause counts as the
+# end of the turn when the model's P(complete) is at least this.
+SMART_TURN_THRESHOLD = 0.5
 
 
 # A voice a call can give a member: its id, short name, Kokoro speaker number and how it sounds.
@@ -121,8 +126,23 @@ def voice(vid: str) -> Voice | None:
     return next((v for v in voices() if v.id == vid), None)
 
 
-# Returns: The files to fetch: [(folder, name, url, size, sha256)].
-# Errors: ValueError when a pin is incomplete.
+# Returns: Whether a model pin (its source, revision and the named file) is complete.
+def _complete(pin: dict, part: str) -> bool:
+    f = (pin.get("files") or {}).get(part)
+    return bool(isinstance(f, dict) and f.get("path") and f.get("size") and f.get("sha256")
+                and pin.get("source") and pin.get("revision"))
+
+
+# Returns: The Smart Turn pin (voice.speech.smart_turn) when it is complete, else {} (when it is
+#   not pinned, or the model is not yet downloaded, the call falls back to pure-VAD end-of-turn).
+def smart_turn(decl: dict | None = None) -> dict:
+    pin = (declared() if decl is None else decl).get(SMART_TURN) or {}
+    return pin if _complete(pin, "model") else {}
+
+
+# Returns: The files to fetch: [(folder, name, url, size, sha256)]. The Smart Turn model is
+#   included when it is pinned (optional); the speech model and the VAD are required.
+# Errors: ValueError when a required pin is incomplete.
 def wanted(decl: dict | None = None) -> list[tuple[str, str, str, int, str]]:
     decl = declared() if decl is None else decl
     out = []
@@ -138,6 +158,12 @@ def wanted(decl: dict | None = None) -> list[tuple[str, str, str, int, str]]:
             out.append((folder, Path(str(f["path"])).name,
                         runtime.file_url(pin, str(f["path"])), int(f["size"]),
                         str(f["sha256"]).lower()))
+    st = smart_turn(decl)
+    if st:
+        f = st["files"]["model"]
+        out.append((SMART_TURN, Path(str(f["path"])).name,
+                    runtime.file_url(st, str(f["path"])), int(f["size"]),
+                    str(f["sha256"]).lower()))
     return out
 
 
@@ -153,7 +179,9 @@ def home_dir(decl: dict | None = None) -> Path:
     return toolchains.install_root() / f"{PREFIX}{digest(decl)[:12]}"
 
 
-# The installed speech: its folder and each file the driver loads.
+# The installed speech: its folder and each file the driver loads. smart_turn is the Smart Turn
+#   model file when one is pinned and present (None otherwise: the call falls back to pure-VAD
+#   end-of-turn).
 @dataclass(frozen=True)
 class Installed:
     home: Path
@@ -162,9 +190,21 @@ class Installed:
     tokens: Path
     lexicon: Path
     vad: Path
+    smart_turn: Path | None = None
 
     def files(self) -> list[Path]:
-        return [self.model, self.voices, self.tokens, self.lexicon, self.vad]
+        return [self.model, self.voices, self.tokens, self.lexicon, self.vad,
+                *([self.smart_turn] if self.smart_turn is not None else [])]
+
+
+# Returns: Where the Smart Turn model is in a speech folder when one is pinned and the file is
+#   there, else None.
+def _smart_turn_path(home: Path, decl: dict) -> Path | None:
+    st = smart_turn(decl)
+    if not st:
+        return None
+    path = home / SMART_TURN / Path(str(st["files"]["model"]["path"])).name
+    return path if path.is_file() else None
 
 
 # Returns: The installed speech of the pins, or None (files only; nothing runs).
@@ -181,6 +221,7 @@ def find() -> Installed | None:
     files = decl.get("files") or {}
     vad = ((decl.get("vad") or {}).get("files") or {}).get("model") or {}
     return Installed(home=home, vad=home / VAD / Path(str(vad.get("path"))).name,
+                     smart_turn=_smart_turn_path(home, decl),
                      **{p: home / MODEL / Path(str(files[p]["path"])).name for p in PARTS})
 
 
@@ -271,9 +312,17 @@ def install(progress=None) -> str:
                 "model": {k: decl.get(k) for k in ("name", "licence", "source", "revision")},
                 "vad": {k: (decl.get("vad") or {}).get(k)
                         for k in ("name", "licence", "source", "revision")}}
+        st = smart_turn(decl)
+        if st:
+            info["smart_turn"] = {k: st.get(k) for k in ("name", "licence", "source", "revision")}
         (home / runtime.INFO).write_text(json.dumps(info, indent=1) + "\n")
-        heard = self_check(rt, _installed_at(home, decl))
+        inst = _installed_at(home, decl)
+        heard = self_check(rt, inst)
         info["check"] = {"said": CHECK_SENTENCE, "seconds": heard}
+        # The Smart Turn model is checked too when it can run here (onnxruntime present), but its
+        # failure never blocks the install: the call falls back to pure-VAD end-of-turn.
+        if st:
+            info["smart_turn"] = {**info["smart_turn"], **smart_turn_check(rt, inst)}
         (home / runtime.INFO).write_text(json.dumps(info, indent=1) + "\n")
         (home / toolchains.MARKER).write_text(digest(decl) + "\n")
         shutil.rmtree(dest, ignore_errors=True)
@@ -285,6 +334,7 @@ def _installed_at(home: Path, decl: dict) -> Installed:
     files = decl.get("files") or {}
     vad = ((decl.get("vad") or {}).get("files") or {}).get("model") or {}
     return Installed(home=home, vad=home / VAD / Path(str(vad.get("path"))).name,
+                     smart_turn=_smart_turn_path(home, decl),
                      **{p: home / MODEL / Path(str(files[p]["path"])).name for p in PARTS})
 
 
@@ -316,6 +366,25 @@ def self_check(rt: runtime.Runtime, inst: Installed) -> float:
     if not clips or heard < 0.5:
         raise InstallError("refused: the voices' self-check did not hear the check sentence")
     return round(heard, 2)
+
+
+# Runs the Smart Turn model once on 8 s of silence (which is a complete turn), confined, and
+#   returns {"heard": prob} when it ran, {"available": False, "why"} otherwise. It never raises:
+#   the model may not be downloaded yet, or inference may fail, and then Smart Turn simply is not
+#   used (the call falls back to pure-VAD end-of-turn). A low score on silence is reported but not
+#   refused.
+def smart_turn_check(rt: runtime.Runtime, inst: Installed) -> dict:
+    if inst.smart_turn is None:
+        return {"available": False, "why": "the model is not installed"}
+    try:
+        st = SmartTurn(rt, inst)
+        try:
+            prob = st.turn(b"\0\0" * (8 * RATE))
+        finally:
+            st.close()
+    except Exception as exc:  # noqa: BLE001 - Smart Turn is optional; its failure never blocks
+        return {"available": False, "why": str(exc)[:200]}
+    return {"available": True, "heard": round(prob, 3)}
 
 
 # Starts installing the speech in the background. Returns: its state.
@@ -591,6 +660,51 @@ class Listener:
         self.worker.close()
 
 
+# Pipecat Smart Turn v3 in its own confined driver (onnxruntime, numpy, the melspec frontend):
+#   scores how likely a pause is the end of the person's turn. Its driver and frontend are
+#   copied beside the worker; onnxruntime and numpy load from the voice engine folder (rt.engine).
+class SmartTurn:
+    def __init__(self, rt: runtime.Runtime, inst: Installed):
+        from harness.voice.worker import Worker
+
+        if inst.smart_turn is None:
+            from harness.voice.worker import WorkerError
+
+            raise WorkerError("Smart Turn is not installed")
+        self.mu = threading.Lock()
+        self.worker = Worker("smartturn", engine=rt.engine,
+                             shown=[inst.home, inst.smart_turn],
+                             smart_turn={"model": str(inst.smart_turn), "threads": 4},
+                             memory_mb=int(smart_turn().get("memory_mb") or 2048),
+                             driver="smart_turn_driver.py",
+                             aux=(("melspec.py", "melspec.py"),),
+                             mark="HASKAP_SMART_TURN ")
+        self.worker.start()
+
+    # Returns: P(the turn is complete) for pcm (16-bit mono at RATE, the person's trailing
+    #   speech). Errors: WorkerError when the driver stopped or did not answer.
+    def turn(self, pcm: bytes) -> float:
+        from harness.voice.worker import WorkerError
+
+        rid = f"t{time.monotonic_ns()}"
+        with self.mu:
+            self.worker.send({"op": "turn", "id": rid,
+                              "pcm": base64.b64encode(pcm).decode()})
+            while True:
+                got = self.worker.get(10.0)
+                if got is None:
+                    raise WorkerError("Smart Turn did not answer: " + self.worker.said())
+                if got.get("id") != rid:
+                    continue
+                if got.get("op") == "turn":
+                    return float(got.get("prob") or 0.0)
+                if got.get("op") == "error":
+                    raise WorkerError(str(got.get("error") or "no answer"))
+
+    def close(self) -> None:
+        self.worker.close()
+
+
 # The engine a call speaks, hears and transcribes with on this computer: a Speaker and a Listener
 #   started for the call, and voice input's transcription (harness.voice.transcribe) for what was
 #   said. Errors: worker.WorkerError when the speech is not installed or does not start.
@@ -610,12 +724,37 @@ class LocalEngine:
         except BaseException:
             self.speaker.close()
             raise
+        # Smart Turn (semantic end-of-turn) augments the VAD so a mid-sentence pause does not cut
+        # the person off. onnxruntime installs wherever the voice call runs; when the model is not
+        # downloaded yet or Smart Turn cannot start here, self.smart_turn is None and the call uses
+        # pure-VAD end-of-turn. A start failure never fails the call.
+        self.smart_turn = None
+        self.turn_threshold = float(smart_turn().get("threshold") or SMART_TURN_THRESHOLD)
+        if inst.smart_turn is not None:
+            try:
+                self.smart_turn = SmartTurn(rt, inst)
+            except Exception:  # noqa: BLE001 - Smart Turn is optional; fall back to pure VAD
+                self.smart_turn = None
 
     def say(self, text: str, v: Voice, cancel: threading.Event):
         return self.speaker.say(text, v, cancel)
 
     def hear(self, pcm: bytes) -> dict:
         return self.listener.hear(pcm)
+
+    # Returns: P(the person's turn is complete) for their trailing speech pcm (16-bit at RATE),
+    #   or None when Smart Turn is not available or fails (the call then keeps its pure-VAD
+    #   end-of-turn). A single failure retires it for this call (it will not be retried).
+    def endofturn(self, pcm: bytes) -> float | None:
+        if self.smart_turn is None:
+            return None
+        try:
+            return self.smart_turn.turn(pcm)
+        except Exception:  # noqa: BLE001 - a failed end-of-turn check falls back to the VAD
+            with contextlib.suppress(Exception):
+                self.smart_turn.close()
+            self.smart_turn = None
+            return None
 
     def reset(self) -> None:
         self.listener.reset()
@@ -635,6 +774,9 @@ class LocalEngine:
     def close(self) -> None:
         self.speaker.close()
         self.listener.close()
+        if self.smart_turn is not None:
+            with contextlib.suppress(Exception):
+                self.smart_turn.close()
 
 
 # Says text with voice v once (Settings' Listen), in a driver of its own.

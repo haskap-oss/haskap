@@ -35,6 +35,9 @@
 #     errors, closing or crashing the browser, a proxy of a context's own), request
 #     interception of the entry's own (the relay's must be the only one), a file upload or
 #     drop from outside the run's upload folders, and any use of the relay's own world.
+# Used by: harness.entries.broker (one BrowserService per launch whose manifest needs a
+#   browser; its socket bound into the entry's jail, reached through a forwarder there at
+#   http://127.0.0.1:CDP_PORT), tests/entries.
 #
 # On macOS (``MAC``) the same relay runs with Darwin's pieces, nothing weakened and nothing run
 # unconfined: the browser is the signature-verified Google Chrome (``mac_browser``: Developer
@@ -52,9 +55,6 @@
 # allow: a Seatbelt policy cannot hold a listener to loopback, so no in-jail forwarder can serve
 # it there. The relay must run in Haskap's unconfined supervisor (Seatbelt does not nest); a
 # relay asked for inside a confined worker is refused.
-# Used by: harness.entries.broker (one BrowserService per launch whose manifest needs a
-#   browser; its socket bound into the entry's jail, reached through a forwarder there at
-#   http://127.0.0.1:CDP_PORT), tests/entries.
 #
 # The design is not browser-use's: any entry that drives Chrome over CDP (Playwright's MCP
 # server, an agent's own CDP client) is given the same service by declaring the need. The

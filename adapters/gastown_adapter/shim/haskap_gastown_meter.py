@@ -72,7 +72,7 @@ def main() -> int:
         got = tally(path)
         ask(meter, {"op": "add", "session": session, "role": os.environ.get("GT_ROLE", ""),
                     "ids": list(got["ids"]), "usage": got["ids"], "models": got["models"]})
-    except Exception:  # noqa: BLE001, S110 - a meter never stands in the agent's way
+    except Exception:
         pass
     return 0
 

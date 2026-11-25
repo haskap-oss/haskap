@@ -323,13 +323,15 @@ def test_the_coding_plan_key_and_the_glm_api_key_are_never_saved_as_each_other(h
 # ------------------------------------------------------------------ search and settings
 
 
-# It has no web search: its search route says why, and research never uses its key to search.
-def test_it_has_no_web_search_and_its_key_never_searches():
+# Its web search is Z.ai's Web Search API, billed to the key, and is never a run's own choice: only
+# Settings' Paid web search sends one; research's own paid search (Kimi's) never uses its key.
+def test_its_web_search_is_paid_and_never_researchs_own():
     from harness.providers.search import routes
     from harness.providers.search import search as search_mod
 
     r = routes.route_for("glm")
-    assert r.status == routes.UNSUPPORTED and "Z.ai's web search tool" in r.reason, r
+    assert r.billing == routes.API and r.status == routes.DISCONNECTED, r
+    assert routes.paid_choice()[0] is None
     backend = search_mod.choose_backend({"ZAI_API_KEY": API_KEY}, {"glm"})
     assert isinstance(backend, search_mod.UnavailableSearch)
 

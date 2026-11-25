@@ -555,7 +555,12 @@ def route_entry(r: accounts.Route, rts: dict, *, cwd: Path | None = None) -> dic
         from harness.providers import local_models
 
         setup = local_models.load()
-        out["local"] = (setup.view() if setup is not None else {"address": "", "models": []})
+        local = setup.view() if setup is not None else {"address": "", "models": []}
+        if setup is not None:
+            # The per-model advanced generation settings panel (the fields this runtime reads,
+            # their ranges and effects, and each model's saved values): Settings → Models → Local.
+            local["advanced"] = local_models.params_view()
+        out["local"] = local
     # What the provider's rules keep Haskap from doing on this connection
     # (harness.providers.route_policy, docs/providers-policy.md): the whole
     # connection, or one way into it (a membership key sent by Haskap's own

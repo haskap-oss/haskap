@@ -38,7 +38,11 @@ def test_it_is_a_sound_pack_of_the_pinned_release():
     assert m.upstream.licence == "MIT" and e.source_refusal() == ""
     assert packs.problems(e) == [] and list(m.pack.hosts) == ["claude-code", "codex"]
     assert m.install.method == "npm-ci" and m.compute.machine is True
-    assert set(m.pack.tools) == {"node", "vite", "tsc", "chromium", "ffmpeg"}
+    assert set(m.pack.tools) == {"node", "vite", "tsc", "chromium"}
+    # Its FFmpeg is its platform's build (@ffmpeg-installer, one package per platform).
+    assert {p: dict(t) for p, t in m.pack.platform_tools.items()} == {
+        p: {"ffmpeg": f"node_modules/@ffmpeg-installer/{p}/ffmpeg"}
+        for p in ("linux-x64", "darwin-x64", "darwin-arm64")}
     assert m.pack.env == {}
     assert (m.shelf, m.group) == ("content", "video")
     assert [(o.kind, o.glob) for o in m.entry_points[0].outputs] == [

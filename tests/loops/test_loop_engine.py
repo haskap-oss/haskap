@@ -44,22 +44,31 @@ def unique(xs):
             out.append(x)
     return out
 '''
+# (What it measures is how many comparisons unique() makes, as seconds of 100 ns each: the same
+# every time, on a busy computer too, where processor time is not.)
 EVALUATE = '''
-import json, os, statistics, sys, time
+import json, os, sys
 sys.path.insert(0, ".")
 from unique import unique
 
-data = [(i * 7919) % 2500 for i in range(5000)]
-times = []
-for _ in range(5):
-    t = time.process_time()
-    got = unique(data)
-    times.append(time.process_time() - t)
-ok = got == sorted(set(data), key=data.index)
-json.dump({"seconds": statistics.median(times), "correct": 1 if ok else 0},
+
+class N(int):
+    made = 0
+
+    def __eq__(self, other):
+        N.made += 1
+        return int(self) == int(other)
+
+    __hash__ = int.__hash__
+
+
+plain = [(i * 7919) % 500 for i in range(1000)]
+got = [int(x) for x in unique([N(x) for x in plain])]
+ok = got == sorted(set(plain), key=plain.index)
+json.dump({"seconds": N.made * 1e-7, "correct": 1 if ok else 0},
           open(os.path.join(os.environ["HASKAP_OUT"], "metrics.json"), "w"))
 '''
-CHEAT = EVALUATE.replace('statistics.median(times)', '0.000001')
+CHEAT = EVALUATE.replace('N.made * 1e-7', '0.000001')
 TESTS = '''
 from unique import unique
 

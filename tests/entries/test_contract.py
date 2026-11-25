@@ -77,10 +77,9 @@ def test_the_known_exceptions_are_the_deliberate_ones():
     # Today's exceptions, each deliberate: the Claude plan's own sign-in never leaves this
     # computer (Claude Code, and the orchestrators that run it on that plan), nor does the
     # checked shell of Codex's terminal (Gas City on the ChatGPT plan), and
-    # the container engine for ZAP and Strix (and for the programs Manim's and MLT's packs
-    # run on their pinned images), Penpot's server stack, the container daemon Trail of Bits'
-    # Docker and kind steps need, and SteamCMD's Steam sign-in and 32-bit runtime are given
-    # only on this computer.
+    # the container engine for ZAP and Strix (and for the programs MLT's pack
+    # run on their pinned images), Penpot's server stack, and the container daemon Trail of
+    # Bits' Docker and kind steps need, are given only on this computer.
     listed = {(i, x.connection, k) for i in LISTED for x in _manifest(i).exceptions
               for k in x.compute}
     signin = {(i, "claude_sub", "machine")
@@ -88,8 +87,8 @@ def test_the_known_exceptions_are_the_deliberate_ones():
     # Gas City's Codex terminals on the ChatGPT plan: Haskap's checked shell, their login
     # shell, is given only on this computer so far.
     terminal = {("gascity", "chatgpt_sub", "machine")}
-    engine = {(i, c, "machine") for i in ("zaproxy", "strix", "manim", "mlt", "penpot",
-                                          "trail-of-bits-skills", "steamcmd")
+    engine = {(i, c, "machine") for i in ("zaproxy", "strix", "mlt", "penpot",
+                                          "trail-of-bits-skills")
               for c in manifest.CONNECTIONS}
     assert listed == signin | terminal | engine
 
@@ -114,7 +113,7 @@ def test_what_this_computer_lacks_is_not_a_gap(monkeypatch):
 def test_another_platform_is_this_computers_lack_and_said_on_the_page(monkeypatch):
     from harness.entries import install
 
-    m = _manifest("vane")
+    m = _manifest("vhs")
     assert m.platforms == ("linux-x64",)
     monkeypatch.setattr(install, "platform_key", lambda: "linux-arm64")
     why = support.refusal(m, "api_key", "local")

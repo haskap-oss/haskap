@@ -608,6 +608,7 @@ function entryRunEvents(box, v){
     const n = found.reduce((a, s) => a + (s.searches || 0), 0);
     const opened = found.filter(s => s.kind === 'fetch' && s.status === 'fetched').length;
     sec.append(el('h4', null, 'Web searches (' + n + ')' + (opened ? ' and pages opened (' + opened + ')' : '')));
+    if (v.paid_search) { const b = el('p', null, paidSearchWords(v.paid_search)); b.dataset.part = 'entry-run-paid-search'; sec.append(b); }
     const list = el('ul', 'er-events');
     for (const s of found) {
       const li = el('li'); li.dataset.status = s.status;
@@ -618,6 +619,7 @@ function entryRunEvents(box, v){
         if (/^https?:\/\//i.test(s.url) && s.status === 'fetched') { const a = el('a', null, s.title || s.url); a.href = s.url; a.target = '_blank'; a.rel = 'noopener noreferrer nofollow'; what.append(a); }
         else what.append(s.url);
       } else what.append((s.status === 'searched' ? 'Searched' : s.status === 'none' ? 'Asked, nothing run' : s.status === 'refused' ? 'Refused' : 'Failed') + (s.query ? ': “' + s.query + '”' : ''));
+      if (s.key) what.append(' · ' + (s.cost_usd == null ? 'billed to your ' + s.key + ' key, cost not known yet' : s.cost_usd ? (s.cost_estimated ? 'about ' : '') + searchMoney(s.cost_usd) + ' on your ' + s.key + ' key' + (s.cost_estimated ? ' (estimated)' : '') : 'not billed'));
       if (s.why) what.append(' — ' + sentence(s.why));
       for (const r of s.results || []) { if (!/^https?:\/\//i.test(r.url)) continue; const a = el('a', null, r.title || r.url); a.href = r.url; a.target = '_blank'; a.rel = 'noopener noreferrer nofollow'; what.append(' · ', a); }
       li.append(t, what); list.append(li);

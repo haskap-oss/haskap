@@ -1,0 +1,26 @@
+{
+  "repo": "https://github.com/crewAIInc/crewAI",
+  "commit": "29311aeb08c5ec0079d95d1fad05f3b227518f52",
+  "tag": "1.15.45",
+  "licence": "MIT",
+  "imported": "2026-11-24",
+  "tree_sha256": "b3f9494ea4013eb4b882763f3a68c47ef55873fc37207a4361cec5a3425ee84c",
+  "paths": [
+    "LICENSE",
+    "README.md",
+    "lib/cli/README.md",
+    "lib/cli/pyproject.toml",
+    "lib/cli/src",
+    "lib/crewai-core/README.md",
+    "lib/crewai-core/pyproject.toml",
+    "lib/crewai-core/src",
+    "lib/crewai-tools/README.md",
+    "lib/crewai-tools/pyproject.toml",
+    "lib/crewai-tools/src",
+    "lib/crewai/README.md",
+    "lib/crewai/pyproject.toml",
+    "lib/crewai/src",
+    "pyproject.toml",
+    "uv.lock"
+  ]
+}

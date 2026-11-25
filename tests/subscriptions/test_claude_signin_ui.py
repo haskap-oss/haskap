@@ -217,6 +217,11 @@ def test_sign_in_with_claude_through_the_card_then_help_and_sign_out(claude, jou
         assert _not_connected(page)
         row = _text(page, "connect-row-claude-code")
         assert "Signed out." in row and "Claude ended" not in row, row
+        # Said there too when the page's own read had moved it before the sign-out's redraw did
+        # (the line then has no card to say it on), and once.
+        said = page.js("""const row = await refreshRoutes('claude-code', 'Said late.');
+            return [row && row.id, [...document.querySelectorAll('#msg-claude-code')].map(x => x.textContent)]""")
+        assert said == ["connect-row-claude-code", ["Said late."]], said
         page.click("#connect-claude-code")
         assert "Sign in with Claude" in _pop(page)["text"]
         assert world.revoked and si.account() is None

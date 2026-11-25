@@ -414,7 +414,11 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict,
     except ValueError as exc:
         return _failed(f"the catalog cannot be read: {exc}")
     if e is None:
-        return _failed(f"there is no catalog entry {entry_id!r}")
+        # (One the catalog no longer has is said so, by name: harness.entries.leftovers.)
+        from harness.entries import leftovers
+
+        return _failed(f"there is no catalog entry {entry_id!r}" if entry_id not in leftovers.RETIRED
+                       else leftovers.gone(entry_id))
     m = e.manifest
     if node.type == "agent" and m.kind != "host-agent":
         return _failed(f"{m.name} is not a host agent (its kind is {m.kind})")
@@ -498,25 +502,6 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict,
         # visit of this one, keep the model the person chose.
         chosen = _moved["model"]
     route, model = (chosen.split("/", 1)[0], chosen) if chosen else (run.route, run.model)
-    if True:
-        # A plan that mixes models: a step whose agent cannot use its model (Codex on a Claude
-        # key, say, whether the run's model or one chosen for the step) runs on the run's
-        # other model, or another connected one, that it can (harness.host.step_model); said
-        # in the run's Chat. None: the step runs as given and its entry says why it cannot.
-        from harness.host import step_model
-
-        if not step_model.speaks(m, model):
-            alt = step_model.alternative(m, pool=[run.second_model, *run.reviewers])
-            if alt:
-                from harness.host import refusals
-
-                said = (f"{m.name} cannot use {refusals.model_name(model)}, so this step runs "
-                        f"on {refusals.model_name(alt)}.")
-                run.record(events.HostStepMoved(node=node.id, visit=visit, entry=entry_id,
-                                                from_model=model, to_model=alt,
-                                                reason=f"{m.name} cannot use {model}",
-                                                how="model", words=said))
-                route, model = alt.split("/", 1)[0], alt
     limit = (mods.of(run, "time_limit", node.id) or {}).get("seconds")
     cap = mods.of(run, "spending_cap", node.id)
     stops = tuple(s for s in [(mods.of(run, "checkpoint", node.id) or {}).get("after_own")] if s)
@@ -528,9 +513,7 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict,
         if mine_seconds:
             limit = min(int(limit), mine_seconds) if limit else mine_seconds
         if mine_requests:
-            cap = dict(cap or {})
-            cap["max_requests"] = min(int(cap.get("max_requests") or mine_requests),
-                                      mine_requests)
+            cap = {**dict(cap or {}), "at_most": mine_requests}
         notes = "\n\n".join(x for x in (mine_notes.strip(), notes.strip()) if x)
     oid = journal_mod.op_id(root_run_id=run.run_id, phase="host", state=node.id,
                             iteration=visit, kind="entry",

@@ -17,15 +17,14 @@
 # mirror is set (harness.runtime.mirror), the same commit is fetched from the mirror, and
 # accepted by the same tree hash.
 #
-# A vendor with no licensed repository at all (Valve's SteamCMD, Google's Android SDK: programs
-# published only as downloads, under the vendor's own terms) has a "vendor terms" record instead
+# A vendor with no licensed repository at all (Google's Android SDK: programs published
+# only as downloads, under the vendor's own terms) has a "vendor terms" record instead
 # (VENDOR_TERMS, only in nonfree_upstream/): the terms' URL, how the terms' text is taken from
-# that page (``extract``: the page whole, the text of one XML element, or one HTML element by its
-# id), the sha256 of that text and the date the vendor gives it, and no commit. Its folder holds
-# that text alone (TERMS.txt, or TERMS.html for an HTML element), fetched from the URL by
-# ``restore`` and kept only when its sha256 is the record's: the terms an entry is used under are
-# the ones pinned, and a vendor who changes them is found (the restore is refused), never
-# followed. scripts/upstream_import.py --vendor-terms writes one.
+# that page (``extract``: the page whole, or the text of one XML element), the sha256 of that
+# text and the date the vendor gives it, and no commit. Its folder holds that text alone
+# (TERMS.txt), fetched from the URL by ``restore`` and kept only when its sha256 is the record's:
+# the terms an entry is used under are the ones pinned, and a vendor who changes them is found
+# (the restore is refused), never followed. scripts/upstream_import.py --vendor-terms writes one.
 #
 # The tree hash covers every regular file and symlink under the folder except the record
 # (sorted relative path, file mode's executable bit, and the sha256 of the content or the
@@ -51,6 +50,12 @@ RECORD = ".haskap-upstream.json"
 CATALOG = "catalog_upstream"
 SYSTEM = "system_upstream"
 NONFREE = "nonfree_upstream"
+# Set by the app's launcher to a folder in its data, where a bundled checkout that keeps only
+# the record has the record copied and the source fetched beside it. Defined here (this module
+# is free of third-party imports) so bootstrap-stage code — scripts/upstream_restore.py, run
+# before the environment has PyYAML — can read it without importing harness.entries.registry.
+# harness.entries.registry re-exports it.
+UPSTREAM_ROOT_ENV = "HASKAP_UPSTREAM_ROOT"
 FOLDERS = (CATALOG, SYSTEM, NONFREE)
 FIELDS = ("repo", "commit", "tag", "licence", "imported", "tree_sha256")
 # The kind of a vendor terms record (see the header) and the fields of its "terms".
@@ -133,13 +138,10 @@ def write_terms_record(root: Path, *, terms: dict, licence: str, imported: str) 
 
 
 # Returns: The text ``extract`` takes from page ``page`` (bytes), as bytes: the page whole
-#   ({"whole": true}); the text of the one XML element of tag "xml_element" whose id attribute
-#   is "id" (Google's <license id="android-sdk-license"> in repository2-3.xml); or the inner HTML
-#   of the one element whose id is "html_id" (Valve's <div id="ssa_body">), as the page has it.
+#   ({"whole": true}), or the text of the one XML element of tag "xml_element" whose id
+#   attribute is "id" (Google's <license id="android-sdk-license"> in repository2-3.xml).
 # Errors: ValueError when the extract is not one of those, or does not find exactly one.
 def extract_terms(page: bytes, extract: dict) -> bytes:
-    import re
-
     if extract == {"whole": True}:
         return page
     if set(extract) == {"xml_element", "id"}:
@@ -155,28 +157,13 @@ def extract_terms(page: bytes, extract: dict) -> bytes:
             raise ValueError(f"the terms page has {len(found)} <{extract['xml_element']} "
                              f"id={extract['id']!r}> elements, not one")
         return (found[0].text or "").encode("utf-8")
-    if set(extract) == {"html_id"}:
-        text = page.decode("utf-8")
-        want = str(extract["html_id"])
-        opened = list(re.finditer(rf'<(\w+)\b[^>]*\bid="{re.escape(want)}"[^>]*>', text))
-        if len(opened) != 1:
-            raise ValueError(f"the terms page has {len(opened)} elements with id {want!r}, "
-                             "not one")
-        tag, start = opened[0].group(1), opened[0].end()
-        depth = 1
-        for m in re.finditer(rf"<(/?){tag}\b[^>]*>", text[start:], re.IGNORECASE):
-            depth += -1 if m.group(1) else 1
-            if depth == 0:
-                return text[start:start + m.start()].encode("utf-8")
-        raise ValueError(f"the element with id {want!r} is not closed")
-    raise ValueError(f"no such terms extract: {extract!r} (whole; xml_element and id; or "
-                     "html_id)")
+    raise ValueError(f"no such terms extract: {extract!r} (whole; or xml_element and "
+                     "id)")
 
 
-# Returns: The terms text's file name for ``extract``: TERMS.html for an HTML element, else
-#   TERMS.txt.
+# Returns: The terms text's file name for ``extract``.
 def terms_file(extract: dict) -> str:
-    return "TERMS.html" if "html_id" in extract else "TERMS.txt"
+    return "TERMS.txt"
 
 
 # Fetches ``url`` (https only, at most MAX_TERMS_PAGE) and takes its terms text (extract_terms).

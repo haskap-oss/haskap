@@ -1,6 +1,7 @@
 # tests/entries/test_pack_containers.py
-# Purpose: A skill pack's container tools (manifest pack.container_tools: Manim's `manim`,
-#   MLT's `melt`): programs its host agent calls by name that run on the pack's pinned images
+# Purpose: A skill pack's container tools (manifest pack.container_tools:
+#   MLT's `melt`, `ffmpeg`, `ffprobe`): programs its host agent calls by name that run on the
+#   pack's pinned images
 #   through Haskap's container engine, not in the host's jail.
 #   * the manifest holds them to the pack's own pinned engine_images, a program path in the
 #     image, read-only mounts of its installation in a place of their own, and no setting of
@@ -31,16 +32,19 @@ from tests.entries.test_sandbox_needs import _digest, _FakeRegistry
 
 # ------------------------------------------------------------------ the manifest
 
-def _manim_doc() -> dict:
-    return yaml.safe_load((registry.get("manim").adapter_dir / "manifest.yaml").read_text())
+IMAGE = "docker.io/mltframework/melt"
+
+
+def _mlt_doc() -> dict:
+    return yaml.safe_load((registry.get("mlt").adapter_dir / "manifest.yaml").read_text())
 
 
 def _tool(d: dict) -> dict:
-    return d["pack"]["container_tools"]["manim"]
+    return d["pack"]["container_tools"]["melt"]
 
 
-def test_the_manim_manifest_holds():
-    e = registry.get("manim")
+def test_the_mlt_manifest_holds():
+    e = registry.get("mlt")
     assert e.manifest.pack.container_tools and packs.problems(e) == []
 
 
@@ -52,7 +56,7 @@ def test_the_manim_manifest_holds():
     (lambda d: _tool(d).update(image="docker.io/library/other"),
      "not one of its sandbox.engine_images"),
     # A program path in the image.
-    (lambda d: _tool(d).update(argv=["manim"]), "absolute path"),
+    (lambda d: _tool(d).update(argv=["melt"]), "absolute path"),
     # Never a setting of Haskap's, a path, a proxy or a key.
     (lambda d: _tool(d).update(env={"LD_PRELOAD": "x"}), "env"),
     (lambda d: _tool(d).update(env={"PATH": "/x"}), "env"),
@@ -60,16 +64,14 @@ def test_the_manim_manifest_holds():
     (lambda d: _tool(d).update(env={"HASKAP_X": "x"}), "env"),
     # Its read-only folders go in a place of their own, never over a system place, and come
     # from its installation.
-    (lambda d: _tool(d).update(mounts={"/usr/lib": "texmf"}), "system place"),
+    (lambda d: _tool(d).update(mounts={"/usr/lib": "x"}), "system place"),
     (lambda d: _tool(d).update(mounts={"/opt/x": "../x"}), "inside"),
-    # A mount needs an installation to mount from.
-    (lambda d: d.update(install={"method": "none"}), "installs"),
     # A name of its own.
     (lambda d: d["pack"]["container_tools"].update({"Bad Name": {
-        "image": "docker.io/manimcommunity/manim", "argv": ["/x"]}}), "command name"),
+        "image": IMAGE, "argv": ["/x"]}}), "command name"),
 ])
 def test_a_container_tool_is_held_to_the_packs_pinned_images(change, why):
-    doc = _manim_doc()
+    doc = _mlt_doc()
     change(doc)
     with pytest.raises(ValueError, match=why):
         manifest.EntryManifest.model_validate(doc)
@@ -86,9 +88,6 @@ def test_the_broker_gives_only_the_runs_own_writable_places_and_no_way_out(tmp_p
     monkeypatch.setattr(container, "problem", lambda: "")
     monkeypatch.setattr(memory_limit, "problem", lambda: "")
     monkeypatch.setattr(container, "installed", lambda pin: (tmp_path, {}))
-    texmf = [(tmp_path / "texmf", "/opt/haskap-texmf", True)]
-    monkeypatch.setattr(packs, "container_mounts",
-                        lambda pack: {"docker.io/manimcommunity/manim": texmf})
     got = {}
 
     class _Engine:
@@ -98,24 +97,25 @@ def test_the_broker_gives_only_the_runs_own_writable_places_and_no_way_out(tmp_p
     monkeypatch.setattr(container_engine, "Engine", _Engine)
     b = broker.Broker(tmp_path / "b.sock", private_tmp=tmp_path, writable=[run])
     covers = [("--tmpfs", str(ws / ".agents")), ("--remount-ro", str(ws / ".agents"))]
-    manim = registry.get("manim")
-    b._pack_engine_for(manim, "", [(ws, ws), (signin, signin)], covers)
-    assert got["images"] == {"docker.io/manimcommunity/manim":
-                             manim.manifest.sandbox.engine_images[0].digest}
+    mlt = registry.get("mlt")
+    b._pack_engine_for(mlt, "", [(ws, ws), (signin, signin)], covers)
+    assert got["images"] == {IMAGE: mlt.manifest.sandbox.engine_images[0].digest}
     # The working copy (the run's own), never the plan's sign-in outside the run.
     assert got["binds"] == [(ws, str(ws), False)]
     assert got["covers"] == covers and got["way_out"] is None
-    assert got["memory_mb"] == 4096 and got["work"] == run / "container-engine" / "manim"
-    # The pack's read-only TeX tree, in its image's containers only.
-    assert got["image_binds"] == {"docker.io/manimcommunity/manim": texmf}
+    assert got["memory_mb"] == mlt.manifest.compute.memory_mb
+    assert got["work"] == run / "container-engine" / "mlt"
+    # It mounts nothing of its installation into its containers.
+    assert got["image_binds"] == {}
 
 
 def test_the_broker_links_each_container_tool_to_the_container_tool():
-    _pack, mounts = broker._pack_tool_mounts({"pack": "manim"}, None)
+    _pack, mounts = broker._pack_tool_mounts({"pack": "mlt"}, None)
     tool = str(packs.CONTAINER_TOOL)
     assert ("--ro-bind", tool, tool) in mounts
     links = {m[2] for m in mounts if m[0] == "--symlink" and m[1] == tool}
-    assert links == {f"{packs.TOOLS_INSIDE}/manim"}
+    assert links == {f"{packs.TOOLS_INSIDE}/melt", f"{packs.TOOLS_INSIDE}/ffmpeg",
+                     f"{packs.TOOLS_INSIDE}/ffprobe"}
     assert os.access(packs.CONTAINER_TOOL, os.X_OK)
 
 

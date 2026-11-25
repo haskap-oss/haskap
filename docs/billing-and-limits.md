@@ -55,8 +55,19 @@ whichever run or conversation sends it (`harness/runtime/key_spend_cap.py`).
 Nothing is capped until you set it. A request is refused before it is sent
 when what was spent today plus the most it can cost would pass the cap.
 Requests admitted at the same moment in different runs can together pass it
-by at most their own bounds. A cap file that cannot be read caps at $0. Plans
-are never capped here.
+by at most their own bounds (paid web searches are counted at once, below). A cap
+file that cannot be read caps at $0. Plans are never capped here.
+
+### Paid web search
+
+Off until you turn it on in **Settings > Models**. A web search is then billed to
+an API key when no connected plan can search. It counts toward the run's spending
+limit (or the conversation's) and the spending cap above. Each search holds an
+estimate of its cost against both before it is sent, and is charged its real cost
+once its answer reports it. A search already on its way can cost more than it held
+and end slightly over a limit; no further search is sent then. The run's page says
+how many searches ran, on which key, and what each cost
+([research.md](research.md#paid-search)).
 
 ## Request limits
 
@@ -67,6 +78,41 @@ request outside a live grant is refused. On subscription clients that call
 their provider directly, the client's own step or turn limit holds each turn
 to its grant where the registry records one (`request_bound` in
 `harness/catalog/models.yaml`).
+
+### Model requests per run
+
+How many model requests one run of a catalog entry may make. You choose between three:
+
+* **Recommended**: the entry's own number, from its adapter. Claude Code, goose and OpenHands
+  60, browser-use 25, crewAI 100, Gas City 250, Gas Town 80, and Ralph Orchestrator 40 for each
+  turn of one of its agents. Every other entry recommends no limit of requests.
+* **A number**, from 1 to 1,000,000.
+* **No limit**. Haskap asks you to confirm it first, because scheduled and Full auto runs go on
+  with nobody watching. A plan whose run has no limit says so.
+
+Set it for every entry in **Settings > Models**, under **Usage and spending**, or for one entry in
+**Catalog > View workflow** (which starts as **Default**, the one in Settings). A number in Settings
+replaces every entry's recommended one; an entry's own choice wins over it. A step's own spending
+cap wins over both, higher or lower, and may be "none". A skill pack uses its own choice, then its
+host agent's. A saved agent's own limit only ever lowers the result. An adapter recommends a number
+and never caps yours.
+
+A number is held at Haskap's model proxy for every entry that calls a model, and by Haskap's own
+count where an entry's requests go through Claude Code's sign-in (Claude Code, Gas City, Bernstein
+and Ralph Orchestrator on a Claude plan). That count is the whole run's: every agent, in parallel
+or resumed, with a resumed session's earlier messages counted once. Each session reports after a
+tool call and when it ends, so a few requests already under way can pass the number before the run
+stops. Bernstein and Ralph stop their own agents there and keep what they made: Bernstein each
+attempt's change in its record (none is applied), Ralph's build its changes so far and its review
+the reviews written. A run on two connections counts both together.
+
+A run that stops at its limit names it and where to raise it. Time limits, the spending limit and
+a step's dollar cap hold whatever you choose, as do limits that are part of how an entry works
+(Gas City's 2 beads, Ralph's iterations).
+
+The choice is kept in `run-requests.json` with the other request settings
+(`harness/runtime/request_limit.py`) and handed to sandboxed runs. A saved value Haskap cannot
+read counts as Recommended, never as no limit.
 
 ### Sessions at the same time
 

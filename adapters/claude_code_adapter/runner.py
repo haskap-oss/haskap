@@ -14,7 +14,7 @@
 #   against the same bound: a meter hook (adapters/_shared/injail/meter_hook.py, on every
 #   PostToolUse, Stop and SubagentStop) reports every request of the session and of each
 #   sub-agent to Haskap's meter outside the jail (harness.entries.meter_service), which stops
-#   the run past MAX_TURNS requests in all (LaunchPlan.meter_bound); --max-turns still bounds
+#   the run past its request limit in all (LaunchPlan.meter_bound); --max-turns still bounds
 #   its own loop.
 #   On a Claude plan it uses its own sign-in (Claude Code's configuration folder, bound in by
 #   the broker; Haskap never reads it) and reaches only Anthropic through the run's allow-list
@@ -74,7 +74,8 @@ import json
 from pathlib import Path
 
 from adapters._shared import model_env, skills
-from harness.entries.contract import LaunchPlan, Outcome, OutputFile
+from harness.entries.contract import LaunchPlan, Outcome, OutputFile, request_bound
+from harness.runtime import request_limit
 
 HERE = Path(__file__).resolve().parent
 HOOK_TIMEOUT = 120
@@ -88,9 +89,6 @@ TOOLS = ("Bash", "Read", "Edit", "Write", "MultiEdit", "Glob", "Grep", "LS", "No
 # Off whatever the mode, for it and its sub-agents: its own web search and fetch (the run's
 # search and pages are through Haskap, and its sandbox reaches no web).
 DENIED = ("WebSearch", "WebFetch")
-# The most model requests one run of it may make unless the run says otherwise: its own loop's
-# turn limit, and the bound of Haskap's meter on its requests and its sub-agents' together.
-MAX_TURNS = 60
 METER_HOOK = "meter_hook.py"
 # The documented switch that turns its built-in sub-agents off (harness.subscription
 # .claude_code.QUIET sets it for Haskap's own sessions): left out here.
@@ -156,6 +154,7 @@ class _Runner:
     client_env = CLIENT_ENV
 
     def prepare(self, ctx):
+        from harness.entries import packs
         from harness.subscription import claude_code as cc
         from harness.subscription import claude_runtime
 
@@ -206,6 +205,10 @@ class _Runner:
             # pinned source, as the plugin ships them (harness.entries.packs.plugin_parts).
             pack_ro = (*pack_ro, *skills.link_plugin_parts(ctx.pack, plugin, shared))
             tools, pack_args = (*TOOLS, "Skill"), ["--plugin-dir", str(plugin)]
+            # A skill may name tools beyond Haskap's (its allowed-tools): its question tool,
+            # which needs a terminal, stays refused (Haskap's own ask tool asks the person).
+            if packs.skills_name(ctx.skills, "allowed-tools", "AskUserQuestion"):
+                denied = (*DENIED, "AskUserQuestion")
             if made is not None:
                 pack_ro = (*pack_ro, *made.ro)
                 for folder in made.folders:
@@ -245,7 +248,8 @@ class _Runner:
                  "--setting-sources", "", "--settings", json.dumps(settings),
                  *mcp_args[:2], "--strict-mcp-config", "--permission-mode", "dontAsk",
                  "--allowedTools", ",".join(tools), "--disallowedTools", ",".join(denied),
-                 "--max-turns", str(MAX_TURNS), *pack_args, *_notes_args(ctx),
+                 *(["--max-turns", str(bound)] if (bound := request_bound(ctx)) else []),
+                 *pack_args, *_notes_args(ctx),
                  *_library_args(ctx)]
         # Its stream (every message with its usage) kept whole in its scratch for
         # ``interpret``: a shell started as `exec`, the arguments passed as arguments.
@@ -292,6 +296,12 @@ class _Runner:
                # (adapters/_shared/ask_tool.py): MCP_TOOL_TIMEOUT, in milliseconds.
                **({"MCP_TOOL_TIMEOUT": str(_ask_timeout_ms())}
                   if any(a.startswith("mcp__haskap-ask__") for a in mcp_args) else {})}
+        if packs.skills_name(ctx.skills, "model"):
+            # A skill may name a model for itself ("model: sonnet"): each such name is the run's
+            # model, so no skill moves the run to another.
+            env.update(dict.fromkeys(("ANTHROPIC_DEFAULT_HAIKU_MODEL",
+                                      "ANTHROPIC_DEFAULT_SONNET_MODEL",
+                                      "ANTHROPIC_DEFAULT_OPUS_MODEL"), bare))
         rw = [ctx.workspace, ctx.outputs_dir, ctx.scratch]
         if plan:
             config = cc.config_dir()
@@ -306,15 +316,23 @@ class _Runner:
             (ctx.scratch / "config").mkdir(parents=True, exist_ok=True)
             env.update(model_env.for_manifest(ctx))
             if ctx.entry.manifest.models.connections.get(ctx.connection) == "rehost" \
-                    or model_env.chat_only(ctx):
-                # Re-hosted on another plan, or translated onto a key whose provider speaks
-                # only Chat Completions (the GLM API, the Kimi Platform, the Qwen API): its
-                # side requests (titles, summaries) go to the same model, not to a Claude
-                # model that connection does not serve.
+                    or model_env.translated(ctx):
+                # Re-hosted on another plan, or translated onto a provider that does not speak
+                # Messages (an OpenAI key, the GLM API, the Kimi Platform): its side requests
+                # (titles, summaries) go to the same model, not to a Claude model that
+                # connection does not serve.
                 env.update({k: bare for k in ("ANTHROPIC_SMALL_FAST_MODEL",
                                               "ANTHROPIC_DEFAULT_HAIKU_MODEL",
                                               "ANTHROPIC_DEFAULT_SONNET_MODEL",
                                               "ANTHROPIC_DEFAULT_OPUS_MODEL")})
+            if not ctx.model.startswith("anthropic/"):
+                # A model it does not know it takes to have a window of a million tokens, so
+                # it would not compact before a smaller one is full (a local server's 32k):
+                # told the model's own (CLAUDE_CODE_MAX_CONTEXT_TOKENS, which the pinned
+                # 2.1.328 reports back as the model's contextWindow).
+                window = model_env.context_window(ctx)
+                if window:
+                    env["CLAUDE_CODE_MAX_CONTEXT_TOKENS"] = str(window)
         # The plugin folder naming the skills offered is read-only to it, so it cannot add a
         # skill (or a hook, a command, an agent) to it while it runs.
         # On a Mac the pinned Claude Code is Haskap's own copy under the person's home
@@ -326,7 +344,7 @@ class _Runner:
                           sealed=((ctx.scratch / PACK_PLUGIN,
                                    *((ctx.scratch / PACK_PLUGINS,) if made is not None else ()))
                                   if ctx.skills else ()),
-                          meter_bound=MAX_TURNS)
+                          meter_bound=request_bound(ctx) or request_limit.NO_LIMIT)
 
     def interpret(self, ctx, returncode, outputs, problems):
         result = _result(ctx.scratch / STREAM)

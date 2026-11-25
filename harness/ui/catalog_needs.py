@@ -1,20 +1,21 @@
 # harness/ui/catalog_needs.py
 # Purpose: What each catalog entry can't work without, in short plain words for its card's
 #   amber "!" badge and View workflow's "Needs from you before it can run" box ("Needs from
-#   you: a Unity account", "Needs from you: accept the Android SDK licence", "This computer
-#   needs a GPU"), each with whether it is met now ("✓ Unity account connected") and what
-#   Haskap holds back until it is ("Haskap won't start a plan that uses Unity until this is
+#   you: a Steam account", "Needs from you: accept the Android SDK licence", "This computer
+#   needs a GPU"), each with whether it is met now ("✓ Steam account connected") and what
+#   Haskap holds back until it is ("Haskap won't start a plan that uses SteamCMD until this is
 #   done."); the optional line of what one of its features needs, which is not a need of the
 #   whole entry ("Messaging from your phone needs a Telegram bot, Discord bot or Slack app"),
-#   with where that feature is once one is connected; and the catalog's order: entries with
+#   with where that feature is once one is connected, and of which plans and keys can search the web for
+#   an entry or one of Haskap's agents that searches through Haskap (search_need); and the catalog's order: entries with
 #   no hard requirement first, then those with one, each part by GitHub stars, most first.
 # Used by: harness.ui.entries_routes (card: "needs" and "feature_needs", drawn by
-#   page/catalog.js; catalog: the order of every shelf and group), tests/ui/test_catalog_needs.py,
+#   page/catalog.js; catalog: the order of every shelf and group), harness.ui.agents_page (a
+#   guest's feature_needs, drawn by the same code), tests/ui/test_catalog_needs.py,
 #   tests/ui/test_catalog_needs_ui.py.
 #
 # A hard requirement is one the entry's manifest declares it cannot work without: its own
-# sign-in with its vendor when required (pack.account.required: Unity, SteamCMD, Burp Suite), an
-# account its main work needs (account_use required), a licence the person accepts before it is
+# sign-in with its vendor when required (pack.account.required: Impeccable), an# account its main work needs (account_use required), a licence the person accepts before it is
 # installed (install.accept: the Android SDK), a GPU it is refused without (compute.gpu
 # "required" or sandbox.needs "gpu"), and a display, container or browser its sandbox needs that
 # this computer can't give (the same needs that turn Install off, entries_routes._BLOCKING_NEEDS).
@@ -57,7 +58,7 @@ def _or(xs: list[str]) -> str:
     return xs[0] if len(xs) == 1 else ", ".join(xs[:-1]) + " or " + xs[-1]
 
 
-# Returns: ``s`` with its first letter in capitals ("A Unity account").
+# Returns: ``s`` with its first letter in capitals ("A Steam account").
 def _cap(s: str) -> str:
     return s[:1].upper() + s[1:]
 
@@ -65,14 +66,14 @@ def _cap(s: str) -> str:
 # Returns: Every hard requirement of manifest ``m``, in the order its card shows them: [{"kind"
 #   ("signin" | "account" | "licence" | "gpu" | "computer"), "from_you" (the person gives it:
 #   a sign-in, an account, a licence accepted; a GPU or what the computer can't give is not),
-#   "text" (the badge: "Needs from you: a Unity account", "This computer needs a GPU"), "thing"
-#   (the row in View workflow's box: "A Unity account", "Accept the Android SDK licence"),
-#   "met" (it is met now), "done" (met: "✓ Unity account connected"; "" for a kind that is
+#   "text" (the badge: "Needs from you: a Steam account", "This computer needs a GPU"), "thing"
+#   (the row in View workflow's box: "A Steam account", "Accept the Android SDK licence"),
+#   "met" (it is met now), "done" (met: "✓ Steam account connected"; "" for a kind that is
 #   never met here), "until" (what Haskap holds back until it is met: "Haskap won't start a
-#   plan that uses Unity until this is done."), "account" (an account's id; account only)}];
+#   plan that uses SteamCMD until this is done."), "account" (an account's id; account only)}];
 #   [] for an entry that needs nothing.
 #   signin: its card's own vendor sign-in (harness.entries.vendor_signins.card) or None;
-#   licence: {"title", "accepted"} of the licence it asks accepted, or None; accounts: its card's
+#   licence: {"title", "accepted", "name" (whose it is)} of the licence it asks accepted, or None; accounts: its card's
 #   accounts ({"id", "name", "connected", "required"}); cannot_give: the words of each need its
 #   sandbox has that this computer can't give ("a virtual display"); gpu_here: whether this
 #   computer has a GPU, for an entry that needs one.
@@ -101,12 +102,16 @@ def needs_of(m, *, signin: dict | None = None, licence: dict | None = None,
                     "done": f"✓ {thing} connected", "until": plan,
                     "account": str(a.get("id") or "")})
     if licence is not None:
+        # Its own, or the vendor program's it needs (Android Skills': Google's Android SDK's).
+        whose = str(licence.get("name") or m.name)
         out.append({"kind": "licence", "from_you": True,
-                    "text": f"Needs from you: accept the {m.name} licence",
-                    "thing": f"Accept the {m.name} licence",
+                    "text": f"Needs from you: accept the {whose} licence",
+                    "thing": f"Accept the {whose} licence",
                     "met": bool(licence.get("accepted")),
-                    "done": f"✓ {m.name} licence accepted",
-                    "until": f"Haskap won't install {m.name} until its licence is accepted."})
+                    "done": f"✓ {whose} licence accepted",
+                    "until": (f"Haskap won't install {m.name} until its licence is accepted."
+                              if whose == m.name else f"Haskap won't install {m.name} until "
+                              f"the {whose} licence is accepted.")})
     if needs.gpu_mode(m) == "required":
         out.append({"kind": "gpu", "from_you": False, "text": "This computer needs a GPU",
                     "thing": "A GPU on this computer", "met": bool(gpu_here),
@@ -131,12 +136,15 @@ def needs_of(m, *, signin: dict | None = None, licence: dict | None = None,
 #   has to do next: "connect" a bot, "choose" who may use one, "turn_on" its service, or "")}],
 #   one per service entry
 #   point that runs once any one of its accounts is connected (service_accounts), built from
-#   its manifest (service_does, service_accounts). accounts: its card's accounts ({"id",
-#   "name", "connected", "needs_who"}); installed: the entry is installed here (a service runs
-#   only for an installed entry, harness.entries.services.services); on: {entry point id:
-#   whether the person left its service on (services.choice)}, on when not said.
-def feature_needs_of(m, accounts=(), *, installed: bool = False, on: dict | None = None
-                     ) -> list[dict]:
+#   its manifest (service_does, service_accounts), then, for one that searches the web through
+#   Haskap (network.search: haskap), its search's (search_need). accounts: its card's accounts
+#   ({"id", "name", "connected", "needs_who"}); installed: the entry is installed here (a service
+#   runs only for an installed entry, harness.entries.services.services); on: {entry point id:
+#   whether the person left its service on (services.choice)}, on when not said; search: the
+#   plans that can search (harness.entries.search_service.plans); paid: the API keys that can
+#   (search_service.ways; None: not said).
+def feature_needs_of(m, accounts=(), *, installed: bool = False, on: dict | None = None,
+                     search=(), paid: dict | None = None) -> list[dict]:
     from harness.entries import accounts as known
 
     got = {a.get("id"): a for a in accounts or ()}
@@ -174,7 +182,48 @@ def feature_needs_of(m, accounts=(), *, installed: bool = False, on: dict | None
                     "setup": ("turn_on" if off else "") if connected
                     else "choose" if waiting else "connect",
                     "done": f"✓ {does}: {', '.join(connected)} connected" if connected else ""})
+    if search and m.network.search == "haskap":
+        out.append(search_need(short, search, required=m.network.search_required, paid=paid))
     return out
+
+
+# Returns: The line of what web search through Haskap needs, as a feature need's
+#   (feature_needs_of): {"kind": "feature", "text", "without" ("Hermes works without it"),
+#   "accounts": [], "met" (a plan that can search is connected), "done" ("✓ Web search: Claude plan
+#   connected"), "state": "", "setup" ("plan": connected in Settings, Models; "paid": Paid web
+#   search there; "" once met), "bills" (a search now is billed to a key)}, with "optional": False
+#   (and "the Researcher can't answer without it") for one that does nothing without search (``required``),
+#   said without "Optional". The text, from the routes (``paid``, search_service.ways):
+#   on a key            "Web search bills your OpenAI API key: $10 per 1,000 searches, plus tokens"
+#   a key, off          "Web search needs a ChatGPT, Claude, Kimi Code or GLM Coding plan, or paid
+#                       web search turned on (your OpenAI API key: $10 per 1,000 searches, plus
+#                       tokens)"
+#   neither             "Web search needs a ChatGPT, Claude, Kimi Code or GLM Coding plan, or paid
+#                       web search on an Anthropic, GLM, Kimi, OpenAI or OpenRouter key"
+#   name: what searches ("Hermes", "Researcher"); plans: search_service.plans.
+def search_need(name: str, plans, *, required: bool = False, paid: dict | None = None) -> dict:
+    connected = [p["name"] for p in plans if p.get("available")]
+    paid = paid or {}
+    key = paid.get("using") if not connected else None
+    could = paid.get("could") if not connected and not paid.get("on") else None
+    text = f"Web search needs {_a(_or([p['name'] for p in plans]))} plan"
+    setup = "" if connected else "plan"
+    if key:
+        text = f"Web search bills your {key['name']} key: {key['words']}"
+        setup = "paid"
+    elif could:
+        text += (f", or paid web search turned on (your {could['name']} key: {could['words']})")
+        setup = "paid"
+    elif paid.get("supported"):
+        names = [n.removesuffix(" API") for n in paid["supported"]]
+        text += f", or paid web search on {_a(_or(names))} key"
+    return {"kind": "feature", "text": text,
+            "without": f"{name} can't answer without it" if required
+            else f"{name} works without it",
+            "accounts": [], "met": bool(connected), "state": "", "setup": setup,
+            "bills": bool(key),
+            "done": f"✓ Web search: {_or(connected)} plan connected" if connected else "",
+            **({"optional": False} if required else {})}
 
 
 # Returns: ``ids`` in the catalog's order: those with no hard requirement first, then those with

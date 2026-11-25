@@ -311,8 +311,11 @@ class HostWorkflowError(ValueError):
 # Returns: The workflow parsed from data and checked (problems()).
 # Errors: HostWorkflowError with every problem found (shape or graph).
 def parse(data: Any) -> HostWorkflow:
+    from harness.entries import registry
+
     try:
-        wf = HostWorkflow.model_validate(data)
+        # A node saved under an entry's old id is its replacement's (adapters/index.yaml).
+        wf = HostWorkflow.model_validate(registry.renamed_workflow(data))
     except ValueError as exc:
         raise HostWorkflowError([f"not a host workflow: {exc}"]) from exc
     found = problems(wf)

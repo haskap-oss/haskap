@@ -16,8 +16,9 @@
 #     start: Node, Codex, Kimi Code CLI, Claude Code, pnpm (the pinned
 #     toolchains), Google Chrome, the CAD tools (harness.cad.install; said
 #     ready, not installed or broken by harness.cad.runtime.preflight) and the
-#     document readers (harness.documents.install, .runtime) and tool search's model
-#     (harness.tool_search.install, .runtime; without it search matches keywords). Setup
+#     document readers (harness.documents.install, .runtime), tool search's model
+#     (harness.tool_search.install, .runtime; without it search matches keywords) and voice
+#     input (harness.voice: its engine and, on a fresh computer, the lightest model). Setup
 #     installs those through harness.runtime.toolchain_install; one that fails
 #     to install never fails the installation, and setup run again repairs it.
 #   * Configuration: the owner's sign-in steps (the email that carries sign-in
@@ -424,10 +425,24 @@ def _tool_search() -> Component:
                      .strip())
 
 
+# Returns: The voice input component (harness.voice.runtime.preflight: files only, nothing runs):
+#   ready, missing, or unavailable where the speech engine cannot run (no build for this computer,
+#   too little memory).
+def _voice() -> Component:
+    from harness.voice import runtime as voice_runtime
+
+    pre = voice_runtime.preflight()
+    state = {"ready": "ready", "not_installed": "missing"}.get(pre["state"], "unavailable")
+    return Component("voice", "Voice input", False, "Talking instead of typing, on this computer",
+                     state, "" if state == "ready" else pre["detail"],
+                     installable=state != "unavailable",
+                     version=f"{pre['engine']}, {pre['model']}" if state == "ready" else "")
+
+
 # Returns: Every component, required ones first.
 def components() -> list[Component]:
     return [_platform(), _git(), _sandbox(), _landlock(), *(_toolchain(c) for c in TOOLCHAINS),
-            _chrome(), _cad(), _documents(), _writing(), _tool_search()]
+            _chrome(), _cad(), _documents(), _writing(), _tool_search(), _voice()]
 
 
 # Returns: The required components that are not ready (from found, or from a
@@ -440,7 +455,8 @@ def missing_required(found: list[Component] | None = None) -> list[Component]:
 # pnpm when it is missing).
 # Inputs: wait applies to Claude Code only: seconds to wait for the Claude Code
 #   sessions Haskap started to finish first.
-# Returns: (installed, a line saying what happened). Installation failures
+# Returns: (installed, a line saying what happened). A part this computer cannot run
+#   (toolchain_install.CannotRun) is (True, the reason): left out, which is no failure. Installation failures
 #   (InstallError, OSError, URLError, SubprocessError) become (False, reason);
 #   other exceptions propagate.
 # Side effects: Downloads and installs files through
@@ -493,6 +509,8 @@ def install_component(cid: str, *, wait: float = 0) -> tuple[bool, str]:
                 return False, f"{cid}: needs the pinned uv first, which did not install ({line})"
     try:
         return True, fn()
+    except toolchain_install.CannotRun as exc:
+        return True, str(exc)
     except toolchain_install.InstallError as exc:
         return False, f"{cid}: {exc}"
     except (OSError, urllib.error.URLError, subprocess.SubprocessError) as exc:

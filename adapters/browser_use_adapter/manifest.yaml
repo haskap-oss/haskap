@@ -103,6 +103,10 @@ risk:
     - "Acts on public websites: reads pages, clicks, types and fills forms in a headless browser. Every page it opens must be at a public address, counts against the run's page-visit limit and is recorded."
     - "A login, a payment or a purchase is stopped before it happens and waits for your approval, every time, whatever your approval mode."
     - "Runs the Python its model writes, unchecked inside the sandbox; every program a cell starts is checked at the kernel first. The browser runs in a jail of its own, reached only through Haskap's relay."
+# The model requests recommended for one run (harness.runtime.request_limit): the person may
+# choose another number, or no limit. Its steps (max_steps), unless the task's first line says others.
+limits:
+  requests: 25
 tests:
   offline: [tests/entries/test_browser_relay.py, tests/entries/test_browser_use_adapter.py]
   live: [claude_sub, chatgpt_sub]

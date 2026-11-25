@@ -16,7 +16,9 @@
 # (install.reporting). A finished job is kept for this process's life, so a card can say
 # "Installed" or show its error with Try again; asking again after a failure queues it anew.
 # Uninstall (uninstall) removes one through the installer (install.uninstall), never while it is
-# being installed or a run uses it; its job is then dropped, so Install queues it anew.
+# being installed or a run uses it; its job is then dropped, so Install queues it anew. What is
+# left installed of an entry the catalog no longer has is removed by remove_leftover
+# (harness.entries.leftovers).
 
 from __future__ import annotations
 
@@ -88,6 +90,7 @@ class Installs:
         from harness.entries import install, registry, sizes
 
         try:
+            entry_id = registry.current(entry_id)
             e = registry.get(entry_id)
         except ValueError as exc:
             return 409, {"error": f"The catalog could not be read: {str(exc)[:300]}"}
@@ -116,7 +119,8 @@ class Installs:
             self.jobs[entry_id] = {"entry": entry_id, "name": e.manifest.name, "state": QUEUED,
                                    "phase": "Waiting for the install before it"
                                    if ahead else "Starting", "percent": None, "error": "",
-                                   "size": sizes.estimate(entry_id)["words"], "line": "",
+                                   "size": sizes.estimate(entry_id, here=True)["words"],
+                                   "line": "",
                                    "at": time.time()}
             if entry_id in self.order:
                 self.order.remove(entry_id)
@@ -141,6 +145,7 @@ class Installs:
         from harness.runtime.toolchain_install import InstallError
 
         try:
+            entry_id = registry.current(entry_id)
             e = registry.get(entry_id)
         except ValueError as exc:
             return 409, {"error": f"The catalog could not be read: {str(exc)[:300]}"}
@@ -242,9 +247,13 @@ class Installs:
         if why:
             self._set(entry_id, state=FAILED, error=why, phase="")
             return
-        expect = (sizes.data().get("entries") or {}).get(entry_id, {}).get("install") or 0
-        folder = install.install_dir(e).parent
-        before = {p.name for p in folder.iterdir()} if folder.is_dir() else set()
+        # Its own part and that of each vendor program it needs that is not here yet
+        # (pack.requires), each made in a folder of its own.
+        parts = [*install.missing_requirements(e), e]
+        rows = sizes.data().get("entries") or {}
+        expect = sum((rows.get(x.id) or {}).get("install") or 0 for x in parts)
+        folders = [install.install_dir(x).parent for x in parts]
+        before = {p for f in folders if f.is_dir() for p in f.iterdir()}
         stop = threading.Event()
         seen = {"download": 0.0}
 
@@ -258,8 +267,10 @@ class Installs:
         # Measures the installation being made against its measured size, until stopped.
         def follow() -> None:
             while not stop.wait(POLL):
-                made = [p / "env" for p in (folder.iterdir() if folder.is_dir() else ())
-                        if p.name not in before and p.name.startswith("tmp")]
+                # What is being made, and what of it this job has made already.
+                new = [p for f in folders if f.is_dir() for p in f.iterdir() if p not in before]
+                made = [p / "env" if p.name.startswith("tmp") else p for p in new
+                        if not p.name.startswith(".")]
                 share = (sizes.usage(made) / expect) if expect and made else 0.0
                 share = max(share, seen["download"] if not expect else 0.0)
                 pct = int(min(share, 0.99) * 100)
@@ -314,6 +325,22 @@ def uninstall(entry_id: str, in_use=()) -> tuple[int, dict]:
     return INSTALLS.uninstall(entry_id, in_use)
 
 
+# Removes what is left installed of entry ``entry_id`` that the catalog no longer has
+#   (harness.entries.leftovers.remove: its folder alone, and its data files nothing else needs).
+# Returns: (200, {"removed": its id}), or (409, {"error"}) said plainly when it is refused or
+#   could not be removed.
+def remove_leftover(entry_id: str) -> tuple[int, dict]:
+    from harness.entries import leftovers
+
+    try:
+        removed = leftovers.remove(entry_id)
+    except ValueError as exc:
+        return 409, {"error": str(exc)}
+    except OSError as exc:
+        return 409, {"error": f"It could not be removed: {exc.strerror or exc}."}
+    return 200, {"removed": removed.name}
+
+
 # Returns: INSTALLS.view(entry_id).
 def view(entry_id: str) -> dict | None:
     return INSTALLS.view(entry_id)
@@ -337,7 +364,8 @@ def state_of(e) -> dict:
     job = INSTALLS.view(e.id)
     state = "installed" if done else (job["state"] if job and job["state"] != INSTALLED
                                       else "not_installed")
-    return {"installed": done, "state": state, "size": sizes.estimate(e.id), "job": job}
+    return {"installed": done, "state": state,
+            "size": sizes.estimate(e.id, here=not done), "job": job}
 
 
 # Clears the queue (tests): no job is kept.

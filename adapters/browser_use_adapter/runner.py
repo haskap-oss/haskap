@@ -31,21 +31,21 @@ import re
 from pathlib import Path
 
 from adapters._shared import grant_env, model_env, search_env
-from harness.entries.contract import LaunchPlan, Outcome
+from harness.entries.contract import LaunchPlan, Outcome, request_bound
+from harness.runtime import request_limit
 
 HERE = Path(__file__).resolve().parent
-MAX_STEPS = 25
+# The most steps a task may ask for while the person leaves the limit at Recommended.
 MOST_STEPS = 100
 _STEPS = re.compile(r"^\s*steps:\s*(\d+)\s*$", re.IGNORECASE)
 
 
 # Returns: (the task, its max_steps) from the task's text: a first line ``steps: N``, if any,
-#   sets how many model turns it may take (1 to MOST_STEPS).
-def task_of(text: str) -> tuple[str, int]:
+#   sets how many model turns it may take (1 to ``most``); else ``steps``.
+def task_of(text: str, steps: int, most: int = MOST_STEPS) -> tuple[str, int]:
     lines = text.strip().splitlines()
-    steps = MAX_STEPS
     if lines and (m := _STEPS.match(lines[0])):
-        steps = max(1, min(int(m.group(1)), MOST_STEPS))
+        steps = max(1, min(int(m.group(1)), most))
         lines = lines[1:]
     return "\n".join(lines).strip(), steps
 
@@ -67,7 +67,10 @@ class _Runner:
         given = ctx.inputs.get("task")
         if given is None:
             raise ValueError("browser-use needs a task: what to do on which website")
-        task, steps = task_of(Path(given).read_text(encoding="utf-8"))
+        bound = request_bound(ctx) or request_limit.MAX
+        task, steps = task_of(Path(given).read_text(encoding="utf-8"), bound,
+                              MOST_STEPS if ctx.request_limit == request_limit.RECOMMENDED
+                              else bound)
         if not task:
             raise ValueError("the task is empty")
         ctx.scratch.mkdir(parents=True, exist_ok=True)

@@ -33,7 +33,7 @@
 #   {"packages", "source"}, raising ValueError with the reason for a refusal, and an entry point
 #   "extras" (a task: the request) that installs one in its jail; Setup checks, then Haskap
 #   runs that step as an install (extra_job says where it stands).
-#   A runner whose task can ask for one of its accounts (MoneyPrinterTurbo's "footage: pexels")
+#   A runner whose task can ask for one of its accounts (GPT Researcher's "images: modelslab")
 #   defines accounts_needed(task) -> [(account id, what for)], read through _adapter_module by
 #   harness.ui.plan_runs.task_accounts_missing, so a plan waits for it before Start.
 # Used by: harness.ui.entry_setup_routes (an entry's Setup, Settings' Installed entries row,

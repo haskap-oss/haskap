@@ -196,7 +196,8 @@ def test_provider_cards_say_each_routes_search(world, tmp_path):
             "Web search: included in your Claude subscription usage. "
             "Not yet confirmed for this sign-in.")
         assert lines["glm-coding"]["status"] == "disabled"
-        assert "only in a run you select it for" in lines["kimi"]["text"]
+        assert "billed to this key" in lines["kimi"]["text"]
+        assert "Paid web search is on" in lines["kimi"]["text"]
         assert world["searches"] == []
     finally:
         page.quit()

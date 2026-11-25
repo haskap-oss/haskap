@@ -1,0 +1,236 @@
+# adapters/claude_bughunter_adapter/manifest.yaml
+# Purpose: Claude-BugHunter: a bug-bounty and external red-team skill bundle
+#   (elementalsouls/Claude-BugHunter, Sachin Sharma), unmodified at its v2.1.0 release in
+#   catalog_upstream/claude-bughunter, run on a host agent.
+# Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.packs,
+#   harness.entries.run, tests/entries/test_skill_packs.py.
+#
+# A skill pack (harness.entries.packs): its 84 skills are offered read-only to a host agent
+# entry, which does the work under the host's adapter and Haskap's controls. It installs
+# nothing (its "cbh" helper CLI and its optional Burp MCP are not installed; the skills are
+# offered as the author ships them). Its code is MIT and its skill content is CC BY 4.0, both
+# free (harness.entries.areas: main); it is run unmodified.
+#
+# Offensive security: its skills direct the host agent to probe a live target for
+# vulnerabilities, the same shape as Strix (adapters/strix_adapter). It runs only against a
+# target the person confirms is their own app, or one they are authorized to test; its requests
+# reach only that target plus the model proxy (network target: app). Its risk tier (R3) says
+# what that means; its findings are written into the working copy, which the person reviews.
+schema: 1
+id: claude-bughunter
+name: Claude-BugHunter
+summary: >-
+  A bug-bounty and external red-team skill bundle: web and API vulnerability-class hunting
+  (SQLi, SSRF, RCE, SSTI, IDOR, auth, and more), enterprise platform attack chains, recon and
+  OSINT, and triage, validation and reporting — run on your coding agent against a target you
+  confirm is your own.
+outcome: Hunt my app for security vulnerabilities
+kind: skill-pack
+shelf: secure
+group: apps
+upstream:
+  repo: https://github.com/elementalsouls/Claude-BugHunter
+  commit: 6a2153d9932adf41fa4d7f5dee626047c5005a83
+  tag: v2.1.0
+  licence: MIT
+  licence_files: [LICENSE, LICENSE-CONTENT]
+  authors: Sachin Sharma (ElementalSoul)
+source:
+  path: catalog_upstream/claude-bughunter
+install:
+  method: none
+pack:
+  # Claude Code first: it is the Claude plan's own client; Codex is the ChatGPT plan's.
+  hosts: [claude-code, codex, opencode]
+  brief: brief.md
+  skills:
+    - {name: apk-redteam-pipeline, path: skills/apk-redteam-pipeline, risk: R3}
+    - {name: bb-local-toolkit, path: skills/bb-local-toolkit, risk: R2}
+    - {name: bb-methodology, path: skills/bb-methodology, risk: R1}
+    - {name: bug-bounty, path: skills/bug-bounty, risk: R2}
+    - {name: bugcrowd-reporting, path: skills/bugcrowd-reporting, risk: R1}
+    - {name: cloud-iam-deep, path: skills/cloud-iam-deep, risk: R2}
+    - {name: enterprise-vpn-attack, path: skills/enterprise-vpn-attack, risk: R3}
+    - {name: evidence-hygiene, path: skills/evidence-hygiene, risk: R1}
+    - {name: exploit-completion, path: skills/exploit-completion, risk: R3}
+    - {name: hunt-api-misconfig, path: skills/hunt-api-misconfig, risk: R2}
+    - {name: hunt-aspnet, path: skills/hunt-aspnet, risk: R2}
+    - {name: hunt-ato, path: skills/hunt-ato, risk: R2}
+    - {name: hunt-auth-bypass, path: skills/hunt-auth-bypass, risk: R2}
+    - {name: hunt-brute-force, path: skills/hunt-brute-force, risk: R2}
+    - {name: hunt-business-logic, path: skills/hunt-business-logic, risk: R2}
+    - {name: hunt-cache-poison, path: skills/hunt-cache-poison, risk: R2}
+    - {name: hunt-captcha-bypass, path: skills/hunt-captcha-bypass, risk: R2}
+    - {name: hunt-cicd, path: skills/hunt-cicd, risk: R2}
+    - {name: hunt-clickjacking, path: skills/hunt-clickjacking, risk: R2}
+    - {name: hunt-cloud-misconfig, path: skills/hunt-cloud-misconfig, risk: R2}
+    - {name: hunt-cors, path: skills/hunt-cors, risk: R2}
+    - {name: hunt-csrf, path: skills/hunt-csrf, risk: R2}
+    - {name: hunt-deserialization, path: skills/hunt-deserialization, risk: R2}
+    - {name: hunt-dispatch, path: skills/hunt-dispatch, risk: R2}
+    - {name: hunt-dom, path: skills/hunt-dom, risk: R2}
+    - {name: hunt-exceptional-conditions, path: skills/hunt-exceptional-conditions, risk: R2}
+    - {name: hunt-file-upload, path: skills/hunt-file-upload, risk: R2}
+    - {name: hunt-fintech-graphql, path: skills/hunt-fintech-graphql, risk: R2}
+    - {name: hunt-forgot-password, path: skills/hunt-forgot-password, risk: R2}
+    - {name: hunt-graphql, path: skills/hunt-graphql, risk: R2}
+    - {name: hunt-grpc, path: skills/hunt-grpc, risk: R2}
+    - {name: hunt-host-header, path: skills/hunt-host-header, risk: R2}
+    - {name: hunt-html-injection, path: skills/hunt-html-injection, risk: R2}
+    - {name: hunt-http-smuggling, path: skills/hunt-http-smuggling, risk: R2}
+    - {name: hunt-idor, path: skills/hunt-idor, risk: R2}
+    - {name: hunt-jwt-crypto, path: skills/hunt-jwt-crypto, risk: R2}
+    - {name: hunt-k8s, path: skills/hunt-k8s, risk: R2}
+    - {name: hunt-laravel, path: skills/hunt-laravel, risk: R2}
+    - {name: hunt-ldap, path: skills/hunt-ldap, risk: R2}
+    - {name: hunt-lfi, path: skills/hunt-lfi, risk: R2}
+    - {name: hunt-llm-ai, path: skills/hunt-llm-ai, risk: R2}
+    - {name: hunt-mfa-bypass, path: skills/hunt-mfa-bypass, risk: R2}
+    - {name: hunt-misc, path: skills/hunt-misc, risk: R2}
+    - {name: hunt-nextjs, path: skills/hunt-nextjs, risk: R2}
+    - {name: hunt-nodejs, path: skills/hunt-nodejs, risk: R2}
+    - {name: hunt-nosqli, path: skills/hunt-nosqli, risk: R2}
+    - {name: hunt-ntlm-info, path: skills/hunt-ntlm-info, risk: R2}
+    - {name: hunt-oauth, path: skills/hunt-oauth, risk: R2}
+    - {name: hunt-open-redirect, path: skills/hunt-open-redirect, risk: R2}
+    - {name: hunt-race-condition, path: skills/hunt-race-condition, risk: R2}
+    - {name: hunt-rag-vector, path: skills/hunt-rag-vector, risk: R2}
+    - {name: hunt-rce, path: skills/hunt-rce, risk: R3}
+    - {name: hunt-saml, path: skills/hunt-saml, risk: R2}
+    - {name: hunt-session, path: skills/hunt-session, risk: R2}
+    - {name: hunt-shadow-api, path: skills/hunt-shadow-api, risk: R2}
+    - {name: hunt-sharepoint, path: skills/hunt-sharepoint, risk: R2}
+    - {name: hunt-source-leak, path: skills/hunt-source-leak, risk: R2}
+    - {name: hunt-spa-api, path: skills/hunt-spa-api, risk: R2}
+    - {name: hunt-springboot, path: skills/hunt-springboot, risk: R2}
+    - {name: hunt-sqli, path: skills/hunt-sqli, risk: R2}
+    - {name: hunt-ssrf, path: skills/hunt-ssrf, risk: R2}
+    - {name: hunt-ssti, path: skills/hunt-ssti, risk: R2}
+    - {name: hunt-subdomain, path: skills/hunt-subdomain, risk: R2}
+    - {name: hunt-tls-network, path: skills/hunt-tls-network, risk: R2}
+    - {name: hunt-websocket, path: skills/hunt-websocket, risk: R2}
+    - {name: hunt-xss, path: skills/hunt-xss, risk: R2}
+    - {name: hunt-xxe, path: skills/hunt-xxe, risk: R2}
+    - {name: ios-redteam-pipeline, path: skills/ios-redteam-pipeline, risk: R3}
+    - {name: m365-entra-attack, path: skills/m365-entra-attack, risk: R3}
+    - {name: meme-coin-audit, path: skills/meme-coin-audit, risk: R2}
+    - {name: mid-engagement-ir-detection, path: skills/mid-engagement-ir-detection, risk: R2}
+    - {name: offensive-osint, path: skills/offensive-osint, risk: R1}
+    - {name: okta-attack, path: skills/okta-attack, risk: R3}
+    - {name: osint-methodology, path: skills/osint-methodology, risk: R1}
+    - {name: recon-scope-triage, path: skills/recon-scope-triage, risk: R1}
+    - {name: redteam-mindset, path: skills/redteam-mindset, risk: R1}
+    - {name: redteam-report-template, path: skills/redteam-report-template, risk: R1}
+    - {name: report-writing, path: skills/report-writing, risk: R1}
+    - {name: security-arsenal, path: skills/security-arsenal, risk: R1}
+    - {name: supply-chain-attack-recon, path: skills/supply-chain-attack-recon, risk: R1}
+    - {name: triage-validation, path: skills/triage-validation, risk: R1}
+    - {name: vmware-vcenter-attack, path: skills/vmware-vcenter-attack, risk: R3}
+    - {name: web2-recon, path: skills/web2-recon, risk: R1}
+    - {name: web3-audit, path: skills/web3-audit, risk: R2}
+entry_points:
+  - id: hunt
+    summary: >-
+      Hunts the target the task names — which you confirm is your own app, or one you are
+      authorized to test — for security vulnerabilities, following the pack's skills, and writes
+      what it finds, with evidence and severity, into the working copy.
+    # Its host's entry point, run with the pack's skills offered.
+    uses: change
+    inputs:
+      - {name: task, kind: task}
+      # Files from the person's Library, read-only, outside the working copy
+      # (harness.record.library_inputs; harness.entries.run binds them and names each in the task).
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: change, kind: files}
+    timeout_s: 7200
+network:
+  models: proxy-only
+  search: none
+  # Its requests reach only the target app the person confirms, plus the model proxy.
+  target: app
+sandbox:
+  workspace: rw
+compute:
+  local: true
+  machine: true
+  gpu: none
+  memory_mb: 2048
+notices:
+  - >-
+    Offensive security testing. Every run confirms the target is your own app, or one you have
+    written authorization to test, before anything starts; its requests reach only that target
+    and the model proxy, and its findings are written into the working copy for you to review.
+# Delivered by its host's adapter, exactly as the host delivers them (checked by
+# tests/entries/test_skill_packs.py).
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search: recorded
+  risky_commands: hooks
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R3
+  reasons:
+    - "Offensive security tool. Its skills direct your coding agent to probe a live target for
+      vulnerabilities and, for its exploitation and attack-chain skills, to act against it; every
+      run confirms the target is your own app, or one you are authorized to test, before it starts."
+    - "Its requests reach only the confirmed target plus the proxy for model requests (network
+      target: app); its findings are written into the working copy, which you review."
+    - "Each command it runs in the sandbox is checked first (risky_commands: hooks)."
+# Its own flow, from the skills this pack offers (catalog_upstream/claude-bughunter/skills/):
+# recon-scope-triage fixes the scope; a hunt-* skill per vulnerability class in scope, with
+# triage-validation and evidence-hygiene as findings are confirmed; report-writing writes them
+# up. All of it runs on your coding agent as this pack's host, under its own limits and only
+# against the confirmed target.
+graph:
+  rows:
+    - id: scope
+      label: Scope
+      steps:
+        - id: confirm
+          kind: agent
+          label: Confirm the target
+          note: recon-scope-triage
+          does: >-
+            Confirms with you that the target is your own app, or one you are authorized to test,
+            fixes what is in scope, and maps the attack surface.
+    - id: hunt
+      label: Hunt
+      steps:
+        - id: hunter
+          kind: agent
+          label: Hunt by class
+          note: the hunt-* skills
+          does: >-
+            For each vulnerability class in scope, follows that class's skill against the target,
+            probing for issues and noting the candidates it finds.
+    - id: validate
+      label: Validate
+      steps:
+        - id: triage
+          kind: agent
+          label: Validate a finding
+          note: triage-validation, evidence-hygiene
+          does: >-
+            Confirms a candidate is real with the least intrusive proof and records the evidence,
+            dropping false positives.
+    - id: report
+      label: Report
+      steps:
+        - id: write
+          kind: agent
+          label: Write it up
+          note: report-writing
+          does: Writes each confirmed finding, with its severity and evidence, into the working copy.
+  loops:
+    - {id: classes, rows: [hunt, validate], label: Each vulnerability class in scope}
+  edges:
+    - {from: confirm, to: hunter}
+    - {from: hunter, to: triage}
+    - {from: triage, to: hunter, back: true, label: The next class in scope}
+    - {from: triage, to: write, label: When a finding is confirmed}
+tests:
+  offline: [tests/entries/test_skill_packs.py]

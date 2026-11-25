@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import select
 import socket
 import threading
@@ -55,6 +56,27 @@ def text(t: str, **kw) -> dict:
 # A function call reply, with extra reply keys (namespace, fault, think, usage, headers).
 def call(name: str, arguments: dict, **kw) -> dict:
     return {"call": name, "arguments": arguments, **kw}
+
+
+# A script of ``steps`` in order (the last one from then on) whose model waits for a command, as a
+# real one does: Codex gives an exec_command's answer after at most 30 seconds, the command still
+# running, which a slow computer's is; its output is then asked for until it has ended.
+def waiting(steps: list[dict]):
+    taken = [0]
+
+    def script(body, _n):
+        outputs = [i for i in body.get("input") or [] if isinstance(i, dict)
+                   and str(i.get("type") or "").endswith("call_output")]
+        said = json.dumps(outputs[-1].get("output")) if outputs else ""
+        running = re.search(r"Process running with session ID (\d+)", said)
+        if running:
+            return call("write_stdin", {"session_id": int(running.group(1)), "chars": "",
+                                        "yield_time_ms": 30000})
+        step = steps[min(taken[0], len(steps) - 1)]
+        taken[0] += 1
+        return step
+
+    return script
 
 
 # The stand-in server on 127.0.0.1 (a free port), serving from construction until close().

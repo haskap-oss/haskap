@@ -54,12 +54,11 @@ def test_what_does_not_apply_is_said_from_the_manifest():
     mini = registry.load_one("mini-swe-agent").manifest
     assert modifiers.matrix(mini)["tests_must_pass"] == {"status": "supported", "why": ""}
     # Claude Code's requests on its own sign-in are still counted by Haskap's meter, so a cap
-    # in requests is honoured there; an orchestrator's on that plan declare they are not.
-    cc = registry.load_one("claude-code").manifest
-    assert modifiers.support(cc, "spending_cap", "claude_sub") == ("supported", "")
-    ralph = registry.load_one("ralph-orchestrator").manifest
-    assert modifiers.support(ralph, "spending_cap", "claude_sub")[0] == "exception"
-    assert modifiers.support(ralph, "spending_cap", "api_key") == ("supported", "")
+    # in requests is honoured there, and an orchestrator's agents' on that plan are too.
+    for eid in ("claude-code", "ralph-orchestrator", "bernstein", "gascity"):
+        m = registry.load_one(eid).manifest
+        assert modifiers.support(m, "spending_cap", "claude_sub") == ("supported", ""), eid
+        assert modifiers.support(m, "spending_cap", "api_key") == ("supported", ""), eid
 
 
 def test_an_exception_names_a_modifier_with_a_reason():

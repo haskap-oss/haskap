@@ -79,7 +79,7 @@ def _verify(files: list[dict], tmp: Path) -> tuple[list[dict], list[dict]]:
                 {"name": r["dependency"], "version": r["version"],
                  "issues": r["result"].get("issues", 0), "errors": r["result"].get("errors"),
                  "results": r["result"].get("results")} for r in results]})
-        except Exception as exc:  # noqa: BLE001 - GuardDog's failure on one file, recorded
+        except Exception as exc:
             rows.append({**f, "error": str(exc)})
     return rows, runs
 
@@ -115,7 +115,7 @@ def main(argv: list[str]) -> int:
                 result = scanner.scan_local(unpacked)
             else:
                 result = scanner.scan_local(path)
-        except Exception as exc:  # noqa: BLE001 - GuardDog's failure on one package, recorded
+        except Exception as exc:
             result = {"issues": 0, "errors": {"scan": str(exc)}, "results": {}}
         rows.append({**t, "archive": os.path.isfile(path), "result": result})
     (out / "guarddog.json").write_text(json.dumps(

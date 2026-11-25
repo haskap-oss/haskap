@@ -1,6 +1,7 @@
 # harness/voice/worker.py
-# Purpose: Keeps one confined speech driver (speech_driver.py) running for a voice call and talks to it in lines: a request sent, its answers read as they come.
-# Used by: harness.voice.speech (the call's speaker and listener), tests/voice/.
+# Purpose: Keeps one confined driver (by default the speech driver; also Smart Turn's) running for a voice call and talks to it in lines: a request sent, its answers read as they come.
+# Used by: harness.voice.speech (the call's speaker, listener and Smart Turn end-of-turn worker),
+#   tests/voice/.
 #
 # Confined as every driver run is (harness.runtime.confined_driver.run, whose parts it uses):
 # Landlock (it reads only the engine and model folders it is shown and writes only its own
@@ -38,13 +39,23 @@ class WorkerError(RuntimeError):
 
 class Worker:
     # Inputs: name (for its scratch folder and records), engine (the engine folder), shown (the
-    #   further folders and files it reads: the model files), tts / vad (what it loads, as the
-    #   driver's load request names them), memory_mb and cpu_seconds its limits.
+    #   further folders and files it reads: the model files), tts / vad / smart_turn (what it
+    #   loads, as the driver's load request names them), memory_mb and cpu_seconds its limits.
+    #   driver is the driver script beside this module (copied into the scratch folder as
+    #   "haskap_<driver>"); aux are the further modules copied beside it (src beside this module,
+    #   dst its name in the scratch folder), which it may import there. The defaults are the
+    #   call's sherpa-onnx speech driver (Kokoro and Silero VAD); Smart Turn (harness.voice.speech
+    #   .SmartTurn) passes its own onnxruntime driver and numpy frontend.
     def __init__(self, name: str, *, engine: Path, shown: list[Path], tts: dict | None = None,
-                 vad: dict | None = None, memory_mb: int = 3072, cpu_seconds: int = 3 * 3600):
+                 vad: dict | None = None, smart_turn: dict | None = None, memory_mb: int = 3072,
+                 cpu_seconds: int = 3 * 3600, driver: str = "speech_driver.py",
+                 aux: tuple[tuple[str, str], ...] = (("speakable.py", "speakable.py"),),
+                 mark: str = MARK):
         self.name, self.engine, self.shown = name, Path(engine), [Path(p) for p in shown]
+        self.driver, self.aux, self.mark = driver, aux, mark
+        self.script = "haskap_" + driver
         self.load = {"op": "load", "engine": str(engine), "tts": tts, "vad": vad,
-                     "limits": [cpu_seconds, memory_mb, 64]}
+                     "smart_turn": smart_turn, "limits": [cpu_seconds, memory_mb, 64]}
         self.answers: queue.Queue = queue.Queue()
         self.proc: subprocess.Popen | None = None
         self.token = secrets.token_hex(12)
@@ -70,13 +81,14 @@ class Worker:
         self.tmp = tempfile.TemporaryDirectory(prefix=f"haskap-{self.name}-",
                                                ignore_cleanup_errors=True)
         scratch = Path(self.tmp.name)
-        shutil.copyfile(HERE / "speech_driver.py", scratch / "haskap_speech_driver.py")
-        shutil.copyfile(HERE / "speakable.py", scratch / "speakable.py")
+        shutil.copyfile(HERE / self.driver, scratch / self.script)
+        for src, dst in self.aux:
+            shutil.copyfile(HERE / src, scratch / dst)
         hidden, keep = cd.scope()
         shown = [scratch, self.engine, *self.shown, *(Path(p) for p in keep),
                  confine.CONFINE_PY.parent, Path(sys.prefix), Path(sys.base_prefix)]
         argv = confine.command(
-            [sys.executable, "-I", "-S", "-B", str(scratch / "haskap_speech_driver.py")],
+            [sys.executable, "-I", "-S", "-B", str(scratch / self.script)],
             [scratch], net=confine.NONE, hidden=hidden,
             readable=[str(p) for p in dict.fromkeys(shown) if Path(p).exists()],
             parent=os.getpid())
@@ -103,10 +115,10 @@ class Worker:
         try:
             for raw in self.proc.stdout:
                 line = raw.decode("utf-8", "replace").rstrip("\n")
-                if not line.startswith(MARK):
+                if not line.startswith(self.mark):
                     continue
                 try:
-                    obj = json.loads(line[len(MARK):])
+                    obj = json.loads(line[len(self.mark):])
                 except ValueError:
                     continue
                 if isinstance(obj, dict):

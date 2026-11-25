@@ -68,6 +68,9 @@ def test_one_install_at_a_time_in_order_with_its_progress(tmp_path, monkeypatch)
     st, first = install_queue.request(GODOGEN)
     assert st == 202 and first["state"] in ("queued", "installing")
     assert first["size"] == "about 2.1 GB"
+    # The queue's own thread takes the first one; until it has, the first is still next (1) and
+    # the second is after it (2).
+    assert _until(lambda: install_queue.view(GODOGEN)["state"] == "installing")
     st, second = install_queue.request(TYPST)
     assert st == 202 and second["state"] == "queued" and second["position"] == 1
     # Asking again for one under way queues nothing new.
@@ -206,19 +209,20 @@ def test_setup_names_are_checked(capsys):
 
 
 def test_setup_says_which_entries_it_installs_and_how_to_add_the_others(tmp_path, monkeypatch):
-    from harness import setup_cli
-    from harness.entries import stars
+    from harness import setup_cli, setup_sizes
 
     InstallStandIn(monkeypatch, tmp_path, [GODOGEN])
     said = setup_cli.entries_note()
     listed = registry.entries()
-    n, popular = len(listed), len(stars.defaults(listed))
-    assert said.startswith(f"Catalog entries: {n - 1} of {n} installed. Setup installs the "
-                           f"{popular} most popular (by their GitHub stars)")
+    n, popular = len(listed), len(setup_sizes.popular(listed))
+    assert said.startswith(f"Catalog entries: {n - 1} of {n} installed. Setup installs {popular} "
+                           "of them (hand-picked across the catalog's shelves, with those "
+                           "Haskap's own agents need)")
     assert "./setup.sh install entry:<id>" in said and "entries:all for every one (about 58" in said
     said = setup_cli.entries_note(required_only=True)
     assert "With --required-only setup installs none of them (./setup.sh install " \
-           f"entries:popular installs the {popular} most popular)" in said
+           f"entries:popular installs {popular}, hand-picked across the catalog's shelves, with " \
+           "those Haskap's own agents need)" in said
 
 
 # `entries:popular` (what a default ./setup.sh installs) installs only the popular entries not
@@ -226,10 +230,13 @@ def test_setup_says_which_entries_it_installs_and_how_to_add_the_others(tmp_path
 # the ones already installed.
 def test_setup_installs_the_popular_entries_and_keeps_installed_ones(tmp_path, monkeypatch,
                                                                      capsys):
-    from harness.entries import stars
+    from harness import setup_sizes
+    from harness.entries import upstream
 
+    # No pinned source is missing: none is fetched for an agent's skill.
+    monkeypatch.setattr(upstream, "missing_source", lambda root: False)
     listed = registry.entries()
-    popular = stars.defaults(listed)
+    popular = setup_sizes.popular(listed)
     unpopular = next(i for i in listed if i not in popular)
     missing = [popular[0], popular[1], unpopular]
     s = InstallStandIn(monkeypatch, tmp_path, missing)
@@ -237,8 +244,9 @@ def test_setup_installs_the_popular_entries_and_keeps_installed_ones(tmp_path, m
     status, out = _setup("entries:popular", capsys=capsys)
     assert status == 0 and s.started == popular[:2], out
     kept = len(popular) - 2
-    assert f"Installing 2 of the most popular catalog entries not installed yet (about 4.2 GB in " \
-           f"all; {kept} already installed are kept; the others install from the Catalog):" in out
+    assert "Installing 2 of the catalog entries setup installs by default and those Haskap's own " \
+           "agents need, " \
+           f"not installed yet (about 4.2 GB in all; {kept} already installed are kept; the others install from the Catalog):" in out
     first = listed[popular[0]].manifest.name
     assert f"  1 of 2: {first} (about 2.1 GB) ..." in out and "Installed 2 of 2." in out
     assert unpopular not in s.started

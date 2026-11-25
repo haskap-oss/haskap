@@ -225,6 +225,9 @@ class Grant:
     # requests on the speech route (harness.runtime.speech.ROUTE) are sent, paid by an OpenAI
     # API key.
     speech: bool = False
+    # What its requests are decided as (dispatch_gate's purpose): "model" for most; "search" for
+    # one paid web search of Haskap's own (harness.providers.search.key_search).
+    purpose: str = "model"
 
 
 # How long a request on a held grant waits before it is refused unsent (its entry stays
@@ -333,6 +336,11 @@ class CallRecord:
     # recorded; "" when unknown. And the provider-hosted tools it asked for.
     family: str = ""
     hosted_tools: list[str] = field(default_factory=list)
+    # The effective generation settings a Local model request was sent with: the sampling and
+    # thinking fields present in the forwarded body ({} for every other connection, and when the
+    # body is not JSON). ``set_by_panel`` names the fields the person's per-model Local settings
+    # set (harness.providers.local_models), so the record shows what was applied and by whom.
+    sampling: dict = field(default_factory=dict)
     # The web searches the provider ran for it, recorded on the run's search count
     # (harness.entries.search_service.settle_hosted; 0 for a request that asked for none).
     searches: int = 0
@@ -482,6 +490,9 @@ class ProxyState:
         # unsent (harness.host.modifiers, spending_cap).
         self.steering: dict[str, Any] = {}
         self.caps: dict[str, dict] = {}
+        # What each paid search's grant is held at toward its step's cap (cap_join) until its
+        # request is on record.
+        self.search_holds: dict[str, float] = {}
 
     # Gives the grants ``grant_ids`` the steering mailbox ``mailbox`` (None takes it away).
     def steer(self, grant_ids, mailbox) -> None:
@@ -498,7 +509,8 @@ class ProxyState:
     # (at the run's pinned prices) and ``max_requests`` requests across them (None: no such
     # bound); None for both takes it away.
     def cap(self, grant_ids, *, max_usd: float | None = None,
-            max_requests: int | None = None) -> None:
+            max_requests: int | None = None, what: str = "this step's spending cap",
+            where: str = "") -> None:
         ids = [g for g in grant_ids if g]
         with self._lock:
             for g in ids:
@@ -506,7 +518,15 @@ class ProxyState:
                     self.caps.pop(g, None)
                 else:
                     self.caps[g] = {"max_usd": max_usd, "max_requests": max_requests,
-                                    "grants": frozenset(ids)}
+                                    "what": what, "where": where, "grants": frozenset(ids)}
+
+    # Returns: How many model requests the grants ``grant_ids`` carried so far (those refused
+    #   are not counted).
+    def requests_on(self, grant_ids) -> int:
+        ids = frozenset(grant_ids)
+        with self._lock:
+            return sum(1 for c in self.calls if c.grant_id in ids and c.status
+                       and c.status < 400 and c.route != REHOST_TURN_END)
 
     # Returns: Why a new request on ``grant`` would pass its step's spending cap ("" when it
     #   would not, or it has none): what its grants carried so far (requests refused unsent
@@ -517,15 +537,53 @@ class ProxyState:
             cap = self.caps.get(gid)
             if cap is None:
                 return ""
-            sent = [c for c in self.calls if c.grant_id in cap["grants"] and c.status
-                    and c.status < 400 and c.route != REHOST_TURN_END]
+            sent = self._cap_sent(cap)
+            # (A paid search's own hold was admitted by cap_join already.)
+            holds = self._cap_holds(cap, gid)
         n = len(sent)
-        usd = sum(c.calculated_usd or c.reserved_usd or 0.0 for c in sent)
+        usd = sum(c.calculated_usd or c.reserved_usd or 0.0 for c in sent) + holds
         if cap["max_requests"] is not None and n >= cap["max_requests"]:
-            return (f"this step's spending cap of {cap['max_requests']} model requests is "
-                    "reached; not sent")
+            return (f"{cap['what']} of {cap['max_requests']} model requests is "
+                    "reached; not sent" + (f". {cap['where']}" if cap["where"] else ""))
         if cap["max_usd"] is not None and usd >= cap["max_usd"]:
             return f"this step's spending cap of ${cap['max_usd']:g} is reached; not sent"
+        return ""
+
+    # Returns: The requests sent under ``cap`` (those refused unsent are not, nor the searches asked
+    #   of Haskap, whose own requests are; a paid search that was not answered is). The lock is held.
+    def _cap_sent(self, cap: dict) -> list:
+        return [c for c in self.calls if c.grant_id in cap["grants"] and c.status
+                and (c.status < 400 or (c.usage_unknown and c.grant_id in self.search_holds))
+                and c.route != REHOST_TURN_END and c.provider != "haskap-search"]
+
+    # Returns: What the paid searches under ``cap`` still on their way are held at (no request of
+    #   theirs is on record yet), but for grant ``but``'s. The lock is held.
+    def _cap_holds(self, cap: dict, but: str = "") -> float:
+        if not self.search_holds:
+            return 0.0
+        done = {c.grant_id for c in self.calls} | {but}
+        return sum(u for g, u in self.search_holds.items() if g in cap["grants"] and g not in done)
+
+    # Counts grant ``gid`` toward the step's spending cap grant ``like`` is held to, when it is (a
+    #   paid search's own grant, toward the cap of the step that asked for it), held at ``usd`` (its
+    #   estimate) until its request is on record.
+    # Returns: Why it would pass the cap (nothing held), or "".
+    def cap_join(self, like: str, gid: str, usd: float = 0.0) -> str:
+        with self._lock:
+            cap = self.caps.get(like)
+            if cap is None:
+                return ""
+            if usd and cap["max_usd"] is not None:
+                used = sum(c.calculated_usd or c.reserved_usd or 0.0
+                           for c in self._cap_sent(cap))
+                if used + self._cap_holds(cap) + usd > cap["max_usd"] + 1e-9:
+                    return (f"this step's spending cap of ${cap['max_usd']:g} leaves no room for "
+                            "this search; not sent")
+            grown = {**cap, "grants": cap["grants"] | {gid}}
+            for g in grown["grants"]:
+                self.caps[g] = grown
+            if usd:
+                self.search_holds[gid] = usd
         return ""
 
     # Drops the key held for a disconnected route; it is never used again by this proxy.
@@ -555,7 +613,7 @@ class ProxyState:
              note: dict | None = None, entry_id: str = "", ttl: float | None = None,
              hosted_tools: frozenset[str] | None = None, rehost: str = "",
              images: bool = False, gemini: bool = False,
-             speech: bool = False) -> tuple[str, str]:
+             speech: bool = False, purpose: str = "model") -> tuple[str, str]:
         token = "hx-" + secrets.token_urlsafe(24)
         grant_id = "grant-" + secrets.token_hex(6)
         if entry_id and hosted_tools is None:
@@ -567,7 +625,7 @@ class ProxyState:
                 expires_at=(time.time() + ttl) if ttl is not None else None,
                 hosted_tools=hosted_tools, rehost=rehost if entry_id else "",
                 images=bool(images and entry_id), gemini=bool(gemini and entry_id),
-                speech=bool(speech and entry_id),
+                speech=bool(speech and entry_id), purpose=purpose,
             )
         return token, grant_id
 
@@ -972,6 +1030,212 @@ def _model_output_limit(route_id: str, model: str) -> int | None:
 # Writes a request's output limit in the field its protocol enforces (wire.set_output_limit).
 def _set_output_limit(provider: str, doc: dict, limit: int) -> None:
     wire.set_output_limit(provider, doc, limit)
+
+
+# Returns: Chat Completions ``body`` with JSON Schema keywords ``names`` removed from its tools'
+#   parameters at every depth (a property's own name under ``properties`` is kept); unchanged
+#   when it names none or is not JSON.
+def _without_schema_keywords(body: bytes, names: tuple[str, ...]) -> bytes:
+    if not any(f'"{n}"'.encode() in body for n in names):
+        return body
+    try:
+        doc = json.loads(body)
+    except (ValueError, TypeError, RecursionError):
+        return body
+    if not isinstance(doc, dict) or not isinstance(doc.get("tools"), list):
+        return body
+
+    def clean(schema):
+        if isinstance(schema, list):
+            return [clean(x) for x in schema]
+        if not isinstance(schema, dict):
+            return schema
+        out = {}
+        for k, v in schema.items():
+            if k in names:
+                continue
+            if k in ("properties", "patternProperties", "$defs", "definitions") \
+                    and isinstance(v, dict):
+                out[k] = {name: clean(sub) for name, sub in v.items()}
+            else:
+                out[k] = clean(v)
+        return out
+
+    for t in doc["tools"]:
+        f = t.get("function") if isinstance(t, dict) else None
+        if isinstance(f, dict) and isinstance(f.get("parameters"), dict):
+            f["parameters"] = clean(f["parameters"])
+    return json.dumps(doc).encode("utf-8")
+
+
+# Returns: Chat Completions ``body`` with one system message, first (Adapter.one_system_message):
+#   its leading system and developer messages joined into one system message (their text in
+#   order, a blank line between), and any later one a user message in its place, its content
+#   unchanged; unchanged when it already has at most one system message, first, or is not
+#   JSON. (Qwen3.5's template knows no developer role: vLLM, which passes the role on, would
+#   refuse one; llama.cpp renames it itself.)
+def _one_system_message(body: bytes) -> bytes:
+    if b'"system"' not in body and b'"developer"' not in body:
+        return body
+    try:
+        doc = json.loads(body)
+    except (ValueError, TypeError, RecursionError):
+        return body
+    msgs = doc.get("messages") if isinstance(doc, dict) else None
+    if not isinstance(msgs, list):
+        return body
+
+    def system(m):
+        return isinstance(m, dict) and m.get("role") in ("system", "developer")
+
+    lead = 0
+    while lead < len(msgs) and system(msgs[lead]):
+        lead += 1
+    if lead <= 1 and not any(system(m) for m in msgs[lead:]) \
+            and (not lead or msgs[0].get("role") == "system"):
+        return body
+
+    def text(content):
+        if isinstance(content, str):
+            return content
+        if isinstance(content, list):
+            return "\n\n".join(p.get("text", "") for p in content
+                                if isinstance(p, dict) and p.get("type") == "text")
+        return ""
+
+    head = []
+    if lead:
+        head = [{"role": "system",
+                 "content": "\n\n".join(t for m in msgs[:lead] if (t := text(m.get("content"))))}]
+    rest = [{**m, "role": "user"} if system(m) else m for m in msgs[lead:]]
+    doc["messages"] = head + rest
+    return json.dumps(doc).encode("utf-8")
+
+
+# Returns: Chat Completions ``body`` with an output limit a client wrote as ``max_tokens`` in
+#   the field its provider takes (wire.set_output_limit: max_completion_tokens, which OpenAI's
+#   models require; they refuse max_tokens, as BambooAI, ShinkaEvolve and promptfoo send it);
+#   unchanged without one, or when it names its own max_completion_tokens.
+def _own_limit_field(body: bytes) -> bytes:
+    if b'"max_tokens"' not in body:
+        return body
+    try:
+        doc = json.loads(body)
+    except (ValueError, TypeError, RecursionError):
+        return body
+    if not isinstance(doc, dict) or "max_tokens" not in doc:
+        return body
+    limit = doc["max_tokens"]
+    if doc.get("max_completion_tokens") is not None or limit is None:
+        doc.pop("max_tokens")
+    elif isinstance(limit, int) and not isinstance(limit, bool):
+        wire.set_output_limit(wire.OPENAI_CHAT, doc, limit)
+    else:
+        return body
+    return json.dumps(doc).encode("utf-8")
+
+
+# A request's own reasoning controls: one that sets any is sent as it came (Adapter.cap_thinking).
+_REASONING_FIELDS = ("thinking_budget_tokens", "reasoning_budget_tokens", "thinking_token_budget",
+                     "reasoning_effort", "chat_template_kwargs", "reasoning", "thinking")
+
+
+# Returns: Chat Completions ``body`` with its thinking capped in ``field``: at half its output
+#   limit (max_tokens, else max_completion_tokens), so the model's answer has room; with no
+#   limit of its own, at an eighth of the model's ``window`` (a small model can otherwise think
+#   until its window is full: PaperQA's one request, half an hour, live 2026-11-23). Unchanged
+#   without a field, without a limit or a known window, when it sets a reasoning control of its
+#   own (_REASONING_FIELDS), or when it is not JSON.
+def _thinking_capped(body: bytes, field: str, window: int = 0) -> bytes:
+    if not field:
+        return body
+    try:
+        doc = json.loads(body)
+    except (ValueError, TypeError, RecursionError):
+        return body
+    if not isinstance(doc, dict) or any(k in doc for k in _REASONING_FIELDS):
+        return body
+    limit = doc.get("max_tokens") or doc.get("max_completion_tokens")
+    if limit is None and window >= 8:
+        limit = window // 4
+    if not isinstance(limit, int) or isinstance(limit, bool) or limit < 2:
+        return body
+    doc[field] = limit // 2
+    return json.dumps(doc).encode("utf-8")
+
+
+# The sampling and thinking fields read back from a forwarded Local request to record what it was
+# effectively sent with (the ``field`` kind thinking budgets, and enable_thinking when off).
+_SAMPLING_KEYS = ("temperature", "top_p", "top_k", "min_p", "max_tokens",
+                  "thinking_budget_tokens", "thinking_token_budget")
+
+
+# Returns: Chat Completions ``body`` with the person's per-model Local generation settings written
+#   in, each set field in the wire name its runtime reads (harness.providers.local_models), and
+#   the set of field ids they set. A set field OVERRIDES what the calling agent put there; a field
+#   left on Auto is not touched, so Auto is exactly today's behaviour (the thinking guard still
+#   runs below). Thinking: a token budget goes in the runtime's budget field; Off sets
+#   ``enable_thinking`` false where the runtime allows. Only called for the Local connection, so a
+#   person's settings never reach any other connection. Unchanged when the body is not JSON.
+def _local_sampling(body: bytes) -> tuple[bytes, set[str]]:
+    from harness.providers import local_models
+
+    try:
+        doc = json.loads(body)
+    except (ValueError, TypeError, RecursionError):
+        return body, set()
+    if not isinstance(doc, dict):
+        return body, set()
+    vals = local_models.params_for(str(doc.get("model") or ""))
+    if not vals:
+        return body, set()
+    kind = local_models.runtime_kind()
+    supported = local_models._PARAM_SUPPORT.get(kind, local_models._PARAM_SUPPORT["server"])
+    applied: set[str] = set()
+    for fid, (wire_name, *_rest) in local_models.PARAM_FIELDS.items():
+        if fid in vals and fid in supported:
+            doc[wire_name] = vals[fid]
+            applied.add(fid)
+    t = vals.get("thinking")
+    if t is not None and local_models.thinking_supported():
+        if t == "off":
+            kw = doc.get("chat_template_kwargs")
+            if not isinstance(kw, dict):
+                kw = {}
+            kw["enable_thinking"] = False
+            doc["chat_template_kwargs"] = kw
+            applied.add("thinking")
+        elif isinstance(t, int) and not isinstance(t, bool):
+            budget = local_models.thinking_budget_field()
+            if budget:
+                doc[budget] = t
+                applied.add("thinking")
+    if not applied:
+        return body, set()
+    return json.dumps(doc).encode("utf-8"), applied
+
+
+# Returns: What a Local request was effectively sent with, for its proxy.jsonl record: the sampling
+#   and thinking fields present in the final ``body`` (the person's, the caller's, and the thinking
+#   guard's alike), with ``set_by_panel`` naming the fields the person's Local settings set. {} when
+#   the body carries none, or is not JSON.
+def _sampling_record(body: bytes, set_by_panel: set[str]) -> dict:
+    try:
+        doc = json.loads(body)
+    except (ValueError, TypeError, RecursionError):
+        return {}
+    if not isinstance(doc, dict):
+        return {}
+    eff = {k: doc[k] for k in _SAMPLING_KEYS if k in doc}
+    kw = doc.get("chat_template_kwargs")
+    if isinstance(kw, dict) and "enable_thinking" in kw:
+        eff["enable_thinking"] = kw["enable_thinking"]
+    if not eff and not set_by_panel:
+        return {}
+    out: dict = {"effective": eff}
+    if set_by_panel:
+        out["set_by_panel"] = sorted(set_by_panel)
+    return out
 
 
 # A request body without the top-level fields `names` (a provider's undocumented ones,
@@ -1590,6 +1854,8 @@ class _Handler(BaseHTTPRequestHandler):
         self._steer = None
         # The run's searches a provider-hosted web search took (search_service.admit_hosted).
         self._hosted_search = None
+        # What a paid search holds of the day's cap on keys (key_spend_cap.hold) until it is charged.
+        self._search_held = None
         # The provider's own image tool a request may call: {"taken": pictures reserved,
         #   "price": the most one picture costs} (harness.runtime.images.hosted_bound).
         self._hosted_images = None
@@ -1642,6 +1908,7 @@ class _Handler(BaseHTTPRequestHandler):
         token = self._presented_token()
         grant = self.state.grant_for(token) if token else None
         route = self.path.split("?", 1)[0]
+        from harness.providers.search import key_search
         from harness.runtime import gemini as gemini_mod
         from harness.runtime import images as images_mod
 
@@ -1654,6 +1921,9 @@ class _Handler(BaseHTTPRequestHandler):
         from harness.runtime import native_media
         from harness.runtime import speech as speech_mod
 
+        if key_search.is_fixed(grant, route):
+            # A paid web search on a vendor's search API (harness.providers.search.key_search).
+            return key_search.handle_fixed(self, grant, route)
         media = native_media.kind_of(grant.adapter, route) if grant is not None else ""
         if media:
             # Pictures and speech on a provider's own API, on its key (harness.runtime
@@ -1678,25 +1948,27 @@ class _Handler(BaseHTTPRequestHandler):
         # A Chat Completions request on a route that speaks only Anthropic Messages (an
         # entry's OpenAI-compatible client on an Anthropic API key): read as Chat
         # Completions, sent as Messages, answered as Chat Completions (chat_messages).
-        bridged = crossed = False
+        # Which translation a request takes is harness.providers.translation's to say.
+        bridged = crossed = via_messages = False
         if grant is not None and grant.adapter:
+            from harness.providers import translation
+
             a = providers.adapter(grant.adapter)
-            bridged = bool(a is not None and not grant.rehost and route == "/chat/completions"
-                           and a.protocol_for(route) is None
-                           and a.protocol_for("/v1/messages") == wire.ANTHROPIC)
+            how = translation.way(a, route)
+            bridged = bool(not grant.rehost and route == translation.CHAT_PATH
+                           and how == translation.VIA_MESSAGES)
             # The other way: an entry's Messages or Responses client (Claude Code, Codex) on
-            # a key whose provider speaks only Chat Completions (the Kimi Platform, the Qwen
-            # API, the GLM API): read in its own protocol and sent as Chat Completions, as on
-            # OpenRouter (harness.entries.rehost), its answer translated back.
-            # On a key whose provider speaks only Anthropic Messages (Codex on an Anthropic
-            # key), the Chat Completions it is sent as are then sent on as Messages (bridged
-            # below, after the translation).
+            # a provider that does not speak it: read in its own protocol and sent as Chat
+            # Completions (harness.entries.rehost), its answer translated back. On a provider
+            # that speaks only Messages (Codex on an Anthropic key), that Chat Completions
+            # request then goes on as Messages (chat_messages), and its answer comes back the
+            # same two steps.
+            # (Chat Completions itself is the bridge's, above, never translated twice.)
             crossed = bool(a is not None and not grant.rehost and grant.entry_id
-                           and not bridged
-                           and route in _rehost_paths() and a.protocol_for(route) is None
-                           and not relayed_protocol(grant, route)
-                           and (a.protocol_for("/chat/completions") == wire.OPENAI_CHAT
-                                or a.protocol_for("/v1/messages") == wire.ANTHROPIC))
+                           and route in _rehost_paths() and route != translation.CHAT_PATH
+                           and translation.translated(a, route)
+                           and not relayed_protocol(grant, route))
+            via_messages = crossed and how == translation.VIA_MESSAGES
             provider = (a.id if a is not None and (
                 a.protocol_for(route) or relayed_protocol(grant, route) or bridged or crossed
                 or (grant.rehost and route in _rehost_paths())) else None)
@@ -1754,7 +2026,7 @@ class _Handler(BaseHTTPRequestHandler):
             # Sent by the plan's own runtime (a relayed or re-hosted entry's request), or by
             # a model client through this proxy.
             decision = dispatch_gate.decide(
-                a.id, purpose=dispatch_gate.MODEL, auth=grant.auth,
+                a.id, purpose=grant.purpose, auth=grant.auth,
                 mode="runtime" if grant.rehost or relayed_protocol(grant, route) else "client")
         except switchgate.Unknown as exc:
             self.state.note_failure(grant.call_id, limits.classify_http(provider, 503, None))
@@ -1854,26 +2126,44 @@ class _Handler(BaseHTTPRequestHandler):
                 translated = rehost.parse(protocol, doc if isinstance(doc, dict) else {})
             except (ValueError, RecursionError, rehost.RehostError) as exc:
                 return self._reject(400, f"the request could not be read: {exc}", call)
-            body = json.dumps(rehost.to_chat(translated, doc)).encode()
+            chat_req = rehost.to_chat(translated, doc)
             protocol, self.path = wire.OPENAI_CHAT, "/chat/completions"
-            if crossed and a.protocol_for("/chat/completions") is None:
-                # A provider that speaks only Messages: the Chat Completions request is sent
-                # on as Messages, and its answer read back as Chat Completions (bridge) before
-                # it is translated to the entry's own protocol.
+            if chat_req.get("max_tokens") and not via_messages and not a.output_limit_field:
+                # The provider's own field for the limit (OpenAI's models refuse max_tokens and
+                # take max_completion_tokens); one that documents max_tokens (output_limit_field)
+                # has it written so in _admit.
+                wire.set_output_limit(wire.OPENAI_CHAT, chat_req, chat_req["max_tokens"])
+            if via_messages:
                 from harness.providers import chat_messages
 
                 try:
-                    chat = json.loads(body)
-                    body = json.dumps(chat_messages.request(chat)).encode()
-                except (ValueError, TypeError, RecursionError,
-                        chat_messages.TranslationError) as exc:
+                    chat_req = chat_messages.request(chat_req)
+                except chat_messages.TranslationError as exc:
                     return self._reject(400, f"the request could not be read: {exc}", call)
-                bridge = chat_messages.Stream(include_usage=False)
                 protocol, self.path = wire.ANTHROPIC, "/v1/messages"
+            body = json.dumps(chat_req).encode()
         if protocol == wire.OPENAI_RESPONSES:
             body = _documented_tool_outputs(body)
         if a.undocumented_fields:
             body = _without_fields(body, a.undocumented_fields)
+        if a.tool_schema_unsupported and protocol == wire.OPENAI_CHAT:
+            body = _without_schema_keywords(body, a.tool_schema_unsupported)
+        if protocol == wire.OPENAI_CHAT and not a.output_limit_field and not grant.rehost:
+            body = _own_limit_field(body)
+        if a.one_system_message and protocol == wire.OPENAI_CHAT:
+            body = _one_system_message(body)
+        local_sampled: set[str] = set()
+        if a.id == LOCAL and protocol == wire.OPENAI_CHAT:
+            # The person's per-model Local generation settings (override for the fields they set),
+            # before the thinking guard: a set thinking budget adds a reasoning field, so the guard
+            # below then leaves it be (its _REASONING_FIELDS check); Auto adds none, so the guard
+            # runs as today.
+            body, local_sampled = _local_sampling(body)
+        if a.cap_thinking and protocol == wire.OPENAI_CHAT:
+            from harness.providers import local_models
+
+            field = local_models.thinking_budget_field()
+            body = _thinking_capped(body, field, local_models.window() if field else 0)
         stream, body = _stream_request(protocol, body, not a.reports_stream_usage, a.tool_stream)
         call.call_id = grant.call_id
         call.request_id = "req-" + secrets.token_hex(6)
@@ -1891,12 +2181,28 @@ class _Handler(BaseHTTPRequestHandler):
         if refusal:
             request_limit.untake(call.request_id)
             return self._reject(400, refusal, call)
+        if a.id == LOCAL and protocol == wire.OPENAI_CHAT:
+            # Recorded from the final body (the enforced output limit and the thinking guard
+            # included), so the run's proxy record shows the sampling a Local request really used.
+            call.sampling = _sampling_record(body, local_sampled)
+        if grant.purpose == key_search.PURPOSE:
+            # A paid search counts in the day's spending at its estimate from here on, so searches
+            # at once cannot run past the cap together.
+            from harness.runtime import key_spend_cap
+
+            self._search_held, refusal = key_spend_cap.hold(call.reserved_usd)
+            if refusal:
+                request_limit.untake(call.request_id)
+                if self.state.ledger is not None:
+                    self.state.ledger.request_done(grant.call_id, call.request_id, 0.0)
+                    self.state.ledger.refuse(grant.call_id, refusal)
+                return self._reject(400, refusal, call)
         _dispatched.at = None
         if self._hosted_search:
             self._hosted_search["sent"] = True
         try:
             status, out, headers = self._forward(provider, key, body, stream=stream,
-                                                 auth=grant.auth)
+                                                 auth=grant.auth, purpose=grant.purpose)
             call.sent_mono = getattr(_dispatched, "at", None)
             self._steer_sent(grant, call)
         except (switchgate.Refused, switchgate.Unknown) as exc:
@@ -1908,6 +2214,8 @@ class _Handler(BaseHTTPRequestHandler):
             request_limit.untake(call.request_id)
             if self.state.ledger is not None and not subscription:
                 self.state.ledger.request_done(grant.call_id, call.request_id, 0.0)
+            if self._search_held:
+                key_spend_cap.settle(self._search_held, 0.0)
             if subscription:
                 with self.state._lock:
                     self.state._sub_forwarded[grant.call_id] = max(
@@ -1924,6 +2232,9 @@ class _Handler(BaseHTTPRequestHandler):
             # its reservation, its worst case, stays counted against the call.
             if self.state.ledger is not None and not subscription:
                 self.state.ledger.request_done(grant.call_id, call.request_id, None)
+            # (A paid search that was not answered stays counted at its estimate, the day's too, as
+            # _search_held held it.)
+            call.usage_unknown = grant.purpose == key_search.PURPOSE
             if not self.state.stopping:
                 self.state.note_failure(grant.call_id, limits.classify_http(
                     provider, 502, None))
@@ -1949,12 +2260,27 @@ class _Handler(BaseHTTPRequestHandler):
                 status = 502
         if translated is not None and status == 200:
             try:
+                chat_answer = json.loads(out)
+                if via_messages:
+                    from harness.providers import chat_messages
+
+                    chat_answer = chat_messages.answer(chat_answer)
                 _doc, out, kind = rehost.encode(translated,
-                                                rehost.from_chat(translated, json.loads(out)))
+                                                rehost.from_chat(translated, chat_answer))
             except (ValueError, AttributeError, TypeError):
                 out = json.dumps({"error": {"message": "the provider's answer could not be "
                                                        "translated"}}).encode()
                 status = 502
+        elif translated is not None:
+            # The provider's error in the client's own protocol: a Messages client's as
+            # Anthropic's, a Responses client's in OpenAI's shape; a prompt longer than the
+            # model's window as each client's own provider says it, which the client reads to
+            # compact its conversation (Claude Code) or to stop on a full window (Codex).
+            from harness.providers import chat_messages
+
+            out = (chat_messages.messages_error(status, out)
+                   if translated.protocol == rehost.MESSAGES
+                   else chat_messages.responses_error(status, out))
         self.send_response(status)
         self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(out)))
@@ -3096,6 +3422,9 @@ class _Handler(BaseHTTPRequestHandler):
             # a bare name that another provider's model could also have.
             ref = size.model if size.model.startswith(a.serves + "/") else f"{a.serves}/{size.model}"
             price = (snap.models.get(ref) if snap is not None else prices.price_of(ref))
+            if price is None and grant.purpose == "search":
+                # A paid search's own small model, which the run did not name: its pinned price.
+                price = prices.price_of(ref)
             if price is None and a.id == LOCAL:
                 # The person's own server bills nobody: $0 a token, and still every request
                 # counted and held to the run's limits.
@@ -3181,7 +3510,7 @@ class _Handler(BaseHTTPRequestHandler):
                 # The provider's own searches it may start, at their pinned price.
                 input_usd=size.bound_tokens * rate_in
                 + int(hosted.get("taken") or 0) * float(hosted.get("price") or 0.0)
-                + self._hosted_images_worst() + (more.extra_usd if more is not None else 0.0),
+                + float(hosted.get("content_usd") or 0.0) + self._hosted_images_worst() + (more.extra_usd if more is not None else 0.0),
                 output_rate=rate_out,
                 requested=requested, minimum=minimum)
         self.state.record_sent({
@@ -3232,9 +3561,9 @@ class _Handler(BaseHTTPRequestHandler):
         more = getattr(self, "_openrouter", None)
         worst = (size.bound_tokens * rate_in + int(requested or 0) * rate_out
                  + int(hosted.get("taken") or 0) * float(hosted.get("price") or 0.0)
-                 + _Handler._hosted_images_worst(self)
+                 + float(hosted.get("content_usd") or 0.0) + _Handler._hosted_images_worst(self)
                  + (more.extra_usd if more is not None else 0.0))
-        return key_spend_cap.refusal(worst)
+        return key_spend_cap.refusal(worst, estimate=bool(hosted.get("own_row")))
 
     # Checks a request's measured input against its model's context window (leaving room
     # for requested output tokens, token_enforcement.context_limit) and the run's input
@@ -3385,7 +3714,12 @@ class _Handler(BaseHTTPRequestHandler):
         # reserved for it when the answer reported no usage.
         from harness.runtime import key_spend_cap
 
-        key_spend_cap.add(cost if cost is not None else call.reserved_usd)
+        held = getattr(self, "_search_held", None)
+        if held:
+            # A paid search: in place of its estimate, what it cost (the estimate, when unknown).
+            key_spend_cap.settle(held, cost if cost is not None else call.reserved_usd)
+        else:
+            key_spend_cap.add(cost if cost is not None else call.reserved_usd)
 
     # Returns: The hx- token from Authorization: Bearer or x-api-key, or None.
     def _presented_token(self) -> str | None:
@@ -3424,7 +3758,8 @@ class _Handler(BaseHTTPRequestHandler):
                  stream: bool = False, auth=None,
                  content_type: str = "application/json", strip_base: str = "",
                  key_header: str = "", base_url: str = "",
-                 extra_headers: tuple[str, ...] = ()) -> tuple[int, Any, Any]:
+                 extra_headers: tuple[str, ...] = (),
+                 purpose: str = "model") -> tuple[int, Any, Any]:
         a = providers.adapter(provider)
         from harness.paths import is_loopback, local_only
 
@@ -3502,10 +3837,11 @@ class _Handler(BaseHTTPRequestHandler):
         lease = functools.partial(_dispatch_lease, provider,
                                   generation=self.state.generations.get(provider),
                                   fingerprint=_fingerprint(key) if key else None,
-                                  purpose="model", auth=auth, mode="client")
+                                  purpose=purpose, auth=auth, mode="client")
         try:
             # A redirect is never followed: it would carry the key elsewhere.
-            resp = egress_guard.urlopen(req, timeout=300, redirects=False, handlers=(
+            resp = egress_guard.urlopen(req, timeout=a.answer_timeout if a is not None else 300,
+                                      redirects=False, handlers=(
                 _TrackedHTTP(self.state, lease), _TrackedHTTPS(self.state, lease)))
         except urllib.error.HTTPError as exc:
             if 300 <= exc.code < 400:
@@ -3722,12 +4058,14 @@ class Proxy:
         self.state = ProxyState(secrets_map, log_path, run_id=run_id, ledger=ledger,
                                 generations=generations)
         handler = type("Handler", (_Handler,), {"state": self.state})
+        # (Its own address, for a paid search Haskap sends through it: key_search.)
         native_port = 0
         if sys.platform == "darwin" and os.environ.get("HASKAP_MACOS_OUTER_PROOF"):
             native_port = int(os.environ.get("HASKAP_NATIVE_MODEL_PROXY_PORT", "0"))
             if not 1 <= native_port <= 65535:
                 raise ValueError("the native model proxy has no exact listener grant")
         self._server = _Server(("127.0.0.1", native_port), handler)
+        self.state.base_url = self.base_url
         self._thread = threading.Thread(target=self._server.serve_forever, kwargs={"poll_interval": 0.05},
                                         daemon=True)
 

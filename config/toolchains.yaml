@@ -672,7 +672,7 @@ writing:
 # ffmpeg program inside its archive member by its own sha256, which equals the ffmpeg of the
 # linux64 / linuxarm64 GPL builds of FFmpeg-Builds' autobuild-2026-10-31-12-59 (compared byte
 # for byte with those archives, themselves checked against that release's checksums.sha256).
-# Only that program, its licence and SOURCE.txt are installed. VideoLingo and Podcastfy pin
+# Only that program, its licence and SOURCE.txt are installed. VideoLingo and HyperFrames pin
 # the same wheel for their FFmpeg and FFprobe (their manifests).
 # Installed by `./setup.sh install ffmpeg`; without it a video's reviewer sees its facts.
 ffmpeg:
@@ -719,6 +719,9 @@ git:
 #   Whisper small    2.8 /  6.4 /  6.9 / 11.9 %, 0.18
 #   Whisper turbo    1.7 /  6.0 /  3.8 /  6.7 %, 0.19
 #   Parakeet Ultra   2.1 /  4.7 /  4.1 /  6.5 %, 0.024
+# A fresh computer's default is the lightest model pinned here (model and choices, by the size of
+# their files), installed with the engine by setup; an installation keeps the one it has
+# (harness/voice/runtime.py default_id). "model" is the default of the ones made before that.
 voice:
   requirements: config/voice/requirements.txt
   licence_policy: config/cad/licences.yaml
@@ -730,7 +733,7 @@ voice:
     id: whisper-base
     label: Whisper base
     name: Whisper base (multilingual, int8)
-    summary: Quick and small, the default. Fine for clear speech in a quiet room.
+    summary: Quick and small. Fine for clear speech in a quiet room.
     good_at: Fastest Whisper; makes more mistakes with noise or accents
     languages: About 100 languages
     licence: MIT
@@ -1066,6 +1069,33 @@ voice:
           path: silero_vad.onnx
           size: 1807522
           sha256: a35ebf52fd3ce5f1469b2a36158dba761bc47b973ea3382b3186ca15b1f5af28
+    # Knowing when a pause is really the end of a turn (semantic end-of-turn), so the call does
+    # not cut the person off at a mid-sentence pause: Pipecat Smart Turn v3 (a Whisper-tiny
+    # encoder with a shallow linear head, about 8M parameters; BSD-2-Clause, "Copyright (c)
+    # 2024-2025, Daily", github.com/pipecat-ai/smart-turn, source mirrored in
+    # system_upstream/smart-turn). The int8 CPU build reads the last 8 s of the person's trailing
+    # speech (a log-mel frontend in pure numpy, harness.voice.melspec) and its one output is
+    # already a probability in 0..1 that the turn is complete. sherpa-onnx 2.0.3 cannot run it
+    # (it offers no generic session), so it runs on onnxruntime, pinned with numpy in
+    # config/voice/requirements.txt and loaded by the confined worker (harness.voice
+    # .smart_turn_driver). It augments the Silero VAD above, never replaces it: when onnxruntime
+    # or this model is not installed, or inference fails, the call falls back to pure-VAD
+    # end-of-turn. Installed with the voices on the first call (an 8.7 MB download); not part of
+    # voice input's pins. Checked 2026-11-24: the file against Hugging Face's LFS sha256 and a
+    # download, and the model run under the confined jail (silence -> 0.987, a trailing 440 Hz
+    # tone -> 0.019).
+    smart_turn:
+      name: Pipecat Smart Turn v3 (int8)
+      licence: BSD-2-Clause
+      source: https://huggingface.co/pipecat-ai/smart-turn-v3
+      revision: f766f81d3cfdf7737ac64aad813d91bbfd56bf93
+      memory_mb: 2048
+      threshold: 0.5
+      files:
+        model:
+          path: smart-turn-v3.2-cpu.onnx
+          size: 8679182
+          sha256: 2bb026316b14a660486a75b1733cd3fbab8c2fd0314dc9af7be49f8cca967e4f
     # The voices a call gives its members, each a Kokoro voice (speaker: its number in
     # voices.bin, kokoro: its name there), each with a person's name no other voice source uses
     # (harness.voice.speech.OTHER_NAMES: ChatGPT's voices are Juniper, Maple, Spruce, Ember,
@@ -1619,6 +1649,8 @@ local_models:
           gpu_mb: 4096
           context: 32768
           native_context: 262144
+          tool_parser: qwen3_coder             # the pinned vLLM's names (vllm/tool_parsers, vllm/reasoning): its chat template writes <tool_call><function=...><parameter=...>
+          reasoning_parser: qwen3
           files:
             - {path: LICENSE, size: 11544, sha256: bbedc3fda3305820b977265f01b8619d87570a6739de3a5582c3464840f1e57a}
             - {path: chat_template.jinja, size: 7755, sha256: 273d8e0e683b885071fb17e08d71e5f2a5ddfb5309756181681de4f5a1822d80}
@@ -1643,6 +1675,8 @@ local_models:
           gpu_mb: 12288
           context: 32768
           native_context: 262144
+          tool_parser: qwen3_coder             # the pinned vLLM's names (vllm/tool_parsers, vllm/reasoning): its chat template writes <tool_call><function=...><parameter=...>
+          reasoning_parser: qwen3
           files:
             - {path: LICENSE, size: 11544, sha256: bbedc3fda3305820b977265f01b8619d87570a6739de3a5582c3464840f1e57a}
             - {path: chat_template.jinja, size: 7756, sha256: a4aee8afcf2e0711942cf848899be66016f8d14a889ff9ede07bca099c28f715}
@@ -1668,6 +1702,8 @@ local_models:
           gpu_mb: 22528
           context: 32768
           native_context: 262144
+          tool_parser: qwen3_coder             # the pinned vLLM's names (vllm/tool_parsers, vllm/reasoning): its chat template writes <tool_call><function=...><parameter=...>
+          reasoning_parser: qwen3
           files:
             - {path: LICENSE, size: 11544, sha256: bbedc3fda3305820b977265f01b8619d87570a6739de3a5582c3464840f1e57a}
             - {path: chat_template.jinja, size: 7756, sha256: a4aee8afcf2e0711942cf848899be66016f8d14a889ff9ede07bca099c28f715}
@@ -1695,6 +1731,8 @@ local_models:
           gpu_mb: 16384
           context: 32768
           native_context: 131072
+          tool_parser: openai             # the pinned vLLM's names (vllm/tool_parsers, vllm/reasoning): harmony
+          reasoning_parser: openai_gptoss
           files:
             - {path: LICENSE, size: 11357, sha256: 58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd}
             - {path: USAGE_POLICY, size: 200, sha256: d6387ef7985019c45db8d9801e6ac5fd9f98f02b9f1c56f8c5af80c3e8f385d0}

@@ -44,9 +44,8 @@
 # reached over the Docker socket bound into it, with the pinned Docker CLI and kind (on Podman's
 # provider) on its host's PATH; its image pulls and its containers reach only the run's way out,
 # each connection recorded. Linux only.
-# * Burp Suite: PortSwigger's own program, on the person's own licence, so it is the catalog's
-#   Burp Suite entry, in the non-free area (adapters/burp_suite_adapter), which gives this pack's
-#   burpsuite-project-parser skill with it.
+# * Burp Suite: PortSwigger's own program, not open source and not in the catalog. Its
+#   burpsuite-project-parser skill is offered as it ships and says so when Burp is not there.
 # * second-opinion's Antigravity: its host reports that review as skipped. Its plugins' slash
 #   commands, sub-agents, hooks and Workflow scripts are given (pack.plugins), and
 #   second-opinion's Codex review is the pinned Codex in the sandbox on the run's grant
@@ -736,8 +735,8 @@ pack:
       path: plugins/burpsuite-project-parser/skills/burpsuite-project-parser
       risk: R1
       note: >-
-        Burp Suite itself is the catalog's Burp Suite entry (non-free: PortSwigger's terms, on
-        your own licence), which runs this skill with it; here it has no Burp Suite.
+        It needs Burp Suite Professional, PortSwigger's own program (not open source), which
+        Haskap does not include: its search step stops there and says so.
     - name: c-review
       path: plugins/c-review/skills/c-review
       risk: R1

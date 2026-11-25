@@ -131,7 +131,7 @@ def _world(monkeypatch, tmp_path, up, *, keys=None, uses_gemini=True):
     p = proxy_mod.Proxy(keys if keys is not None else {"ANTHROPIC_API_KEY": "sk-ant-x" * 4,
                                                        "GEMINI_API_KEY": KEY},
                         log_path=tmp_path / "proxy.jsonl", run_id="run-g", ledger=led).start()
-    token, _ = p.state.mint(role="entry:podcastfy", entry_id="podcastfy", call_id="call-g",
+    token, _ = p.state.mint(role="entry:scientific-skills", entry_id="scientific-skills", call_id="call-g",
                             adapter="anthropic", gemini=uses_gemini)
     return p, led, token
 

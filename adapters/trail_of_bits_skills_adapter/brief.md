@@ -45,8 +45,8 @@ PATH:
   Haskap's one way out; containers get it as their proxy (`HTTPS_PROXY` is set in them) and have
   no other route out, and they can bind only this run's own folders. The daemon maps one user
   id, so an image's files are all owned by root inside its containers.
-- **Not here:** Burp Suite (the catalog's own Burp Suite entry, in its non-free area, runs the
-  Burp skill with it), and CodeQL (its licence is not open source: it is the catalog's own CodeQL entry, in
+- **Not here:** Burp Suite (PortSwigger's own program, not open source: the Burp project parser
+  skill's search cannot run without it), and CodeQL (its licence is not open source: it is the catalog's own CodeQL entry, in
   its non-free area). Say which steps you could not run and why, and do the rest.
 - Write findings and reports where the task asks; put files the task wants returned in
   `{outputs}`.

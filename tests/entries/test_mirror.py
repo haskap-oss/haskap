@@ -327,9 +327,9 @@ def test_the_catalog_plan_refuses_the_proprietary_entry_and_chrome():
 
 
 def test_the_ffmpeg_pins_come_from_a_registry_and_are_not_copied():
-    _pins, items, _ = build_mirror.collect(only=("toolchains", "videolingo", "podcastfy"))
+    _pins, items, _ = build_mirror.collect(only=("toolchains", "videolingo"))
     ffmpeg = [i for i in items if "portable_ffmpeg_full" in i.url]
-    # Haskap's own FFmpeg (both machines) and the same wheel the two entries pin.
+    # Haskap's own FFmpeg (both machines) and the same wheel VideoLingo pins.
     assert len(ffmpeg) == 2
     assert all(i.kind == "registry" and i.status == "registry" for i in ffmpeg)
     assert not [i for i in items if i.kind == "dated-build"]
@@ -346,3 +346,61 @@ def test_the_mirror_setting_is_unset_by_default(monkeypatch):
     monkeypatch.setenv("HASKAP_MIRROR_GIT", "https://github.com/o/upstream-mirror.git")
     assert mirror.git_url() == "https://github.com/o/upstream-mirror.git"
     assert mirror.file_url("not-a-sha") == ""
+
+
+# A strong copyleft package an entry's Python lockfile installs from PyPI has its corresponding
+# source mirrored beside the pin, each archive by its sha256 (crewAI's PyMuPDF, AGPL-3.0, and the
+# MuPDF it is built from), although the wheel itself is a registry's and never copied.
+def test_a_copyleft_wheels_source_is_mirrored_with_its_pin():
+    _pins, items, _ = build_mirror.collect(only=("crewai",))
+    sources = {i.url.rsplit("/", 1)[1]: i for i in items if i.kind == "corresponding-source"}
+    assert set(sources) == {"pymupdf-1.26.7.tar.gz", "mupdf-1.26.12-source.tar.gz"}, sources
+    for item in sources.values():
+        assert item.status == "mirror" and item.entries == ["crewai"], item
+        assert item.licence.startswith("AGPL-3.0") and build_mirror.COPYLEFT.search(item.licence)
+        assert len(item.sha256) == 64 and item.size > 0 and "mirrored" in item.source_at
+
+
+# A lockfile pinning a package REGISTRY_SOURCES names pins a version whose source is pinned there:
+# moving the pin without its source fails here.
+def test_every_pinned_copyleft_wheel_has_its_source_pinned():
+    named = {p for p, _v in build_mirror.REGISTRY_SOURCES}
+    for e in registry.entries().values():
+        lock = e.manifest.install.lockfile
+        if not lock or lock.endswith(".json") or not (e.adapter_dir / lock).is_file():
+            continue
+        pins = build_mirror.lock_pins((e.adapter_dir / lock).read_text(encoding="utf-8"))
+        for package in named & set(pins):
+            assert (package, pins[package]) in build_mirror.REGISTRY_SOURCES, (e.id, package)
+
+
+# pymupdf4llm and pymupdf-layout at 2.0 are empty packages (their code is in PyMuPDF 2.0, AGPL-3.0):
+# a lockfile may pin them only as that exact empty wheel, beside a PyMuPDF whose source (with the
+# layout and 4llm code its wheel alone holds) is mirrored; any other version is code of its own,
+# which needs its source pinned in REGISTRY_SOURCES (pymupdf-layout 1.x was PolyForm Noncommercial).
+def test_pymupdf_layout_and_4llm_are_only_pinned_as_empty_packages_with_mirrored_source():
+    import re
+
+    seen = 0
+    for e in registry.entries().values():
+        lock = e.manifest.install.lockfile
+        if not lock or lock.endswith(".json") or not (e.adapter_dir / lock).is_file():
+            continue
+        text = (e.adapter_dir / lock).read_text(encoding="utf-8")
+        pins = build_mirror.lock_pins(text)
+        for package in ("pymupdf4llm", "pymupdf-layout"):
+            if package not in pins:
+                continue
+            seen += 1
+            key = (package, pins[package])
+            if key in build_mirror.REGISTRY_SOURCES:
+                continue
+            assert key in build_mirror.EMPTY_PACKAGES, (e.id, key)
+            sha, holder = build_mirror.EMPTY_PACKAGES[key]
+            block = re.search(rf"(?ms)^{re.escape(package)}=={re.escape(pins[package])}\b.*?"
+                              r"(?=^\S)", text + "\nend")
+            assert re.findall(r"sha256:([0-9a-f]{64})", block.group(0)) == [sha], (e.id, key)
+            assert (holder, pins.get(holder)) in build_mirror.REGISTRY_SOURCES, (e.id, holder)
+            sources = build_mirror.REGISTRY_SOURCES[(holder, pins[holder])][2]
+            assert any(u.endswith(".whl") for u, *_ in sources), (e.id, "its wheel's code")
+    assert seen, "no lockfile pins them (this test's packages need looking at again)"

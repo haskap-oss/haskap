@@ -162,8 +162,8 @@ def test_its_manifest_routes_and_pinned_install():
     assert support.refusal(m, "local") == ""
     # Its own build and the ripgrep its search tools run, for every platform it is pinned on.
     assert set(m.install.release) == set(m.install.extra)
-    assert all(d.only and d.only[0].endswith("/rg") for ds in m.install.extra.values()
-               for d in ds)
+    assert all(d.only and d.only[0].endswith("/rg.exe" if p.startswith("win") else "/rg")
+               for p, ds in m.install.extra.items() for d in ds)
     assert m.install.program == "bin/opencode"
 
 

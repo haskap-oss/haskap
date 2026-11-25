@@ -42,7 +42,14 @@ from pathlib import Path
 from typing import Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictInt,
+    field_validator,
+    model_validator,
+)
 
 from harness.entries.entry_graph import Graph
 from harness.entries.injection import Injection
@@ -151,8 +158,8 @@ WINDOWS_PLATFORMS = ("windows-x64", "windows-arm64")
 # The computers an entry installed the same way everywhere runs on when it names none.
 DEFAULT_PLATFORMS = tuple(p for p in PLATFORMS if p not in WINDOWS_PLATFORMS)
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
-# What install.build_env may never set (with any LD_, NPM_, NODE_ or DYLD_ name): where the
-# build's programs, packages and settings come from, and Haskap's own offline switches.
+# What a build's env (Build.env) may never set: where the build's programs, packages and
+# settings come from, and Haskap's own offline switches.
 _BUILD_ENV_REFUSED = frozenset({"PATH", "HOME", "TMPDIR", "SHELL", "ENV", "BASH_ENV", "CI",
                                 "DO_NOT_TRACK", "LANG", "PYTHONPATH", "XDG_CONFIG_HOME",
                                 "XDG_CACHE_HOME", "SSL_CERT_FILE", "SSL_CERT_DIR",
@@ -180,10 +187,7 @@ class Download(_Strict):
     #   way (its control files and scripts are never read or run); "file": kept as it is,
     #   at path ``to``; "gz": one gzip-compressed file, kept decompressed at path ``to`` (a
     #   project that publishes each file compressed, such as DuckDB's extensions).
-    #   "pkg": a macOS installer package, each Payload's files unpacked the same way
-    #   (harness.entries.pkg_unpack; its scripts are never read or run), for a vendor that
-    #   publishes a cross-platform part only as one (Unity's Android build support).
-    unpack: Literal["tar.gz", "tar.xz", "zip", "deb", "file", "gz", "pkg"]
+    unpack: Literal["tar.gz", "tar.xz", "zip", "deb", "file", "gz"]
     to: str = ""
     # An archive's leading folders left out when it is unpacked (its one top folder named
     #   by version and platform), so the program has the same path on every platform.
@@ -204,12 +208,6 @@ class Download(_Strict):
     debs: bool = False
     # Its exact size in bytes, checked as it is downloaded (0: not pinned; the sha256 is).
     size: int = Field(default=0, ge=0)
-    # npm-ci with a build only: placed after npm ci, into one package's folder under
-    #   node_modules/ (``to``: node_modules/<package>/...): a native module's prebuilt binding
-    #   as its own project publishes it (better-sqlite3's release), where the module looks for
-    #   it, since npm ci runs no install script to fetch it. It only adds files: one that
-    #   would replace a file npm ci installed is refused.
-    after_packages: bool = False
 
     @field_validator("url")
     @classmethod
@@ -377,6 +375,12 @@ class Install(_Strict):
     lockfile: str = ""
     python: str = ""
     node: str = ""
+    # npm-ci: whether this platform's optional packages are installed too (npm ci without
+    #   --omit=optional; each still checked against the lock's integrity hash, no install
+    #   script run): a lock whose platform builds are optional packages, one per platform, as
+    #   npm publishes native binaries (promptfoo's libsql and esbuild, the Codex binary
+    #   @openai/codex runs). Off, as npm ci is run for every other entry.
+    optional_packages: bool = False
     # release: the project's own Node package lock (a package-lock.json in its pinned source,
     #   beside its package.json), installed with npm ci (every package checked against the
     #   lock's integrity hashes, no install scripts run) on the pinned Node into the
@@ -410,19 +414,12 @@ class Install(_Strict):
     #   (dist/) is not in its source tree (e.g. a TypeScript package) runs from what it
     #   built. Empty: npm ci only, the dependencies and nothing built.
     build: tuple[str, ...] = ()
-    # npm-ci with a build: environment variables its build steps are given, besides Haskap's
-    #   own (offline, telemetry off), each a documented setting of the project's build tools
-    #   (Next.js's NEXT_TELEMETRY_DISABLED; NEXT_FONT_GOOGLE_MOCKED_RESPONSES, which answers its
-    #   web fonts from a file instead of the network). "{adapter}" in a value is the adapter's
-    #   folder. A variable that would change where programs, packages or settings come from
-    #   (PATH, HOME, NODE_OPTIONS, npm_config_*, ...) is refused.
-    build_env: dict[str, str] = Field(default_factory=dict)
     # release: the project's own published build, by platform (PLATFORMS) and the
     #   program's path in the installation (the same on every platform).
     release: dict[str, Download] = Field(default_factory=dict)
     program: str = ""
     # release: the program's path on a platform where its project lays it out otherwise (the
-    #   Unity editor is Unity.app/Contents/MacOS/Unity on a Mac), by platform; ``program``
+    #   editor of a Mac app is <App>.app/Contents/MacOS/<App>), by platform; ``program``
     #   everywhere else.
     programs: dict[str, str] = Field(default_factory=dict)
     # release, pip-venv and npm-ci: pinned files it needs on every platform (a rule set, a
@@ -539,23 +536,7 @@ class Install(_Strict):
             _inside(self.node_lockfile, "install.node_lockfile")
             if Path(self.node_lockfile).name != "package-lock.json":
                 raise ValueError("install.node_lockfile names a package-lock.json")
-        if self.build_env and not self.build:
-            raise ValueError("install.build_env is for an npm-ci entry with a build only")
-        for name in self.build_env:
-            if not re.fullmatch(r"[A-Z][A-Z0-9_]{0,63}", name) or name in _BUILD_ENV_REFUSED \
-                    or name.startswith(("LD_", "NPM_", "NODE_", "DYLD_")):
-                raise ValueError(f"install.build_env may not set {name!r}: it would change "
-                                 "where the build's programs, packages or settings come from")
         for d in self.data:
-            if d.after_packages:
-                parts = Path(d.to or ".").parts
-                if not self.build:
-                    raise ValueError("a data file placed after the packages (after_packages) "
-                                     "is for an npm-ci entry with a build only")
-                if parts[:1] != ("node_modules",) or len(parts) < 2 or d.unpack == "deb":
-                    raise ValueError("a data file placed after the packages lands in one "
-                                     "package's folder: node_modules/<package>/...")
-                continue
             # Beside the environment, never in it: a data file cannot replace what the
             # lockfile installed.
             if Path(d.to or ".").parts[:1] in (("venv",), ("node_modules",),
@@ -804,6 +785,9 @@ class Network(_Strict):
     # Whether it needs web search: "haskap" for Haskap's search service, reached on a grant
     # of its own through its one way out (a research entry's retriever); "none" for none.
     search: Literal["none", "haskap"] = "none"
+    # With search: haskap, whether it does nothing without web search (Vane answers only from
+    # the web), rather than working with fewer sources; said on its card's search line.
+    search_required: bool = False
     # Whether it reads web pages it names without searching: "haskap" for Haskap's fetch
     # alone (the search service's fetch, on a grant of its own that may not search,
     # harness.entries.search_service); search: haskap includes it. A skill pack's need is
@@ -855,7 +839,6 @@ class Network(_Strict):
     # with the run (adapter_control hosts_allowed) and each connection counted
     # (harness.entries.run). False (the default): only its own hosts.
     input_hosts: bool = False
-
     # Returns: ``v`` when every entry is a plain, distinct host name that is not a model
     #   provider's. Errors: ValueError naming the problem.
     @field_validator("hosts")
@@ -1268,6 +1251,15 @@ class ModifierSupport(_Strict):
         return self
 
 
+# The model requests its adapter recommends for one run (harness.runtime.request_limit): the
+# number used while the person leaves the limit at Recommended, never a cap on what they choose.
+# ``per`` "agent": an orchestrator that gives the number to each of its agents' sessions, with
+# no total of its own. An entry without ``limits`` has no recommended limit of requests.
+class Limits(_Strict):
+    requests: StrictInt = Field(ge=1, le=1_000_000)
+    per: Literal["run", "agent"] = "run"
+
+
 class Risk(_Strict):
     tier: Literal["R0", "R1", "R2", "R3"] = "R0"
     reasons: tuple[str, ...] = ()
@@ -1344,8 +1336,7 @@ class PackSkill(_Strict):
 
 
 # A command name a pack's tool is called by on its host's PATH ("godot", "blender",
-# "clang++", and a vendor's own capitalised name its instructions use: "Unity",
-# "UnrealEditor-Cmd").
+# "clang++", and a vendor's own capitalised name its instructions use: "UnrealEditor-Cmd").
 _TOOL_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$")
 
 
@@ -1473,6 +1464,10 @@ class PackWorkdir(_Strict):
 # do not run. Each agent may only narrow what Claude Code allows (its tools); each hook is a
 # command of the pinned source, run beside Haskap's own hooks, never instead of them
 # (harness.entries.packs.problems checks both).
+# With ``everywhere`` its agents are part of how the pack works, so every host is given them:
+# Codex as agent roles and OpenCode as sub-agents, as a pack of several plugins' agents are
+# (harness.entries.packs.role_sets). Such an agent may name any model (every one runs on the
+# run's) and have the front matter a project's own agents have (packs.PROJECT_AGENT_KEYS).
 class PackPlugin(_Strict):
     # Its agents folder in the source: Markdown files, one agent each.
     agents: str = ""
@@ -1481,11 +1476,15 @@ class PackPlugin(_Strict):
     # Other folders of the source its hooks run programs from, each found by its folder name
     #   at the plugin's root.
     folders: tuple[str, ...] = ()
+    # Whether its agents are given on every host it runs on, not on Claude Code alone.
+    everywhere: bool = False
 
     @model_validator(mode="after")
     def _paths(self) -> PackPlugin:
         if not self.agents and not self.hooks:
             raise ValueError("pack.plugin names its agents or its hooks folder")
+        if self.everywhere and not self.agents:
+            raise ValueError("pack.plugin everywhere gives its agents: name their folder")
         for p in (self.agents, self.hooks, *self.folders):
             if p:
                 _inside(p, "a pack.plugin folder")
@@ -1510,26 +1509,22 @@ class PackPlugin(_Strict):
 class PackAccount(_Strict):
     # The account as the person reads it ("Impeccable account").
     name: str
-    # Whether the pack cannot do its work without it (Unity's editor needs its licence, SteamCMD
-    #   uploads as the person's Steam account): a plan or run that uses it waits until the
-    #   person signed in. False: optional, ``adds`` says what signing in adds.
+    # Whether the pack cannot do its work without it (a vendor's editor that needs its licence,
+    #   or a tool that signs in as the person's own account): a plan or run that uses it waits
+    #   until the person signed in. False: optional, ``adds`` says what signing in adds.
     required: bool = False
     # What signing in adds, for an optional account ("signing in keeps your critiques and
     #   audits"); "" for a required one.
     adds: str = ""
-    # The vendor (as the page says "Sign in to <vendor>"): "Unity", "Steam".
+    # The vendor (as the page says "Sign in to <vendor>"): "Impeccable".
     vendor: str = ""
-    # How its sign-in shows: "window" (the vendor's own window, opened on the person's screen:
-    #   Unity Hub, Burp Suite) or "terminal" (its questions in a guided terminal on the page).
+    # How its sign-in shows: "window" (the vendor’s own window, opened on the person’s screen)
+    #   or "terminal" (its questions in a guided terminal on the page: Impeccable).
     signin_how: Literal["window", "terminal"] = "terminal"
-    # A question asked before the sign-in starts, its answer put where ``signin`` says
-    #   "{answer}" as one argument ("Your Steam account name"); "" for none.
-    signin_asks: str = ""
     env: dict[str, str] = Field(default_factory=dict)
     # Folders under a home where the vendor's own tools keep their sign-in, activation or
-    #   licence, for tools that have no setting to keep it elsewhere (Unity's licence in
-    #   .local/share/unity3d, SteamCMD's login in Steam/): each is kept in the account folder
-    #   as home/<the same path> and bound read-write at that path in its host's jail home.
+    #   licence, for tools that have no setting to keep it elsewhere: each is kept in the
+    #   account folder    #   as home/<the same path> and bound read-write at that path in its host's jail home.
     #   The person's own sign-in command, run in their terminal, is given that folder as its
     #   home ("HOME={account}/home ..."), so it writes there.
     home: tuple[str, ...] = ()
@@ -1542,28 +1537,9 @@ class PackAccount(_Strict):
     #   licence file; Haskap never reads it).
     state_file: str
     state_key: str = "signed_in"
-    # A program that updates itself in its own folder (SteamCMD, published only as a bootstrapper
-    #   that fetches the rest on its first run): {folder in the account folder: folder of its
-    #   installation}, copied from the pinned installation once, when it is not there yet, and
-    #   from then on the program's own, read-write (harness.entries.vendor_signins.seed).
-    seed: dict[str, str] = Field(default_factory=dict)
-    # Programs in the account folder its host runs by name (a seeded program's own launcher,
-    #   which finds its folder from its own path): each started through a one-line launcher
-    #   Haskap writes in the account folder, on its host's PATH.
-    tools: dict[str, str] = Field(default_factory=dict)
-    # Globs in the account folder for what a self-updating program's update leaves (SteamCMD's
-    #   package manifests and its programs): after each run, the version they name and each
-    #   file's sha256 are recorded, outside the folder the run can write
-    #   (vendor_signins.record_update).
-    version_files: tuple[str, ...] = ()
 
     @model_validator(mode="after")
     def _sound(self) -> PackAccount:
-        for rel in (*self.seed, *self.seed.values(), *self.tools.values(), *self.version_files):
-            _inside(rel, "pack.account seed, tools and version_files")
-        bad_tools = [n for n in self.tools if not _TOOL_NAME.match(n)]
-        if bad_tools:
-            raise ValueError(f"pack.account tools: {bad_tools} are not command names")
         bad = [k for k in self.env if not re.fullmatch(r"[A-Z][A-Z0-9_]{0,63}", k)
                or k in _PACK_ENV_REFUSED or k.startswith(_PACK_ENV_REFUSED_PREFIXES)]
         if bad or not (self.env or self.home):
@@ -1578,9 +1554,6 @@ class PackAccount(_Strict):
                                  f"{h!r}")
         if not self.signin.strip():
             raise ValueError("pack.account signin is the vendor's own sign-in command")
-        if ("{answer}" in self.signin) != bool(self.signin_asks):
-            raise ValueError("pack.account signin_asks is the question whose answer is "
-                             "{answer} in signin: name both or neither")
         if self.required and self.adds:
             raise ValueError("pack.account adds says what an optional account adds")
         p = Path(self.state_file)
@@ -1594,7 +1567,7 @@ class Pack(_Strict):
     skills: tuple[PackSkill, ...] = ()
     # The listed entry whose pinned source ``skills``' folders are in, when not this pack's own
     #   ("" for its own): a non-free entry that gives a free pack's skills for its vendor's
-    #   program (Unity's editor for Game Dev Skills' unity-* skills), those skills read from
+    #   program (SteamCMD for Game Dev Skills' steam-publish skill), those skills read from
     #   that pack's source, unmodified at its pin and under its licence.
     skills_from: str = ""
     # Listed skill packs whose tools and settings its runs are given too, when the person has
@@ -1607,6 +1580,13 @@ class Pack(_Strict):
     # What each companion is used for, in the person's words ({"android-sdk": "Android
     #   export"}), said on its card's "Works best with" line beside a link to its card.
     companion_uses: dict[str, str] = Field(default_factory=dict)
+    # The vendor programs its runs cannot do without (adapters/index.yaml requirements, each
+    #   with a manifest, pins, licence and installation of its own and no card), with what each
+    #   asks of the person, in words its card says after "Needs" ({"android-sdk": "Google's
+    #   Android SDK and your acceptance of its licence"}). Installed with it, its licence accepted
+    #   first; its tools and settings given to every run as a companion's are
+    #   (harness.entries.broker, _companions).
+    requires: dict[str, str] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def _companion_uses_named(self) -> Pack:
@@ -1960,6 +1940,8 @@ class EntryManifest(_Strict):
     # The run modifiers its adapter does not honour on purpose, each with its reason
     # (harness.host.modifiers; held by tests/entries/test_modifiers.py as connections are).
     modifiers: ModifierSupport | None = None
+    # The model requests recommended for one run of it, or None (Limits).
+    limits: Limits | None = None
 
     # Returns: ``v`` when each account is one Haskap knows (harness.entries.accounts), once.
     @field_validator("accounts")
@@ -2135,6 +2117,8 @@ class EntryManifest(_Strict):
         if len(ids) != len(set(ids)):
             raise ValueError("entry point ids must be unique")
         searches = self.network.search != "none" or self.network.hosted_search
+        if self.network.search_required and self.network.search != "haskap":
+            raise ValueError("network.search_required is for an entry with search: haskap")
         if searches and self.controls["search"] != "recorded":
             raise ValueError("an entry that searches delivers search as recorded (each search "
                              "in the run's Activity)")
@@ -2212,16 +2196,16 @@ class EntryManifest(_Strict):
         if self.pack is None or self.models is not None or self.source is None:
             raise ValueError("a skill pack names its hosts and skills (pack), keeps its "
                              "pinned source (source), and has no models of its own")
+        if any(not re.fullmatch(r"[a-z0-9][a-z0-9-]{1,62}", i) or i == self.id or not w.strip()
+               for i, w in self.pack.requires.items()):
+            raise ValueError("pack.requires names the vendor programs it needs by their ids, "
+                             "each with what it asks of the person in words")
         if self.pack.python and not (self.install.method == "pip-venv" or (
                 self.install.method == "release" and self.install.lockfile)):
             raise ValueError("a skill pack's pack.python is its own Python environment "
                              "(install.method pip-venv, or a release with a lockfile)")
         self._pack_containers_coherent()
         mounted = [rel for t in self.pack.container_tools.values() for rel in t.mounts.values()]
-        # A self-updating program's bootstrapper, seeded into its account folder (pack.account
-        # seed: SteamCMD), is a tool of its installation too.
-        if self.pack.account is not None:
-            mounted += list(self.pack.account.seed.values())
         if self.pack.tools or self.pack.platform_tools or self.pack.mcp or self.pack.python \
                 or mounted:
             # Its tools and servers are its own installation's programs, installed as

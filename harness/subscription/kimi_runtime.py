@@ -613,6 +613,13 @@ class AcpRuntime:
         values = [str(v.get("value")) for v in (options or {}).get("options") or []]
         self.models = values
         if values and model not in values:
+            # The CLI lists each model under its provider ("kimi-code/kimi-for-coding"); a
+            # re-hosted entry's client names it bare ("kimi-for-coding"), as its request's model:
+            # the one listed model of that name is the one meant.
+            same = [v for v in values if v.rsplit("/", 1)[-1] == model]
+            if len(same) == 1:
+                model = same[0]
+        if values and model not in values:
             raise RpcError("session/set_config_option", {
                 "message": f"{model} is not among the models this Kimi account lists "
                            f"({', '.join(values)})", "code": "model_unavailable"})

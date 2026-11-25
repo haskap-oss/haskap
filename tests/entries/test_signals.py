@@ -4,8 +4,8 @@
 #   programs started, files written with their line counts, log lines, Haskap's checks and
 #   steering notes, each mapped to a step of the entry's own graph by the rules its manifest
 #   declares, so each step goes Planned, Working, Done. Mapped for five kinds of entry: a coding
-#   agent (mini-swe-agent), a skill pack (Manim, on Claude Code), a scanner that calls no model
-#   (gitleaks), an own-client media entry (MoneyPrinterTurbo) and an orchestrator with two
+#   agent (mini-swe-agent), a scanner that calls no model
+#   (gitleaks) and an orchestrator with two
 #   connections (Ralph's review). Also: the cursor gives only what is new; files are seen as
 #   they change; a hold after an entry's own step (a checkpoint at a point between its steps)
 #   holds its step; a rule naming a step its graph does not have is a manifest error.
@@ -130,22 +130,6 @@ def test_haskaps_own_helpers_in_the_jail_are_not_tool_calls(tmp_path):
                    f"Refused at the kernel: /usr/bin/python3 -I {helper} (not allowed)"], got
 
 
-def test_a_skill_pack_on_its_host(tmp_path):
-    r = _Run(tmp_path)
-    r.start("animate", "manim", "animate", host="claude-code")
-    r.model()
-    r.command("manim render scene.py Intro -o intro.mp4", "claude-code")
-    r.file("animate", "manim", "outputs/intro.mp4", size=50000)
-    r.file("animate", "manim", "outputs/still.png", size=900)
-    live = signals.collect(tmp_path)
-    assert [e["own_step"] for e in live["events"] if e["kind"] in ("model", "command", "file")] \
-        == ["animator", "manim", "manim", "still"]
-    assert _own(live, "animate") == {"animator": "completed", "manim": "completed",
-                                     "still": "working", "judge": "planned"}
-    r.end("animate", "manim", "animate")
-    assert _own(signals.collect(tmp_path), "animate")["judge"] == "not_reached"
-
-
 def test_a_scanner_that_calls_no_model_by_its_log_lines_and_findings(tmp_path):
     r = _Run(tmp_path)
     r.start("scan", "gitleaks", "scan", grant="")
@@ -158,23 +142,6 @@ def test_a_scanner_that_calls_no_model_by_its_log_lines_and_findings(tmp_path):
     assert _own(live, "scan") == {"walk": "planned", "keywords": "planned",
                                   "rules": "completed", "findings": "working"}
     assert not [e for e in live["events"] if e["kind"] == "model"]
-
-
-def test_an_own_client_media_entry_by_its_stages(tmp_path):
-    r = _Run(tmp_path)
-    r.start("video", "moneyprinter-turbo", "make-video")
-    r.model()
-    r.log("video", "moneyprinter-turbo", "## generating audio")
-    r.log("video", "moneyprinter-turbo", "## generating subtitle")
-    r.log("video", "moneyprinter-turbo", "## preprocess local materials")
-    r.log("video", "moneyprinter-turbo", "## combining video: 1 => /out/combined-1.mp4")
-    r.file("video", "moneyprinter-turbo", "outputs/final-1.mp4", size=10 ** 6)
-    live = signals.collect(tmp_path)
-    assert [e["own_step"] for e in live["events"] if e["kind"] in ("model", "tool", "file")] == [
-        "script", "voice", "subtitles", "clips", "compose", "compose"]
-    assert _own(live, "video") == {"script": "completed", "voice": "completed",
-                                   "subtitles": "completed", "clips": "completed",
-                                   "compose": "working"}
 
 
 def test_an_orchestrator_with_two_connections(tmp_path):

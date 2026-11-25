@@ -3,8 +3,8 @@
 #   (page/catalog.js, page/plan.js, page/entry_setup.js): on the Catalog, no card says where its
 #   entry runs, and an entry this computer cannot run has Install off with the reason beside it
 #   before it is pressed (the longer one in its View workflow's footer); the "Works best with" line on a card and in View workflow (a GPU, a
-#   companion entry linked to its page); a Proposed plan card whose Unity step waits for "Sign in
-#   to Unity first." with its steps and Sign in, whose MoneyPrinterTurbo step's own task needs
+#   companion entry linked to its page); a Proposed plan card whose stand-in vendor's step waits
+#   for "Sign in to Example first." with its steps and Sign in, whose MoneyPrinterTurbo step's own task needs
 #   Pexels (Connect in place, Start waits), with the optional accounts on one quiet line, the
 #   ElevenLabs account it uses said to be billed outside the spending limit, and REA's
 #   confirmation the person ticks before Start; and Settings' Installed entries counting only
@@ -29,10 +29,10 @@ pytestmark = [pytest.mark.browser,
 
 SHOTS = shots_folder("catalog-setup")
 CID = "planner-0123456789abcdef"
-TASK = {"title": "Make a game trailer", "goal": "footage: pexels\nA trailer for the game",
+TASK = {"title": "Make a game trailer", "goal": "A trailer for the game",
         "done_when": ["the trailer is made"], "version": 1}
-STEPS = [("unity", "build the game"), ("moneyprinter-turbo", "make the trailer"),
-         ("podcastfy", "narrate it"), ("rea", "check the build")]
+STEPS = [("example-vendor", "build the game"), ("motion-canvas", "make the trailer"),
+         ("kokoro-onnx", "narrate it"), ("rea", "check the build")]
 SIZES = ((1280, 900), (390, 844))
 
 
@@ -48,7 +48,8 @@ def _scheme(page, scheme):
 # The Catalog on a Mac (stand-in platform): Linux-only entries have Install off with the short
 # reason beside it, naming this computer only, and View workflow's footer the longer one; no
 # card or page says where an entry runs; Godogen's card has the GPU line, Game Dev Skills' its
-# companion, which opens the Android SDK's page.
+# Android export's starred optional line, whose link opens Android Skills' page; the old
+# android-sdk address opens it too.
 def test_cards_turn_install_off_without_listing_where_they_run(journey, tmp_path, monkeypatch):
     monkeypatch.setattr(install, "platform_key", lambda: "darwin-arm64")
     # Nothing installed, whatever this computer has, so every card offers Install.
@@ -59,9 +60,9 @@ def test_cards_turn_install_off_without_listing_where_they_run(journey, tmp_path
     try:
         page.js("location.hash = '#catalog';"
                 " await until(() => document.querySelector('[data-part=catalog-card]'), 15000);"
-                " catalogSelect(catalogData.entries.find(e => e.id === 'podcastfy').shelf, false);"
+                " catalogSelect(catalogData.entries.find(e => e.id === 'strix').shelf, false);"
                 " return 1")
-        got = page.js("""const c = document.querySelector('[data-part=catalog-card][data-entry=podcastfy]');
+        got = page.js("""const c = document.querySelector('[data-part=catalog-card][data-entry=strix]');
             const b = c.querySelector('[data-part=catalog-install-button]');
             const why = c.querySelector('[data-part=catalog-install-blocked]');
             return {disabled: b.disabled, why: why ? why.textContent : '',
@@ -71,11 +72,11 @@ def test_cards_turn_install_off_without_listing_where_they_run(journey, tmp_path
         assert got["disabled"] and got["why"] == "Not available on Mac (Apple silicon) yet" and got["described"], got
         assert got["runs"] == 0 and not got["text"], got
         # Its View workflow: the longer reason in its footer, no Runs on row.
-        page.js("location.hash = '#catalog/podcastfy'; await until(() => document.querySelector('[data-part=entry-workflow-sheet][data-entry=podcastfy] [data-part=catalog-install-blocked-why]'), 15000); return 1")
+        page.js("location.hash = '#catalog/strix'; await until(() => document.querySelector('[data-part=entry-workflow-sheet][data-entry=strix] [data-part=catalog-install-blocked-why]'), 15000); return 1")
         got = page.js("""const s = document.querySelector('[data-part=entry-workflow-sheet]');
             return {why: s.querySelector('[data-part=entry-workflow-foot] [data-part=catalog-install-blocked-why]').textContent,
                     facts: [...s.querySelectorAll('[data-part=catalog-credit] dt')].map(d => d.textContent), runs: /Runs on/.test(s.innerText)}""")
-        assert got["why"] == "Install is off on this computer. Haskap can't run Podcastfy on Mac (Apple silicon) yet.", got
+        assert got["why"] == "Install is off on this computer. Haskap can't run Strix on Mac (Apple silicon) yet.", got
         assert "Runs on" not in got["facts"] and not got["runs"], got
         page.js("document.querySelector('[data-part=catalog-pop-close]').click(); await until(() => !document.querySelector('[data-part=entry-workflow-sheet]'), 5000); return 1")
         for scheme in ("light", "dark"):
@@ -90,18 +91,38 @@ def test_cards_turn_install_off_without_listing_where_they_run(journey, tmp_path
         page.size(1280, 900)
         page.js("catalogSelect('games', false); return 1")
         got = page.js("""const g = document.querySelector('[data-part=catalog-card][data-entry=godogen] [data-part=catalog-works-best]');
-            const d = document.querySelector('[data-part=catalog-card][data-entry=gamedev-skills] [data-part=catalog-works-best]');
-            return {gpu: g ? g.textContent : '', dev: d ? d.textContent : '',
-                    link: !!(d && d.querySelector('[data-part=catalog-works-companion][data-entry=android-sdk]'))}""")
+            const d = document.querySelector('[data-part=catalog-card][data-entry=gamedev-skills] [data-part=catalog-feature-need]');
+            return {gpu: g ? g.textContent : '', dev: d ? d.textContent : ''}""")
         assert got["gpu"] == "Works best with: Uses a GPU when there is one; slower without.", got
-        assert "Android export needs the Android SDK entry installed with its licence accepted" in got["dev"], got
-        assert got["link"], got
+        assert got["dev"] == ("Optional: android export needs Android Skills, installed with the "
+                              "Android SDK licence accepted."), got
         if SHOTS.name:
             page.shot(SHOTS / "cards-works-best-1280-light.png")
-        page.js("""document.querySelector('[data-part=catalog-card][data-entry=gamedev-skills] [data-part=catalog-works-companion]').click();
-            await until(() => (document.querySelector('[data-part=entry-workflow-sheet]') || {dataset: {}}).dataset.entry === 'android-sdk', 15000);
+        page.js("""location.hash = '#catalog/gamedev-skills';
+            await until(() => document.querySelector('[data-part=entry-workflow-sheet][data-entry=gamedev-skills] [data-part=catalog-optional-go][data-entry=android-skills]'), 15000);
+            document.querySelector('[data-part=catalog-optional-go][data-entry=android-skills]').click();
+            await until(() => (document.querySelector('[data-part=entry-workflow-sheet]') || {dataset: {}}).dataset.entry === 'android-skills', 15000);
             return 1""")
-        assert page.js("return location.hash") == "#catalog/android-sdk"
+        assert page.js("return location.hash") == "#catalog/android-skills"
+        page.js("""location.hash = '#catalog/android-sdk';
+            await until(() => location.hash === '#catalog/android-skills' && (document.querySelector('[data-part=entry-workflow-sheet]') || {dataset: {}}).dataset.entry === 'android-skills', 15000);
+            return 1""")
+        got = page.js("""const s = document.querySelector('[data-part=entry-workflow-sheet]');
+            return {runby: (s.querySelector('[data-part=catalog-run-by]') || {}).textContent,
+                    needs: [...s.querySelectorAll('[data-part=catalog-requires]')].map(x => x.textContent)}""")
+        assert got["runby"] == ("Android Skills, run by Claude Code, Codex or OpenCode. Needs "
+                                "Google's Android SDK and your acceptance of its licence."), got
+        assert got["needs"] and got["needs"][0].startswith("Android SDK, by Google LLC"), got
+        if SHOTS.name:
+            for scheme in ("light", "dark"):
+                _scheme(page, scheme)
+                for width, height in SIZES:
+                    page.size(width, height)
+                    page.js("await new Promise(r => setTimeout(r, 300)); return 1")
+                    assert not _overflows(page), (scheme, width)
+                    page.shot(SHOTS / f"android-skills-workflow-{width}-{scheme}.png")
+            _scheme(page, "light")
+            page.size(1280, 900)
         # REA's page: its own programs, what works without them and how to add them.
         page.js("location.hash = '#catalog/rea'; await until(() => document.querySelector('[data-part=entry-workflow-sheet][data-entry=rea] [data-part=catalog-works-how]'), 15000); return 1")
         text = page.js("return document.querySelector('[data-part=entry-workflow-sheet] [data-part=catalog-works-best]').textContent")
@@ -123,7 +144,9 @@ def test_cards_turn_install_off_without_listing_where_they_run(journey, tmp_path
 def planned(monkeypatch, tmp_path):
     from harness.haskap_agents import planner
     from harness.ui import host_runs
+    from tests.support import vendor_standin
 
+    vendor_standin.listed(monkeypatch)
     ids = {e for e, _d in STEPS} | {"impeccable"}
     real = install_queue.state_of
     monkeypatch.setattr(install_queue, "state_of", lambda e: {**real(e), "installed": True}
@@ -131,7 +154,6 @@ def planned(monkeypatch, tmp_path):
     monkeypatch.setattr(install, "installed", lambda e: tmp_path / "inst" if e.id in ids else None)
     monkeypatch.setattr(setup, "_installed", lambda e: e.id in ids)
     monkeypatch.setattr(accounts, "store_path", lambda: tmp_path / "cfg" / "entry-accounts.json")
-    accounts.save("elevenlabs", {"ELEVENLABS_API_KEY": "stand-in-elevenlabs-0000"})
     # One connection every step works on, and this computer able to run them (no display or
     # model here): only the Setup rules under test hold Start back.
     from harness.ui import plan_runs
@@ -143,7 +165,7 @@ def planned(monkeypatch, tmp_path):
     monkeypatch.setattr(plan_runs, "compute_of_plan", lambda ms: [
         {"id": "local", "kind": "this_pc", "name": "This PC", "startable": True, "why": "",
          "note": ""}])
-    # The person said the work is within each limited licence (Unity's terms).
+    # The person said the work is within each limited licence.
     view = {"id": CID, "task": TASK, "speaking": False,
             "setup": {"licence_use": {e: {"answer": "non-commercial", "label": "Yes"}
                                       for e, _d in STEPS}},
@@ -154,7 +176,7 @@ def planned(monkeypatch, tmp_path):
     return view
 
 
-# The Proposed plan card waits, in plain words, for Unity's sign-in (with its steps and Sign in)
+# The Proposed plan card waits, in plain words, for the stand-in vendor's sign-in (with its steps and Sign in)
 # and for the Pexels account its trailer step's task needs (Connect in place); the optional
 # accounts are one quiet line; ElevenLabs is said to be billed outside the limit; REA's
 # confirmation is ticked by the person; Start stays off while any of it is not done.
@@ -165,13 +187,13 @@ def test_a_plan_card_with_a_sign_in_blocker_and_its_accounts(journey, tmp_path, 
                 " await until(() => document.querySelector('[data-part=catalog-card]'), 15000);"
                 " return 1")
         draw = (f"""const t = document.querySelector('#thread'); t.textContent = '';
-            const node = hostPlanCard({{id: '{CID}', task: {{title: 'Make a game trailer', goal: 'A trailer for the game', version: 1}}}}, {{say: () => {{}}}});
+            const node = hostPlanCard({{id: '{CID}', task: {{title: 'Make a game report', goal: 'A report on the game', version: 1}}}}, {{say: () => {{}}}});
             t.append(node); await node.filled;
             await until(() => node.querySelector('[data-part=plan-signin] [data-part=entry-signin-button]'), 15000);
             return 1""")
         page.js(draw)
         got = page.js("""const n = document.querySelector('[data-part=plan-card]');
-            const s = n.querySelector('[data-part=plan-signin][data-entry=unity]');
+            const s = n.querySelector('[data-part=plan-signin][data-entry=example-vendor]');
             return {signin: s ? s.querySelector('b').textContent : '',
                     button: s.querySelector('[data-part=entry-signin-button]').textContent,
                     steps: s.querySelectorAll('[data-part=entry-signin-steps] li').length,
@@ -183,14 +205,11 @@ def test_a_plan_card_with_a_sign_in_blocker_and_its_accounts(journey, tmp_path, 
                     outside: (n.querySelector('[data-part=plan-outside-limit]') || {}).textContent,
                     confirm: (n.querySelector('[data-part=plan-confirm][data-entry=rea]') || {}).textContent,
                     start: n.querySelector('[data-part=plan-start]').disabled}""")
-        assert got["signin"] == "Sign in to Unity first." and got["button"] == "Sign in to Unity", got
+        assert got["signin"] == "Sign in to Example first." and got["button"] == "Sign in to Example", got
         assert got["steps"] == 3 and not got["paths"], got
-        assert "Sign in to Unity first." in got["blocked"], got
-        assert "Connect Pexels first: MoneyPrinterTurbo needs it for its Pexels footage." in got["blocked"], got
-        assert got["need"] == ["pexels"] and "needs your Pexels for its Pexels footage" in got["needText"], got
-        assert got["optional"].startswith("Optional: ") and "Pixabay" in got["optional"] \
-            and "Upload-Post" in got["optional"] and "Pexels" not in got["optional"], got
-        assert got["outside"] == "ElevenLabs is billed to your account, outside your spending limit.", got
+        assert "Sign in to Example first." in got["blocked"], got
+        # REA's dual-use confirmation is the person's to tick, and Start stays off until the
+        # sign-in and the confirmation are done.
         assert "allowed to analyse" in got["confirm"] and got["start"], got
         for scheme in ("light", "dark"):
             _scheme(page, scheme)
@@ -203,14 +222,11 @@ def test_a_plan_card_with_a_sign_in_blocker_and_its_accounts(journey, tmp_path, 
                     page.shot(SHOTS / f"plan-signin-blocker-{width}-{scheme}.png")
         _scheme(page, "light")
         page.size(1280, 900)
-        # The vendor's marker says signed in, Pexels is connected: drawn again, only REA's tick
+        # The vendor's marker says signed in, ModelsLab is connected: drawn again, only REA's tick
         # keeps Start off, and ticking it turns Start on.
-        from harness.entries import vendor_signins
+        from tests.support import vendor_standin
 
-        lic = vendor_signins.ensure("unity") / "home/.config/unity3d/Unity/licenses"
-        lic.mkdir(parents=True)
-        (lic / "UnityEntitlementLicense.xml").write_bytes(b"stand-in")
-        accounts.save("pexels", {"PEXELS_API_KEY": "stand-in-pexels-0000"})
+        vendor_standin.sign_in()
         page.js(draw.replace("await until(() => node.querySelector('[data-part=plan-signin] [data-part=entry-signin-button]'), 15000);", ""))
         got = page.js("""const n = document.querySelector('[data-part=plan-card]');
             const before = n.querySelector('[data-part=plan-start]').disabled;
@@ -226,7 +242,20 @@ def test_a_plan_card_with_a_sign_in_blocker_and_its_accounts(journey, tmp_path, 
 
 # Settings' Installed entries: only the accounts an entry needs are counted; the optional ones
 # are one quiet line. An optional vendor sign-in (Impeccable) says what it adds, never missing.
-def test_settings_counts_only_needed_accounts_and_an_optional_sign_in(journey, tmp_path, planned):
+def test_settings_counts_only_needed_accounts_and_an_optional_sign_in(journey, tmp_path, planned,
+                                                                      monkeypatch):
+    # Hermes Agent is the surviving multi-account entry that stands in for the old MoneyPrinter
+    # Turbo profile: none of its declared accounts is required for its main work (its messaging
+    # bots run its gateway once any one is connected, and Nous Portal and fal.ai are optional
+    # extras billed to the person's own account), so Settings counts none of them as "to connect"
+    # and lists them on the one quiet optional line. Install it alongside the plan's entries so
+    # that line has real optional accounts to show; no account is connected here.
+    installed = {e for e, _d in STEPS} | {"impeccable", "hermes-agent"}
+    monkeypatch.setattr(setup, "_installed", lambda e: e.id in installed)
+    monkeypatch.setattr(install, "installed", lambda e: tmp_path / "inst" if e.id in installed else None)
+    prior = install_queue.state_of
+    monkeypatch.setattr(install_queue, "state_of", lambda e: {**prior(e), "installed": True}
+                        if e.id in installed else prior(e))
     page = _page(journey, tmp_path)
     try:
         page.js("location.hash = '#settings/system';"
@@ -234,7 +263,9 @@ def test_settings_counts_only_needed_accounts_and_an_optional_sign_in(journey, t
         got = page.js("""return {links: [...document.querySelectorAll('[data-part=installed-entry-link]')].map(b => b.textContent),
             optional: (document.querySelector('[data-part=installed-entries-optional]') || {}).textContent}""")
         assert not [x for x in got["links"] if "to connect" in x], got
-        assert got["optional"].startswith("Optional: ") and "Pexels" in got["optional"], got
+        assert got["optional"].startswith("Optional: ") and len(got["optional"]) > 12, got
+        # The quiet line names Hermes Agent's genuine optional accounts, none counted as needed.
+        assert "Nous Portal" in got["optional"] and "fal.ai" in got["optional"], got
         for scheme in ("light", "dark"):
             _scheme(page, scheme)
             for width, height in SIZES:

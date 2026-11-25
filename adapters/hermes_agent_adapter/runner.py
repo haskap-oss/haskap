@@ -182,7 +182,7 @@ def _context(ctx) -> int | None:
     route, _, bare = ctx.model.partition("/")
     try:
         c = capabilities.capability(route, bare)
-    except Exception:  # noqa: BLE001 - a catalogue that cannot be read gives no limit
+    except Exception:
         return None
     return int(c.context) if c is not None and c.context else None
 
@@ -575,7 +575,7 @@ class _Runner:
 
             try:
                 sessions.merge_back(db, ctx.scratch / STATE_BASE, kept_home(ctx) / STATE_DB)
-            except Exception as exc:  # noqa: BLE001 - said; the run's own copy stays in its scratch
+            except Exception as exc:
                 problems = (*problems, f"its session history could not be merged back ({exc})")
         point = ctx.entry_point.id
         refused = refused_in_run(ctx)

@@ -40,7 +40,8 @@ import subprocess
 from pathlib import Path
 
 from adapters._shared import host_agents
-from harness.entries.contract import LaunchPlan, Outcome
+from harness.entries.contract import LaunchPlan, Outcome, request_bound
+from harness.runtime import request_limit
 
 HERE = Path(__file__).resolve().parent
 SHIM = HERE / "shim" / "haskap_gastown_collaborate.py"
@@ -48,13 +49,10 @@ METER = HERE / "shim" / "haskap_gastown_meter.py"
 # Gas Town's Claude hooks template in its pinned source, and its gt placeholder.
 TEMPLATE = Path("internal/hooks/templates/claude/settings-autonomous.json")
 GT_PLACEHOLDER = "{{GT_BIN}}"
-# The model requests each bead's agent may make (Claude Code's own adapter allows a headless
-# run 60), and the least for a run; past the bound the program stops the town.
+# The model requests each bead's agent may make while the limit is at Recommended; past the
+# bound the program stops the town. The least for the whole town (the Mayor, the Witness and the
+# Refinery make requests of their own, their patrols) is the manifest's limits.requests.
 PER_BEAD = 20
-MIN_BOUND = 40
-# With the whole town (the Mayor, the Witness and the Refinery as well as the polecats), the
-# least for a run: its three standing roles make requests of their own (their patrols).
-TOWN_BOUND = 80
 # The most beads the Mayor may file for one run (and so the polecats pooled for it).
 MAX_BEADS = 2
 HOOK_TIMEOUT = 120
@@ -135,6 +133,14 @@ def tools(install_dir: Path, scratch: Path) -> tuple[Path, tuple[Path, ...]]:
     return bin_dir, (tree,)
 
 
+# Returns: (the least requests a run may make, those each bead adds) for the program and
+#   Haskap's meter: the recommended ones, or the person's own number (no limit: one past any
+#   run's) for the whole run.
+def bounds(ctx) -> tuple[int, int]:
+    n = request_bound(ctx) or request_limit.NO_LIMIT
+    return n, PER_BEAD if ctx.request_limit == request_limit.RECOMMENDED else 0
+
+
 class _Runner:
 
     # Returns: The launch of the collaborate program, with the Claude Code wrapper (interactive
@@ -143,6 +149,7 @@ class _Runner:
     # Errors: ValueError without a task, when Claude Code cannot serve the connection, or
     #   tmux and sqlite3 are not available.
     def prepare(self, ctx):
+        least, per_bead = bounds(ctx)
         task = ctx.inputs.get("task")
         if task is None:
             raise ValueError("Gas Town needs a task")
@@ -181,7 +188,7 @@ class _Runner:
                 "--workspace", str(ctx.workspace), "--work", str(work),
                 "--out", str(ctx.outputs_dir), "--meter", str(meter),
                 "--roles", "town", "--max-beads", str(MAX_BEADS),
-                "--per-bead", str(PER_BEAD), "--min-bound", str(TOWN_BOUND),
+                "--per-bead", str(per_bead), "--min-bound", str(least),
                 "--timeout", str(max(60, ctx.entry_point.timeout_s - 180)),
                 *(["--tests", str(tests)] if tests is not None else [])]
         path = [hosted.bin_dir, tool_bin, gt.parent, ctx.install_dir / "dolt" / "bin"]
@@ -224,7 +231,7 @@ class _Runner:
                           login_shell=hosted.login_shell,
                           # The most requests the whole town may make, counted by Haskap:
                           # its own program stops it sooner, at its bound for the beads filed.
-                          meter_bound=max(TOWN_BOUND, PER_BEAD * MAX_BEADS))
+                          meter_bound=max(least, per_bead * MAX_BEADS))
 
     # Returns: Completed when every bead was done and their merged change is in the working
     #   copy; failed with the program's reason otherwise.

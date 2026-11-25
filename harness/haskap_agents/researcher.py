@@ -1,14 +1,14 @@
 # harness/haskap_agents/researcher.py
 # Purpose: The Researcher, a built-in guest that answers questions from the web the way
 #   Perplexity does: a short, direct answer with numbered citations [1][2] and its sources
-#   (title, site, link), kept as a Sources card in the chat. It is a thin front over two pinned,
-#   unmodified catalog entries run with the controls every run has (harness.ui.host_runs):
-#   Vane (an answer engine like Perplexity) for a quick answer, and GPT Researcher for a cited
-#   report when the question is to be researched in depth. Its know-how is one skill file
-#   (skills/researcher.md); its own tools are only these: quick_answer (Vane), deep_research
-#   (GPT Researcher), web_search and read_page (Haskap's own recorded search and fetch, for
-#   checking a point or where Vane cannot run), and give_answer, which checks the answer before
-#   it is kept.
+#   (title, site, link), kept as a Sources card in the chat. It is a thin front over a pinned,
+#   unmodified catalog entry, GPT Researcher, run with the controls every run has
+#   (harness.ui.host_runs): its quick answer (its "quick" entry point: one round of searches, the
+#   pages read, a short cited answer), and its cited report when the question is to be researched
+#   in depth. Its know-how is one skill file (skills/researcher.md); its own tools are only these:
+#   quick_answer and deep_research (GPT Researcher), web_search and read_page (Haskap's own
+#   recorded search and fetch, for checking a point or where GPT Researcher cannot run), and
+#   give_answer, which checks the answer before it is kept.
 # Used by: harness.haskap_agents.groupchat (the guest "researcher": its turn, a mention, an
 #   invitation and Haskap's ask_researcher), harness.voice (on a call it speaks a short answer,
 #   and Haskap shows its card on the stage), harness.ui.agents_routes (a deep research's report
@@ -17,8 +17,8 @@
 # Honesty, checked here, never left to the model:
 #   * Every claim cites a source: give_answer refuses an answer with a sentence that cites none,
 #     a citation that is not one of its sources, or a source no search or page read in this
-#     conversation returned (the Researcher's own searches, its page reads, and what Vane's and
-#     GPT Researcher's runs' searches returned through Haskap).
+#     conversation returned (the Researcher's own searches, its page reads, and what GPT
+#     Researcher's runs' searches returned through Haskap).
 #   * Sources that disagree are said: an answer may carry "disagreement", which must cite at
 #     least two of its sources.
 #   * Nothing reliable found is said as that (nothing_found): a short line with no citation and
@@ -49,8 +49,14 @@ from urllib.parse import urlsplit, urlunsplit
 
 ID = "researcher"
 NAME = "Researcher"
-# The catalog entries it uses: its quick answers, and its research in depth.
-QUICK, DEEP = "vane", "gpt-researcher"
+# The catalog entries it uses, and the way of working of each: its quick answers, and its research
+# in depth.
+QUICK, DEEP = "gpt-researcher", "gpt-researcher"
+QUICK_POINT, DEEP_POINT = "quick", "research"
+# The engine as a person reads it.
+ENGINE = "GPT Researcher"
+# What it uses each entry for, as its View agent says it.
+USES = ((QUICK, "quick answers"), (DEEP, "research in depth"))
 # How long a quick answer's run may take, and how often its folder is read meanwhile (s).
 QUICK_SECONDS = 600.0
 POLL_SECONDS = 1.0
@@ -61,6 +67,8 @@ PAGE_CHARS = 12_000
 # A sentence of at least this many words is a claim, and must cite a source.
 CLAIM_WORDS = 5
 RECORD = "searches.jsonl"
+# The markup of a tool call written into an answer by mistake, never the answer's own words.
+_MARKUP = re.compile(r"</?(?:answer|parameter|invoke|tool_call|function)\b[^>]*>", re.IGNORECASE)
 _MU = threading.Lock()
 
 
@@ -139,6 +147,9 @@ def problems(answer: str, sources: list[dict], found: set[str], *, nothing_found
     answer = str(answer or "").strip()
     if not answer:
         return ["The answer is empty."]
+    if _MARKUP.search(answer + "\n" + str(disagreement or "")):
+        return [("The answer holds the markup of a tool call. Give it as plain text, and any "
+                "disagreement in its own field.")]
     if nothing_found:
         out = []
         if sources or cited(answer):
@@ -249,14 +260,15 @@ class HostEngines:
 
         return host_runs.run_dir(self.state, run_id) if self.state is not None else None
 
-    # Starts ``entry`` on ``question``. Returns: the run id. Errors: ResearchError.
-    def _start(self, entry: str, question: str, connection: str) -> str:
+    # Starts ``entry``'s entry point ``point`` on ``question``. Returns: the run id.
+    # Errors: ResearchError.
+    def _start(self, entry: str, point: str, question: str, connection: str) -> str:
         from harness.ui import host_runs
 
         if self.state is None:
             raise ResearchError("the catalog's runs cannot be started here")
         status, out = host_runs.start(self.state, entry, {
-            "task": question, "model": connection, "works_on": "nothing",
+            "entry_point": point, "task": question, "model": connection, "works_on": "nothing",
             "max_usd": RUN_USD, "request_id": f"researcher-{secrets.token_hex(6)}"})
         if status != 202:
             raise ResearchError(str(out.get("error") or f"it could not start ({status})"))
@@ -266,13 +278,24 @@ class HostEngines:
     #   ("completed", "failed", ...), the files it made by output name). Read from the run's
     #   own folder: its state (harness.host.runs) and its journal of finished steps
     #   (host/loop/journal.jsonl: the step's outputs, by their paths in the run folder).
+    #   A run whose process this window started and which still runs is "running", though its
+    #   folder is not made or its record not begun yet.
     def _outputs(self, run_id: str) -> tuple[str, str, dict[str, Path]]:
         from harness.host import runs
+        from harness.ui import host_runs
 
         d = self._dir(run_id)
         if d is None:
-            return "missing", "", {}
+            # (Read again once its process is seen to have ended: it may have made it meanwhile.)
+            if host_runs.working(run_id):
+                return "running", "", {}
+            d = self._dir(run_id)
+            if d is None:
+                return "missing", "", {}
+        working = host_runs.working(run_id)
         st = (runs.describe(d) or {}).get("state") or "running"
+        if st == "interrupted" and working:
+            st = "running"
         ended, result = _step_end(d / "host" / "loop" / "journal.jsonl", "run")
         made = {}
         for o in result.get("outputs") or []:
@@ -289,10 +312,11 @@ class HostEngines:
         d = self._dir(run_id)
         return search_service.searches(d) if d is not None else []
 
-    # A quick answer from Vane. Returns: {"run_id", "answer", "sources": [{"title", "url",
-    #   "snippet"}], "searches": [rows]}. Errors: ResearchError when it could not answer.
+    # A quick answer from GPT Researcher. Returns: {"run_id", "answer", "sources": [{"title",
+    #   "url", "snippet"}], "searches": [rows], "nothing_found", "unverified" (what it named that
+    #   its searches did not return), "cut_off"}. Errors: ResearchError when it could not answer.
     def quick(self, question: str, connection: str) -> dict:
-        run_id = self._start(QUICK, question, connection)
+        run_id = self._start(QUICK, QUICK_POINT, question, connection)
         end = time.monotonic() + QUICK_SECONDS
         while time.monotonic() < end:
             st, ended, made = self._outputs(run_id)
@@ -302,23 +326,26 @@ class HostEngines:
                 # decision, or ends by the approval mode, as every run does.
                 got = made.get("sources")
                 if ended != "completed" or got is None:
-                    raise ResearchError(f"Vane did not answer (its run {run_id}: {ended})")
+                    raise ResearchError(f"{ENGINE} did not answer (its run {run_id}: {ended})")
                 try:
                     doc = json.loads(got.read_text(encoding="utf-8"))
                 except (OSError, ValueError):
-                    raise ResearchError(f"Vane's answer could not be read (its run {run_id})") \
+                    raise ResearchError(f"{ENGINE}'s answer could not be read (its run {run_id})") \
                         from None
                 return {"run_id": run_id, "answer": str(doc.get("answer") or ""),
                         "sources": list(doc.get("sources") or []),
+                        "nothing_found": doc.get("nothing_found") is True,
+                        "unverified": [str(u) for u in doc.get("unverified") or []],
+                        "cut_off": doc.get("cut_off") is True,
                         "searches": self._searched(run_id)}
             if st in ("ended", "interrupted", "missing"):
-                raise ResearchError(f"Vane's run {run_id} ended before it answered")
+                raise ResearchError(f"{ENGINE}'s run {run_id} ended before it answered")
             time.sleep(POLL_SECONDS)
-        raise ResearchError(f"Vane's run {run_id} took too long")
+        raise ResearchError(f"{ENGINE}'s run {run_id} took too long")
 
     # Starts GPT Researcher on ``question``. Returns: {"run_id"}.
     def deep(self, question: str, connection: str) -> dict:
-        return {"run_id": self._start(DEEP, question, connection)}
+        return {"run_id": self._start(DEEP, DEEP_POINT, question, connection)}
 
     # Returns: The deep research's report once its run made it: {"state": "running" |
     #   "done" | "failed", "report" (Markdown), "searches": [rows], "why"}.
@@ -372,9 +399,10 @@ def use_ui(state) -> None:
 # Returns: The backend the Researcher's own searches go through on the conversation's
 #   connection ``connection``: a bounded helper turn of a plan's own client with its web
 #   search, chosen as an entry's search is (harness.entries.search_service.route_for: the
-#   plan's own when it can search, else the saved fallback, else another connected plan),
-#   each search decided again as it is sent. Errors: ResearchError when none can be used.
-def _backend(connection: str):
+#   plan's own when it can search, else the saved fallback, else another connected plan, else,
+#   with Paid web search on, an API key on conversation ``conv``'s spending limit:
+#   harness.haskap_agents.paid_search), each search decided again as it is sent. Errors: ResearchError when none can be used.
+def _backend(connection: str, conv=None):
     from harness.entries import search_service
     from harness.haskap_agents import hosting
     from harness.providers.search import routes
@@ -383,6 +411,17 @@ def _backend(connection: str):
     r, why = search_service.route_for(hosting.split(connection)[0])
     if r is None:
         raise ResearchError(f"no web search can be used now: {why}")
+    if r.billing == routes.API:
+        # No plan can search, and Paid web search is on: the person's key, within this
+        # conversation's spending limit.
+        from harness.haskap_agents import paid_search
+        from harness.providers import accounts
+        from harness.providers.search import key_search
+
+        rec = accounts.routes().get(r.connection)
+        return paid_search.ConversationSearch(conv, r, key_search.model_for(
+            r.connection, rec.offered if rec is not None else None)
+            if r.connection in key_search.MODEL_PATHS else "")
     return RuntimeSearch(r, model=routes.helper_model(r.connection),
                          counter=SearchCounter(limit=None),
                          status=lambda: routes.route_for(r.connection))
@@ -401,19 +440,27 @@ def web_search(conv, query: str, connection: str, *, backend=None, limit: int = 
         record(conv, {**row, "status": "refused", "why": why})
         raise ResearchError(why)
     try:
-        b = backend if backend is not None else _backend(connection)
+        b = backend if backend is not None else _backend(connection, conv)
         result = b.search(query, limit)
     except ResearchError as exc:
         record(conv, {**row, "status": "refused", "why": str(exc)})
         raise
     except SearchError as exc:
-        record(conv, {**row, "status": "failed", "why": str(exc)[:300]})
+        record(conv, {**row, "status": "failed", "why": str(exc)[:300], **_cost(b)})
         raise ResearchError(f"the search failed: {exc}") from None
     hits = [{"title": h.title, "url": h.url, "snippet": h.snippet, "date": h.date,
              "site": site_of(h.url)} for h in result.hits[:limit]]
     record(conv, {**row, "status": "searched", "backend": getattr(result, "backend", ""),
-                  "results": [{"title": h["title"], "url": h["url"]} for h in hits]})
+                  "results": [{"title": h["title"], "url": h["url"]} for h in hits],
+                  **_cost(b)})
     return hits
+
+
+# Returns: What backend ``b``'s search was billed to a key, for its recorded row ({} on a plan).
+def _cost(b) -> dict:
+    from harness.entries import search_service
+
+    return search_service.cost_of(b) if getattr(b, "route", None) is not None else {}
 
 
 # Reads one page through Haskap's fetch (its rules: public addresses only, each redirect
@@ -485,11 +532,11 @@ def tools_for(conv, turn: dict, connection: str, *, backend=None, fetcher=None) 
         except ResearchError as exc:
             record(conv, {"kind": "engine", "entry": QUICK, "question": q, "status": "failed",
                           "why": str(exc)})
-            return (f"Vane could not answer: {exc}. Search with web_search and read_page "
+            return (f"{ENGINE} could not answer: {exc}. Search with web_search and read_page "
                     "instead."), True
         rows = got.get("searches") or []
         # Only what its run's searches returned through Haskap (that run's own record) counts
-        # as found; a source Vane names beyond those is shown as not found, and cannot be cited.
+        # as found; a source it names beyond those is shown as not found, and cannot be cited.
         returned = {norm(h.get("url")) for r in rows for h in r.get("results") or []
                     if isinstance(h, dict)}
         srcs = [{"n": i + 1, "title": str(x.get("title") or ""), "url": str(x.get("url") or ""),
@@ -500,12 +547,21 @@ def tools_for(conv, turn: dict, connection: str, *, backend=None, fetcher=None) 
                       "run_id": got.get("run_id", ""), "searches": len(rows),
                       "results": [{"title": x["title"], "url": x["url"]} for x in srcs
                                   if x["found"]]})
-        engine.update(entry=QUICK, name="Vane", run_id=got.get("run_id", ""))
+        engine.update(entry=QUICK, name=ENGINE, run_id=got.get("run_id", ""))
         turn["question"] = q              # the card says the question as it was answered
         turn["searches"] = turn.get("searches", 0) + len(rows)
+        turn["offered"] = {"answer": str(got.get("answer") or ""), "question": q,
+                           "nothing": bool(got.get("nothing_found")),
+                           "sources": [{"title": x["title"], "url": x["url"]} for x in srcs]}
+        note = ("It found nothing reliable. Search with web_search in other words before you say "
+                "so with nothing_found." if got.get("nothing_found") else
+                "Check each claim cites one of these sources before you give it; drop what no "
+                "source supports.")
+        if got.get("cut_off"):
+            note += " Its answer was cut off; what is here may be incomplete."
         return untrusted({"answer": got.get("answer"), "sources": srcs,
-                          "note": "Check each claim cites one of these sources before you give "
-                                  "it; drop what no source supports."}), False
+                          **({"not_found_by_any_search": got["unverified"]}
+                             if got.get("unverified") else {}), "note": note}), False
 
     def deep(a: dict) -> tuple[str, bool]:
         q = str(a.get("question") or "").strip()
@@ -519,7 +575,7 @@ def tools_for(conv, turn: dict, connection: str, *, backend=None, fetcher=None) 
             return f"GPT Researcher could not start: {exc}", True
         record(conv, {"kind": "engine", "entry": DEEP, "question": q, "status": "started",
                       "run_id": got["run_id"]})
-        engine.update(entry=DEEP, name="GPT Researcher", run_id=got["run_id"])
+        engine.update(entry=DEEP, name=ENGINE, run_id=got["run_id"])
         turn["question"] = q
         turn["card"] = _card(q, "", [], status="researching", depth="deep", engine=dict(engine),
                              asked=turn.get("asked", "person"))
@@ -532,6 +588,9 @@ def tools_for(conv, turn: dict, connection: str, *, backend=None, fetcher=None) 
             hits = web_search(conv, str(a.get("query") or ""), connection, backend=backend)
         except ResearchError as exc:
             return str(exc), True
+        finally:
+            # (What it was billed to a key, for the card.)
+            turn.setdefault("paid", []).extend(searches(conv)[-1:])
         turn["searches"] = turn.get("searches", 0) + 1
         return untrusted({"results": hits}), False
 
@@ -561,20 +620,24 @@ def tools_for(conv, turn: dict, connection: str, *, backend=None, fetcher=None) 
                              status="nothing" if nothing else "answered", depth="quick",
                              engine=dict(engine) or None, disagreement=disagreement,
                              searches=turn.get("searches", 0), asked=turn.get("asked", "person"))
+        from harness.entries import search_service
+
+        turn["card"]["paid_search"] = search_service.paid_total(turn.get("paid") or [])
         return "Kept; it is shown to the person as your Sources card.", False
 
     src = _obj({"title": s, "url": s}, ["url"])
     return [
-        Spec("quick_answer", "Ask Vane (an answer engine like Perplexity, run as a catalog "
-             "entry with Haskap's recorded search) for a short cited answer. Give the question "
-             "standing on its own (a follow-up rewritten with what it refers to).",
+        Spec("quick_answer", "Ask GPT Researcher (a catalog entry) for a short cited answer: it "
+             "searches through Haskap, reads the pages and answers from them in about a minute. "
+             "Give the question standing on its own (a follow-up rewritten with what it refers "
+             "to).",
              _obj({"question": s}, ["question"]), quick),
         Spec("deep_research", "Research the question in depth with GPT Researcher (a catalog "
              "entry): it plans sub-questions, searches through Haskap and writes a cited report, "
              "in a run of its own that takes minutes. Only when the person asks for depth or the "
              "question needs a report.", _obj({"question": s}, ["question"]), deep),
         Spec("web_search", "Search the web through Haskap's search (recorded): to check a point, "
-             "or when Vane cannot answer.", _obj({"query": s}, ["query"]), search),
+             "or when GPT Researcher cannot answer.", _obj({"query": s}, ["query"]), search),
         Spec("read_page", "Read one web page through Haskap's fetch (recorded), to check what "
              "it says.", _obj({"url": s}, ["url"]), read),
         Spec("give_answer", "Give your answer once, at the end: a short direct answer whose "
@@ -607,9 +670,29 @@ def keep(conv, card: dict) -> None:
     conv.add("sources", text, name=NAME, guest=ID, answer=card["id"])
 
 
+# The engine's own answer as the card of a turn that ended without one (a small model that read it
+#   and said it instead of calling give_answer): kept only when it passes the same checks an answer
+#   of the Researcher's own does, its sources and citations as the engine gave them.
+# Returns: The card, or None when the engine gave none or it does not pass.
+def _engines_card(conv, turn: dict) -> dict | None:
+    got = turn.get("offered")
+    if not got:
+        return None
+    try:
+        sources = sources_of(got["sources"])
+    except ResearchError:
+        return None
+    if problems(got["answer"], sources, found(conv), nothing_found=got["nothing"]):
+        return None
+    return _card(got["question"], got["answer"], sources,
+                 status="nothing" if got["nothing"] else "answered", depth="quick",
+                 engine=turn.get("engine") or None, searches=turn.get("searches", 0),
+                 asked=turn.get("asked", "person"))
+
+
 # The Researcher's turn on ``text`` in conversation ``conv`` (its guest row ``row``): a new
-#   session with its skill and tools, its card kept when it gave one (a failed card when it
-#   could not answer).
+#   session with its skill and tools, its card kept when it gave one, else the engine's answer when
+#   its turn ended with one that passes the checks (a failed card when it could not answer).
 # Returns: The guest-turn result its callers read: {"guest", "name", "summary" (what is said
 #   aloud on a call), "failed", "answer" (the card)}.
 def speak(conv, row: dict, text: str, opener, *, asked: str = "person") -> dict:
@@ -647,7 +730,7 @@ def speak(conv, row: dict, text: str, opener, *, asked: str = "person") -> dict:
                 with contextlib.suppress(Exception):
                     session.close()
     ok = isinstance(r, dict) and r.get("status") == "completed"
-    card = turn.get("card")
+    card = turn.get("card") or (_engines_card(conv, turn) if ok else None)
     if card is None:
         fail = (r.get("failure") or {}) if isinstance(r, dict) else {}
         why = (fail.get("detail") if isinstance(fail, dict) else str(fail)) or (

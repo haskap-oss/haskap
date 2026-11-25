@@ -57,19 +57,9 @@ NON_FREE: dict[str, str] = {"academic-research-skills": "CC-BY-NC-4.0",
                             # CodeQL, under its maker's CodeQL Terms: the non-free home of the
                             # CodeQL that Trail of Bits Skills names (2026-11-20).
                             "codeql": "LicenseRef-GitHub-CodeQL-Terms",
-                            # Unity's editor, under Unity's terms on the person's own account,
-                            # with Game Dev Skills' unity-* skills (2026-11-21).
-                            "unity": "LicenseRef-Unity-Terms",
-                            # Burp Suite, under PortSwigger's terms, with Trail of Bits Skills'
-                            # burpsuite-project-parser skill (2026-11-21).
-                            "burp-suite": "LicenseRef-PortSwigger-Burp-Terms",
                             # Google's Android SDK, under its licence agreement, accepted in its
                             # Setup before it is installed (2026-11-21).
-                            "android-sdk": "LicenseRef-Android-SDK-License",
-                            # SteamCMD, under Valve's Steam Subscriber Agreement, with Game Dev
-                            # Skills' steam-publish skill (2026-11-21).
-                            "steamcmd": "LicenseRef-Steam-Subscriber-Agreement"}
-# Where a pack's own repository may be.
+                            "android-sdk": "LicenseRef-Android-SDK-License"}# Where a pack's own repository may be.
 FORGES = ("https://github.com/", "https://codeberg.org/")
 
 
@@ -98,8 +88,7 @@ def test_every_listed_pack_is_sound(pack_id):
     # gives its host an engine's programs or its own Python installs them: its own tests).
     assert e.source_refusal() == ""
     if not (m.pack.tools or m.pack.platform_tools or m.pack.mcp or m.pack.python
-            or any(t.mounts for t in m.pack.container_tools.values())
-            or (m.pack.account is not None and m.pack.account.seed)):
+            or any(t.mounts for t in m.pack.container_tools.values())):
         assert install.installed(e) == e.source_dir
     # A permissive licence (or one named above), its files in the pinned copy.
     assert m.upstream.licence in PERMISSIVE or m.upstream.licence in (
@@ -117,7 +106,7 @@ def test_every_listed_pack_is_sound(pack_id):
         assert m.risk.reasons, f"{m.name} at {m.risk.tier} needs explicit risk reasons"
     # Its credit is its own repository and commit, on the forge the project lives on (GitHub,
     # or Codeberg for Strudel).
-    # A vendor with no licensed repository (the Android SDK, SteamCMD) is credited with its
+    # A vendor with no licensed repository (the Android SDK) is credited with its
     # terms page, pinned by its terms' date.
     if m.upstream.kind == "vendor-terms":
         assert m.pin == m.upstream.tag and m.upstream.commit == ""

@@ -118,26 +118,29 @@ class _Handler:
         self.out = (status, doc)
 
 
-# The Android SDK's Setup, before it is installed: its licence and Accept, through the routes
-# its page uses; the catalog card says it asks for one.
+# Android Skills' Setup, before it is installed: the Android SDK's licence (the vendor program it
+# needs) and Accept, through the routes its page uses, also under the id it replaced; the catalog
+# card says it asks for one.
 def test_the_setup_routes_serve_the_licence_before_it_is_installed(monkeypatch):
     from harness.entries import registry
     from harness.ui import entries_routes
     from harness.ui import entry_setup_routes as r
 
-    e = registry.get("android-sdk")
+    e = registry.get("android-skills")
     monkeypatch.setattr(setup, "_installed", lambda entry: False)
     h = _Handler()
     assert r.get(h, "/api/entries/android-sdk/setup", {}) and h.out[0] == 200
+    assert r.get(h, "/api/entries/android-skills/setup", {}) and h.out[0] == 200
     lic = h.out[1]["setup"]["licence"]
     assert lic["accepted"] is False and "Android Software Development Kit" in lic["text"]
     assert entries_routes._licence_accept_of(e) == {
-        "title": "Android Software Development Kit License Agreement", "accepted": False}
+        "title": "Android Software Development Kit License Agreement", "accepted": False,
+        "name": "Android SDK"}
     # Another entry that asks none still has no Setup before it is installed.
     assert r.get(h, "/api/entries/codeql/setup", {}) and h.out[0] == 404
     assert r.post(h, "/api/entries/android-sdk/licence/accept", {"sha256": "0" * 64})
     assert h.out[0] == 400 and "not the licence text" in h.out[1]["error"]
-    assert r.post(h, "/api/entries/android-sdk/licence/accept", {"sha256": lic["sha256"]})
+    assert r.post(h, "/api/entries/android-skills/licence/accept", {"sha256": lic["sha256"]})
     assert h.out[0] == 200 and h.out[1]["licence"]["accepted"] is True
     assert entries_routes._licence_accept_of(e)["accepted"] is True
 

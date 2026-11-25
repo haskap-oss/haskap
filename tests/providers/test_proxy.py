@@ -196,8 +196,8 @@ def test_every_proxy_line_carries_the_shared_envelope(tmp_path):
                           "request_id", "call_id", "model", "usage", "calculated_usd",
                           "reserved_usd", "forwarded_output", "exceeded", "usage_unknown",
                           "truncated", "billing", "answered_model", "family",
-                          "hosted_tools", "searches", "failure", "refusal", "sent_mono",
-                          "in_flight_when_turned_off", "in_flight_when_disconnected",
+                          "hosted_tools", "sampling", "searches", "failure", "refusal",
+                          "sent_mono", "in_flight_when_turned_off", "in_flight_when_disconnected",
                           "steering", "elapsed_ms"}
     # A request no steering note went into carries none; its time is a whole count of ms.
     assert entry["steering"] == []

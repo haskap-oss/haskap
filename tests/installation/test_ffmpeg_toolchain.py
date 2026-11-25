@@ -5,7 +5,7 @@
 #   read from the pinned member, only the program, its licence and its source note taken, and
 #   the program checked by its own sha256; a wheel or program that is not the pinned one, a
 #   wheel without the build archive and a build whose ffmpeg is a link each install nothing.
-#   VideoLingo and Podcastfy pin the same wheel.
+#   VideoLingo pins the same wheel.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # Nothing is downloaded: the wheel is made here and served by tests/support/release_standin.py.
@@ -87,11 +87,10 @@ def test_its_pin_is_a_pypi_wheel_on_every_linux_machine():
         assert len(decl["ffmpeg_sha256"]) == 64
     assert "x86_64" in raw["url"] and "aarch64" in raw["aarch64"]["url"]
     assert raw["member"] == MEMBER
-    # VideoLingo and Podcastfy fetch the same wheel's FFmpeg and FFprobe.
-    for entry in ("videolingo", "podcastfy"):
-        ff = next(d for d in registry.get(entry).manifest.install.data if d.to == "ffmpeg/bin")
-        assert (ff.url, ff.sha256, ff.size, ff.member) == (raw["url"], raw["sha256"],
-                                                           raw["size"], MEMBER)
+    # VideoLingo fetches the same wheel's FFmpeg and FFprobe.
+    ff = next(d for d in registry.get("videolingo").manifest.install.data if d.to == "ffmpeg/bin")
+    assert (ff.url, ff.sha256, ff.size, ff.member) == (raw["url"], raw["sha256"], raw["size"],
+                                                       MEMBER)
 
 
 def test_installs_the_program_its_licence_and_source_note_only(served):

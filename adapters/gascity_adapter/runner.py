@@ -48,7 +48,8 @@ import shutil
 from pathlib import Path
 
 from adapters._shared import host_agents
-from harness.entries.contract import LaunchPlan, Outcome
+from harness.entries.contract import LaunchPlan, Outcome, request_bound
+from harness.runtime import request_limit
 
 HERE = Path(__file__).resolve().parent
 SHIM = HERE / "shim" / "haskap_gascity_collaborate.py"
@@ -59,11 +60,10 @@ TEMPLATE = Path("internal/hooks/config/claude.json")
 # The PATH prefix its hook commands set (folders of the session's own HOME), left out: a
 # program there would run in place of the pinned gc.
 _HOOK_PATH = 'export PATH="$HOME/go/bin:$HOME/.local/bin:$PATH" && '
-# The model requests each bead's agents may make, and the least for a run (the Mayor, the
-# Witness and the Refinery make requests of their own: their patrols). Past the bound
-# Haskap stops the city.
+# The model requests each bead's agents may make while the limit is at Recommended (the
+# manifest's limits.requests is the least for a run: the Mayor, the Witness and the Refinery
+# make requests of their own, their patrols). Past the bound Haskap stops the city.
 PER_BEAD = 25
-TOWN_BOUND = 90
 # The most beads the Mayor may file for one run, and the polecats pooled for it.
 MAX_BEADS = 2
 HOOK_TIMEOUT = 120
@@ -178,6 +178,14 @@ def codex_terminal(ctx, bin_dir: Path):
     return hosted
 
 
+# Returns: (the least requests a run may make, those each bead adds) for the program and
+#   Haskap's meter: the recommended ones, or the person's own number (no limit: one past any
+#   run's) for the whole run.
+def bounds(ctx) -> tuple[int, int]:
+    n = request_bound(ctx) or request_limit.NO_LIMIT
+    return n, PER_BEAD if ctx.request_limit == request_limit.RECOMMENDED else 0
+
+
 class _Runner:
 
     # Returns: The launch of the collaborate program, with the agent wrapper (interactive
@@ -185,6 +193,7 @@ class _Runner:
     # Errors: ValueError without a task, when no host agent can serve the connection here,
     #   or a tool Gas City needs is missing.
     def prepare(self, ctx):
+        least, per_bead = bounds(ctx)
         task = ctx.inputs.get("task")
         if task is None:
             raise ValueError("Gas City needs a task")
@@ -228,8 +237,8 @@ class _Runner:
                 "--workspace", str(ctx.workspace), "--work", str(work),
                 "--out", str(ctx.outputs_dir), "--meter", str(meter),
                 "--provider", provider, "--model", bare, "--rig", RIG,
-                "--max-beads", str(MAX_BEADS), "--per-bead", str(PER_BEAD),
-                "--min-bound", str(TOWN_BOUND),
+                "--max-beads", str(MAX_BEADS), "--per-bead", str(per_bead),
+                "--min-bound", str(least),
                 "--timeout", str(max(60, ctx.entry_point.timeout_s - 180)),
                 *(["--codex-home", hosted.env["CODEX_HOME"]] if host == "codex" else []),
                 *(x for d in workdirs(city_dir(ctx)) if host == "codex" and "worktrees" in d.parts
@@ -274,7 +283,7 @@ class _Runner:
                           sealed=(*hosted.sealed, hosted.bin_dir, tool_bin, *tool_ro),
                           # The most requests the whole city may make, counted by Haskap: its
                           # own program stops it sooner, at its bound for the beads filed.
-                          meter_bound=max(TOWN_BOUND, PER_BEAD * MAX_BEADS),
+                          meter_bound=max(least, per_bead * MAX_BEADS),
                           login_shell=login)
 
     # Returns: Completed when every bead was done and their merged change is in the working

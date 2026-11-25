@@ -12,12 +12,10 @@
 # POST /api/entry-accounts/<id> {values: {env: value}}   saves what is given; answers its status
 # POST /api/entry-accounts/<id>/disconnect               removes it; answers its status
 #
-# A skill pack's own account with its vendor (harness.entries.vendor_signins: Unity, Steam,
-# Burp Suite, Impeccable), signed in by the vendor's own command in a sandbox of its own
-# (harness.entries.vendor_signin_session):
+# A skill pack’s own account with its vendor (harness.entries.vendor_signins: Impeccable),
+# signed in by the vendor’s own command in a sandbox of its own# (harness.entries.vendor_signin_session):
 # GET  /api/entry-signin/<entry id>                 where its sign-in stands (its view)
-# POST /api/entry-signin/<entry id> {answer?}       starts its sign-in (its answer to the question
-#                                                   it asks first, when it asks one)
+# POST /api/entry-signin/<entry id>                 starts its sign-in
 # POST /api/entry-signin/<entry id>/signout         starts its sign-out
 # POST /api/entry-signin/<entry id>/answer {text}   the person's answer to its next question
 #                                                   (written to it, never kept)
@@ -66,8 +64,7 @@ def signin(handler, path: str, body) -> bool:
         elif m.group(2) == "cancel":
             handler._json(200, sessions.cancel(e.id))
         else:
-            handler._json(200, sessions.start(e, "signout" if m.group(2) else "signin",
-                                              str(body.get("answer") or "")))
+            handler._json(200, sessions.start(e, "signout" if m.group(2) else "signin"))
     except ValueError as exc:
         handler._json(409, {"error": str(exc)})
     return True

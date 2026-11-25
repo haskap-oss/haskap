@@ -30,6 +30,18 @@ class NotAccepted(ValueError):
     pass
 
 
+# Returns: The entry whose licence the person accepts before ``entry`` is installed: itself, or
+#   the vendor program it needs (manifest pack.requires) that asks for one (Google's Android SDK
+#   for Android Skills: accepted once, recorded under the vendor program's own id).
+def holder(entry):
+    if entry.manifest.install.accept is not None:
+        return entry
+    from harness.entries import install
+
+    return next((r for r in install.requirements(entry)
+                 if r.manifest.install.accept is not None), entry)
+
+
 # Returns: The file entry ``entry_id``'s acceptance is recorded in (not created).
 def record_path(entry_id: str) -> Path:
     return paths.state_dir() / FOLDER / f"{entry_id}.json"
@@ -39,10 +51,21 @@ def record_path(entry_id: str) -> Path:
 # Errors: NotAccepted when its source does not hold it, or it is not the text the manifest pins
 #   (the source not fetched, or changed).
 def text(entry) -> str:
+    entry = holder(entry)
     acc = entry.manifest.install.accept
     if acc is None or entry.source_dir is None:
         raise NotAccepted(f"{entry.manifest.name} has no licence to accept")
     f = Path(entry.source_dir) / acc.file
+    from harness.entries import upstream
+
+    if upstream.missing_source(Path(entry.source_dir)):
+        # The repository keeps only the record: the terms are fetched from the vendor and kept
+        # only when they are the pinned text (a vendor terms record's sha256).
+        try:
+            upstream.restore_from(Path(entry.source_dir))
+        except Exception as exc:
+            raise NotAccepted(f"{entry.manifest.name}'s licence text could not be fetched "
+                              f"({str(exc)[:200]}); open its Setup again to try again") from exc
     try:
         data = f.read_bytes()
     except OSError as exc:
@@ -56,6 +79,7 @@ def text(entry) -> str:
 # Returns: The record of the person's acceptance of ``entry``'s licence ({"sha256", "title",
 #   "accepted_by", "accepted_at"}), whatever text it was for, or None when there is none.
 def record(entry) -> dict | None:
+    entry = holder(entry)
     try:
         doc = json.loads(record_path(entry.id).read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -65,6 +89,7 @@ def record(entry) -> dict | None:
 
 # Returns: Whether ``entry`` needs no acceptance, or the person accepted exactly its pinned text.
 def accepted(entry) -> bool:
+    entry = holder(entry)
     acc = entry.manifest.install.accept
     if acc is None:
         return True
@@ -76,7 +101,7 @@ def accepted(entry) -> bool:
 def require(entry) -> None:
     if accepted(entry):
         return
-    acc = entry.manifest.install.accept
+    acc = holder(entry).manifest.install.accept
     again = record(entry) is not None
     raise NotAccepted(
         f"{entry.manifest.name} is installed only once you accept {acc.title}"
@@ -89,6 +114,7 @@ def require(entry) -> None:
 #   "accepted": bool, "changed": bool (an earlier text was accepted), "accepted_by",
 #   "accepted_at"}.
 def status(entry) -> dict | None:
+    entry = holder(entry)
     acc = entry.manifest.install.accept
     if acc is None:
         return None
@@ -111,6 +137,7 @@ def status(entry) -> dict | None:
 # Errors: NotAccepted when there is no licence to accept, its text is not readable as pinned,
 #   or ``sha256`` is not the pinned text's (the page showed another text).
 def accept(entry, sha256: str, who: str = "") -> dict:
+    entry = holder(entry)
     acc = entry.manifest.install.accept
     if acc is None:
         raise NotAccepted(f"{entry.manifest.name} has no licence to accept")

@@ -131,6 +131,36 @@ class Adapter:
     # documented API: Z.ai documents no ``prompt_cache_key`` (the OpenHands SDK sets
     # one on every call, and litellm 1.110 passes it on to OpenAI-compatible APIs).
     undocumented_fields: tuple[str, ...] = ()
+    # JSON Schema keywords removed from a Chat Completions request's tool parameters (at
+    # every depth, never a property's own name) because the provider refuses them: Gemini's
+    # OpenAI-compatible API reads parameters as OpenAPI and answers 400 "Unknown name" for
+    # ``$schema`` and ``propertyNames`` (Claude Code's tools carry both). Neither changes what a
+    # tool takes: ``$schema`` names a draft, ``propertyNames`` limits keys' names.
+    tool_schema_unsupported: tuple[str, ...] = ()
+    # Whether a Chat Completions request is sent with one system message, first: the leading
+    # system (and developer) messages joined into one, and any later one sent as a user message
+    # where it was. A local server renders messages with its model's own chat template, and
+    # Qwen3.5's (llama.cpp, vLLM) refuses a second system message or a later one (500 "System
+    # message must be at the beginning"); Pydantic AI sends its instructions as several.
+    one_system_message: bool = False
+    # Seconds the proxy waits for the provider's next bytes before it answers 502 (timed out).
+    # A request that is not streamed gets nothing until its whole answer is written: a hosted
+    # API writes one well inside the default; a local server on a computer's CPU (a 4B model at
+    # ~20 tokens a second, thinking first) can take far longer, so a local one is given an hour,
+    # still ended by the run's own time limit and by Stop like any request.
+    answer_timeout: float = 300.0
+    # The ``reasoning_effort`` values, in order, of a Chat Completions request of Haskap's own
+    # that needs only a short answer (the safety check's verdict, harness.runtime.risk_model):
+    # the next is asked for when the server refuses one (400). A local model that thinks first
+    # (Qwen3.5) spends a 400-token verdict on thinking and never answers; "none" turns that off
+    # on llama.cpp, Ollama and vLLM (enable_thinking=false), and "low" is the least gpt-oss
+    # takes (vLLM's Harmony refuses "none"). Empty: the request carries no effort.
+    brief_effort: tuple[str, ...] = ()
+    # Whether a request's thinking is capped at half its own output limit, in the field the
+    # server reads (local_models.thinking_budget_field), when the request sets no reasoning
+    # control of its own. A local model that thinks first (Qwen3.5) otherwise spends a whole
+    # limit thinking and answers with nothing (GPT Researcher's 4000 tokens, live 2026-11-23).
+    cap_thinking: bool = False
     notes: tuple[str, ...] = field(default_factory=tuple)
     # The provider's separately-run platforms, the default (international)
     # first; empty for a provider with one. ``base_url`` and ``check_url``
@@ -404,6 +434,7 @@ _ADAPTERS: tuple[Adapter, ...] = (
         env="GEMINI_API_KEY",
         check_url="https://generativelanguage.googleapis.com/v1beta/openai/models",
         key_prefix=4, client_prefix="openai",
+        tool_schema_unsupported=("$schema", "propertyNames"),
         notes=(("Pay per use on Google's Gemini API: billed per token to your Google Cloud "
                "billing account."),)),
     # Qwen models on Alibaba Cloud Model Studio, billed per token (QWEN_API_REGIONS).
@@ -438,7 +469,8 @@ _ADAPTERS: tuple[Adapter, ...] = (
     Adapter(
         id="local", name="Local model", card="local", card_label="Your own server",
         protocols=(wire.OPENAI_CHAT,), base_url="", env="LOCAL_MODEL_API_KEY", key_prefix=0,
-        client_prefix="openai", output_limit_field="max_tokens",
+        client_prefix="openai", output_limit_field="max_tokens", one_system_message=True,
+        answer_timeout=3600.0, brief_effort=("none", "low"), cap_thinking=True,
         notes=(("A model server you run on this computer or your network (llama.cpp's "
                 "server, Ollama, vLLM). Nothing is billed; each request still goes through "
                 "Haskap's proxy and your limits."),)),

@@ -59,7 +59,8 @@
 # tree) can be undone for one process by the continue. Without the killable wait (older
 # kernels) the check is after the fact: the image is verified as soon as it changed, and a
 # swapped program can run for that moment (microseconds to milliseconds) before it is
-# killed. Verification gives up after VERIFY_LIMIT seconds ("unverified" row).
+# killed. A program that has neither stopped nor changed after VERIFY_LIMIT seconds is ended
+# ("unverified" row), never let go unchecked.
 # The tree must stay below the supervisor's process: Yama (ptrace_scope 1) lets it read
 # only its descendants' memory. In the jail (its own pid namespace) orphans stay under
 # bwrap; outside one, an orphan's execs are refused (EPERM).
@@ -120,7 +121,7 @@ CACHE_SIZE = 8_192
 # trying the same command in the next PATH folder), in seconds.
 REFUSED_MEMO = 5.0
 # How long an allowed exec is watched for having happened, in seconds.
-VERIFY_LIMIT = 10.0
+VERIFY_LIMIT = 30.0
 # Programs that run a -c script.
 SHELLS = frozenset({"sh", "bash", "dash", "zsh", "ksh", "mksh", "ash", "yash", "posh",
                     "fish", "rbash", "lksh", "pdksh"})
@@ -546,7 +547,10 @@ class _Verify:
                 return self.finish(None)
             if self.held:
                 if _state(self.tgid) in (b"T", b"t"):
-                    return self.finish(now)
+                    # Its image as it is now that it has stopped: the one read above may be
+                    # from before the exec (it stopped in between), and would say that nothing
+                    # new runs.
+                    return self.finish(_image(self.tgid))
             elif now != self.before:
                 return self.finish(now)
             else:
@@ -557,15 +561,21 @@ class _Verify:
                     return self.finish(None)         # the exec failed; it went on
             time.sleep(delay)
             delay = min(delay * 2, 0.05)
+        # Never let go unchecked: a new image is checked now, as it runs; one whose exec failed
+        # goes on; one still in its exec is ended.
+        now = _image(self.tgid)
+        if now is None or now != self.before:
+            return self.finish(now)
+        if _syscall(self.tid) not in (None, b"running", str(self.nr).encode()):
+            return self.finish(None)
         with self.lock:
             if self.done:
                 return
             self.done = True
         self.guard._write(self.guard._row(self.tgid, "unverified", self.prog, self.argv,
-                                          "", "verify", "still in its exec"))
-        if self.held:
-            with contextlib.suppress(OSError):
-                os.kill(self.tgid, signal.SIGCONT)
+                                          "", "verify", "still in its exec; ended"))
+        with contextlib.suppress(OSError):
+            os.kill(self.tgid, signal.SIGKILL)
 
     # Checks the image ``now`` once (None, or unchanged: nothing new runs), then lets a held
     # process go on, or kills it when what runs was refused.

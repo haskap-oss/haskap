@@ -8,8 +8,8 @@
 #   (what it uses, Haskap's checks by output kind, your decision, what it produces), the
 #   entry's own steps inside it, a step whose only move is back into its round (an agent's
 #   tool) led nowhere else, a step that repeats on its own, the coding agents' real loops, the
-#   real repeats (Podcastfy's parts, VideoLingo's chunks, lychee's and Lighthouse's tries),
-#   Manim's and MLT's render rounds, godogen's real graph, and every listed entry drawn.
+#   real repeats (VideoLingo's chunks, lychee's and Lighthouse's tries),
+#   MLT's render rounds, godogen's real graph, and every listed entry drawn.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -221,10 +221,9 @@ def test_a_step_that_repeats_is_drawn_strictly():
     _refused(g, "goes to itself")
 
 
-# The repeats once kept in a note, drawn: Podcastfy's long form a part at a time, VideoLingo's
-# translation a chunk at a time, lychee's and Lighthouse's tries.
+# The repeats once kept in a note, drawn: VideoLingo's translation a chunk at a time, lychee's
+# and Lighthouse's tries.
 @pytest.mark.parametrize("eid,point,step,words", [
-    ("podcastfy", "", "long", "Up to 8 parts, one request each"),
     ("videolingo", "", "translator", "Chunk by chunk, two at once"),
     ("lychee", "check-web", "web", "Up to 4 tries a link"),
     ("lighthouse-ci", "", "lighthouse", "Up to 3 tries a page")])
@@ -353,14 +352,13 @@ def test_godogens_graph():
         assert all(e["from"] in ids and e["to"] in ids for e in g["edges"]), p.id
 
 
-# Manim's and MLT's graphs, from their briefs and their own renders: the agent writes the scene
+# MLT's graph, from its brief and their own renders: the agent writes the scene
 # or the project, its pinned image renders it, it is checked (MLT's length first, then a
 # still looked at), and back to the agent until it looks right.
 @pytest.mark.parametrize("eid,agent,steps,backs", [
-    ("manim", "animator", ["animator", "manim", "still", "judge"], {"manim", "judge"}),
     ("mlt", "editor", ["probe", "editor", "melt", "duration", "still", "judge"],
      {"melt", "duration", "judge"})])
-def test_manim_and_mlt_render_rounds(eid, agent, steps, backs):
+def test_mlt_render_rounds(eid, agent, steps, backs):
     m = registry.get(eid).manifest
     assert m.graph.step_ids() == steps
     g = entry_graph.graph_object(m)

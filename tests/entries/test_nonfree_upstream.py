@@ -179,27 +179,22 @@ def test_every_entry_s_licence_files_are_in_its_upstream_folder():
             assert (src / f).is_file() and (src / f).stat().st_size > 0, f"{m.id}: {f}"
 
 
-# ---- a vendor's terms, for a vendor with no licensed repository (SteamCMD, the Android SDK)
+# ---- a vendor's terms, for a vendor with no licensed repository (the Android SDK)
 
 TERMS_URL = "https://vendor.example/terms"
 XML = (b'<?xml version="1.0"?><repo><license id="other" type="text">no</license>'
        b'<license id="sdk-license" type="text">Terms and Conditions\n\n1. Use it.\n</license>'
        b'</repo>')
-HTML = (b'<html><body><div id="menu">x</div><div id="terms_body">\n<h3>TERMS</h3>'
-        b'<div class="s"><p>One.</p></div><p>Two.</p></div><div>footer</div></body></html>')
 
 
 def test_a_terms_extract_takes_one_element_or_the_page_whole():
     assert upstream.extract_terms(XML, {"xml_element": "license", "id": "sdk-license"}) == \
         b"Terms and Conditions\n\n1. Use it.\n"
-    assert upstream.extract_terms(HTML, {"html_id": "terms_body"}) == \
-        b'\n<h3>TERMS</h3><div class="s"><p>One.</p></div><p>Two.</p>'
     assert upstream.extract_terms(b"abc", {"whole": True}) == b"abc"
     for page, extract in ((XML, {"xml_element": "license", "id": "missing"}),
-                          (HTML, {"html_id": "nowhere"}), (XML, {"css": "x"})):
+                          (XML, {"css": "x"})):
         with pytest.raises(ValueError):
             upstream.extract_terms(page, extract)
-    assert upstream.terms_file({"html_id": "x"}) == "TERMS.html"
     assert upstream.terms_file({"whole": True}) == "TERMS.txt"
 
 

@@ -186,6 +186,10 @@ risk:
   reasons:
     - Several agents change a copy of the working copy at once; only their merged change is written back, and every command they run passes Haskap's check.
     - "Its merge queue's test command runs in a Landlock domain of its own, without the run's grant; Gas Town's own programs (its daemon, git, tmux) are not confined by Haskap, so a repository setting an agent wrote could make one of them run a command able to read the run's grant (valid only for this run, revoked when it ends)."
+# The model requests recommended for one run (harness.runtime.request_limit): the person may
+# choose another number, or no limit. The whole town's, counted by Haskap: its three standing roles make requests of their own.
+limits:
+  requests: 80
 tests:
   offline: [tests/entries/test_gastown_adapter.py]
   live: [claude_sub]

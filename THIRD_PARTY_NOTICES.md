@@ -11,7 +11,7 @@ not part of Haskap. Those in `nonfree_upstream/` are carried under their own lic
 which allow redistribution, but for Rowan's skill, whose terms do not: Haskap keeps only its
 record, and each install fetches it from its original repository at the pinned commit.
 Claude Code, and the publishers' own programs that some of them install (the Android SDK,
-Burp Suite, CodeQL, SteamCMD and the Unity editor), are downloaded from their publishers at
+Burp Suite, CodeQL and SteamCMD), are downloaded from their publishers at
 install and never carried.
 Nothing in Haskap requires any of them. Every entry ships its licence text word for word, in
 its upstream folder. Which licences are free is decided by one list,
@@ -391,6 +391,16 @@ Voice calls install, the first time a call starts, and speak with the same sherp
   hexgrad/misaki's dictionaries (Apache-2.0). sherpa-onnx 2.0 reads it with no espeak-ng.
 * Silero VAD (MIT, snakers4/silero-vad), the copy sherpa-onnx's examples use
   (huggingface.co/csukuangfj/vad).
+* Pipecat Smart Turn v3 (BSD-2-Clause, Copyright (c) 2024-2025, Daily), a semantic end-of-turn
+  model built on OpenAI's Whisper tiny encoder (MIT). The int8 CPU build
+  (smart-turn-v3.2-cpu.onnx) from huggingface.co/pipecat-ai/smart-turn-v3 at commit f766f81d;
+  its source is pinned, unmodified, in `system_upstream/smart-turn` (github.com/pipecat-ai/smart-turn).
+  It tells the call when a pause is really the end of a turn so the person is not cut off
+  mid-sentence; it augments Silero VAD and is never required.
+* To run Smart Turn (sherpa-onnx exposes no generic session for it), ONNX Runtime 1.23.2 (MIT,
+  microsoft/onnxruntime) and NumPy 2.5.5 (BSD-3-Clause), pinned as wheels by their sha256 in
+  `config/voice/requirements.txt`; their wheels cover the same platforms as the speech engine, so
+  they install with it wherever the voice call runs.
 
 A call's stage installs, the first time it is shown, each project's own published build,
 unmodified, pinned by its npm tarball's sha256 (`config/toolchains.yaml`, voice.stage); their
@@ -548,17 +558,18 @@ are Haskap's own, written from the skills' descriptions.
 * Licence: Apache License 2.0 (LICENSE). The project's package metadata says MIT, but its
   LICENSE file is Apache-2.0.
 * Kept unmodified in catalog_upstream/gpt-researcher.
-
-**Vane (formerly Perplexica)**
-
-* Source: https://github.com/ItzCrazyKns/Vane, commit
-  3b8d8be6761949cf9034d6b3d9ec82a78115cb81 (v1.12.1).
-* Copyright ItzCrazyKns and the Vane contributors.
-* Licence: MIT (LICENSE).
-* Kept unmodified in catalog_upstream/vane. Built at install by its own `next build` from the
-  packages `adapters/vane_adapter/package-lock.json` pins (installed from the npm registry, not
-  redistributed; Next.js at 16.0.11, MIT), on Node 22.23.4 (from nodejs.org, MIT and others),
-  with better-sqlite3's own prebuilt binding (v11.10.0, MIT) from its GitHub release.
+* PyMuPDF 2.0 (Artifex Software, Inc.), pinned in its lockfile, is under the GNU Affero General
+  Public License 3.0 (or Artifex's commercial licence, which Haskap does not use), as its wheel's
+  own COPYING and metadata say; it holds MuPDF 1.28.5 (AGPL-3.0), and its layout and 4llm parts
+  (their Python code and small ONNX models). The lockfile also pins pymupdf4llm 2.0 and
+  pymupdf-layout 2.0, which are empty packages (metadata only: no code and no licence file)
+  that make pip install PyMuPDF 2.0, where that code now is. Installed unchanged from PyPI by
+  hash. Its corresponding source is pinned by sha256 and mirrored with the pin
+  (scripts/build_mirror.py, REGISTRY_SOURCES): PyMuPDF 2.0's source distribution, MuPDF
+  1.28.5's source archive, and its Linux x86-64 wheel, which alone holds the layout and 4llm
+  Python source (its source distribution does not); also at
+  https://pypi.org/project/PyMuPDF/2.0/ and
+  https://mupdf.com/downloads/archive/mupdf-1.28.5-source.tar.gz.
 
 **PaperQA (paper-qa, paper-qa-pypdf)**
 
@@ -583,6 +594,33 @@ are Haskap's own, written from the skills' descriptions.
   and third-party licences), pyarrow (Apache-2.0), openai (Apache-2.0), tiktoken (MIT), and for
   its Anthropic client anthropic 2.8.0 (MIT), docstring-parser 0.18.0 (MIT) and
   opentelemetry-api 1.45.2 (Apache-2.0).
+
+**crewAI 1.15.45 (crewai, crewai-core, crewai-cli, crewai-tools)**
+
+* Source: https://github.com/crewAIInc/crewAI, commit
+  29311aeb08c5ec0079d95d1fad05f3b227518f52 (1.15.45).
+* Copyright (c) 2025 crewAI, Inc. Licence: MIT (LICENSE).
+* Kept unmodified in catalog_upstream/crewai (its four packages' sources, licence, README,
+  pyproject files and uv.lock; its tests, docs and other packages are not imported), and
+  installed from the project's own release wheels of that commit, which are that source byte for
+  byte.
+* Run on the 124 wheels `adapters/crewai_adapter/requirements.lock` pins (its own uv.lock's
+  versions), installed from PyPI by hash and not redistributed, each under its own licence (all
+  open source): among them lancedb, pyarrow, qdrant-client, openai, tokenizers, requests and
+  tenacity (Apache-2.0), pydantic, instructor, mcp, rich, tiktoken and pdfplumber (MIT), numpy,
+  lxml and click (BSD), certifi (MPL-2.0) and pytube (Unlicense).
+* PyMuPDF 1.26.7 (https://github.com/pymupdf/PyMuPDF, Artifex Software, Inc.), which
+  crewai-tools' PDF readers use, is under the GNU Affero General Public License 3.0 (or
+  Artifex's commercial licence, which Haskap does not use), with the MuPDF it is built from
+  (MuPDF 1.26.12, AGPL-3.0). AGPL is a free licence (strong copyleft): it is installed unchanged
+  from PyPI by hash, and its corresponding source, PyMuPDF 1.26.7's source distribution and
+  MuPDF 1.26.12's source archive, is pinned by sha256 and mirrored with crewAI's pin
+  (scripts/build_mirror.py, REGISTRY_SOURCES), and available at its own addresses:
+  https://pypi.org/project/PyMuPDF/1.26.7/ and
+  https://mupdf.com/downloads/archive/mupdf-1.26.12-source.tar.gz.
+* Its embedder: potion-base-8M by Minish Lab (https://huggingface.co/minishlab/potion-base-8M,
+  revision bf8b056651a2c21b8d2565580b8569da283cab23), MIT, a model distilled from BAAI's
+  bge-base-en-v1.5 (MIT); its two files downloaded by sha256 at install, not redistributed.
 
 **browser-use 1.0.5**
 
@@ -768,6 +806,12 @@ LangSmith tracing is never turned on.
   22.23.4 (MIT), downloaded from nodejs.org by sha256. The analysis tools it can call (Ghidra,
   IDA, JADX, Binwalk, TShark and others) are the person's own installations; Haskap installs
   none of them.
+* **Claude-BugHunter** v2.1.0 (https://github.com/elementalsouls/Claude-BugHunter, commit
+  6a2153d9932adf41fa4d7f5dee626047c5005a83). Copyright (c) 2026 Sachin Sharma. MIT for its
+  code (LICENSE) and CC BY 4.0 for its skill content (LICENSE-CONTENT); its NOTICE file is
+  kept. Kept unmodified in catalog_upstream/claude-bughunter (its 84 skills, commands, the cbh
+  CLI, engine, MCP, docs and licence files), offered to a host agent as a skill pack; Haskap
+  installs nothing of it and runs its skills through the host.
 * **CodeQL** v2.27.5 (GitHub, Inc.). **Non-free, not part of Haskap.** GitHub's CodeQL Terms and
   Conditions (LicenseRef-GitHub-CodeQL-Terms): use on open-source code, for academic research or
   a demonstration, unless the person has a GitHub Advanced Security licence. Its record,
@@ -807,8 +851,10 @@ Each pack is kept unmodified in catalog_upstream/<id>, in full or in part as its
   Oracle, DeepSpot-M and Rowan). Its scientific Python environment's 451 wheels are pinned by
   hash in `adapters/scientific_skills_adapter/requirements.lock`, each under its own
   open-source licence (BSD, MIT, Apache-2.0, LGPL, GPL, MPL, CeCILL, ZPL and the PSF's; PyMuPDF
-  2.0 and pymupdf4llm AGPL-3.0, with PyMuPDF's small built-in layout model; RDKit
-  BSD-3-Clause; PyTorch BSD-3-Clause as the CPU-only build); none ships with Haskap. The
+  2.0 AGPL-3.0, with its built-in layout and 4llm parts and their small models, pymupdf4llm 2.0
+  and pymupdf-layout 2.0 being empty packages that only require it; RDKit BSD-3-Clause;
+  PyTorch BSD-3-Clause as the CPU-only build); none ships with Haskap. PyMuPDF 2.0's
+  corresponding source is mirrored with the pin, as for GPT Researcher (above). The
   skills that need an older Python have environments of their own on python-build-standalone's
   CPython 3.11.18 and 3.10.22 (PSF License; `config/toolchains.yaml` entry_python_3_11 and
   entry_python_3_10), downloaded by sha256 when it is installed.
@@ -895,9 +941,44 @@ Each pack is kept unmodified in catalog_upstream/<id>, in full or in part as its
   42203085cfc5736204bf0f6d436dff7e1da0bf3f; kept whole: every plugin and the licence; 185
   skills offered): MIT, Copyright (c) 2024 Seth Hobson. Kept unmodified in
   catalog_upstream/devops-skills. It installs nothing.
+* **Modern Web Guidance** (modern-web-guidance; https://github.com/GoogleChrome/modern-web-guidance,
+  commit 2b4aa13a72dd47cd135b06ce5abfccd92e19b24f; part: its `skills/` folder, with the
+  modern-web-guidance and chrome-extensions skills both offered, and its LICENSE): Apache-2.0,
+  Copyright Google LLC / the Chrome team. Kept unmodified in
+  catalog_upstream/modern-web-guidance. Its ~211 web-platform guides are **CC-BY-4.0**
+  (Creative Commons Attribution 4.0), text derived from MDN, W3C, WHATWG and IETF material, as
+  the project states. Its search CLI and the prebuilt static embedding index the git
+  repository does not track are pinned to the project's own npm package (npm 1.0.2,
+  skill-version 2026_11_16-268fb9ea): modern-web-guidance-1.0.2.tgz from the npm registry (a
+  permanent registry, listed and not redistributed), checked against its sha256; it is
+  self-contained (no npm dependencies and no model download) and runs fully offline on the
+  pinned Node 26.13.1 (MIT, from nodejs.org by sha256). The tarball bundles, webpacked into its
+  CLI, @ts-morph/common, boolbase, css-select, css-what, cssom, cssomnom, dom-serializer,
+  domelementtype, domhandler, domutils, entities, fdir, linkedom, nth-check, path-browserify,
+  picomatch, tinyglobby, ts-morph and uhyphen (MIT, ISC and BSD-2-Clause; their notices are in
+  the package's own THIRD_PARTY_NOTICES). Telemetry (Google Clearcut) is turned off
+  (DISABLE_TELEMETRY=1). The `npx` wrapper that makes the skill's documented
+  `npx -y modern-web-guidance@latest ...` resolve to the pinned CLI offline is Haskap's own
+  (adapters/modern_web_guidance_adapter/shim/npx.mjs), not part of the upstream.
 * **Humanizer** (https://github.com/blader/humanizer, commit
   a32f24407364c74c812b43c15926d638bee1e072; kept whole: one skill at its root): MIT, Copyright
   (c) 2025 Siqi Chen. Kept unmodified in catalog_upstream/humanizer. It installs nothing.
+* **Matt Pocock Skills** v1.3.2 (matt-pocock-skills; https://github.com/mattpocock/skills, commit
+  d1478fcb140db0b93c0c8df17bcfd311844749d0; kept whole, the 27 skills its plugin ships offered):
+  MIT, Copyright (c) 2026 Matt Pocock. Its pr skill credits Dex Horthy (HumanLayer)'s show-me,
+  as its front matter and CREDITS.md say. Kept unmodified in catalog_upstream/matt-pocock-skills.
+  It installs nothing.
+* **Agent Skills by Addy Osmani** 0.6.18 (agent-skills; https://github.com/addyosmani/agent-skills,
+  commit e997ac5b9a74eab332d5e9793bb38a38c8cfdd74; kept whole, its 26 skills and 5 agents offered):
+  MIT, Copyright (c) 2025 Addy Osmani. Kept unmodified in catalog_upstream/agent-skills. Node.js
+  24.21.0 (MIT) is downloaded unmodified from nodejs.org at install.
+* **Claude Code Game Studios** v1.3.0 (claude-code-game-studios;
+  https://github.com/Donchitos/Claude-Code-Game-Studios, commit
+  abc0de79d6ceb0b5d7aa693945849b3937afbe6a; kept whole, 73 of its 78 skills and its 49 agents
+  offered): MIT, Copyright (c) 2026 Donchitos. Kept unmodified in
+  catalog_upstream/claude-code-game-studios. Node.js 24.21.0 (MIT) is downloaded unmodified from
+  nodejs.org, and Playwright's Chrome Headless Shell 156.0.8078.4 (see Chrome Headless Shell
+  below) from its CDN, at install.
 * **PM Skills** v2.3.0 (pm-skills; https://github.com/phuryn/pm-skills, commit
   9af7bfd0bc47fdad43c2eaa7a43cd13918e7aaef; kept whole: all 72 skills and the licence, 69
   offered): MIT, Copyright (c) 2026 Pawel Huryn. Kept unmodified in catalog_upstream/pm-skills.
@@ -1256,14 +1337,17 @@ Each pack is kept unmodified in catalog_upstream/<id>, in full or in part as its
 * **Poly Haven** assets (HDRIs, textures, models) that Blender MCP imports on request: CC0
   1.0 (public domain), downloaded from Poly Haven at run time; none ships with Haskap.
 
-The three entries below install a publisher's own program, which Haskap downloads from that
+The entries below install a publisher's own program, which Haskap downloads from that
 publisher at install and never carries. Each is **non-free and not part of Haskap**; nothing
-in Haskap requires it. The skills they give are Game Dev Skills' (awesome-gamedev-agent-skills,
-Apache-2.0, above), read unmodified from that pack's pinned source.
+in Haskap requires it. The skill SteamCMD gives is Game Dev Skills' (awesome-gamedev-agent-skills,
+Apache-2.0, above), read unmodified from that pack's pinned source; the Android SDK is what
+Android Skills (below) needs.
 
-* **Android SDK** (Google LLC). Google's Android Software Development Kit License Agreement
-  (LicenseRef-Android-SDK-License), which allows the SDK only for making apps for Android and
-  which the person reads and accepts in its Setup before anything is installed. Its record,
+* **Android SDK** (Google LLC), a program Android Skills needs (adapters/index.yaml
+  requirements; until 2026-11 an entry of its own). Google's Android Software Development Kit
+  License Agreement (LicenseRef-Android-SDK-License), which allows the SDK only for making apps
+  for Android and which the person reads and accepts in Android Skills' Setup before anything
+  is installed. Its record,
   `nonfree_upstream/android-sdk`, is the agreement's text (`TERMS.txt`, dated 2019-01-16), as
   Google's https://dl.google.com/android/repository/repository2-3.xml gives it (its
   `<license id="android-sdk-license">`), pinned by sha256
@@ -1282,15 +1366,6 @@ Apache-2.0, above), read unmodified from that pack's pinned source.
   Linux it runs on Ubuntu 26.04's i386 glibc 2.43 (LGPL-2.1-or-later), libgcc-s1 (GPL-3.0 with
   the GCC runtime library exception) and zlib 1.3.1 (Zlib), downloaded from archive.ubuntu.com
   by sha256. It gives Game Dev Skills' steam-publish skill.
-* **Unity** editor 6000.3.29f1 (Unity 6.3 LTS; Unity Technologies). Unity's terms
-  (LicenseRef-Unity-Terms), on the person's own Unity account. Its record,
-  `nonfree_upstream/unity`, keeps Unity's UnityCsReference repository at commit
-  57970a4a61eb897e77ed004f1b60a783cbe7fea3 (the 6000.3.29f1 tag), its LICENSE.md (which points
-  to https://unity3d.com/legal/licenses/Unity_Reference_Only_License) and README only; the
-  editor is not open source. The editor, its build support modules, Unity's OpenJDK 17 build,
-  Unity Hub 4.0.1 and the Android SDK parts the release names (Google's downloads, under the
-  agreement above) are downloaded from Unity and Google at install, each by sha256. It gives Game
-  Dev Skills' nine unity-* skills. Unity's licence file names no copyright line.
 
 ## Catalog entries: media
 
@@ -1496,6 +1571,17 @@ Apache-2.0, above), read unmodified from that pack's pinned source.
   (BSD-2-Clause), **jq** and **libjq** 1.8.1 (MIT), **Oniguruma** 6.9.10 (BSD-2-Clause),
   **lsof** 4.99.4 (its own permissive licence) and **libtirpc** 1.3.7 (BSD-3-Clause): Ubuntu
   26.04 packages, downloaded at install, not redistributed.
+
+**Android Skills** (https://github.com/android/skills) v1.0.24, commit
+7f7b21730a605d112ca9f79b6e40105ce7b670ee.
+
+* Apache License 2.0 (`LICENSE.txt`), Google LLC; its Kotlin samples and Perfetto's
+  `trace_processor` script carry The Android Open Source Project's Apache-2.0 headers. Kept
+  unmodified in catalog_upstream/android-skills (41 of its 42 skills offered; android-cli is not).
+* It needs Google's Android SDK (non-free, above), installed with it once the person accepts
+  Google's licence agreement.
+* Its r8-analyzer skill's protobuf 6.33.6 (BSD-3-Clause) is installed from PyPI by hash
+  (adapters/android_skills_adapter/requirements.lock).
 
 **Godot AI** (https://github.com/hi-godot/godot-ai) v4.4.1, commit
 643c64f3edf984a9668b3043f4d20ebb2bbec6b6.

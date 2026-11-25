@@ -91,6 +91,13 @@ def install_state(entry) -> dict:
     return out
 
 
+# Returns: What runs what, for an entry that needs a vendor's program (packs.run_by), or "".
+def _run_by(m) -> str:
+    from harness.entries import packs
+
+    return packs.run_by(m)
+
+
 # Returns: Whether entry ``m`` works on ``connection`` (a support.CONNECTIONS kind) on
 #   this computer: "yes", or the reason it does not.
 def works_on(m, connection: str) -> str:
@@ -119,6 +126,9 @@ def listing(connection: str | None = None, base: Path | None = None) -> list[dic
             # Non-free, or needing a non-free entry: its licence line and what it allows
             # (Haskap asks before a plan uses an entry whose licence limits its use).
             row.update(licence_line=lic["licence_line"], allows=lic["allows"])
+        said = _run_by(m)
+        if said:
+            row["run_by"] = said
         # Installed here or not, with its size (Haskap asks before a plan uses one that is not).
         row.update(install_state(e))
         if connection:
@@ -144,6 +154,8 @@ def page(entry_id: str, base: Path | None = None) -> dict | None:
            "works_on": {c: works_on(m, c) for c in support.AVAILABLE_CONNECTIONS},
            **install_state(e)}
     if m.pack is not None:
+        if _run_by(m):
+            out["run_by"] = _run_by(m)
         out["hosts"] = list(m.pack.hosts)
         out["skills"] = [{"name": s.name, "risk": tiers.risk_name(s.risk), **({"note": s.note} if s.note else {})}
                          for s in m.pack.skills]
@@ -478,9 +490,13 @@ def skill_problem(entry_id, skill, *, installed: bool = True, base: Path | None 
         return f"{m.name} is not a skill pack."
     if not any(s.name == skill for s in m.pack.skills):
         return f"{m.name} does not offer the skill {skill!r}."
-    if installed and not pack_installed(e):
-        return f"{m.name} is not installed here. Install it from the Catalog first."
-    return ""
+    return not_installed(e) if installed else ""
+
+
+# Returns: Why an agent cannot use entry ``e`` now, or "": it is not installed on this computer.
+def not_installed(e) -> str:
+    return ("" if pack_installed(e) else
+            f"{e.manifest.name} is not installed here. Install it from the Catalog first.")
 
 
 # A skill pack whose pinned source is not fetched on this computer yet (a new installation,

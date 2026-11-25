@@ -174,7 +174,23 @@ def test_the_real_commands_name_the_model_its_address_and_context(world, tmp_pat
                                              version="1", binary="bin/ollama"), o, 4567, tmp_path,
                                      tmp_path / "rt", tmp_path / "m")
     assert argv[0] == "/usr/bin/env" and "OLLAMA_HOST=127.0.0.1:4567" in argv
-    assert f"OLLAMA_MODELS={tmp_path / 'm' / 'models'}" in argv and argv[-1] == "serve"
+    # Its models folder is in its scratch: the model's blobs and manifests linked (the model's
+    # own folder stays read-only), and the metadata cache Ollama writes on a first load its own.
+    assert f"OLLAMA_MODELS={tmp_path / 'models'}" in argv and argv[-1] == "serve"
+    for part in ("blobs", "manifests"):
+        assert (tmp_path / "models" / part).readlink() == tmp_path / "m" / "models" / part
+    assert (tmp_path / "models" / "metadata").is_dir()
+    v = Model(id="qwen3.5-4b", runtime="vllm", label="Q", family="alibaba", licence="Apache-2.0",
+              files=({"path": "x", "size": 1, "sha256": "0"},), context=32768,
+              tool_parser="qwen3_coder", reasoning_parser="qwen3")
+    vargv, _vhealth, vbase = server.command(Runtime(id="vllm", label="vLLM", licence="Apache-2.0",
+                                                version="1", binary="bin/python"), v, 4567,
+                                        tmp_path, tmp_path / "rt", tmp_path / "m")
+    # Its tool calls parsed as tool calls and its reasoning kept apart (its pin's parsers).
+    assert "--enable-auto-tool-choice" in vargv
+    assert vargv[vargv.index("--tool-call-parser") + 1] == "qwen3_coder"
+    assert vargv[vargv.index("--reasoning-parser") + 1] == "qwen3"
+    assert vargv[vargv.index("--served-model-name") + 1] == "qwen3.5-4b" and vbase == "/v1"
     assert health == "/api/version"
 
 

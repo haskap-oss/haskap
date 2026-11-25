@@ -177,7 +177,8 @@ def lock_sha256(entry: Entry) -> str:
     lock = hashlib.sha256((entry.adapter_dir / m.lockfile).read_bytes()).hexdigest()
     interpreter = _pinned_interpreter(m.python)
     if not m.data and not m.build and not interpreter and not m.extra and not m.record_source \
-            and not m.node_packages and not m.environments and not m.source_builds:
+            and not m.node_packages and not m.environments and not m.source_builds \
+            and not m.optional_packages:
         # (Unchanged for an environment without data files, a build or a pinned interpreter,
         # so no existing pin moves.)
         return lock
@@ -196,6 +197,9 @@ def lock_sha256(entry: Entry) -> str:
     if m.record_source:
         # Its environment records the upstream folder as its install of the project.
         pinned["record_source"] = True
+    if m.optional_packages:
+        # Its platform's optional packages are part of it (npm ci without --omit=optional).
+        pinned["optional_packages"] = True
     if m.node_packages:
         # Its Node packages: the adapter's lock (and package.json) pin them.
         pinned["node_packages_sha256"] = _node_packages_sha256(entry)
@@ -206,11 +210,6 @@ def lock_sha256(entry: Entry) -> str:
         # The build scripts selected change what the installation holds, so they pin it too
         # (the scripts' own code is in the pinned source commit).
         pinned["build"] = list(m.build)
-    if m.build_env:
-        # So does what its build is told (a file of the adapter's it reads, by its sha256).
-        pinned["build_env"] = {k: _build_env_value(entry, v) for k, v in m.build_env.items()}
-        pinned["build_env_files"] = sorted(
-            hashlib.sha256(f.read_bytes()).hexdigest() for f in _build_env_files(entry))
     return hashlib.sha256(json.dumps(pinned, sort_keys=True).encode()).hexdigest()
 
 
@@ -344,7 +343,7 @@ def _marker_write(folder: Path, text: str) -> None:
 # this one was working), that one is kept and ``work`` is left to its temporary folder.
 def _replace(entry: Entry, work: Path, dest: Path) -> None:
     with _entry_lock(entry):
-        if installed(entry) == dest:
+        if own_installed(entry) == dest:
             return
         shutil.rmtree(dest, ignore_errors=True)
         move_dir(work, dest)
@@ -411,7 +410,33 @@ def _staging(entry: Entry, parent: Path):
 
 # Returns: The installation of ``entry`` as pinned (its folder), or None when it is not
 #   installed or what is there was installed for another pin.
+#   Not installed either while a vendor program it needs (pack.requires) is not.
 def installed(entry: Entry) -> Path | None:
+    found = own_installed(entry)
+    return found if found is None or not missing_requirements(entry) else None
+
+
+# Returns: The vendor programs ``entry`` needs (manifest pack.requires), as entries.
+# Errors: ValueError when one is not named in adapters/index.yaml.
+def requirements(entry: Entry) -> tuple[Entry, ...]:
+    from harness.entries import registry
+
+    pack = getattr(entry.manifest, "pack", None)
+    if pack is None or not getattr(pack, "requires", None):
+        return ()
+    base = Path(entry.adapter_dir).resolve().parents[1]
+    from harness.paths import harness_root
+
+    return registry.requirements_of(entry, None if base == harness_root().resolve() else base)
+
+
+# Returns: Those of ``requirements(entry)`` not installed as pinned.
+def missing_requirements(entry: Entry) -> tuple[Entry, ...]:
+    return tuple(r for r in requirements(entry) if own_installed(r) is None)
+
+
+# Returns: As ``installed``, of ``entry`` itself, whatever vendor program it needs.
+def own_installed(entry: Entry) -> Path | None:
     m = entry.manifest.install
     if m.method == "none":
         # A skill pack: nothing to install; it is its pinned source (checked unchanged when
@@ -534,6 +559,10 @@ def install(entry: Entry, *, index_url: str = "", data_url: str = "") -> str:
     why = mac_refusal(entry)
     if why:
         _refuse(f"refused: {why}")
+    # The vendor programs it needs (pack.requires) first, each as it installs itself; one
+    # already here as pinned is kept as it is, never downloaded again.
+    for need in missing_requirements(entry):
+        install(need, index_url=index_url, data_url=data_url)
     if installed(entry) is not None:
         done = f"{entry.manifest.name} is installed as pinned"
     else:
@@ -875,7 +904,7 @@ def _npm_ci(entry: Entry, *, index_url: str = "", data_url: str = "") -> str:
             work.mkdir()
             shutil.copyfile(lock.with_name("package.json"), work / "package.json")
             shutil.copyfile(lock, work / "package-lock.json")
-            proc = npm_ci(work, Path(node["bin"]), Path(tmp))
+            proc = npm_ci(work, Path(node["bin"]), Path(tmp), optional=m.optional_packages)
             if proc.returncode != 0:
                 _refuse(f"refused: npm ci did not install {entry.manifest.name}: "
                         + (proc.stderr.strip().splitlines() or ["no detail"])[-1][:300])
@@ -928,56 +957,12 @@ def _npm_build_into(entry: Entry, work: Path, tmp: Path, toolchain_bin: Path,
     if proc.returncode != 0:
         _refuse(f"refused: npm ci did not install {entry.manifest.name}: "
                 + (proc.stderr.strip().splitlines() or ["no detail"])[-1][:300])
-    _place_after_packages(entry, work, tmp, data_url, fetched)
     _say("Building it")
-    extra = {k: _build_env_value(entry, v) for k, v in m.build_env.items()}
     for script in m.build:
-        proc = npm_run(work, node_bin, tmp, script, extra_env=extra)
+        proc = npm_run(work, node_bin, tmp, script)
         if proc.returncode != 0:
             _refuse(f"refused: building {entry.manifest.name} (npm run {script}) failed: "
                     + (proc.stderr.strip().splitlines() or ["no detail"])[-1][:300])
-
-
-# Returns: install.build_env's value ``v`` for ``entry``: "{adapter}" its adapter's folder.
-def _build_env_value(entry: Entry, v: str) -> str:
-    return str(v).replace("{adapter}", str(entry.adapter_dir))
-
-
-# Returns: The adapter's files install.build_env's values name ("{adapter}/<file>"), that exist.
-def _build_env_files(entry: Entry) -> list[Path]:
-    out = []
-    for v in entry.manifest.install.build_env.values():
-        if "{adapter}" in str(v):
-            f = Path(_build_env_value(entry, v))
-            if f.is_file():
-                out.append(f)
-    return out
-
-
-# Places the data files an npm-ci build entry pins for after npm ci (Download.after_packages:
-#   a native module's prebuilt binding, into its package's folder): unpacked into a folder of
-#   its own in ``tmp`` first, then each file moved in where none is, so nothing npm ci
-#   installed is replaced.
-# Errors: InstallError when a file would replace one npm ci installed, or the package's folder
-#   is not there (npm ci did not install the package it is for).
-def _place_after_packages(entry: Entry, work: Path, tmp: Path, data_url: str = "",
-                          fetched: dict[str, str] | None = None) -> None:
-    for i, d in enumerate(x for x in entry.manifest.install.data if x.after_packages):
-        pkg = work / Path(d.to).parts[0] / Path(d.to).parts[1]
-        if not pkg.is_dir() or pkg.is_symlink():
-            _refuse(f"refused: {Path(d.url).name} is for {Path(d.to).parts[1]}, which npm ci "
-                    "did not install")
-        kept = _stored(d, tmp, data_url, fetched)
-        staged = tmp / f"after-packages-{i}"
-        _place(d.model_copy(update={"to": ""}), kept, staged)
-        for f in sorted(x for x in staged.rglob("*") if x.is_file() or x.is_symlink()):
-            rel = f.relative_to(staged)
-            target = work / d.to / rel
-            if target.exists() or target.is_symlink():
-                _refuse(f"refused: {Path(d.url).name} would replace {d.to}/{rel}, which npm ci "
-                        "installed")
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.move(str(f), str(target))
 
 
 # Returns: The folder of programs (node, npm) an npm-ci build runs with: the toolchain's,
@@ -1105,13 +1090,6 @@ def _place(d, got: Path, work: Path) -> None:
     elif d.unpack == "zip":
         target.mkdir(parents=True, exist_ok=True)
         _unzip(got, target, d.strip, d.only)
-    elif d.unpack == "pkg":
-        from harness.entries import pkg_unpack
-
-        try:
-            pkg_unpack.unpack(got, target, d.strip, d.only)
-        except (pkg_unpack.PkgError, OSError, EOFError, ValueError) as exc:
-            _refuse(f"refused: {Path(d.url).name} could not be unpacked: {exc}")
     elif d.unpack == "deb":
         target.mkdir(parents=True, exist_ok=True)
         try:
@@ -1302,8 +1280,6 @@ def _fetch_data(entry: Entry, work: Path, tmp: Path, data_url: str = "",
     if _data_of(entry):
         _say("Downloading its data files")
     for d in _data_of(entry):
-        if d.after_packages:
-            continue                      # placed after npm ci (_place_after_packages)
         kept = _stored(d, tmp, data_url, fetched)
         if d.unpack != "file":
             _place(d, kept, work)
@@ -1820,7 +1796,31 @@ def _remove_tree(path: Path) -> None:
 # Errors: InstallError when its method keeps no folder of its own (a binary, a skill pack), or
 #   its folder is not where an entry's installations are kept (a link, another name, holding
 #   or inside its pinned source); OSError when it could not be removed.
+#   A vendor program it needs (pack.requires) goes with it, unless another installed entry
+#   needs it too (requirements_freed); the person's account and accepted licence stay.
 def uninstall(entry: Entry) -> Path | None:
+    freed = requirements_freed(entry)
+    removed = _uninstall_one(entry)
+    for need in freed:
+        removed = _uninstall_one(need) or removed
+    return removed
+
+
+# Returns: The vendor programs ``entry`` needs that uninstalling it removes: those here that no
+#   other installed entry needs.
+def requirements_freed(entry: Entry) -> tuple[Entry, ...]:
+    from harness.entries import registry
+
+    mine = requirements(entry)
+    if not mine:
+        return ()
+    kept = {r.id for e in registry.entries().values()
+            if e.id != entry.id and e.manifest.pack is not None and e.manifest.pack.requires
+            and own_installed(e) is not None for r in requirements(e)}
+    return tuple(r for r in mine if r.id not in kept and install_dir(r).parent.exists())
+
+
+def _uninstall_one(entry: Entry) -> Path | None:
     name = entry.manifest.name
     if not removable(entry):
         _refuse(f"refused: {name} keeps no installation of its own to remove")

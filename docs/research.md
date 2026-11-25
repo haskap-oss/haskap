@@ -14,12 +14,12 @@ before or after there is a plan, or invite it onto a voice call. Haskap can also
 hand it a question (its `ask_researcher` tool). Like the other built-in agents it
 can be deleted from **Agents and workflows** and restored from Trash.
 
-- **Quick answer** (the default): it asks Vane, an open-source answer engine run
-  as a catalog entry, and gives a short answer. Each claim cites its source by
-  number, and the sources are listed under it as a Sources card.
+- **Quick answer** (the default): it runs GPT Researcher (a catalog entry) for its
+  quick answer, and gives a short answer. Each claim cites its source by number,
+  and the sources are listed under it as a Sources card.
 - **In depth**: when the owner asks for depth, or the question needs a report,
-  it starts GPT Researcher (a catalog entry). That run writes a cited report,
-  which replaces the card when the run ends.
+  it starts GPT Researcher's report. That run writes a cited report, which
+  replaces the card when the run ends.
 - **Checking a point**: it can also search and read pages through Haskap's own
   search and fetch.
 
@@ -27,8 +27,8 @@ Its rules are checked by Haskap, not left to the model:
 
 - Every claim must cite a source.
 - Each source must be a link that a search or page read in that conversation
-  returned. For Vane and GPT Researcher, that means what their runs' searches
-  returned, as Haskap recorded it.
+  returned. For GPT Researcher, that means what its runs' searches returned, as
+  Haskap recorded it.
 - Where sources disagree, it says so and cites both.
 - When nothing reliable is found, it says that and gives no answer.
 
@@ -36,10 +36,20 @@ Its own searches and page reads are recorded in the conversation's research reco
 (`<conversation>.research/searches.jsonl`). Each engine run's searches are in that
 run's `searches.jsonl`, and the card names the run.
 
-Vane runs without its web UI. Haskap answers Vane's searches in the shape of a
-SearxNG instance (`GET /haskap/searxng/<grant>/search` on the run's proxy). These
-are the same searches, with the same grant checks and the same record as any
-entry's search. The grant token in that path is never written to a record.
+GPT Researcher's quick answer is its own research on the question with one round of
+searches (the question, and one query its model writes from what that found), up to
+five pages of each read through Haskap's fetch, and the passages that match the
+question best given to its model, each with its source's number. Its model writes a
+short answer instead of a report, two model requests in all. Its citations are read
+back against those numbers: a link or number of a page it was not given is taken out
+of the answer and listed as unverified, and an answer that cites nothing it found
+fails. When its sources do not answer the question it says so, and the Researcher
+searches again in other words before it says nothing reliable was found.
+
+An entry whose own search provider is a SearxNG instance (Hermes Agent's web search) is
+answered by Haskap in that shape (`GET /haskap/searxng/<grant>/search` on the run's
+proxy). These are the same searches, with the same grant checks and the same record as
+any entry's search. The grant token in that path is never written to a record.
 
 ## Who may search
 
@@ -61,11 +71,16 @@ Which search a call uses is decided from one record
 | GLM Coding Plan (Claude Code) | Z.ai's `web-search-prime` MCP server (tool `web_search_prime`). | Included in the plan; Z.ai counts each search against the plan. |
 | Kimi Platform (paid API) | Kimi Platform web search, sent by Haskap with the API key. | Paid per search ([Paid search](#paid-search)). |
 
-The OpenAI API and the Anthropic API have no search route of their own. A
+| API keys (Kimi, GLM, OpenRouter, OpenAI, Anthropic) | The vendor's own web search, sent by Haskap with the key. | Billed to the key, only when no plan can search and Paid web search is on ([Paid search](#paid-search)). |
+
+A Gemini key, a Qwen key, a GitHub Copilot plan and a local model have no search
+route ([Connections that cannot search](#connections-that-cannot-search)). An
+agent on any of them searches through a connected plan that can, or a key. A
 selected route is used as it is or refused, never replaced by another, and a
 connection that is turned off or disconnected is refused. A provider that
-refuses a subscription's search for its sign-in is remembered
-(`state/search-refusals.json`) until the runtime version or the sign-in changes.
+refuses search for a sign-in or a key is remembered
+(`state/search-refusals.json`) until the runtime version, the sign-in or the key
+changes; a key is also asked again once you choose it again in Paid web search.
 
 A query Haskap sends for an agent carries only the query. Haskap refuses, before
 sending, a query over 300 characters, one that looks like a credential and one
@@ -89,12 +104,61 @@ used; Haskap records it as unknown, never estimated.
 
 ## Paid search
 
-Kimi Platform web search is the only paid search. It is never chosen
-automatically and needs the run's API spending limit. Kimi Platform charges
-$0.002 for each search that returns at least one result. Before each paid
-search, Haskap holds its price against the run's spending limit
-([billing-and-limits.md](billing-and-limits.md#api-spending-limit)) and does not
-send it if it does not fit. Haskap bills no dollars for subscription search.
+A search on an API key bills the key. It is off until you turn on **Paid web
+search** in Settings, Models (you confirm that it bills your key), and it is used
+only when no connected plan can search: none is connected, or it is at its limit.
+**Search with** chooses the key. **Automatic** takes the lowest known price first.
+A chosen key is never replaced by another.
+
+| Key | How it searches | Price (read 2026-11-24) | Held before it is sent (an estimate) |
+|---|---|---|---|
+| Kimi | `POST /tools/search` | [$0.002 a search with results](https://platform.kimi.ai/docs/pricing/websearch); the China platform charges in yuan and is counted at the dollar price | $0.002 |
+| GLM (international) | `POST /web_search`, engine `search-prime` | [$0.01 a search](https://docs.z.ai/guides/overview/pricing) | $0.01 |
+| OpenRouter | The `openrouter:web_search` server tool on Exa, `max_uses` 1 | [$0.007 a search, plus tokens](https://openrouter.ai/docs/guides/features/server-tools/web-search) | About $0.02: the price and 36,000 tokens |
+| OpenAI | Responses `web_search`, `max_tool_calls` 1 | [$0.01 a search, plus tokens](https://developers.openai.com/api/docs/pricing) | About $0.02: the price and 32,000 tokens |
+| Anthropic | Messages `web_search_20250305`, `max_uses` 1 | [$0.01 a search, plus tokens](https://platform.claude.com/docs/en/agents-and-tools/tool-use/web-search-tool) | About $0.05: the price and 60,000 tokens |
+
+The prices are in `config/search-prices.yaml`. The small model is the cheapest of
+the light tier that your key offers. Haskap sends each search from its own
+process through the run's proxy (`harness/providers/search/key_search.py`); no
+entry or agent is given the key.
+
+Before a search is sent, Haskap holds an estimate of its cost against the run's
+spending limit ([billing-and-limits.md](billing-and-limits.md#api-spending-limit))
+and the spending cap for keys, and does not send it if it does not fit. The estimate
+is the price of one search and a realistic amount of search content with a margin,
+not the most the vendor could ever bill; `config/search-prices.yaml` gives each with
+its reason. The real cost replaces it the moment the answer reports it. A search
+whose answer reports none, or that was sent and not answered, is counted at its
+estimate, and said as estimated. Searches sent at the same time each hold their own
+estimate. A search already on its way can cost more than it held, so a run, a
+conversation or the day can end slightly over its limit; the next search is then not
+sent. A search in a
+conversation (the Researcher's) is held to the conversation's limit. Nothing is sent
+again after an error.
+
+Results come from the answer's search results, sources and citations, never from
+what the model wrote. Each result is shown as a link to its source, as OpenAI and Anthropic require.
+
+### Connections that cannot search
+
+* **Gemini API.** Google's
+  [terms](https://aistudio.google.com/docs/terms#grounding-with-google-search) (read
+  2026-11-24): "it is a violation of these terms to use Grounding with Google Search
+  to extract or collect one or more of these components for another purpose (for
+  example, using programmatic or automated means to collect Links, using Links to
+  build an index, or using Links to identify destination pages for crawling or
+  scraping)". Handing results to an agent that reads the pages is that use.
+* **Qwen API.** Its
+  [Responses `web_search`](https://www.alibabacloud.com/help/en/model-studio/web-search)
+  (read 2026-11-24) lets the model search any number of times in a request and has
+  no limit to set, so its cost cannot be held. Its Chat Completions answer does not
+  return sources, and its Anthropic-compatible tool works only with Claude Code's
+  own client identifier.
+* **GitHub Copilot.** The CLI's web search is a tool of GitHub's remote MCP server,
+  or one the model's provider runs inside its request. Haskap can neither ask
+  before each search nor read its results.
+* **Local model.** It has no search of its own.
 
 ## Network controls
 

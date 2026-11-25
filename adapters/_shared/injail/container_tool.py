@@ -1,6 +1,6 @@
 #!/usr/bin/python3 -I
 # adapters/_shared/injail/container_tool.py
-# Purpose: A skill pack's program that runs on a pinned container image (Manim's, MLT's
+# Purpose: A skill pack's program that runs on a pinned container image (MLT's
 #   melt), on its host agent's PATH: run by its command name (a link in the host's tools
 #   folder, harness.entries.packs.TOOLS_INSIDE), it asks Haskap's container engine for a
 #   container of that program's pinned image, runs the program in it with the arguments it

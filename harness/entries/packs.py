@@ -55,6 +55,19 @@ def hosts(m: EntryManifest, base: Path | None = None) -> list[registry.Entry]:
     return out
 
 
+# Returns: What runs what, plainly, for a pack that needs a vendor's program (pack.requires):
+#   "Android Skills, run by Claude Code, Codex or OpenCode. Needs Google's Android SDK and your
+#   acceptance of its licence."; "" for a pack that needs none. Haskap supplies the vendor's
+#   program to the agent: its card, View workflow and a plan's step say so in these words.
+def run_by(m: EntryManifest, base: Path | None = None) -> str:
+    if m.pack is None or not m.pack.requires:
+        return ""
+    names = [h.manifest.name.removesuffix(" CLI") for h in hosts(m, base)]
+    by = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " or " + names[-1]
+    needs = " and ".join(m.pack.requires.values())
+    return f"{m.name}, run by {by}. Needs {needs}."
+
+
 # Returns: Why skill pack ``m`` cannot run on ``connection`` and ``compute`` ("" when one of
 #   its hosts can): its support is its hosts', never more (harness.entries.support.refusal,
 #   which also checks the pack's own compute and needs).
@@ -328,6 +341,12 @@ def problems(pack: registry.Entry, base: Path | None = None) -> list[str]:
 # any case: CLAUDE_CODE_SUBAGENT_MODEL). Never hooks, MCP servers, a permission mode, skills
 # or a memory of its own.
 PLUGIN_AGENT_KEYS = frozenset({"name", "description", "tools", "model", "color"})
+# What else a project's own Claude Code agents may have (a pack.plugin that is given
+# everywhere): a bound on their turns, tools they are refused, a notes folder in the working
+# copy, a working copy of their own inside it, and skills of the pack they start with. None
+# gives an agent more than its host's run has.
+PROJECT_AGENT_KEYS = PLUGIN_AGENT_KEYS | {"maxTurns", "disallowedTools", "memory", "isolation",
+                                          "skills"}
 # How a plugin's hook names a program of its own, as Claude Code fills it in.
 _ROOT_PATH = re.compile(r"\$\{CLAUDE_PLUGIN_ROOT(?::-\.)?\}/([^\"'\s;|&<>]+)")
 
@@ -372,7 +391,9 @@ def plugin_problems(pack: registry.Entry) -> list[str]:
         return [str(exc)]
     out: list[str] = []
     if "agents" in parts:
-        out += _agent_problems(parts["agents"], "plugin agent")
+        every = pack.manifest.pack.plugin.everywhere
+        out += _agent_problems(parts["agents"], "plugin agent", any_model=every,
+                               keys=PROJECT_AGENT_KEYS if every else PLUGIN_AGENT_KEYS)
         if not any(parts["agents"].iterdir()):
             out.append("its plugin agents folder is empty")
     if "hooks" in parts:
@@ -381,17 +402,18 @@ def plugin_problems(pack: registry.Entry) -> list[str]:
 
 
 # Returns: A line for each agent file in ``folder`` that does not hold up (``said`` names
-#   it): a Markdown file with a name and a description and only PLUGIN_AGENT_KEYS, its model
-#   "inherit" if any unless ``any_model`` (a pack of several plugins: every sub-agent runs on
-#   the run's model whatever it names, CLAUDE_CODE_SUBAGENT_MODEL).
-def _agent_problems(folder: Path, said: str, any_model: bool = False) -> list[str]:
+#   it): a Markdown file with a name and a description and only ``keys``, its model "inherit"
+#   if any unless ``any_model`` (a pack of several plugins, or agents given everywhere: every
+#   sub-agent runs on the run's model whatever it names, CLAUDE_CODE_SUBAGENT_MODEL).
+def _agent_problems(folder: Path, said: str, any_model: bool = False,
+                    keys: frozenset = PLUGIN_AGENT_KEYS) -> list[str]:
     out: list[str] = []
     for f in sorted(folder.iterdir()):
         if f.suffix != ".md" or not f.is_file() or f.is_symlink():
             out.append(f"{said} {f.name}: not a Markdown file")
             continue
         fm = frontmatter(f)
-        extra = sorted(set(fm) - PLUGIN_AGENT_KEYS)
+        extra = sorted(set(fm) - keys)
         if extra:
             out.append(f"{said} {f.name}: its front matter sets {extra}")
         if not fm.get("name") or not str(fm.get("description") or "").strip():
@@ -515,6 +537,31 @@ def pack_plugins(pack: registry.Entry) -> tuple[PackPlugin, ...]:
     return tuple(out)
 
 
+# Returns: The sub-agents (and slash commands) Codex and OpenCode are given for ``pack``: its
+#   plugins (pack_plugins), or its one plugin's agents when they are given everywhere
+#   (manifest pack.plugin everywhere), named by the pack; () for any other pack.
+# Errors: ValueError as pack_plugins and plugin_parts.
+def role_sets(pack: registry.Entry) -> tuple[PackPlugin, ...]:
+    got = pack_plugins(pack)
+    m = pack.manifest
+    p = m.pack.plugin if m.pack is not None else None
+    if got or p is None or not p.everywhere or pack.source_dir is None:
+        return got
+    agents = dict(plugin_parts(pack)).get("agents")
+    return (PackPlugin(name=m.id, root=pack.source_dir.resolve(), parts=(), hooks=None,
+                       agents=agents, commands=None, workflows=None),)
+
+
+# Returns: Whether some skill of ``skills`` ((name, folder) pairs) names ``key`` in its front
+#   matter, with ``word`` in its value when one is given.
+def skills_name(skills: tuple[tuple[str, Path], ...], key: str, word: str = "") -> bool:
+    for _name, folder in skills:
+        v = frontmatter(Path(folder) / "SKILL.md").get(key)
+        if v and (not word or word in str(v)):
+            return True
+    return False
+
+
 def _folder(p: Path | None) -> Path | None:
     return p if p is not None and p.is_dir() else None
 
@@ -622,11 +669,8 @@ NESTED_CODEX_HOME = "/run/haskap-nested-codex"
 #   inside it.
 def tools(pack: registry.Entry) -> tuple[Path | None, tuple[tuple[str, Path], ...]]:
     m = pack.manifest
-    # A pack whose account seeds a self-updating program from its installation (SteamCMD) has
-    # its installation read in its jail too (the program's pinned runtime, its i386 loader).
-    seeds = bool(m.pack is not None and m.pack.account is not None and m.pack.account.seed)
     if m.pack is None or not (m.pack.tools or m.pack.platform_tools or m.pack.python
-                              or (m.pack.workdir and m.pack.workdir.links) or seeds):
+                              or (m.pack.workdir and m.pack.workdir.links)):
         return None, ()
     from harness.entries import install
 
@@ -745,7 +789,8 @@ def prepare_workdir(pack: registry.Entry, scratch: Path) -> Path | None:
 #   entry point ``point``'s own brief instead, when it names one) with "{outputs}" made ``outputs_dir``, "{workdir}" its working copy (``workdir``,
 #   prepare_workdir), "{install}" its installation, "{source}" its
 #   pinned source (bound read-only into its host's jail by the broker, so the host runs the
-#   pack's own programs, unmodified) and "{entry_point}" the id of the entry point it runs
+#   pack's own programs, unmodified), "{<id>}" the installation of a vendor program it needs
+#   (pack.requires) and "{entry_point}" the id of the entry point it runs
 #   as (one brief for a pack whose entry points each start a different skill of it); "" for
 #   a pack without one.
 # Errors: ValueError when the brief names its installation and the pack is not installed.
@@ -762,6 +807,16 @@ def brief(pack: registry.Entry, outputs_dir: Path, workdir: Path | None = None,
     if "{install}" in text:
         root, _found = tools(pack)
         text = text.replace("{install}", str(root))
+    from harness.entries import install
+
+    for need in install.requirements(pack):
+        # A vendor program it needs (pack.requires): where it is installed.
+        if "{" + need.id + "}" in text:
+            here = install.own_installed(need)
+            if here is None:
+                raise ValueError(f"{need.manifest.name} is not installed as pinned (harness "
+                                 f"entries install {pack.id})")
+            text = text.replace("{" + need.id + "}", str(here.resolve()))
     text = text.replace("{source}", str(pack.source_dir))
     text = text.replace("{entry_point}", str(getattr(point, "id", "") or ""))
     if workdir is not None:

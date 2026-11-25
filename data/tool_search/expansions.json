@@ -46,6 +46,334 @@
     "People ask for this when references exported from PubMed, Web of Science, EndNote or Zotero need deduplicating and screening."
    ]
   },
+  "android-skills/adaptive": {
+   "pinned": "7f7b21730a605d112ca9f79b6e40105ce7b670ee",
+   "lines": [
+    "People ask for this when making an Android app work well on tablets, foldables, desktops, TV and XR.",
+    "People ask for this when adding list-detail or two-pane layouts that adapt to window size.",
+    "People ask for this when asking how to keep state when a foldable folds or a window resizes."
+   ]
+  },
+  "android-skills/agp-9-upgrade": {
+   "pinned": "7f7b21730a605d112ca9f79b6e40105ce7b670ee",
+   "lines": [
+    "People ask for this when upgrading an Android project to Android Gradle Plugin 9.",
+    "People ask for this when their Android build broke after an AGP update and the new DSL needs adopting.",
+    "People ask for this when asking how to move build.gradle files to the AGP 9 way of configuring a project."
+   ]
+  },
+  "android-skills/android-for-cars-parked-apps": {
+   "pinned": "7f7b21730a605d112ca9f79b6e40105ce7b670ee",
+   "lines": [
+    "People ask for this when bringing a video, game or browser app to Android Auto or Android Automotive while the car is parked.",
+    "People ask for this when an app must meet Google's car app quality rules before publishing to cars.",
+    "People ask for this when asking how to handle driving restrictions and car displays in an existing app."
+   ]
+  },
+  "android-skills/android-intent-security": {
+   "pinned": "7f7b21730a605d112ca9f79b6e40105ce7b670ee",
+   "lines": [
+    "People ask for this when auditing an Android app's exported activities, services and receivers.",
+    "People ask for this when fixing intent redirection or unprotected components.",
+    "People ask for this when asking whether incoming Intents are handled safely."
+   ]
+  },
+  "android-skills/android-jni-security": {
+   "pinned": "7f7b21730a605d112ca9f79b6e40105ce7b670ee",
+   "lines": [
+    "People ask for this when reviewing native C or C++ code reached through JNI in an Android app.",
+    "People ask for this when hardening JNI boundaries against buffer overflows and memory bugs.",
+    "People ask for this when asking whether their native library is safe to load."
+   ]
+  },
+  "android-skills/android-permissions-security": {
+   "pinned": "7f7b21730a605d112ca9f79b6e40105ce7b670ee",
+   "lines": [
+    "People ask for this when reviewing an Android app's permissions and custom permissions.",
+    "People ask for this when securing content providers, services and receivers against other apps.",
+    "People ask for this when asking how to request runtime permissions correctly."
+   ]
+  },
+  "android-skills/android-profiler": {
+   "pinned": "7f7b21730a605d112ca9f79b6e40105ce7b670ee",
+   "lines": [
+    "People ask for this when an Android app is slow, uses too much memory or drains battery and they want to know why.",
+    "People ask for this when analysing a Perfetto trace or a heap dump.",
+    "People ask for this when asking how to record a system trace or CPU profile of an app."
+   ]
+  },
+  "android-skills/anr-audit-and-fix": {
+   "pinned": "7f7b21730a605d112ca9f79b6e40105ce7b670ee",
+   "lines": [
+    "People ask for this when an Android app shows Application Not Responding dialogs.",
+    "People ask for this when reading an ANR stack dump to find what blocked the main thread.",
+    "People ask for this when asking for a review of Android code for work done on the main thread."
+   ]
+  },
+  "android-skills/appfunctions": {
+   "pinned": "7f7b21730a605d112ca9f79b6e40105ce7b670ee",
+   "lines": [
+    "People ask for this when exposing what an Android app does (notes, media, messages) so assistants and agents can run it.",
+    "People ask for this when implementing AppFunctions with the androidx.appfunctions library.",
+    "People ask for this when asking how AI agents or voice commands can act inside their app without opening it."
+   ]
+  },
+  "android-skills/camerax": {
+   "pinned": "7f7b21730a605d112ca9f79b6e40105ce7b670ee",
+   "lines": [
+    "People ask for this when adding a camera, photo capture or video recording to an Android app.",
+    "People ask for this when moving old Camera1 or Camera2 code to CameraX.",
+    "People ask for this when applying ML Kit analysis or Media3 effects to a camera preview."
+   ]
+  },
+  "android-skills/credential-holder": {
+   "pinned": "7f7b21730a605d112ca9f79b6e40105ce7b670ee",
+   "lines": [
+    "People ask for this when building a digital wallet app on Android that holds credentials.",
+    "People ask for this when registering mobile driver's licences or SD-JWT credentials with Credential Manager.",
+    "People ask for this when asking how a wallet presents a credential when a verifier asks for it."
+   ]
+  },
+  "android-skills/credential-issuer": {
+   "pinned": "7f7b21730a605d112ca9f79b6e40105ce7b670ee",
+   "lines": [
+    "People ask for this when issuing digital credentials from their Android app into users' wallets.",
+    "People ask for this when implementing OpenID4VCI issuance with Credential Manager.",
+    "People ask for this when asking how to attest keys with Android Keystore when issuing a credential."
+   ]
+  },
+  "android-skills/credential-verifier": {
+   "pinned": "7f7b21730a605d112ca9f79b6e40105ce7b670ee",
+   "lines": [
+    "People ask for this when checking a user's ID or driver's licence from a wallet in an Android app.",
+    "People ask for this when requesting verifiable credentials over OpenID4VP with Credential Manager.",
+    "People ask for this when asking how to verify credentials inside a WebView."
+   ]
+  },
+  "android-skills/display-glasses-with-jetpack-compose-glimmer": {
+   "pinned": "7f7b21730a605d112ca9f79b6e40105ce7b670ee",
+   "lines": [
+    "People ask for this when building an Android XR app for display glasses.",
+    "People ask for this when designing glasses interfaces with Jetpack Compose Glimmer.",
+    "People ask for this when asking how people interact with apps on smart glasses."
+   ]
+  },
+  "android-skills/edge-to-edge": {
+   "pinned": "7f7b21730a605d112ca9f79b6e40105ce7b670ee",
+   "lines": [
+    "People ask for this when making a Compose app draw edge to edge on new Android versions.",
+    "People ask for this when buttons or lists hide under the status bar, navigation bar or keyboard.",
+    "People ask for this when asking how to handle window insets in Compose."
+   ]
+  },
+  "android-skills/engage-sdk-integration": {
+   "pinned": "7f7b21730a605d112ca9f79b6e40105ce7b670ee",
+   "lines": [
+    "People ask for this when integrating Google Play's Engage SDK to show app content on the device's surfaces.",
+    "People ask for this when publishing continue-watching or recommendation clusters from an Android app.",
+    "People ask for this when fixing errors in an Engage SDK integration."
+   ]
+  },
+  "android-skills/glance-appwidget-updates-and-memory": {
+   "pinned": "7f7b21730a605d112ca9f79b6e40105ce7b670ee",
+   "lines": [
+    "People ask for this when building or updating home screen widgets with Jetpack Glance.",
+    "People ask for this when widgets stop updating or run out of bitmap memory on Android 17.",
+    "People ask for this when asking how to refresh a widget in the background."
+   ]
+  },
+  "android-skills/glance-canonical-layouts": {
+   "pinned": "7f7b21730a605d112ca9f79b6e40105ce7b670ee",
+   "lines": [
+    "People ask for this when creating a home screen widget from Google's standard layouts.",
+    "People ask for this when building a checklist, image grid or toolbar widget with Glance.",
+    "People ask for this when asking for a ready-made widget layout pattern."
+   ]
+  },
+  "android-skills/ink-app-builder": {
+   "pinned": "7f7b21730a605d112ca9f79b6e40105ce7b670ee",
+   "lines": [
+    "People ask for this when adding drawing or handwriting with a stylus or finger to an Android app.",
+    "People ask for this when building a canvas with pens, highlighters, erasing and undo in Compose.",
+    "People ask for this when asking how to save and load drawn strokes."
+   ]
+  },
+  "android-skills/ink-custom-brush-builder": {
+   "pinned": "7f7b21730a605d112ca9f79b6e40105ce7b670ee",
+   "lines": [
+    "People ask for this when designing a custom brush for drawing in an Android app.",
+    "People ask for this when making strokes react to pressure, tilt or speed with Jetpack Ink.",
+    "People ask for this when asking how to create textured or layered brushes."
+   ]
+  },
+  "android-skills/ios-to-android": {
+   "pinned": "7f7b21730a605d112ca9f79b6e40105ce7b670ee",
+   "lines": [
+    "People ask for this when porting an iOS or Swift app, or one feature of it, to Android.",
+    "People ask for this when rebuilding SwiftUI screens in Jetpack Compose.",
+    "People ask for this when asking what the Android version of CoreData, StoreKit, HealthKit or Bluetooth code is."
+   ]
+  },
+  "android-skills/jetpack-compose-performance": {
+   "pinned": "7f7b21730a605d112ca9f79b6e40105ce7b670ee",
+   "lines": [
+    "People ask for this when a Jetpack Compose screen janks, stutters or drops frames.",
+    "People ask for this when reducing recomposition in a Compose app.",
+    "People ask for this when asking why a Compose list scrolls slowly."
+   ]
+  },
+  "android-skills/leanback-to-compose-tv-migration": {
+   "pinned": "7f7b21730a605d112ca9f79b6e40105ce7b670ee",
+   "lines": [
+    "People ask for this when moving an Android TV app from Leanback to Compose for TV.",
+    "People ask for this when rebuilding browse, settings or playback screens for TV in Compose.",
+    "People ask for this when asking how to replace BrowseSupportFragment."
+   ]
+  },
+  "android-skills/litert-lm": {
+   "pinned": "7f7b21730a605d112ca9f79b6e40105ce7b670ee",
+   "lines": [
+    "People ask for this when running an open language model such as Gemma on an Android phone, offline.",
+    "People ask for this when building an on-device chat, summary or extraction feature in an Android app.",
+    "People ask for this when asking how to load a .litertlm model and stream replies in Kotlin."
+   ]
+  },
+  "android-skills/litert-runtime": {
+   "pinned": "7f7b21730a605d112ca9f79b6e40105ce7b670ee",
+   "lines": [
+    "People ask for this when running a TensorFlow Lite or LiteRT model on Android for vision, audio or embeddings.",
+    "People ask for this when speeding up on-device inference with the GPU and falling back to the CPU.",
+    "People ask for this when migrating from the old TFLite Interpreter to LiteRT's CompiledModel API."
+   ]
+  },
+  "android-skills/media3-cast-integration": {
+   "pinned": "7f7b21730a605d112ca9f79b6e40105ce7b670ee",
+   "lines": [
+    "People ask for this when adding Google Cast to an Android media app.",
+    "People ask for this when moving from the old Cast SDK to Media3's CastPlayer.",
+    "People ask for this when asking how to play video on a TV from their phone app."
+   ]
+  },
+  "android-skills/migrate-xml-views-to-jetpack-compose": {
+   "pinned": "7f7b21730a605d112ca9f79b6e40105ce7b670ee",
+   "lines": [
+    "People ask for this when converting Android XML layouts to Jetpack Compose.",
+    "People ask for this when moving a View-based screen to Compose step by step while it keeps working.",
+    "People ask for this when asking how to mix Compose and old Views in one app."
+   ]
+  },
+  "android-skills/ml-kit-genai-prompt-api": {
+   "pinned": "7f7b21730a605d112ca9f79b6e40105ce7b670ee",
+   "lines": [
+    "People ask for this when sending prompts to Gemini Nano on the device from an Android app.",
+    "People ask for this when getting structured output from an on-device model with ML Kit.",
+    "People ask for this when asking how to make on-device prompts faster with prefix caching."
+   ]
+  },
+  "android-skills/mlkit-agent-api": {
+   "pinned": "7f7b21730a605d112ca9f79b6e40105ce7b670ee",
+   "lines": [
+    "People ask for this when building an on-device AI agent in an Android app with Gemini Nano.",
+    "People ask for this when letting an on-device agent call the app's own functions as tools.",
+    "People ask for this when asking how to keep a multi-turn on-device chat session in a ViewModel."
+   ]
+  },
+  "android-skills/navigation-3": {
+   "pinned": "7f7b21730a605d112ca9f79b6e40105ce7b670ee",
+   "lines": [
+    "People ask for this when setting up or migrating to Jetpack Navigation 3 in a Compose app.",
+    "People ask for this when adding deep links, bottom sheets, dialogs or two-pane navigation.",
+    "People ask for this when asking how to navigate differently for logged-in and anonymous users."
+   ]
+  },
+  "android-skills/navigation-event": {
+   "pinned": "7f7b21730a605d112ca9f79b6e40105ce7b670ee",
+   "lines": [
+    "People ask for this when handling the Android back gesture with predictive back animations.",
+    "People ask for this when replacing the old BackHandler in Compose on Android 16 and later.",
+    "People ask for this when asking how back works inside tabs or pagers."
+   ]
+  },
+  "android-skills/phone-number-verification": {
+   "pinned": "7f7b21730a605d112ca9f79b6e40105ce7b670ee",
+   "lines": [
+    "People ask for this when verifying a user's phone number on Android without sending an SMS code.",
+    "People ask for this when using carrier-based TS.43 tokens through Credential Manager.",
+    "People ask for this when asking how to replace SMS one-time codes in their sign-up flow."
+   ]
+  },
+  "android-skills/play-billing-library-version-upgrade": {
+   "pinned": "7f7b21730a605d112ca9f79b6e40105ce7b670ee",
+   "lines": [
+    "People ask for this when upgrading Google Play Billing Library in an Android app.",
+    "People ask for this when Play Console warns that their billing library version is deprecated.",
+    "People ask for this when asking how to migrate in-app purchase code to the latest PBL."
+   ]
+  },
+  "android-skills/play-policy-insights": {
+   "pinned": "7f7b21730a605d112ca9f79b6e40105ce7b670ee",
+   "lines": [
+    "People ask for this when checking an Android app against Google Play policies before submitting.",
+    "People ask for this when auditing data safety declarations, permissions and login details for reviewers.",
+    "People ask for this when asking whether their app collects data it has not declared."
+   ]
+  },
+  "android-skills/projected-hardware": {
+   "pinned": "7f7b21730a605d112ca9f79b6e40105ce7b670ee",
+   "lines": [
+    "People ask for this when using the camera, microphone or speakers of Android XR glasses from a phone app.",
+    "People ask for this when building experiences for audio or display glasses.",
+    "People ask for this when asking how to handle glasses connecting and disconnecting."
+   ]
+  },
+  "android-skills/r8-analyzer": {
+   "pinned": "7f7b21730a605d112ca9f79b6e40105ce7b670ee",
+   "lines": [
+    "People ask for this when making an Android app smaller by cleaning up R8 or ProGuard keep rules.",
+    "People ask for this when finding keep rules that are redundant or too broad.",
+    "People ask for this when asking why R8 is not shrinking their app as much as expected."
+   ]
+  },
+  "android-skills/restore-credentials": {
+   "pinned": "7f7b21730a605d112ca9f79b6e40105ce7b670ee",
+   "lines": [
+    "People ask for this when signing users back in automatically after they move to a new Android phone.",
+    "People ask for this when implementing Restore Credentials with the androidx.credentials library.",
+    "People ask for this when asking how to keep users logged in after a device backup and restore."
+   ]
+  },
+  "android-skills/testing-setup": {
+   "pinned": "7f7b21730a605d112ca9f79b6e40105ce7b670ee",
+   "lines": [
+    "People ask for this when setting up tests for an Android app: unit, UI, screenshot and end-to-end.",
+    "People ask for this when choosing and installing Android testing libraries such as Robolectric or Espresso.",
+    "People ask for this when asking how to make an Android codebase testable with fakes."
+   ]
+  },
+  "android-skills/verified-email": {
+   "pinned": "7f7b21730a605d112ca9f79b6e40105ce7b670ee",
+   "lines": [
+    "People ask for this when getting a verified email address on Android without sending a code.",
+    "People ask for this when reducing sign-up friction with Credential Manager's verified email.",
+    "People ask for this when asking how to trust a user's email from a provider like Google."
+   ]
+  },
+  "android-skills/wear-compose-m3": {
+   "pinned": "7f7b21730a605d112ca9f79b6e40105ce7b670ee",
+   "lines": [
+    "People ask for this when building or migrating a Wear OS watch app with Compose Material 3.",
+    "People ask for this when moving from Horologist or Material 2.5 on Wear OS.",
+    "People ask for this when asking how to lay out screens for a round watch."
+   ]
+  },
+  "android-skills/wear-widgets": {
+   "pinned": "7f7b21730a605d112ca9f79b6e40105ce7b670ee",
+   "lines": [
+    "People ask for this when creating widgets for Wear OS watches.",
+    "People ask for this when building Wear widgets with Glance Wear and Remote Compose.",
+    "People ask for this when asking how to show app information on a watch face's widget area."
+   ]
+  },
   "anthropic-skills/academy-guide": {
    "pinned": "e4bb5d960d87126ff3b3a8af1a104b7db67560ba",
    "lines": [
@@ -206,15 +534,6 @@
     "People ask for this when adding columns, calculating with formulas, formatting or charting data.",
     "People ask for this when cleaning up a messy table into a proper spreadsheet.",
     "People ask for this when creating a new spreadsheet from scratch or converting between tabular file formats."
-   ]
-  },
-  "burp-suite/burpsuite-project-parser": {
-   "pinned": "daccdcaafb47025eb9c6c6d61f7700e95059a719",
-   "lines": [
-    "People ask for this when they have a Burp Suite project file from a web test and want its findings or traffic searched without opening Burp.",
-    "People ask for this when they need every request and response in a Burp project that mentions a parameter, header or piece of text.",
-    "People ask for this when they want the security issues Burp Suite recorded in a project listed and summarised in a report.",
-    "People ask for this when they want secrets, tokens or personal data found in the traffic saved in a Burp project file."
    ]
   },
   "claude-seo/seo-audit": {
@@ -2530,15 +2849,6 @@
     "People ask for this when adding save-anywhere, backlog, skip-read-only text, and typewriter text effects.",
     "People ask for this when a save loads at the wrong line or an ending is unreachable.",
     "People ask for this when designing choice-driven branching stories and flags."
-   ]
-  },
-  "humanizer/humanizer": {
-   "pinned": "a32f24407364c74c812b43c15926d638bee1e072",
-   "lines": [
-    "People ask for this when wanting text rewritten so it no longer sounds like a chatbot wrote it, while keeping what it says.",
-    "People ask for this when an essay, email, post or reply they drafted with AI reads stiff and fake and they want it to sound like them.",
-    "People ask for this when removing AI tells like not X but Y contrasts, forced groups of three, dashes everywhere, and one-line closers.",
-    "People ask for this when cutting stock AI words, inflated claims, bold labels, chat wrappers and filler from any kind of prose."
    ]
   },
   "impeccable/impeccable": {
@@ -5311,16 +5621,6 @@
     "People ask for this when wanting developer slides instead of PowerPoint."
    ]
   },
-  "steamcmd/steam-publish": {
-   "pinned": "",
-   "lines": [
-    "People ask for this when they want to upload their game's build to Steam with SteamCMD.",
-    "People ask for this when they need Steamworks app and depot build scripts (app_build and depot_build .vdf files) written or checked.",
-    "People ask for this when steamcmd says \"Failed to get application info\" or their upload goes to the wrong branch.",
-    "People ask for this when they want a beta branch for testers, or to set a Steam build live for players.",
-    "People ask for this when they are getting a game through Steam's store review, Coming Soon page or Steam Deck checks."
-   ]
-  },
   "superpowers/brainstorming": {
    "pinned": "22f0b463e7a5e579904dd6211a520321035526f7",
    "lines": [
@@ -6395,93 +6695,1795 @@
     "People ask for this when saying \"make this app look professional\" or \"improve the UI\"."
    ]
   },
-  "unity/unity-animation": {
-   "pinned": "57970a4a61eb897e77ed004f1b60a783cbe7fea3",
-   "lines": [
-    "People ask for this when they need a character's animations wired up in Unity's Animator, with states, transitions and blend trees.",
-    "People ask for this when a Unity animation transition lags, never fires, or a trigger does nothing.",
-    "People ask for this when root motion makes their Unity character slide, or an upper-body layer overrides the legs.",
-    "People ask for this when they want humanoid IK, such as feet planted on slopes or hands on a weapon, in a Unity game."
-   ]
-  },
-  "unity/unity-build-pipeline": {
-   "pinned": "57970a4a61eb897e77ed004f1b60a783cbe7fea3",
-   "lines": [
-    "People ask for this when they need their Unity game built for Windows, macOS, Linux, Android, iOS or the web.",
-    "People ask for this when they want Unity builds automated from the command line or in CI, with a build script.",
-    "People ask for this when a Unity game works in the editor but throws MissingMethodException in the built player.",
-    "People ask for this when they need to choose between IL2CPP and Mono or set up code stripping for a Unity build."
-   ]
-  },
-  "unity/unity-build-size": {
-   "pinned": "57970a4a61eb897e77ed004f1b60a783cbe7fea3",
-   "lines": [
-    "People ask for this when their Unity build, APK, AAB or web build is too big for a store or download limit.",
-    "People ask for this when they want to know what makes their Unity build large and how to shrink it.",
-    "People ask for this when textures, audio or models are bloating a Unity game's download size.",
-    "People ask for this when a Steam depot or app store upload from Unity is over its size limit."
-   ]
-  },
-  "unity/unity-csharp-scripting": {
-   "pinned": "57970a4a61eb897e77ed004f1b60a783cbe7fea3",
-   "lines": [
-    "People ask for this when they need a new gameplay script written in C# for their Unity game, or an existing MonoBehaviour fixed.",
-    "People ask for this when Unity says \"Missing script\" on an object, or a field they added does not show in the Inspector.",
-    "People ask for this when they renamed or moved a .cs file in a Unity project and the references broke.",
-    "People ask for this when they want their Unity scripts' tests run from the command line rather than in the editor."
-   ]
-  },
-  "unity/unity-input-system": {
-   "pinned": "57970a4a61eb897e77ed004f1b60a783cbe7fea3",
-   "lines": [
-    "People ask for this when keyboard, mouse or gamepad input does nothing in their Unity game.",
-    "People ask for this when they want player controls set up with Unity's Input System, action maps and control schemes.",
-    "People ask for this when old Input.GetAxis code needs porting to Unity's new Input System, or the old Input class throws errors.",
-    "People ask for this when game input still fires while a menu is open in their Unity game."
-   ]
-  },
-  "unity/unity-navmesh": {
-   "pinned": "57970a4a61eb897e77ed004f1b60a783cbe7fea3",
-   "lines": [
-    "People ask for this when they want enemies in their Unity game to chase the player or patrol a level.",
-    "People ask for this when a Unity NavMeshAgent will not move, warps, or only gets a partial path.",
-    "People ask for this when they need a navigation mesh baked in Unity, rebaked at run time, or links for jumps and drops.",
-    "People ask for this when the Bake tab they expected for navigation is missing in their Unity version."
-   ]
-  },
-  "unity/unity-physics": {
-   "pinned": "57970a4a61eb897e77ed004f1b60a783cbe7fea3",
-   "lines": [
-    "People ask for this when an object in their Unity game falls through the floor or passes through walls.",
-    "People ask for this when OnTriggerEnter or OnCollisionEnter never fires in their Unity scene.",
-    "People ask for this when they need forces, velocity, raycasts or the collision layers set up for a 3D or 2D Unity game.",
-    "People ask for this when a ground check ray in Unity keeps hitting the player instead of the floor."
-   ]
-  },
-  "unity/unity-scriptableobjects": {
-   "pinned": "57970a4a61eb897e77ed004f1b60a783cbe7fea3",
-   "lines": [
-    "People ask for this when they want game data such as items, cards or enemy stats kept as assets in their Unity project instead of hard-coded.",
-    "People ask for this when they want to get rid of singletons in a Unity game and connect systems through shared data or event channels.",
-    "People ask for this when values they changed in Unity's Play mode keep coming back after they stop playing.",
-    "People ask for this when they need Unity .asset files created from code in bulk."
-   ]
-  },
-  "unity/unity-tilemap-2d": {
-   "pinned": "57970a4a61eb897e77ed004f1b60a783cbe7fea3",
-   "lines": [
-    "People ask for this when they want a 2D level painted or generated with tiles in Unity.",
-    "People ask for this when a Unity player catches on the seams between tile colliders.",
-    "People ask for this when they need Rule Tiles, hex or isometric grids, or tiles set from code in a Unity 2D game.",
-    "People ask for this when Unity cannot find RuleTile or their tile palette is not working."
-   ]
-  },
   "what-if-oracle/what-if-oracle": {
    "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
    "lines": [
     "People ask for this when they want to know what happens to their research plan if things go better or worse than expected.",
     "People ask for this when they need contingency plans for a study before they commit money or time to it.",
     "People ask for this when they want favourable, adverse and wild-card scenarios for a scientific decision, with the triggers to watch."
+   ]
+  },
+  "matt-pocock-skills/ask-matt": {
+   "pinned": "d1478fcb140db0b93c0c8df17bcfd311844749d0",
+   "lines": [
+    "People ask for this when they do not know which engineering flow fits what they want to do.",
+    "People ask for this when they are choosing between planning, tickets, building and review.",
+    "People ask for this when they want a map of how these engineering skills fit together."
+   ]
+  },
+  "matt-pocock-skills/code-review": {
+   "pinned": "d1478fcb140db0b93c0c8df17bcfd311844749d0",
+   "lines": [
+    "People ask for this when they want a branch reviewed against the coding standards and the spec.",
+    "People ask for this when they want style problems kept apart from missing requirements.",
+    "People ask for this when they wonder whether a change does what its ticket asked."
+   ]
+  },
+  "matt-pocock-skills/codebase-design": {
+   "pinned": "d1478fcb140db0b93c0c8df17bcfd311844749d0",
+   "lines": [
+    "People ask for this when they want a module with a simple interface that hides a lot behind it.",
+    "People ask for this when they ask where a seam belongs so the code is easier to test.",
+    "People ask for this when their modules are shallow and they want a deeper design."
+   ]
+  },
+  "matt-pocock-skills/diagnosing-bugs": {
+   "pinned": "d1478fcb140db0b93c0c8df17bcfd311844749d0",
+   "lines": [
+    "People ask for this when a bug is hard to find and they want it diagnosed step by step.",
+    "People ask for this when something got slow and they need the cause proved.",
+    "People ask for this when they want a check that fails on the bug before anything is fixed."
+   ]
+  },
+  "matt-pocock-skills/domain-modeling": {
+   "pinned": "d1478fcb140db0b93c0c8df17bcfd311844749d0",
+   "lines": [
+    "People ask for this when the team uses different words for the same thing and needs a glossary.",
+    "People ask for this when they want a decision recorded as an ADR.",
+    "People ask for this when they want the project's terms challenged and sharpened."
+   ]
+  },
+  "matt-pocock-skills/grill-me": {
+   "pinned": "d1478fcb140db0b93c0c8df17bcfd311844749d0",
+   "lines": [
+    "People ask for this when they want to be asked hard questions about a plan.",
+    "People ask for this when they want their idea stress-tested until nothing is open.",
+    "People ask for this when they want an interview rather than an answer."
+   ]
+  },
+  "matt-pocock-skills/grill-with-docs": {
+   "pinned": "d1478fcb140db0b93c0c8df17bcfd311844749d0",
+   "lines": [
+    "People ask for this when they want to be questioned about a plan with the glossary and decisions written as they go.",
+    "People ask for this when their feature idea is fuzzy and they want it interrogated before code.",
+    "People ask for this when they want planning that leaves documents behind."
+   ]
+  },
+  "matt-pocock-skills/grilling": {
+   "pinned": "d1478fcb140db0b93c0c8df17bcfd311844749d0",
+   "lines": [
+    "People ask for this when they ask to have a plan challenged.",
+    "People ask for this when they want every decision in a plan questioned one at a time.",
+    "People ask for this when they want the weak points of an idea found before they commit."
+   ]
+  },
+  "matt-pocock-skills/handoff": {
+   "pinned": "d1478fcb140db0b93c0c8df17bcfd311844749d0",
+   "lines": [
+    "People ask for this when they want the current state written down for someone else to continue.",
+    "People ask for this when they are out of time and want a note another agent can pick up.",
+    "People ask for this when they need a summary of what is done and what is left."
+   ]
+  },
+  "matt-pocock-skills/implement": {
+   "pinned": "d1478fcb140db0b93c0c8df17bcfd311844749d0",
+   "lines": [
+    "People ask for this when they want one ticket built with tests and a review at the end.",
+    "People ask for this when they have an agreed plan and want the code written.",
+    "People ask for this when they want a task done test first and committed."
+   ]
+  },
+  "matt-pocock-skills/implement-spec": {
+   "pinned": "d1478fcb140db0b93c0c8df17bcfd311844749d0",
+   "lines": [
+    "People ask for this when a whole spec and its tickets are ready to be built.",
+    "People ask for this when they want tickets worked side by side on one branch.",
+    "People ask for this when they want a spec built from start to end."
+   ]
+  },
+  "matt-pocock-skills/improve-codebase-architecture": {
+   "pinned": "d1478fcb140db0b93c0c8df17bcfd311844749d0",
+   "lines": [
+    "People ask for this when the codebase has become a ball of mud and they want to know where to start.",
+    "People ask for this when they want a report of modules worth deepening.",
+    "People ask for this when they ask which refactorings would make the code easiest to change."
+   ]
+  },
+  "matt-pocock-skills/pr": {
+   "pinned": "d1478fcb140db0b93c0c8df17bcfd311844749d0",
+   "lines": [
+    "People ask for this when they want the text of a pull request written well.",
+    "People ask for this when they need a short visual summary of a change with proof it works.",
+    "People ask for this when they want reviewers told how risky a merge is."
+   ]
+  },
+  "matt-pocock-skills/prototype": {
+   "pinned": "d1478fcb140db0b93c0c8df17bcfd311844749d0",
+   "lines": [
+    "People ask for this when they want a throwaway version to see whether a design feels right.",
+    "People ask for this when they want several very different layouts to compare.",
+    "People ask for this when they are unsure about the states or logic and want to try it first."
+   ]
+  },
+  "matt-pocock-skills/research": {
+   "pinned": "d1478fcb140db0b93c0c8df17bcfd311844749d0",
+   "lines": [
+    "People ask for this when they want a technical question answered from primary sources with citations.",
+    "People ask for this when they need API facts gathered into a note in the repository.",
+    "People ask for this when they want the reading done before a decision."
+   ]
+  },
+  "matt-pocock-skills/retro": {
+   "pinned": "d1478fcb140db0b93c0c8df17bcfd311844749d0",
+   "lines": [
+    "People ask for this when they want to look back on a coding session and improve the setup.",
+    "People ask for this when something keeps slowing their coding agent down.",
+    "People ask for this when they want better checks and rules after a rough session."
+   ]
+  },
+  "matt-pocock-skills/setup-matt-pocock-skills": {
+   "pinned": "d1478fcb140db0b93c0c8df17bcfd311844749d0",
+   "lines": [
+    "People ask for this when they want a repository set up for these engineering skills.",
+    "People ask for this when they need to say where tickets, labels and documents live.",
+    "People ask for this when they are using these skills in a project for the first time."
+   ]
+  },
+  "matt-pocock-skills/tdd": {
+   "pinned": "d1478fcb140db0b93c0c8df17bcfd311844749d0",
+   "lines": [
+    "People ask for this when they want a feature built test first.",
+    "People ask for this when they want red, green, refactor in small slices.",
+    "People ask for this when they want tests that check behaviour rather than details."
+   ]
+  },
+  "matt-pocock-skills/teach": {
+   "pinned": "d1478fcb140db0b93c0c8df17bcfd311844749d0",
+   "lines": [
+    "People ask for this when they want to learn a topic over several sessions.",
+    "People ask for this when they want lessons and exercises kept in a folder.",
+    "People ask for this when they want to be taught rather than have it done for them."
+   ]
+  },
+  "matt-pocock-skills/to-questionnaire": {
+   "pinned": "d1478fcb140db0b93c0c8df17bcfd311844749d0",
+   "lines": [
+    "People ask for this when someone else must decide and they need the right questions to send.",
+    "People ask for this when they want a short form for the one person who knows.",
+    "People ask for this when they need answers from a colleague who is not here."
+   ]
+  },
+  "matt-pocock-skills/to-spec": {
+   "pinned": "d1478fcb140db0b93c0c8df17bcfd311844749d0",
+   "lines": [
+    "People ask for this when they talked a plan through and want it written as a spec.",
+    "People ask for this when they want a requirements document from what was already decided.",
+    "People ask for this when they want the spec filed where the project keeps its issues."
+   ]
+  },
+  "matt-pocock-skills/to-tickets": {
+   "pinned": "d1478fcb140db0b93c0c8df17bcfd311844749d0",
+   "lines": [
+    "People ask for this when they want a spec cut into small tickets in order.",
+    "People ask for this when they want to know which tasks block which.",
+    "People ask for this when they want vertical slices someone can pick up one at a time."
+   ]
+  },
+  "matt-pocock-skills/triage": {
+   "pinned": "d1478fcb140db0b93c0c8df17bcfd311844749d0",
+   "lines": [
+    "People ask for this when their issue list is a mess and they want each one sorted.",
+    "People ask for this when they want a bug report checked and turned into a brief an agent can build from.",
+    "People ask for this when they ask which issues are ready and which need more information."
+   ]
+  },
+  "matt-pocock-skills/wait-what": {
+   "pinned": "d1478fcb140db0b93c0c8df17bcfd311844749d0",
+   "lines": [
+    "People ask for this when the last explanation made no sense and they want it in plain words.",
+    "People ask for this when they are lost and need the context they were missing.",
+    "People ask for this when they want something re-explained simply."
+   ]
+  },
+  "matt-pocock-skills/wayfinder": {
+   "pinned": "d1478fcb140db0b93c0c8df17bcfd311844749d0",
+   "lines": [
+    "People ask for this when the work is too big for one session and they want a map of decisions.",
+    "People ask for this when they need to find the way to a goal step by step over weeks.",
+    "People ask for this when they want a large migration planned as decisions to settle."
+   ]
+  },
+  "matt-pocock-skills/wizard": {
+   "pinned": "d1478fcb140db0b93c0c8df17bcfd311844749d0",
+   "lines": [
+    "People ask for this when they want a script that walks a person through setting something up.",
+    "People ask for this when someone must click through a console by hand and they want it guided.",
+    "People ask for this when they want a one-off cutover turned into clear steps."
+   ]
+  },
+  "matt-pocock-skills/writing-for-agents": {
+   "pinned": "d1478fcb140db0b93c0c8df17bcfd311844749d0",
+   "lines": [
+    "People ask for this when they are writing an AGENTS.md, CLAUDE.md or a skill.",
+    "People ask for this when their instructions for a coding agent are ignored and need to be clearer.",
+    "People ask for this when they want documents an agent will follow."
+   ]
+  },
+  "agent-skills/accessibility-engineering": {
+   "pinned": "e997ac5b9a74eab332d5e9793bb38a38c8cfdd74",
+   "lines": [
+    "People ask for this when they want a page checked against WCAG and fixed.",
+    "People ask for this when a screen reader or keyboard user cannot use their form.",
+    "People ask for this when they need contrast, label and focus problems repaired."
+   ]
+  },
+  "agent-skills/api-and-interface-design": {
+   "pinned": "e997ac5b9a74eab332d5e9793bb38a38c8cfdd74",
+   "lines": [
+    "People ask for this when they are designing a REST or GraphQL API.",
+    "People ask for this when they want a stable contract between two parts of a system.",
+    "People ask for this when they want to change a public interface without breaking its users."
+   ]
+  },
+  "agent-skills/browser-testing-with-devtools": {
+   "pinned": "e997ac5b9a74eab332d5e9793bb38a38c8cfdd74",
+   "lines": [
+    "People ask for this when something only breaks in a real browser.",
+    "People ask for this when they want console errors and network calls of a page inspected.",
+    "People ask for this when they want to check how a page really renders."
+   ]
+  },
+  "agent-skills/ci-cd-and-automation": {
+   "pinned": "e997ac5b9a74eab332d5e9793bb38a38c8cfdd74",
+   "lines": [
+    "People ask for this when they want tests and builds to run on every push.",
+    "People ask for this when they need a deployment pipeline with quality gates.",
+    "People ask for this when their build pipeline is slow or keeps failing."
+   ]
+  },
+  "agent-skills/code-review-and-quality": {
+   "pinned": "e997ac5b9a74eab332d5e9793bb38a38c8cfdd74",
+   "lines": [
+    "People ask for this when they want a change reviewed before it is merged.",
+    "People ask for this when they want correctness, readability, design, security and speed all looked at.",
+    "People ask for this when they want to know how serious each review comment is."
+   ]
+  },
+  "agent-skills/code-simplification": {
+   "pinned": "e997ac5b9a74eab332d5e9793bb38a38c8cfdd74",
+   "lines": [
+    "People ask for this when working code is hard to read and they want it simpler.",
+    "People ask for this when they want a refactor that changes nothing it does.",
+    "People ask for this when a function grew too long and they want it clear."
+   ]
+  },
+  "agent-skills/constraint-driven-development": {
+   "pinned": "e997ac5b9a74eab332d5e9793bb38a38c8cfdd74",
+   "lines": [
+    "People ask for this when they want a written quality bar that cannot quietly slip.",
+    "People ask for this when they worry an agent lowers test coverage or turns checks off.",
+    "People ask for this when they want thresholds for tests and speed agreed and kept."
+   ]
+  },
+  "agent-skills/context-engineering": {
+   "pinned": "e997ac5b9a74eab332d5e9793bb38a38c8cfdd74",
+   "lines": [
+    "People ask for this when an agent's answers got worse and they want its context fixed.",
+    "People ask for this when they want rules files set up for a project.",
+    "People ask for this when they want to give a coding agent only what it needs."
+   ]
+  },
+  "agent-skills/debugging-and-error-recovery": {
+   "pinned": "e997ac5b9a74eab332d5e9793bb38a38c8cfdd74",
+   "lines": [
+    "People ask for this when tests fail or the build broke and they want the real cause.",
+    "People ask for this when something worked yesterday and does not today.",
+    "People ask for this when they keep patching symptoms and want a root cause."
+   ]
+  },
+  "agent-skills/deprecation-and-migration": {
+   "pinned": "e997ac5b9a74eab332d5e9793bb38a38c8cfdd74",
+   "lines": [
+    "People ask for this when they want to remove an old feature or API safely.",
+    "People ask for this when they need to move users or data from one system to another.",
+    "People ask for this when they have dead code and want it retired properly."
+   ]
+  },
+  "agent-skills/documentation-and-adrs": {
+   "pinned": "e997ac5b9a74eab332d5e9793bb38a38c8cfdd74",
+   "lines": [
+    "People ask for this when they want an architecture decision written down.",
+    "People ask for this when the documentation no longer matches the code.",
+    "People ask for this when they want API docs that explain why."
+   ]
+  },
+  "agent-skills/doubt-driven-development": {
+   "pinned": "e997ac5b9a74eab332d5e9793bb38a38c8cfdd74",
+   "lines": [
+    "People ask for this when they want every assumption questioned before they go on.",
+    "People ask for this when a decision is risky and they want a fresh critic.",
+    "People ask for this when they want someone to argue against their approach."
+   ]
+  },
+  "agent-skills/frontend-ui-engineering": {
+   "pinned": "e997ac5b9a74eab332d5e9793bb38a38c8cfdd74",
+   "lines": [
+    "People ask for this when they want a polished, responsive and accessible interface built.",
+    "People ask for this when they want components and layouts that look professional.",
+    "People ask for this when their page looks generic and they want it production quality."
+   ]
+  },
+  "agent-skills/git-workflow-and-versioning": {
+   "pinned": "e997ac5b9a74eab332d5e9793bb38a38c8cfdd74",
+   "lines": [
+    "People ask for this when they want clean commits and branches.",
+    "People ask for this when their working tree is a mess of unrelated changes to split.",
+    "People ask for this when they need help with a merge conflict or a version tag."
+   ]
+  },
+  "agent-skills/idea-refine": {
+   "pinned": "e997ac5b9a74eab332d5e9793bb38a38c8cfdd74",
+   "lines": [
+    "People ask for this when their idea is vague and they want it sharpened.",
+    "People ask for this when they want options explored before choosing one.",
+    "People ask for this when they want to know what not to build."
+   ]
+  },
+  "agent-skills/incremental-implementation": {
+   "pinned": "e997ac5b9a74eab332d5e9793bb38a38c8cfdd74",
+   "lines": [
+    "People ask for this when a change touches many files and they want it in small safe steps.",
+    "People ask for this when they want the next task from a plan built and checked.",
+    "People ask for this when they want to avoid one giant change."
+   ]
+  },
+  "agent-skills/interview-me": {
+   "pinned": "e997ac5b9a74eab332d5e9793bb38a38c8cfdd74",
+   "lines": [
+    "People ask for this when they are not sure what they really want built.",
+    "People ask for this when they want to be asked one question at a time first.",
+    "People ask for this when they ask for one thing and suspect they need another."
+   ]
+  },
+  "agent-skills/observability-and-instrumentation": {
+   "pinned": "e997ac5b9a74eab332d5e9793bb38a38c8cfdd74",
+   "lines": [
+    "People ask for this when they cannot tell what their service does in production.",
+    "People ask for this when they want logging, metrics, traces and alerts added.",
+    "People ask for this when they want to know something broke before users say so."
+   ]
+  },
+  "agent-skills/performance-optimization": {
+   "pinned": "e997ac5b9a74eab332d5e9793bb38a38c8cfdd74",
+   "lines": [
+    "People ask for this when their page or API is slow.",
+    "People ask for this when they need Core Web Vitals or query times improved.",
+    "People ask for this when they want to measure first and then fix the slow part."
+   ]
+  },
+  "agent-skills/planning-and-task-breakdown": {
+   "pinned": "e997ac5b9a74eab332d5e9793bb38a38c8cfdd74",
+   "lines": [
+    "People ask for this when they have a spec and want tasks in order.",
+    "People ask for this when a job feels too big to start.",
+    "People ask for this when they want each task to say when it is done."
+   ]
+  },
+  "agent-skills/security-and-hardening": {
+   "pinned": "e997ac5b9a74eab332d5e9793bb38a38c8cfdd74",
+   "lines": [
+    "People ask for this when they handle user input, logins or payments and want them safe.",
+    "People ask for this when they want their own code hardened before release.",
+    "People ask for this when they want secrets, headers and permissions done properly."
+   ]
+  },
+  "agent-skills/shipping-and-launch": {
+   "pinned": "e997ac5b9a74eab332d5e9793bb38a38c8cfdd74",
+   "lines": [
+    "People ask for this when they are about to release and want a checklist.",
+    "People ask for this when they want to know if a change is ready for production.",
+    "People ask for this when they need a rollback plan and a staged rollout."
+   ]
+  },
+  "agent-skills/source-driven-development": {
+   "pinned": "e997ac5b9a74eab332d5e9793bb38a38c8cfdd74",
+   "lines": [
+    "People ask for this when they want code written from the official documentation with its source cited.",
+    "People ask for this when they doubt an approach and want it checked against the docs.",
+    "People ask for this when they use a library whose API changed."
+   ]
+  },
+  "agent-skills/spec-driven-development": {
+   "pinned": "e997ac5b9a74eab332d5e9793bb38a38c8cfdd74",
+   "lines": [
+    "People ask for this when they want a specification before any code.",
+    "People ask for this when they are starting a project and need goals, structure and limits written.",
+    "People ask for this when they want a requirements document drafted."
+   ]
+  },
+  "agent-skills/test-driven-development": {
+   "pinned": "e997ac5b9a74eab332d5e9793bb38a38c8cfdd74",
+   "lines": [
+    "People ask for this when they want a failing test first and then the code.",
+    "People ask for this when they want a bug proved by a test before it is fixed.",
+    "People ask for this when they need better tests for existing behaviour."
+   ]
+  },
+  "agent-skills/using-agent-skills": {
+   "pinned": "e997ac5b9a74eab332d5e9793bb38a38c8cfdd74",
+   "lines": [
+    "People ask for this when they are not sure which engineering workflow fits.",
+    "People ask for this when they start a session and want the right skill picked.",
+    "People ask for this when they want to know what these skills can do."
+   ]
+  },
+  "claude-code-game-studios/adopt": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when they have a game project already and want it moved onto a studio's way of working.",
+    "People ask for this when they wonder whether their design documents meet the standard.",
+    "People ask for this when they want a numbered plan to bring an old game project in."
+   ]
+  },
+  "claude-code-game-studios/architecture-decision": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when they chose how the game's code will do something and want it recorded.",
+    "People ask for this when they want the alternatives and consequences of a technical choice written down.",
+    "People ask for this when they need an ADR for their game."
+   ]
+  },
+  "claude-code-game-studios/architecture-review": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when they want every design requirement traced to a technical decision.",
+    "People ask for this when they want gaps and contradictions in the game's architecture found.",
+    "People ask for this when they ask whether the architecture covers the whole design."
+   ]
+  },
+  "claude-code-game-studios/art-bible": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when they want the game's look defined before art is made.",
+    "People ask for this when they need colours, shapes and style rules for artists.",
+    "People ask for this when they want one document for the game's visual identity."
+   ]
+  },
+  "claude-code-game-studios/asset-audit": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when their game's assets are badly named, too big or unused.",
+    "People ask for this when they want missing and orphaned art and sound found.",
+    "People ask for this when they want assets checked against a size budget."
+   ]
+  },
+  "claude-code-game-studios/asset-spec": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when they need each sprite, model or sound described before it is made.",
+    "People ask for this when they want prompts for generating game art.",
+    "People ask for this when they want a list of visual assets from the design."
+   ]
+  },
+  "claude-code-game-studios/balance-check": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when the game's numbers feel off.",
+    "People ask for this when one strategy or weapon beats everything.",
+    "People ask for this when their level-up curve or economy breaks and they want outliers found."
+   ]
+  },
+  "claude-code-game-studios/brainstorm": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when they want a game idea.",
+    "People ask for this when they have a game jam theme and need a concept.",
+    "People ask for this when they want several pitches to choose from."
+   ]
+  },
+  "claude-code-game-studios/bug-report": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when they want a game bug written up so it can be reproduced.",
+    "People ask for this when they describe a glitch and want a proper report.",
+    "People ask for this when they want code read for likely bugs and reported."
+   ]
+  },
+  "claude-code-game-studios/bug-triage": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when the bug list is long and needs priorities.",
+    "People ask for this when they want open bugs put into sprints.",
+    "People ask for this when they want to see whether bugs share a cause."
+   ]
+  },
+  "claude-code-game-studios/code-review": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when they want game code reviewed for structure, tests and speed.",
+    "People ask for this when they ask if their gameplay code follows the standards.",
+    "People ask for this when they want a review of one game system's code."
+   ]
+  },
+  "claude-code-game-studios/consistency-check": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when two design documents give different numbers for the same thing.",
+    "People ask for this when they want names and stats checked across the game's documents.",
+    "People ask for this when they want contradictions in the design found fast."
+   ]
+  },
+  "claude-code-game-studios/content-audit": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when they ask how much of the planned content is built.",
+    "People ask for this when they planned levels, enemies or items and want a count of what exists.",
+    "People ask for this when they want to know what content is missing."
+   ]
+  },
+  "claude-code-game-studios/create-architecture": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when they want the game's code structure designed before writing it.",
+    "People ask for this when they need a technical blueprint from the design.",
+    "People ask for this when they want modules, data flow and engine choices laid out."
+   ]
+  },
+  "claude-code-game-studios/create-control-manifest": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when programmers need short must-do and never-do rules.",
+    "People ask for this when they want a cheat sheet from the architecture decisions.",
+    "People ask for this when they want coding rules for each game system."
+   ]
+  },
+  "claude-code-game-studios/create-epics": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when they want the game broken into big pieces of work.",
+    "People ask for this when they have a design and architecture and want epics.",
+    "People ask for this when they want to plan the build before writing stories."
+   ]
+  },
+  "claude-code-game-studios/create-stories": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when they want one epic cut into stories to build.",
+    "People ask for this when they need acceptance criteria for the next work.",
+    "People ask for this when they want the next batch of tasks for the game."
+   ]
+  },
+  "claude-code-game-studios/cut": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when they planned too much and want help cutting.",
+    "People ask for this when they want to finish the game and need a polish list.",
+    "People ask for this when they want a release date and a feature freeze."
+   ]
+  },
+  "claude-code-game-studios/day-one-patch": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when the game is finished and known bugs need a launch-day fix.",
+    "People ask for this when they want a small safe patch planned for release day.",
+    "People ask for this when they need a fix list, tests and a way back for launch."
+   ]
+  },
+  "claude-code-game-studios/design-review": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when they want one game design document checked before programmers get it.",
+    "People ask for this when they ask if a design is complete and can be built.",
+    "People ask for this when they want holes in a design found."
+   ]
+  },
+  "claude-code-game-studios/design-system": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when they want to design one game system in detail.",
+    "People ask for this when they need a design document for combat, crafting or progression.",
+    "People ask for this when they want a system's rules and formulas written section by section."
+   ]
+  },
+  "claude-code-game-studios/dev-story": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when they want a story for their game built in code with tests.",
+    "People ask for this when they say to start working on a story.",
+    "People ask for this when they want the next planned feature implemented."
+   ]
+  },
+  "claude-code-game-studios/estimate": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when they ask how long a game feature will take.",
+    "People ask for this when they want effort and risk for a task.",
+    "People ask for this when they need numbers for planning a sprint."
+   ]
+  },
+  "claude-code-game-studios/gate-check": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when they ask whether the game can move to the next stage.",
+    "People ask for this when they want to know what blocks production.",
+    "People ask for this when they want a pass or fail on being ready."
+   ]
+  },
+  "claude-code-game-studios/hotfix": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when a released game has an urgent bug.",
+    "People ask for this when they need an emergency fix outside the sprint.",
+    "People ask for this when players are blocked and they want a tracked quick fix."
+   ]
+  },
+  "claude-code-game-studios/launch-checklist": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when they are about to launch a game and want every department checked.",
+    "People ask for this when they want a go or no-go for release.",
+    "People ask for this when they need store, marketing, legal and build readiness listed."
+   ]
+  },
+  "claude-code-game-studios/localize": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when they want the game's text ready for translation.",
+    "People ask for this when there are hardcoded strings in the game.",
+    "People ask for this when they want the game to work in right-to-left languages."
+   ]
+  },
+  "claude-code-game-studios/map-systems": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when they have a concept and ask which systems it needs.",
+    "People ask for this when they want to know what to design first.",
+    "People ask for this when they need the dependencies between game systems."
+   ]
+  },
+  "claude-code-game-studios/milestone-review": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when they reached a milestone and want to know how it stands.",
+    "People ask for this when they want progress, quality and risk reviewed.",
+    "People ask for this when they need a go or no-go before a deadline."
+   ]
+  },
+  "claude-code-game-studios/next-step": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when they are stuck and ask what to do next with their game.",
+    "People ask for this when they finished something and want the next step.",
+    "People ask for this when they do not know where the project stands."
+   ]
+  },
+  "claude-code-game-studios/onboard": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when a new person joins the game project and needs to get up to speed.",
+    "People ask for this when they want a summary of the project for a role.",
+    "People ask for this when they need an onboarding document."
+   ]
+  },
+  "claude-code-game-studios/patch-notes": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when they need player-facing notes for an update.",
+    "People ask for this when they want the changes explained to players.",
+    "People ask for this when they want commits turned into patch notes."
+   ]
+  },
+  "claude-code-game-studios/perf-profile": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when the game runs slowly.",
+    "People ask for this when the frame rate drops and they want the bottleneck.",
+    "People ask for this when they want performance measured against a budget."
+   ]
+  },
+  "claude-code-game-studios/playtest-report": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when they watched people play and want the notes organised.",
+    "People ask for this when they need a form for playtesters.",
+    "People ask for this when they want feedback turned into findings."
+   ]
+  },
+  "claude-code-game-studios/project-settings": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when they want to see or change a studio setting.",
+    "People ask for this when they want less or more process on their game project.",
+    "People ask for this when they ask where a setting's value comes from."
+   ]
+  },
+  "claude-code-game-studios/project-stage-detect": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when they ask where their game is in development.",
+    "People ask for this when they inherited a game project and want its gaps found.",
+    "People ask for this when they want to know which stage comes next."
+   ]
+  },
+  "claude-code-game-studios/propagate-design-change": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when they changed a rule in the design and ask what it breaks.",
+    "People ask for this when a number changed and technical decisions may be stale.",
+    "People ask for this when they want a design change followed through."
+   ]
+  },
+  "claude-code-game-studios/prototype": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when they want a game made from an idea.",
+    "People ask for this when they say make me a game.",
+    "People ask for this when they want a playable browser game quickly.",
+    "People ask for this when they want to change a game it made for them."
+   ]
+  },
+  "claude-code-game-studios/qa-plan": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when they need a test plan for this sprint's game work.",
+    "People ask for this when they ask what to test by hand and what automatically.",
+    "People ask for this when they want testing planned for the stories."
+   ]
+  },
+  "claude-code-game-studios/quick-design": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when they want a small change designed without a big document.",
+    "People ask for this when they need a tuning change specified.",
+    "People ask for this when they want a minor mechanic written up quickly."
+   ]
+  },
+  "claude-code-game-studios/regression-suite": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when fixed bugs keep coming back.",
+    "People ask for this when they want tests mapped to the game's critical paths.",
+    "People ask for this when they ask what is not covered after new features."
+   ]
+  },
+  "claude-code-game-studios/release-checklist": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when a game build is nearly ready and they want it verified.",
+    "People ask for this when they need store metadata and certification steps checked.",
+    "People ask for this when they want a list to go through before release."
+   ]
+  },
+  "claude-code-game-studios/retrospective": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when a sprint ended and they want to learn from it.",
+    "People ask for this when they want what went well and badly written down.",
+    "People ask for this when they want actions for the next milestone."
+   ]
+  },
+  "claude-code-game-studios/reverse-document": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when they have game code but no design document.",
+    "People ask for this when they want docs written from a prototype.",
+    "People ask for this when they want a brief made from a game that exists."
+   ]
+  },
+  "claude-code-game-studios/review-all-gdds": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when they want all design documents read together.",
+    "People ask for this when they worry systems contradict each other or overload the player.",
+    "People ask for this when they want the whole design checked against its pillars."
+   ]
+  },
+  "claude-code-game-studios/scope-check": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when the game keeps growing and they worry about scope creep.",
+    "People ask for this when they want today's plan compared with the original.",
+    "People ask for this when they want to know what to drop."
+   ]
+  },
+  "claude-code-game-studios/security-audit": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when they worry about cheating or edited save files in their game.",
+    "People ask for this when their multiplayer game needs a security check.",
+    "People ask for this when they want their game audited before it is public."
+   ]
+  },
+  "claude-code-game-studios/setup-engine": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when they want to choose or set up a game engine.",
+    "People ask for this when they want the project set up for Godot or the web.",
+    "People ask for this when they want the engine version pinned or upgraded."
+   ]
+  },
+  "claude-code-game-studios/smoke-check": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when they want a quick check that the build works before testing.",
+    "People ask for this when they need the game's critical path run.",
+    "People ask for this when they ask if a build is ready for testers."
+   ]
+  },
+  "claude-code-game-studios/soak-test": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when the game gets slow or crashes after hours.",
+    "People ask for this when they want a long-play test planned.",
+    "People ask for this when they want slow leaks and late bugs looked for."
+   ]
+  },
+  "claude-code-game-studios/sprint-plan": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when they want the next sprint of game work planned.",
+    "People ask for this when they need to fit work to their time.",
+    "People ask for this when they want tasks picked from the milestone."
+   ]
+  },
+  "claude-code-game-studios/sprint-status": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when they ask how the sprint is going.",
+    "People ask for this when they want a short burndown and risks.",
+    "People ask for this when they want today's status at a glance."
+   ]
+  },
+  "claude-code-game-studios/start": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when they are new and do not know how to begin a game.",
+    "People ask for this when they have no idea or engine yet.",
+    "People ask for this when they want to be guided to the right workflow."
+   ]
+  },
+  "claude-code-game-studios/story-done": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when they finished a story and want it closed properly.",
+    "People ask for this when they want the acceptance criteria checked.",
+    "People ask for this when they say a feature is done."
+   ]
+  },
+  "claude-code-game-studios/story-readiness": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when they ask if a story is ready to build.",
+    "People ask for this when they want unclear criteria found before work starts.",
+    "People ask for this when they want the sprint's stories checked."
+   ]
+  },
+  "claude-code-game-studios/team-audio": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when they want a game area's sound designed and put in.",
+    "People ask for this when they need music, effects and mixing worked out together.",
+    "People ask for this when they want an audio direction through to implementation."
+   ]
+  },
+  "claude-code-game-studios/team-combat": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when they want a combat feature designed and built.",
+    "People ask for this when they want enemies, weapons and hit feel made together.",
+    "People ask for this when they need a fight system from design to test."
+   ]
+  },
+  "claude-code-game-studios/team-level": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when they want a whole level or area made.",
+    "People ask for this when they need layout, story and art for a place planned together.",
+    "People ask for this when they want a new zone designed and checked."
+   ]
+  },
+  "claude-code-game-studios/team-live-ops": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when they want a season or live event planned.",
+    "People ask for this when they need rewards, economy and messages for an event.",
+    "People ask for this when their live game needs new content to keep players."
+   ]
+  },
+  "claude-code-game-studios/team-narrative": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when they want the game's story and world written.",
+    "People ask for this when they need dialogue, lore and story levels together.",
+    "People ask for this when they want a narrative arc for the game."
+   ]
+  },
+  "claude-code-game-studios/team-polish": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when a game feature works but feels rough.",
+    "People ask for this when they want an area made faster, prettier and steadier.",
+    "People ask for this when they want effects, sound and bugs polished."
+   ]
+  },
+  "claude-code-game-studios/team-qa": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when they want a full test cycle on the game.",
+    "People ask for this when they need a test plan, cases and a sign-off.",
+    "People ask for this when they want testing run from start to end."
+   ]
+  },
+  "claude-code-game-studios/team-release": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when they want a game release taken from candidate to live.",
+    "People ask for this when they need build, tests and rollout coordinated.",
+    "People ask for this when they want a release managed."
+   ]
+  },
+  "claude-code-game-studios/team-ui": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when they want a game screen designed and built.",
+    "People ask for this when they need menus or a HUD from sketch to polish.",
+    "People ask for this when they want an interface reviewed and improved."
+   ]
+  },
+  "claude-code-game-studios/tech-debt": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when the game's code has shortcuts to track.",
+    "People ask for this when they want technical debt listed and ranked.",
+    "People ask for this when they ask what to clean up first."
+   ]
+  },
+  "claude-code-game-studios/test-evidence-review": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when they ask if the tests really prove the story.",
+    "People ask for this when tests exist but may check nothing.",
+    "People ask for this when they want test quality rated."
+   ]
+  },
+  "claude-code-game-studios/test-flakiness": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when some game tests fail at random.",
+    "People ask for this when they want flaky tests found from CI logs.",
+    "People ask for this when they ask which tests to quarantine."
+   ]
+  },
+  "claude-code-game-studios/test-helpers": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when writing game tests takes too much boilerplate.",
+    "People ask for this when they want factories and mocks for their engine's tests.",
+    "People ask for this when they need helper functions for tests."
+   ]
+  },
+  "claude-code-game-studios/test-setup": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when their game has no tests yet.",
+    "People ask for this when they want a test framework and CI set up.",
+    "People ask for this when they need a tests folder and a runner before the first sprint."
+   ]
+  },
+  "claude-code-game-studios/ux-design": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when they want a screen, flow or HUD designed.",
+    "People ask for this when they need the player's path through menus worked out.",
+    "People ask for this when they want accessibility designed in."
+   ]
+  },
+  "claude-code-game-studios/ux-review": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when they want a screen design checked.",
+    "People ask for this when they want a HUD judged for accessibility and fit.",
+    "People ask for this when they want a verdict on a UX spec."
+   ]
+  },
+  "claude-code-game-studios/vertical-slice": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when they want proof the whole game loop works before production.",
+    "People ask for this when they need one short finished piece of the game.",
+    "People ask for this when they want to test their plan end to end."
+   ]
+  },
+  "claude-code-game-studios/write-changelog": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when they want a changelog for the game.",
+    "People ask for this when they need commits summarised for the team.",
+    "People ask for this when they want a version's changes listed."
+   ]
+  },
+  "modern-web-guidance/modern-web-guidance": {
+   "pinned": "2b4aa13a72dd47cd135b06ce5abfccd92e19b24f",
+   "lines": [
+    "People ask for this when they are building or updating a web UI, CSS layout or animation and want current web platform best practices instead of the outdated patterns a model tends to produce.",
+    "People ask for this when they need a modern dialog, popover, custom select, responsive data table, dark mode, container query, anchor positioning or view transition done the way the platform now supports, with fallbacks.",
+    "People ask for this when a page needs better Core Web Vitals (LCP, INP, CLS), content-visibility, fetch priority or image optimization.",
+    "People ask for this when they want accessible forms, validation, autofill or focus management, or to modernize a legacy client-side approach into a standardized one."
+   ]
+  },
+  "modern-web-guidance/chrome-extensions": {
+   "pinned": "2b4aa13a72dd47cd135b06ce5abfccd92e19b24f",
+   "lines": [
+    "People ask for this when they want to build, modify, debug or understand a Chrome browser extension using Manifest V3 best practices.",
+    "People ask for this when they are wiring up a service worker, content script, popup, side panel, context menu, omnibox, userScripts or declarativeNetRequest in an extension.",
+    "People ask for this when they need to prepare and publish an extension to the Chrome Web Store, or respond to a store review rejection.",
+    "People ask for this when an extension's offscreen document, message passing or chrome.* API is not behaving and they need the correct pattern."
+   ]
+  },
+  "claude-bughunter/apk-redteam-pipeline": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they want a structured security review of an Android (APK) app they own or are authorized to test.",
+    "People ask for this when assessing an Android (APK) app they own or are authorized to test as part of an authorized engagement.",
+    "People ask for this when they need the end-to-end methodology for testing an Android (APK) app they own or are authorized to test.",
+    "People ask for this when writing up the findings from reviewing an Android (APK) app they own or are authorized to test."
+   ]
+  },
+  "claude-bughunter/bb-local-toolkit": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they need help with bb local toolkit during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when use the full bug bounty workflow when you also need the local path of a tool, wordlist, or clone (SecLists, jhaddix, ffuf, dalfox, ghauri, trufflehog).",
+    "People ask for this when scoping or organizing a bug bounty or penetration test and want a repeatable approach to bb local toolkit.",
+    "People ask for this when preparing or reviewing the write-up for a security finding."
+   ]
+  },
+  "claude-bughunter/bb-methodology": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they need help with bb methodology during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when use at the START of any bug bounty hunting session, when switching targets, or when feeling lost about what to do next.",
+    "People ask for this when scoping or organizing a bug bounty or penetration test and want a repeatable approach to bb methodology.",
+    "People ask for this when preparing or reviewing the write-up for a security finding."
+   ]
+  },
+  "claude-bughunter/bug-bounty": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they need help with bug bounty during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when guide a bug bounty task from recon and HackerOne scope through research, vulnerability testing, finding validation, and reporting.",
+    "People ask for this when scoping or organizing a bug bounty or penetration test and want a repeatable approach to bug bounty.",
+    "People ask for this when preparing or reviewing the write-up for a security finding."
+   ]
+  },
+  "claude-bughunter/bugcrowd-reporting": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they need help with bugcrowd reporting during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when bugcrowd-specific reporting tactics complementing report-writing: VRT category search-and-fallback strategy when no exact match exists, manual severity override when VRT defaults underrate impact, sev.",
+    "People ask for this when scoping or organizing a bug bounty or penetration test and want a repeatable approach to bugcrowd reporting.",
+    "People ask for this when preparing or reviewing the write-up for a security finding."
+   ]
+  },
+  "claude-bughunter/cloud-iam-deep": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they are running an authorized red-team engagement against their own cloud IAM environment.",
+    "People ask for this when assessing the security posture of cloud IAM for an organization they are authorized to test.",
+    "People ask for this when they need a methodology for attack paths in cloud IAM to then defend against.",
+    "People ask for this when documenting cloud IAM findings for a report."
+   ]
+  },
+  "claude-bughunter/enterprise-vpn-attack": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they are running an authorized red-team engagement against their own enterprise SSL-VPN appliances environment.",
+    "People ask for this when assessing the security posture of enterprise SSL-VPN appliances for an organization they are authorized to test.",
+    "People ask for this when they need a methodology for attack paths in enterprise SSL-VPN appliances to then defend against.",
+    "People ask for this when documenting enterprise SSL-VPN appliances findings for a report."
+   ]
+  },
+  "claude-bughunter/evidence-hygiene": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they need help with evidence hygiene during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when evidence-capture and PoC-redaction discipline for bug-bounty submissions: cookie redaction protocol (which fields to mask, Preview annotation / Burp panel hiding / DevTools workflow), PII black-bar di.",
+    "People ask for this when scoping or organizing a bug bounty or penetration test and want a repeatable approach to evidence hygiene.",
+    "People ask for this when preparing or reviewing the write-up for a security finding."
+   ]
+  },
+  "claude-bughunter/exploit-completion": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they need help with exploit completion during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when drive a single exploit attempt all the way to proof instead of giving up one step early — for the failure where you found the bug and wrote the right payload but never confirmed it landed.",
+    "People ask for this when scoping or organizing a bug bounty or penetration test and want a repeatable approach to exploit completion.",
+    "People ask for this when preparing or reviewing the write-up for a security finding."
+   ]
+  },
+  "claude-bughunter/hunt-api-misconfig": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they are testing their own web application for API misconfiguration during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when they want to check whether an endpoint they are authorized to test is affected by API misconfiguration.",
+    "People ask for this when hunting API misconfiguration on an in-scope target and need a methodical checklist of what to look for.",
+    "People ask for this when validating and writing up a suspected API misconfiguration finding with evidence."
+   ]
+  },
+  "claude-bughunter/hunt-aspnet": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they are testing their own web application for ASP.NET apps during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when they want to check whether an endpoint they are authorized to test is affected by ASP.NET apps.",
+    "People ask for this when hunting ASP.NET apps on an in-scope target and need a methodical checklist of what to look for.",
+    "People ask for this when validating and writing up a suspected ASP.NET apps finding with evidence."
+   ]
+  },
+  "claude-bughunter/hunt-ato": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they are testing their own web application for account takeover during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when they want to check whether an endpoint they are authorized to test is affected by account takeover.",
+    "People ask for this when hunting account takeover on an in-scope target and need a methodical checklist of what to look for.",
+    "People ask for this when validating and writing up a suspected account takeover finding with evidence."
+   ]
+  },
+  "claude-bughunter/hunt-auth-bypass": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they are testing their own web application for authentication bypass during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when they want to check whether an endpoint they are authorized to test is affected by authentication bypass.",
+    "People ask for this when hunting authentication bypass on an in-scope target and need a methodical checklist of what to look for.",
+    "People ask for this when validating and writing up a suspected authentication bypass finding with evidence."
+   ]
+  },
+  "claude-bughunter/hunt-brute-force": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they are testing their own web application for credential brute forcing and rate limiting during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when they want to check whether an endpoint they are authorized to test is affected by credential brute forcing and rate limiting.",
+    "People ask for this when hunting credential brute forcing and rate limiting on an in-scope target and need a methodical checklist of what to look for.",
+    "People ask for this when validating and writing up a suspected credential brute forcing and rate limiting finding with evidence."
+   ]
+  },
+  "claude-bughunter/hunt-business-logic": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they are testing their own web application for business-logic flaws during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when they want to check whether an endpoint they are authorized to test is affected by business-logic flaws.",
+    "People ask for this when hunting business-logic flaws on an in-scope target and need a methodical checklist of what to look for.",
+    "People ask for this when validating and writing up a suspected business-logic flaws finding with evidence."
+   ]
+  },
+  "claude-bughunter/hunt-cache-poison": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they are testing their own web application for web cache poisoning during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when they want to check whether an endpoint they are authorized to test is affected by web cache poisoning.",
+    "People ask for this when hunting web cache poisoning on an in-scope target and need a methodical checklist of what to look for.",
+    "People ask for this when validating and writing up a suspected web cache poisoning finding with evidence."
+   ]
+  },
+  "claude-bughunter/hunt-captcha-bypass": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they are testing their own web application for CAPTCHA bypass during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when they want to check whether an endpoint they are authorized to test is affected by CAPTCHA bypass.",
+    "People ask for this when hunting CAPTCHA bypass on an in-scope target and need a methodical checklist of what to look for.",
+    "People ask for this when validating and writing up a suspected CAPTCHA bypass finding with evidence."
+   ]
+  },
+  "claude-bughunter/hunt-cicd": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they are testing their own web application for CI/CD pipeline exposure during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when they want to check whether an endpoint they are authorized to test is affected by CI/CD pipeline exposure.",
+    "People ask for this when hunting CI/CD pipeline exposure on an in-scope target and need a methodical checklist of what to look for.",
+    "People ask for this when validating and writing up a suspected CI/CD pipeline exposure finding with evidence."
+   ]
+  },
+  "claude-bughunter/hunt-clickjacking": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they are testing their own web application for clickjacking during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when they want to check whether an endpoint they are authorized to test is affected by clickjacking.",
+    "People ask for this when hunting clickjacking on an in-scope target and need a methodical checklist of what to look for.",
+    "People ask for this when validating and writing up a suspected clickjacking finding with evidence."
+   ]
+  },
+  "claude-bughunter/hunt-cloud-misconfig": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they are testing their own web application for cloud misconfiguration during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when they want to check whether an endpoint they are authorized to test is affected by cloud misconfiguration.",
+    "People ask for this when hunting cloud misconfiguration on an in-scope target and need a methodical checklist of what to look for.",
+    "People ask for this when validating and writing up a suspected cloud misconfiguration finding with evidence."
+   ]
+  },
+  "claude-bughunter/hunt-cors": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they are testing their own web application for CORS misconfiguration during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when they want to check whether an endpoint they are authorized to test is affected by CORS misconfiguration.",
+    "People ask for this when hunting CORS misconfiguration on an in-scope target and need a methodical checklist of what to look for.",
+    "People ask for this when validating and writing up a suspected CORS misconfiguration finding with evidence."
+   ]
+  },
+  "claude-bughunter/hunt-csrf": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they are testing their own web application for cross-site request forgery (CSRF) during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when they want to check whether an endpoint they are authorized to test is affected by cross-site request forgery (CSRF).",
+    "People ask for this when hunting cross-site request forgery (CSRF) on an in-scope target and need a methodical checklist of what to look for.",
+    "People ask for this when validating and writing up a suspected cross-site request forgery (CSRF) finding with evidence."
+   ]
+  },
+  "claude-bughunter/hunt-deserialization": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they are testing their own web application for insecure deserialization during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when they want to check whether an endpoint they are authorized to test is affected by insecure deserialization.",
+    "People ask for this when hunting insecure deserialization on an in-scope target and need a methodical checklist of what to look for.",
+    "People ask for this when validating and writing up a suspected insecure deserialization finding with evidence."
+   ]
+  },
+  "claude-bughunter/hunt-dispatch": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they are testing their own web application for choosing the right vulnerability-class skill during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when they want to check whether an endpoint they are authorized to test is affected by choosing the right vulnerability-class skill.",
+    "People ask for this when hunting choosing the right vulnerability-class skill on an in-scope target and need a methodical checklist of what to look for.",
+    "People ask for this when validating and writing up a suspected choosing the right vulnerability-class skill finding with evidence."
+   ]
+  },
+  "claude-bughunter/hunt-dom": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they are testing their own web application for DOM-based client-side bugs during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when they want to check whether an endpoint they are authorized to test is affected by DOM-based client-side bugs.",
+    "People ask for this when hunting DOM-based client-side bugs on an in-scope target and need a methodical checklist of what to look for.",
+    "People ask for this when validating and writing up a suspected DOM-based client-side bugs finding with evidence."
+   ]
+  },
+  "claude-bughunter/hunt-exceptional-conditions": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they are testing their own web application for error and exceptional-condition handling during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when they want to check whether an endpoint they are authorized to test is affected by error and exceptional-condition handling.",
+    "People ask for this when hunting error and exceptional-condition handling on an in-scope target and need a methodical checklist of what to look for.",
+    "People ask for this when validating and writing up a suspected error and exceptional-condition handling finding with evidence."
+   ]
+  },
+  "claude-bughunter/hunt-file-upload": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they are testing their own web application for unrestricted file upload during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when they want to check whether an endpoint they are authorized to test is affected by unrestricted file upload.",
+    "People ask for this when hunting unrestricted file upload on an in-scope target and need a methodical checklist of what to look for.",
+    "People ask for this when validating and writing up a suspected unrestricted file upload finding with evidence."
+   ]
+  },
+  "claude-bughunter/hunt-fintech-graphql": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they are testing their own web application for fintech GraphQL APIs during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when they want to check whether an endpoint they are authorized to test is affected by fintech GraphQL APIs.",
+    "People ask for this when hunting fintech GraphQL APIs on an in-scope target and need a methodical checklist of what to look for.",
+    "People ask for this when validating and writing up a suspected fintech GraphQL APIs finding with evidence."
+   ]
+  },
+  "claude-bughunter/hunt-forgot-password": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they are testing their own web application for password-reset flows during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when they want to check whether an endpoint they are authorized to test is affected by password-reset flows.",
+    "People ask for this when hunting password-reset flows on an in-scope target and need a methodical checklist of what to look for.",
+    "People ask for this when validating and writing up a suspected password-reset flows finding with evidence."
+   ]
+  },
+  "claude-bughunter/hunt-graphql": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they are testing their own web application for GraphQL APIs during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when they want to check whether an endpoint they are authorized to test is affected by GraphQL APIs.",
+    "People ask for this when hunting GraphQL APIs on an in-scope target and need a methodical checklist of what to look for.",
+    "People ask for this when validating and writing up a suspected GraphQL APIs finding with evidence."
+   ]
+  },
+  "claude-bughunter/hunt-grpc": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they are testing their own web application for gRPC services during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when they want to check whether an endpoint they are authorized to test is affected by gRPC services.",
+    "People ask for this when hunting gRPC services on an in-scope target and need a methodical checklist of what to look for.",
+    "People ask for this when validating and writing up a suspected gRPC services finding with evidence."
+   ]
+  },
+  "claude-bughunter/hunt-host-header": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they are testing their own web application for host header injection during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when they want to check whether an endpoint they are authorized to test is affected by host header injection.",
+    "People ask for this when hunting host header injection on an in-scope target and need a methodical checklist of what to look for.",
+    "People ask for this when validating and writing up a suspected host header injection finding with evidence."
+   ]
+  },
+  "claude-bughunter/hunt-html-injection": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they are testing their own web application for HTML injection during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when they want to check whether an endpoint they are authorized to test is affected by HTML injection.",
+    "People ask for this when hunting HTML injection on an in-scope target and need a methodical checklist of what to look for.",
+    "People ask for this when validating and writing up a suspected HTML injection finding with evidence."
+   ]
+  },
+  "claude-bughunter/hunt-http-smuggling": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they are testing their own web application for HTTP request smuggling during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when they want to check whether an endpoint they are authorized to test is affected by HTTP request smuggling.",
+    "People ask for this when hunting HTTP request smuggling on an in-scope target and need a methodical checklist of what to look for.",
+    "People ask for this when validating and writing up a suspected HTTP request smuggling finding with evidence."
+   ]
+  },
+  "claude-bughunter/hunt-idor": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they are testing their own web application for insecure direct object references (IDOR) and broken access control during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when they want to check whether an endpoint they are authorized to test is affected by insecure direct object references (IDOR) and broken access control.",
+    "People ask for this when hunting insecure direct object references (IDOR) and broken access control on an in-scope target and need a methodical checklist of what to look for.",
+    "People ask for this when validating and writing up a suspected insecure direct object references (IDOR) and broken access control finding with evidence."
+   ]
+  },
+  "claude-bughunter/hunt-jwt-crypto": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they are testing their own web application for JWT and token cryptography during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when they want to check whether an endpoint they are authorized to test is affected by JWT and token cryptography.",
+    "People ask for this when hunting JWT and token cryptography on an in-scope target and need a methodical checklist of what to look for.",
+    "People ask for this when validating and writing up a suspected JWT and token cryptography finding with evidence."
+   ]
+  },
+  "claude-bughunter/hunt-k8s": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they are testing their own web application for Kubernetes exposure during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when they want to check whether an endpoint they are authorized to test is affected by Kubernetes exposure.",
+    "People ask for this when hunting Kubernetes exposure on an in-scope target and need a methodical checklist of what to look for.",
+    "People ask for this when validating and writing up a suspected Kubernetes exposure finding with evidence."
+   ]
+  },
+  "claude-bughunter/hunt-laravel": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they are testing their own web application for Laravel apps during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when they want to check whether an endpoint they are authorized to test is affected by Laravel apps.",
+    "People ask for this when hunting Laravel apps on an in-scope target and need a methodical checklist of what to look for.",
+    "People ask for this when validating and writing up a suspected Laravel apps finding with evidence."
+   ]
+  },
+  "claude-bughunter/hunt-ldap": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they are testing their own web application for LDAP injection during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when they want to check whether an endpoint they are authorized to test is affected by LDAP injection.",
+    "People ask for this when hunting LDAP injection on an in-scope target and need a methodical checklist of what to look for.",
+    "People ask for this when validating and writing up a suspected LDAP injection finding with evidence."
+   ]
+  },
+  "claude-bughunter/hunt-lfi": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they are testing their own web application for local file inclusion / path traversal during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when they want to check whether an endpoint they are authorized to test is affected by local file inclusion / path traversal.",
+    "People ask for this when hunting local file inclusion / path traversal on an in-scope target and need a methodical checklist of what to look for.",
+    "People ask for this when validating and writing up a suspected local file inclusion / path traversal finding with evidence."
+   ]
+  },
+  "claude-bughunter/hunt-llm-ai": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they are testing their own web application for LLM and AI application flaws during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when they want to check whether an endpoint they are authorized to test is affected by LLM and AI application flaws.",
+    "People ask for this when hunting LLM and AI application flaws on an in-scope target and need a methodical checklist of what to look for.",
+    "People ask for this when validating and writing up a suspected LLM and AI application flaws finding with evidence."
+   ]
+  },
+  "claude-bughunter/hunt-mfa-bypass": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they are testing their own web application for multi-factor authentication bypass during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when they want to check whether an endpoint they are authorized to test is affected by multi-factor authentication bypass.",
+    "People ask for this when hunting multi-factor authentication bypass on an in-scope target and need a methodical checklist of what to look for.",
+    "People ask for this when validating and writing up a suspected multi-factor authentication bypass finding with evidence."
+   ]
+  },
+  "claude-bughunter/hunt-misc": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they are testing their own web application for miscellaneous web weaknesses during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when they want to check whether an endpoint they are authorized to test is affected by miscellaneous web weaknesses.",
+    "People ask for this when hunting miscellaneous web weaknesses on an in-scope target and need a methodical checklist of what to look for.",
+    "People ask for this when validating and writing up a suspected miscellaneous web weaknesses finding with evidence."
+   ]
+  },
+  "claude-bughunter/hunt-nextjs": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they are testing their own web application for Next.js apps during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when they want to check whether an endpoint they are authorized to test is affected by Next.js apps.",
+    "People ask for this when hunting Next.js apps on an in-scope target and need a methodical checklist of what to look for.",
+    "People ask for this when validating and writing up a suspected Next.js apps finding with evidence."
+   ]
+  },
+  "claude-bughunter/hunt-nodejs": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they are testing their own web application for Node.js apps during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when they want to check whether an endpoint they are authorized to test is affected by Node.js apps.",
+    "People ask for this when hunting Node.js apps on an in-scope target and need a methodical checklist of what to look for.",
+    "People ask for this when validating and writing up a suspected Node.js apps finding with evidence."
+   ]
+  },
+  "claude-bughunter/hunt-nosqli": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they are testing their own web application for NoSQL injection during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when they want to check whether an endpoint they are authorized to test is affected by NoSQL injection.",
+    "People ask for this when hunting NoSQL injection on an in-scope target and need a methodical checklist of what to look for.",
+    "People ask for this when validating and writing up a suspected NoSQL injection finding with evidence."
+   ]
+  },
+  "claude-bughunter/hunt-ntlm-info": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they are testing their own web application for NTLM information exposure during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when they want to check whether an endpoint they are authorized to test is affected by NTLM information exposure.",
+    "People ask for this when hunting NTLM information exposure on an in-scope target and need a methodical checklist of what to look for.",
+    "People ask for this when validating and writing up a suspected NTLM information exposure finding with evidence."
+   ]
+  },
+  "claude-bughunter/hunt-oauth": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they are testing their own web application for OAuth flows during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when they want to check whether an endpoint they are authorized to test is affected by OAuth flows.",
+    "People ask for this when hunting OAuth flows on an in-scope target and need a methodical checklist of what to look for.",
+    "People ask for this when validating and writing up a suspected OAuth flows finding with evidence."
+   ]
+  },
+  "claude-bughunter/hunt-open-redirect": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they are testing their own web application for open redirects during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when they want to check whether an endpoint they are authorized to test is affected by open redirects.",
+    "People ask for this when hunting open redirects on an in-scope target and need a methodical checklist of what to look for.",
+    "People ask for this when validating and writing up a suspected open redirects finding with evidence."
+   ]
+  },
+  "claude-bughunter/hunt-race-condition": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they are testing their own web application for race conditions during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when they want to check whether an endpoint they are authorized to test is affected by race conditions.",
+    "People ask for this when hunting race conditions on an in-scope target and need a methodical checklist of what to look for.",
+    "People ask for this when validating and writing up a suspected race conditions finding with evidence."
+   ]
+  },
+  "claude-bughunter/hunt-rag-vector": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they are testing their own web application for RAG and vector-store flaws during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when they want to check whether an endpoint they are authorized to test is affected by RAG and vector-store flaws.",
+    "People ask for this when hunting RAG and vector-store flaws on an in-scope target and need a methodical checklist of what to look for.",
+    "People ask for this when validating and writing up a suspected RAG and vector-store flaws finding with evidence."
+   ]
+  },
+  "claude-bughunter/hunt-rce": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they are testing their own web application for remote code execution during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when they want to check whether an endpoint they are authorized to test is affected by remote code execution.",
+    "People ask for this when hunting remote code execution on an in-scope target and need a methodical checklist of what to look for.",
+    "People ask for this when validating and writing up a suspected remote code execution finding with evidence."
+   ]
+  },
+  "claude-bughunter/hunt-saml": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they are testing their own web application for SAML authentication during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when they want to check whether an endpoint they are authorized to test is affected by SAML authentication.",
+    "People ask for this when hunting SAML authentication on an in-scope target and need a methodical checklist of what to look for.",
+    "People ask for this when validating and writing up a suspected SAML authentication finding with evidence."
+   ]
+  },
+  "claude-bughunter/hunt-session": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they are testing their own web application for session management during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when they want to check whether an endpoint they are authorized to test is affected by session management.",
+    "People ask for this when hunting session management on an in-scope target and need a methodical checklist of what to look for.",
+    "People ask for this when validating and writing up a suspected session management finding with evidence."
+   ]
+  },
+  "claude-bughunter/hunt-shadow-api": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they are testing their own web application for shadow and undocumented APIs during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when they want to check whether an endpoint they are authorized to test is affected by shadow and undocumented APIs.",
+    "People ask for this when hunting shadow and undocumented APIs on an in-scope target and need a methodical checklist of what to look for.",
+    "People ask for this when validating and writing up a suspected shadow and undocumented APIs finding with evidence."
+   ]
+  },
+  "claude-bughunter/hunt-sharepoint": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they are testing their own web application for sharepoint during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when they want to check whether an endpoint they are authorized to test is affected by sharepoint.",
+    "People ask for this when hunting sharepoint on an in-scope target and need a methodical checklist of what to look for.",
+    "People ask for this when validating and writing up a suspected sharepoint finding with evidence."
+   ]
+  },
+  "claude-bughunter/hunt-source-leak": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they are testing their own web application for exposed source code and secrets during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when they want to check whether an endpoint they are authorized to test is affected by exposed source code and secrets.",
+    "People ask for this when hunting exposed source code and secrets on an in-scope target and need a methodical checklist of what to look for.",
+    "People ask for this when validating and writing up a suspected exposed source code and secrets finding with evidence."
+   ]
+  },
+  "claude-bughunter/hunt-spa-api": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they are testing their own web application for single-page-app backends during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when they want to check whether an endpoint they are authorized to test is affected by single-page-app backends.",
+    "People ask for this when hunting single-page-app backends on an in-scope target and need a methodical checklist of what to look for.",
+    "People ask for this when validating and writing up a suspected single-page-app backends finding with evidence."
+   ]
+  },
+  "claude-bughunter/hunt-springboot": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they are testing their own web application for Spring Boot apps during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when they want to check whether an endpoint they are authorized to test is affected by Spring Boot apps.",
+    "People ask for this when hunting Spring Boot apps on an in-scope target and need a methodical checklist of what to look for.",
+    "People ask for this when validating and writing up a suspected Spring Boot apps finding with evidence."
+   ]
+  },
+  "claude-bughunter/hunt-sqli": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they are testing their own web application for SQL injection during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when they want to check whether an endpoint they are authorized to test is affected by SQL injection.",
+    "People ask for this when hunting SQL injection on an in-scope target and need a methodical checklist of what to look for.",
+    "People ask for this when validating and writing up a suspected SQL injection finding with evidence."
+   ]
+  },
+  "claude-bughunter/hunt-ssrf": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they are testing their own web application for server-side request forgery (SSRF) during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when they want to check whether an endpoint they are authorized to test is affected by server-side request forgery (SSRF).",
+    "People ask for this when hunting server-side request forgery (SSRF) on an in-scope target and need a methodical checklist of what to look for.",
+    "People ask for this when validating and writing up a suspected server-side request forgery (SSRF) finding with evidence."
+   ]
+  },
+  "claude-bughunter/hunt-ssti": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they are testing their own web application for server-side template injection (SSTI) during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when they want to check whether an endpoint they are authorized to test is affected by server-side template injection (SSTI).",
+    "People ask for this when hunting server-side template injection (SSTI) on an in-scope target and need a methodical checklist of what to look for.",
+    "People ask for this when validating and writing up a suspected server-side template injection (SSTI) finding with evidence."
+   ]
+  },
+  "claude-bughunter/hunt-subdomain": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they are testing their own web application for subdomain enumeration and takeover during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when they want to check whether an endpoint they are authorized to test is affected by subdomain enumeration and takeover.",
+    "People ask for this when hunting subdomain enumeration and takeover on an in-scope target and need a methodical checklist of what to look for.",
+    "People ask for this when validating and writing up a suspected subdomain enumeration and takeover finding with evidence."
+   ]
+  },
+  "claude-bughunter/hunt-tls-network": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they are testing their own web application for TLS and network configuration during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when they want to check whether an endpoint they are authorized to test is affected by TLS and network configuration.",
+    "People ask for this when hunting TLS and network configuration on an in-scope target and need a methodical checklist of what to look for.",
+    "People ask for this when validating and writing up a suspected TLS and network configuration finding with evidence."
+   ]
+  },
+  "claude-bughunter/hunt-websocket": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they are testing their own web application for WebSocket endpoints during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when they want to check whether an endpoint they are authorized to test is affected by WebSocket endpoints.",
+    "People ask for this when hunting WebSocket endpoints on an in-scope target and need a methodical checklist of what to look for.",
+    "People ask for this when validating and writing up a suspected WebSocket endpoints finding with evidence."
+   ]
+  },
+  "claude-bughunter/hunt-xss": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they are testing their own web application for cross-site scripting (XSS) during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when they want to check whether an endpoint they are authorized to test is affected by cross-site scripting (XSS).",
+    "People ask for this when hunting cross-site scripting (XSS) on an in-scope target and need a methodical checklist of what to look for.",
+    "People ask for this when validating and writing up a suspected cross-site scripting (XSS) finding with evidence."
+   ]
+  },
+  "claude-bughunter/hunt-xxe": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they are testing their own web application for XML external entity (XXE) during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when they want to check whether an endpoint they are authorized to test is affected by XML external entity (XXE).",
+    "People ask for this when hunting XML external entity (XXE) on an in-scope target and need a methodical checklist of what to look for.",
+    "People ask for this when validating and writing up a suspected XML external entity (XXE) finding with evidence."
+   ]
+  },
+  "claude-bughunter/ios-redteam-pipeline": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they want a structured security review of an iOS app they own or are authorized to test.",
+    "People ask for this when assessing an iOS app they own or are authorized to test as part of an authorized engagement.",
+    "People ask for this when they need the end-to-end methodology for testing an iOS app they own or are authorized to test.",
+    "People ask for this when writing up the findings from reviewing an iOS app they own or are authorized to test."
+   ]
+  },
+  "claude-bughunter/m365-entra-attack": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they are running an authorized red-team engagement against their own Microsoft 365 and Entra ID environment.",
+    "People ask for this when assessing the security posture of Microsoft 365 and Entra ID for an organization they are authorized to test.",
+    "People ask for this when they need a methodology for attack paths in Microsoft 365 and Entra ID to then defend against.",
+    "People ask for this when documenting Microsoft 365 and Entra ID findings for a report."
+   ]
+  },
+  "claude-bughunter/meme-coin-audit": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they want a structured security review of a token or meme-coin contract.",
+    "People ask for this when assessing a token or meme-coin contract as part of an authorized engagement.",
+    "People ask for this when they need the end-to-end methodology for testing a token or meme-coin contract.",
+    "People ask for this when writing up the findings from reviewing a token or meme-coin contract."
+   ]
+  },
+  "claude-bughunter/mid-engagement-ir-detection": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they need help with mid engagement ir detection during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when methodology for detecting client SOC patches, attacker activity, and security-state changes that occur DURING a red-team engagement — and converting those observations into deliverable findings.",
+    "People ask for this when scoping or organizing a bug bounty or penetration test and want a repeatable approach to mid engagement ir detection.",
+    "People ask for this when preparing or reviewing the write-up for a security finding."
+   ]
+  },
+  "claude-bughunter/offensive-osint": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they need help with offensive osint during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when operational arsenal for authorized external red-team and bug-bounty recon.",
+    "People ask for this when scoping or organizing a bug bounty or penetration test and want a repeatable approach to offensive osint.",
+    "People ask for this when preparing or reviewing the write-up for a security finding."
+   ]
+  },
+  "claude-bughunter/okta-attack": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they are running an authorized red-team engagement against their own Okta environment.",
+    "People ask for this when assessing the security posture of Okta for an organization they are authorized to test.",
+    "People ask for this when they need a methodology for attack paths in Okta to then defend against.",
+    "People ask for this when documenting Okta findings for a report."
+   ]
+  },
+  "claude-bughunter/osint-methodology": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they need help with osint methodology during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when plan and run OSINT for authorized red-team reconnaissance and external attack-surface assessments.",
+    "People ask for this when scoping or organizing a bug bounty or penetration test and want a repeatable approach to osint methodology.",
+    "People ask for this when preparing or reviewing the write-up for a security finding."
+   ]
+  },
+  "claude-bughunter/recon-scope-triage": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they need help with recon scope triage during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when triage ASM/recon output for ownership before testing — separate the target's real assets from namespace-collision noise.",
+    "People ask for this when scoping or organizing a bug bounty or penetration test and want a repeatable approach to recon scope triage.",
+    "People ask for this when preparing or reviewing the write-up for a security finding."
+   ]
+  },
+  "claude-bughunter/redteam-mindset": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they need help with redteam mindset during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when red-team operator discipline — the mindset corrections that separate offensive testing from defensive WAPT.",
+    "People ask for this when scoping or organizing a bug bounty or penetration test and want a repeatable approach to redteam mindset.",
+    "People ask for this when preparing or reviewing the write-up for a security finding."
+   ]
+  },
+  "claude-bughunter/redteam-report-template": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they need help with redteam report template during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when client-facing red-team deliverable format — codifies the Subject / Observations / Description / Impact / Recommendation / PoC structure used for external red-team engagements (not bug-bounty platform.",
+    "People ask for this when scoping or organizing a bug bounty or penetration test and want a repeatable approach to redteam report template.",
+    "People ask for this when preparing or reviewing the write-up for a security finding."
+   ]
+  },
+  "claude-bughunter/report-writing": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they need help with report writing during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when bug bounty report writing for H1/Bugcrowd/Intigriti/Immunefi — report templates, human tone guidelines, impact-first writing, CVSS 3.1 scoring, title formula, impact statement formula, severity decisi.",
+    "People ask for this when scoping or organizing a bug bounty or penetration test and want a repeatable approach to report writing.",
+    "People ask for this when preparing or reviewing the write-up for a security finding."
+   ]
+  },
+  "claude-bughunter/security-arsenal": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they need help with security arsenal during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when security payloads, bypass tables, wordlists, gf pattern names, always-rejected bug list, and conditionally-valid-with-chain table.",
+    "People ask for this when scoping or organizing a bug bounty or penetration test and want a repeatable approach to security arsenal.",
+    "People ask for this when preparing or reviewing the write-up for a security finding."
+   ]
+  },
+  "claude-bughunter/supply-chain-attack-recon": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they need help with supply chain attack recon during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when external recon for software supply-chain attack surface — package-namespace squatting candidates, dependency-confusion vulnerabilities, GitHub Actions injection openings, container image registry expo.",
+    "People ask for this when scoping or organizing a bug bounty or penetration test and want a repeatable approach to supply chain attack recon.",
+    "People ask for this when preparing or reviewing the write-up for a security finding."
+   ]
+  },
+  "claude-bughunter/triage-validation": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they need help with triage validation during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when finding validation before writing any report — 7-Question Gate (all 7 questions), 4 pre-submission gates, always-rejected list, conditionally valid with chain table, CVSS 3.1 quick reference, severity.",
+    "People ask for this when scoping or organizing a bug bounty or penetration test and want a repeatable approach to triage validation.",
+    "People ask for this when preparing or reviewing the write-up for a security finding."
+   ]
+  },
+  "claude-bughunter/vmware-vcenter-attack": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they are running an authorized red-team engagement against their own VMware vCenter environment.",
+    "People ask for this when assessing the security posture of VMware vCenter for an organization they are authorized to test.",
+    "People ask for this when they need a methodology for attack paths in VMware vCenter to then defend against.",
+    "People ask for this when documenting VMware vCenter findings for a report."
+   ]
+  },
+  "claude-bughunter/web2-recon": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they need help with web2 recon during an authorized security assessment or bug bounty engagement.",
+    "People ask for this when web2 recon pipeline — subdomain enumeration (subfinder, Chaos API, assetfinder), live host discovery (dnsx, httpx), URL crawling (katana, waybackurls, gau), directory fuzzing (ffuf), JS analysis (Link.",
+    "People ask for this when scoping or organizing a bug bounty or penetration test and want a repeatable approach to web2 recon.",
+    "People ask for this when preparing or reviewing the write-up for a security finding."
+   ]
+  },
+  "claude-bughunter/web3-audit": {
+   "pinned": "6a2153d9932adf41fa4d7f5dee626047c5005a83",
+   "lines": [
+    "People ask for this when they want a structured security review of a web3 / smart-contract project.",
+    "People ask for this when assessing a web3 / smart-contract project as part of an authorized engagement.",
+    "People ask for this when they need the end-to-end methodology for testing a web3 / smart-contract project.",
+    "People ask for this when writing up the findings from reviewing a web3 / smart-contract project."
    ]
   }
  }

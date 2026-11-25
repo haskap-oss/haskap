@@ -65,7 +65,7 @@ def main() -> int:
     stream, task, argv = sys.argv[1], sys.argv[2], sys.argv[4:]
     with open(task, encoding="utf-8") as f:
         first = f.read()
-    out = open(stream, "wb")  # noqa: SIM115 - held for the program's life
+    out = open(stream, "wb")
     proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
     # Held while notes are asked for and given, so none is taken once stdin is closed.
     lock = threading.RLock()

@@ -112,9 +112,10 @@ def test_an_adapter_that_cannot_search_says_its_own_limitation_and_offers_the_ot
     assert kc["limitation"] == ("Haskap's Kimi Code adapter cannot search here: this connection "
                                 "is turned off in Model providers.")
     assert [a["id"] for a in kc["alternatives"]] == ["claude-code", "kimi"]
-    # The OpenAI API adapter's own reason, from the record.
+    # The OpenAI API adapter's own reason, from the record: its search bills the key.
     oa = search_view.role("openai", world["rts"])
-    assert oa["limitation"].startswith("Haskap's OpenAI API") and oa["own"]["billing_line"] == ""
+    assert oa["limitation"].startswith("Haskap's OpenAI API") and oa["own"]["billing_line"] == (
+        "Billed to your OpenAI API key: $10 per 1,000 searches, plus tokens.")
     # A subscription that can search does so itself, with no limitation.
     cc = search_view.role(CLAUDE_SUB, world["rts"])
     assert cc["searches_itself"] is True and cc["limitation"] == ""
@@ -232,8 +233,14 @@ def test_provider_cards_say_search_from_the_record(world):
     assert search_view.card("glm-coding", rts)["line"] == (
         "Web search: not used while this connection is turned off.")
     assert search_view.card("chatgpt", rts)["line"].startswith("Web search, once connected: included")
-    assert "only in a run you select it for" in search_view.card("kimi", rts)["line"]
-    assert search_view.card("openai", rts)["line"].startswith("No web search: Haskap's OpenAI API")
+    for c, price in (("kimi", "$2 per 1,000 searches"),
+                     ("openai", "$10 per 1,000 searches, plus tokens")):
+        line = search_view.card(c, rts)["line"]
+        assert price in line and "billed to this key" in line and "Paid web search is on" in line
+    for c, why in (("gemini", "Google's terms"), ("qwen", "documents no limit"),
+                   ("copilot", "can't be limited or checked")):
+        line = search_view.card(c, rts)["line"]
+        assert line.startswith("No web search: ") and why in line
 
 
 # The default search connection refuses paid, turned-off and non-searching routes; a

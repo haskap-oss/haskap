@@ -11,6 +11,9 @@
 # one way out, which allows exactly the hosts the given servers name (network.input_hosts),
 # recorded with the run, each connection counted. Its langchain-mcp-adapters (the client its
 # MCP retriever imports, from its own requirements.txt) is pinned in requirements.lock.
+# Its quick answer ("quick") is the same research through its documented Python API, one round of
+# searches and a short answer with numbered citations instead of a report (its write_report's
+# custom prompt): what Haskap's Researcher asks by default.
 # Its own options are all there, set on the task's first lines (runner.settings_of): its arXiv
 # retriever ("arxiv: on": arXiv's API and its papers through its one way out, network.hosts),
 # its inline pictures ("images: on": Gemini's image models through Haskap's Gemini route,
@@ -26,7 +29,8 @@ name: GPT Researcher
 summary: >-
   An autonomous research agent: it plans the questions to answer, searches the web for each
   through Haskap's search (each search recorded), reads the documents it is given and asks
-  the MCP servers you give it, and writes a report that cites them.
+  the MCP servers you give it, and writes a report that cites them, or a short answer from the
+  web with numbered citations.
 outcome: Research a question
 kind: own-client
 shelf: research
@@ -74,6 +78,17 @@ entry_points:
       # Its inline pictures, with "images: on".
       - {name: images, kind: image, glob: "outputs/images/**/*.png", required: false}
     timeout_s: 1800
+  - id: quick
+    summary: >-
+      Answers the question from the web in a short paragraph with numbered citations and its
+      sources: one round of searches, the pages read, no report.
+    argv: [python, haskap_gptr_quick.py]
+    inputs:
+      - {name: task, kind: task}
+    outputs:
+      - {name: answer, kind: report, glob: "answer.md"}
+      - {name: sources, kind: data, glob: "answer.json"}
+    timeout_s: 600
 models:
   protocol: openai-chat
   env: {base_url: OPENAI_BASE_URL, key: OPENAI_API_KEY}
@@ -149,6 +164,8 @@ usage:
      measured: "the proxy's log: 2 live checks and 5 host runs, each a short report from one document, 2026-11-14"}
   - {entry_point: research, model: chatgpt/gpt-6-luna, requests: [5, 5], runs: 1,
      measured: "the proxy's log: 1 live check (scripts/live_entry.py), 2026-11-15"}
+  - {entry_point: quick, model: claude-code/claude-haiku-5-5, requests: [2, 2], runs: 5,
+     measured: "the proxy's log: 5 live quick answers, one on a live search, 2026-11-24"}
 # Its own steps, from GPT Researcher's research path (gpt_researcher/agent.py:
 # conduct_research, write_report; actions/agent_creator.py: choose_agent; skills/researcher.py:
 # conduct_research, _get_initial_search_results, _get_context_by_web_search, _process_sub_query;
@@ -266,3 +283,52 @@ graph:
     - {from: rank, to: writer}
     - {from: writer, to: [pictures, copies]}
     - {from: pictures, to: copies}
+  # Its quick answer (shim/haskap_gptr_quick.py over gpt_researcher/agent.py: conduct_research with
+  # its role given and one query (MAX_ITERATIONS 1), write_report with custom_prompt): two model
+  # requests, no report and no copies.
+  entry_points:
+    quick:
+      rows:
+        - id: search
+          label: Search
+          steps:
+            - id: first
+              kind: tool
+              label: First search
+              note: The question itself
+              does: Searches the web for the question through Haskap's search and reads the pages.
+            - id: planner
+              kind: agent
+              label: Planner
+              note: One more query
+              does: Writes one more search query from what the first search found.
+            - id: web
+              kind: tool
+              label: Web search
+              note: Haskap's search
+              does: >-
+                Searches that query too and reads its pages through Haskap's search and fetch,
+                each search and page recorded.
+        - id: select
+          label: Select
+          steps:
+            - id: rank
+              kind: tool
+              label: Picks passages
+              note: By keywords
+              does: Keeps the passages that match best, each with its source's number.
+        - id: write
+          label: Answer
+          steps:
+            - id: writer
+              kind: agent
+              label: Writer
+              note: Cites [1] [2]
+              does: >-
+                Writes a short answer from the passages, citing each claim by its source's
+                number, or says nothing reliable was found.
+      edges:
+        - {from: first, to: planner}
+        - {from: planner, to: web}
+        - {from: web, to: rank}
+        - {from: rank, to: writer}

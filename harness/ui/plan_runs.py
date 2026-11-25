@@ -28,6 +28,10 @@
 # another connection than the first that every such step works on (`--second-model`).
 #
 # GET  /api/agents/c/<planner id>/plan    the start form of its plan
+# GET  /api/agents/c/<planner id>/plan?version=N
+#                         an earlier version's card, one Haskap has replaced since
+#                         (harness.haskap_agents.plan_versions): the same, read only (nothing
+#                         starts from it, and what must be done before a start is left out)
 # POST /api/agents/c/<planner id>/start {task_version, workflow ("plan" | "haskap"), model,
 #                                        second_model, works_on, documents, compute, max_usd,
 #                                        memory (false: don't use memory for this run),
@@ -178,13 +182,21 @@ def _spread_of(s: dict, run_model: str = "") -> dict:
 #   ({"rows", "words"}: the accounts in use that bill the person outside the limit),
 #   "confirm" (what the person confirms for a dual-use entry's run), "runs" (started from it,
 #   newest last)};
-#   (404 | 409, {"error"}) for no such conversation or no plan yet.
-def plan_form(state, cid: str) -> tuple[int, dict]:
+#   (404 | 409, {"error"}) for no such conversation or no plan yet. With ``version`` (an earlier
+#   version, kept by harness.haskap_agents.plan_versions; the plan's own: as without it): what
+#   its card shows ("read_only": True, with its "task", "plan" and "alternatives"; _read_only);
+#   404 for one that is not kept.
+def plan_form(state, cid: str, version: int | None = None) -> tuple[int, dict]:
     from harness.haskap_agents import conversation, planner
     from harness.ui import entries_routes
 
+    earlier = False
     try:
         v = planner.get(cid)
+        if version is not None and version != int((v.get("task") or {}).get("version") or 0):
+            v, earlier = planner.plan_version(cid, version), True
+            if v is None:
+                return 404, {"error": "That version of the plan is not kept."}
     except conversation.AgentError:
         return 404, {"error": "There is no such conversation with Haskap."}
     task, plan = v.get("task"), v.get("plan") or []
@@ -201,8 +213,18 @@ def plan_form(state, cid: str) -> tuple[int, dict]:
     for s in plan:
         e = good.get(s["entry"])
         if e is None:
-            why = bad.get(s["entry"], "it is not in the catalog")
+            from harness.entries import leftovers
+
+            why = bad.get(s["entry"], leftovers.gone(s["entry"]) if s["entry"] in leftovers.RETIRED
+                          else "it is not in the catalog")
             blockers.append(f"Step {s['n']} names {s['entry']}, which cannot be used: {why[:300]}")
+            if earlier:
+                # An earlier version's card keeps its step, as it was proposed.
+                steps.append({"n": s["n"], "entry": s["entry"], "name": s["entry"],
+                              "entry_point": s.get("entry_point") or "", "agent": "",
+                              "does": s.get("does") or "", "credit": s.get("credit") or {},
+                              "installed": True, "code": False, "documents": "",
+                              "workspace": "none", "asked": [], "spread": False})
             continue
         m = e.manifest
         manifests.append(m)
@@ -220,12 +242,16 @@ def plan_form(state, cid: str) -> tuple[int, dict]:
                     **({"missing": why_mine} if why_mine else {})}
             if why_mine:
                 blockers.append(f"Step {s['n']}: {why_mine}")
+        # A step of a plan made before its entry was replaced (Android SDK by Android Skills): the
+        # entry it runs as now, its credit that entry's, and what it was called.
+        was = str(s.get("was_entry") or "")
         steps.append({"n": s["n"], "entry": m.id, "entry_point": s["entry_point"],
+                      **({"was": _was_name(was)} if was else {}), "run_by": card["run_by"],
                       "agent": s.get("agent") or "",
                       "name": str(mine["name"]) if mine and mine.get("name") else m.name,
                       **({"saved_agent": mine} if mine else {}),
                       "does": s.get("does") or "",
-                      "credit": s.get("credit") or card["credit"],
+                      "credit": (s.get("credit") if not was else None) or card["credit"],
                       "installed": card["installed"], "install_command": card["install_command"],
                       "size": card["size"], "install": card["install"],
                       "needs_model": card["needs_model"],
@@ -251,8 +277,7 @@ def plan_form(state, cid: str) -> tuple[int, dict]:
             blockers.append(install_blocker(m.name, card["install"], card["size"]))
         why_signin = vendor_signins.blocker(e)
         if why_signin and m.id not in signing:
-            # A required sign-in with its vendor (Unity, Steam, Burp Suite): Start waits, and
-            # the card offers Sign in with its steps (harness.entries.vendor_signin_session).
+            # A required sign-in with its vendor (Impeccable): Start waits, and            # the card offers Sign in with its steps (harness.entries.vendor_signin_session).
             signing[m.id] = len(blockers)
             blockers.append(why_signin)
             signins.append({"entry": m.id, "name": m.name, **(card["signin"] or {})})
@@ -379,7 +404,7 @@ def plan_form(state, cid: str) -> tuple[int, dict]:
         if said:
             blockers.append(said)
     # The accounts its steps need that are not connected: an entry's required ones, and those
-    # a step's own task needs (MoneyPrinterTurbo's "footage: pexels"): Start waits, each with
+    # a step's own task needs (GPT Researcher's "images: modelslab"): Start waits, each with
     # Connect in place. The optional ones are listed on one quiet line.
     needed = accounts_missing(s["entry"] for s in steps)
     for n in needed:
@@ -419,43 +444,67 @@ def plan_form(state, cid: str) -> tuple[int, dict]:
     default_model = mine if mine in working else (working[0] if working else "")
     chosen = _chosen(v, working, default_model, compute, works_on, connections,
                      seconds if twos and needs_model else [])
-    return 200, {"conversation": cid, "task_version": version, "title": task.get("title") or "",
-                 # The saved workflow it came from ({id, name, inputs}), and the saved workflow
-                 # this version was saved as ({task_version, id, name}), when there is one.
-                 "from_workflow": v.get("from_workflow") or None,
-                 "saved_as": (v.get("plan_saved") if (v.get("plan_saved") or {}).get(
-                     "task_version") == version else None),
-                 "setup": chosen, "setup_line": _setup_line(chosen, connections, compute,
-                                                            works_on, needs_model),
-                 "chips": planner.chips_of(v), "modifiers": planner.modifiers_of(v),
-                 "goal": task.get("goal") or "", "steps": steps, "needs_model": needs_model,
-                 "connections": connections, "second_connection": bool(twos and needs_model),
-                 "second_connections": seconds,
-                 "second_steps": [m2.name for m2, _o in twos], "compute": compute,
-                 "model": default_model,
-                 "works_on": works_on, "workflows": workflows, "project": project,
-                 "max_usd": host_runs.DEFAULT_USD, "max_usd_limit": host_runs.MAX_USD,
-                 "approval": approval, "blockers": blockers,
-                 # The licence answers remembered for the project that this plan relies on
-                 # ([{"entry", "name", "project", "path", "label", "answer"}]), each with Forget.
-                 "licence_remembered": remembered,
-                 "install_blockers": installing, "runs": v.get("runs") or [],
-                 "memory": memory_of_plan(v),
-                 # The Library items it is given ({..., "steps": the steps that take each,
-                 # "taken"}), as harness.record.library_inputs.brief keeps them.
-                 "library": library,
-                 # The accounts its steps need that are not connected (an entry's required
-                 # ones, and those a step's task needs), each with a Connect in place
-                 # (harness.entries.accounts); the optional ones not connected, for one quiet
-                 # line; and the accounts in use that bill the person outside the limit.
-                 "accounts_missing": needed, "accounts_optional": optional,
-                 "outside_limit": outside_limit(steps, needed),
-                 # The required sign-ins not done ({"entry", "name", ...its sign-in card}),
-                 # each with Sign in and its steps, and their places among the blockers.
-                 "signins": signins, "signin_blockers": signing,
-                 # What the person confirms for this run of a dual-use entry ([{"entry",
-                 # "name", "text"}]); Start sends {"confirmed": [entry ids]}.
-                 "confirm": confirms}
+    form = {"conversation": cid, "task_version": version, "title": task.get("title") or "",
+            # The saved workflow it came from ({id, name, inputs}), and the saved workflow
+            # this version was saved as ({task_version, id, name}), when there is one.
+            "from_workflow": v.get("from_workflow") or None,
+            "saved_as": (v.get("plan_saved") if (v.get("plan_saved") or {}).get(
+                "task_version") == version else None),
+            "setup": chosen, "setup_line": _setup_line(chosen, connections, compute,
+                                                       works_on, needs_model, manifests),
+            "chips": planner.chips_of(v), "modifiers": planner.modifiers_of(v),
+            "goal": task.get("goal") or "", "steps": steps, "needs_model": needs_model,
+            "connections": connections, "second_connection": bool(twos and needs_model),
+            "second_connections": seconds,
+            "second_steps": [m2.name for m2, _o in twos], "compute": compute,
+            "model": default_model,
+            "works_on": works_on, "workflows": workflows, "project": project,
+            "max_usd": host_runs.DEFAULT_USD, "max_usd_limit": host_runs.MAX_USD,
+            "approval": approval, "blockers": blockers,
+            # The licence answers remembered for the project that this plan relies on
+            # ([{"entry", "name", "project", "path", "label", "answer"}]), each with Forget.
+            "licence_remembered": remembered,
+            "install_blockers": installing, "runs": v.get("runs") or [],
+            "memory": memory_of_plan(v),
+            # The Library items it is given ({..., "steps": the steps that take each,
+            # "taken"}), as harness.record.library_inputs.brief keeps them.
+            "library": library,
+            # The accounts its steps need that are not connected (an entry's required
+            # ones, and those a step's task needs), each with a Connect in place
+            # (harness.entries.accounts); the optional ones not connected, for one quiet
+            # line; and the accounts in use that bill the person outside the limit.
+            "accounts_missing": needed, "accounts_optional": optional,
+            "outside_limit": outside_limit(steps, needed),
+            # The required sign-ins not done ({"entry", "name", ...its sign-in card}),
+            # each with Sign in and its steps, and their places among the blockers.
+            "signins": signins, "signin_blockers": signing,
+            # What the person confirms for this run of a dual-use entry ([{"entry",
+            # "name", "text"}]); Start sends {"confirmed": [entry ids]}.
+            "confirm": confirms}
+    return 200, _read_only(form, v) if earlier else form
+
+
+# Returns: Start form ``form`` of an earlier version of a plan (conversation view ``v`` as it stood
+#   with it) as its card shows it, read only: the task and the alternatives it had, the workflow it
+#   would have started with (Haskap's own when it made one), and nothing that must be done, or can
+#   be, before a start.
+def _read_only(form: dict, v: dict) -> dict:
+    flows = form["workflows"]
+    shown = next((w for w in flows if w["current"]), flows[-1])
+    return {**form, "read_only": True, "task": v.get("task"), "plan": v.get("plan") or [],
+            "alternatives": v.get("alternatives") or [], "workflows": [shown],
+            "saved_as": None, "blockers": [], "install_blockers": {}, "accounts_missing": [],
+            "accounts_optional": [], "signins": [], "signin_blockers": {}, "confirm": []}
+
+
+# Returns: The name entry ``old_id`` was listed under before it was replaced, or its id.
+def _was_name(old_id: str) -> str:
+    from harness.entries import registry
+
+    try:
+        return registry.load_one(old_id).manifest.name
+    except ValueError:
+        return old_id
 
 
 # Returns: [{"entry", "name", "accounts": [account status (harness.entries.accounts.uses)]}]
@@ -478,8 +527,8 @@ def accounts_missing(entry_ids, required: bool = True) -> list[dict]:
 
 # Returns: The accounts a run of entry ``e``'s entry point ``point`` on ``task`` needs that
 #   the person has not connected, as its adapter reads the task (its runner's
-#   accounts_needed(task) -> [(account id, what for)]: MoneyPrinterTurbo's "footage: pexels",
-#   Podcastfy's "voices: elevenlabs", GPT Researcher's "images: modelslab"): [{"account"
+#   accounts_needed(task) -> [(account id, what for)]: GPT Researcher's "images: modelslab"):
+#   [{"account"
 #   (its status), "for", "words" (the blocker, in plain words)}]; [] when it needs none, its
 #   adapter says nothing of it, or the task cannot be read (its run then says why).
 def task_accounts_missing(e, point: str, task: str) -> list[dict]:
@@ -507,7 +556,7 @@ def task_accounts_missing(e, point: str, task: str) -> list[dict]:
 # Returns: The accounts a plan's run would use that bill the person's own account, outside
 #   Haskap's spending limit: each connected billed account its steps' entries declare, and
 #   each billed account a step needs (``needed``): [{"entry", "name", "account",
-#   "account_name"}] once each, and "words" on the first ({"rows": [...], "words": "ElevenLabs
+#   "account_name"}] once each, and "words" on the first ({"rows": [...], "words": "its
 #   is billed to your account, outside your spending limit."}).
 def outside_limit(steps: list[dict], needed: list[dict]) -> dict:
     from harness.entries import accounts, registry
@@ -577,7 +626,7 @@ def _chosen(v: dict, working: list[str], default_model: str, compute: list[dict]
 # Returns: The one line the plan shows of how its run is set up (``chosen``), with "from your
 #   answers" when Haskap's questions chose any of it.
 def _setup_line(chosen: dict, connections: list[dict], compute: list[dict],
-                works_on: list[dict], needs_model: bool) -> str:
+                works_on: list[dict], needs_model: bool, manifests=()) -> str:
     c = next((x for x in connections if x["ref"] == chosen["model"]), None)
     # Each model on its connection's name ("ChatGPT plan"); an API key, which every provider
     # has, on its provider's name ("Anthropic"), as is one without a connection name.
@@ -596,6 +645,10 @@ def _setup_line(chosen: dict, connections: list[dict], compute: list[dict],
                       "empty": "works in a new empty project",
                       "nothing": "works only on the task"}.get(works["id"], works["name"]))
     parts.append(f"up to ${chosen['max_usd']:.2f}")
+    # (A step that searches the web when no plan can, on a key: said before it starts.)
+    bills = host_runs.search_bills(manifests) if manifests else ""
+    if bills:
+        parts.append(bills)
     return " · ".join(parts) + (" · from your answers" if chosen["from_answers"] else "")
 
 
@@ -889,7 +942,14 @@ def get(handler, path: str, query: dict) -> bool:
     m = _PLAN.match(path)
     if not m or m.group(2) != "plan":
         return False
-    handler._json(*plan_form(handler.state, m.group(1)))
+    version = None
+    if query.get("version"):
+        raw = str(query["version"][0])
+        if not re.fullmatch(r"[0-9]{1,6}", raw):
+            handler._json(400, {"error": "The plan's version is a number."})
+            return True
+        version = int(raw)
+    handler._json(*plan_form(handler.state, m.group(1), version))
     return True
 
 

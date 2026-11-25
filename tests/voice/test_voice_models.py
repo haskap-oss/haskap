@@ -34,7 +34,7 @@ def _files(folder: Path, prefix: str, parts=("encoder", "decoder", "tokens")) ->
 
 @pytest.fixture
 def world(tmp_path, monkeypatch):
-    decl = runtime.declared()
+    decl = runtime.section()
     home = tmp_path / "voice-engine"
     base = _files(home / runtime.MODEL, "base")
     decl["model"] = {**decl["model"], "files": base}

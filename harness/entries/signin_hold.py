@@ -22,7 +22,13 @@
 #   Code it starts, so its end lets the sign-in go too.
 # Protocol, one JSON object per line: the client sends {"op": "hold"}; it is sent {"event":
 # "held"} once the sign-in is its own (or once waiting has gone on longest: it then starts as
-# it would without), and nothing after.
+# it would without), and nothing after. Haskap's command check inside a Claude Code (its
+# PreToolUse hook: adapters/_shared/injail/pretooluse_hook.py) sends {"op": "answered"}: a
+# Claude Code that asks for a command has been answered, whether or not it writes a transcript
+# (Bernstein starts it with --no-session-persistence, so it writes none, and the check itself,
+# answered on the plan, would wait for the hold the Claude Code it waits for still had). Only
+# the hold of a Claude Code the sender runs under is let go, by the kernel's own account of
+# which process that is.
 
 from __future__ import annotations
 
@@ -31,6 +37,7 @@ import json
 import os
 import select
 import socket
+import struct
 import tempfile
 import threading
 import time
@@ -42,6 +49,31 @@ from harness.subscription import claude_code as cc
 SOCKET_INSIDE = "/run/haskap-signin.sock"
 # How often what a holder has done is looked at.
 POLL_SECONDS = 0.2
+
+
+# Returns: The pid of the process at the other end of Unix socket ``conn``, as this process sees
+#   it (0 where the system does not say: not Linux).
+def _peer(conn: socket.socket) -> int:
+    if not hasattr(socket, "SO_PEERCRED"):
+        return 0
+    try:
+        return struct.unpack("3i", conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED,
+                                                   struct.calcsize("3i")))[0]
+    except (OSError, struct.error):
+        return 0
+
+
+# Returns: ``pid`` and each process it runs under, nearest first (from /proc; at most 64).
+def _ancestry(pid: int) -> list[int]:
+    out: list[int] = []
+    while pid > 1 and pid not in out and len(out) < 64:
+        out.append(pid)
+        try:
+            stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="replace")
+            pid = int(stat.rpartition(")")[2].split()[1])
+        except (OSError, ValueError, IndexError):
+            break
+    return out
 
 
 # Holds ``hold`` (a claude_code.SignInHold) until ``watch`` (a claude_code.SignInWatch) is done,
@@ -95,7 +127,9 @@ class Service:
         self.path = self._dir / "signin.sock"
         self._srv = winsock_unix.unix_listen(str(self.path), 16)
         self._closed = threading.Event()
-        self._holds: set = set()
+        # Each hold, by the pid of the Claude Code it is for (its connection's other end: the
+        # wrapper becomes Claude Code; 0 where that is not known).
+        self._holds: dict = {}
         self._lock = threading.Lock()
         threading.Thread(target=self._accept, daemon=True).start()
 
@@ -112,7 +146,10 @@ class Service:
             try:
                 conn.settimeout(30)
                 line = conn.makefile("rb").readline(1024)
-                if json.loads(line or b"{}").get("op") != "hold":
+                op = json.loads(line or b"{}").get("op")
+                if op == "answered":
+                    self._answered(_ancestry(_peer(conn)))
+                if op != "hold":
                     return
             except (OSError, ValueError, AttributeError):
                 return
@@ -122,7 +159,7 @@ class Service:
                 if self._closed.is_set():
                     hold.release()
                     return
-                self._holds.add(hold)
+                self._holds[hold] = _peer(conn)
             try:
                 conn.sendall(json.dumps({"event": "held"}).encode() + b"\n")
                 conn.settimeout(None)
@@ -141,7 +178,14 @@ class Service:
             finally:
                 hold.release()
                 with self._lock:
-                    self._holds.discard(hold)
+                    self._holds.pop(hold, None)
+
+    # Lets go the hold of the Claude Code among ``pids`` (a process and those it runs under).
+    def _answered(self, pids: list[int]) -> None:
+        with self._lock:
+            mine = [h for h, pid in self._holds.items() if pid and pid in pids]
+        for h in mine:
+            h.release()
 
     def close(self) -> None:
         self._closed.set()

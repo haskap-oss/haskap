@@ -11,10 +11,10 @@
 #     computed from the same bytes, and the sha512 is recorded beside it.
 #   Nothing is written unless every file checked out. Run it on any computer with network
 #   access (it needs no Mac), review the diff, and commit it.
-# Usage: python3 scripts/macos_vm_pin.py [--vfkit vX.Y.Z] [--debian-build YYYYMMDD-NNNN]
-#          [--only-arm64] [--dry-run]
 # Used by: a maintainer, before the Mac app's Linux VM can be set up (harness.machines.local_vm
 #   refuses while a block still says "unavailable").
+# Usage: python3 scripts/macos_vm_pin.py [--vfkit vX.Y.Z] [--debian-build YYYYMMDD-NNNN]
+#          [--only-arm64] [--dry-run]
 
 from __future__ import annotations
 

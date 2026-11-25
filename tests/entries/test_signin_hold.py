@@ -215,3 +215,56 @@ def test_the_wrapper_asks_for_the_sign_in_on_the_plan(tmp_path):
         host="claude-code", command="claude", binary=Path("/bin/echo"), flags=("--x",), env={},
         bin_dir=tmp_path, ro=(), rw=()))
     assert "signin_hold.py" not in plain
+
+
+# A Claude Code that writes no transcript (Bernstein's, --no-session-persistence) is known to be
+# answered by the command check its own hook asks for: that hold alone is let go, at the word of
+# a process that runs under that Claude Code, never of another.
+def test_a_claude_code_that_asks_for_a_command_has_been_answered(tmp_path, monkeypatch):
+    import sys
+    import time
+
+    made = []
+
+    class Hold:
+        def __init__(self):
+            self.held = True
+            made.append(self)
+
+        def due(self):
+            return False
+
+        def release(self):
+            self.held = False
+
+    monkeypatch.setattr(cc, "SignInHold", Hold)
+    monkeypatch.setattr(cc, "SignInWatch", lambda: SimpleNamespace(done=lambda: False))
+    service = signin_hold.Service(tmp_path)
+    # A stand-in Claude Code: holds, then (told to) has a child of its own say it was answered.
+    code = ("import socket, subprocess, sys\n"
+            "s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1])\n"
+            "s.sendall(b'{\"op\": \"hold\"}\\n'); s.recv(64)\n"
+            "print('held', flush=True); sys.stdin.readline()\n"
+            "subprocess.run([sys.executable, '-c', 'import socket, sys\\n"
+            "c = socket.socket(socket.AF_UNIX); c.connect(sys.argv[1])\\n"
+            "c.sendall(chr(123).encode() + b\\'\"op\": \"answered\"}\\' + chr(10).encode())\\n"
+            "c.recv(1)', sys.argv[1]])\n"
+            "print('said', flush=True); sys.stdin.readline()\n")
+    procs = [subprocess.Popen([sys.executable, "-c", code, str(service.path)], text=True,
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE) for _ in range(2)]
+    try:
+        for p in procs:
+            assert p.stdout.readline().strip() == "held"
+        first = next(h for h, pid in service._holds.items() if pid == procs[0].pid)
+        procs[0].stdin.write("\n")
+        procs[0].stdin.flush()
+        assert procs[0].stdout.readline().strip() == "said"
+        until = time.monotonic() + 5
+        while first.held and time.monotonic() < until:
+            time.sleep(0.02)
+        assert not first.held and sum(h.held for h in made) == 1
+    finally:
+        for p in procs:
+            p.kill()
+            p.wait()
+        service.close()

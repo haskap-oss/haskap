@@ -14,11 +14,10 @@ import shlex
 from pathlib import Path
 
 from adapters._shared import model_env
-from harness.entries.contract import LaunchPlan, Outcome
+from harness.entries.contract import LaunchPlan, Outcome, request_bound
+from harness.runtime import request_limit
 
 HERE = Path(__file__).resolve().parent
-# The most iterations one run of it may take unless the run says otherwise.
-MAX_ITERATIONS = 60
 
 
 def _protocol(model: str) -> str:
@@ -57,7 +56,8 @@ class _Runner:
             # HASKAP_SHARED).
             "HASKAP_CLIENT_ONLY": "HASKAP_OH_TOKEN", "HASKAP_SHARED": str(shared),
             "HASKAP_OH_STATE": str(s / "openhands"),
-            "HASKAP_OH_MAX_ITERATIONS": str(MAX_ITERATIONS),
+            "HASKAP_OH_MAX_ITERATIONS": str(
+                request_bound(ctx) or request_limit.MAX),
             "LITELLM_LOCAL_MODEL_COST_MAP": "True",
             # Its browser library's telemetry, and any observability exporter, off.
             "ANONYMIZED_TELEMETRY": "false", "OTEL_SDK_DISABLED": "true",

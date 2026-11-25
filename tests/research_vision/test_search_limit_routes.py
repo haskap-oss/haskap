@@ -55,7 +55,7 @@ def test_each_route_and_model_keeps_the_limit_in_one_named_way():
         ("chatgpt", "gpt-daybreak-blue-latest"): routes.BEST_EFFORT,
         ("chatgpt", ""): routes.BEST_EFFORT,
         ("kimi", "kimi/kimi-k3"): routes.HARD}
-    assert routes.enforcement("openai") is None
+    assert routes.enforcement("gemini") is None
     under = {e.kind: e.under_strict for e in routes.ENFORCEMENT}
     assert under == {routes.HARD: routes.STRICT_ALLOWED, routes.HOOKED: routes.STRICT_CHECKED,
                      routes.BEST_EFFORT: routes.STRICT_DISABLED}
@@ -232,7 +232,7 @@ def test_no_card_speaks_of_a_search_limit_and_a_refusal_keeps_check_again(monkey
     cards = {c: search_view.card(c, rts) for c in (*routes.SUBSCRIPTION_ROUTES, "kimi")}
     for c, card in cards.items():
         assert "Search limit" not in card["line"] and "Strict" not in card["line"], c
-    assert "paid per search" in cards["kimi"]["line"]
+    assert "billed to this key" in cards["kimi"]["line"]
     refusals.record("chatgpt", "http 401 Unauthorized: rejected_by_hardened_oauth_boundary")
     refused = search_view.card("chatgpt", rts)
     assert refused["check_again"] and refused["status"] == routes.REFUSED

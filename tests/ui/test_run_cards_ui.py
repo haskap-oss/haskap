@@ -318,13 +318,13 @@ def test_connect_in_place_then_it_goes_on_by_itself(journey, tmp_path, monkeypat
     state = journey["state"]
     root = state.host_runs_root = tmp_path / "host-runs"
     seen = _fake_host(state, root)
-    d = _waiting(root, "host-20261121-090000-ddddd1", entry="podcastfy")
+    d = _waiting(root, "host-20261121-090000-ddddd1", entry="ppt-master")
     _status(d, {"status": "paused", "reason": "owner", "node": "run",
-                "detail": "Podcastfy failed: its ElevenLabs voices need your ElevenLabs account"})
+                "detail": "ppt-master failed: its ElevenLabs voices need your ElevenLabs account"})
     page = _page(journey, tmp_path)
     try:
         got = _card(page, d.name, "connect")
-        assert got["text"].startswith("Podcastfy needs your ElevenLabs account."), got
+        assert got["text"].startswith("ppt-master needs your ElevenLabs account."), got
         assert "Once it’s connected, the run goes on by itself." in got["text"], got
         assert got["primary"] == ["Connect ElevenLabs"], got
         _looks(page, "connect")

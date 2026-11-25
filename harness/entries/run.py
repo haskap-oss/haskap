@@ -43,7 +43,13 @@ from pathlib import Path
 from adapters._shared import outputs as collect_outputs
 from harness.entries import broker, proxy_grant_ttl, registry, risk_service, support
 from harness.entries.contract import Connection, Outcome, RunContext, Runner
-from harness.runtime import execve_guard, file_lock, proxy_socket, winsock_unix
+from harness.runtime import (
+    execve_guard,
+    file_lock,
+    proxy_socket,
+    request_limit,
+    winsock_unix,
+)
 
 # How often the grant is kept alive while the entry runs.
 HEARTBEAT = 30.0
@@ -188,7 +194,9 @@ def library_note(folder: Path) -> str:
 #   delivery emitted as adapter_steering; timeout_s, when given, is a shorter time limit than
 #   its entry point's (a step's time_limit modifier); cap {"max_usd", "max_requests"} is its
 #   step's spending cap (harness.host.modifiers): a request past it is refused unsent and the
-#   entry stopped; stops are steps of its own graph after which it is held (a checkpoint at an
+#   entry stopped (its max_requests, a number or "none", wins over the person's choice for the
+#   entry and for every entry: harness.runtime.request_limit; "at_most", a saved agent's own
+#   limit, only lowers it); stops are steps of its own graph after which it is held (a checkpoint at an
 #   injection point between its own steps), by holding its step (steering.hold); with
 #   watch_files, each file it writes or changes in its outputs and its working copy is emitted
 #   as an adapter_signal (as are the log lines its manifest's signal rules name); capabilities,
@@ -307,6 +315,14 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         d.mkdir(parents=True, exist_ok=True)
     # An entry that calls no model holds no grant and has no way to the proxy.
     calls_model = getattr(m.models, "protocol", "") != "none"
+    # How many model requests it may make (its step's own cap, then the person's choice for its
+    # pack, its own, and every entry: harness.runtime.request_limit), lowered by a saved
+    # agent's own limit (cap["at_most"]); where the person changes it, for a run it stops.
+    limit = request_limit.lowered(
+        request_limit.resolve((pack.id if pack else "", entry.id),
+                              (cap or {}).get("max_requests")),
+        (cap or {}).get("at_most"), m.limits.requests if m.limits else None)
+    where_limit = limit.where((pack or entry).manifest.name)
     # Whether it makes images (its own manifest's, or its skill pack's network.images).
     makes_images = bool(getattr(m.network, "images", False)
                         or (pack is not None and getattr(pack.manifest.network, "images", False)))
@@ -402,6 +418,8 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
     ran = False
     account_env = None
     ctx = None
+    counted = None
+    meter = None
     try:
         ctx = RunContext(
             entry=entry, entry_point=point, install_dir=installed, workspace=workspace,
@@ -412,7 +430,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             search_token=search_token, search_refusal=search_refusal,
             # Every run can ask the person a question and wait for the answer
             # (harness.entries.ask_person, its socket bound in by the broker).
-            asks=True, capabilities=capabilities)
+            asks=True, capabilities=capabilities, request_limit=limit.value)
         try:
             # In the VM its adapter prepares it there, on Linux, with its places shipped.
             plan = (runner.prepare(ctx) if _vm is None else _vm.prepare(
@@ -472,11 +490,12 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                 proxy_state.name_models(grant_id, plan.model_names, bare)
             except ValueError as exc:
                 raise EntryRefused(f"{m.name} cannot run this: {exc}") from exc
-        if cap and cap.get("max_requests") and plan.meter_bound:
-            # Its requests counted by Haskap's meter: held to its step's cap too.
+        if plan.meter_bound and limit.value != request_limit.RECOMMENDED:
+            # Its requests counted by Haskap's meter: held to the number the person chose
+            # (counted still, with no bound that stops it, when they chose no limit).
             from dataclasses import replace as _replace
 
-            plan = _replace(plan, meter_bound=min(int(plan.meter_bound), int(cap["max_requests"])))
+            plan = _replace(plan, meter_bound=limit.number or request_limit.NO_LIMIT)
         if plan.agent_jails and machine:
             raise EntryRefused(f"{m.name}'s agents each run in a jail of their own, which "
                                "Haskap gives only on this computer so far")
@@ -529,15 +548,20 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         steers = hasattr(proxy_state, "steer") and hasattr(proxy_state, "cap")
         if steering is not None and delivery == "proxy" and steers:
             proxy_state.steer(model_grants, steering)
-        if cap and model_grants and steers:
-            proxy_state.cap(model_grants, max_usd=cap.get("max_usd"),
-                            max_requests=cap.get("max_requests"))
+        max_usd = (cap or {}).get("max_usd")
+        if model_grants and steers and (max_usd is not None or limit.number is not None):
+            proxy_state.cap(model_grants, max_usd=max_usd, max_requests=limit.number,
+                            where=where_limit,
+                            **({} if limit.source == "step" else {"what": "this run's limit"}))
         hook_notes = (steering, delivery.split(":", 1)[1], delivery.split(":", 1)[0]) \
             if steering is not None and delivery.startswith(("hook:", "session:")) else None
         live = _Live(m, point, steering, emit, grant_id, proxy_state, model_grants, checker,
                      workspace if m.sandbox.workspace == "rw" else None, outputs_dir,
                      stops if steering is not None else (), watch_files)
         request_lines = list(live.patterns)
+        # A search of its that is billed to a key counts toward its step's cap too.
+        if model_grants and steers and _search_bills(proxy_state, search_grant):
+            proxy_state.cap_join(model_grants[0], search_grant)
         with contextlib.ExitStack() as stack:
             if steers:
                 stack.callback(proxy_state.steer, model_grants, None)
@@ -560,14 +584,17 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                     entry_id=(pack or entry).id, parent=tmp))
             # The count of its agents' requests Haskap keeps outside the jail, and its bound
             # (harness.entries.meter_service).
-            meter = None
             if plan.meter_bound:
                 from harness.entries import meter_service
 
                 meter = stack.enter_context(meter_service.serve(
                     bound=int(plan.meter_bound),
                     record=(Path(checker.run_dir) / meter_service.RECORD
-                            if getattr(checker, "run_dir", None) else None), parent=tmp))
+                            if getattr(checker, "run_dir", None) else None), parent=tmp,
+                    # Its agents in jails of their own: those on a plan's own client report to
+                    # it, the others are counted at the proxy, and both are the run's.
+                    also=((lambda: proxy_state.requests_on(model_grants))
+                          if plan.agent_jails and steers else None)))
             # The person asked a question by its tool, the run held until they answer
             # (harness.entries.ask_person): kept in the run's folder, where its page reads it.
             from harness.entries import ask_person
@@ -578,7 +605,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                 step=str(getattr(steering, "step", "") or ""), parent=tmp))
             agents = (_agent_jails(stack, plan.agent_jails, grant_of, tmp, emit, proxy_port,
                                    broker_path, risk if risky else None, exec_record, base,
-                                   gates)
+                                   gates, meter)
                       if plan.agent_jails else None)
             request = {
                 "op": "launch", "entry": entry.id,
@@ -681,7 +708,8 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                                       stop_when=lambda: next(
                                           (g.stopped_why for g in gates
                                            if getattr(g, "stopped_why", "")), "")
-                                      or _meter_over(meter) or live.over(),
+                                      or _meter_over(meter, where_limit,
+                                                      plan.meter_grace_s) or live.over(),
                                       tick=live.tick)
             if _vm is not None:
                 # What it wrote there, back in the run's places here before they are read.
@@ -694,7 +722,9 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                 counted = meter.total()
                 emit({"event": "adapter_control", "control": "requests_counted",
                       "requests": counted["requests"], "bound": counted["bound"],
-                      "reason": f"{counted['requests']} of at most {counted['bound']}",
+                      "reason": f"{counted['requests']} of " + (
+                          "any number" if counted["bound"] >= request_limit.NO_LIMIT
+                          else f"at most {counted['bound']}"),
                       "grant_id": grant_id})
         # A question still waiting when it ended was withdrawn as its service closed.
         for ev in asking.drain():
@@ -725,19 +755,6 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                   "limit_mb": int(memory.get("limit_mb") or 0),
                   "peak_mb": int(memory.get("peak_mb") or 0),
                   "exceeded": bool(memory.get("oom")), "grant_id": grant_id})
-        updated = exited.get("self_update") or {}
-        if updated:
-            # What its self-updating program (SteamCMD) updated itself to in this run, in the
-            # run's record (harness.entries.vendor_signins.record_update).
-            emit({"event": "adapter_control", "control": "self_update",
-                  "reason": (f"it updated itself to version {updated.get('version')}"
-                             if updated.get("changed") else "it is at version "
-                             f"{updated.get('version')}") if updated.get("version") else
-                  "it left no version record",
-                  "version": str(updated.get("version") or ""),
-                  "changed": bool(updated.get("changed")),
-                  "files": {str(k): str(v) for k, v in (updated.get("files") or {}).items()},
-                  "grant_id": grant_id})
         if browser is not None:
             # What its browser downloaded, handed on into its outputs folder (checked by kind
             # when it is collected), however it ended; an approval it waited for is withdrawn.
@@ -761,6 +778,17 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
 
                 outcome = replace(outcome,
                                   detail=(outcome.detail + "\n" + tail[-1500:]).strip())
+        if outcome.status == "failed" and _meter_over(meter, where_limit):
+            # Its own program stopped its agents at the limit, with what they made kept.
+            from dataclasses import replace as _replace_stopped
+
+            outcome = _replace_stopped(outcome, status="stopped", detail=(
+                f"{_meter_over(meter, where_limit)}\n{outcome.detail}").strip())
+        # (Asked as the run had them: its grants are revoked, their calls are kept.)
+        made = max(int((counted or {}).get("requests") or 0),
+                   proxy_state.requests_on(model_grants)
+                   if model_grants and hasattr(proxy_state, "requests_on") else 0)
+        outcome = _at_limit(outcome, limit, m, made, where_limit)
     except BaseException:
         with contextlib.suppress(Exception):
             _grants_ended(revoked, (pack or entry).id, "failed", emit)
@@ -848,7 +876,7 @@ def _grants_ended(revoked: list[tuple[dict, str]], entry_id: str, why: str, emit
 # Errors: EntryRefused when an agent is not a catalog entry.
 def _agent_jails(stack, specs, grant_of: dict, tmp: Path, emit, proxy_port: int,
                  broker_path: str, risk, exec_record: str, base: Path | None = None,
-                 gates: list | None = None):
+                 gates: list | None = None, meter=None):
     from harness.entries import agent_jails
 
     launches: dict[str, dict] = {}
@@ -864,7 +892,11 @@ def _agent_jails(stack, specs, grant_of: dict, tmp: Path, emit, proxy_port: int,
         launches[spec.command] = {"proxy_socket": _as_tmp(relay, tmp) if relay else "",
                                   "signin": gated,
                                   "risk_socket": _as_tmp(risk, tmp) if risk else "",
-                                  "exec_record": exec_record}
+                                  "exec_record": exec_record,
+                                  # A plan's own client's requests are counted by its sessions;
+                                  # any other's at the proxy, and not twice.
+                                  **({"meter_socket": _as_tmp(meter.path, tmp)}
+                                     if gated and meter is not None else {})}
     return stack.enter_context(agent_jails.serve(
         {s.command: s for s in specs}, launches, broker_path, parent=tmp, emit=emit))
 
@@ -1043,6 +1075,12 @@ def _search_grant(m, proxy_state, entry_id: str, provider: str, call_id: str,
 
     return search_service.mint(proxy_state, entry_id, provider, call_id, proxy_grant_ttl(),
                                fetch_only=fetch_only)
+
+
+# Returns: Whether search grant ``gid``'s searches are billed to one of the person's API keys.
+def _search_bills(proxy_state, gid: str) -> bool:
+    b = (getattr(proxy_state, "search_backends", None) or {}).get(gid)
+    return getattr(getattr(b, "route", None), "billing", "") == "api"
 
 
 # Returns: The connection kind of ``second`` ((provider route, model), or None for none),
@@ -1322,11 +1360,35 @@ def _browser_of(m, pack, checker, scratch: Path, plan, proxy_state, emit, entry_
 
 # Returns: Why the entry must stop because its agents passed the request bound Haskap counts
 #   itself (harness.entries.meter_service), or "".
-def _meter_over(meter) -> str:
-    if meter is None or not meter.over.is_set():
+#   ``where`` is where the person changes it, in words.
+#   ``grace_s`` is how long its own program has to end its agents itself first.
+def _meter_over(meter, where: str = "", grace_s: float = 0) -> str:
+    if meter is None:
+        return ""
+    if meter.also is not None:
+        meter.total()
+    if not meter.over.is_set() or time.monotonic() - meter.over_at < grace_s:
         return ""
     return (f"stopped: its agents made more than the {meter.bound} model requests this run "
-            "allows (counted by Haskap)")
+            "allows (counted by Haskap)" + (f". {where}" if where else ""))
+
+
+# Returns: ``outcome`` of a run that did not complete after making as many model requests as
+#   it may, saying so and where the person changes it (an entry's own client ends at its limit
+#   in words of its own, or none): ``limit`` its request_limit.Limit, ``manifest`` the entry's,
+#   ``made`` the requests Haskap counted.
+def _at_limit(outcome: Outcome, limit, manifest, made: int, where: str) -> Outcome:
+    from dataclasses import replace
+
+    n = limit.number
+    if limit.value == request_limit.RECOMMENDED and manifest.limits is not None \
+            and manifest.limits.per == "run":
+        n = manifest.limits.requests
+    if n is None or made < n or outcome.status == "completed" or where in outcome.detail:
+        return outcome
+    words = "recommended limit" if limit.value == request_limit.RECOMMENDED else "limit"
+    return replace(outcome, detail=(f"It made {made} model requests, its {words}. {where}\n"
+                                    f"{outcome.detail}").strip())
 
 
 # What a running entry's run sees of it as it works, for its live signals and its step's

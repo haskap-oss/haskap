@@ -1,15 +1,16 @@
 # tests/entries/test_android_sdk.py
-# Purpose: Checks the Android SDK entry (adapters/android_sdk_adapter, non-free: Google's Android
-#   SDK licence agreement): its source record is a vendor terms record of the agreement's text,
-#   pinned by the hash its install asks the person to accept; its parts are the files and sha256
-#   Unity's release names, laid out as sdkmanager lays them out, with JDK 17 and a debug keystore
-#   made at install; it runs only once its licence is accepted; Game Dev Skills is given its
-#   tools and Godot's export settings once it is installed and accepted, and runs as before
+# Purpose: Checks Google's Android SDK (adapters/android_sdk_adapter, non-free: Google's Android
+#   SDK licence agreement), a vendor program Android Skills needs (adapters/index.yaml
+#   requirements, no card of its own since 2026-11): its source record is a vendor terms record of the agreement's text,
+#   pinned by the hash its install asks the person to accept; its parts are Google's files by
+#   sha256, laid out as sdkmanager lays them out, with JDK 17 and a debug keystore
+#   made at install; Android Skills runs only once its licence is accepted; Game Dev Skills is
+#   given its tools and Godot's export settings once it is installed and accepted, and runs as before
 #   without it; and, where both are installed, the real jail exporting a tiny Godot project to a
 #   debug APK signed with the keystore made at install.
 # Used by: pytest (scripts/run_tests.py collects it). The jailed export runs where Game Dev
-#   Skills and the Android SDK are installed (the person accepts Google's licence in the Android
-#   SDK's Setup first) and a sandbox can start.
+#   Skills and the Android SDK are installed (the person accepts Google's licence in Android
+#   Skills' Setup first) and a sandbox can start.
 
 from __future__ import annotations
 
@@ -30,15 +31,15 @@ from harness.entries import (
 
 
 def _sdk() -> registry.Entry:
-    e = registry.get("android-sdk")
-    assert e is not None, "android-sdk is not listed in adapters/index.yaml"
+    e = registry.requirement("android-sdk")
+    assert e is not None, "android-sdk is not among adapters/index.yaml's requirements"
     return e
 
 
 def test_it_is_non_free_under_google_s_terms_pinned_as_a_vendor_terms_record():
     e = _sdk()
     m = e.manifest
-    assert areas.area(m) == areas.NON_FREE and m.shelf == "games"
+    assert areas.area(m) == areas.NON_FREE and "android-sdk" not in registry.listed()
     assert areas.licence_line(m) == "Android SDK License · non-free"
     assert "Android app" in areas.question(m)
     rec = upstream.read_record(e.source_dir)
@@ -52,19 +53,15 @@ def test_it_is_non_free_under_google_s_terms_pinned_as_a_vendor_terms_record():
     assert m.upstream.tag == rec["terms"]["date"] == "2019-01-16"
 
 
-def test_its_parts_are_the_files_unity_names_laid_out_as_sdkmanager_does():
+def test_its_parts_are_google_s_files_laid_out_as_sdkmanager_does():
     m = _sdk().manifest
-    unity = registry.get("unity").manifest.install.extra["linux-x64"]
-    by_name = {d.url.rsplit("/", 1)[1]: d for d in unity}
     ours = [m.install.release["linux-x64"], *m.install.extra["linux-x64"]]
     google = [d for d in ours if d.url.startswith("https://dl.google.com/android/repository/")]
     assert {d.url.rsplit("/", 1)[1] for d in google} == {
         "commandlinetools-linux-15641748_latest.zip", "platform-tools_r37.0.1-linux.zip",
         "build-tools_r36_linux.zip", "platform-36_r02.zip", "platform-37.0_r02.zip",
         "android-ndk-r27c-linux.zip", "cmake-3.22.1-linux.zip"}
-    for d in google:
-        theirs = by_name[d.url.rsplit("/", 1)[1]]
-        assert (d.sha256, d.size) == (theirs.sha256, theirs.size), d.url
+    assert all(len(d.sha256) == 64 and d.size > 0 for d in ours)
     where = {d.url.rsplit("/", 1)[1]: (d.to, d.strip) for d in ours}
     assert where["commandlinetools-linux-15641748_latest.zip"] == ("sdk/cmdline-tools/latest", 1)
     assert where["build-tools_r36_linux.zip"] == ("sdk/build-tools/36.0.0", 1)
@@ -78,12 +75,15 @@ def test_its_parts_are_the_files_unity_names_laid_out_as_sdkmanager_does():
     assert "androiddebugkey" in keystore.steps[0]
     env = m.pack.env
     assert env["ANDROID_HOME"] == "{install}/sdk" and env["JAVA_HOME"] == "{install}/jdk"
+    # All three: Godot refuses an export with only some of them.
     assert env["GODOT_ANDROID_KEYSTORE_DEBUG_PATH"] == "{install}/debug.keystore"
+    assert env["GODOT_ANDROID_KEYSTORE_DEBUG_USER"] == "androiddebugkey"
+    assert env["GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD"] == "android"
     assert m.risk.tier == "R2" and packs.problems(_sdk()) == []
 
 
-def test_it_runs_only_once_its_licence_is_accepted(tmp_path, monkeypatch):
-    req = {"entry": "claude-code", "pack": "android-sdk"}
+def test_android_skills_runs_only_once_its_licence_is_accepted(tmp_path, monkeypatch):
+    req = {"entry": "claude-code", "pack": "android-skills"}
     assert not licence_accept.accepted(_sdk())
     with pytest.raises(broker.Refused, match="only once you accept Android Software"):
         broker._pack_tool_mounts(req, None)
@@ -91,10 +91,15 @@ def test_it_runs_only_once_its_licence_is_accepted(tmp_path, monkeypatch):
     licence_accept.accept(sdk, sdk.manifest.install.accept.sha256, who="test")
     inst = tmp_path / "sdk-install"
     _standin(inst)
-    monkeypatch.setattr(install, "installed", lambda e: inst)
+    monkeypatch.setattr(install, "own_installed",
+                        lambda e: inst if e.id == "android-sdk" else tmp_path / "skills")
+    (tmp_path / "skills" / "venv" / "bin").mkdir(parents=True)
+    (tmp_path / "skills" / "venv" / "bin" / "python3").write_text("")
     pack, mounts = broker._pack_tool_mounts(req, None)
-    assert pack.id == "android-sdk"
-    assert any(m[0] == "--symlink" and m[2].endswith("/sdkmanager") for m in mounts)
+    more, env = broker._companions(pack, None, mounts)
+    assert pack.id == "android-skills"
+    assert any(m[0] == "--symlink" and m[2].endswith("/sdkmanager") for m in more)
+    assert env["ANDROID_HOME"] == f"{inst.resolve()}/sdk"
 
 
 # A stand-in of the Android SDK's installation: each of its tools a small file.
@@ -109,15 +114,16 @@ def _standin(root: Path) -> None:
 
 def test_game_dev_skills_uses_it_only_once_installed_and_accepted(tmp_path, monkeypatch):
     gamedev = registry.get("gamedev-skills")
-    assert gamedev.manifest.pack.companions == ("android-sdk",)
+    # Through Android Skills, which brings the SDK (its card is where it is installed).
+    assert gamedev.manifest.pack.companions == ("android-skills",)
     # Never needed: Game Dev Skills stays in main.
     assert areas.area(gamedev.manifest) == areas.MAIN
     taken = [("--symlink", "/x/java", f"{packs.TOOLS_INSIDE}/java")]
     assert broker._companions(gamedev, None, taken) == ([], {})
     inst = tmp_path / "sdk-install"
     _standin(inst)
-    real = install.installed
-    monkeypatch.setattr(install, "installed",
+    real = install.own_installed
+    monkeypatch.setattr(install, "own_installed",
                         lambda e: inst if e.id == "android-sdk" else real(e))
     # Installed but its licence not accepted here: still left out.
     assert broker._companions(gamedev, None, taken) == ([], {})
@@ -137,7 +143,7 @@ def test_game_dev_skills_uses_it_only_once_installed_and_accepted(tmp_path, monk
 def _jail_ready() -> bool:
     from harness.runtime import display
 
-    g, s = registry.get("gamedev-skills"), registry.get("android-sdk")
+    g, s = registry.get("gamedev-skills"), registry.requirement("android-sdk")
     return (g is not None and s is not None and shutil.which("bwrap") is not None
             and install.platform_key() == "linux-x64" and install.installed(g) is not None
             and install.installed(s) is not None and display.server() is not None)

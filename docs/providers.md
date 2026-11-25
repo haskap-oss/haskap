@@ -307,8 +307,8 @@ models are the ones Haskap pins from Z.ai's model pages (read 2026-11-20):
 `glm-5.1`, `glm-5` and `glm-4.7` (200K window), each with a 128K output limit
 sent as `max_tokens`. Their prices are those on Z.ai's pricing page
 (`docs.z.ai/guides/overview/pricing`, in USD), in `config/prices.yaml`.
-Haskap does not use Z.ai's web search tool, so this connection has no web
-search. Haskap records no image input for GLM.
+An international key can search the web through Z.ai's Web Search API once Paid
+web search is on ([research.md](research.md#paid-search)). Haskap records no image input for GLM.
 
 **Disconnect** removes the saved key.
 
@@ -390,6 +390,29 @@ one of two ways:
 Requests go through Haskap's model proxy like every connection's, counted
 against the run's limits and priced at $0. A local model's family is the family
 of the weights it runs, for reviewer independence.
+
+A local server renders each request with its model's own chat template, and runs
+on your hardware, so the proxy adjusts these requests for it:
+
+* **One system message, first.** Qwen3.5's template refuses a second system
+  message or a later one. The proxy joins the leading system messages into one
+  and sends any later one as a user message in the same place.
+* **Time to answer.** A request that is not streamed gets nothing back until the
+  whole answer is written, so the proxy waits up to an hour for a local server
+  (five minutes for a hosted API). The run's time limit and **Stop** still end it.
+* **The model's window.** Claude Code and Codex are told the context the server
+  runs with, as Haskap starts it or as your server reports it (vLLM's
+  `max_model_len`, llama.cpp's `n_ctx`), so they compact their conversation
+  before the server refuses it. A prompt that is still too long is refused in
+  each client's own words, which it reads to compact.
+* **Room to answer.** A model that thinks first could spend a request's whole
+  output limit thinking and answer with nothing. On a server that takes a cap on
+  thinking (llama.cpp's; vLLM's for the Qwen models Haskap runs), thinking is
+  capped at half the request's limit, unless the request sets its own reasoning
+  controls.
+* **The safety check.** Its verdict is asked for without thinking first
+  (`reasoning_effort` `none`, else `low` for a server that refuses it), so a
+  model that thinks before it answers still gives one in time.
 
 ## Turning off and disconnecting
 

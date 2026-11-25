@@ -24,6 +24,10 @@ import subprocess
 import sys
 from pathlib import Path
 
+# Haskap's in-jail helpers, beside every adapter's own.
+sys.path.append(str(Path(__file__).resolve().parents[2] / "_shared" / "injail"))
+import limit_watch
+
 # The hat collection: Ralph's own, as built into its pinned binary.
 HATS = "builtin:code-assist"
 # The event its Finalizer publishes when the whole request is done (the collection's
@@ -84,6 +88,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--record", required=True, type=Path)
     ap.add_argument("--max-iterations", type=int, default=12)
     ap.add_argument("--timeout", type=int, default=3500)
+    ap.add_argument("--meter", default="")
     args = ap.parse_args(argv)
     record: dict = {"exit": None, "hats": HATS}
     status = 1
@@ -99,15 +104,11 @@ def main(argv: list[str] | None = None) -> int:
         prompt.write_text(task.strip() + "\n", encoding="utf-8")
         log = args.record.with_name("ralph.log")
         with open(log, "wb") as out:
-            try:
-                ran = subprocess.run(
-                    [args.ralph, "run", "-c", str(args.config), "-H", HATS, "-a",
-                     "--skip-preflight", "--max-iterations", str(args.max_iterations),
-                     "-P", str(prompt)], cwd=args.workspace, stdin=subprocess.DEVNULL,
-                    stdout=out, stderr=subprocess.STDOUT, timeout=args.timeout, check=False)
-                record["exit"] = ran.returncode
-            except subprocess.TimeoutExpired:
-                record["exit"] = "timeout"
+            record["exit"], limited = limit_watch.run(
+                [args.ralph, "run", "-c", str(args.config), "-H", HATS, "-a",
+                 "--skip-preflight", "--max-iterations", str(args.max_iterations),
+                 "-P", str(prompt)], args.meter, args.timeout, cwd=args.workspace,
+                stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT)
         kept = args.state / ".ralph"
         if own.is_dir() and not own.is_symlink():
             shutil.rmtree(kept, ignore_errors=True)
@@ -126,11 +127,11 @@ def main(argv: list[str] | None = None) -> int:
             status = 0
         else:
             tail = log.read_text(encoding="utf-8", errors="replace").strip().splitlines()[-3:]
-            record["why"] = (f"the loop ended without completing (Ralph exited with "
-                             f"{record['exit']})" + (f": {' / '.join(tail)[:400]}" if tail
-                                                     else ""))
+            record["why"] = limited or (
+                f"the loop ended without completing (Ralph exited with {record['exit']})"
+                + (f": {' / '.join(tail)[:400]}" if tail else ""))
             status = 2
-    except Exception as exc:  # noqa: BLE001 - recorded; the run fails
+    except Exception as exc:
         record["why"] = f"{type(exc).__name__}: {exc}"[:2000]
     finally:
         args.record.write_text(json.dumps(record, indent=2), encoding="utf-8")

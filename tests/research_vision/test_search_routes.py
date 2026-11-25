@@ -67,8 +67,14 @@ def test_each_connection_has_one_route_with_its_billing_and_its_one_tool(monkeyp
     assert [c for c, v in views.items() if "warning" in v] == ["kimi"]
     assert "API spending cap" in views["kimi"]["billing_words"]
     assert "subscription" in views["chatgpt"]["billing_words"]
-    # API connections without a search Haskap can use say why; never "only Kimi".
-    for c in ("openai", "anthropic", "glm"):
+    # An API key's search is paid, needs approval and is never one a run selects (Settings' Paid
+    # web search does); the ones with no search Haskap can use say why.
+    for c in ("openai", "anthropic", "glm", "openrouter"):
+        r = routes.route_for(c, rts)
+        assert r.billing == routes.API and r.executes == routes.HASKAP and r.needs_approval
+        assert c not in got and not routes.resolve(
+            "claude-code", selected=c, paid_approved=True, cap_usd=9.0, rts=rts).ok
+    for c in ("gemini", "qwen", "copilot", "local"):
         r = routes.route_for(c, rts)
         assert r.status == routes.UNSUPPORTED and r.reason and not r.selectable
 
@@ -715,7 +721,7 @@ def test_egress_stays_on_the_hosts_each_connection_already_uses():
     assert urlsplit(url).hostname in cc.GLM_CODING.allowed_hosts
     assert url == routes.GLM_MCP_URL
     # Each route's record names the hosts it uses and why.
-    assert set(routes.EGRESS) == {*routes.SUBSCRIPTION_ROUTES, routes.KIMI_PLATFORM}
+    assert set(routes.EGRESS) == {*routes.SUBSCRIPTION_ROUTES, *routes.PAID_ROUTES}
     assert routes.EGRESS["glm-coding"][0] == ("api.z.ai",)
     assert all(why for _, why in routes.EGRESS.values())
 

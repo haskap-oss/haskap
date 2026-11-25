@@ -21,7 +21,7 @@
 #   confined the same way; one started with it (its own next process) is not.
 # Used by: the shims of entries whose program runs in Haskap's Python process (adapters/
 #   <id>_adapter/shim/*.py: mini-swe-agent, OpenHands, AIDE, BambooAI, browser-use,
-#   ShinkaEvolve, GPT Researcher, MoneyPrinterTurbo, Podcastfy, Pynguin, VideoLingo, and
+#   ShinkaEvolve, GPT Researcher, Pynguin, VideoLingo, and
 #   others), with adapters/_shared/injail on their sys.path; confine_others() by
 #   adapters/hermes_agent_adapter/startup/sitecustomize.py. Standard library only.
 
@@ -70,7 +70,7 @@ def install(*, forked: bool = False) -> dict:
         guarded = object.__new__(_Held)
         guarded.__dict__.update(os.environ.__dict__)
         guarded.__dict__["_held"] = held
-        os.environ = guarded  # noqa: B003 - the same environment, held names answered
+        os.environ = guarded
     child = confine.prepared()
     _patch_popen(child, set(names))
     _patch_system()

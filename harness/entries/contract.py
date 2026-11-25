@@ -69,7 +69,21 @@ class RunContext:
     # it only the tools they name (a runner that cannot is never given one: harness.entries.run
     # refuses it). None for every other run: its tools as its adapter sets them.
     capabilities: frozenset[str] | None = None
+    # How many model requests the run may make (harness.runtime.request_limit): "recommended"
+    # (its manifest's own number), "none", or the number the person chose. A runner whose client
+    # takes a limit of its own gives it ``request_bound(ctx)``.
+    request_limit: str | int = "recommended"
 
+
+# Returns: The model requests the run's own client is held to: the number the person chose, the
+#   entry's recommended one, or None for no limit.
+def request_bound(ctx: RunContext) -> int | None:
+    if ctx.request_limit == "none":
+        return None
+    if isinstance(ctx.request_limit, int):
+        return ctx.request_limit
+    limits = ctx.entry.manifest.limits
+    return limits.requests if limits is not None else None
 
 
 # One more connection of a run, beside its own (RunContext.connection, model, proxy_token):
@@ -135,6 +149,9 @@ class LaunchPlan:
     # report to (harness.entries.meter_service): the most model requests it may make, past
     # which Haskap stops it. 0 for most.
     meter_bound: int = 0
+    # Seconds the entry's own program has, past that bound, to end its agents itself and keep what
+    # they made (adapters/_shared/injail/limit_watch.py) before Haskap stops it. 0 for most.
+    meter_grace_s: int = 0
     # For an orchestrator whose Codex agents run interactively (host_agents ``interactive``:
     # Codex's terminal, whose "!command" escape has no hook): Haskap's checked shell
     # (Hosted.login_shell, in one of its ``sealed`` folders), which the broker names as this

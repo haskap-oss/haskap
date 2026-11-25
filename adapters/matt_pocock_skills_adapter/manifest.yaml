@@ -1,0 +1,273 @@
+# adapters/matt_pocock_skills_adapter/manifest.yaml
+# Purpose: Matt Pocock Skills: Matt Pocock's engineering skills (mattpocock/skills), unmodified at
+#   its v1.3.2 release in catalog_upstream/matt-pocock-skills, run on a host agent.
+# Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.packs,
+#   harness.entries.run, tests/entries/test_engineering_packs.py.
+#
+# A skill pack (harness.entries.packs): its skills are offered read-only to a host agent entry,
+# which does the work under the host's adapter and Haskap's controls. It installs nothing.
+# Imported whole; its plugin's own list is offered (27 skills: .claude-plugin/plugin.json, its
+# engineering and productivity buckets). Kept but not offered, as its author ships them: its
+# misc, in-progress and deprecated buckets (its CLAUDE.md), and its maintainers' scripts.
+#
+# Sixteen of its skills are started by a person (disable-model-invocation, and
+# allow_implicit_invocation: false for Codex), so a host is never told of them: each entry point
+# is the person starting one of its flows, and the brief names the SKILL.md its host reads and
+# follows. Their questions are asked on the run page (harness.entries.ask_person). Skills that
+# start sub-agents use the host's own, under its controls. Its issue tracker is its local one
+# (Markdown files in the project): GitHub and GitLab need the person's sign-in, which a run does
+# not have.
+schema: 1
+id: matt-pocock-skills
+name: Matt Pocock Skills
+summary: >-
+  Engineering skills that question you until the plan is clear, write it as a spec and small
+  tickets, build test-first at agreed seams, diagnose hard bugs, and review a change against
+  your standards and its spec.
+outcome: Sharpen my plan, then build it test-first
+kind: skill-pack
+shelf: software
+group: skills
+upstream:
+  repo: https://github.com/mattpocock/skills
+  commit: d1478fcb140db0b93c0c8df17bcfd311844749d0
+  tag: v1.3.2
+  licence: MIT
+  licence_files: [LICENSE]
+  authors: Matt Pocock
+source:
+  path: catalog_upstream/matt-pocock-skills
+install:
+  method: none
+pack:
+  # Claude Code first: it is the Claude plan's own client; Codex is the ChatGPT plan's.
+  hosts: [claude-code, codex, opencode]
+  # One brief for every entry point, naming the flow each starts ({entry_point}).
+  brief: brief.md
+  skills:
+    - {name: ask-matt, path: skills/engineering/ask-matt, risk: R0}
+    - {name: diagnosing-bugs, path: skills/engineering/diagnosing-bugs, risk: R1}
+    - {name: grill-with-docs, path: skills/engineering/grill-with-docs, risk: R0}
+    - name: triage
+      path: skills/engineering/triage
+      risk: R0
+      note: "Its issues are Markdown files in the project: a GitHub or GitLab tracker needs your own sign-in, which a run does not have."
+    - {name: improve-codebase-architecture, path: skills/engineering/improve-codebase-architecture, risk: R0}
+    - {name: setup-matt-pocock-skills, path: skills/engineering/setup-matt-pocock-skills, risk: R0}
+    - {name: tdd, path: skills/engineering/tdd, risk: R1}
+    - name: to-spec
+      path: skills/engineering/to-spec
+      risk: R0
+      note: "It writes the spec as a file in the project; a GitHub or GitLab tracker needs your own sign-in, which a run does not have."
+    - name: to-tickets
+      path: skills/engineering/to-tickets
+      risk: R0
+      note: "It writes one file per ticket in the project; a GitHub or GitLab tracker needs your own sign-in, which a run does not have."
+    - name: wayfinder
+      path: skills/engineering/wayfinder
+      risk: R0
+      note: "It keeps its map as files in the project; a GitHub or GitLab tracker needs your own sign-in, which a run does not have."
+    - {name: implement, path: skills/engineering/implement, risk: R1}
+    - {name: implement-spec, path: skills/engineering/implement-spec, risk: R1}
+    - {name: prototype, path: skills/engineering/prototype, risk: R1}
+    - {name: research, path: skills/engineering/research, risk: R0}
+    - {name: domain-modeling, path: skills/engineering/domain-modeling, risk: R0}
+    - {name: codebase-design, path: skills/engineering/codebase-design, risk: R0}
+    - {name: code-review, path: skills/engineering/code-review, risk: R0}
+    - name: pr
+      path: skills/engineering/pr
+      risk: R0
+      note: "It writes the pull request's text; opening it is your own step on the run page."
+    - {name: retro, path: skills/engineering/retro, risk: R0}
+    - name: wizard
+      path: skills/engineering/wizard
+      risk: R1
+      note: "It writes a script for you to run yourself; the run never runs it."
+    - {name: grill-me, path: skills/productivity/grill-me, risk: R0}
+    - {name: grilling, path: skills/productivity/grilling, risk: R0}
+    - {name: handoff, path: skills/productivity/handoff, risk: R0}
+    - {name: teach, path: skills/productivity/teach, risk: R0}
+    - {name: to-questionnaire, path: skills/productivity/to-questionnaire, risk: R0}
+    - {name: wait-what, path: skills/productivity/wait-what, risk: R0}
+    - {name: writing-for-agents, path: skills/productivity/writing-for-agents, risk: R0}
+entry_points:
+  - id: plan
+    summary: >-
+      Questions you about the plan until it is clear, then writes the spec, its glossary and
+      decisions, and small tickets, in the working copy.
+    uses: change
+    inputs:
+      - {name: task, kind: task}
+      # Files from the person's Library, read-only, outside the working copy
+      # (harness.record.library_inputs; harness.entries.run binds them and names
+      # each in the task).
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: change, kind: files}
+    timeout_s: 5400
+  - id: build
+    summary: >-
+      Builds the task (or a spec or tickets already in the project) test-first at agreed seams,
+      and reviews the change on its two axes before it ends.
+    uses: change
+    inputs:
+      - {name: task, kind: task}
+      # Files from the person's Library, read-only, outside the working copy
+      # (harness.record.library_inputs; harness.entries.run binds them and names
+      # each in the task).
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: change, kind: files}
+    timeout_s: 5400
+  - id: diagnose
+    summary: >-
+      Diagnoses a hard bug or slowdown: a check that fails on it, the cause found, the fix and a
+      regression test.
+    uses: change
+    inputs:
+      - {name: task, kind: task}
+      # Files from the person's Library, read-only, outside the working copy
+      # (harness.record.library_inputs; harness.entries.run binds them and names
+      # each in the task).
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: change, kind: files}
+    timeout_s: 5400
+  - id: review
+    summary: >-
+      Reviews the change or the codebase's design and writes what it found in the working copy.
+    uses: change
+    inputs:
+      - {name: task, kind: task}
+      # Files from the person's Library, read-only, outside the working copy
+      # (harness.record.library_inputs; harness.entries.run binds them and names
+      # each in the task).
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: change, kind: files}
+    timeout_s: 3600
+network:
+  models: proxy-only
+  search: none
+sandbox:
+  workspace: rw
+compute:
+  local: true
+  machine: true
+  gpu: none
+  memory_mb: 2048
+notices:
+  - >-
+    Its tickets and specs are files in your project. A GitHub or GitLab tracker needs your own
+    sign-in, which a run does not have; pushing and pull requests are your own steps on the run
+    page.
+# Delivered by its host's adapter, exactly as the host delivers them (checked by
+# tests/entries/test_skill_packs.py).
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search: recorded
+  risky_commands: hooks
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R1
+  reasons:
+    - Its building and diagnosing skills run your project's own tests and programs in the sandbox; each command is checked first.
+    - "implement commits in the working copy (git), which you can undo; pushing needs your own sign-in, which a run does not have."
+tests:
+  offline: [tests/entries/test_skill_packs.py, tests/entries/test_engineering_packs.py]
+# Its own steps, from its skills (catalog_upstream/matt-pocock-skills/skills/: ask-matt's main flow:
+# grill-with-docs, to-spec, to-tickets, implement with tdd at pre-agreed seams and code-review's
+# two parallel sub-agents; diagnosing-bugs' phases), on your coding agent as this pack's host.
+# Their questions to you are asked on the run page (harness.entries.ask_person, brief.md).
+graph:
+  rows:
+    - id: start
+      label: Start
+      steps:
+        - id: reader
+          kind: agent
+          label: Reads the project
+          note: Your coding agent
+          does: Reads the code, its glossary and decisions, and what the task asks.
+    - id: plan
+      label: Plan
+      steps:
+        - id: grill
+          kind: agent
+          label: Questions you
+          note: grilling
+          does: Asks you one question at a time, with its own answer, until every branch is settled.
+        - id: spec
+          kind: agent
+          label: Spec
+          note: to-spec
+          does: Writes the spec from what was settled, naming the modules it touches.
+        - id: tickets
+          kind: agent
+          label: Tickets
+          note: to-tickets
+          does: Cuts it into small vertical slices, each saying what blocks it.
+  edges:
+    - {from: reader, to: grill}
+    - {from: grill, to: spec}
+    - {from: spec, to: tickets}
+  entry_points:
+    build:
+      rows:
+        - id: start
+          label: Start
+          steps:
+            - {id: reader, kind: agent, label: Reads the work, note: "Task, spec or tickets", does: Reads the task (or the spec and tickets) and agrees the seams to test at.}
+        - id: build
+          label: Build
+          steps:
+            - {id: red, kind: check, label: A failing test, note: tdd, does: Writes one test that fails for the next slice.}
+            - {id: green, kind: agent, label: Makes it pass, note: tdd, does: Writes the least code that passes it.}
+        - id: review
+          label: Review
+          steps:
+            - {id: standards, kind: agent, label: Standards, note: A sub-agent of its own, does: Reviews the change against the project's coding standards.}
+            - {id: spec, kind: agent, label: Spec, note: A sub-agent of its own, does: Reviews the change against what was asked.}
+      loops:
+        - {id: slices, rows: [build], label: One slice at a time}
+      edges:
+        - {from: reader, to: red}
+        - {from: red, to: green}
+        - {from: green, to: red, back: true, label: The next slice}
+        - {from: green, to: [standards, spec], label: When every slice passes}
+    diagnose:
+      rows:
+        - id: loop
+          label: Feedback
+          steps:
+            - {id: red, kind: check, label: Fails on the bug, note: diagnosing-bugs, does: Builds a check that goes red on this bug and makes it small.}
+        - id: find
+          label: Find
+          steps:
+            - {id: cause, kind: agent, label: Tests causes, note: Ranked guesses, does: "Ranks possible causes, and instruments the code to test one at a time."}
+        - id: fix
+          label: Fix
+          steps:
+            - {id: fix, kind: agent, label: Fixes it, note: And a regression test, does: Fixes the cause and keeps the check as a regression test.}
+      loops:
+        - {id: causes, repeats: cause, label: Until the cause is proved}
+      edges:
+        - {from: red, to: cause}
+        - {from: cause, to: fix}
+    review:
+      rows:
+        - id: read
+          label: Read
+          steps:
+            - {id: reader, kind: agent, label: Reads the code, note: Or the change, does: Reads the change since the point the task names or the codebase.}
+        - id: review
+          label: Review
+          steps:
+            - {id: standards, kind: agent, label: Standards, note: A sub-agent of its own, when: When it reviews a change., when_tag: If a change, does: Reviews the change against the project's standards.}
+            - {id: spec, kind: agent, label: Spec, note: A sub-agent of its own, when: When it reviews a change., when_tag: If a change, does: Reviews the change against what was asked.}
+            - {id: design, kind: agent, label: Module design, note: improve-codebase-architecture, when: When it reviews the codebase's design., when_tag: If the design, does: Finds modules to deepen and writes them as an HTML report.}
+      edges:
+        - {from: reader, to: [standards, spec, design]}

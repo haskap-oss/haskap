@@ -28,7 +28,9 @@ PLAN = {routes.CHATGPT: "ChatGPT plan", routes.CLAUDE: "Claude subscription",
 ADAPTER = {routes.CHATGPT: "ChatGPT plan", routes.CLAUDE: "Claude subscription",
            routes.KIMI_CODE: "Kimi Code", routes.GLM_CODING: "GLM Coding Plan",
            routes.KIMI_PLATFORM: "Kimi Platform API", "openai": "OpenAI API",
-           "anthropic": "Anthropic API", "glm": "GLM API"}
+           "anthropic": "Anthropic API", "glm": "GLM API", "openrouter": "OpenRouter API",
+           "gemini": "Gemini API", "qwen": "Qwen API", "copilot": "GitHub Copilot",
+           "local": "Local model"}
 PAID_LINE = "Paid: Kimi Platform API, counts against this run's API spending cap."
 
 
@@ -38,12 +40,13 @@ def _sentence(text: str) -> str:
     return text[:1].upper() + text[1:] + "." if text else ""
 
 
-# Returns one short line on what a search on route is billed to: PAID_LINE for the paid
-# API route, "" for a route with no search tool, else the plan it is included in (with
+# Returns one short line on what a search on route is billed to: PAID_LINE for Kimi Platform, the
+# key and its price for another API key, "" for a route with no search tool, else the plan it is included in (with
 # the route's billing note unless note is false) or the route's own billing words.
 def billing_line(route: routes.SearchRoute, *, note: bool = True) -> str:
     if route.billing == routes.API:
-        return PAID_LINE
+        return PAID_LINE if route.connection == routes.KIMI_PLATFORM \
+            else _sentence(route.billing_words)
     if not route.tool:
         return ""
     plan = PLAN.get(route.connection)
@@ -59,7 +62,7 @@ def billing_line(route: routes.SearchRoute, *, note: bool = True) -> str:
 def row(route: routes.SearchRoute) -> dict:
     out = {**route.view(), "billing_line": billing_line(route),
            "reason_line": _sentence(route.reason) if not route.available else ""}
-    if route.billing == routes.API:
+    if route.connection == routes.KIMI_PLATFORM:
         out["warning"] = routes.PAID_WARNING
     return out
 
@@ -76,7 +79,9 @@ def limitation(connection: str, own: routes.SearchRoute) -> str:
     adapter = ADAPTER.get(connection, connection)
     if own.billing == routes.API and own.status == routes.AVAILABLE:
         return (f"Haskap's {adapter} adapter does not search on its own: its search is paid "
-                "per search, and runs only when you select it for a run.")
+                "per search, and runs only when "
+                + ("you select it for a run." if connection == routes.KIMI_PLATFORM else
+                   "no connected plan can search and Paid web search is on."))
     why = (own.reason or "it has no search Haskap can use").rstrip(".")
     if why.startswith("Haskap's"):
         return f"{why[:1].upper()}{why[1:]}."
@@ -232,6 +237,14 @@ def team(params: Mapping | None, rts: Mapping | None = None) -> dict:
             "warning": routes.PAID_WARNING if paid else "", "blocked": blocked}
 
 
+# Returns: What web search on API key ``connection`` costs and when it is used, in words.
+def _paid_words(connection: str) -> str:
+    from harness.providers.search import key_search
+
+    return (f"{key_search.words(connection)}, billed to this key, used only when no connected plan "
+            "can search and Paid web search is on")
+
+
 # Describes web search on one connection's Model providers card.
 # Returns: {"connection", "status", "billing", "selectable", "line", "limits" (how the
 #   run's search limit is kept, routes.enforcement_rows), "check_again" (true only for
@@ -246,8 +259,7 @@ def card(connection: str, rts: Mapping | None = None) -> dict:
     if not r.tool:
         line = f"No web search: {why}."
     elif r.billing == routes.API and r.status == routes.AVAILABLE:
-        line = ("Web search: paid per search, and used only in a run you select it for; "
-                "it counts against that run's API spending cap.")
+        line = f"Web search: {_paid_words(connection)}."
     elif r.available:
         line = f"Web search: {bill}"
         if r.billing == routes.INCLUDED and not r.confirmed_at:
@@ -257,12 +269,12 @@ def card(connection: str, rts: Mapping | None = None) -> dict:
         # (No "Search limit" note: web search has no search limit, 2026-11-20.)
     elif r.status == routes.DISCONNECTED:
         line = (f"Web search, once connected: {bill}" if r.billing == routes.INCLUDED else
-                "Web search, once connected: paid per search, and used only in a run you "
-                "select it for.")
+                f"Web search, once connected: {_paid_words(connection)}.")
     elif r.status == routes.DISABLED:
         line = "Web search: not used while this connection is turned off."
     elif r.status == routes.REFUSED:
-        line = f"Web search is not available: {why}. Check again sends one search."
+        line = f"Web search is not available: {why}." + (
+            " Check again sends one search." if r.billing == routes.INCLUDED else "")
     else:
         line = f"Web search is not available: {why}."
     return {"connection": connection, "status": r.status, "billing": r.billing,
@@ -272,4 +284,5 @@ def card(connection: str, rts: Mapping | None = None) -> dict:
             # best effort (not used under Strict search limits).
             "limits": routes.enforcement_rows(connection),
             # Check again (``refusals.check_again``): only for a refused route.
-            "check_again": r.status == routes.REFUSED}
+            # (A key's is asked again once it is chosen again in Paid web search.)
+            "check_again": r.status == routes.REFUSED and r.billing == routes.INCLUDED}

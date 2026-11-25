@@ -247,6 +247,10 @@ def _search(route: str, name: str, billing: str, auth: Authorization, s, state: 
         why = routes.backend_refusal(route, auth.model)
         if why:
             return Decision(False, route, billing, PAID_SEARCH, f"{name}: {why}", state)
+        if auth.in_run and not auth.approved_usd > 0:
+            # A run's paid search, as any paid request of a run: only with a spending limit.
+            return Decision(False, route, billing, NOT_APPROVED,
+                            "No API spending limit was set for this run.", state)
     why = routes.strict_refusal(route, auth.model, strict=auth.strict)
     if why:
         return Decision(False, route, billing, SEARCH_STRICT, f"{name}: {why}", state)

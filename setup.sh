@@ -60,8 +60,9 @@ first run also downloads the pinned CAD wheels and viewer, which takes a few
 minutes. Run it again at any time: finished steps are kept, and a part that is
 missing or damaged is installed again.
 Catalog entries (the open-source projects Haskap plans with): setup installs
-the most popular ones (by their GitHub stars), saying how many and their total
-size first; entries already installed are kept. Install the others from the
+the most popular ones (by their GitHub stars) and those Haskap's own agents
+need, saying how many and their total size first; entries already installed
+are kept. Install the others from the
 Catalog's Install button, say yes when Haskap asks to install one a plan needs,
 or run ./setup.sh install entry:<id>; ./setup.sh install entries:all installs
 every one. --required-only installs no entry.
@@ -97,13 +98,16 @@ Options (with no command):
   --required-only    install only what Haskap cannot start without (no catalog entry)
   --size SIZE        install exactly one size (what is installed already is kept):
                        light   the model clients (Codex, Claude Code, the Kimi Code CLI, the
-                               GitHub Copilot CLI, Node) and the 10 most popular catalog entries
+                               GitHub Copilot CLI, Node), the 10 most popular catalog entries
+                               that need only a model connection, the entries Haskap's own
+                               agents need, and voice input with its lightest speech model
                        medium  also the popular catalog entries, the document readers and
                                tool search
                        full    every catalog entry, also the CAD tools, offline LaTeX,
                                Graphviz and Mermaid
                      config/install_sizes.json says each one's size. Without --size, setup
-                     installs every tool and the popular catalog entries.
+                     installs every tool, the popular catalog entries and those Haskap's
+                     own agents need.
   --restart          restart a running Haskap for this checkout when it is idle
 EOF
 }

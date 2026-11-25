@@ -112,3 +112,19 @@ def test_an_nvidia_card_is_seen_from_the_pci_devices(tmp_path):
     assert hardware._nvidia_listed(tmp_path)
     (dev / "vendor").write_text("0x1002\n")
     assert not hardware._nvidia_listed(tmp_path)
+
+
+# The parsers of the pinned vLLM 0.33.0 (vllm/tool_parsers/__init__.py and vllm/reasoning/
+# __init__.py of its wheel) a pinned model may name: without a tool parser, vLLM gives a model's
+# tool call back as text and an agent never runs it.
+VLLM_TOOL_PARSERS = {"qwen3_coder", "qwen3_xml", "qwen3_json", "hermes", "openai", "granite4"}
+VLLM_REASONING_PARSERS = {"qwen3", "openai_gptoss"}
+
+
+@pytest.mark.parametrize("m", [m for m in MODELS if m.runtime == "vllm"],
+                         ids=[m.id for m in MODELS if m.runtime == "vllm"])
+def test_each_vllm_model_names_the_parsers_of_its_tool_calls_and_reasoning(m):
+    assert m.tool_parser in VLLM_TOOL_PARSERS, m.id
+    assert m.reasoning_parser in VLLM_REASONING_PARSERS, m.id
+    want = ("openai", "openai_gptoss") if m.id.startswith("gpt-oss") else ("qwen3_coder", "qwen3")
+    assert (m.tool_parser, m.reasoning_parser) == want, m.id

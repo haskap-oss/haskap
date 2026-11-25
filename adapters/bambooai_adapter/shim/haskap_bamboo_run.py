@@ -141,7 +141,7 @@ def write_figures(messages: list[dict], folder: Path) -> list[str]:
             (folder / f"figure-{n}.png").write_bytes(
                 pio.to_image(fig, format="png", width=1200, height=800, scale=1))
             out.append(f"figure-{n}.png")
-        except Exception as exc:  # noqa: BLE001 - the figure is kept as JSON; said why
+        except Exception as exc:
             print(f"figure {n} could not be drawn as PNG: {type(exc).__name__}: {exc}",
                   file=sys.stderr)
     return out

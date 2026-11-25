@@ -42,7 +42,9 @@ def test_its_manifest_is_an_own_client_pentest_agent():
     assert p.outputs[1].required is False
     assert p.check is not None
     assert m.risk.tier == "R3"
-    assert m.controls["risky_commands"] == "no-commands"
+    # Its containers' commands are each checked by the engine Haskap gives it: never "no-commands",
+    # with which the engine has no check to ask and refuses them all.
+    assert m.controls["risky_commands"] == "environment-shim"
     assert m.compute.gpu == "none"
     assert m.network.target == "app"
 
@@ -210,3 +212,38 @@ def test_the_old_buggy_argv_would_be_rejected():
         parser.parse_args(["-t", "http://localhost:9090", "-n", "-m", "openai/gpt-5.5"])
     with pytest.raises(SystemExit):
         parser.parse_args(["-t", "http://localhost:9090", "-n", "--max-budget-usd", "0"])
+
+
+# The forwarder a container's command starts through finds a bare program name ("sh") on the
+# PATH there, as the container's own start would.
+def test_a_bare_program_name_is_found_by_the_forwarder(tmp_path):
+    import contextlib
+    import os
+    import signal
+    import socket
+    import subprocess
+    import sys
+
+    from harness.subscription import claude_code
+
+    way = tmp_path / "way.sock"
+    with socket.socket(socket.AF_UNIX) as srv, socket.socket() as s:
+        srv.bind(str(way))
+        srv.listen(1)
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+        s.close()
+        out = tmp_path / "said"
+        # Its relay runs on after the command, as a child with a session of its own: found by
+        # its own command line and ended here, never by a group (the worker's is this test's).
+        proc = subprocess.Popen([sys.executable, "-I", str(claude_code.FORWARD), str(port),
+                                 str(way), "--", "sh", "-c", f"echo started > {out}"],
+                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL)
+        assert proc.wait(timeout=30) == 0
+    assert out.read_text().strip() == "started"
+    for d in os.listdir("/proc"):
+        with (contextlib.suppress(OSError, ValueError),
+              open(f"/proc/{d}/cmdline", "rb") as fh):
+            if str(way).encode() in fh.read().split(b"\0"):
+                os.kill(int(d), signal.SIGKILL)

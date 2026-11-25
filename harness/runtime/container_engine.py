@@ -48,7 +48,6 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from harness.runtime import container, jail, memory_limit
-from harness.runtime.run_env import subprocess_env
 
 # The API version Haskap reports; docker-py uses it verbatim as the path prefix. 1.44 is new
 # enough for Mounts (>= 1.30) and exec WorkingDir (>= 1.35) that Strix sends.
@@ -430,6 +429,11 @@ class Engine:
             base += [*jail.setenv(k, v)]
         for k, v in env.items():
             base += [*jail.setenv(k, v)]
+        # Its /tmp is kept from one exec to the next, as a container's is (Strix puts a program
+        # of its own there, then runs it): the overlay's own, where a copied-in file goes too.
+        tmp = c.work / "upper" / "tmp"
+        tmp.mkdir(parents=True, exist_ok=True)
+        base += ["--bind", str(tmp), "/tmp"]
         for src, tgt, ro in c.binds:
             base += [("--ro-bind" if ro else "--bind"), str(src), tgt]
         for group in self.covers:
@@ -498,7 +502,10 @@ class Engine:
         watch = memory_limit.Watch(unit, self.memory_mb)
         try:
             p = subprocess.Popen([*memory_limit.argv(self.memory_mb, unit), *argv],
-                                 env={**subprocess_env(harness_tools=False),
+                                 # Nothing of this process's environment: the jail's own pid
+                                 # 1 keeps what it was started with, where a command in the
+                                 # container could read it.
+                                 env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin",
                                       **memory_limit.bus_env()},
                                  stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                  stderr=subprocess.PIPE)

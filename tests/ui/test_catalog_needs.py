@@ -1,7 +1,7 @@
 # tests/ui/test_catalog_needs.py
 # Purpose: Checks what the catalog says an entry can't work without and the catalog's order
 #   (harness.ui.catalog_needs, harness.ui.entries_routes card and catalog): a "Needs from you:
-#   ..." for each kind of hard requirement the person gives (a required vendor sign-in: Unity,
+#   ..." for each kind of hard requirement the person gives (a required vendor sign-in: a stand-in,
 #   Steam, Burp Suite; a required account; a licence to accept: the Android SDK) and "This
 #   computer needs ..." for what the computer needs (a GPU; a sandbox need this computer can't
 #   give), each turning into a quiet "✓ ..." once met, with what Haskap truly holds back until it
@@ -28,6 +28,7 @@ from harness.entries import (
     install_queue,
     licence_accept,
     registry,
+    search_service,
     services,
     stars,
     vendor_signins,
@@ -40,7 +41,7 @@ from harness.ui import catalog_needs, entries_routes
 @pytest.fixture
 def world(monkeypatch, tmp_path):
     state = {"signed_in": set(), "accepted": set(), "cannot": {}, "gpu": False,
-             "installed": False}
+             "installed": False, "searching": set()}
     monkeypatch.setattr(install_queue, "state_of", lambda e: {
         "installed": state["installed"], "state": "not_installed",
         "size": {"words": "about 1 GB"}, "job": None})
@@ -60,6 +61,9 @@ def world(monkeypatch, tmp_path):
         return state["cannot"].get(need, "")
 
     monkeypatch.setattr(entries_routes, "_need_blocks", blocks)
+    monkeypatch.setattr(search_service, "plans", lambda rts=None: [
+        {"name": n, "available": n in state["searching"]}
+        for n in ("ChatGPT", "Claude", "Kimi Code", "GLM Coding")])
     monkeypatch.setattr(entries_routes, "support_of", lambda m: [])
     monkeypatch.setattr(entries_routes, "images_of", lambda m: None)
     return state
@@ -72,38 +76,44 @@ def _needs(entry_id):
 # A required vendor sign-in is a "Needs from you: ..." in plain words, holding back a plan that
 # uses it; once the vendor's marker says signed in it is a quiet "✓ ...", still a need. An
 # optional one (Impeccable) is none.
-def test_a_required_sign_in_says_so_until_signed_in(world):
-    assert _needs("unity") == [{
-        "kind": "signin", "from_you": True, "text": "Needs from you: a Unity account",
-        "thing": "A Unity account", "met": False, "done": "✓ Unity account connected",
-        "until": "Haskap won't start a plan that uses Unity until this is done."}]
-    assert [n["text"] for n in _needs("steamcmd")] == ["Needs from you: a Steam account"]
-    (burp,) = _needs("burp-suite")
-    assert burp["text"] == "Needs from you: a Burp Suite licence"
-    assert burp["done"] == "✓ Signed in to Burp Suite"
-    world["signed_in"].add("unity")
-    (n,) = _needs("unity")
-    assert n["met"] and n["done"] == "✓ Unity account connected"
+def test_a_required_sign_in_says_so_until_signed_in(world, monkeypatch):
+    from tests.support import vendor_standin as vs
+
+    vs.listed(monkeypatch)
+    assert _needs(vs.ID) == [{
+        "kind": "signin", "from_you": True, "text": "Needs from you: an Example account",
+        "thing": "An Example account", "met": False, "done": "✓ Example account connected",
+        "until": "Haskap won't start a plan that uses Example Vendor until this is done."}]
+    world["signed_in"].add(vs.ID)
+    (n,) = _needs(vs.ID)
+    assert n["met"] and n["done"] == "✓ Example account connected"
     assert _needs("impeccable") == []
 
 
 # What the box says is held back is what Haskap really does: a plan with a step whose required
 # sign-in is not done does not start (harness.ui.plan_runs: vendor_signins.blocker).
 def test_the_sign_in_line_matches_the_plan_blocker(world):
-    assert vendor_signins.blocker(registry.get("unity")) == "Sign in to Unity first."
-    world["signed_in"].add("unity")
-    assert vendor_signins.blocker(registry.get("unity")) == ""
+    from tests.support import vendor_standin as vs
+
+    e = vs.entry()
+    assert vendor_signins.blocker(e) == "Sign in to Example first."
+    world["signed_in"].add(vs.ID)
+    assert vendor_signins.blocker(e) == ""
 
 
-# A licence to accept before it is installed: said until accepted, then quiet.
+# A licence to accept before it is installed: said until accepted, then quiet. Android Skills'
+# is the Android SDK's (the vendor program it needs), said as that program's.
 def test_a_licence_to_accept(world):
-    (n,) = _needs("android-sdk")
+    (n,) = _needs("android-skills")
     assert n == {"kind": "licence", "from_you": True,
                  "text": "Needs from you: accept the Android SDK licence",
                  "thing": "Accept the Android SDK licence", "met": False,
                  "done": "✓ Android SDK licence accepted",
-                 "until": "Haskap won't install Android SDK until its licence is accepted."}
+                 "until": ("Haskap won't install Android Skills until the Android SDK licence "
+                           "is accepted.")}
     world["accepted"].add("android-sdk")
+    assert _needs("android-skills")[0]["met"] is True
+    # Under the id it replaced, the same card.
     assert _needs("android-sdk")[0]["met"] is True
 
 
@@ -173,26 +183,75 @@ def test_a_feature_need_is_an_optional_line_not_a_need(world):
     assert c["feature_needs"] == [{
         "kind": "feature", "accounts": ["telegram", "discord", "slack"], "met": False, "done": "",
         "text": "Messaging from your phone needs a Telegram bot, Discord bot or Slack app",
-        "without": "Hermes works without it", "state": "", "setup": "connect"}]
+        "without": "Hermes works without it", "state": "", "setup": "connect"}, {
+        "kind": "feature", "accounts": [], "met": False, "done": "", "state": "", "setup": "plan",
+        "bills": False,
+        "text": ("Web search needs a ChatGPT, Claude, Kimi Code or GLM Coding plan, or paid web "
+                 "search on an Anthropic, GLM, Kimi, OpenAI or OpenRouter key"),
+        "without": "Hermes works without it"}]
     accounts.save("telegram", {"TELEGRAM_BOT_TOKEN": "stand-in-0000"})
-    (f,) = entries_routes.card(hermes)["feature_needs"]
+    f = entries_routes.card(hermes)["feature_needs"][0]
     assert not f["met"] and f["setup"] == "choose" and f["state"] == (
         "Telegram bot is set up, but nobody is allowed to use it yet; it starts once you choose "
         "who may.")
     accounts.save("telegram", {"TELEGRAM_BOT_TOKEN": "stand-in-0000",
                                "TELEGRAM_ALLOWED_USERS": "12345"})
-    (f,) = entries_routes.card(hermes)["feature_needs"]
+    f = entries_routes.card(hermes)["feature_needs"][0]
     assert f["met"] and f["done"] == "✓ Messaging from your phone: Telegram bot connected"
     assert f["state"] == "It runs once Hermes is installed." and f["setup"] == ""
     world["installed"] = True
-    (f,) = entries_routes.card(hermes)["feature_needs"]
+    f = entries_routes.card(hermes)["feature_needs"][0]
     assert f["state"] == "Haskap starts it on its own; its Setup says whether it is answering."
     assert "running" not in f["state"] and f["setup"] == ""
     point = next(p for p in hermes.manifest.entry_points if getattr(p, "service", False))
     world["services_doc"] = {"services": {services._key("hermes-agent", point.id): {"on": False}}}
-    (f,) = entries_routes.card(hermes)["feature_needs"]
+    f = entries_routes.card(hermes)["feature_needs"][0]
     assert f["state"] == "It is turned off in its Setup, so it isn't running."
     assert f["setup"] == "turn_on"
+
+
+# What searches the web through Haskap (network.search: haskap), and nothing else, says which plans
+# and keys can search, from the search routes themselves; met once one is connected, saying which. Vane,
+# which does nothing without search, says so and is not called optional; it is no hard need.
+def test_what_searches_says_which_plans_can(world):
+    line = ("Web search needs a ChatGPT, Claude, Kimi Code or GLM Coding plan, or paid web search "
+            "on an Anthropic, GLM, Kimi, OpenAI or OpenRouter key")
+    for i, e in registry.entries().items():
+        found = [f for f in entries_routes.card(e)["feature_needs"] if "Web search" in f["text"]]
+        assert bool(found) == (e.manifest.network.search == "haskap"), i
+        if found:
+            assert found[0]["text"] == line and found[0]["setup"] == "plan", i
+            assert found[0].get("optional") is not False, i
+    gptr = entries_routes.card(registry.get("gpt-researcher"))
+    assert gptr["feature_needs"][0]["without"] == "GPT Researcher works without it"
+    assert gptr["needs"] == []
+    world["searching"] |= {"Claude", "GLM Coding"}
+    [f] = entries_routes.card(registry.get("gpt-researcher"))["feature_needs"]
+    assert f["met"] and f["setup"] == ""
+    assert f["done"] == "✓ Web search: Claude or GLM Coding plan connected"
+
+
+# The plans that can search are the search routes' own (harness.providers.search.routes), each by
+# its plan's name; one counts only while it is connected and can search, and connections that
+# cannot be read count as none.
+def test_the_plans_that_can_search_are_the_search_routes(monkeypatch):
+    from harness.providers import accounts as connections
+    from harness.providers import plan_names
+    from harness.providers.search import routes
+
+    none = search_service.plans({})
+    assert [p["name"] for p in none] == [plan_names.PROVIDER[c] for c in routes.SUBSCRIPTION_ROUTES]
+    assert not any(p["available"] for p in none)
+    monkeypatch.setattr(routes, "SUBSCRIPTION_ROUTES", (routes.CLAUDE,))
+    monkeypatch.setattr(routes, "route_for", lambda c, rts=None: SimpleNamespace(
+        available=c == routes.CLAUDE))
+    assert search_service.plans({}) == [{"name": "Claude", "available": True}]
+
+    def unreadable():
+        raise OSError("unreadable")
+
+    monkeypatch.setattr(connections, "routes", unreadable)
+    assert search_service.plans() == [{"name": "Claude", "available": False}]
 
 
 # The order: no requirement first by stars, then those with one by stars, a met one too; those
@@ -204,23 +263,24 @@ def test_order_puts_requirements_last(monkeypatch):
     assert catalog_needs.order(["a", "b", "c", "d", "e"], needy) == ["c", "a", "d", "b", "e"]
 
 
-# On the real catalog: in the Games group Unity has more stars than Game Dev Skills yet comes
-# after every entry that needs nothing, signed in or not; the Android SDK and SteamCMD with it.
+# On the real catalog (with the stand-in of a required sign-in): in the Games group Android Skills
+# has more stars than Game Dev Skills yet comes after every entry that needs nothing, with the
+# stand-in and SteamCMD, signed in or not.
 def test_the_catalog_orders_each_group(world, monkeypatch):
-    counts = {"gamedev-skills": 9_000, "godogen": 7_000, "godot-ai": 3_000, "unity": 90_000,
-              "android-sdk": 50_000, "steamcmd": 10}
+    from tests.support import vendor_standin as vs
+
+    vs.listed(monkeypatch)
+    counts = {"gamedev-skills": 9_000, "godogen": 7_000, "godot-ai": 3_000, vs.ID: 90_000,
+              "android-skills": 50_000}
     monkeypatch.setattr(stars, "count", lambda i: counts.get(i, 100))
     for signed in (False, True):
         if signed:
-            world["signed_in"].add("unity")
+            world["signed_in"].add(vs.ID)
         cat = entries_routes.catalog()
         games = next(g for s in cat["shelves"] if s["id"] == "games" for g in s["groups"]
                      if g["id"] == "games")
-        assert games["entries"] == ["gamedev-skills", "godogen", "godot-ai", "unity",
-                                    "android-sdk", "steamcmd"], signed
-        code = next(g for s in cat["shelves"] if s["id"] == "secure" for g in s["groups"]
-                    if g["id"] == "code")
-        assert code["entries"][-1] == "burp-suite"
+        assert games["entries"] == ["gamedev-skills", "godogen", "godot-ai",
+                                    "claude-code-game-studios", vs.ID, "android-skills"], signed
         cards = {c["id"]: c for c in cat["entries"]}
         for s in cat["shelves"]:
             for g in s["groups"]:

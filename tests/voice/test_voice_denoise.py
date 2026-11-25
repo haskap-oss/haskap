@@ -29,7 +29,7 @@ from tests.voice import clips
 
 @pytest.fixture
 def world(tmp_path, monkeypatch):
-    decl = runtime.declared()
+    decl = runtime.section()
     hub = tmp_path / "hub" / "resolve" / "r1"
     (hub / "onnx").mkdir(parents=True)
     body = b"gtcrn weights " * 4000
@@ -352,6 +352,8 @@ def test_the_routes_switch(world):
     assert code == 200 and body["denoise"]["on"] is True
     code, body = _call({"op": "denoise", "on": False})
     assert code == 200 and body["denoise"]["on"] is False
+    # The download the switch started has ended, so there is none to cancel.
+    _until(lambda: not denoise.download_state())
     assert _call({"op": "denoise_cancel"})[0] == 409
 
 

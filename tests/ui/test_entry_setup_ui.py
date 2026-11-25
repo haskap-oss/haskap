@@ -24,6 +24,7 @@ import pytest
 from harness.entries import accounts, homes, install_queue, setup
 from harness.runtime import confine
 from tests.journeys.test_ui_journey import CAN, CHROME, WHY
+from tests.planning.test_team_tree_ui import Exited
 from tests.ui.test_entry_run_ui import _page
 
 pytestmark = [pytest.mark.browser,
@@ -82,7 +83,8 @@ def test_an_uninstalled_entry_shows_no_setup_and_settings_no_row(journey, tmp_pa
                     facts: [...s.querySelectorAll('[data-part=catalog-credit] dt')].map(d => d.textContent),
                     text: s.innerText}""")
         assert not got["setup"] and got["facts"] == ["Pinned version", "Licence", "Made by",
-                                                     "Risk", "Optional", "Accounts"], got
+                                                     "Risk", "Optional", "Requests per run",
+                                                     "Accounts"], got
         # Its accounts are named before it is installed: its gateway's bots in the Optional row
         # (Setup has them once it is installed), the other optional ones on one quiet line.
         assert ("Messaging from your phone needs a Telegram bot, Discord bot or Slack app. Hermes "
@@ -101,6 +103,13 @@ def test_an_uninstalled_entry_shows_no_setup_and_settings_no_row(journey, tmp_pa
 def test_an_installed_entry_shows_its_setup_and_connects_an_account(journey, tmp_path,
                                                                     monkeypatch):
     _installed(monkeypatch, tmp_path)
+    # Connecting a service's account starts its run in the background: recorded, not run.
+    from harness.runtime import child_reaper
+
+    monkeypatch.setattr(child_reaper, "watch", lambda proc: None)
+    started: list[list[str]] = []
+    monkeypatch.setattr(journey["state"], "host_spawn",
+                        lambda argv, **kw: started.append(list(argv)) or Exited(), raising=False)
     page = _page(journey, tmp_path)
     try:
         page.js("location.hash = '#catalog/hermes-agent'; return 1")
@@ -211,7 +220,8 @@ def test_the_connect_in_place_opens_the_connect_pop_up(journey, tmp_path, monkey
         page.close()
 
 
-# An entry that asks for a licence to be accepted before it is installed (the Android SDK):
+# An entry that asks for a licence to be accepted before it is installed (Android Skills, for the
+# Android SDK it needs):
 # its card's Install says to read it, its pop-up's Setup shows the licence text with Accept
 # before it is installed, and Accept records who accepted it and when (shown in place).
 def test_a_licence_is_read_and_accepted_before_install(journey, tmp_path, monkeypatch):
@@ -223,7 +233,7 @@ def test_a_licence_is_read_and_accepted_before_install(journey, tmp_path, monkey
                                                               "state": "not_installed"})
     page = _page(journey, tmp_path)
     try:
-        page.js("location.hash = '#catalog/android-sdk'; return 1")
+        page.js("location.hash = '#catalog/android-skills'; return 1")
         page.js(POP + " await until(() => document.querySelector('[data-part=entry-setup-licence]'),"
                 " 15000); return 1")
         got = page.js("""const g = document.querySelector('[data-part=entry-setup-licence]');
@@ -237,7 +247,8 @@ def test_a_licence_is_read_and_accepted_before_install(journey, tmp_path, monkey
             return 1""")
         who = page.js("return document.querySelector('[data-part=entry-licence-who]').textContent")
         assert who.startswith("Accepted by ") and " on " in who, who
-        assert licence_accept.accepted(registry.get("android-sdk"))
+        assert licence_accept.accepted(registry.get("android-skills"))
+        assert licence_accept.accepted(registry.requirement("android-sdk"))
         assert not page.errors, page.errors
     finally:
         page.close()

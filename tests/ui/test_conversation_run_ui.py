@@ -138,7 +138,9 @@ def test_a_plan_started_in_a_conversation_stays_in_it(journey, tmp_path, monkeyp
         # An old run page's address opens the conversation with the run's panel.
         page.js(f"location.hash = '#entryrun/{rid}';"
                 f" await until(() => location.hash === '#planner/{cid}/workflow'"
-                "   && document.querySelector('[data-part=run-side]:not([hidden]) [data-part=entry-run-graph]'), 30000); return 1")
+                "   && document.querySelector('[data-part=run-side]:not([hidden]) [data-part=entry-run-graph]')"
+                # (The panel opens at once; the strip is drawn once the run has been read.)
+                "   && (document.querySelector('[data-part=run-strip]') || {}).innerText, 30000); return 1")
         old = page.js(STRIP)
         assert old["side"] and old["strip"], old
         # Dark, then a phone: the panel is a full-screen sheet with Close.

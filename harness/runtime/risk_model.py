@@ -243,9 +243,11 @@ def small_model(route: str, model: str) -> str:
 # Returns: (path, body) of the one request asking ``bare`` for a verdict on ``data`` (the
 #   encoded risk packet): Chat Completions for a plan answered by its own client
 #   (``rehosted``), else the first protocol the route's adapter speaks of Messages and Chat
-#   Completions.
+#   Completions; a Chat Completions request asks for reasoning ``effort`` when one is given
+#   (Adapter.brief_effort).
 # Errors: RiskModelError when the route speaks neither.
-def _request(route: str, bare: str, data: str, rehosted: bool) -> tuple[str, dict]:
+def _request(route: str, bare: str, data: str, rehosted: bool,
+             effort: str = "") -> tuple[str, dict]:
     from harness import providers
     from harness.providers import wire
 
@@ -261,7 +263,8 @@ def _request(route: str, bare: str, data: str, rehosted: bool) -> tuple[str, dic
         return "/chat/completions", {
             "model": bare, "max_tokens": MAX_ANSWER_TOKENS,
             "messages": [{"role": "system", "content": system},
-                         {"role": "user", "content": user}]}
+                         {"role": "user", "content": user}],
+            **({"reasoning_effort": effort} if effort and not rehosted else {})}
     raise RiskModelError(f"the safety check cannot ask a model on {route}")
 
 
@@ -313,6 +316,11 @@ def _post(url: str, token: str, body: dict, timeout: float):
         return exc.code, None
 
 
+# A request the server refused (400) for the reasoning effort it asked for.
+class _Refused(Exception):
+    pass
+
+
 class RunConnectionCaller:
     """A RiskChecker model_caller on the run's own connection, through the run's proxy.
 
@@ -342,15 +350,30 @@ class RunConnectionCaller:
         data = message_for(packet)[len(INSTRUCTIONS):]
         return await asyncio.to_thread(self._ask, data)
 
+    # Asks for the verdict on ``data``; on a route whose server may refuse an effort
+    # (Adapter.brief_effort), asked again with the next one when it answers 400.
     def _ask(self, data: str) -> dict:
-        from harness.entries import rehost, support
+        from harness import providers
 
         if self.state is None or not self.base_url:
             raise RiskModelError("the run has no model proxy for the safety check")
+        a = providers.adapter(self.route)
+        efforts = tuple(a.brief_effort) if a is not None and a.brief_effort else ("",)
+        for i, effort in enumerate(efforts):
+            try:
+                return self._ask_once(data, effort)
+            except _Refused:
+                if i == len(efforts) - 1:
+                    raise RiskModelError("the safety model's request failed: status 400") from None
+        raise RiskModelError("the safety model's request failed")
+
+    def _ask_once(self, data: str, effort: str) -> dict:
+        from harness.entries import rehost, support
+
         bare = self.model.split("/", 1)[1] if "/" in self.model else self.model
         connection = support.connection_of(self.route)
         plan = connection if connection in rehost.PLANS else ""
-        path, body = _request(self.route, bare, data, bool(plan))
+        path, body = _request(self.route, bare, data, bool(plan), effort)
         token, gid = self.state.mint(
             role=RUN_ROLE, entry_id=f"{RUN_ROLE}:{self.agent or 'agent'}", adapter=self.route,
             call_id=self.call_id, ttl=self.timeout + 30, rehost=plan)
@@ -369,6 +392,8 @@ class RunConnectionCaller:
                     "requests": int(ended["requests"]),
                     "reason": ("expired" if ended["expired"]
                                else "finished" if answered else "failed")})
+        if status == 400 and effort:
+            raise _Refused
         if status != 200 or call is None or call.status != 200:
             why = (call.reason if call is not None else "") or f"status {status}"
             raise RiskModelError(f"the safety model's request failed: {why[:300]}")

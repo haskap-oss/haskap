@@ -274,7 +274,7 @@ def main(argv: list[str] | None = None) -> int:
 
         try:
             calendar = get_calendar(conf["calendar"])
-        except Exception as exc:  # noqa: BLE001 - exchange-calendars' own error for a name
+        except Exception as exc:
             raise Refused(f"calendar: {conf['calendar']} is not a known calendar ({exc})") \
                 from None
         first, last = stage(files, work / "csv" / "daily", calendar)

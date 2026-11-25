@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import time
 
@@ -101,16 +102,21 @@ def test_the_sandbox_has_only_its_installation_and_its_account_folder(standin, m
 def test_a_window_sign_in_is_given_the_persons_screen_or_says_it_cannot(standin, monkeypatch,
                                                                        tmp_path):
     _inst, seen = standin
-    unity = registry.get("unity")
+    # A vendor whose sign-in is a window of its own (Impeccable's account, made a window here:
+    # no listed entry signs in with one since Unity was removed).
+    imp = _impeccable()
+    pack = imp.manifest.pack.model_copy(update={"account": imp.manifest.pack.account.model_copy(
+        update={"signin_how": "window", "vendor": "Windowed"})})
+    windowed = dataclasses.replace(imp, manifest=imp.manifest.model_copy(update={"pack": pack}))
     monkeypatch.delenv("DISPLAY", raising=False)
     monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
-    with pytest.raises(ValueError, match="Unity's window cannot open"):
-        sessions.jailed(unity, "signin")
+    with pytest.raises(ValueError, match="Windowed's window cannot open"):
+        sessions.jailed(windowed, "signin")
     sock = tmp_path / "wayland-7"
     sock.touch()
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
     monkeypatch.setenv("WAYLAND_DISPLAY", "wayland-7")
-    sessions.jailed(unity, "signin")
+    sessions.jailed(windowed, "signin")
     spec = seen[-1]
     assert ("--ro-bind", str(sock), str(sock)) in spec.mounts
     assert ("--setenv", "WAYLAND_DISPLAY", str(sock)) in spec.mounts
@@ -164,9 +170,6 @@ def test_the_routes_start_answer_and_refuse(standin, monkeypatch):
     h = H()
     assert routes.get(h, "/api/entry-signin/impeccable", {}) and h.out[1]["state"] == "idle"
     assert routes.post(h, "/api/entry-signin/gitleaks", {}) and h.out[0] == 404
-    # Steam asks its account name first: refused without one, nothing started.
-    assert routes.post(h, "/api/entry-signin/steamcmd", {"answer": "a b"}) and h.out[0] == 409
-    assert "Steam account name" in h.out[1]["error"]
     assert routes.post(h, "/api/entry-signin/impeccable", {}) and h.out[0] == 200
     _until("impeccable", lambda v: v["secret"])
     assert routes.post(h, "/api/entry-signin/impeccable/answer", {"text": "nope"})

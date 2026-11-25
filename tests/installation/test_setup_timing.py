@@ -27,7 +27,7 @@ def test_a_default_run_installs_the_popular_entries_and_required_only_none(
     monkeypatch.setattr(install, 'missing_required', lambda found: [])
     assert setup_cli._run(args()) == 0
     assert entries_asked == [[setup_cli.ENTRIES_POPULAR]]
-    assert 'Setup installs the ' in capsys.readouterr().out
+    assert "those Haskap's own agents need" in capsys.readouterr().out
     entries_asked.clear()
     assert setup_cli._run(args(required_only=True)) == 0
     assert entries_asked == []

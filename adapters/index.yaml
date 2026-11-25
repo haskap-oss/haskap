@@ -23,27 +23,28 @@ entries:
   - ui-ux-pro-max
   - impeccable
   - devops-skills
+  - matt-pocock-skills
+  - agent-skills
+  - modern-web-guidance
   # software / teams
   - bernstein
   - ralph-orchestrator
   - gascity
+  - crewai
   # software / testing
   - playwright-test
   - browser-use
   - pynguin
   - mutmut
   # content / video
-  - manim
   - motion-canvas
   - hyperframes
-  - moneyprinter-turbo
   - mlt
   - auto-editor
   - vhs
   - videolingo
   # content / audio
   - kokoro-onnx
-  - podcastfy
   - strudel
   # content / slides
   - ppt-master
@@ -61,19 +62,16 @@ entries:
   - marketing-skills
   - claude-seo
   - anthropic-skills
-  - humanizer
   # games
   - godogen
   - godot-ai
   - gamedev-skills
-  - unity
-  - android-sdk
-  - steamcmd
+  - android-skills
   - blender-mcp
   - text-to-cad
+  - claude-code-game-studios
   # research
   - gpt-researcher
-  - vane
   - paper-qa
   - scientific-skills
   - scientific-writer
@@ -102,7 +100,6 @@ entries:
   - bandit
   - trail-of-bits-skills
   - codeql
-  - burp-suite
   - osv-scanner
   - syft
   - trivy
@@ -111,6 +108,7 @@ entries:
   - zaproxy
   - strix
   - rea
+  - claude-bughunter
   # quality
   - vale
   - markdownlint-cli2
@@ -121,3 +119,14 @@ entries:
   - lighthouse-ci
   - axe-core
   - pr-agent
+# Vendors' programs that entries above need (pack.requires): each has its own manifest, pins,
+# licence and installation, installed with the entry that needs it, and is no
+# card, step or run of its own.
+requirements:
+  # Google's Android SDK with Temurin JDK 17: Android Skills', and Game Dev Skills' Godot exports.
+  - android-sdk
+# Entries that were replaced: what was saved under the old id is the new entry's. (An entry
+# removed with no replacement, Unity on 2026-11-24, is named nowhere: what was saved with it
+# says it is not in the catalog.)
+replaced:
+  android-sdk: android-skills

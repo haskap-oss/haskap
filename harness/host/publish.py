@@ -313,7 +313,7 @@ def credits(run_dir: Path) -> list[dict]:
         if eid in seen:
             continue
         try:
-            m = registry.get(eid).manifest
+            m = registry.ran(eid).manifest
             row = {"name": m.name, "repo": m.upstream.repo, "licence": m.upstream.licence,
                    "version": m.upstream.tag or (m.upstream.commit or "")[:12]}
         except (ValueError, AttributeError):

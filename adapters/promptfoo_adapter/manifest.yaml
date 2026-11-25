@@ -34,6 +34,9 @@ install:
   method: npm-ci
   lockfile: package-lock.json
   node: "24.21.0"
+  # Its libsql and esbuild natives are this platform's optional packages (they are
+  # optional so npm ci on a Mac skips the Linux ones and takes its own).
+  optional_packages: true
   extra:
     linux-x64:
       - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-x64.tar.xz

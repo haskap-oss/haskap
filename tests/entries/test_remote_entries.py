@@ -259,6 +259,7 @@ def test_it_runs_on_a_saved_machine_and_its_outputs_are_checked_here(machine, tm
 # refused, and what only that path adds (a display there, the limits there).
 MODEL_ENTRIES = {
     "bernstein": "anthropic/claude-haiku-4-5",
+    "crewai": "anthropic/claude-haiku-4-5",
     "ralph-orchestrator": "anthropic/claude-haiku-4-5",
     "blender-mcp": "anthropic/claude-haiku-4-5",
     "godogen": "anthropic/claude-haiku-4-5",

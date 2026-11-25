@@ -30,6 +30,11 @@
 # POST /api/catalog/<entry id>/install  queues its installation (202 its job; 409 no room, or
 #                                       an entry this computer cannot run: install_block)
 # POST /api/catalog/<entry id>/uninstall  removes its installation (200; 409 refused, said why)
+# POST /api/catalog/leftovers/<id>/remove  removes what is left installed of an entry the catalog
+#                                       no longer has (install_queue.remove_leftover,
+#                                       harness.entries.leftovers; 409 refused)
+# GET  /api/request-limit              Settings > Models: model requests per run, for every entry
+# POST /api/request-limit {entry, value, confirm}  saves it, or one entry's ("" for every entry)
 # GET  /api/approval-mode              Settings > Approval
 # POST /api/approval-mode {mode}       saves it
 # GET  /api/run/<id>/results           what the run's entries produced, with each viewer
@@ -267,7 +272,15 @@ def support_of(m) -> list[dict]:
 #   harness.ui.catalog_needs.needs_of), and what one of its features needs, with where that
 #   feature is (feature_needs: catalog_needs.feature_needs_of).
 def card(e) -> dict:
-    from harness.entries import areas, install, install_queue, needs, services
+    from harness.entries import (
+        areas,
+        install,
+        install_queue,
+        needs,
+        packs,
+        search_service,
+        services,
+    )
     from harness.haskap_agents.catalog_view import pinned_url
     from harness.ui import catalog_needs
 
@@ -287,9 +300,12 @@ def card(e) -> dict:
     # Whether the person left each of its services on (its Turn off / Turn on in Setup).
     on = {p.id: services.choice(m.id, p.id)["on"] for p in m.entry_points
           if getattr(p, "service", False) and getattr(p, "service_accounts", ())}
+    ways = search_service.ways() if m.network.search == "haskap" else {"plans": ()}
     return {"id": m.id, "name": m.name, "summary": " ".join(m.summary.split()),
             "outcome": m.outcome, "shelf": m.shelf, "group": m.group or "", "kind": m.kind,
             "area": lic["area"],
+            # How many model requests a run of it may make, for its View workflow.
+            "request_limit": request_limit_of(m),
             "credit": {"repo": m.upstream.repo, "version": m.upstream.tag or m.upstream.commit[:12],
                        "commit": m.upstream.commit, "licence": m.upstream.licence,
                        "licence_line": lic["licence_line"], "allows": lic["allows"],
@@ -304,6 +320,10 @@ def card(e) -> dict:
             # Why Install is off on this computer before it is pressed ("" when it can be
             # installed here), short and in full.
             **blocked,
+            # What runs what, and the vendor's program Haskap gives its agent (packs.run_by), with
+            # that program's own terms (areas.requirement_facts); "" and [] for an entry that
+            # needs none.
+            "run_by": packs.run_by(m), "requires": areas.requirement_facts(m),
             # One "Works best with" line: a GPU it uses when there is one, a companion entry
             # (linked), the person's own programs it uses where installed.
             "works_best": works_best(m),
@@ -328,19 +348,19 @@ def card(e) -> dict:
             # the person connected it (never a value), whether it needs it for its main work,
             # and whether its service bills the person outside the spending limit.
             "accounts": accts,
-            # What it can't work without, each met or not ("Needs from you: a Unity account",
-            # "✓ Unity account connected"), and what one feature of it needs (its gateway's
+            # What it can't work without, each met or not ("Needs from you: a Steam account",
+            # "✓ Steam account connected"), and what one feature of it needs (its gateway's
             # bots), which is not a need of the whole entry (harness.ui.catalog_needs). On a
             # computer of another platform only Install's reason says so, not its sandbox needs.
             "needs": catalog_needs.needs_of(
                 m, signin=signin, licence=licence, accounts=accts,
                 cannot_give=(cannot_give(m) if install.platform_key() in m.platforms else []),
                 gpu_here=needs.gpu_mode(m) == "required" and not _need_blocks("gpu")),
-            "feature_needs": catalog_needs.feature_needs_of(m, accts, installed=installed,
-                                                            on=on),
+            "feature_needs": [*catalog_needs.feature_needs_of(m, accts, installed=installed,
+                                                              on=on, search=ways["plans"], paid=ways),
+                              *companion_needs(m)],
             # What the person confirms before each run of a dual-use entry ("" for none).
             "confirm": " ".join(m.risk.confirm.split())}
-
 
 # Each platform in the person's words.
 PLATFORM_WORDS = {"linux-x64": "Linux (x86-64)", "linux-arm64": "Linux (ARM64)",
@@ -422,23 +442,52 @@ def works_best(m) -> list[dict]:
         out.append({"kind": "gpu", "text": "Uses a GPU when there is one; slower without"})
     pack = m.pack
     for c in (pack.companions if pack is not None else ()):
-        from harness.entries import registry
+        from harness.entries import licence_accept, registry
 
         other = registry.get(c)
-        if other is None:
+        # (One used for one feature is that feature's optional line: companion_needs.)
+        if other is None or pack.companion_uses.get(c):
             continue
-        accept = " with its licence accepted" if other.manifest.install.accept else ""
-        use = pack.companion_uses.get(c, "")
-        out.append({"kind": "companion", "entry": c, "name": other.manifest.name,
-                    "text": (f"{use} needs the {other.manifest.name} entry installed{accept}"
-                             if use else f"The {other.manifest.name} entry, "
-                             f"installed{accept}")})
+        accept = (" with its licence accepted"
+                  if licence_accept.holder(other).manifest.install.accept else "")
+        out.append({"kind": "companion", "entry": other.id, "name": other.manifest.name,
+                    "text": f"The {other.manifest.name} entry, installed{accept}"})
     tools = m.optional_tools
     if tools is not None:
         names = list(tools.names)
         listed = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " or " + names[-1]
         out.append({"kind": "tools", "text": f"Your own {listed}, where installed. "
                     + " ".join(tools.without.split()), "how": " ".join(tools.how.split())})
+    return out
+
+
+# Returns: The optional line of each feature of ``m`` that a companion entry gives
+#   (pack.companion_uses: Game Dev Skills' Android export), as catalog_needs.feature_needs_of's:
+#   "text" ("Android export needs Android Skills, installed with the Android SDK licence
+#   accepted"), "met" (what it brings is here and its licence accepted), "entry" (the companion's
+#   id, linked to its card), "companion" (its name).
+def companion_needs(m) -> list[dict]:
+    from harness.entries import install, licence_accept, registry
+
+    out = []
+    for c, use in (m.pack.companion_uses.items() if m.pack is not None else ()):
+        other = registry.get(c)
+        if other is None:
+            continue
+        # What it gives a run: the vendor program it needs, else itself.
+        given = install.requirements(other) or (other,)
+        held = licence_accept.holder(other)
+        asks = held.manifest.install.accept is not None
+        met = (all(install.own_installed(x) is not None for x in given)
+               and licence_accept.accepted(other))
+        name = other.manifest.name
+        out.append({"kind": "companion", "entry": other.id, "companion": name,
+                    "text": f"{use} needs {name}, installed"
+                    + (f" with the {held.manifest.name} licence accepted" if asks else ""),
+                    "without": f"{m.name} works without it", "accounts": [], "met": met,
+                    "state": "", "setup": "",
+                    "done": f"✓ {use}: {' and '.join(x.manifest.name for x in given)} installed"
+                    if met else ""})
     return out
 
 
@@ -458,15 +507,17 @@ def billed_words(m) -> str:
             f"{'it' if one else 'them'}.")
 
 
-# Returns: {"title", "accepted"} of the licence entry ``e`` asks to be accepted before it is
+# Returns: {"title", "accepted", "name" (whose licence it is: the vendor program's the entry needs,
+#   Android SDK for Android Skills)} of the licence entry ``e`` asks to be accepted before it is
 #   installed, or None when it asks none.
 def _licence_accept_of(e) -> dict | None:
-    acc = e.manifest.install.accept
+    from harness.entries import licence_accept as accepts
+
+    acc = accepts.holder(e).manifest.install.accept
     if acc is None:
         return None
-    from harness.entries import licence_accept
-
-    return {"title": acc.title, "accepted": licence_accept.accepted(e)}
+    held = accepts.holder(e)
+    return {"title": acc.title, "accepted": accepts.accepted(held), "name": held.manifest.name}
 
 
 # Returns: How manifest ``m`` uses each account it declares, with its status ([] for none).
@@ -480,13 +531,16 @@ def _accounts_of(m) -> list[dict]:
 
 # Returns: GET /api/catalog: {"shelves": [{"id", "title", "short", "blurb", "count", "groups": [{"id",
 #   "title", "entries": [card ids]}] (one group with id "" on a shelf without groups),
-#   "entries": [card ids]}], "entries": [card], "unreadable": [{"id", "why"}]}: the shelves in
-#   their order (harness.entries.shelves), each entry on the shelf and group its manifest names,
+#   "entries": [card ids]}], "entries": [card], "left_behind": [{"id", "name", "installed",
+#   "signin", "bytes", "size"}] (entries no longer in the catalog that left something here:
+#   harness.entries.leftovers), "unreadable": [{"id", "why"}], "replaced": {old id: the entry
+#   that replaced it}}: the shelves in#   their order (harness.entries.shelves), each entry on the shelf and group its manifest names,
 #   each group's entries in the catalog's order (harness.ui.catalog_needs.order): those with no
 #   hard requirement first, then those with one (a sign-in, account, licence or GPU it can't
 #   work without, met or not), each part by GitHub stars, most first (one whose stars were not
 #   read last in its part, in the order adapters/index.yaml lists them).
 def catalog() -> dict:
+    from harness.entries import leftovers, sizes
     from harness.entries import shelves as shelf_defs
     from harness.ui import catalog_needs
 
@@ -506,9 +560,18 @@ def catalog() -> dict:
                         "count": len(on),
                         "groups": groups,
                         "entries": [i for g in groups for i in g["entries"]]})
-    return {"shelves": shelves, "entries": cards,
-            "unreadable": [{"id": i, "why": w[:300]} for i, w in bad.items()]}
+    left = [{**x, "size": sizes.words(x["bytes"])} for x in leftovers.found()]
+    from harness.entries import registry
 
+    try:
+        replaced = registry.replaced()
+    except ValueError:
+        replaced = {}
+    return {"shelves": shelves, "entries": cards, "left_behind": left,
+            "unreadable": [{"id": i, "why": w[:300]} for i, w in bad.items()],
+            # An entry’s old id and the entry that replaced it, so an address saved with the old
+            # one opens the new one.
+            "replaced": replaced}
 
 # Returns: (status, GET /api/catalog/<id>/graph): the entry's own steps with Haskap's ring
 #   around them, as graph.js draws a graph (harness.entries.entry_graph.graph_object), for
@@ -647,7 +710,9 @@ def entry_page(entry_id: str) -> tuple[int, dict]:
     good, bad = _entries()
     if entry_id in bad:
         return 422, {"error": f"This entry could not be read: {bad[entry_id][:300]}"}
-    e = good.get(entry_id)
+    from harness.entries import registry
+
+    e = good.get(registry.current(entry_id))
     if e is None:
         return 404, {"error": "There is no such entry in the catalog."}
     from harness.entries import kinds as artifacts
@@ -676,6 +741,60 @@ def entry_page(entry_id: str) -> tuple[int, dict]:
                  # manifest's exceptions), and what else it declares it refuses (a second
                  # connection, the platforms it runs on): harness.entries.support.
                  "exceptions": exceptions_of(m), "limits": support.declared(m)}
+
+
+# Saves how many model requests a run may make (harness.runtime.request_limit): ``body`` is
+# {"entry": "" for every entry or one's id, "value", "confirm": true for No limit}.
+# Returns: (status, answer).
+def _save_request_limit(handler, body) -> tuple[int, dict]:
+    from harness.runtime import request_limit
+
+    if handler._caller().sandboxed:
+        return 403, {"ok": False, "error": "not for a sandboxed process"}
+    if not isinstance(body, dict) or "value" not in body:
+        return 400, {"ok": False, "error": "Send the limit as an object with its value."}
+    eid = body.get("entry") or ""
+    if eid:
+        e = _entries()[0].get(eid) if isinstance(eid, str) else None
+        if e is None:
+            return 404, {"ok": False, "error": "There is no such entry in the catalog."}
+        if request_limit_of(e.manifest) is None:
+            return 422, {"ok": False, "error": f"{e.manifest.name} calls no model."}
+    out = request_limit.save(body["value"], entry=eid, confirmed=body.get("confirm") is True)
+    if out["ok"] and eid:
+        out["request_limit"] = request_limit_of(e.manifest)
+    return (200 if out["ok"] else 409 if out.get("confirm") else 422), out
+
+
+# Returns: m's request limit as its View workflow shows it: the person's choice for it ("own",
+#   None when it follows the one for every entry, "all"), and what Recommended is for it in words;
+#   None for an entry that calls no model.
+def request_limit_of(m) -> dict | None:
+    from harness.entries import registry
+    from harness.host import modifiers
+    from harness.runtime import request_limit
+
+    if not modifiers._calls_model(m):
+        return None
+    s = request_limit.current()
+
+    def words(x) -> str:
+        if x.limits is None:
+            return "no limit of requests"
+        return f"{x.limits.requests}" + (" for each of its agents' turns"
+                                         if x.limits.per == "agent" else "")
+
+    if m.kind == "skill-pack":
+        hosts = []
+        for hid in m.pack.hosts if getattr(m, "pack", None) else ():
+            h = registry.get(hid)
+            if h is not None:
+                hosts.append(f"{h.manifest.name} {words(h.manifest)}")
+        said = "its host agent's own" + (f" ({', '.join(hosts)})" if hosts else "")
+    else:
+        said = words(m)
+    return {"own": s.entries.get(m.id), "all": s.all, "recommended": said,
+            "min": request_limit.MIN, "max": request_limit.MAX}
 
 
 # Returns: m's exceptions as its page shows them: [{"connection", "compute", "why"}], the
@@ -771,6 +890,11 @@ def get(handler, path: str, query: dict) -> bool:
             return True
         handler._json(*entry_page(eid))
         return True
+    if path == "/api/request-limit":
+        from harness.runtime import request_limit
+
+        handler._json(200, {"settings": request_limit.current().view()})
+        return True
     if path == "/api/approval-mode":
         from harness.runtime import approval_settings
 
@@ -854,6 +978,12 @@ def post(handler, path: str, body: dict) -> bool:
             return True
         handler._json(*install_queue.request(eid))
         return True
+    m = re.match(r"^/api/catalog/leftovers/([^/]+)/remove$", path)
+    if m:
+        from harness.entries import install_queue
+
+        handler._json(*install_queue.remove_leftover(unquote(m.group(1))))
+        return True
     m = re.match(r"^/api/catalog/([^/]+)/uninstall$", path)
     if m:
         from harness.entries import install_queue
@@ -863,6 +993,15 @@ def post(handler, path: str, body: dict) -> bool:
             handler._json(404, {"error": "There is no such entry in the catalog."})
             return True
         handler._json(*install_queue.uninstall(eid, runs_using(handler.state, eid)))
+        return True
+    m = re.match(r"^/api/catalog/([^/]+)/remove-leftover$", path)
+    if m:
+        from harness.entries import leftovers
+
+        handler._json(*leftovers.remove_leftover(unquote(m.group(1))))
+        return True
+    if path == "/api/request-limit":
+        handler._json(*_save_request_limit(handler, body))
         return True
     if path == "/api/approval-mode":
         from harness.runtime import approval_settings

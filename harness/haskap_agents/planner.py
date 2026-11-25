@@ -52,9 +52,11 @@ import time
 from pathlib import Path
 
 from harness.haskap_agents import (
+    activity,
     catalog_view,
     conversation,
     ledger,
+    plan_versions,
     recall,
     run_tools,
     standing,
@@ -296,9 +298,11 @@ def step_machines(raw, steps: list[dict]) -> list[str]:
 
 
 # Puts on each checked step of ``steps`` the model its raw step pins ("model": route/model), so
-#   that step runs on it whatever the run's model and Spread models pick; each checked now: it
-#   must be connected, and the step's agent must be able to use it (harness.host.step_model).
-# Returns: The problems found, with the models that would work instead.
+#   that step runs on it whatever the run's model and Spread models pick; each checked now: a
+#   connection of the person's must offer it (any of its models: _offered, as for the run's own
+#   model), and the step's agent must run on it (harness.entries.support.runs_on).
+# Returns: The problems found, with models that would work instead: those of the connection
+#   asked for, else one of each connection.
 def step_models(raw, steps: list[dict], connected: list[str] | None = None) -> list[str]:
     raw = raw if isinstance(raw, list) else []
     asked = {n: str(s.get("model") or "").strip() for n, s in enumerate(raw, 1)
@@ -307,9 +311,7 @@ def step_models(raw, steps: list[dict], connected: list[str] | None = None) -> l
         return []
     if connected is None:
         try:
-            from harness.haskap_agents import hosting
-
-            connected = hosting.connected_refs(paid=True)
+            connected = _offered()
         except Exception:  # noqa: BLE001 - connections that cannot be read: none known
             connected = []
     problems = []
@@ -317,7 +319,7 @@ def step_models(raw, steps: list[dict], connected: list[str] | None = None) -> l
         want = asked.get(s["n"])
         if not want:
             continue
-        works = [r for r in connected if _entry_speaks(s, r)]
+        works = _instead(want, [r for r in connected if _entry_speaks(s, r)])
         if want not in connected:
             problems.append(f"step {s['n']}: {want} is not one of the connected models; the "
                             "ones this step can use are: " + (", ".join(works) or "none"))
@@ -332,15 +334,30 @@ def step_models(raw, steps: list[dict], connected: list[str] | None = None) -> l
     return problems
 
 
-# Returns: Whether plan step ``s``'s entry can use ``ref`` (True when its entry is not known
-#   here: the run says so if it cannot).
+# Returns: The models of ``works`` to name in place of ``want``: those of its connection (at most
+#   INSTEAD), else the first of each connection.
+INSTEAD = 12
+
+
+def _instead(want: str, works: list[str]) -> list[str]:
+    route = want.split("/", 1)[0] + "/"
+    same = [r for r in works if r.startswith(route)]
+    if same:
+        return same[:INSTEAD]
+    first: dict[str, str] = {}
+    for r in works:
+        first.setdefault(r.split("/", 1)[0], r)
+    return list(first.values())
+
+
+# Returns: Whether plan step ``s``'s entry runs on ``ref`` (harness.entries.support.runs_on;
+#   True when its entry is not known here: the run says so if it cannot).
 def _entry_speaks(s: dict, ref: str) -> bool:
     try:
-        from harness.entries import registry
-        from harness.host import step_model
+        from harness.entries import registry, support
 
         e = registry.get(str(s.get("entry") or ""))
-        return e is None or step_model.speaks(e.manifest, ref)
+        return e is None or support.runs_on(e.manifest, ref)
     except Exception:  # noqa: BLE001 - unknown: let the run say
         return True
 
@@ -353,6 +370,11 @@ class Planner(Conversation):
     #   and "in_trash" while it waits there. The plan keeps its own copy, as it was.
     def view(self) -> dict:
         out = super().view()
+        from harness.entries import registry
+
+        # A plan made before an entry was replaced uses its replacement now, and says so.
+        out["plan"] = registry.renamed(out.get("plan"), note=True)
+        out["workflow"] = registry.renamed_workflow(out.get("workflow"))
         fw = out.get("from_workflow")
         if isinstance(fw, dict):
             with contextlib.suppress(Exception):
@@ -360,12 +382,14 @@ class Planner(Conversation):
 
                 fid = str(fw.get("id") or "")
                 if saved_workflows.get(fid) is None:
-                    fw.update(deleted=True, in_trash=saved_workflows.in_trash(fid) is not None)
-        # The plan's entries whose licence check an answer remembered for the project satisfies
+                    fw.update(deleted=True, in_trash=saved_workflows.in_trash(fid) is not None)        # The plan's entries whose licence check an answer remembered for the project satisfies
         # (the plan card's quiet line, with Forget).
         out["licence_remembered"] = []
         with contextlib.suppress(Exception):
             out["licence_remembered"] = licence_remembered(out)
+        # The earlier versions of its plan, in brief (each read whole by plan_version).
+        out["plan_versions"] = plan_versions.briefs(out)
+        out.pop("plan_history", None)
         return out
 
     def specs(self) -> list[tools.Spec]:
@@ -819,6 +843,11 @@ class Planner(Conversation):
         with self.mu:
             had_own = self.doc.get("workflow_from") == "haskap"
             version = int((self.doc.get("task") or {}).get("version") or 0) + 1
+            # The plan it replaces stays in the chat, read only (harness.haskap_agents.
+            # plan_versions).
+            now = _now()
+            plan_versions.keep(self.doc, now, lambda: activity.view(self.id, self.root)["turns"])
+            self.doc["plan_at"] = now
             self.doc["task"] = {
                 "version": version, "title": title, "goal": goal,
                 "request": self.doc.get("request", ""),
@@ -1575,10 +1604,11 @@ def licence_question(entry_id: str, alternative: str = "",
     if not text:
         return None, (f"{m.id}'s licence ({areas.shown(m.upstream.licence)}) does not limit "
                       "its use: there is nothing to ask")
+    held = areas.limiting(m)
     alt = free_alternative(m, alternative)
     if alternative and alt is None:
         return None, f"{alternative!r} is not a listed entry whose licence is free"
-    allows, limit = areas.terms(m.upstream.licence)
+    allows, limit = areas.terms(held.upstream.licence)
     # (The first answer confirms and names what it uses, "Yes, use CodeQL"; the free
     # alternative, when there is one, is the other clear answer: the run's licence card.)
     if limit == "non-commercial":
@@ -1625,15 +1655,22 @@ def _licence_entries(steps) -> list[str]:
 #   or None: the conversation's own answer first, then the answer remembered for its project
 #   (harness.haskap_agents.licence_memory). A remembered answer counts exactly as one given here.
 def licence_answer(doc: dict, eid: str) -> dict | None:
+    from harness.entries import registry
     from harness.haskap_agents import licence_memory
 
-    got = ((doc.get("setup") or {}).get("licence_use") or {}).get(eid)
-    if isinstance(got, dict):
-        return got
     project = doc.get("project")
     path = str(project.get("path") or "") if isinstance(project, dict) else ""
-    kept = licence_memory.remembered(path, eid) if path else None
-    return {**kept, "remembered": True} if kept is not None else None
+    # An answer given about an entry before it was replaced is about the same licence.
+    ids = (eid, *registry.formerly(eid))
+    used = (doc.get("setup") or {}).get("licence_use") or {}
+    for i in ids:
+        if isinstance(used.get(i), dict):
+            return used[i]
+    for i in ids if path else ():
+        kept = licence_memory.remembered(path, i)
+        if kept is not None:
+            return {**kept, "remembered": True}
+    return None
 
 
 # Returns: The entries of the plan of conversation view ``v`` whose licence check is satisfied by
@@ -1674,7 +1711,7 @@ def licence_problems(doc: dict, steps: list[dict]) -> list[str]:
             continue
         alt = free_alternative(m)
         instead = f" Use {alt.id} instead, or another entry." if alt is not None else ""
-        allows = areas.terms(m.upstream.licence)[0]
+        allows = areas.terms(areas.limiting(m).upstream.licence)[0]
         got = licence_answer(doc, eid)
         if got is None:
             offer = f" and offers {alt.id}, the free alternative" if alt is not None else ""
@@ -1701,21 +1738,21 @@ def licence_blockers(v: dict) -> list[str]:
         m = _manifest(eid)
         if m is None or not areas.question(m):
             continue
-        allows = areas.terms(m.upstream.licence)[0]
+        allows = areas.terms(areas.limiting(m).upstream.licence)[0]
         got = licence_answer(v, eid)
         if got is None:
-            out.append(f"{m.name}'s licence: {allows.lower()}. Haskap has not asked whether "
+            out.append(f"{areas.limiting(m).name}'s licence: {allows.lower()}. Haskap has not asked whether "
                        "this work is within it: ask Haskap to check.")
         elif got.get("answer") not in _ALLOWED:
-            out.append(f"{m.name}'s licence: {allows.lower()}, and you said "
+            out.append(f"{areas.limiting(m).name}'s licence: {allows.lower()}, and you said "
                        f'"{got.get("label")}". Ask Haskap for a plan without it.')
     return out
 
 
 # ---- entries not installed on this computer (harness.entries.install_queue)
 #
-# Setup installs only the popular catalog entries (harness.entries.stars.defaults); each other
-# one is installed when the person wants it, from the Catalog's Install or when Haskap asks. A plan that uses an entry not installed here is
+# Setup installs the popular catalog entries and those Haskap's own agents need
+# (harness.setup_sizes.popular); each other one is installed when the person wants it, from the Catalog's Install or when Haskap asks. A plan that uses an entry not installed here is
 # recorded only once the person answered an install question about it (sets "install", the
 # entry's id), worded here: "Godogen isn't installed yet (about 2.1 GB). Install it?" with
 # "Install it" (the same install as the Catalog's, started at once; the plan's Start waits for
@@ -1849,15 +1886,20 @@ def forget_licence(cid: str, entry: str, *, root: Path | None = None) -> dict:
     if not path or not entry:
         raise AgentError("this conversation has no project to forget a licence answer for")
     try:
-        forgot = licence_memory.forget(path, entry)
+        from harness.entries import registry
+
+        # (Kept under the id it was given for, which the entry may have replaced since.)
+        ids = (entry, *registry.formerly(entry))
+        forgot = [i for i in ids if licence_memory.forget(path, i)]
     except OSError as exc:
         raise AgentError(f"the remembered answer could not be forgotten: {exc}") from exc
     with conv.mu:
         answers = (conv.doc.get("setup") or {}).get("licence_use") or {}
-        mine = answers.get(entry)
-        if isinstance(mine, dict) and mine.get("remembered"):
-            del answers[entry]
-            forgot = True
+        for i in ids:
+            mine = answers.get(i)
+            if isinstance(mine, dict) and mine.get("remembered"):
+                del answers[i]
+                forgot.append(i)
     if not forgot:
         raise AgentError(f"nothing is remembered about {entry} for this project")
     conv.save()
@@ -2057,6 +2099,35 @@ def modifiers_of(doc: dict, wf: dict | None = None, run_model: str = "") -> list
     return out
 
 
+# Returns: The chip of each entry of ``doc``'s plan whose run has no limit of model requests by
+#   the person's own choice (harness.runtime.request_limit); one for them all when they chose it
+#   for every entry.
+def no_request_limit(doc: dict) -> list[str]:
+    from harness.entries import registry
+    from harness.host import modifiers
+    from harness.runtime import request_limit
+
+    s = request_limit.current()
+    if s.all != request_limit.NONE and request_limit.NONE not in s.entries.values():
+        return []
+    calling = []
+    for i in dict.fromkeys(str(st.get("entry") or "") for st in doc.get("plan") or []):
+        e = registry.get(i) if i else None
+        if e is not None and modifiers._calls_model(e.manifest):
+            calling.append(e.manifest)
+
+    def unlimited(m) -> bool:
+        # A skill pack's run is its host agent's: whichever of its hosts it gets.
+        hosts = m.pack.hosts if getattr(m, "pack", None) is not None else ()
+        return any(request_limit.resolve((m.id, h), settings=s).value == request_limit.NONE
+                   for h in (*hosts, *(() if hosts else ("",))))
+
+    none = [m for m in calling if unlimited(m)]
+    if none and len(none) == len(calling):
+        return ["No request limit"]
+    return [f"No request limit for {m.name}" for m in none]
+
+
 # Returns: The chips "Modifiers for this run" shows on the plan: each modifier in words, and
 #   what else the answers set of how it runs (project memory, each guest, where it runs).
 def chips_of(doc: dict) -> list[str]:
@@ -2078,6 +2149,7 @@ def chips_of(doc: dict) -> list[str]:
         if st.get("machine") and st["machine"] != "local":
             out.append(f"Step {st['n']} on {st.get('machine_label') or st['machine']}"
                        + (f" (needs {st['needs_words']})" if st.get("needs_words") else ""))
+    out += no_request_limit(doc)
     if s.get("memory"):
         out.append("Project memory")
     from harness.catalog import agent_trash
@@ -2141,6 +2213,36 @@ def remove_library(cid: str, item: str, *, root: Path | None = None) -> dict:
 # Returns: The view of ``cid``.  Errors: AgentError.
 def get(cid: str, *, root: Path | None = None) -> dict:
     return _load(Planner, cid, root).view()
+
+
+# Says on ``fw`` (the saved workflow a plan came from, or None) that the person deleted that
+#   workflow since ("deleted"), and whether it waits in Trash ("in_trash").
+def _workflow_gone(fw) -> None:
+    if not isinstance(fw, dict):
+        return
+    with contextlib.suppress(Exception):
+        from harness.record import saved_workflows
+
+        fid = str(fw.get("id") or "")
+        if saved_workflows.get(fid) is None:
+            fw.update(deleted=True, in_trash=saved_workflows.in_trash(fid) is not None)
+
+
+# Returns: The view of ``cid`` as it stood with version ``version`` of its plan, one Haskap has
+#   replaced since (harness.haskap_agents.plan_versions), or None when that version is not kept.
+#   Nothing starts from it: the conversation's plan stays its newest.
+# Errors: AgentError.
+def plan_version(cid: str, version: int, *, root: Path | None = None) -> dict | None:
+    conv = _load(Planner, cid, root)
+    v = conv.view()
+    with conv.mu:
+        out = plan_versions.as_of(v, conv.doc, version)
+    if out is not None:
+        _workflow_gone(out.get("from_workflow"))
+        out["licence_remembered"] = []
+        with contextlib.suppress(Exception):
+            out["licence_remembered"] = licence_remembered(out)
+    return out
 
 
 # Moves conversation ``cid`` to the model chosen in the composer's picker: ``connection``
