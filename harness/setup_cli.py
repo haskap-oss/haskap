@@ -219,8 +219,20 @@ def install_entries(names: list[str], *, size: str | None = None, progress=None)
         count = f"{n} of {len(todo)}: " if len(todo) > 1 else ""
         _say(f"  {count}{e.manifest.name}{f' ({words})' if words else ''} ...")
         started = time.monotonic()
+        # Show how far the install has got while it runs, so a large or slow entry is never a
+        # silent gap: its phase word (what reporting says) and the bytes it has written, sampled
+        # from disk so pip's and npm's own downloads count too.
+        phase_word = {"text": ""}
+
+        def _note_phase(phase, _done, _total, _hold=phase_word):
+            if phase:
+                _hold["text"] = phase
+
         try:
-            line = entry_install.install(e)
+            with entry_install.reporting(_note_phase), setup_progress.text_meter(
+                    _say, e.manifest.name, est["bytes"] or 0,
+                    phase=lambda _h=phase_word: _h["text"]):
+                line = entry_install.install(e)
         except (InstallError, OSError, subprocess.SubprocessError) as exc:
             from harness.entries.install_queue import plain_error
 
