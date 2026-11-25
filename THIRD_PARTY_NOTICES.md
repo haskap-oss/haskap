@@ -806,6 +806,12 @@ LangSmith tracing is never turned on.
   22.23.4 (MIT), downloaded from nodejs.org by sha256. The analysis tools it can call (Ghidra,
   IDA, JADX, Binwalk, TShark and others) are the person's own installations; Haskap installs
   none of them.
+* **Claude-BugHunter** v2.1.0 (https://github.com/elementalsouls/Claude-BugHunter, commit
+  6a2153d9932adf41fa4d7f5dee626047c5005a83). Copyright (c) 2026 Sachin Sharma. MIT for its
+  code (LICENSE) and CC BY 4.0 for its skill content (LICENSE-CONTENT); its NOTICE file is
+  kept. Kept unmodified in catalog_upstream/claude-bughunter (its 84 skills, commands, the cbh
+  CLI, engine, MCP, docs and licence files), offered to a host agent as a skill pack; Haskap
+  installs nothing of it and runs its skills through the host.
 * **CodeQL** v2.27.5 (GitHub, Inc.). **Non-free, not part of Haskap.** GitHub's CodeQL Terms and
   Conditions (LicenseRef-GitHub-CodeQL-Terms): use on open-source code, for academic research or
   a demonstration, unless the person has a GitHub Advanced Security licence. Its record,
