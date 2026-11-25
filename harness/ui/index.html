@@ -5407,6 +5407,19 @@ async function drawAccess(page, mine){
   // Draws the page again while Settings, Access & devices is still open.
   const redraw = () => { if (view.kind === 'settings' && view.id === 'access') render(); };
   page.append(drawAccount(d, redraw));
+  // The desktop app's "open as a link": the same workspace at its local address in the browser.
+  // An access method (how you reach the workspace), so it lives here, not under System.
+  try {
+    const meta = await api('/api/meta');
+    if (mine !== renderSeq) return;
+    if (meta && meta.desktop_host) {
+      const open = el('button', null, 'Open in browser'); open.type = 'button'; open.id = 'access-open-browser-button';
+      open.onclick = () => requestDesktopAction('haskap://app/open-browser');
+      const card = setCard(null, null, 'access-open');
+      const row = setRow('Open in your browser', 'The same workspace at its local address. The browser signs in on its own.', open);
+      row.id = 'access-open-browser'; card.append(row); page.append(card);
+    }
+  } catch (_) { /* no desktop host */ }
   const devices = d.devices || [];
   const dev = setCard('Signed-in browsers', null, 'access-devices');
   const ul = el('div', 'set-list'); ul.id = 'access-device-list'; dev.append(ul);

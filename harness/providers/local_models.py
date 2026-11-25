@@ -666,10 +666,29 @@ def clear_params() -> None:
 #   (and whether that is only a guess, for an own server whose runtime is unnamed), its range and
 #   effect line, whether a thinking control can be set, and each model's saved settings. No request
 #   is sent to the server here beyond the one cached model-list read runtime_kind() may make.
+# Returns: (the served names of every model downloaded for the runtime Haskap runs, the served name
+#   of the one it runs now), the running one first. Each downloaded model keeps its own generation
+#   settings (load_params, keyed by served name), so every one is listed — not only the one in use —
+#   and switching which one runs loses nothing. ([], "") when no runtime is picked.
+def _haskap_models() -> tuple[list[str], str]:
+    from harness.local_llm import catalogue, server
+
+    r, picked = server.picked()
+    if r is None:
+        return [], ""
+    served = [m.served for m in r.models if catalogue.model_installed(m)]
+    running = picked.served if picked is not None else ""
+    if running:
+        if running in served:
+            served.remove(running)
+        served.insert(0, running)
+    return served, running
+
+
 def params_view() -> dict:
     s = load()
     if s is None:
-        return {"ready": False, "fields": [], "models": [], "params": {}}
+        return {"ready": False, "fields": [], "models": [], "params": {}, "running": ""}
     kind = runtime_kind()
     supported = _PARAM_SUPPORT.get(kind, _PARAM_SUPPORT["server"])
     unsure = kind == "server"
@@ -682,9 +701,12 @@ def params_view() -> dict:
             # True when the field is sent only if the (unnamed own) server happens to read it.
             "unsure": on and unsure and fid in _PARAM_UNSURE,
         })
+    # Haskap's way: every downloaded model of the runtime, the running one marked. The person's own
+    # server: the model names they saved, with no one of them marked (the server decides).
+    models, running = (_haskap_models() if s.managed else (list(s.models), ""))
     return {
         "ready": True, "kind": kind, "fields": fields,
         "thinking": {"supported": thinking_supported(), "effect": THINKING_EFFECT,
                      "max": THINKING_MAX, "field": thinking_budget_field()},
-        "models": list(s.models), "params": load_params(),
+        "models": models or list(s.models), "running": running, "params": load_params(),
     }

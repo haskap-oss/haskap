@@ -28,6 +28,9 @@ const LOCAL_PARAMS_CSS = `
 .lp-range{font-size:12px;color:var(--dim)}
 .lp-foot{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:4px}
 .lp-err{color:var(--st-failed);font-size:12.5px;margin:0;flex-basis:100%}
+.lp-pill{font-size:10.5px;letter-spacing:.04em;text-transform:uppercase;font-weight:600;padding:2px 7px;border-radius:999px;white-space:nowrap}
+.lp-pill.run{background:var(--accent);color:var(--on-accent)}
+.lp-pill:not(.run){border:1px solid var(--line);color:var(--dim);background:var(--raised)}
 `;
 (() => { const s = document.createElement('style'); s.id = 'local-params-css'; s.textContent = LOCAL_PARAMS_CSS; document.head.append(s); })();
 
@@ -58,8 +61,14 @@ function localParamsSection(box, adv, redraw, msg){
   // One model's fold: its fields, a Save and a Reset to Auto.
   const modelFold = name => {
     const vals = params[name] || {};
+    // The model the connection runs now is marked Running; the rest are downloaded models kept
+    // with their own saved settings, so switching which one runs loses none of them.
+    const running = (adv.running || '') === name;
+    const label = [el('span', 'lm-name', name)];
+    if (adv.running) label.push(el('span', 'lp-pill' + (running ? ' run' : ''),
+      running ? 'Running' : 'Downloaded'));
     const sum = el('span', 'set-d'); sum.id = 'lp-sum-' + name; sum.textContent = lpSummary(vals);
-    const {fold, body} = setFold([el('span', 'lm-name', name)], [sum],
+    const {fold, body} = setFold(label, [sum],
       {id: 'lp-' + name, tag: 'div'});
     fold.dataset.part = 'local-advanced-model'; fold.dataset.model = name;
     const err = el('p', 'lp-err'); err.id = 'lp-err-' + name; err.hidden = true; err.setAttribute('role', 'alert');

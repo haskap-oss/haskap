@@ -56,14 +56,8 @@ async function drawSystemSettings(page) {
   // Which desktop host serves this page, if any ("" on a source checkout).
   let desktopHost = '';
   try { const meta = await api('/api/meta'); desktopHost = String((meta && meta.desktop_host) || ''); } catch (_) { }
-  // The desktop app's own "open as a link": the same workspace at its local address
-  // in the default browser (Backend > Open workspace in browser does the same).
-  if (desktopHost) {
-    const button = el('button', null, 'Open in browser'); button.type = 'button'; button.id = 'system-open-browser-button';
-    button.onclick = () => requestDesktopAction('haskap://app/open-browser');
-    const row = setRow('Open in your browser', 'The same workspace at its local address. The browser signs in on its own.', button);
-    row.id = 'system-open-browser'; checks.append(row);
-  }
+  // "Open in your browser" now lives in Settings → Access & devices (it is an access method,
+  // not a system check); drawAccess draws it. Removal stays here.
   const keep = el('button', null, 'Keep data'); keep.type = 'button'; keep.id = 'system-remove-app';
   const all = el('button', 'danger', 'Remove data too'); all.type = 'button'; all.id = 'system-remove-all';
   keep.setAttribute('aria-label', 'Remove Haskap, keep its data'); all.setAttribute('aria-label', 'Remove Haskap and its local data');

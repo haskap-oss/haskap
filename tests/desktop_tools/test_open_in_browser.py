@@ -12,11 +12,14 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def test_the_settings_card_opens_exactly_the_hosts_allowed_action():
     page = (ROOT / "harness/ui/page/system_settings.js").read_text(encoding="utf-8")
+    index = (ROOT / "harness/ui/index.html").read_text(encoding="utf-8")
     policy = (ROOT / "desktop/electron/policy.cjs").read_text(encoding="utf-8")
     main = (ROOT / "desktop/electron/main.cjs").read_text(encoding="utf-8")
-    # The card appears only behind a desktop host and opens the fixed action address.
-    assert "meta.desktop_host" in page
-    assert "requestDesktopAction('haskap://app/open-browser')" in page
+    # "Open in your browser" lives in Settings → Access & devices (index.html drawAccess): it
+    # appears only behind a desktop host and opens the fixed action address.
+    assert "meta.desktop_host" in index
+    assert "requestDesktopAction('haskap://app/open-browser')" in index
+    # requestDesktopAction (system_settings.js) opens the action in a new tab.
     assert "link.target = '_blank'" in page
     # The host policy allows exactly that address: host 'app', path '/open-browser',
     # no query, no fragment, and nothing else.
@@ -27,19 +30,21 @@ def test_the_settings_card_opens_exactly_the_hosts_allowed_action():
     # Settings rebuild, cf143f62).
     assert "'Open workspace in browser'" in main
     assert "'Copy workspace address'" in main
-    assert "The browser signs in on its own." in page
+    assert "The browser signs in on its own." in index
 
 
 def test_the_page_never_opens_wider_addresses():
     page = (ROOT / "harness/ui/page/system_settings.js").read_text(encoding="utf-8")
+    index = (ROOT / "harness/ui/index.html").read_text(encoding="utf-8")
     policy = (ROOT / "desktop/electron/policy.cjs").read_text(encoding="utf-8")
     # Only the fixed action addresses are opened, and the host policy allows exactly
-    # the same set: open-browser plus the two removal modes behind the direct hosts.
+    # the same set: open-browser (Access & devices) plus the two removal modes (System).
     import re
+    # index.html's Access & devices opens only the open-browser address.
+    assert re.findall(r"requestDesktopAction\('([^']+)'", index) == ["haskap://app/open-browser"]
+    # system_settings.js opens only the removal address, one fixed template over its two modes.
     opened = re.findall(r"requestDesktopAction\('([^']+)'", page)
-    # The open-browser address is literal; the removal address is one fixed template
-    # over the two looped modes ('app', 'all').
-    assert opened == ["haskap://app/open-browser", "haskap://app/remove?mode="]
+    assert opened == ["haskap://app/remove?mode="]
     # The two modes, each on its own button of the Remove Haskap row (Keep data, Remove data
     # too) since the Settings rebuild (cf143f62).
     assert "[['app', keep], ['all', all]]" in page

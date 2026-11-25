@@ -164,6 +164,26 @@ def test_the_panel_view_greys_what_the_runtime_lacks(server, monkeypatch):
     assert not by["temperature"]["unsure"]
 
 
+# Haskap's way lists every downloaded model of the runtime (not only the one in use), the running
+# one first and marked, so each model keeps its own saved settings when another is picked.
+def test_the_panel_lists_every_downloaded_model_running_one_first(monkeypatch):
+    from harness.local_llm import catalogue, server
+
+    def model(served):
+        return SimpleNamespace(id=served, served=served)
+    run, downloaded, not_here = model("run-model"), model("dl-model"), model("not-downloaded")
+    runtime = SimpleNamespace(id="llama_cpp", models=(not_here, downloaded, run))  # catalog order
+    monkeypatch.setattr(server, "picked", lambda: (runtime, run))
+    monkeypatch.setattr(catalogue, "model_installed", lambda m: m is not not_here)
+    models, running = local_models._haskap_models()
+    assert running == "run-model"
+    # The running one leads; the other downloaded one follows; the undownloaded one is left out.
+    assert models == ["run-model", "dl-model"]
+    # No runtime picked: nothing to list.
+    monkeypatch.setattr(server, "picked", lambda: (None, None))
+    assert local_models._haskap_models() == ([], "")
+
+
 # ------------------------------------------------------------------ applying in the proxy
 
 def _sample(body: dict):
