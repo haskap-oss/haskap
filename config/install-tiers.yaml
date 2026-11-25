@@ -20,12 +20,13 @@
 #
 # `light` lists Light in full. `medium` lists only what Medium adds on top of Light.
 
-# ── Light: the first taste (one-ish per shelf; coding is covered by the two Haskap's own
-#    agents need; security and research get a few; size is not a gate here). ──
+# ── Light: the first taste (one-ish per shelf; security and research get a few; size is not a
+#    gate here). The entries Haskap's own agents need are added on top of this list
+#    automatically (the two coding agents Haskap runs on — Claude Code and Codex — GPT
+#    Researcher, and the plan-critique / premortem / explain-simply skill-packs), so they are
+#    not repeated here; this list is the deliberate picks beyond that. ──
 light:
-  # software — the two coding agents Haskap's own agents also run on, plus distinct skills
-  - claude-code          # Anthropic's coding agent (Haskap's agents run on it)
-  - codex                # OpenAI's coding agent (Haskap's agents run on it)
+  # software — distinct skills beyond the coding agents Haskap's own agents bring
   - superpowers          # plan-then-build-test-first engineering skills
   - ui-ux-pro-max        # make an app look professional
   - spec-kit             # spec-driven development
@@ -34,18 +35,13 @@ light:
   - rea                  # reverse-engineer a binary / APK / .NET assembly
   - trivy                # vulnerabilities, misconfig and IaC scanning
   - gitleaks             # find secrets in a repo
-  # research — autonomous web research (Haskap's researcher uses it), paper Q&A, PM planning
-  - gpt-researcher       # autonomous web research
+  # research — paper Q&A and PM planning (GPT Researcher comes in as one Haskap's agents need)
   - paper-qa             # question-answering over papers and documents
   - pm-skills            # product-management planning skills
   # content / docs / quality — one clear, useful example each
   - ppt-master           # build slide decks
   - pandoc               # convert documents between formats
   - ruff                 # fast Python linting and formatting
-  # the small skill-packs Haskap's own agents rely on
-  - plan-critique        # red-team a plan
-  - premortem            # assume the plan failed and work backward
-  - explain-simply       # explain anything in plain words
 
 # ── Medium: everyday use — what Light adds, across every shelf (model-only not required here;
 #    the genuinely huge or specialist entries stay in Full). ──

@@ -80,17 +80,17 @@ function renderCheck(){
 // What each size is, in words; the counts and sizes come from install_sizes.json.
 function sizeWords(id){
   const s=offer.sizes[id],entries=s.entries.length,part=pid=>(s.parts.find(p=>p.id===pid)||{bytes:0}).bytes;
-  // Those it has only for Haskap's own agents are said apart from the popular ones.
-  const forAgents=(s.for_agents||[]).map(i=>(s.entries.find(e=>e.id===i)||{name:i}).name),popular=entries-forAgents.length;
+  // Those it has only for Haskap's own agents are said apart from the hand-picked ones.
+  const forAgents=(s.for_agents||[]).map(i=>(s.entries.find(e=>e.id===i)||{name:i}).name),picked=entries-forAgents.length;
   const agents=[...forAgents,...(s.sources||[]).map(n=>'the '+n+' skills')];
   const voice='Voice input, with its lightest speech model (about '+size(part('voice'))+', runs on this computer)';
   const needed=agents.length?['What Haskap’s own agents need: '+agents.join(', ')]:[];
   return{
-    light:{line:'Try Haskap. The model clients, the '+popular+' most popular catalog entries that need only a model connection, what Haskap’s own agents need, and voice input.',
-      has:['Haskap and its sandbox','The model clients: Codex, Claude Code, the Kimi Code CLI, the GitHub Copilot CLI','The '+popular+' most popular catalog entries that need only a model connection',...needed,entries+' catalog entries in all (about '+size(part('entries'))+')',voice],
+    light:{line:'Try Haskap. The model clients, '+picked+' catalog entries hand-picked across the shelves that run on a model connection alone, what Haskap’s own agents need, and voice input.',
+      has:['Haskap and its sandbox','The model clients: Codex, Claude Code, the Kimi Code CLI, the GitHub Copilot CLI','The '+picked+' catalog entries hand-picked across the shelves that run on a model connection alone',...needed,entries+' catalog entries in all (about '+size(part('entries'))+')',voice],
       not:['Document readers, CAD and writing tools: installed the first time a task needs them','Tool search model: keyword search until it is installed']},
-    medium:{line:'Everyday use. The '+popular+' most popular entries, the document readers and tool search.',
-      has:['Everything in Light','The '+popular+' most popular catalog entries (with those Haskap’s own agents need, '+entries+' entries, about '+size(part('entries'))+')','Document readers (PDF and Excel)','Tool search model (about '+size(part('tool-search'))+', runs on this computer)'],
+    medium:{line:'Everyday use. '+picked+' everyday catalog entries across the shelves, the document readers and tool search.',
+      has:['Everything in Light','The '+picked+' everyday catalog entries (with those Haskap’s own agents need, '+entries+' entries, about '+size(part('entries'))+')','Document readers (PDF and Excel)','Tool search model (about '+size(part('tool-search'))+', runs on this computer)'],
       not:['CAD and offline LaTeX: installed the first time a task needs them']},
     full:{line:'Everything. Every catalog entry and every optional tool.',
       has:['Everything in Medium','All '+entries+' catalog entries (about '+size(part('entries'))+')','CAD tools, offline LaTeX, Graphviz and Mermaid'],not:[]}

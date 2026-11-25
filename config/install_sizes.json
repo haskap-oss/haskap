@@ -136,7 +136,14 @@
      "area": "main"
     }
    ],
-   "for_agents": [],
+   "for_agents": [
+    "claude-code",
+    "codex",
+    "gpt-researcher",
+    "premortem",
+    "plan-critique",
+    "explain-simply"
+   ],
    "sources": [
     {
      "id": "scientific-skills",
@@ -480,7 +487,14 @@
      "area": "main"
     }
    ],
-   "for_agents": [],
+   "for_agents": [
+    "claude-code",
+    "codex",
+    "gpt-researcher",
+    "premortem",
+    "plan-critique",
+    "explain-simply"
+   ],
    "sources": [
     {
      "id": "scientific-skills",

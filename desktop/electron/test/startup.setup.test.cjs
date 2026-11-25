@@ -72,10 +72,11 @@ test('the three sizes: Medium is the default, each says its size from install_si
   assert.match(text(options[1]),/MediumDefault/);
   const gb=n=>n>=10e9?Math.round(n/1e9)+' GB':(n/1e9).toFixed(1)+' GB';
   for(const [i,id] of ['light','medium','full'].entries())assert.match(text(options[i]),new RegExp('about '+gb(OFFER.sizes[id].bytes)));
-  assert.match(text(options[0]),/The model clients, the 10 most popular catalog entries that need only a model connection, what Haskap’s own agents need, and voice input\./);
-  const popular=OFFER.sizes.medium.entries.length-OFFER.sizes.medium.for_agents.length;
+  const lightPicked=OFFER.sizes.light.entries.length-OFFER.sizes.light.for_agents.length;
+  assert.match(text(options[0]),new RegExp('The model clients, '+lightPicked+' catalog entries hand-picked across the shelves that run on a model connection alone, what Haskap’s own agents need, and voice input\\.'));
+  const picked=OFFER.sizes.medium.entries.length-OFFER.sizes.medium.for_agents.length;
   assert(OFFER.sizes.medium.for_agents.length>0&&OFFER.sizes.light.sources.length>0,'what Haskap’s own agents need is said by the size data');
-  assert.match(text(options[1]),new RegExp('The '+popular+' most popular entries, the document readers and tool search'));
+  assert.match(text(options[1]),new RegExp(picked+' everyday catalog entries across the shelves'));
   assert.match(text(options[2]),/Fits: 200 GB free on this computer\./);
   const install=buttonNamed(ui.el.flow,'Install Medium (about '+gb(OFFER.sizes.medium.bytes)+')');assert(install,'the button names the size and its bytes');
   const box=byClass(ui.el.flow,'what')[0];assert.match(text(box),/Medium includes/);assert.match(text(box),/Not included/);
