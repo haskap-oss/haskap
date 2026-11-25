@@ -180,5 +180,57 @@ risk:
     - "Its requests reach only the confirmed target plus the proxy for model requests (network
       target: app); its findings are written into the working copy, which you review."
     - "Each command it runs in the sandbox is checked first (risky_commands: hooks)."
+# Its own flow, from the skills this pack offers (catalog_upstream/claude-bughunter/skills/):
+# recon-scope-triage fixes the scope; a hunt-* skill per vulnerability class in scope, with
+# triage-validation and evidence-hygiene as findings are confirmed; report-writing writes them
+# up. All of it runs on your coding agent as this pack's host, under its own limits and only
+# against the confirmed target.
+graph:
+  rows:
+    - id: scope
+      label: Scope
+      steps:
+        - id: confirm
+          kind: agent
+          label: Confirm the target
+          note: recon-scope-triage
+          does: >-
+            Confirms with you that the target is your own app, or one you are authorized to test,
+            fixes what is in scope, and maps the attack surface.
+    - id: hunt
+      label: Hunt
+      steps:
+        - id: hunter
+          kind: agent
+          label: Hunt by class
+          note: the hunt-* skills
+          does: >-
+            For each vulnerability class in scope, follows that class's skill against the target,
+            probing for issues and noting the candidates it finds.
+    - id: validate
+      label: Validate
+      steps:
+        - id: triage
+          kind: agent
+          label: Validate a finding
+          note: triage-validation, evidence-hygiene
+          does: >-
+            Confirms a candidate is real with the least intrusive proof and records the evidence,
+            dropping false positives.
+    - id: report
+      label: Report
+      steps:
+        - id: write
+          kind: agent
+          label: Write it up
+          note: report-writing
+          does: Writes each confirmed finding, with its severity and evidence, into the working copy.
+  loops:
+    - {id: classes, rows: [hunt, validate], label: Each vulnerability class in scope}
+  edges:
+    - {from: confirm, to: hunter}
+    - {from: hunter, to: triage}
+    - {from: triage, to: hunter, back: true, label: The next class in scope}
+    - {from: triage, to: write, label: When a finding is confirmed}
 tests:
   offline: [tests/entries/test_skill_packs.py]
