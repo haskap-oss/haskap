@@ -50,6 +50,12 @@ RECORD = ".haskap-upstream.json"
 CATALOG = "catalog_upstream"
 SYSTEM = "system_upstream"
 NONFREE = "nonfree_upstream"
+# Set by the app's launcher to a folder in its data, where a bundled checkout that keeps only
+# the record has the record copied and the source fetched beside it. Defined here (this module
+# is free of third-party imports) so bootstrap-stage code — scripts/upstream_restore.py, run
+# before the environment has PyYAML — can read it without importing harness.entries.registry.
+# harness.entries.registry re-exports it.
+UPSTREAM_ROOT_ENV = "HASKAP_UPSTREAM_ROOT"
 FOLDERS = (CATALOG, SYSTEM, NONFREE)
 FIELDS = ("repo", "commit", "tag", "licence", "imported", "tree_sha256")
 # The kind of a vendor terms record (see the header) and the fields of its "terms".

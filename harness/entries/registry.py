@@ -242,7 +242,9 @@ def get(entry_id: str, base: Path | None = None) -> Entry | None:
 # written (the Mac app's signed bundle, whose seal any added file breaks): $HASKAP_UPSTREAM_ROOT,
 # set by the app's launcher to a folder in its data. The bundle keeps the record alone; the
 # record is copied there and the source fetched beside it, accepted by the same tree hash.
-UPSTREAM_ROOT_ENV = "HASKAP_UPSTREAM_ROOT"
+# Defined in harness.entries.upstream (which has no third-party imports) and re-exported here,
+# so bootstrap-stage code can read it before the environment has PyYAML.
+UPSTREAM_ROOT_ENV = upstream.UPSTREAM_ROOT_ENV
 
 
 # Returns: ``source_dir`` itself, or with $HASKAP_UPSTREAM_ROOT set and the source not in

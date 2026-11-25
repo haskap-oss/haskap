@@ -32,7 +32,7 @@ def _target(root: Path, folder: str) -> Path:
     import os
     import shutil
 
-    from harness.entries.registry import UPSTREAM_ROOT_ENV
+    from harness.entries.upstream import UPSTREAM_ROOT_ENV
 
     alt_root = os.environ.get(UPSTREAM_ROOT_ENV)
     if not alt_root or not upstream.missing_source(root):
