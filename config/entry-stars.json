@@ -72,6 +72,12 @@
    "repo": "browser-use/browser-use",
    "stars": 121555
   },
+  "claude-bughunter": {
+   "forge": "github",
+   "read": "2026-11-25",
+   "repo": "elementalsouls/Claude-BugHunter",
+   "stars": 21826
+  },
   "claude-code": {
    "forge": "github",
    "read": "2026-11-20",

@@ -505,8 +505,8 @@
   "full": {
    "name": "Full",
    "default": false,
-   "bytes": 127804837091,
-   "needs_bytes": 135748027619,
+   "bytes": 127810895075,
+   "needs_bytes": 135754085603,
    "unknown_entries": 0,
    "parts": [
     {
@@ -546,8 +546,8 @@
     },
     {
      "id": "entries",
-     "name": "Catalog entries (95)",
-     "bytes": 121702907904
+     "name": "Catalog entries (96)",
+     "bytes": 121708965888
     }
    ],
    "components": [
@@ -992,6 +992,11 @@
     {
      "id": "rea",
      "name": "REA",
+     "area": "main"
+    },
+    {
+     "id": "claude-bughunter",
+     "name": "Claude-BugHunter",
      "area": "main"
     },
     {

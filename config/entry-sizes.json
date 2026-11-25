@@ -119,6 +119,15 @@
    "pin": "e717df1839a2-71e8a8e6d653",
    "source": 983040
   },
+  "claude-bughunter": {
+   "basis": "measured",
+   "bytes": 6057984,
+   "images": 0,
+   "install": 0,
+   "measured": "2026-11-25",
+   "pin": "6a2153d9932a",
+   "source": 6057984
+  },
   "claude-code": {
    "basis": "measured",
    "bytes": 373055488,
@@ -872,5 +881,5 @@
  "format": 1,
  "measured": "2026-11-25",
  "note": "Each catalog entry's disk space once installed (its installation, its pinned source and its pinned container images, a shared file counted once), measured from the copies installed on the computer this was made on, on the day it says. Written by scripts/entry_sizes.py; read by harness.entries.sizes.",
- "total_bytes": 121702907904
+ "total_bytes": 121708965888
 }
