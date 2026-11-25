@@ -2,7 +2,7 @@
  "format": 1,
  "note": "The install sizes the desktop app's first start offers and ./setup.sh --size installs: each size's parts and catalog entries and their disk space, from harness.entries.sizes (entries) and harness.setup_sizes.part_bytes (the rest). Written by scripts/install_sizes.py; read by ./setup.sh check and the desktop app before Haskap's Python environment exists.",
  "measured": {
-  "entries": "2026-11-20",
+  "entries": "2026-11-25",
   "parts": "2026-11-22"
  },
  "default": "medium",
@@ -10,9 +10,9 @@
   "light": {
    "name": "Light",
    "default": false,
-   "bytes": 6556564707,
-   "needs_bytes": 7969683683,
-   "unknown_entries": 1,
+   "bytes": 7002983651,
+   "needs_bytes": 8416102627,
+   "unknown_entries": 0,
    "parts": [
     {
      "id": "haskap",
@@ -32,7 +32,7 @@
     {
      "id": "entries",
      "name": "Catalog entries (14)",
-     "bytes": 4017598464
+     "bytes": 4464017408
     }
    ],
    "components": [
@@ -71,11 +71,6 @@
      "area": "main"
     },
     {
-     "id": "anthropic-skills",
-     "name": "Anthropic Skills",
-     "area": "main"
-    },
-    {
      "id": "claude-code",
      "name": "Claude Code",
      "area": "non-free"
@@ -93,6 +88,11 @@
     {
      "id": "codex",
      "name": "Codex CLI",
+     "area": "main"
+    },
+    {
+     "id": "browser-use",
+     "name": "browser-use",
      "area": "main"
     },
     {
@@ -132,9 +132,9 @@
   "medium": {
    "name": "Medium",
    "default": true,
-   "bytes": 38968708323,
-   "needs_bytes": 41713045731,
-   "unknown_entries": 3,
+   "bytes": 63607307491,
+   "needs_bytes": 71550498019,
+   "unknown_entries": 0,
    "parts": [
     {
      "id": "haskap",
@@ -164,7 +164,7 @@
     {
      "id": "entries",
      "name": "Catalog entries (54)",
-     "bytes": 34378125312
+     "bytes": 59016724480
     }
    ],
    "components": [
@@ -460,9 +460,9 @@
   "full": {
    "name": "Full",
    "default": false,
-   "bytes": 90844667107,
-   "needs_bytes": 97069495523,
-   "unknown_entries": 8,
+   "bytes": 127804837091,
+   "needs_bytes": 135748027619,
+   "unknown_entries": 0,
    "parts": [
     {
      "id": "haskap",
@@ -502,7 +502,7 @@
     {
      "id": "entries",
      "name": "Catalog entries (95)",
-     "bytes": 84742737920
+     "bytes": 121702907904
     }
    ],
    "components": [
@@ -999,5 +999,5 @@
    "sources": []
   }
  },
- "min_needs_bytes": 7969683683
+ "min_needs_bytes": 8416102627
 }
