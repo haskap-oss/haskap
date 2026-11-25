@@ -94,26 +94,15 @@ def test_off_on_and_one_key_several_keys_or_a_plan(journey, tmp_path):
         page.js("""const i = document.getElementById('key-cap-usd'); i.value = ''; i.dispatchEvent(new Event('change', {bubbles: true}));
           await until(() => /No spending cap is set/.test(document.getElementById('paid-search').innerText), 8000); return 1""")
 
-        # Two clicks: the switch, then the confirm, which says what it bills.
-        page.click("#paid-search-on")
-        said = page.js("""const s = await until(() => document.querySelector('[data-part=paid-search-confirm]'), 10000);
-          return {text: s.innerText, focus: document.activeElement.dataset.part}""")
-        assert "bill your OpenAI API key: $10 per 1,000 searches, plus tokens, as of 24 Nov 2026" \
-            in said["text"]
-        assert "No spending cap is set; each run’s own spending limit still applies." in said["text"]
-        assert "each holds about $0.02 until its real cost is known; a search on its way can end " \
-            "slightly over" in said["text"], said["text"]
-        assert "spending limit" in said["text"] and "Scheduled and Full auto" in said["text"]
-        assert said["focus"] == "paid-search-yes"
+        # One click turns it on — no confirmation pop-up (the row itself says it bills the key).
         assert not search_settings.saved().paid_on
-        _shots(page, "confirm")
-        # Cancelled, nothing changed.
-        page.click("[data-part=paid-search-cancel]")
-        assert page.js(READ)["on"] == "false" and not search_settings.saved().paid_on
-        page.js("document.getElementById('paid-search-on').click(); await until(() => document.querySelector('[data-part=paid-search-yes]'), 8000); return 1")
-        page.click("[data-part=paid-search-yes]")
+        assert not page.js("return !!document.querySelector('[data-part=paid-search-confirm]')")
+        page.click("#paid-search-on")
         page.js("await until(() => document.getElementById('paid-search-on').getAttribute('aria-checked') === 'true', 8000); return 1")
         assert search_settings.saved().paid_on
+        # No pop-up was shown at any point.
+        assert not page.js("return !!document.querySelector('[data-part=paid-search-confirm]')")
+        _shots(page, "on")
         got = page.js(READ)
         assert got["menu"] and [o[1] for o in got["options"]] == [
             "OpenAI API · $10 per 1,000 searches, plus tokens"], got

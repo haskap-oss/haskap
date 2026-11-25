@@ -25,7 +25,6 @@ const PAID_SEARCH_CSS = `
 .paid-search-no[hidden],.paid-search-why[hidden]{display:none}
 .paid-search-no button{font-size:inherit;margin-left:5px}
 .paid-search-why p{margin:6px 0 0}
-.paid-search-pop p{margin:0 0 10px}
 @media(max-width:620px){.paid-search-say,.paid-search-no{padding-left:16px;padding-right:16px}.paid-search-say>*{min-height:2.9em}.paid-search-no{margin-top:-16px}.paid-search-no button{min-height:44px;min-width:44px}.paid-search-with select{width:100%}}
 `;
 (() => { const s = document.createElement('style'); s.id = 'paid-search-css'; s.textContent = PAID_SEARCH_CSS; document.head.append(s); })();
@@ -49,21 +48,6 @@ function paidSearchChoice(k){ return k.name + ' · ' + k.words + (k.available ? 
 
 // Whether a spending cap for keys is set, as key_cap.js last read or saved it (else as d says).
 function paidSearchCapped(d){ return typeof keySpendCap !== 'undefined' && keySpendCap ? keySpendCap.usd_per_day != null : d.cap != null; }
-
-// Asks before it is turned on: it bills the key. go() turns it on.
-function paidSearchConfirm(d, go){
-  const s = setPop('Turn on paid web search?', {part: 'paid-search-confirm', cls: 'paid-search-pop'});
-  const k = d.keys.find(x => x.id === (d.chosen || d.using)) || d.keys.find(x => x.available) || d.keys[0];
-  s.body.append(
-    el('p', null, 'When no connected plan can search the web (none is connected, or it is at its limit), searches bill your ' + k.name + ' key: ' + k.words + ', as of ' + d.as_of + '.'),
-    el('p', null, (paidSearchCapped(d) ? 'It counts toward each run’s spending limit and your spending cap, checked before each search' : 'It counts toward each run’s spending limit, checked before each search' ) + (d.estimate ? ' (each holds about ' + d.estimate + ' until its real cost is known; a search on its way can end slightly over)' : '') + '. Scheduled and Full auto runs use it within the same limits.'));
-  if (!paidSearchCapped(d)) s.body.append(el('p', null, 'No spending cap is set; each run’s own spending limit still applies.'));
-  const cancel = el('button', 'ghost', 'Cancel'); cancel.type = 'button'; cancel.dataset.part = 'paid-search-cancel'; cancel.onclick = s.close;
-  const yes = el('button', 'primary', 'Turn on'); yes.type = 'button'; yes.dataset.part = 'paid-search-yes';
-  yes.onclick = () => { s.close(); go(); };
-  s.foot.append(cancel, yes);
-  yes.focus();
-}
 
 // The row: its switch, and when on "Search with" and one line. tab: the address's, scrolled to
 // when it names this row (#settings/models/paid-search).
@@ -133,7 +117,8 @@ async function paidSearchRow(tab){
     dispatchEvent(new Event('haskap-search-changed'));
     return true;
   };
-  sw.onclick = e => { e.stopPropagation(); if (d.on) save({on: false}); else paidSearchConfirm(d, () => save({on: true, confirm: true})); };
+  // One click turns it on: the row already says it bills the key, so no separate warning pop-up.
+  sw.onclick = e => { e.stopPropagation(); save(d.on ? {on: false} : {on: true, confirm: true}); };
   sel.onchange = () => save({connection: sel.value});
   paint();
   // A cap set or taken away in its own row, above: said here once it is saved.
