@@ -98,8 +98,8 @@ def _log_mel(samples) -> np.ndarray:
         padded, shape=(n_frames, N_FFT),
         strides=(padded.strides[0] * HOP, padded.strides[0])).copy()
     frames *= _WINDOW
-    spec = np.fft.rfft(frames, n=N_FFT, axis=1)
-    power = (spec.real ** 2 + spec.imag ** 2).T        # (1 + N_FFT // 2, n_frames)
+    stft = np.fft.rfft(frames, n=N_FFT, axis=1)
+    power = (stft.real ** 2 + stft.imag ** 2).T        # (1 + N_FFT // 2, n_frames)
     power = power[:, :FRAMES]                           # exactly 800 frames
     mel = _FILTERS @ power
     log_spec = np.log10(np.maximum(mel, 1e-10))
