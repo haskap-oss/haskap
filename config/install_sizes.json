@@ -10,8 +10,8 @@
   "light": {
    "name": "Light",
    "default": false,
-   "bytes": 7002983651,
-   "needs_bytes": 8416102627,
+   "bytes": 7664340195,
+   "needs_bytes": 9077459171,
    "unknown_entries": 0,
    "parts": [
     {
@@ -31,8 +31,8 @@
     },
     {
      "id": "entries",
-     "name": "Catalog entries (14)",
-     "bytes": 4464017408
+     "name": "Catalog entries (18)",
+     "bytes": 5125373952
     }
    ],
    "components": [
@@ -46,13 +46,13 @@
    ],
    "entries": [
     {
-     "id": "rea",
-     "name": "REA",
-     "area": "main"
+     "id": "claude-code",
+     "name": "Claude Code",
+     "area": "non-free"
     },
     {
-     "id": "matt-pocock-skills",
-     "name": "Matt Pocock Skills",
+     "id": "codex",
+     "name": "Codex CLI",
      "area": "main"
     },
     {
@@ -61,33 +61,13 @@
      "area": "main"
     },
     {
-     "id": "hermes-agent",
-     "name": "Hermes Agent",
-     "area": "main"
-    },
-    {
-     "id": "opencode",
-     "name": "OpenCode",
-     "area": "main"
-    },
-    {
-     "id": "claude-code",
-     "name": "Claude Code",
-     "area": "non-free"
-    },
-    {
-     "id": "ui-ux-pro-max",
-     "name": "UI/UX Pro Max",
-     "area": "main"
-    },
-    {
      "id": "spec-kit",
      "name": "Spec Kit",
      "area": "main"
     },
     {
-     "id": "codex",
-     "name": "Codex CLI",
+     "id": "ui-ux-pro-max",
+     "name": "UI/UX Pro Max",
      "area": "main"
     },
     {
@@ -96,8 +76,18 @@
      "area": "main"
     },
     {
+     "id": "ppt-master",
+     "name": "ppt-master",
+     "area": "main"
+    },
+    {
      "id": "gpt-researcher",
      "name": "GPT Researcher",
+     "area": "main"
+    },
+    {
+     "id": "paper-qa",
+     "name": "PaperQA",
      "area": "main"
     },
     {
@@ -111,17 +101,42 @@
      "area": "main"
     },
     {
+     "id": "pm-skills",
+     "name": "PM Skills",
+     "area": "main"
+    },
+    {
      "id": "explain-simply",
      "name": "Explain Simply",
      "area": "main"
+    },
+    {
+     "id": "pandoc",
+     "name": "Pandoc",
+     "area": "main"
+    },
+    {
+     "id": "gitleaks",
+     "name": "gitleaks",
+     "area": "main"
+    },
+    {
+     "id": "trivy",
+     "name": "Trivy",
+     "area": "main"
+    },
+    {
+     "id": "rea",
+     "name": "REA",
+     "area": "main"
+    },
+    {
+     "id": "ruff",
+     "name": "ruff",
+     "area": "main"
     }
    ],
-   "for_agents": [
-    "gpt-researcher",
-    "premortem",
-    "plan-critique",
-    "explain-simply"
-   ],
+   "for_agents": [],
    "sources": [
     {
      "id": "scientific-skills",
@@ -132,8 +147,8 @@
   "medium": {
    "name": "Medium",
    "default": true,
-   "bytes": 63607307491,
-   "needs_bytes": 71550498019,
+   "bytes": 24450477283,
+   "needs_bytes": 26036266211,
    "unknown_entries": 0,
    "parts": [
     {
@@ -163,8 +178,8 @@
     },
     {
      "id": "entries",
-     "name": "Catalog entries (54)",
-     "bytes": 59016724480
+     "name": "Catalog entries (57)",
+     "bytes": 19859894272
     }
    ],
    "components": [
@@ -260,21 +275,6 @@
      "area": "main"
     },
     {
-     "id": "motion-canvas",
-     "name": "Motion Canvas",
-     "area": "main"
-    },
-    {
-     "id": "hyperframes",
-     "name": "HyperFrames",
-     "area": "main"
-    },
-    {
-     "id": "vhs",
-     "name": "VHS",
-     "area": "main"
-    },
-    {
      "id": "kokoro-onnx",
      "name": "Kokoro TTS",
      "area": "main"
@@ -295,13 +295,23 @@
      "area": "main"
     },
     {
+     "id": "marp",
+     "name": "Marp",
+     "area": "main"
+    },
+    {
+     "id": "mermaid-cli",
+     "name": "Mermaid",
+     "area": "main"
+    },
+    {
      "id": "d2",
      "name": "D2",
      "area": "main"
     },
     {
-     "id": "penpot",
-     "name": "Penpot",
+     "id": "graphviz",
+     "name": "Graphviz",
      "area": "main"
     },
     {
@@ -320,18 +330,8 @@
      "area": "main"
     },
     {
-     "id": "anthropic-skills",
-     "name": "Anthropic Skills",
-     "area": "main"
-    },
-    {
-     "id": "blender-mcp",
-     "name": "Blender MCP",
-     "area": "main"
-    },
-    {
-     "id": "text-to-cad",
-     "name": "text-to-cad",
+     "id": "godot-ai",
+     "name": "Godot AI",
      "area": "main"
     },
     {
@@ -345,8 +345,8 @@
      "area": "main"
     },
     {
-     "id": "scientific-skills",
-     "name": "Scientific Skills",
+     "id": "paper-qa",
+     "name": "PaperQA",
      "area": "main"
     },
     {
@@ -410,8 +410,23 @@
      "area": "main"
     },
     {
+     "id": "opengrep",
+     "name": "opengrep",
+     "area": "main"
+    },
+    {
+     "id": "bandit",
+     "name": "Bandit",
+     "area": "main"
+    },
+    {
      "id": "osv-scanner",
      "name": "OSV-Scanner",
+     "area": "main"
+    },
+    {
+     "id": "syft",
+     "name": "Syft",
      "area": "main"
     },
     {
@@ -420,8 +435,8 @@
      "area": "main"
     },
     {
-     "id": "strix",
-     "name": "Strix",
+     "id": "codex-security",
+     "name": "Codex Security",
      "area": "main"
     },
     {
@@ -435,6 +450,16 @@
      "area": "main"
     },
     {
+     "id": "markdownlint-cli2",
+     "name": "markdownlint-cli2",
+     "area": "main"
+    },
+    {
+     "id": "lychee",
+     "name": "lychee",
+     "area": "main"
+    },
+    {
      "id": "ruff",
      "name": "ruff",
      "area": "main"
@@ -445,17 +470,23 @@
      "area": "main"
     },
     {
+     "id": "typos",
+     "name": "typos",
+     "area": "main"
+    },
+    {
      "id": "pr-agent",
      "name": "pr-agent",
      "area": "main"
     }
    ],
-   "for_agents": [
-    "premortem",
-    "plan-critique",
-    "explain-simply"
-   ],
-   "sources": []
+   "for_agents": [],
+   "sources": [
+    {
+     "id": "scientific-skills",
+     "name": "Scientific Skills"
+    }
+   ]
   },
   "full": {
    "name": "Full",
@@ -999,5 +1030,5 @@
    "sources": []
   }
  },
- "min_needs_bytes": 8416102627
+ "min_needs_bytes": 9077459171
 }

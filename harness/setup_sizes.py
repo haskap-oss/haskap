@@ -2,39 +2,42 @@
 # Purpose: The three install sizes the desktop app's first start offers (and ./setup.sh --size
 #   installs): Light, Medium and Full; which parts and catalog entries each installs, and how
 #   much disk space each takes, from Haskap's own size data (harness.entries.sizes) and the
-#   popularity order setup already uses (harness.entries.stars).
+#   hand-picked tiers in config/install-tiers.yaml.
 # Used by: harness.setup_cli (`harness setup run --size`), scripts/install_sizes.py (which
 #   writes config/install_sizes.json, read by ./setup.sh check and the desktop app before
 #   Haskap's Python exists), tests/installation/test_setup_sizes.py.
 #
 #   light   Haskap and its sandbox, the model clients (Codex, Claude Code, the Kimi Code CLI, the
-#           GitHub Copilot CLI and what they run on: Node, pnpm), the TOP most popular catalog
-#           entries that run on a model connection alone (``picks``), what Haskap's own agents
-#           need, and voice input: the speech engine with the lightest pinned model. The document readers, CAD, the writing tools and tool search are installed the
-#           first time a task needs them.
-#   medium  Light, the popular entries (stars.defaults), the document readers and tool search's
-#           model. The default.
+#           GitHub Copilot CLI and what they run on: Node, pnpm), the catalog entries hand-picked
+#           for Light in config/install-tiers.yaml (a first taste across the catalog's shelves,
+#           each running on a model connection alone), and voice input: the speech engine with
+#           the lightest pinned model. The document readers, CAD, the writing tools and tool
+#           search are installed the first time a task needs them.
+#   medium  Light, the entries hand-picked for Medium (the everyday workhorses across every
+#           shelf), the document readers and tool search's model. The default.
 #   full    Medium, every catalog entry, the CAD tools and the writing tools (offline LaTeX,
 #           Graphviz, Mermaid).
 #
-# Every size installs each catalog entry Haskap's own agents need, as those agents declare them
+# The tiers are curated, not ranked by stars: a new catalog entry ships in Full only until it is
+# added to config/install-tiers.yaml by hand (stars now only order a shelf for display). Every
+# size still installs each catalog entry Haskap's own agents need, as those agents declare them
 # (harness.haskap_agents.agent_entries): the entries they run or are hosted by, and the pinned
 # source of a pack whose skill one of them is given when its whole installation is not needed
-# (``sources``). So does the default installation, without --size (``popular``).
+# (``sources``). The default installation, without --size (``popular``), installs Medium's.
 #
 # A size only adds: what is installed already is kept, whatever size is chosen.
 
 from __future__ import annotations
+
+from functools import cache
 
 from harness.paths import harness_root
 
 SIZES = ("light", "medium", "full")
 DEFAULT = "medium"
 NAMES = {"light": "Light", "medium": "Medium", "full": "Full"}
-# How many of the most popular entries Light installs (besides what Haskap's own agents need).
-TOP = 10
-# An entry larger than this is not one of Light's TOP while a smaller one is there to pick.
-LARGE_BYTES = 2_000_000_000
+# The hand-picked tiers (config/install-tiers.yaml): `light` in full, `medium` what it adds.
+TIERS = harness_root() / "config" / "install-tiers.yaml"
 # The generated file ./setup.sh and the desktop app read (scripts/install_sizes.py).
 DATA = harness_root() / "config" / "install_sizes.json"
 
@@ -104,59 +107,63 @@ def _check(size: str) -> str:
     return size
 
 
-# Returns: The TOP most-starred entries of ``listed`` that run on a model connection alone
-#   (harness.entries.needs.external: no required account, sign-in, licence to accept, GPU or
-#   container), whose licence does not limit their use and that are not LARGE_BYTES or more;
-#   when there are fewer, the next that wait for nothing from the person.
-def picks(listed: dict) -> list[str]:
-    from harness.entries import needs, sizes, stars
+# Returns: The hand-picked tier lists from config/install-tiers.yaml as {"light": [...],
+#   "medium": [...]}: `light` is Light in full, `medium` is what Medium adds on top of Light.
+#   Unknown or missing keys read as empty; read once.
+@cache
+def _tiers() -> dict:
+    import yaml
 
-    ranked = [i for i in stars.order(listed) if not stars.limited(listed[i].manifest)
-              and not needs.from_person(listed[i].manifest)]
-    plain = [i for i in ranked if not needs.external(listed[i].manifest)
-             and (sizes.estimate(i)["bytes"] or 0) < LARGE_BYTES]
-    return (plain + [i for i in ranked if i not in plain])[:TOP]
+    data = yaml.safe_load(TIERS.read_text(encoding="utf-8")) or {}
+    return {"light": list(data.get("light") or []), "medium": list(data.get("medium") or [])}
+
+
+# Returns: The ids hand-picked for ``size`` (config/install-tiers.yaml), that of a smaller size
+#   included: Light its own list, Medium Light's and its additions, in the file's order; [] for
+#   Full (every entry, chosen by nothing). Not every id need be a real entry; entry_ids filters.
+def chosen(size: str) -> list[str]:
+    tiers = _tiers()
+    if size == "light":
+        return list(tiers["light"])
+    if size == "medium":
+        return list(dict.fromkeys([*tiers["light"], *tiers["medium"]]))
+    return []
 
 
 # Returns: The catalog entry ids the default installation and `entries:popular` install: the
-#   popular ones (stars.defaults) and those Haskap's own agents need, in the catalog's order.
+#   entries of the default size (Medium) and those Haskap's own agents need, in the catalog's
+#   order.
 def popular(listed: dict) -> list[str]:
-    from harness.entries import stars
-    from harness.haskap_agents import agent_entries
-
-    keep = {*stars.defaults(listed), *agent_entries.entries(listed)}
-    return [i for i in listed if i in keep]
+    return entry_ids(DEFAULT, listed)
 
 
-# Returns: The catalog entry ids size ``size`` installs: for Light its picks, most popular first,
-#   then those Haskap's own agents need; else in the catalog's order. ``listed``: the catalog
-#   ({id: Entry}, default registry.entries()).
+# Returns: The catalog entry ids size ``size`` installs: for Light and Medium the ones hand-picked
+#   for it (config/install-tiers.yaml) together with those Haskap's own agents need, in the
+#   catalog's order; for Full every entry. ``listed``: the catalog ({id: Entry}, default
+#   registry.entries()). An id picked for a tier but no longer in the catalog is skipped.
 def entry_ids(size: str, listed: dict | None = None) -> list[str]:
     from harness.entries import registry
     from harness.haskap_agents import agent_entries
 
     _check(size)
     listed = registry.entries() if listed is None else listed
-    ids = list(listed)
-    top = picks(listed)
-    if size == "light":
-        return top + [i for i in agent_entries.entries(listed) if i not in top]
-    if size == "medium":
-        keep = {*top, *popular(listed)}
-        return [i for i in ids if i in keep]
-    return ids
+    if size == "full":
+        return list(listed)
+    keep = {*chosen(size), *agent_entries.entries(listed)}
+    return [i for i in listed if i in keep]
 
 
 # Returns: The ids among size ``size``'s entries that it installs only because one of Haskap's own
-#   agents needs them (not as popular ones), in its order; [] for Full, which installs every entry.
+#   agents needs them (not hand-picked for the tier), in its order; [] for Full, which installs
+#   every entry.
 def for_agents(size: str, listed: dict | None = None) -> list[str]:
-    from harness.entries import registry, stars
+    from harness.entries import registry
 
     listed = registry.entries() if listed is None else listed
     if size == "full":
         return []
-    top = set(picks(listed)) | (set(stars.defaults(listed)) if size == "medium" else set())
-    return [i for i in entry_ids(size, listed) if i not in top]
+    picked = set(chosen(size))
+    return [i for i in entry_ids(size, listed) if i not in picked]
 
 
 # Returns: The ids of the packs whose pinned source alone is fetched where entries ``ids`` are

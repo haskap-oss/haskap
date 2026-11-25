@@ -1,0 +1,98 @@
+# config/install-tiers.yaml
+# Purpose: The catalog entries Light and Medium install, hand-picked. Light is a representative
+#   first taste of what Haskap does — a few strong, distinct entries across the catalog's
+#   shelves, each one that runs on a model connection alone (no account, sign-in, licence to
+#   accept, GPU or container: harness.entries.needs.external). Medium is everyday use: Light plus
+#   the day-to-day workhorses across every shelf. Full is every entry, so it is not listed here.
+# Used by: harness.setup_sizes (entry_ids, popular, for_agents), which reads this instead of
+#   ranking by stars; tests/installation/test_setup_sizes.py checks the rules below.
+#
+# The rules the test enforces:
+#   - every id exists in the catalog (adapters/index.yaml);
+#   - Light ⊆ Medium ⊆ Full;
+#   - every Light entry runs on a model connection alone (needs.external is empty) — Light has
+#     no size limit, but it must install and run for someone who has only connected a model;
+#   - every entry Haskap's own agents need (harness.haskap_agents.agent_entries) is in Light, so
+#     a Light install can always run Haskap itself.
+#   A new catalog entry is in neither tier until it is added here by hand: it ships in Full only
+#   until someone decides it earns a place in a smaller install. Stars no longer decide this;
+#   they only order entries within a shelf for display in the Catalog.
+#
+# `light` lists Light in full. `medium` lists only what Medium adds on top of Light.
+
+# ── Light: the first taste (one-ish per shelf; coding is covered by the two Haskap's own
+#    agents need; security and research get a few; size is not a gate here). ──
+light:
+  # software — the two coding agents Haskap's own agents also run on, plus distinct skills
+  - claude-code          # Anthropic's coding agent (Haskap's agents run on it)
+  - codex                # OpenAI's coding agent (Haskap's agents run on it)
+  - superpowers          # plan-then-build-test-first engineering skills
+  - ui-ux-pro-max        # make an app look professional
+  - spec-kit             # spec-driven development
+  - browser-use          # drive a real browser from a task
+  # secure — reverse-engineering, a broad vulnerability scanner, secret scanning
+  - rea                  # reverse-engineer a binary / APK / .NET assembly
+  - trivy                # vulnerabilities, misconfig and IaC scanning
+  - gitleaks             # find secrets in a repo
+  # research — autonomous web research (Haskap's researcher uses it), paper Q&A, PM planning
+  - gpt-researcher       # autonomous web research
+  - paper-qa             # question-answering over papers and documents
+  - pm-skills            # product-management planning skills
+  # content / docs / quality — one clear, useful example each
+  - ppt-master           # build slide decks
+  - pandoc               # convert documents between formats
+  - ruff                 # fast Python linting and formatting
+  # the small skill-packs Haskap's own agents rely on
+  - plan-critique        # red-team a plan
+  - premortem            # assume the plan failed and work backward
+  - explain-simply       # explain anything in plain words
+
+# ── Medium: everyday use — what Light adds, across every shelf (model-only not required here;
+#    the genuinely huge or specialist entries stay in Full). ──
+medium:
+  # software
+  - opencode
+  - goose
+  - hermes-agent
+  - matt-pocock-skills
+  - agent-skills
+  - impeccable
+  - devops-skills
+  - modern-web-guidance
+  - playwright-test
+  - crewai
+  # secure
+  - osv-scanner
+  - syft
+  - bandit
+  - opengrep
+  - codex-security
+  # research
+  - promptfoo
+  # content
+  - typst
+  - d2
+  - graphviz
+  - marp
+  - slidev
+  - frontend-slides
+  - claude-seo
+  - marketing-skills
+  - mermaid-cli
+  - kokoro-onnx
+  # docs
+  - docling
+  - duckdb
+  - ocrmypdf
+  - pdf-math-translate
+  - knowledge-work-data
+  # quality
+  - shellcheck
+  - typos
+  - vale
+  - lychee
+  - markdownlint-cli2
+  - pr-agent
+  # games
+  - godot-ai
+  - claude-code-game-studios

@@ -89,18 +89,20 @@ def test_no_agent_names_an_entry_it_does_not_declare():
 # Checks that a new agent's entries come with it, whatever their stars: one it runs is installed,
 # a pack it is given a skill of has its source fetched.
 def test_a_new_agent_brings_its_entries(monkeypatch):
-    new = groupchat.Guest("reader", "Reader", "Reads papers.", entry="paper-qa", skill="",
-                          kind="researcher", also=("typos",))
+    # aide, mutmut and scientific-writer are Full-only (not hand-picked for Light or Medium), so
+    # they are absent until an agent brings them in.
+    new = groupchat.Guest("reader", "Reader", "Reads papers.", entry="aide", skill="",
+                          kind="researcher", also=("mutmut",))
     skilled = groupchat.Guest("writer", "Writer", "Writes.", entry="scientific-writer", skill="x")
     before = {n: _installs(n) for n in ("light", "medium", "popular")}
     for ids, sources in before.values():
-        assert not {"paper-qa", "typos"} & set(ids) and "scientific-writer" not in sources
+        assert not {"aide", "mutmut"} & set(ids) and "scientific-writer" not in sources
     monkeypatch.setattr(groupchat, "GUESTS",
                         {**groupchat.GUESTS, new.id: new, skilled.id: skilled})
     for n in before:
         ids, sources = _installs(n)
-        assert {"paper-qa", "typos"} <= set(ids) and "scientific-writer" in sources, n
-    assert agent_entries.users("typos") == ["Reader"]
+        assert {"aide", "mutmut"} <= set(ids) and "scientific-writer" in sources, n
+    assert agent_entries.users("mutmut") == ["Reader"]
 
 
 # Checks that Haskap's agents need nothing from outside a model connection: no account, sign-in,
@@ -178,29 +180,6 @@ def test_a_size_s_packs_find_their_host_in_it(size, monkeypatch):
                 continue
             for model in ("openai/x", "anthropic/x", "gemini/x"):
                 assert packs.choose_host(e, c, model).id in ids, (size, i, c, model)
-
-
-# Checks Light's picks: the most-starred that need only a connection, never one that waits for the
-# person or limits its use, a container's or a very large one only when there are too few others.
-def test_light_s_picks_prefer_what_needs_only_a_connection(monkeypatch):
-    def entry(**kw):
-        base = {"upstream": None, "account_use": {}, "pack": None, "install": None,
-                "sandbox": SimpleNamespace(needs=()), "compute": SimpleNamespace(gpu="none")}
-        return SimpleNamespace(manifest=SimpleNamespace(**{**base, **kw}))
-
-    listed = {"account": entry(account_use={"x": SimpleNamespace(required=True)}),
-              "container": entry(sandbox=SimpleNamespace(needs=("container-engine",))),
-              "big": entry(), "gpu": entry(compute=SimpleNamespace(gpu="required")),
-              "a": entry(), "b": entry(sandbox=SimpleNamespace(needs=("display",)))}
-    monkeypatch.setattr(stars, "count", lambda i: 100 - list(listed).index(i))
-    from harness.entries import sizes
-
-    monkeypatch.setattr(sizes, "estimate",
-                        lambda i: {"bytes": 9_000_000_000 if i == "big" else 1})
-    monkeypatch.setattr(setup_sizes, "TOP", 2)
-    assert setup_sizes.picks(listed) == ["a", "b"]
-    monkeypatch.setattr(setup_sizes, "TOP", 10)
-    assert setup_sizes.picks(listed) == ["a", "b", "container", "big"]
 
 
 # Checks that a guest that searches says which plans can search for it, as a catalog card's line

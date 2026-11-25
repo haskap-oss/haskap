@@ -216,12 +216,12 @@ def test_setup_says_which_entries_it_installs_and_how_to_add_the_others(tmp_path
     listed = registry.entries()
     n, popular = len(listed), len(setup_sizes.popular(listed))
     assert said.startswith(f"Catalog entries: {n - 1} of {n} installed. Setup installs {popular} "
-                           "of them (the most popular by their GitHub stars and those Haskap's own "
-                           "agents need)")
+                           "of them (hand-picked across the catalog's shelves, with those "
+                           "Haskap's own agents need)")
     assert "./setup.sh install entry:<id>" in said and "entries:all for every one (about 58" in said
     said = setup_cli.entries_note(required_only=True)
     assert "With --required-only setup installs none of them (./setup.sh install " \
-           f"entries:popular installs {popular}, the most popular by their GitHub stars and " \
+           f"entries:popular installs {popular}, hand-picked across the catalog's shelves, with " \
            "those Haskap's own agents need)" in said
 
 
@@ -244,7 +244,8 @@ def test_setup_installs_the_popular_entries_and_keeps_installed_ones(tmp_path, m
     status, out = _setup("entries:popular", capsys=capsys)
     assert status == 0 and s.started == popular[:2], out
     kept = len(popular) - 2
-    assert "Installing 2 of the most popular catalog entries and those Haskap's own agents need, " \
+    assert "Installing 2 of the catalog entries setup installs by default and those Haskap's own " \
+           "agents need, " \
            f"not installed yet (about 4.2 GB in all; {kept} already installed are kept; the others install from the Catalog):" in out
     first = listed[popular[0]].manifest.name
     assert f"  1 of 2: {first} (about 2.1 GB) ..." in out and "Installed 2 of 2." in out

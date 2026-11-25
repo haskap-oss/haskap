@@ -22,7 +22,7 @@ from pathlib import Path
 import pytest
 
 from harness import install, setup_cli, setup_progress, setup_sizes
-from harness.entries import registry, stars, upstream
+from harness.entries import registry, upstream
 from harness.haskap_agents import agent_entries
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -43,30 +43,43 @@ def test_install_sizes_json_matches_what_haskap_computes_now():
         "config/install_sizes.json is out of date: run python scripts/install_sizes.py"
 
 
-# Checks which entries each size installs: Light its 10 picks (the most-starred that need only a
-# connection) and what Haskap's own agents need, Medium those and the popular ones
-# (stars.defaults), Full every entry; each size only adds to the one before, and the default is
-# Medium; and that each says which entries it has only for Haskap's agents.
+# Checks which entries each size installs: Light and Medium the ones hand-picked for the tier
+# (config/install-tiers.yaml) together with what Haskap's own agents need, Full every entry; each
+# size only adds to the one before, the default is Medium, and each says which entries it has only
+# for Haskap's agents (ones it did not hand-pick).
 def test_each_size_installs_its_entries_and_only_adds():
     listed = registry.entries()
     light = setup_sizes.entry_ids("light")
     medium = setup_sizes.entry_ids("medium")
     full = setup_sizes.entry_ids("full")
-    picks = setup_sizes.picks(listed)
-    assert len(picks) == 10 and light[:10] == picks
-    assert set(light) == set(picks) | set(agent_entries.entries(listed))
-    assert set(medium) == set(light) | set(stars.defaults(listed))
-    assert set(setup_sizes.popular(listed)) == set(stars.defaults(listed)) | set(
-        agent_entries.entries(listed))
-    assert setup_sizes.for_agents("light") == light[10:]
-    assert set(setup_sizes.for_agents("medium")) == set(medium) - set(stars.defaults(listed)) \
-        - set(picks)
+    agents = set(agent_entries.entries(listed))
+    assert set(light) == set(setup_sizes.chosen("light")) | agents
+    assert set(medium) == set(setup_sizes.chosen("medium")) | agents
+    assert set(setup_sizes.popular(listed)) == set(medium)       # the default install is Medium's
+    assert setup_sizes.for_agents("light") == [i for i in light
+                                               if i not in set(setup_sizes.chosen("light"))]
+    assert setup_sizes.for_agents("medium") == [i for i in medium
+                                                if i not in set(setup_sizes.chosen("medium"))]
     assert setup_sizes.for_agents("full") == []
     assert full == list(listed)
     assert set(light) <= set(medium) <= set(full)
     assert setup_sizes.DEFAULT == "medium"
     with pytest.raises(ValueError):
         setup_sizes.entry_ids("huge")
+
+
+# The hand-picked tiers (config/install-tiers.yaml) are honest: every id is a real catalog entry,
+# Light runs on a model connection alone (needs.external empty), what Haskap's own agents need is
+# in Light, and a size only ever adds to the one before it.
+def test_the_curated_tiers_are_valid():
+    from harness.entries import needs
+    listed = registry.entries()
+    for i in setup_sizes.chosen("light") + setup_sizes.chosen("medium"):
+        assert i in listed, f"install-tiers.yaml names {i!r}, which is not a catalog entry"
+    for i in setup_sizes.entry_ids("light"):
+        assert not needs.external(listed[i].manifest), f"Light entry {i!r} needs more than a model"
+    assert set(agent_entries.entries(listed)) <= set(setup_sizes.entry_ids("light"))
+    assert set(setup_sizes.chosen("light")) <= set(setup_sizes.chosen("medium"))
 
 
 # Checks which parts each size installs: Light the model clients and what they run on, Medium
@@ -102,8 +115,11 @@ def test_each_size_installs_its_parts():
     # A pack whose skill an agent is given, not installed by Light: its source alone, counted.
     from harness.entries import sizes
 
+    # Scientific Skills is Full-only (27.5 GB); Light and Medium fetch only its source for the
+    # agent given its skill, Full installs the entry whole (so needs no separate source).
     assert [x["id"] for x in light["sources"]] == ["scientific-skills"]
-    assert medium["sources"] == full["sources"] == []
+    assert [x["id"] for x in medium["sources"]] == ["scientific-skills"]
+    assert full["sources"] == []
     assert light["parts"][-1]["bytes"] == setup_sizes.source_bytes("scientific-skills") + sum(
         sizes.estimate(e["id"])["bytes"] or 0 for e in light["entries"])
 
@@ -229,7 +245,7 @@ def test_harness_setup_check_runs_the_same_check():
 def test_the_entries_note_names_the_size():
     said = setup_cli.entries_note(size="light")
     n = len(setup_sizes.entry_ids("light"))
-    assert f"Light installs {n} of them (the most popular by their GitHub stars and those " \
+    assert f"Light installs {n} of them (hand-picked across the catalog's shelves, with those " \
            "Haskap's own agents need)" in said
     assert "Full installs every one" in setup_cli.entries_note(size="full")
 
@@ -267,7 +283,8 @@ def test_a_size_fetches_the_sources_its_agents_need(monkeypatch, capsys):
         capsys.readouterr().out
 
     fetched.clear()
-    assert setup_cli.install_entries(["entries:popular"]) == 0 and fetched == []
+    # Medium (the default install) is also missing Scientific Skills, so it too fetches its source.
+    assert setup_cli.install_entries(["entries:popular"]) == 0 and fetched == ["scientific-skills"]
 
     def offline(root):
         raise ValueError("no network")
@@ -292,9 +309,9 @@ def test_a_size_leaves_out_what_has_no_build_here(monkeypatch, capsys):
     assert setup_cli.install_entries(
         ["entry:" + i for i in setup_sizes.entry_ids("medium")], size="medium") == 0
     said = capsys.readouterr().out
-    assert "Not installed: VHS runs only on " in said
-    assert "vhs" not in done and "gpt-researcher" in done
-    assert setup_cli.install_entries(["entry:vhs"]) == 0 and "vhs" in done
+    assert "Not installed: Slidev runs only on " in said
+    assert "slidev" not in done and "gpt-researcher" in done
+    assert setup_cli.install_entries(["entry:slidev"]) == 0 and "slidev" in done
     # One an agent uses says so (GPT Researcher, were it for x86-64 alone).
     done.clear()
     real = setup_cli._not_for_here
@@ -306,20 +323,21 @@ def test_a_size_leaves_out_what_has_no_build_here(monkeypatch, capsys):
     assert "Not installed: GPT Researcher runs only on " in said
     assert "Haskap's Researcher uses it." in said and "gpt-researcher" not in done
 
-    # A pack left out whose skill an agent is given: its source is fetched all the same.
+    # A pack an agent is given a skill of but no size installs (Scientific Skills is Full-only):
+    # its source is fetched all the same, not installed as an entry.
     from harness.entries.registry import Entry
 
     done.clear()
     fetched: list[str] = []
+    monkeypatch.setattr(setup_cli, "_not_for_here", lambda m: "")
     monkeypatch.setattr(upstream, "missing_source", lambda root: root.name not in done)
     monkeypatch.setattr(upstream, "restore", lambda root: (fetched.append(root.name), "ok")[1])
     monkeypatch.setattr(Entry, "source_refusal", lambda self: "")
-    monkeypatch.setattr(setup_cli, "_not_for_here",
-                        lambda m: "no build here" if m.id == "scientific-skills" else "")
     assert setup_cli.install_entries(
         ["entry:" + i for i in setup_sizes.entry_ids("medium")], size="medium") == 0
     assert "scientific-skills" not in done and fetched == ["scientific-skills"]
-    assert "Not installed: no build here. Haskap's Reviewer uses it" in capsys.readouterr().out
+    assert "The source of Scientific Skills (a skill of it, for Haskap's own agents) ..." in \
+        capsys.readouterr().out
 
 
 # ------------------------------------------------------------------ the progress file
@@ -594,12 +612,14 @@ def test_a_size_installs_only_its_own_entries(monkeypatch):
     from types import SimpleNamespace
 
     from harness.entries import install as entry_install
-    from harness.entries import registry, sizes, stars
+    from harness.entries import registry, sizes
+    from harness.haskap_agents import agent_entries
 
     listed = {i: SimpleNamespace(manifest=SimpleNamespace(
         name=i.upper(), platforms=(entry_install.platform_key(),))) for i in "abcd"}
     monkeypatch.setattr(registry, "entries", lambda *a, **k: listed)
-    monkeypatch.setattr(stars, "defaults", lambda _listed: ["c", "d"])
+    monkeypatch.setattr(setup_sizes, "chosen", lambda size: ["c", "d"] if size == "medium" else [])
+    monkeypatch.setattr(agent_entries, "entries", lambda _listed: [])
     monkeypatch.setattr(sizes, "estimate", lambda i: {"bytes": 10, "words": "10 B"})
     monkeypatch.setattr(sizes, "room_problem", lambda ids, names: "")
     monkeypatch.setattr(entry_install, "installed", lambda e: None)

@@ -63,11 +63,11 @@ def register(subparsers) -> None:
     r.add_argument("--restart", action="store_true",
                    help="restart a running Haskap for this checkout when it is idle")
     r.add_argument("--size", choices=setup_sizes.SIZES, default=None,
-                   help="install exactly this size: light (the model clients, the 10 most popular "
-                        "catalog entries that need only a model connection, what Haskap's own "
-                        "agents need, and voice input), medium (also the popular entries, the document readers and "
-                        "tool search) or full (every entry, the CAD and writing tools); what is "
-                        "installed already is kept")
+                   help="install exactly this size: light (the model clients, a hand-picked set "
+                        "of catalog entries across the shelves that run on a model connection "
+                        "alone, what Haskap's own agents need, and voice input), medium (also the "
+                        "everyday entries, the document readers and tool search) or full (every "
+                        "entry, the CAD and writing tools); what is installed already is kept")
     r.set_defaults(func=cmd_run)
 
     s = sub.add_parser("status", help="what is installed, what is set up, and whether Haskap "
@@ -194,7 +194,8 @@ def install_entries(names: list[str], *, size: str | None = None, progress=None)
         plural = "y" if len(todo) == 1 else "ies"
         which = (f"catalog entr{plural}" if every else
                  f"of {setup_sizes.NAMES[size]}'s catalog entr{plural}" if size else
-                 "of the most popular catalog entries and those Haskap's own agents need,")
+                 "of the catalog entries setup installs by default and those Haskap's own "
+                 "agents need,")
         _say(f"Installing {len(todo)} {which} not installed yet "
              f"({sizes.words(need) or 'size not known'} in all; {kept} already installed "
              f"{'is' if kept == 1 else 'are'} kept"
@@ -334,7 +335,7 @@ def entries_note(required_only: bool = False, size: str | None = None) -> str:
     total = sizes.data().get("total_bytes")
     every = f" ({sizes.words(int(total))})" if isinstance(total, int) else ""
     n = len(setup_sizes.popular(listed))
-    how = "the most popular by their GitHub stars and those Haskap's own agents need"
+    how = "hand-picked across the catalog's shelves, with those Haskap's own agents need"
     which = (f"With --required-only setup installs none of them (./setup.sh install "
              f"{ENTRIES_POPULAR} installs {n}, {how})" if required_only else
              f"{setup_sizes.NAMES[size]} installs {len(setup_sizes.entry_ids(size, listed))} "
