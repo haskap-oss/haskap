@@ -1,11 +1,20 @@
 # adapters/paper_qa_adapter/requirements.in
-# Purpose: PaperQA (paper-qa) and its PDF reader (paper-qa-pypdf) at v2026.08.12: the
-#   project's own release wheels, built by its release from the pinned commit (the test
-#   suite checks they are oss/paper-qa byte for byte, but for the version file the build
-#   writes), with the dependency versions its own lockfile pins (constraints.txt):
+# Purpose: PaperQA (paper-qa) with its office, image, ldp, memory, openreview and qdrant extras
+#   (qdrant-client: its QdrantVectorStore, in Qdrant's local mode or on a Qdrant server), and
+#   its PDF readers but Docling's (its own packages/ at v2026.08.12): paper-qa-pypdf with its
+#   media and enhanced extras (its default reader; pdfplumber's figures and tables only when
+#   a task asks for "reader: pypdf-enhanced", shim/haskap_pqa_ask.py), paper-qa-pymupdf
+#   (PyMuPDF, AGPL-3.0, an unmodified library) and paper-qa-nemotron with its sagemaker extra
+#   (Nvidia's nemotron-parse on NVIDIA's API, another server or AWS SageMaker). The
+#   project's own release wheels, built by its release from the pinned commit (the test suite
+#   checks they are catalog_upstream/paper-qa byte for byte, but for the version file the
+#   build writes), with the dependency versions its own lockfile pins (constraints.txt):
 #   uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 \
 #     --only-binary :all: --generate-hashes --no-header -c constraints.txt \
 #     requirements.in -o requirements.lock
+#   Docling's reader, which needs PyTorch, is a layer of its own (envs/docling.in).
 # Used by: maintainers, when the pin moves.
-paper-qa==2026.8.12
-paper-qa-pypdf==2026.8.12
+paper-qa[office,image,ldp,memory,openreview,qdrant]==2026.8.12
+paper-qa-pypdf[media,enhanced]==2026.8.12
+paper-qa-pymupdf==2026.8.12
+paper-qa-nemotron[sagemaker]==2026.8.12

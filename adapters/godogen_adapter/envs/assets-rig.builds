@@ -1,0 +1,7 @@
+# adapters/godogen_adapter/envs/assets-rig.builds
+# Purpose: pytorch3d's two requirements that PyPI publishes only as source (iopath 0.1.10, MIT;
+#   fvcore 0.1.5.post20221221, Apache-2.0), their PyPI sdists by sha256, built into wheels in the
+#   install's jail with no network (pure Python, setuptools), iopath first (fvcore needs it).
+# Used by: adapters/godogen_adapter/manifest.yaml (install.environments assets-rig).
+https://files.pythonhosted.org/packages/source/i/iopath/iopath-0.1.10.tar.gz --hash=sha256:3311c16a4d9137223e20f141655759933e1eda24f8bff166af834af3c645ef01
+https://files.pythonhosted.org/packages/source/f/fvcore/fvcore-0.1.5.post20221221.tar.gz --hash=sha256:f2fb0bb90572ae651c11c78e20493ed19b2240550a7e4bbb2d6de87bdd037860

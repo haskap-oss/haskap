@@ -682,6 +682,10 @@ def test_a_run_killed_while_a_tool_runs_resumes_without_running_it_again(route, 
             "store": str(first)}
     _config(tmp_path)
     sockets = {str(p) for p in Path("/tmp").glob("haskap-tools-*.sock")}
+    # What already ran below this worker before the run (another module's, in a full run of
+    # the suite), so only what the killed run started is counted below, as the route
+    # fixture's own check counts.
+    earlier = set(procs.started_here())
     log = (tmp_path / "runner.log").open("wb")
     proc = subprocess.Popen([sys.executable, str(script), json.dumps(args)], cwd=str(tmp_path),
                             env=os.environ.copy(), stdin=subprocess.DEVNULL, stdout=log,
@@ -704,10 +708,16 @@ def test_a_run_killed_while_a_tool_runs_resumes_without_running_it_again(route, 
     # with it), and the command's shell. Released now, a survivor would finish it.
     (ws / "release").touch()
     deadline = time.monotonic() + 10
-    left = procs.started_here(holding=tmp_path)
+
+    # Returns: What of the killed run still runs.
+    def survivors():
+        return {pid: argv for pid, argv in procs.started_here(holding=tmp_path).items()
+                if pid not in earlier}
+
+    left = survivors()
     while left and time.monotonic() < deadline:
         time.sleep(0.1)
-        left = procs.started_here(holding=tmp_path)
+        left = survivors()
     assert left == {}, left
     time.sleep(1.0)
     assert not (ws / "finished.log").exists(), "nothing of the killed run went on"

@@ -1,0 +1,10 @@
+# adapters/scientific_skills_adapter/envs/tiledb.in
+# Purpose: tiledbvcf: TileDB Cloud's Python client at the release its SKILL.md pins
+#   (tiledb-cloud 0.14.4, whose tiledb.cloud.vcf reads and ingests cohorts on TileDB Cloud),
+#   with TileDB-Py; TileDB-VCF itself is published on no package index (only its tiledb Conda
+#   channel and its own Docker images), so its local work runs in its official image on
+#   Haskap's container daemon (the brief names it)
+#   Compiled: uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-06 tiledb.in -o tiledb.lock
+# Used by: maintainers, when a pin moves.
+tiledb-cloud==0.14.4
+tiledb

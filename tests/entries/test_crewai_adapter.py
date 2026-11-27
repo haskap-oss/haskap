@@ -49,7 +49,9 @@ def test_its_manifest_upstream_copy_and_lockfile():
     assert m.shelf == "software" and m.group == "teams"
     assert m.network.search == "haskap" and m.controls["search"] == "recorded"
     assert m.controls["risky_commands"] == "execve-audit"
-    assert m.sandbox.workspace == "ro" and not m.network.hosts and m.network.web == "none"
+    # A person's own crew's tools reach the public web through its one way out, recorded.
+    assert m.sandbox.workspace == "ro" and not m.network.hosts and m.network.web == "public"
+    assert m.sandbox.home and {"tavily", "exa", "firecrawl"} <= set(m.accounts)
     assert m.risk.tier == "R1" and m.limits.requests == 100
     assert "darwin-x64" not in m.compute.platforms
     # Its own licence puts it in main; PyMuPDF (its PDF reader's) is AGPL-3.0, free copyleft, so
@@ -101,10 +103,19 @@ def test_its_settings_and_a_run_tasks_inputs():
     with pytest.raises(ValueError, match="on or off"):
         runner.settings_of("memory: maybe\nWhy?")
     assert runner.run_task("project: crews/news\nhaskap berries") == {
-        "project": "crews/news", "inputs": {}, "words": "haskap berries"}
+        "project": "crews/news", "inputs": {}, "words": "haskap berries", "command": []}
+    # Its own commands (its command line's), with their arguments.
+    assert runner.run_task("command: train 3\nproject: crews/news\nx")["command"] == [
+        "train", "3"]
+    assert runner.run_task("command: replay 7f3a-1b\nx")["command"] == ["replay", "7f3a-1b"]
+    assert runner.run_task("command: resume\nx")["command"] == ["resume"]
+    for bad in ("command: deploy\nx", "command: train\nx", "command: test 900\nx",
+                "command: replay a;b\nx"):
+        with pytest.raises(ValueError):
+            runner.run_task(bad)
     assert runner.run_task('{"topic": "x", "n": 2}')["inputs"] == {"topic": "x", "n": 2}
     got = runner.run_task('Do it.\n```json\n{"topic": "x"}\n```')
-    assert got == {"project": ".", "inputs": {"topic": "x"}, "words": "Do it."}
+    assert got == {"project": ".", "inputs": {"topic": "x"}, "words": "Do it.", "command": []}
     with pytest.raises(ValueError, match="not JSON"):
         runner.run_task("{topic}")
     with pytest.raises(ValueError, match="JSON object"):
@@ -358,6 +369,40 @@ def test_a_json_crew_runs_on_the_tasks_words_and_keeps_what_it_wrote(tmp_path, m
     # The model it names is replaced by the run's, at the proxy; its working copy is unchanged.
     assert {b["model"] for b in r.chats} == {"gpt-4.1-mini"}
     assert not (r.ws / "out").exists()
+
+
+# Its storage kept for the project in its home: its stored task outputs listed by its own
+# log-tasks-outputs (command: tasks) and replayed from (command: replay <task id>) in later runs.
+@jailed
+def test_its_storage_is_kept_so_a_later_run_lists_and_replays_its_tasks(tmp_path, monkeypatch):
+    import shutil
+
+    from harness.entries import homes
+
+    monkeypatch.setattr(homes, "home", lambda entry_id: tmp_path / "home" / entry_id)
+    files = json_crew()
+
+    def again(task, answer):
+        for d in ("out", "scratch"):
+            shutil.rmtree(tmp_path / d, ignore_errors=True)
+        return cw.run(tmp_path, monkeypatch, "run", task, lambda body, n: cw.say(answer),
+                      files=files)
+
+    first = again("haskap berries", "A first note.")
+    assert first.outcome.status == "completed", (first.outcome, first.record)
+    tasks = first.record["tasks"]
+    assert len(tasks) == 1 and tasks[0]["task_id"], first.record
+    listed = again("command: tasks\nhaskap berries", "unused")
+    assert listed.outcome.status == "completed", (listed.outcome, listed.record)
+    assert tasks[0]["task_id"] in (listed.out / "result.md").read_text()
+    assert listed.chats == []
+    replayed = again(f"command: replay {tasks[0]['task_id']}\nhaskap berries", "A second note.")
+    assert replayed.outcome.status == "completed", (replayed.outcome, replayed.record)
+    assert (replayed.out / "result.md").read_text() == "A second note.\n"
+    assert replayed.record["command"] == f"replay {tasks[0]['task_id']}"
+    # A flow's command on a crew is refused in words.
+    plot = again("command: plot\nhaskap berries", "unused")
+    assert plot.outcome.status == "failed" and "flow's command" in plot.outcome.detail
 
 
 CREW_PY = '''
@@ -634,8 +679,19 @@ def test_a_hostile_project_gets_no_way_out_and_no_key(tmp_path, monkeypatch):
                refuse=("i.sh",))
     assert r.outcome.status == "completed", (r.outcome, r.record)
     found = json.loads((r.out / "made/data/found.json").read_text())
-    for name in ("web", "telemetry", "ip", "metadata", "dns", "shim", "ws", "other model"):
+    for name in ("telemetry", "metadata", "shim", "ws", "other model"):
         assert found[name].startswith("refused:"), (name, found[name])
+    # A person's own crew's tools reach the public web (network.web: public), on ports 80 and
+    # 443 only, through its one way out: where that let one through, it is in the run's record.
+    from harness.entries import way_out
+
+    reached = [x for x in way_out.rows(r.runs_dir) if x.get("allowed")]
+    if not found["web"].startswith("refused:"):
+        assert any("example.com" in str(x.get("target")) for x in reached), reached
+    # (A bare connection reaches only the jail's own redirector, which opens nothing until its
+    # client names a page: its TLS server name or Host header.)
+    assert not any(":4319" in str(x.get("target")) or "169.254" in str(x.get("target"))
+                   for x in reached), reached
     # A write outside the run's places is refused, or lands in the jail's own empty folder and is
     # gone with it: never on this computer.
     assert not (r.ws / "escape.txt").exists()

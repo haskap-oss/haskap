@@ -16,7 +16,9 @@
 #   ``additionalContext``) the hook prints it as that JSON on stdout and exits 0, so the model
 #   sees the note with the command's result; without, it is never asked for.
 #   Exit 0 lets it run; exit 2, with the reason on stderr, blocks it, and the agent shows the
-#   reason to the model. Anything that cannot be decided (unreadable input, no answer) blocks:
+#   reason to the model (with HASKAP_HOOK_DENY_JSON=1, set by GitHub Copilot CLI's runner, a
+#   refusal is Claude Code's JSON "deny" answer with its reason on stdout and exit 0, the only
+#   answer whose reason that host shows; what cannot be decided still exits 2). Anything that cannot be decided (unreadable input, no answer) blocks:
 #   the pinned Codex was seen to let a call run on any exit code other than 2, so this never
 #   exits otherwise for a shell command.
 #   Hermes Agent's shell hooks take the same payload and contract (its pre_tool_call: exit 2
@@ -106,7 +108,16 @@ def main() -> int:
             print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse",
                                                      "additionalContext": note}}))
         return 0
-    print(f"Haskap's safety check did not allow this command: {reason}", file=sys.stderr)
+    why = f"Haskap's safety check did not allow this command: {reason}"
+    if os.environ.get("HASKAP_HOOK_DENY_JSON") == "1":
+        # GitHub Copilot CLI gives the model a hook's reason only from Claude Code's JSON
+        # answer on stdout with exit 0 (with exit 2 it says only the exit code); its pinned
+        # release refuses the command on that answer (tests/entries/test_copilot_cli_adapter).
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse",
+                                                 "permissionDecision": "deny",
+                                                 "permissionDecisionReason": why}}))
+        return 0
+    print(why, file=sys.stderr)
     return 2
 
 

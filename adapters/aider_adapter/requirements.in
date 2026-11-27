@@ -1,0 +1,27 @@
+# Aider v0.86.2's own environment, as its pinned source declares it: its requirements
+# (requirements/requirements.in, with its tree-sitter pin), its browser GUI (`aider --browser`,
+# requirements-browser.in: Streamlit), its page scraper (`/web`, requirements-playwright.in:
+# Playwright) and its interactive help (`/help`, requirements-help.in: llama-index's
+# HuggingFace embeddings, sentence-transformers and PyTorch), each pinned by its own
+# common-constraints.txt, the versions its release was built and tested with. PyTorch is its
+# 2.10.0 pin as its help extra installs it (`--extra-index-url
+# https://download.pytorch.org/whl/cpu`, aider/help.py): the PyTorch project's own CPU-only
+# builds on Linux, named by their download address and hash-locked like the rest, PyPI's
+# (CPU and Metal) on a Mac with Apple silicon. PyTorch publishes no build for a Mac with an
+# Intel processor, so there the help extra's packages are left out (/help says it is not
+# installed) and the rest is the same. Aider itself runs from the read-only upstream folder
+# (install.source_use: path), so nothing is built. Compiled for every platform at once:
+#   uv pip compile --universal --python-version 3.12 --generate-hashes --no-header \
+#     requirements.in -o requirements.lock
+-c ../../catalog_upstream/aider/requirements/common-constraints.txt
+-r ../../catalog_upstream/aider/requirements/requirements.in
+-r ../../catalog_upstream/aider/requirements/tree-sitter.in
+-r ../../catalog_upstream/aider/requirements/requirements-browser.in
+-r ../../catalog_upstream/aider/requirements/requirements-playwright.in
+# requirements-help.in, line by line (with the platforms PyTorch builds for).
+llama-index-embeddings-huggingface ; sys_platform != "darwin" or platform_machine == "arm64"
+numpy<2
+scikit-learn==1.8.0 ; sys_platform != "darwin" or platform_machine == "arm64"
+torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.10.0%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl ; sys_platform == "linux" and platform_machine == "x86_64"
+torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.10.0%2Bcpu-cp312-cp312-manylinux_2_28_aarch64.whl ; sys_platform == "linux" and platform_machine == "aarch64"
+torch==2.10.0 ; sys_platform == "darwin" and platform_machine == "arm64"

@@ -6,8 +6,11 @@ Used by: harness.entries.packs.brief (manifest pack.brief). -->
 # How the Excalidraw CLI runs here
 
 The `excalidraw` command (Excalidraw's own CLI, https://github.com/excalidraw/cli) is on your
-PATH, offline: no account, no API key, no network. Its documentation is in `{source}/docs`
-(read `mermaid.md`, `rendering.md` and `scripting.md`). Do not install or update anything.
+PATH. Its documentation is in `{source}/docs` (read `mermaid.md`, `rendering.md` and
+`scripting.md`). Do not install or update anything. Its Excalidraw+ commands work when the
+person connected their Excalidraw+ key on its page (`EXCALIDRAW_API_KEY` is then in your
+environment, and api.excalidraw.com is reachable); without it, say which account to connect.
+Never print or copy the key. Nothing else on the network is reachable.
 
 To make an editable diagram:
 

@@ -9,13 +9,17 @@
 #
 # The program is the project's own npm release `hyperframes` 0.9.85 (the CLI, which carries its
 # render engine and producer), installed by npm ci from package-lock.json (every package by its
-# integrity hash, no install scripts), with the same pinned Chrome Headless Shell and Node as the
-# other renderers. Its documented settings point it at the pinned browser (HYPERFRAMES_BROWSER_PATH)
-# and the pinned FFmpeg and FFprobe (HYPERFRAMES_FFMPEG_PATH, HYPERFRAMES_FFPROBE_PATH), which its
-# brief has the host set from its PATH; its telemetry, update check and downloads of a browser or
-# optional tools are switched off by its own variables (pack.env). FFmpeg is the GPL build Haskap
+# integrity hash, no install scripts) with its optional packages for the computer it installs on
+# (esbuild's native build, and sharp's with its libvips, which its CLI expects beside itself
+# for snapshot's --describe and --against sheets, capture's contact sheets and its background
+# removal, and would otherwise try to fetch on first use), with the same pinned Chrome Headless
+# Shell and Node as the other renderers. Its documented settings point it at the pinned browser
+# (HYPERFRAMES_BROWSER_PATH) and the pinned FFmpeg and FFprobe (HYPERFRAMES_FFMPEG_PATH,
+# HYPERFRAMES_FFPROBE_PATH), which its brief has the host set from its PATH; its telemetry,
+# update check and downloads of a browser or optional tools are switched off by its own
+# variables (pack.env). FFmpeg is the GPL build Haskap
 # pins for its own use (config/toolchains.yaml ffmpeg, the PyPI wheel portable-ffmpeg-full 0.5.0),
-# unmodified, with libx264.
+# unmodified, with libx264, in that wheel's build for each platform.
 # Source: catalog_upstream/hyperframes at the v0.9.85 tag's commit (its skills and docs, read by
 # the host, are in skills/ and docs/).
 schema: 1
@@ -42,31 +46,84 @@ install:
   method: npm-ci
   lockfile: package-lock.json
   node: "24.21.0"
-  data:
-    - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/linux64/chrome-headless-shell-linux64.zip
-      sha256: c3e50596aef52c58f8fda3c6b3411c33d34c88b177b3ed1c2243359fd3b8ba20
-      unpack: zip
-      to: browser
-      strip: 1
-    - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-x64.tar.xz
-      sha256: fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6
-      unpack: tar.xz
-      to: node
-      strip: 1
-      only: [node-v24.21.0-linux-x64/bin/node, node-v24.21.0-linux-x64/LICENSE]
-    # FFmpeg and FFprobe 9.0.2 (GPL-3.0-or-later, with libx264), which HyperFrames runs to encode
-    # the frames and read media: the PyPI wheel portable-ffmpeg-full 0.5.0 Haskap pins for its own
-    # FFmpeg (config/toolchains.yaml ffmpeg, the same wheel and sha256), its build archive's two
-    # programs, licence and SOURCE.txt only.
-    - url: https://files.pythonhosted.org/packages/83/a6/791a4c00de84ecfe09c1361894d766750948c098551535c70c430ed7f188/portable_ffmpeg_full-0.5.0-py3-none-manylinux_2_28_x86_64.whl
-      sha256: 8c5372652d49153687dd3276d8750527cf10dc5088c17122ab755db96c1c728a
-      size: 66335849
-      unpack: zip
-      member: portable_ffmpeg_full/ffmpeg.tar.xz
-      to: ffmpeg/bin
-      only: [ffmpeg, ffprobe, FFmpeg-GPL-3.0.txt, SOURCE.txt]
+  # esbuild's and sharp's native builds are optional packages npm ci takes for the computer it
+  # installs on (@esbuild/<platform>, @img/sharp-<platform> and its libvips), each by the
+  # lockfile's integrity hash; none runs an install script.
+  optional_packages: true
+  # Its browser, Node and FFmpeg, each the build for the platform it runs on (the platforms named
+  # are the ones it runs on): Chrome Headless Shell 156.0.8078.4 from Playwright's CDN, the same
+  # files and sha256 as the other renderers'; Node 24.21.0 (nodejs.org, by its SHASUMS256.txt),
+  # its program and licence only; FFmpeg and FFprobe 9.0.2 (GPL-3.0-or-later, with libx264),
+  # which HyperFrames runs to encode the frames and read media: the PyPI wheel
+  # portable-ffmpeg-full 0.5.0 Haskap pins for its own FFmpeg (config/toolchains.yaml ffmpeg,
+  # the same wheels and sha256), its build archive's two programs, licence and SOURCE.txt only.
+  # On Linux the wheel carries BtbN's FFmpeg-Builds GPL build (linux64, linuxarm64); on a Mac
+  # (Apple silicon) Martin Riedl's GPL build (ffmpeg.martin-riedl.de, signed by its developer
+  # with the hardened runtime), byte for byte the files that site publishes.
+  extra:
+    linux-x64:
+      - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/linux64/chrome-headless-shell-linux64.zip
+        sha256: c3e50596aef52c58f8fda3c6b3411c33d34c88b177b3ed1c2243359fd3b8ba20
+        unpack: zip
+        to: browser
+        strip: 1
+      - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-x64.tar.xz
+        sha256: fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6
+        unpack: tar.xz
+        to: node
+        strip: 1
+        only: [node-v24.21.0-linux-x64/bin/node, node-v24.21.0-linux-x64/LICENSE]
+      - url: https://files.pythonhosted.org/packages/83/a6/791a4c00de84ecfe09c1361894d766750948c098551535c70c430ed7f188/portable_ffmpeg_full-0.5.0-py3-none-manylinux_2_28_x86_64.whl
+        sha256: 8c5372652d49153687dd3276d8750527cf10dc5088c17122ab755db96c1c728a
+        size: 66335849
+        unpack: zip
+        member: portable_ffmpeg_full/ffmpeg.tar.xz
+        to: ffmpeg/bin
+        only: [ffmpeg, ffprobe, FFmpeg-GPL-3.0.txt, SOURCE.txt]
+    linux-arm64:
+      - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/linux-arm64/chrome-headless-shell-linux-arm64.zip
+        sha256: 81ab9d4d3c301dc5fdfb6c541b9e6632b16fc819a6a854460f40a76fe2b2c476
+        size: 125711061
+        unpack: zip
+        to: browser
+        strip: 1
+      - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-arm64.tar.xz
+        sha256: 6ad1325edbdb5649c379b75a237147a666c95d4f9ae8d340fef2d1575d289ad2
+        size: 30843004
+        unpack: tar.xz
+        to: node
+        strip: 1
+        only: [node-v24.21.0-linux-arm64/bin/node, node-v24.21.0-linux-arm64/LICENSE]
+      - url: https://files.pythonhosted.org/packages/f2/22/19c9cc6cb788cf0af23d31a62e47b899ebe340d58d9c1c6a0a1f093407af/portable_ffmpeg_full-0.5.0-py3-none-manylinux_2_28_aarch64.whl
+        sha256: 52b3eb145eb259a9a5115860c478a8149cd889dd92e659cb4f0def673c53e7dd
+        size: 58327661
+        unpack: zip
+        member: portable_ffmpeg_full/ffmpeg.tar.xz
+        to: ffmpeg/bin
+        only: [ffmpeg, ffprobe, FFmpeg-GPL-3.0.txt, SOURCE.txt]
+    darwin-arm64:
+      - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/mac-arm64/chrome-headless-shell-mac-arm64.zip
+        sha256: 94e4337b70cbc5638f0935fbc46b9f242bc7416f657e3fbe924baf348404b53d
+        size: 103778487
+        unpack: zip
+        to: browser
+        strip: 1
+      - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-darwin-arm64.tar.xz
+        sha256: 6239d4cf92d864487ec8cd3615038f7b67e7f58b77b21cd2f09ea9fbd68065fe
+        size: 27386080
+        unpack: tar.xz
+        to: node
+        strip: 1
+        only: [node-v24.21.0-darwin-arm64/bin/node, node-v24.21.0-darwin-arm64/LICENSE]
+      - url: https://files.pythonhosted.org/packages/07/19/473fcb9720e08de2f18b3a4d4d50d4b048ff0d00fed978f7c1b30def70e0/portable_ffmpeg_full-0.5.0-py3-none-macosx_12_0_arm64.whl
+        sha256: c146f8c37e25f964c1333a65e27c42068e2b33b727a0ad67df8b7f523329e3b6
+        size: 23900365
+        unpack: zip
+        member: portable_ffmpeg_full/ffmpeg.tar.xz
+        to: ffmpeg/bin
+        only: [ffmpeg, ffprobe, FFmpeg-GPL-3.0.txt, SOURCE.txt]
 pack:
-  hosts: [claude-code, codex]
+  hosts: [claude-code, codex, opencode]
   skills: []
   tools:
     node: node/bin/node
@@ -107,9 +164,11 @@ sandbox:
 compute:
   local: true
   machine: true
-  # Its pinned Node, Chrome Headless Shell, esbuild and FFmpeg are Linux x86-64 builds, so it
-  # runs only there.
-  platforms: [linux-x64]
+  # Its pinned Node, Chrome Headless Shell and FFmpeg (install.extra) and esbuild's and sharp's
+  # optional packages are built for each platform it runs on: Linux x86-64 and arm64, and a Mac
+  # with Apple silicon (every Mac program signed: Node and FFmpeg by their developers, Chrome
+  # Headless Shell, esbuild and sharp by their linkers' own signatures).
+  platforms: [linux-x64, linux-arm64, darwin-arm64]
   gpu: none
   memory_mb: 4096
 controls:

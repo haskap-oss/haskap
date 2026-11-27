@@ -28,7 +28,7 @@ def test_its_manifest_is_a_skill_pack_on_claude_code_and_codex():
     e = _entry()
     m = e.manifest
     assert m.kind == "skill-pack" and m.outcome == "Reverse-engineer this binary or app"
-    assert list(m.pack.hosts) == ["claude-code", "codex"]
+    assert list(m.pack.hosts) == ["claude-code", "codex", "opencode"]
     assert m.install.method == "npm-ci"
     assert m.install.node == "22.23.4"
     # The install builds REA's compiled runtime (dist/) from its pinned source, which the

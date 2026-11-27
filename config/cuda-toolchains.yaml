@@ -1,0 +1,195 @@
+# config/cuda-toolchains.yaml
+# Purpose: The pinned CUDA build toolchains of entries' Python source builds
+#   (install.environments `cuda`; harness.entries.cuda_toolchain): for a package whose setup.py
+#   compiles a CUDA extension against PyTorch, GCC as its C and C++ compiler (PyTorch's wheels
+#   are built with GCC against libstdc++; Zig's C++ is libc++) and NVIDIA's nvcc, with GCC as
+#   its host compiler. Each is a set of conda packages, each by its URL, the sha256 its channel
+#   records for it (conda-forge's repodata; for NVIDIA's channel, which records only md5, the
+#   sha256 of the file downloaded once) and its size, unpacked into one folder with conda's
+#   own prefix rewriting. `only` takes a package's members under those folders alone (the
+#   headers of a library whose conda package also holds the library, which the build never
+#   links: PyTorch's wheels hold it).
+#   compilers: GCC with what it builds against, named by a toolchain.
+#   toolchains: by CUDA version: its compiler, then NVIDIA's packages.
+# Used by: harness/entries/cuda_toolchain.py (declared).
+
+compilers:
+  # GCC 11.4.0 (conda-forge's build 13, x86_64-conda-linux-gnu), the newest GCC nvcc 11.7
+  # supports as its host compiler; binutils 2.40; glibc 2.17's sysroot (CentOS 7's, as
+  # manylinux2014 and PyTorch's wheels target) with Linux 3.10's headers. gcc_impl_linux-64's
+  # own requirements, as its repodata names them (libgcc-ng, libstdcxx-ng, libgomp and
+  # libsanitizer at 11.4.0); conda's metadata-only packages (_libgcc_mutex, _openmp_mutex,
+  # _sysroot_linux-64_curr_repodata_hack) and tzdata, which nothing here reads, are not.
+  # GPL-3.0 with the GCC Runtime Library Exception (GCC, its libraries), GPL-3.0 (binutils),
+  # LGPL-2.0+ and GPL-2.0 (glibc, the kernel headers).
+  gcc-11.4:
+    version: "11.4.0"
+    packages:
+      - url: https://conda.anaconda.org/conda-forge/linux-64/gcc_impl_linux-64-11.4.0-h00c12a0_13.conda
+        sha256: 92d19dcacde45abe3011d559d34db72f5d038ad2e78b5d6ea54ff3819a26f244
+        size: 55558644
+      - url: https://conda.anaconda.org/conda-forge/linux-64/gxx_impl_linux-64-11.4.0-h634f3ee_13.conda
+        sha256: ba6cd472e28268a6de1d4af74bafd9034789c132b15c38e727900fe6b85ebdb7
+        size: 11702935
+      - url: https://conda.anaconda.org/conda-forge/noarch/libgcc-devel_linux-64-11.4.0-h8f596e0_113.conda
+        sha256: 45fe07880c918baf144377abfdaf0d409617ceb1758f28e022e83615b9f67863
+        size: 2451854
+      - url: https://conda.anaconda.org/conda-forge/noarch/libstdcxx-devel_linux-64-11.4.0-h8f596e0_113.conda
+        sha256: 3bb19ec8f159db05b94e15905eeb7e9be6400567a210213480cd33cb59afb69a
+        size: 11655670
+      - url: https://conda.anaconda.org/conda-forge/linux-64/libsanitizer-11.4.0-h5763a12_13.conda
+        sha256: c565078a650e3bab45b63d43c34cea10b1169560547d032a04297560849c362e
+        size: 3694079
+      - url: https://conda.anaconda.org/conda-forge/linux-64/libgcc-ng-11.4.0-h77fa898_13.conda
+        sha256: 9d726bbe28a852c5d583b5c05b362fbb9d2812f550af02c53fd3b6857a8e39ec
+        size: 744557
+      - url: https://conda.anaconda.org/conda-forge/linux-64/libstdcxx-ng-11.4.0-hc0a3c3a_13.conda
+        sha256: 50f176c5fa83e1b01cf1f28b9e65796bb1115f3ec72393588b6ab0590723dd39
+        size: 3366355
+      - url: https://conda.anaconda.org/conda-forge/linux-64/libgomp-11.4.0-h77fa898_13.conda
+        sha256: dfcdb086e90bdf5c04b3e70b458dbf9548cfbb5c7daa6ffce37950440b86bca4
+        size: 388126
+      - url: https://conda.anaconda.org/conda-forge/linux-64/binutils_impl_linux-64-2.40-ha1999f0_7.conda
+        sha256: 230f3136d17fdcf0e6da3a3ae59118570bc18106d79dd29bf2f341338d2a42c4
+        size: 6250821
+      - url: https://conda.anaconda.org/conda-forge/linux-64/ld_impl_linux-64-2.40-hf3520f5_7.conda
+        sha256: 764b6950aceaaad0c67ef925417594dd14cd2e22fff864aeef455ac259263d15
+        size: 707602
+      - url: https://conda.anaconda.org/conda-forge/noarch/sysroot_linux-64-2.17-h4a8ded7_18.conda
+        sha256: 23c7ab371c1b74d01a187e05aa7240e3f5654599e364a9adff7f0b02e26f471f
+        size: 15500960
+      - url: https://conda.anaconda.org/conda-forge/noarch/kernel-headers_linux-64-3.10.0-he073ed8_18.conda
+        sha256: a922841ad80bd7b222502e65c07ecb67e4176c4fa5b03678a005f39fcc98be4b
+        size: 943486
+
+toolchains:
+  # CUDA 11.7 (NVIDIA's channel, label cuda-11.7.1): nvcc 11.7.99, the CUDA runtime and its
+  # headers, CUB/Thrust (cccl); the headers of cuBLAS 11.10.3.66, cuSPARSE 11.7.4.91,
+  # cuSOLVER 11.4.0.1 and cuRAND 10.2.10.91, which PyTorch's ATen/cuda headers include. The
+  # CUDA Toolkit EULA (NVIDIA).
+  "11.7":
+    compiler: gcc-11.4
+    packages:
+      - url: https://conda.anaconda.org/nvidia/label/cuda-11.7.1/linux-64/cuda-nvcc-11.7.99-0.tar.bz2
+        sha256: c9ac06edf6ed997a2505fb4c246be512c569c6c1a3ea343a11395c21120a61a3
+        size: 44780162
+      - url: https://conda.anaconda.org/nvidia/label/cuda-11.7.1/linux-64/cuda-cudart-11.7.99-0.tar.bz2
+        sha256: e75a62cf7cebdd7773c8deb148e06030714ed4c5fb6c8dc3f7792bb7b6e8ce6c
+        size: 198566
+      - url: https://conda.anaconda.org/nvidia/label/cuda-11.7.1/linux-64/cuda-cudart-dev-11.7.99-0.tar.bz2
+        sha256: 3a781680c2ec52255df9037d5924c7b8d326152ff3aec471c1c0174d7acc7e7b
+        size: 1107356
+      - url: https://conda.anaconda.org/nvidia/label/cuda-11.7.1/linux-64/cuda-cccl-11.7.91-0.tar.bz2
+        sha256: b5d5a35606007583ce1f92abfd7c004060d59d4f2394d57e74751e9dab0139a0
+        size: 1218963
+      - url: https://conda.anaconda.org/nvidia/label/cuda-11.7.1/linux-64/libcublas-dev-11.10.3.66-0.tar.bz2
+        sha256: 7210246cd950032ea91cf9c3d5ffd336f6773e9198d8d7b40f08d82bd1bc0faf
+        size: 310775940
+        only: [include]
+      - url: https://conda.anaconda.org/nvidia/label/cuda-11.7.1/linux-64/libcusparse-dev-11.7.4.91-0.tar.bz2
+        sha256: 1485a22437d4c5fc748b4199473a81a3a78c471dbc8dc8992a109d0f5b7d4095
+        size: 324546457
+        only: [include]
+      - url: https://conda.anaconda.org/nvidia/label/cuda-11.7.1/linux-64/libcusolver-dev-11.4.0.1-0.tar.bz2
+        sha256: 7b0727fe8900c673f8c3c37bf0d5c124e6a8fdcc8461f527924a0bba0ed6e064
+        size: 58635386
+        only: [include]
+      - url: https://conda.anaconda.org/nvidia/label/cuda-11.7.1/linux-64/libcurand-dev-10.2.10.91-0.tar.bz2
+        sha256: b78ffa4253887cdf50a8f66bc24d149abf1161a4433277fa00d68b39d43843e1
+        size: 53168563
+        only: [include]
+  # CUDA 12.4 (conda-forge's split CUDA packages of the 12.4.1 release: nvcc 12.4.131 with its
+  # crt and NVVM, the CUDA runtime 12.4.127 and its headers and static library, the driver API's
+  # stub library, CCCL, NVRTC and NVTX, the profiler API), the toolkit godogen_assets' mesh/setup.sh
+  # installs (cuda-nvcc, cuda-cudart-dev, cuda-libraries-dev, cuda-nvrtc-dev, cuda-profiler-api,
+  # cuda-nvtx-dev =12.4) for TRELLIS.2's CUDA extensions; of cuda-libraries-dev, the headers of
+  # cuBLAS 12.4.5.8, cuSPARSE 12.3.1.170, cuSOLVER 11.6.1.9, cuRAND 10.3.5.147 and cuFFT
+  # 11.2.1.3, which PyTorch's ATen/cuda headers include (the libraries are PyTorch's wheels'). Each
+  # by the sha256 conda-forge's repodata records. GCC 11.4 as nvcc's host compiler (nvcc 12.4
+  # takes GCC 6 to 13). The CUDA Toolkit EULA (NVIDIA).
+  "12.4":
+    compiler: gcc-11.4
+    packages:
+      - url: https://conda.anaconda.org/conda-forge/noarch/cuda-version-12.4-h3060b56_3.conda
+        sha256: 571d32fbd0dc8df6e85c14d1757549927e272af9c70b935d7e3a553ab0b0b4da
+        size: 21022
+      - url: https://conda.anaconda.org/conda-forge/linux-64/cuda-nvcc-tools-12.4.131-hd3aeb46_1.conda
+        sha256: cf9c9d2267bb13abc8fb2aa66f9e8a1f4ac2ac8ec32ac7c3f600364b97bb5713
+        size: 23618278
+      - url: https://conda.anaconda.org/conda-forge/noarch/cuda-nvcc-dev_linux-64-12.4.131-ha770c72_1.conda
+        sha256: c645daf86bf62b0197379b40630f3d6e32d41dda826dc743dc932bd33fca6ec4
+        size: 11236598
+      - url: https://conda.anaconda.org/conda-forge/noarch/cuda-crt-dev_linux-64-12.4.131-ha770c72_1.conda
+        sha256: bf7444effc218208dafafc8b4360636fc3bdf5a16c9745e328728ed0d1cb6b1d
+        size: 88428
+      - url: https://conda.anaconda.org/conda-forge/linux-64/cuda-crt-tools-12.4.131-ha770c72_1.conda
+        sha256: a9b025907701d8255322a0f99d8b6c74d1239290b9cf041cb41691aa5403d2d0
+        size: 26486
+      - url: https://conda.anaconda.org/conda-forge/noarch/cuda-nvvm-dev_linux-64-12.4.131-ha770c72_1.conda
+        sha256: 97dbb12ad6f000022a9d87417c2738bc05658c1c9cd195ba422d97bda839c6a8
+        size: 24479
+      - url: https://conda.anaconda.org/conda-forge/linux-64/cuda-nvvm-impl-12.4.131-h59595ed_1.conda
+        sha256: ef340007cb8380e667d34399ebb0d8505c4ff721743643383dafd57192bcb2c6
+        size: 9018499
+      - url: https://conda.anaconda.org/conda-forge/linux-64/cuda-nvvm-tools-12.4.131-h59595ed_1.conda
+        sha256: e02ef8d275b4a4498a9038c155cdf75f52bc4958d595f77cfc2596cfa81f5e5e
+        size: 11726850
+      - url: https://conda.anaconda.org/conda-forge/linux-64/cuda-cudart-12.4.127-he02047a_2.conda
+        sha256: d8ad0be647dad6378119c110572bbf9f6b1e8c820393ed159d45f02588979c07
+        size: 22563
+      - url: https://conda.anaconda.org/conda-forge/noarch/cuda-cudart_linux-64-12.4.127-h85509e4_2.conda
+        sha256: 1f1b3e0bf6b5e665860ecbdf509c1e02760c14d25e3f3893a712f90f7f8a5abc
+        size: 186886
+      - url: https://conda.anaconda.org/conda-forge/linux-64/cuda-cudart-dev-12.4.127-he02047a_2.conda
+        sha256: bcc96ee95f9723d0cdacce9684e3dec83402b92ceb36c800e3571ff2d12704fc
+        size: 23085
+      - url: https://conda.anaconda.org/conda-forge/noarch/cuda-cudart-dev_linux-64-12.4.127-h85509e4_2.conda
+        sha256: 49075eec8fed540bee60a63c0152e62ec1d2e85be00856bd85dc2de7f50a5675
+        size: 358315
+      - url: https://conda.anaconda.org/conda-forge/linux-64/cuda-cudart-static-12.4.127-he02047a_2.conda
+        sha256: 7f1e60ef6c8e098a9c3381aa27bf30d482224b4ecb571bb07050fdf51a2e2631
+        size: 22672
+      - url: https://conda.anaconda.org/conda-forge/noarch/cuda-cudart-static_linux-64-12.4.127-h85509e4_2.conda
+        sha256: 87ad697c56aa4cbc6aa955f337caf440e20f0abd0056d516e17d85dd2afbeed9
+        size: 741558
+      - url: https://conda.anaconda.org/conda-forge/noarch/cuda-driver-dev_linux-64-12.4.127-h85509e4_2.conda
+        sha256: 78f2e2c767ff3e71c6cb38eb5055fd72b7fc1cf58ab16113272b45306992c9ae
+        size: 35811
+      - url: https://conda.anaconda.org/conda-forge/noarch/cuda-cccl_linux-64-12.4.127-ha770c72_2.conda
+        sha256: b97bb30412c13bf0fd6211d75a35d69c882c482347962b1b55dcdbb959d13f1e
+        size: 1310030
+      - url: https://conda.anaconda.org/conda-forge/linux-64/cuda-nvrtc-12.4.127-he02047a_2.conda
+        sha256: c4aba5e152526db7cad7c8a5191497b0c6365c912ed845dc9c427d29893486a1
+        size: 18825627
+      - url: https://conda.anaconda.org/conda-forge/linux-64/cuda-nvrtc-dev-12.4.127-he02047a_2.conda
+        sha256: a0ed2a63270e833857902207251d0f2cc7d825bb34ba2ae7196f7d3e9bf99553
+        size: 32158
+      - url: https://conda.anaconda.org/conda-forge/linux-64/cuda-nvtx-12.4.127-he02047a_2.conda
+        sha256: 8f499785edaec6198a934e8a9dd1f8b6f79aabcc135962d6050dd7328c76d3dc
+        size: 31691
+      - url: https://conda.anaconda.org/conda-forge/linux-64/cuda-nvtx-dev-12.4.127-ha770c72_2.conda
+        sha256: 596bea97b29ac2b86e7773d8ea734aa573f8d383b846751e95baaa572c630910
+        size: 50437
+      - url: https://conda.anaconda.org/conda-forge/linux-64/cuda-profiler-api-12.4.127-ha770c72_2.conda
+        sha256: 8b99dc4953041121b6ca41534cb580b89faf4d680ba8c7e30048d10cc11e6fec
+        size: 23002
+      - url: https://conda.anaconda.org/conda-forge/linux-64/libcublas-dev-12.4.5.8-he02047a_2.conda
+        sha256: b9ba287dd793cd253b863a3da66e474f9d98457a58de2fcb1167c7db7493bcc7
+        size: 89948
+        only: [targets/x86_64-linux/include]
+      - url: https://conda.anaconda.org/conda-forge/linux-64/libcusparse-dev-12.3.1.170-he02047a_2.conda
+        sha256: 3981c30e198fc7e0b80dfd28894de856aa6395f500d1eba0aca5cd726037a771
+        size: 52083
+        only: [targets/x86_64-linux/include]
+      - url: https://conda.anaconda.org/conda-forge/linux-64/libcusolver-dev-11.6.1.9-he02047a_2.conda
+        sha256: 0987d895770cf68340469313740bbecb77a0e18a6307ae3877ad9849fa32760a
+        size: 61230
+        only: [targets/x86_64-linux/include]
+      - url: https://conda.anaconda.org/conda-forge/linux-64/libcurand-dev-10.3.5.147-he02047a_2.conda
+        sha256: cf537db09364d70a50a37229e583e945f894a33a76314d8562810089644b5202
+        size: 263511
+        only: [targets/x86_64-linux/include]
+      - url: https://conda.anaconda.org/conda-forge/linux-64/libcufft-dev-11.2.1.3-he02047a_2.conda
+        sha256: fd77c25f106601b6d8a7d50f2125c74a75dc85d2ecc298b76af4d1953a012a23
+        size: 33225
+        only: [targets/x86_64-linux/include]

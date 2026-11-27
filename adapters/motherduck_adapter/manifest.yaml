@@ -1,0 +1,601 @@
+# adapters/motherduck_adapter/manifest.yaml
+# Purpose: MotherDuck ("Ask my MotherDuck databases with SQL"): DuckDB's own release build of
+#   v1.5.6 (duckdb/duckdb, MIT) with MotherDuck's DuckDB extension, run as themselves on the
+#   person's MotherDuck account. It calls no model.
+# Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.run,
+#   adapters/motherduck_adapter/runner.py, tests/entries/test_duckdb_adapter.py.
+#
+# Non-free: MotherDuck's extension is not open source. MotherDuck's terms of service (its
+# Master Subscription Agreement, "Last Updated: 2026-10-05") license it, the "MotherDuck
+# Plug-In", only to its customers, to download and install for reaching MotherDuck's service.
+# So it is an entry of its own in the non-free area (harness.entries.areas), beside the DuckDB
+# entry (MIT, main), and Haskap installs it only once the person has read and accepted those
+# terms in its Setup (install.accept, harness.entries.licence_accept): who accepted them, when,
+# and the hash of the text are kept in its state, and a changed text is asked again. Its source
+# record (nonfree_upstream/motherduck) is a vendor terms record: the agreement's text as
+# MotherDuck's page gives it (the page's <main id="main-content">, a line per text), pinned by
+# its sha256.
+#
+# DuckDB is pinned at v1.5.6, not the DuckDB entry's v2.0.0: MotherDuck's service answers a
+# v2.0.0 client "Your DuckDB version (v2.0.0) is not yet supported by MotherDuck. The latest
+# supported version is v1.5.6. Please downgrade to use MotherDuck." (api.motherduck.com/
+# extension_version, 2026-11-26). Its build is checked against the sha256 GitHub records for
+# the release asset. Its extensions are the DuckDB entry's set at v1.5.6 (MIT, each pinned by
+# the sha256 of the file DuckDB publishes for this release and platform, decompressed into its
+# installation, loaded only from there, its signature checked again as it loads), and
+# MotherDuck's: its loader (motherduck, from extensions.duckdb.org, where DuckDB itself
+# installs it from) and the build of MotherDuck's code the loader loads (motherduck_impl
+# v1.5.6-2026-11-616, from ext.motherduck.com, where the loader fetches it: the build
+# MotherDuck's service named for v1.5.6 when it was pinned; signed by DuckDB's key as well).
+# The runner names that build to the loader (its motherduck_ext_version setting), so it is
+# loaded offline from the installation and none is ever downloaded; nothing else is installed
+# (autoinstall off, the folder read-only, the settings locked).
+schema: 1
+id: motherduck
+name: MotherDuck
+summary: >-
+  Runs your SQL on your MotherDuck databases and your data files together, from DuckDB with
+  MotherDuck's extension, on your MotherDuck account, and writes the result as a table. No
+  model.
+outcome: Ask my MotherDuck databases with SQL
+kind: own-client
+shelf: docs
+group: data
+upstream:
+  kind: vendor-terms
+  # MotherDuck's terms of service page, whose main text is the agreement.
+  repo: https://motherduck.com/terms-of-service/
+  commit: ""
+  # The date the agreement gives itself ("Last Updated").
+  tag: "2026-10-05"
+  licence: LicenseRef-MotherDuck-Terms
+  licence_files: [TERMS.txt]
+  authors: MotherDuck Corporation (its DuckDB extension); Stichting DuckDB Foundation (DuckDB 1.5.6 and its extensions, MIT)
+source:
+  path: nonfree_upstream/motherduck
+install:
+  method: release
+  # The agreement the person accepts in its Setup before it is installed.
+  accept:
+    title: MotherDuck Terms of Service (Master Subscription Agreement)
+    file: TERMS.txt
+    sha256: c468eda6a058a95b020f205acbd01fc0adefa7a0ca47a4ea26c6326845280470
+  release:
+    # DuckDB v1.5.6 (commit 069cc9f9b5be802405797faecc284961b07c70ef), by GitHub's sha256.
+    linux-x64:
+      url: https://github.com/duckdb/duckdb/releases/download/v1.5.6/duckdb_cli-linux-amd64.zip
+      sha256: 6e89deac1ebbc36eed0291caf8b567b030c7b86ac35998f71854e22b3c5d5e2f
+      unpack: zip
+      size: 21294383
+    linux-arm64:
+      url: https://github.com/duckdb/duckdb/releases/download/v1.5.6/duckdb_cli-linux-arm64.zip
+      sha256: c544e92c9b7c31fc53c2139802cabd8e2d1b2b3e3f933117f31611239c1402db
+      unpack: zip
+      size: 19297624
+    darwin-arm64:
+      url: https://github.com/duckdb/duckdb/releases/download/v1.5.6/duckdb_cli-osx-arm64.zip
+      sha256: 8e0f6825653f8d057922e6147db920bebf072cb41f4b041fd35521c18d7d126e
+      unpack: zip
+      size: 17016878
+  extra:
+    linux-x64:
+      - url: https://extensions.duckdb.org/v1.5.6/linux_amd64/httpfs.duckdb_extension.gz
+        sha256: 19e6906934a845487c96f9c94beee250c71e32bb9be260eb27ad96939a1df5f0
+        size: 7422100
+        unpack: gz
+        to: extensions/v1.5.6/linux_amd64/httpfs.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/linux_amd64/aws.duckdb_extension.gz
+        sha256: 9d9bbd40e131f5e1314d6a7a82584b680f64a38fe771d4048275d48aa405852e
+        size: 9408169
+        unpack: gz
+        to: extensions/v1.5.6/linux_amd64/aws.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/linux_amd64/azure.duckdb_extension.gz
+        sha256: f345ba67cbd31a2329f4b1d3a25971c72e6f4bd21a3b8c18acdbd083802db7bb
+        size: 8716474
+        unpack: gz
+        to: extensions/v1.5.6/linux_amd64/azure.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/linux_amd64/postgres_scanner.duckdb_extension.gz
+        sha256: f3720b2c67f770b1060f39d01c7b0127ef9135bc045e7f1dbb82de472664e544
+        size: 14619589
+        unpack: gz
+        to: extensions/v1.5.6/linux_amd64/postgres_scanner.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/linux_amd64/mysql_scanner.duckdb_extension.gz
+        sha256: 98a6520486c48986507892c8c61c336264299aa646bee1c81600eeabd0cf0f64
+        size: 14570698
+        unpack: gz
+        to: extensions/v1.5.6/linux_amd64/mysql_scanner.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/linux_amd64/unity_catalog.duckdb_extension.gz
+        sha256: d18c4ecc053aa0e0badcb07e5e879d12db287f061fdafcd866360cd5bd4cc678
+        size: 11304097
+        unpack: gz
+        to: extensions/v1.5.6/linux_amd64/unity_catalog.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/linux_amd64/ui.duckdb_extension.gz
+        sha256: cc3b485354f48822d3e0cbf1b919c7fb08a2273c5c6040eef34bdfb658c3a385
+        size: 14237775
+        unpack: gz
+        to: extensions/v1.5.6/linux_amd64/ui.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/linux_amd64/avro.duckdb_extension.gz
+        sha256: ba5fe5d85de029f9398e9747baa912adfc335740b345f57cdc8d8069a7dfc499
+        size: 3954460
+        unpack: gz
+        to: extensions/v1.5.6/linux_amd64/avro.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/linux_amd64/delta.duckdb_extension.gz
+        sha256: 02f49132bb11f8adaa5ca2139c80dcc1e42871a4d68e7e07387fdbaaa2f98220
+        size: 27078765
+        unpack: gz
+        to: extensions/v1.5.6/linux_amd64/delta.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/linux_amd64/ducklake.duckdb_extension.gz
+        sha256: 38da09c6a8949ff41fdd711d677d5d877f24d93fca5d33e15590f046a86d1214
+        size: 12675907
+        unpack: gz
+        to: extensions/v1.5.6/linux_amd64/ducklake.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/linux_amd64/encodings.duckdb_extension.gz
+        sha256: aeef95491bb1d5c7265e06d52094f4ee91ae0d798246900c33bf304b37b7981a
+        size: 57230883
+        unpack: gz
+        to: extensions/v1.5.6/linux_amd64/encodings.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/linux_amd64/excel.duckdb_extension.gz
+        sha256: 7a257c48b971415ac1e6a429dd1fef31f5a2a6080ce21f207aa4946a753cb0f3
+        size: 3859542
+        unpack: gz
+        to: extensions/v1.5.6/linux_amd64/excel.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/linux_amd64/fts.duckdb_extension.gz
+        sha256: 9a1804e36281efe7e4eed976668e2bf30422fad5f02ec58e2604c3a72bf3e8cf
+        size: 3595806
+        unpack: gz
+        to: extensions/v1.5.6/linux_amd64/fts.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/linux_amd64/iceberg.duckdb_extension.gz
+        sha256: ed140567c919269f2a175fed5f0455c707d7af6489459d46f32ae9e4362f0076
+        size: 17948983
+        unpack: gz
+        to: extensions/v1.5.6/linux_amd64/iceberg.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/linux_amd64/inet.duckdb_extension.gz
+        sha256: 4e975c67f10f6bc9fcc5a9bfb938b8eaf68ac76be9d95204321b9cdd80c30146
+        size: 3531966
+        unpack: gz
+        to: extensions/v1.5.6/linux_amd64/inet.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/linux_amd64/lance.duckdb_extension.gz
+        sha256: b6e9ef4a87e4cc970fcb87adf3463a5614b7b9678b59720c2f1aad75f9579808
+        size: 98532083
+        unpack: gz
+        to: extensions/v1.5.6/linux_amd64/lance.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/linux_amd64/spatial.duckdb_extension.gz
+        sha256: 3aa7e084efff1ceb71218b3bf75911a2ff519f9530547be87f6729f3cd7a1b6a
+        size: 29020647
+        unpack: gz
+        to: extensions/v1.5.6/linux_amd64/spatial.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/linux_amd64/sqlite_scanner.duckdb_extension.gz
+        sha256: edc79e292b069187f9dc95bfa735fbe578718e0b1df71d4f9ce2ca671b6dd51b
+        size: 12289932
+        unpack: gz
+        to: extensions/v1.5.6/linux_amd64/sqlite_scanner.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/linux_amd64/tpcds.duckdb_extension.gz
+        sha256: 4db3e3a2b290a53dc09d7f513020926a71c9fd0d0653357cc20fc5b9fbd5e443
+        size: 6160570
+        unpack: gz
+        to: extensions/v1.5.6/linux_amd64/tpcds.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/linux_amd64/tpch.duckdb_extension.gz
+        sha256: 51959cc795f6ea8c95cf8cc6cc4065358998ce959bf863e21ff1aa471c06bc41
+        size: 5649100
+        unpack: gz
+        to: extensions/v1.5.6/linux_amd64/tpch.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/linux_amd64/vortex.duckdb_extension.gz
+        sha256: 7aee0300d2ddcd35a97fc01642c2e536e28d56ab529b92190cc72ee0cf765132
+        size: 20486824
+        unpack: gz
+        to: extensions/v1.5.6/linux_amd64/vortex.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/linux_amd64/vss.duckdb_extension.gz
+        sha256: 51ee332b7a25ba4908b4b7b1ee5175fccbd033a9c36fbdf818d96c202b9c9cae
+        size: 11328691
+        unpack: gz
+        to: extensions/v1.5.6/linux_amd64/vss.duckdb_extension
+      # MotherDuck's extension: its loader, then the build of its code it loads (from
+      # MotherDuck's own ext.motherduck.com, where the loader would fetch it).
+      - url: https://extensions.duckdb.org/v1.5.6/linux_amd64/motherduck.duckdb_extension.gz
+        sha256: 8d62065bd6f769d715b48819e4e50f570c5d1b03b5c9cf0c5e3403a9cd6cf7f4
+        size: 6517821
+        unpack: gz
+        to: extensions/v1.5.6/linux_amd64/motherduck.duckdb_extension
+      - url: https://ext.motherduck.com/v1.5.6/linux_amd64/motherduck_impl.v1.5.6-2026-11-616.duckdb_extension.gz
+        sha256: eae30500420c209b30fd473a54d912c52bc11b39668a97b9c0be35b43924f522
+        size: 25109057
+        unpack: gz
+        to: extensions/v1.5.6/linux_amd64/motherduck_impl.v1.5.6-2026-11-616.duckdb_extension
+    linux-arm64:
+      - url: https://extensions.duckdb.org/v1.5.6/linux_arm64/httpfs.duckdb_extension.gz
+        sha256: b18472a0e85cbf15ca4ebbe335173f87b62a074cd0f26072d4c756205c6239d0
+        size: 7264048
+        unpack: gz
+        to: extensions/v1.5.6/linux_arm64/httpfs.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/linux_arm64/aws.duckdb_extension.gz
+        sha256: 7be5627a03495959bc033755fe4184db6cbc1d391c16790d3dad06fc14c79606
+        size: 9028853
+        unpack: gz
+        to: extensions/v1.5.6/linux_arm64/aws.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/linux_arm64/azure.duckdb_extension.gz
+        sha256: 4d12f7501bd2ee325c50307d31e897a6264bb6de9fe81c6b3a7ce954986328ed
+        size: 8410180
+        unpack: gz
+        to: extensions/v1.5.6/linux_arm64/azure.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/linux_arm64/postgres_scanner.duckdb_extension.gz
+        sha256: 381e87ff1bf82d8c41b24256168f8710ff7f5be936caa69a1ce2b4384073339f
+        size: 13546515
+        unpack: gz
+        to: extensions/v1.5.6/linux_arm64/postgres_scanner.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/linux_arm64/mysql_scanner.duckdb_extension.gz
+        sha256: 5deac9d93b6e4054ce7813991f79deb3f010ddc2577c719ec5a6ec104efadeba
+        size: 13486535
+        unpack: gz
+        to: extensions/v1.5.6/linux_arm64/mysql_scanner.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/linux_arm64/unity_catalog.duckdb_extension.gz
+        sha256: 356b64d4227380254452ae680a96d3e1dd92073206d207c51dd767e9e39ef2bb
+        size: 9957633
+        unpack: gz
+        to: extensions/v1.5.6/linux_arm64/unity_catalog.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/linux_arm64/ui.duckdb_extension.gz
+        sha256: 11a60f53da2614e9f5875dacc7c91145937540bdb7f6e7be6dc82106d298a2de
+        size: 13204509
+        unpack: gz
+        to: extensions/v1.5.6/linux_arm64/ui.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/linux_arm64/avro.duckdb_extension.gz
+        sha256: 57141f6bb0aa55f7af2d92f73a8defab606091175cb204849f602ae922c0fb3d
+        size: 3527239
+        unpack: gz
+        to: extensions/v1.5.6/linux_arm64/avro.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/linux_arm64/delta.duckdb_extension.gz
+        sha256: 3235c0efe328aa386abc210b9a9377c32d9825ca19bd2ef31fbe3b4c63d8b073
+        size: 24946104
+        unpack: gz
+        to: extensions/v1.5.6/linux_arm64/delta.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/linux_arm64/ducklake.duckdb_extension.gz
+        sha256: 2adc22ad439044ba11ac96a66529f8ae5091b2601b0a246eeaf29fba3dae4442
+        size: 11118568
+        unpack: gz
+        to: extensions/v1.5.6/linux_arm64/ducklake.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/linux_arm64/encodings.duckdb_extension.gz
+        sha256: aac633004b9cb04fc05ffb3b043062e35ae83462f91d898b25d6a3aa3876f8b9
+        size: 52148413
+        unpack: gz
+        to: extensions/v1.5.6/linux_arm64/encodings.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/linux_arm64/excel.duckdb_extension.gz
+        sha256: 7812ff6e1d73ac52fbbc5188d039dc4ceb2c44909466d6405c5abb282a17f0b2
+        size: 3437728
+        unpack: gz
+        to: extensions/v1.5.6/linux_arm64/excel.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/linux_arm64/fts.duckdb_extension.gz
+        sha256: 85cb92507e4b2a385a2e0228be301f45253ac1888ea454863b8e7eb0e6369410
+        size: 3221047
+        unpack: gz
+        to: extensions/v1.5.6/linux_arm64/fts.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/linux_arm64/iceberg.duckdb_extension.gz
+        sha256: 62dfc3a9a82c6da8cf9a727bd641f0eb83f7a227885419ecd7ebcc74ac3dac64
+        size: 16494770
+        unpack: gz
+        to: extensions/v1.5.6/linux_arm64/iceberg.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/linux_arm64/inet.duckdb_extension.gz
+        sha256: 3c4294ba25d5a526d9b7407a8c4420639631a204092d764c733952c2706a98f9
+        size: 3114800
+        unpack: gz
+        to: extensions/v1.5.6/linux_arm64/inet.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/linux_arm64/lance.duckdb_extension.gz
+        sha256: 86b6d6f16c577f4755b7e86600c0628c98b0b5e09a0a8737ea714a6f0b0e308c
+        size: 94030672
+        unpack: gz
+        to: extensions/v1.5.6/linux_arm64/lance.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/linux_arm64/spatial.duckdb_extension.gz
+        sha256: f9a39f333d23571f82ae17b87c65ceeebd06a52629c6535eb2072669012a70c7
+        size: 26987546
+        unpack: gz
+        to: extensions/v1.5.6/linux_arm64/spatial.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/linux_arm64/sqlite_scanner.duckdb_extension.gz
+        sha256: f6afdebec449521c68adc17019d55c93179fa0a4b7f0d655b53caa12366ef0fe
+        size: 10908219
+        unpack: gz
+        to: extensions/v1.5.6/linux_arm64/sqlite_scanner.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/linux_arm64/tpcds.duckdb_extension.gz
+        sha256: 851998c8e75f1dc417e56740dd7cdf49fe90afe171dda8ace4f5a8c9d53e7bbc
+        size: 5537714
+        unpack: gz
+        to: extensions/v1.5.6/linux_arm64/tpcds.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/linux_arm64/tpch.duckdb_extension.gz
+        sha256: 2eb6c90160fed1d207d866650c4a67fd7144f7f781df8735f1231df8571fd952
+        size: 5028206
+        unpack: gz
+        to: extensions/v1.5.6/linux_arm64/tpch.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/linux_arm64/vortex.duckdb_extension.gz
+        sha256: 5199fb4ec8674d8facff621b778f6a33e1c9c96fc06826883c850c88eaea4ea2
+        size: 18715011
+        unpack: gz
+        to: extensions/v1.5.6/linux_arm64/vortex.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/linux_arm64/vss.duckdb_extension.gz
+        sha256: 6d3d89a0d88336430d506b3994328f41b8a1435e0a0c811f978c9b7598e52d76
+        size: 9977102
+        unpack: gz
+        to: extensions/v1.5.6/linux_arm64/vss.duckdb_extension
+      # MotherDuck's extension: its loader, then the build of its code it loads (from
+      # MotherDuck's own ext.motherduck.com, where the loader would fetch it).
+      - url: https://extensions.duckdb.org/v1.5.6/linux_arm64/motherduck.duckdb_extension.gz
+        sha256: 8d88bf780db937c708450d7e01a22cf523c5f228412ab3d1d88f86b5f2286cf9
+        size: 6423526
+        unpack: gz
+        to: extensions/v1.5.6/linux_arm64/motherduck.duckdb_extension
+      - url: https://ext.motherduck.com/v1.5.6/linux_arm64/motherduck_impl.v1.5.6-2026-11-616.duckdb_extension.gz
+        sha256: f987852b61560afeff96a99e7076124518bb5e7dc9be58ce0aa9e57e588429b3
+        size: 23397214
+        unpack: gz
+        to: extensions/v1.5.6/linux_arm64/motherduck_impl.v1.5.6-2026-11-616.duckdb_extension
+    darwin-arm64:
+      - url: https://extensions.duckdb.org/v1.5.6/osx_arm64/httpfs.duckdb_extension.gz
+        sha256: b9f9ca8e64d913a80d6666a370e0e518ee4cc8ecb9990a2b9d2273204d8caad4
+        size: 5569617
+        unpack: gz
+        to: extensions/v1.5.6/osx_arm64/httpfs.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/osx_arm64/aws.duckdb_extension.gz
+        sha256: fa7a74da760c8a609b81704942817f9599cac1c9efbc8c9a7a3ee8691dddeb85
+        size: 6401508
+        unpack: gz
+        to: extensions/v1.5.6/osx_arm64/aws.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/osx_arm64/azure.duckdb_extension.gz
+        sha256: 75a7a1edc3fd6d88cc3341f3e775c4da4f9268b72666a814cc5b3c86a0cbe92c
+        size: 4859301
+        unpack: gz
+        to: extensions/v1.5.6/osx_arm64/azure.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/osx_arm64/postgres_scanner.duckdb_extension.gz
+        sha256: 9d5f9f7b9873bfebd161b88675a5dbcc52355046dadbbc38f774db147a824240
+        size: 10245808
+        unpack: gz
+        to: extensions/v1.5.6/osx_arm64/postgres_scanner.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/osx_arm64/mysql_scanner.duckdb_extension.gz
+        sha256: e5cd32f2990048fe1cb966f341d96bc2ffe64e7053bf222a6f91053dbf2e4da5
+        size: 10231243
+        unpack: gz
+        to: extensions/v1.5.6/osx_arm64/mysql_scanner.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/osx_arm64/unity_catalog.duckdb_extension.gz
+        sha256: 1a37da3eadba11b3b35c33d6d579751f80c212190c822692af03e8a34c32923b
+        size: 7649932
+        unpack: gz
+        to: extensions/v1.5.6/osx_arm64/unity_catalog.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/osx_arm64/ui.duckdb_extension.gz
+        sha256: 493de959271462d425f344d27516f1c651733bd669bbdad5fc61b01f5c665523
+        size: 10128994
+        unpack: gz
+        to: extensions/v1.5.6/osx_arm64/ui.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/osx_arm64/avro.duckdb_extension.gz
+        sha256: 64ae369ce8fffa4006232e4228a88254e16ab0d843fb8022ff22ede347c6b1b2
+        size: 2178940
+        unpack: gz
+        to: extensions/v1.5.6/osx_arm64/avro.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/osx_arm64/delta.duckdb_extension.gz
+        sha256: 4092213d7c7ecabd704e6463a9f487846400dbcb757083fdc9274e0c26bbf51c
+        size: 19144807
+        unpack: gz
+        to: extensions/v1.5.6/osx_arm64/delta.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/osx_arm64/ducklake.duckdb_extension.gz
+        sha256: fd7fe9bc2602336601c5fdeb5f1574fab6ff0a45d32a9a70694f29eb02827b42
+        size: 8426364
+        unpack: gz
+        to: extensions/v1.5.6/osx_arm64/ducklake.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/osx_arm64/encodings.duckdb_extension.gz
+        sha256: a6c4ec0bd299aa74a0e81eca0c508f0acee3fb992964147542f8c05faed5525a
+        size: 21543194
+        unpack: gz
+        to: extensions/v1.5.6/osx_arm64/encodings.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/osx_arm64/excel.duckdb_extension.gz
+        sha256: 327c04c3b0c850592c50637f46e4d91e280978a393bc3b889f6d555aba08240d
+        size: 2144371
+        unpack: gz
+        to: extensions/v1.5.6/osx_arm64/excel.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/osx_arm64/fts.duckdb_extension.gz
+        sha256: b65dbb5f976a0a345bafc72417280942837ed93231640aaf74167a894b65f8c2
+        size: 1553082
+        unpack: gz
+        to: extensions/v1.5.6/osx_arm64/fts.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/osx_arm64/iceberg.duckdb_extension.gz
+        sha256: 48766dd86177c1e4b163618b9d8f81639e9907ec0d5513fc309fdf6f4445a3cb
+        size: 11412540
+        unpack: gz
+        to: extensions/v1.5.6/osx_arm64/iceberg.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/osx_arm64/inet.duckdb_extension.gz
+        sha256: 7abed3efa60dc5b51c12e404e876bef8d53970de0ad78137ca883bfc8bf12fb5
+        size: 1540558
+        unpack: gz
+        to: extensions/v1.5.6/osx_arm64/inet.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/osx_arm64/lance.duckdb_extension.gz
+        sha256: a6cd07feef91e48bae6ea00bccb4b5197a5afa10d712c7d20bda14c37ff6bfe5
+        size: 69309027
+        unpack: gz
+        to: extensions/v1.5.6/osx_arm64/lance.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/osx_arm64/spatial.duckdb_extension.gz
+        sha256: a5f5ee0e73379ce7dcc7a8745cf199a0aea56726f82998af4386132fd1147249
+        size: 20222627
+        unpack: gz
+        to: extensions/v1.5.6/osx_arm64/spatial.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/osx_arm64/sqlite_scanner.duckdb_extension.gz
+        sha256: a31273b2b143a8fc78cfe51aa72903eacac0900d76b2aa4b5029a98fbec73bec
+        size: 8453338
+        unpack: gz
+        to: extensions/v1.5.6/osx_arm64/sqlite_scanner.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/osx_arm64/tpcds.duckdb_extension.gz
+        sha256: 6576300f5b3cdb6cde86cd579b75fb5ef98b823ef6b94228c98916a14f5b99ff
+        size: 4326928
+        unpack: gz
+        to: extensions/v1.5.6/osx_arm64/tpcds.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/osx_arm64/tpch.duckdb_extension.gz
+        sha256: 1b37b59168a14e1e147702f315ec9ef7cfa029ee5d4ca9342f01635132665733
+        size: 3837219
+        unpack: gz
+        to: extensions/v1.5.6/osx_arm64/tpch.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/osx_arm64/vortex.duckdb_extension.gz
+        sha256: 36f5b0e80e3896e81677a7c2421b404a6201ffbcf9f9d9bf97e253f15cbed20c
+        size: 18063806
+        unpack: gz
+        to: extensions/v1.5.6/osx_arm64/vortex.duckdb_extension
+      - url: https://extensions.duckdb.org/v1.5.6/osx_arm64/vss.duckdb_extension.gz
+        sha256: 67f10bd4491f792189200beb705257094ece03bbc916f11912c5607771dd1c67
+        size: 7687720
+        unpack: gz
+        to: extensions/v1.5.6/osx_arm64/vss.duckdb_extension
+      # MotherDuck's extension: its loader, then the build of its code it loads (from
+      # MotherDuck's own ext.motherduck.com, where the loader would fetch it).
+      - url: https://extensions.duckdb.org/v1.5.6/osx_arm64/motherduck.duckdb_extension.gz
+        sha256: e392b8082e9f41bd9cc5935e6017b99e1972204e21d3648208454a0f372dd5d4
+        size: 3930468
+        unpack: gz
+        to: extensions/v1.5.6/osx_arm64/motherduck.duckdb_extension
+      - url: https://ext.motherduck.com/v1.5.6/osx_arm64/motherduck_impl.v1.5.6-2026-11-616.duckdb_extension.gz
+        sha256: efc54e80015bfe7365dc278b0aba6d4e62cb7fd767c037833c0265a014031c47
+        size: 16625266
+        unpack: gz
+        to: extensions/v1.5.6/osx_arm64/motherduck_impl.v1.5.6-2026-11-616.duckdb_extension
+
+  program: duckdb
+entry_points:
+  - id: query
+    summary: >-
+      Runs the SQL the task holds (ATTACH 'md:' attaches your MotherDuck databases) over the
+      data files (the data input, else the working copy), and writes its last statement's
+      rows as result.csv.
+    argv: [duckdb]
+    inputs:
+      # The SQL, such as: ATTACH 'md:'; SELECT * FROM my_db.main.sales LIMIT 10;
+      - {name: task, kind: task}
+      # A folder (or a file in it) of CSV, Parquet or JSON files; without it, the working copy.
+      - {name: data, kind: files, required: false}
+      # Files from your Library, read-only (harness.entries.run).
+      - {name: library, kind: files, required: false}
+    library_as: data
+    outputs:
+      - {name: result, kind: data, glob: result.csv}
+      # The files its SQL writes (COPY ... TO, EXPORT DATABASE), as files/.
+      - {name: files, kind: data, glob: "files/**/*", required: false}
+    timeout_s: 1800
+  - id: ui
+    summary: >-
+      Opens DuckDB's own local web UI (its ui extension's notebooks, your MotherDuck databases
+      among its databases) while it runs, over the data files (the data input, else the
+      working copy) and, with a "database:" line, a database kept across runs.
+    argv: [duckdb]
+    inputs:
+      # Optional: a "database: sales" line opens that kept database instead of one in memory.
+      - {name: task, kind: task, required: false}
+      - {name: data, kind: files, required: false}
+      - {name: library, kind: files, required: false}
+    library_as: data
+    outputs:
+      - {name: files, kind: data, glob: "files/**/*", required: false}
+    timeout_s: 28800
+models:
+  protocol: none
+  connections:
+    api_key: unsupported
+    openrouter: unsupported
+    local: unsupported
+    claude_sub: unsupported
+    chatgpt_sub: unsupported
+    kimi_sub: unsupported
+    glm_sub: unsupported
+    copilot_sub: unsupported
+network:
+  models: proxy-only
+  search: none
+  # MotherDuck's service (gRPC on 443) and its sign-in, by name.
+  hosts: [api.motherduck.com, auth.motherduck.com]
+  # The hosts MotherDuck's service names for the person's region and its storage, remote files
+  # its httpfs, aws and azure extensions read, servers its postgres and mysql scanners reach
+  # on 443, and the catalogs its SQL attaches, through the run's way out, each recorded.
+  web: public
+  # The person's own PostgreSQL and MySQL servers (their postgres and mysql accounts), on
+  # their ports, as the DuckDB entry's.
+  account_ports:
+    PG_HOST: [5432]
+    MYSQL_HOST: [3306]
+# Its MotherDuck token, and the person's own database servers, as the DuckDB entry's.
+accounts: [motherduck, postgres, mysql]
+account_use:
+  motherduck: {why: "Attach your MotherDuck databases (ATTACH 'md:') on your token; without it MotherDuck offers its own web sign-in."}
+  postgres: {why: "Read and write your own PostgreSQL database (ATTACH '' AS pg (TYPE postgres))."}
+  mysql: {why: "Read and write your own MySQL or MariaDB database (ATTACH '' AS my (TYPE mysql))."}
+sandbox:
+  workspace: ro
+  # The databases a "database:" line names, kept across runs (harness.entries.homes).
+  home: true
+  # Its local web UI (the ui entry point), opened by the person from the run's page (Haskap's
+  # preview); its pages come from ui.duckdb.org through the run's way out.
+  preview: true
+compute:
+  local: true
+  machine: true
+  gpu: none
+  memory_mb: 4096
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search: blocked
+  risky_commands: no-commands
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R2
+  reasons:
+    - "It runs MotherDuck's DuckDB extension, which is not open source, under MotherDuck's terms of service, which you accept before it is installed."
+    - "Your SQL runs on MotherDuck's service on your account, which keeps your databases there; its use is billed to your account, outside your spending limit."
+    - It reads your data read-only and writes only its result and what its SQL writes; it calls no model and runs no command of its own; its extensions are loaded only from its pinned, read-only installation.
+tests:
+  offline: [tests/entries/test_duckdb_adapter.py, tests/entries/test_licence_accept.py]
+# Its own steps, from this adapter's runner (adapters/duckdb_adapter/runner.py, as the DuckDB
+# entry's: settings, duckdb -batch -bail -f query.sql in your data folder; extensions only
+# from the pinned folder, MotherDuck's named build, none installed or downloaded, the settings
+# locked; the last statement's rows as CSV). Neither DuckDB's source nor MotherDuck's is
+# imported (their pinned builds run), so its inside is drawn from their documentation and how
+# it is run. No model; no rounds.
+graph:
+  rows:
+    - id: prepare
+      label: Prepare
+      steps:
+        - id: sql
+          kind: tool
+          label: Your SQL
+          note: Settings locked
+          does: >-
+            Writes your SQL after its settings: only the pinned extensions and MotherDuck's
+            pinned build, nothing installed or downloaded, the settings locked, the last result
+            as CSV.
+    - id: run
+      label: Run
+      steps:
+        - id: duckdb
+          kind: tool
+          label: DuckDB
+          note: In memory
+          does: Runs each statement in an in-memory database over your files, stopping at the first error.
+        - id: motherduck
+          kind: tool
+          label: MotherDuck
+          note: Your account
+          when: "When your SQL attaches md: (ATTACH 'md:')."
+          when_tag: If attached
+          does: Runs the parts of your SQL on your MotherDuck databases on MotherDuck's service, on your token.
+        - id: ext
+          kind: tool
+          label: Extensions
+          note: Pinned ones
+          when: When a query needs an extension (Parquet, JSON, Excel...).
+          when_tag: If one is needed
+          does: Loads the extension from its pinned folder.
+    - id: save
+      label: Save
+      steps:
+        - id: csv
+          kind: tool
+          label: result.csv
+          note: The last statement's rows
+          does: Writes the last statement's rows as CSV, and counts them.
+  edges:
+    - {from: sql, to: duckdb}
+    - {from: duckdb, to: motherduck}
+    - {from: motherduck, to: csv}
+    - {from: duckdb, to: ext}
+    - {from: ext, to: csv}
+    - {from: duckdb, to: csv}

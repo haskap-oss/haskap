@@ -1,15 +1,19 @@
-# pandoc: turns the working copy's Markdown (or a file the task names) into a Word document, a
-# self-contained HTML page or an EPUB book, run as itself from its project's own pinned release
-# build (jgm/pandoc, GPL-2.0-or-later), unmodified and offline. No PDF: that needs a LaTeX or
-# other PDF engine, which is not part of this entry. It calls no model.
+# pandoc: converts documents between the formats it reads (Markdown, Word, LaTeX, HTML, rST,
+# Org, Jupyter, EPUB, ODT, Typst and more) and those it writes (Word, HTML, EPUB, PowerPoint,
+# ODT, LaTeX, Beamer, reveal.js, Typst, man pages, JATS and more), and to PDF through LaTeX
+# (pdflatex, its default, xelatex, lualatex or latexmk: TinyTeX) or Typst, pinned beside it.
+# Run as itself from its project's own pinned release build (jgm/pandoc,
+# GPL-2.0-or-later), unmodified. It calls no model.
 #
 # The build is one program (its Lua is built in); the runner uses only pandoc's own documented
-# options. It runs with `--sandbox`, which limits pandoc's reading to the files named on its
-# command line: nothing is fetched (no remote or local image is embedded: pandoc leaves each
-# one out with a warning, recorded in pandoc-log.json), no include or data file is read from
-# the computer, and no Lua filter or reference document of the working copy is ever used (the
-# runner passes none). The install is licensed GPL-2.0-or-later; the release binary is
-# downloaded at install, never bundled or copied into Haskap.
+# options, and the task's "pandoc:" lines give any other of its options (its templates,
+# filters, citations, defaults files). It reads a document's own images and resources and
+# fetches remote ones; every program it starts (a filter, its PDF engine) is checked at the
+# kernel first.
+# The install is licensed GPL-2.0-or-later (pandoc), with its PDF engines under their own:
+# Typst Apache-2.0, TinyTeX GPL-2.0-or-later with TeX Live's packages each under its own (most
+# LPPL-1.3c; THIRD_PARTY_NOTICES.md), rsvg-convert LGPL-2.1-or-later. Each is downloaded at
+# install, never bundled or copied into Haskap.
 #
 # Upstream publishes no checksums file for the release, so each sha256 below is the one computed
 # here from the downloaded archive (the install checks it again before it unpacks anything).
@@ -17,11 +21,10 @@ schema: 1
 id: pandoc
 name: Pandoc
 summary: >-
-  A document converter: it turns the working copy's Markdown (or a file the task names) into a
-  Word document (.docx), a standalone HTML page with its styles built in, or an EPUB book.
-  It reads only that Markdown and fetches nothing; images the Markdown refers to are left
-  out, not embedded. No PDF, and no model.
-outcome: Turn my Markdown into a Word, web or e-book document
+  A document converter: it turns a document of the working copy (Markdown by default, or any
+  format it reads) into a Word document, a standalone HTML page, an EPUB book, a PDF, slides
+  or any other format it writes, with its images, citations, templates and filters.
+outcome: Convert my documents to Word, PDF, web, slides or e-book
 kind: own-client
 shelf: docs
 group: documents
@@ -77,6 +80,618 @@ install:
       only: [pandoc-3.14/pandoc.exe]
       size: 43614099
   program: bin/pandoc
+  # Its PDF engines, each found by pandoc on its PATH by its name, as without Haskap
+  # (runner.py):
+  # * Typst, the project's own builds (as the Typst entry pins them): each archive's one top
+  #   folder left out, its program kept.
+  # * TeX: TinyTeX v2026.11 (rstudio/tinytex-releases; TeX Live 2026: pdflatex, xelatex,
+  #   lualatex, latexmk and the helpers they start; each archive by the sha256 its release
+  #   publishes), as Scientific Writer pins it, unpacked into tex/ and only read. pandoc's
+  #   default LaTeX template (data/templates/default.latex, common.latex, font-settings.latex)
+  #   loads 44 packages, some only for what a document asks for; TinyTeX has all but 10,
+  #   added from TeX Live 2025's frozen final archive (each by sha256) into a TeX tree of its
+  #   own (texmf-extra, TEXMFHOME): cancel (\cancel in math), luacolor and lua-ul (strikeout
+  #   with lualatex), selnolig (lualatex with a lang), xurl (line breaks in URLs),
+  #   xeCJK and xeCJKfntef (CJKmainfont with xelatex; with ctex for its ctexhook.sty), and
+  #   luatexja, luatexja-fontspec and luatexja-preset (CJKmainfont with lualatex; with
+  #   luatexbase, ctablestack, everyhook and HaranoAji, its default Japanese fonts). svg is
+  #   not added: pandoc turns a document's SVG pictures into PDF with rsvg-convert first
+  #   (below), so the template's \includesvg (which runs Inkscape) is not reached.
+  #   A document's lang (babel): every babel language package of TeX Live 2025 for pandoc's
+  #   ldf languages (TinyTeX has English and French), velthuis and xetex-devanagari (Hindi),
+  #   greek-fontenc (Greek on every engine), cyrillic and lh (Cyrillic with pdflatex and
+  #   -V fontenc=T2A; lh's metrics drawn by METAFONT as it runs).
+  #   Hyphenation: every hyphen-* package of TeX Live 2025 (TinyTeX has English and French),
+  #   with ruhyphen and ukrhyph (Russian's and Ukrainian's 8-bit patterns), configured and
+  #   built into every format at install (install.builds, below), as a full TeX Live has
+  #   them. Greek with pdflatex: cbfonts (its Type 1 fonts), cbfonts-fd and greek-inputenc
+  #   (lgrenc.dfu, UTF-8 Greek in LGR). Type 1 fonts for Cyrillic (T2A/T2B/T2C/X2) and EC
+  #   (T1/TS1): cm-super, so pdflatex's Cyrillic text is outline fonts, extractable, not lh's
+  #   bitmaps. Their font maps enabled by updmap-sys at install.
+  # * rsvg-convert: Ubuntu 26.04's librsvg2-bin (by its archive's sha256; librsvg built in,
+  #   on the system's cairo, pango and glib), for the SVG pictures of a LaTeX PDF. Linux only.
+  # TinyTeX's macOS build (bin/universal-darwin) is pinned by its sha256 but not yet run on a
+  # Mac.
+  extra:
+    linux-x64:
+      - {url: https://github.com/typst/typst/releases/download/v0.15.1/typst-x86_64-unknown-linux-musl.tar.xz,
+          sha256: a6d077d0a95eed5a2eba715b2dae06be954f624ccbf85758a03f389ded33118c, size: 17462992,
+          unpack: tar.xz, to: typst, strip: 1}
+      - url: https://github.com/rstudio/tinytex-releases/releases/download/v2026.11/TinyTeX-linux-x86_64-v2026.11.tar.xz
+        sha256: 50e68059058db770a28bcca44d5a323cb57fc10d470017c858404aafeaac9dd7
+        size: 151918900
+        unpack: tar.xz
+        to: tex
+        strip: 1
+      # The packages pandoc's default template loads that TinyTeX lacks.
+      - &tl_cancel {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/cancel.tar.xz,
+          sha256: cafcfd7cd2474146d44c56d14bf075acf59c5745d0cafe09e873c0bb36f79c64, size: 2896,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_luacolor {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/luacolor.tar.xz,
+          sha256: 63f1d950d471ad7644292e6a19f7a4f7ad11d99c13bd0f1cad516382bc9940e2, size: 4172,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_lua_ul {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/lua-ul.tar.xz,
+          sha256: 56a7d9634edefe1f15d3dd2c32ab8b9d8aa1ad1130df6ff272e000d46f06ebfe, size: 7476,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_selnolig {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/selnolig.tar.xz,
+          sha256: 6932e943ab8d136d3c6e897edee73fe3813e1de167ec3c017c8c2efe981828da, size: 54000,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_xurl {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/xurl.tar.xz,
+          sha256: 6f5ab54b384710ed7a9c1f43cb6f4fbb8e7f8564a545ec16c565375ceb4dd95e, size: 1612,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_xecjk {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/xecjk.tar.xz,
+          sha256: 399ca8e7c838a3ca781bdc549381f114bbfdfca5a50d08413553c6a9633c3413, size: 221864,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_ctex {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/ctex.tar.xz,
+          sha256: d2e2d951997f1db32b01e803515987a921a6f24a6326d795c42671e6a7444ac4, size: 130996,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_luatexja {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/luatexja.tar.xz,
+          sha256: 9ebfdb2cbe0200b766fb37c33f7baee19d7c6bd4c50cff51618962cedbc1afa4, size: 197536,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_luatexbase {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/luatexbase.tar.xz,
+          sha256: 56ed29efc63abc7cf7f068be436fe7bbe5bff792a7a8de89cf7acf123c257db1, size: 3496,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_ctablestack {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/ctablestack.tar.xz,
+          sha256: 34943b94221ff128a8c848eb079050f10041930f96e5bfdbb4301497648e1c52, size: 1112,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_everyhook {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/everyhook.tar.xz,
+          sha256: 42bc819e84ad9b5c4da40590b69e35526f3b2d6acf080daff57b7f74e996f7d6, size: 2080,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_haranoaji {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/haranoaji.tar.xz,
+          sha256: e9410a8fe32dde7421fb8e4ae46f4e7aa58fe2a487fdb5c2e268ed622c14252b, size: 26259784,
+          unpack: tar.xz, to: texmf-extra, strip: 1, only: [texmf-dist]}
+      # A document's lang: its babel language and what its script needs.
+      - &tl_babel_albanian {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/babel-albanian.tar.xz,
+          sha256: 8ebb4096fdf651f1b524305bc26d4441fd876e83f912e8c216d90dca870ecae7, size: 2276,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_babel_azerbaijani {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/babel-azerbaijani.tar.xz,
+          sha256: 9aabb76095fa65688f570a40ed0b661d79d1e067a05e67e807e882980de886dd, size: 3076,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_babel_basque {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/babel-basque.tar.xz,
+          sha256: b5d8fc01358b0ae926c32de3cdb4d40f76a38429bf162a5ca8817cb67abebbdf, size: 2648,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_babel_belarusian {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/babel-belarusian.tar.xz,
+          sha256: 534120ec648c14b89c23c52d55d91ffa9d3f6486d4ad4d685292f15a056f6deb, size: 5112,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_babel_bosnian {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/babel-bosnian.tar.xz,
+          sha256: 00387eb9567d48416575af1cf54992d8dbaa1f4af94a37834c347b1c4bd1e1da, size: 2068,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_babel_breton {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/babel-breton.tar.xz,
+          sha256: e824ff85efb7e81cfd78bba0fddc96c2af07f89801ff0c22039ed5ddfaec18de, size: 2500,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_babel_bulgarian {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/babel-bulgarian.tar.xz,
+          sha256: 1e8897dd18e5b00c90abe49c455873daae52e231bb3057e95e9ce1a1b6e2352f, size: 5808,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_babel_catalan {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/babel-catalan.tar.xz,
+          sha256: 6c15a0e6f6c73b70e0bb649c378fc4c6d0d5908df2b7be26596a3bcff8041c8b, size: 3444,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_babel_croatian {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/babel-croatian.tar.xz,
+          sha256: d4b50e0dd44881f955791a898d1fb96b4784a2309570c020058f5dbd0444c1ea, size: 2160,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_babel_czech {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/babel-czech.tar.xz,
+          sha256: 32f57457af647f8a6934138c01e95a8a785b29f66cd58febcc00526d9dbe1cc7, size: 4880,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_babel_danish {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/babel-danish.tar.xz,
+          sha256: 198c092893e97324ba772e4d758725b6d6280db63724e560bc77a784468e615e, size: 2504,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_babel_dutch {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/babel-dutch.tar.xz,
+          sha256: a879716ebbb28dabed329a4ee06bcee4ea7e641956366f0863fcd7d3126da316, size: 2928,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_babel_esperanto {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/babel-esperanto.tar.xz,
+          sha256: 28d93dd6e716f8f347e04da8a79eb7f0b626c1a88a1b324f478b0948ac0f4a5c, size: 2464,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_babel_estonian {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/babel-estonian.tar.xz,
+          sha256: 932d89b3b92b976d7c04ea922d00968e931d49ce67bda767448ca36ac309dcdf, size: 3040,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_babel_finnish {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/babel-finnish.tar.xz,
+          sha256: 6a92f472095f9dfde93b1347caac2441fc2c734be3c7cf38aa7eaf5d5b3509a6, size: 2428,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_babel_friulan {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/babel-friulan.tar.xz,
+          sha256: 7f88b9d5c51d22cc9fb0bfdbb9045082be14eac4b53177182db0bcea09a05bff, size: 1556,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_babel_galician {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/babel-galician.tar.xz,
+          sha256: 8bd7427e6f01b873af1f2b534a951a07f65013bf77be6d4b193dc6c18fd71fbe, size: 7192,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_babel_georgian {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/babel-georgian.tar.xz,
+          sha256: b68de4c47635867c6e073e62641666ceb2a4ec61799780a0b111d8bfc12e7f78, size: 5028,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_babel_german {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/babel-german.tar.xz,
+          sha256: 5c2fca9aca377940235ce8a7addba42e211b4cfaa591bb64d644455e45731f37, size: 6576,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_babel_greek {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/babel-greek.tar.xz,
+          sha256: f014236c54ca0dc446438d034e6284d0043d10268c91eac2a5cfbf6e1735b142, size: 6992,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_babel_hungarian {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/babel-hungarian.tar.xz,
+          sha256: 9c144f0533838cbf4903e7af8de44413bab3756e3ef6ecd8d54f630687e09c25, size: 47260,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_babel_icelandic {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/babel-icelandic.tar.xz,
+          sha256: 8764bbe4fe6a57b365d2ea7ce0d0d88b72ababd7559ca57bb194ec060fa48724, size: 4120,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_babel_indonesian {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/babel-indonesian.tar.xz,
+          sha256: 207c74a981aa745daab10e2ef96a2f26d935c0ed760cda47dedfacf6c5c27e36, size: 2488,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_babel_interlingua {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/babel-interlingua.tar.xz,
+          sha256: 1a4c5a4eba7119a00af3215df2cfd2582bc6c2df3c4e184897ca6f9159304117, size: 2240,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_babel_irish {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/babel-irish.tar.xz,
+          sha256: c7eb7e0b460a34fe3bd38759f96929f448eab8af2ec6017844aa599a16598c5a, size: 2260,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_babel_italian {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/babel-italian.tar.xz,
+          sha256: ac5573b2ac94a89c252bf221faf8acc9719023393ad54b2353c6667ab7418dbd, size: 3944,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_babel_latin {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/babel-latin.tar.xz,
+          sha256: 8b34e1efdb06701ca47c675ab109ccafb50acb801c325fca9bdbee7d773f0fe2, size: 7420,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_babel_latvian {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/babel-latvian.tar.xz,
+          sha256: c546c6705e2f82629c9119367a6ee0d9dff66f3a1a00bb5936fd5fab34f6bcb1, size: 4112,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_babel_lithuanian {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/babel-lithuanian.tar.xz,
+          sha256: 1b66b4b2e40a8c5af1f551f21f06aa1e3e3d2ad69b6efa19ccc4c88902d1b30f, size: 2560,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_babel_macedonian {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/babel-macedonian.tar.xz,
+          sha256: 4fc5dc707b8b4183dba8e292157adacc8ac578086b14fe6fd49cbf6d1a2da840, size: 4832,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_babel_norsk {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/babel-norsk.tar.xz,
+          sha256: dc340e43c08d65afa7ac9128e745be2619c253de9150b1a62a50e28d04d91949, size: 2520,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_babel_occitan {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/babel-occitan.tar.xz,
+          sha256: c858e4d10d08f874db051b2b0ac0468e3420798281284e0da072204233ae78b1, size: 2384,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_babel_piedmontese {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/babel-piedmontese.tar.xz,
+          sha256: 831aa36c09ed3eb20c28ac55699f24f42aaa250a94e54ebe67313647a165094c, size: 1804,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_babel_polish {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/babel-polish.tar.xz,
+          sha256: 2320247acb462e3f4e0550ef8ad696de5a8ea1b1ce552ed55ee4b5624ccede0b, size: 3912,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_babel_portuges {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/babel-portuges.tar.xz,
+          sha256: b15940bd25836cd79a489278cdc49e49bc108c3c77dbe2cd1d21dd71263242b1, size: 2628,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_babel_romanian {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/babel-romanian.tar.xz,
+          sha256: d9c9a8f4c4b49940658321ade76b88e5f3a26824269057d93b7d9d1e97c21cc1, size: 2136,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_babel_romansh {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/babel-romansh.tar.xz,
+          sha256: 1ab9e11cd8936ee0632b771f443084944f38c62532f45598aee0501be1a91389, size: 1116,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_babel_russian {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/babel-russian.tar.xz,
+          sha256: 5962e93e52acb95a13705a9534bdef6faf3fcc89ba36f97cd85af15a94e83679, size: 6352,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_babel_samin {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/babel-samin.tar.xz,
+          sha256: 2bd08141a8d64826251e937fb5e8fb22cdd43f27a31f69a60720c62be50f185e, size: 1912,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_babel_scottish {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/babel-scottish.tar.xz,
+          sha256: da96362ed3f9b51ef0e31851e3aa627a405f2db6b57ba8b2f4202f802b399131, size: 1836,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_babel_serbian {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/babel-serbian.tar.xz,
+          sha256: 21648b726f4e984d7a7e3a4177531e66e9d27e80e44abe3e3d1bfa62a8133e2e, size: 3360,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_babel_serbianc {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/babel-serbianc.tar.xz,
+          sha256: 13266c341a847a61dfd15dd5173507348c6b416cdac2cce2b4b0e7c9a717d56b, size: 4336,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_babel_slovak {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/babel-slovak.tar.xz,
+          sha256: 9d0ae7157d23c7251e0047f00312f6c8e6bbef13a932453acf0ed2218408f81f, size: 5432,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_babel_slovenian {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/babel-slovenian.tar.xz,
+          sha256: bf34edacb7563d799f05ad0841fe4665f3041536f21dcb8baca0958cdbb77134, size: 1992,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_babel_sorbian {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/babel-sorbian.tar.xz,
+          sha256: 2bc88079f6cc062503770abf027ae9ecbc14d26a8283b98eb8ff3aedf54d8d97, size: 3172,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_babel_spanish {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/babel-spanish.tar.xz,
+          sha256: b38dc187daa5e3f855fd5a76a9e8f212009047fc914f385415a496861a0e64f0, size: 8896,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_babel_swedish {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/babel-swedish.tar.xz,
+          sha256: a44d0ae75c47df36e42d1905dc335231462a146f8aaaef5cdce394eae20cd00c, size: 2712,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_babel_turkish {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/babel-turkish.tar.xz,
+          sha256: 817228c913a735acce183fedc6039eed08fbb496f99b2d68c33298b77526c1e6, size: 2932,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_babel_ukrainian {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/babel-ukrainian.tar.xz,
+          sha256: b42208d9c24ba1169766d251f7971173f314a0d39924b0f522d60ccd3c780f4c, size: 5076,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_babel_vietnamese {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/babel-vietnamese.tar.xz,
+          sha256: 9ada0de31bafb7e4356de784773ea0e1936d99f198cdbac1427ca08459a2b429, size: 2480,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_babel_welsh {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/babel-welsh.tar.xz,
+          sha256: 245168688f00b0e1d1a23707938ef648f134775011b9d88d03e794b7a93701fe, size: 1812,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_cyrillic {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/cyrillic.tar.xz,
+          sha256: c41a4015b43948ab104e397c24f55750e5b11619ba249a86b78e3b91d538a2a9, size: 15772,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_greek_fontenc {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/greek-fontenc.tar.xz,
+          sha256: 96d44783eb05cdaff3ed965fcef3106636bf250edb61dea4714f2cbcb1aeac27, size: 33388,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_lh {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/lh.tar.xz,
+          sha256: fc9d7e669e3c7627d51e461cebea2aec46deef4372e03598d650fb2361a3531c, size: 172080,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_velthuis {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/velthuis.tar.xz,
+          sha256: 8a45f717d4db3c7fb56f5bbfbb51f1db632d38a44d27b6274c8871bb42e2d957, size: 4149432,
+          unpack: tar.xz, to: texmf-extra, strip: 1, only: [texmf-dist]}
+      - &tl_xetex_devanagari {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/xetex-devanagari.tar.xz,
+          sha256: 2b8ff45641f207deacaa06b1e7c0d0e025f3c8a813829c0ef330b019b35fd2b5, size: 12452,
+          unpack: tar.xz, to: texmf-extra}
+      # Hyphenation (every hyphen-* package of TeX Live 2025 TinyTeX lacks, with ruhyphen
+      # and ukrhyph, which Russian's and Ukrainian's 8-bit patterns load), Greek with
+      # pdflatex (cbfonts, its Type 1 fonts, cbfonts-fd and greek-inputenc's lgrenc.dfu)
+      # and Cyrillic and EC Type 1 fonts (cm-super): their configuration made by the
+      # build below.
+      - &tl_hyphen_afrikaans {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/hyphen-afrikaans.tar.xz,
+          sha256: c7e45b49dff3e213bd4e518fccbbe8155d9b94ecaa53fc452f103fdb22fdf6c5, size: 37012,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_hyphen_albanian {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/hyphen-albanian.tar.xz,
+          sha256: c1f4d496b6236b87506af4945f3244c0a815c7cd048dbe9a620175ddb6e3bbc5, size: 3352,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_hyphen_ancientgreek {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/hyphen-ancientgreek.tar.xz,
+          sha256: 0f6b70d34ac94a307812f83c4e7f7866e074377c34dc379a209a4089571938f8, size: 38252,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_hyphen_arabic {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/hyphen-arabic.tar.xz,
+          sha256: c356a1bf482003e07e4c4eb06845474470e72fcda1222daf7f87a2f80ed6b38c, size: 720,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_hyphen_armenian {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/hyphen-armenian.tar.xz,
+          sha256: af5d24a49f6d09351512b266acb07c8024630057cf4e94322bb3950c976d7caa, size: 2616,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_hyphen_basque {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/hyphen-basque.tar.xz,
+          sha256: b28c87199f4833794c3075ca0e382cbec1fdb6680e8ba469a337020bcca8b90b, size: 3228,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_hyphen_belarusian {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/hyphen-belarusian.tar.xz,
+          sha256: 1bd03fd519032f4a812e5a436d1aeaef52ceb70592bd7d4ecf8cc7ece9dcc673, size: 11816,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_hyphen_bulgarian {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/hyphen-bulgarian.tar.xz,
+          sha256: 0baba61c2c0b758555151a935e8877e1e725e2d8e45f5892f1b2ce1e2cee7f64, size: 28132,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_hyphen_catalan {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/hyphen-catalan.tar.xz,
+          sha256: da3e1a225626ed5f88e4912c08490626f1d653d62a2dfcae915c9f818d4b75a6, size: 5036,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_hyphen_chinese {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/hyphen-chinese.tar.xz,
+          sha256: 210ecda559d6bed6545ef3ea18abdff9c2a1721d3d3d5a58a23dfd92abb06fe5, size: 3316,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_hyphen_churchslavonic {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/hyphen-churchslavonic.tar.xz,
+          sha256: 28f6e7beb10d598289c45376fa84f22ad93ba392bf5c6d54597d731f0507b8c3, size: 31536,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_hyphen_coptic {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/hyphen-coptic.tar.xz,
+          sha256: 783a2a6df2d3ace0fa0c48b7ad8f74792a0e3a2bad840b0b38253848ee10c91b, size: 6168,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_hyphen_croatian {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/hyphen-croatian.tar.xz,
+          sha256: 7a52701eb62affeb31a1052458e435fc49150089d39bd885da0d5a3998e61ad1, size: 5540,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_hyphen_czech {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/hyphen-czech.tar.xz,
+          sha256: 30cbe6619fa5f85a522b44a42f869e4ace50328199c204fa3ffe62bdd60c0998, size: 15756,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_hyphen_danish {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/hyphen-danish.tar.xz,
+          sha256: cd61673f75f99cfa3ce72b798d2f1e1c660bee1316a2b3700ebda73808402e82, size: 5756,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_hyphen_dutch {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/hyphen-dutch.tar.xz,
+          sha256: a0c2d377a0bc5337c08a5474d8234c54c516bd535843705c944e5d9ebab3e59c, size: 37996,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_hyphen_esperanto {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/hyphen-esperanto.tar.xz,
+          sha256: f6c5357f45c0f128264a5a6b863ca951314c593946231c9e6ba52283588c0604, size: 10656,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_hyphen_estonian {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/hyphen-estonian.tar.xz,
+          sha256: 3929a036714b8e8e0b828672c780cc56fe7a941a80bd33cc853e1c8e46ed6f43, size: 14584,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_hyphen_ethiopic {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/hyphen-ethiopic.tar.xz,
+          sha256: b3bb792ad6c2950b6c46a855cdfae8a0a4b3c79483c17cf55ccbc4243e3ca224, size: 4448,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_hyphen_farsi {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/hyphen-farsi.tar.xz,
+          sha256: f6c944a5ad26f9536742c801f33356d6a1d5aaa978ee53cd7b96ddbd8d97278a, size: 740,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_hyphen_finnish {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/hyphen-finnish.tar.xz,
+          sha256: 27c9740dbe3fda2ff42795dfbcaaff289cf3dce2a91b67df91b91f1f9fb91c8a, size: 4672,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_hyphen_friulan {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/hyphen-friulan.tar.xz,
+          sha256: 0673788e0b2c4570136388989a4db05d64aec87ce11fddee768d06aee02648e7, size: 3784,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_hyphen_galician {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/hyphen-galician.tar.xz,
+          sha256: aea820a0ef9d1f48b3d960e4faba1ae0ccfde44ef064b2464bb67e86f5ab2500, size: 10348,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_hyphen_georgian {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/hyphen-georgian.tar.xz,
+          sha256: 14431fe1b4fad31a98849086aeb80fa72856be846eaeb1d561554f6d84bab134, size: 11032,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_hyphen_german {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/hyphen-german.tar.xz,
+          sha256: a1f8bcd0bc5790e41cadffa5b83ff098a71d238902a0a35a195bd72681657381, size: 229712,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_hyphen_greek {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/hyphen-greek.tar.xz,
+          sha256: 297703995a3c64aaf4c4d46688af9ecd72a2442fbe062f300b7cf09b3458c523, size: 13308,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_hyphen_hebrew {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/hyphen-hebrew.tar.xz,
+          sha256: 773bfae22baf211a5985e669aa93c3503ca9f43768bf82fe32b050eebb4aa50b, size: 720,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_hyphen_hungarian {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/hyphen-hungarian.tar.xz,
+          sha256: 59783536ffc7b795b1d73f039d609698b73df7375b759f42372f002e95fe91d2, size: 285088,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_hyphen_icelandic {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/hyphen-icelandic.tar.xz,
+          sha256: eb5dd5cc28face44e7057a318138a212c2c108088171f48453ab4b318664a948, size: 19424,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_hyphen_indic {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/hyphen-indic.tar.xz,
+          sha256: 523996a3da02fc8d58361b60f5b8ae34680b0256c1bfeab54d6ba68ae50226a5, size: 5164,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_hyphen_indonesian {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/hyphen-indonesian.tar.xz,
+          sha256: 3fc27d8f1bb49d39f3f061a996d15d3ba8041cf75d8d9ce1207ce8a2553e1ae5, size: 2412,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_hyphen_interlingua {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/hyphen-interlingua.tar.xz,
+          sha256: fe57bd6a7df61832ad48b8db47fed7f5ecd0cb9eeba5daf12201fd8dc23bd621, size: 2880,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_hyphen_irish {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/hyphen-irish.tar.xz,
+          sha256: 5f113c03288e2efd0ecc1063c699695f00a29fcdcaa3484767ef46e36c1c6739, size: 30384,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_hyphen_italian {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/hyphen-italian.tar.xz,
+          sha256: 31c89b42ada6116d53d1319d8f21495f3abef02c1bd24f6038f91de8f9a7f54b, size: 3508,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_hyphen_kurmanji {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/hyphen-kurmanji.tar.xz,
+          sha256: 20a627fdd9e665931b635f4e51ea3dcead77c4a559d4a5abaaacca2687bb6c4d, size: 2704,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_hyphen_latin {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/hyphen-latin.tar.xz,
+          sha256: 33c9f19fdb506fc8b279de472a0cfba5a4ab65f966bc35d5cf90419d76379b53, size: 102020,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_hyphen_latvian {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/hyphen-latvian.tar.xz,
+          sha256: fa483001593e3829f3169db958d8e790e52d3ee8d0e6312540efd2b9b3721a77, size: 52388,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_hyphen_lithuanian {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/hyphen-lithuanian.tar.xz,
+          sha256: 8cf6f63ec536fb1767d24872f95133efe1643e533a8d44b77d0215b4b3ef15da, size: 7436,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_hyphen_macedonian {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/hyphen-macedonian.tar.xz,
+          sha256: fde63669ee40a01411f7384bc84a7676a35faee9324eefcc64e572a6883b752a, size: 5536,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_hyphen_mongolian {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/hyphen-mongolian.tar.xz,
+          sha256: 4afc976d1a124ab544c106bc711f562de3e8e63408f86c2d01306755c9fab6f4, size: 10428,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_hyphen_norwegian {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/hyphen-norwegian.tar.xz,
+          sha256: f2c0de695fc17c94b221d093326b014680c2734dcb4d2e1f148c6b5ceb438c98, size: 96216,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_hyphen_occitan {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/hyphen-occitan.tar.xz,
+          sha256: 849ba8d57dc0e19d222272d8cab2aeb5ddd149ce884a6915e609f3908d946e62, size: 3308,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_hyphen_piedmontese {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/hyphen-piedmontese.tar.xz,
+          sha256: ff9e6397f791d74ef44a1cdad868272b82d4642f252651b9b64c3b7a1863fdd7, size: 3332,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_hyphen_polish {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/hyphen-polish.tar.xz,
+          sha256: 9eb96961090e273bec4e9a56286904ea47cf996a9e43caebe06c9463842fb3f6, size: 12508,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_hyphen_portuguese {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/hyphen-portuguese.tar.xz,
+          sha256: 2821fcb56b32ad5cc5ccea2995a1bc63565974760dd6b9fcc5628dfea162cfbb, size: 3768,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_hyphen_romanian {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/hyphen-romanian.tar.xz,
+          sha256: 0e2a6debc57247eb18f4b016f2cbb0734757f6d3fe09c7346c44c400b59ff1e7, size: 4336,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_hyphen_romansh {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/hyphen-romansh.tar.xz,
+          sha256: 0ce05a686cd191b99c37897e1ed4e8b63bd4309761acc3e9dcfbbf0b763a901d, size: 4232,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_hyphen_russian {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/hyphen-russian.tar.xz,
+          sha256: 7042dacdd2ccbbacf9d326371b91c6b9d43cd9093038fd271849f76781439159, size: 34428,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_hyphen_sanskrit {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/hyphen-sanskrit.tar.xz,
+          sha256: dc16b4d64fe772d3027214da5205b1f051e85fe4ac972409fe468b3c5653c743, size: 3588,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_hyphen_serbian {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/hyphen-serbian.tar.xz,
+          sha256: 50530d14a45a00981ecf5159d5f691824c203a6f42984c353f8a12c16d7f64d6, size: 25136,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_hyphen_slovak {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/hyphen-slovak.tar.xz,
+          sha256: 7cf398c11e63a0ad3972760532098246fc7e029b22f87d33b227c87f483b382d, size: 10856,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_hyphen_slovenian {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/hyphen-slovenian.tar.xz,
+          sha256: 8155cc59ff1bf4c936487076d4e8e0a1dc9662bcced8e4785693be09fff92b86, size: 6200,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_hyphen_spanish {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/hyphen-spanish.tar.xz,
+          sha256: f9b5de0e6330e7a8d7d0a15bb7df4aea835b7fbc6d3d84476c0984e2713ec914, size: 16392,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_hyphen_swedish {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/hyphen-swedish.tar.xz,
+          sha256: cc245a591ddb5fc8427052a5ad3a83efbf0995dc6dee1fc20fd861fe7fceaf38, size: 18232,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_hyphen_thai {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/hyphen-thai.tar.xz,
+          sha256: 856cf933f5873271d8c04bd7cbe93845a7478dafb12b8f7b637355be950c1249, size: 33636,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_hyphen_turkish {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/hyphen-turkish.tar.xz,
+          sha256: 95fbfcf47f25faf733166c78a4cf1de496d545dd93f1e2f163825918a56cf01e, size: 3860,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_hyphen_turkmen {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/hyphen-turkmen.tar.xz,
+          sha256: e384c6ede041f25d2df353cfcb9b09954970964b73d3ed82b96d6967b2f80c4f, size: 6284,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_hyphen_ukrainian {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/hyphen-ukrainian.tar.xz,
+          sha256: 089195aebec4cd12ed8e0cd3e64a5235d59b70c92f39d530a0b3f7441e81206c, size: 18804,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_hyphen_uppersorbian {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/hyphen-uppersorbian.tar.xz,
+          sha256: b6459a51d23b518c9cbe7f399c8ed9ce65348fc618e784894266718851fc5c88, size: 5508,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_hyphen_vietnamese {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/hyphen-vietnamese.tar.xz,
+          sha256: bb552e50a88ed639f4c86326cb01a3adf1685093e85cd12af2cddfdfb17c6de8, size: 712,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_hyphen_welsh {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/hyphen-welsh.tar.xz,
+          sha256: 17c51ba03044063c3905602b430b9177a008d7ab618e423251a6bb00c1711cc3, size: 19984,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_ruhyphen {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/ruhyphen.tar.xz,
+          sha256: a595d5c9ebf7e34d48c7eaa222e5298c055db66bcda4073d5d801c26feba5cc1, size: 56732,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_ukrhyph {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/ukrhyph.tar.xz,
+          sha256: 230ba7711b642f86b58c4433f206aac655e3a5a749d7ee9d11b01c746dea223c, size: 39116,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_cbfonts {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/cbfonts.tar.xz,
+          sha256: b4ec36812e215fcc2ba2e7b12df17bf98adf31b77c044f22d4c5568465e8f0ee, size: 66006520,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_cbfonts_fd {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/cbfonts-fd.tar.xz,
+          sha256: 610a9dac3e190bb610ea6c3d7fa7702af14ebe9a30ffce0e3caa192ebb8419af, size: 3312,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_greek_inputenc {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/greek-inputenc.tar.xz,
+          sha256: ce0405bb0402a07266a0d43b13a313fb897ecf96b355b00c2394c9c31416f513, size: 6864,
+          unpack: tar.xz, to: texmf-extra}
+      - &tl_cm_super {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/cm-super.tar.xz,
+          sha256: 70867904e38451ab1a11ba4677dd5891914f128170b53fac26d3e9dca9d326e4, size: 64562404,
+          unpack: tar.xz, to: texmf-extra}
+      - url: https://launchpadlibrarian.net/879586942/librsvg2-bin_2.61.3+dfsg-3ubuntu0.1_amd64.deb
+        sha256: 74da60b52892039de753fec813df20d6a80b1395b5a054fd56c12caac20cd976
+        size: 2019356
+        unpack: deb
+        to: rsvg
+        only: [usr/bin/rsvg-convert, usr/share/doc/librsvg2-bin/copyright]
+    # Typst, TinyTeX and rsvg-convert of its own platform, and linux-x64's TeX packages.
+    linux-arm64:
+      [{url: https://github.com/typst/typst/releases/download/v0.15.1/typst-aarch64-unknown-linux-musl.tar.xz,
+        sha256: 5aa8d74a3d906e60ea12a66ac2f37f8eef1b14cbad7182a745e393a10c23dcee, size: 16216812,
+        unpack: tar.xz, to: typst, strip: 1},
+       {url: https://github.com/rstudio/tinytex-releases/releases/download/v2026.11/TinyTeX-linux-arm64-v2026.11.tar.xz,
+        sha256: a493b548ba82aafd715f297397de959bc8131c16a9be9e4b90fa6454e5d57fb1,
+        size: 158464028, unpack: tar.xz, to: tex, strip: 1},
+       {url: https://launchpadlibrarian.net/879587516/librsvg2-bin_2.61.3+dfsg-3ubuntu0.1_arm64.deb,
+        sha256: cab49eac74c13dbe3670e21c20d376d21a49db4a77caee8189a560b1795dcf75,
+        size: 1881858, unpack: deb, to: rsvg,
+        only: [usr/bin/rsvg-convert, usr/share/doc/librsvg2-bin/copyright]},
+       *tl_cancel, *tl_luacolor, *tl_lua_ul, *tl_selnolig, *tl_xurl, *tl_xecjk, *tl_ctex,
+       *tl_luatexja, *tl_luatexbase, *tl_ctablestack, *tl_everyhook, *tl_haranoaji,
+       *tl_babel_albanian, *tl_babel_azerbaijani, *tl_babel_basque, *tl_babel_belarusian,
+       *tl_babel_bosnian, *tl_babel_breton, *tl_babel_bulgarian, *tl_babel_catalan,
+       *tl_babel_croatian, *tl_babel_czech, *tl_babel_danish, *tl_babel_dutch,
+       *tl_babel_esperanto, *tl_babel_estonian, *tl_babel_finnish, *tl_babel_friulan,
+       *tl_babel_galician, *tl_babel_georgian, *tl_babel_german, *tl_babel_greek,
+       *tl_babel_hungarian, *tl_babel_icelandic, *tl_babel_indonesian, *tl_babel_interlingua,
+       *tl_babel_irish, *tl_babel_italian, *tl_babel_latin, *tl_babel_latvian,
+       *tl_babel_lithuanian, *tl_babel_macedonian, *tl_babel_norsk, *tl_babel_occitan,
+       *tl_babel_piedmontese, *tl_babel_polish, *tl_babel_portuges, *tl_babel_romanian,
+       *tl_babel_romansh, *tl_babel_russian, *tl_babel_samin, *tl_babel_scottish,
+       *tl_babel_serbian, *tl_babel_serbianc, *tl_babel_slovak, *tl_babel_slovenian,
+       *tl_babel_sorbian, *tl_babel_spanish, *tl_babel_swedish, *tl_babel_turkish,
+       *tl_babel_ukrainian, *tl_babel_vietnamese, *tl_babel_welsh, *tl_cyrillic,
+       *tl_greek_fontenc, *tl_lh, *tl_velthuis, *tl_xetex_devanagari,
+       *tl_hyphen_afrikaans, *tl_hyphen_albanian, *tl_hyphen_ancientgreek,
+       *tl_hyphen_arabic, *tl_hyphen_armenian, *tl_hyphen_basque, *tl_hyphen_belarusian,
+       *tl_hyphen_bulgarian, *tl_hyphen_catalan, *tl_hyphen_chinese,
+       *tl_hyphen_churchslavonic, *tl_hyphen_coptic, *tl_hyphen_croatian, *tl_hyphen_czech,
+       *tl_hyphen_danish, *tl_hyphen_dutch, *tl_hyphen_esperanto, *tl_hyphen_estonian,
+       *tl_hyphen_ethiopic, *tl_hyphen_farsi, *tl_hyphen_finnish, *tl_hyphen_friulan,
+       *tl_hyphen_galician, *tl_hyphen_georgian, *tl_hyphen_german, *tl_hyphen_greek,
+       *tl_hyphen_hebrew, *tl_hyphen_hungarian, *tl_hyphen_icelandic, *tl_hyphen_indic,
+       *tl_hyphen_indonesian, *tl_hyphen_interlingua, *tl_hyphen_irish, *tl_hyphen_italian,
+       *tl_hyphen_kurmanji, *tl_hyphen_latin, *tl_hyphen_latvian, *tl_hyphen_lithuanian,
+       *tl_hyphen_macedonian, *tl_hyphen_mongolian, *tl_hyphen_norwegian,
+       *tl_hyphen_occitan, *tl_hyphen_piedmontese, *tl_hyphen_polish,
+       *tl_hyphen_portuguese, *tl_hyphen_romanian, *tl_hyphen_romansh, *tl_hyphen_russian,
+       *tl_hyphen_sanskrit, *tl_hyphen_serbian, *tl_hyphen_slovak, *tl_hyphen_slovenian,
+       *tl_hyphen_spanish, *tl_hyphen_swedish, *tl_hyphen_thai, *tl_hyphen_turkish,
+       *tl_hyphen_turkmen, *tl_hyphen_ukrainian, *tl_hyphen_uppersorbian,
+       *tl_hyphen_vietnamese, *tl_hyphen_welsh, *tl_ruhyphen, *tl_ukrhyph, *tl_cbfonts,
+       *tl_cbfonts_fd, *tl_greek_inputenc, *tl_cm_super]
+    # Typst of its own platform, TinyTeX's macOS build (one for Intel and Apple silicon) and
+    # linux-x64's TeX packages but its hyphenation and Type 1 fonts (configured by a build,
+    # which Haskap runs on Linux only); no rsvg-convert (Ubuntu's is a Linux build).
+    darwin-x64:
+      [{url: https://github.com/typst/typst/releases/download/v0.15.1/typst-x86_64-apple-darwin.tar.xz,
+        sha256: 7f9fdd9584866245de9a79e0add8f9236fae6f40a8a45e2c4771ccc14db4e0fa, size: 15635600,
+        unpack: tar.xz, to: typst, strip: 1},
+       &tinytex_darwin {url: https://github.com/rstudio/tinytex-releases/releases/download/v2026.11/TinyTeX-darwin-v2026.11.tar.xz,
+        sha256: a54a3a16aca1717580b1cc0e4965791487c0650a450d1502dda457dd68e41962,
+        size: 210514532, unpack: tar.xz, to: tex, strip: 1},
+       *tl_cancel, *tl_luacolor, *tl_lua_ul, *tl_selnolig, *tl_xurl, *tl_xecjk, *tl_ctex,
+       *tl_luatexja, *tl_luatexbase, *tl_ctablestack, *tl_everyhook, *tl_haranoaji,
+       *tl_babel_albanian, *tl_babel_azerbaijani, *tl_babel_basque, *tl_babel_belarusian,
+       *tl_babel_bosnian, *tl_babel_breton, *tl_babel_bulgarian, *tl_babel_catalan,
+       *tl_babel_croatian, *tl_babel_czech, *tl_babel_danish, *tl_babel_dutch,
+       *tl_babel_esperanto, *tl_babel_estonian, *tl_babel_finnish, *tl_babel_friulan,
+       *tl_babel_galician, *tl_babel_georgian, *tl_babel_german, *tl_babel_greek,
+       *tl_babel_hungarian, *tl_babel_icelandic, *tl_babel_indonesian, *tl_babel_interlingua,
+       *tl_babel_irish, *tl_babel_italian, *tl_babel_latin, *tl_babel_latvian,
+       *tl_babel_lithuanian, *tl_babel_macedonian, *tl_babel_norsk, *tl_babel_occitan,
+       *tl_babel_piedmontese, *tl_babel_polish, *tl_babel_portuges, *tl_babel_romanian,
+       *tl_babel_romansh, *tl_babel_russian, *tl_babel_samin, *tl_babel_scottish,
+       *tl_babel_serbian, *tl_babel_serbianc, *tl_babel_slovak, *tl_babel_slovenian,
+       *tl_babel_sorbian, *tl_babel_spanish, *tl_babel_swedish, *tl_babel_turkish,
+       *tl_babel_ukrainian, *tl_babel_vietnamese, *tl_babel_welsh, *tl_cyrillic,
+       *tl_greek_fontenc, *tl_lh, *tl_velthuis, *tl_xetex_devanagari]
+    darwin-arm64:
+      [{url: https://github.com/typst/typst/releases/download/v0.15.1/typst-aarch64-apple-darwin.tar.xz,
+        sha256: 48f62ed034aa3a7978309579ac6ca00045e2ef0da73114e8af27cfd8e74dc05a, size: 14438168,
+        unpack: tar.xz, to: typst, strip: 1},
+       *tinytex_darwin,
+       *tl_cancel, *tl_luacolor, *tl_lua_ul, *tl_selnolig, *tl_xurl, *tl_xecjk, *tl_ctex,
+       *tl_luatexja, *tl_luatexbase, *tl_ctablestack, *tl_everyhook, *tl_haranoaji,
+       *tl_babel_albanian, *tl_babel_azerbaijani, *tl_babel_basque, *tl_babel_belarusian,
+       *tl_babel_bosnian, *tl_babel_breton, *tl_babel_bulgarian, *tl_babel_catalan,
+       *tl_babel_croatian, *tl_babel_czech, *tl_babel_danish, *tl_babel_dutch,
+       *tl_babel_esperanto, *tl_babel_estonian, *tl_babel_finnish, *tl_babel_friulan,
+       *tl_babel_galician, *tl_babel_georgian, *tl_babel_german, *tl_babel_greek,
+       *tl_babel_hungarian, *tl_babel_icelandic, *tl_babel_indonesian, *tl_babel_interlingua,
+       *tl_babel_irish, *tl_babel_italian, *tl_babel_latin, *tl_babel_latvian,
+       *tl_babel_lithuanian, *tl_babel_macedonian, *tl_babel_norsk, *tl_babel_occitan,
+       *tl_babel_piedmontese, *tl_babel_polish, *tl_babel_portuges, *tl_babel_romanian,
+       *tl_babel_romansh, *tl_babel_russian, *tl_babel_samin, *tl_babel_scottish,
+       *tl_babel_serbian, *tl_babel_serbianc, *tl_babel_slovak, *tl_babel_slovenian,
+       *tl_babel_sorbian, *tl_babel_spanish, *tl_babel_swedish, *tl_babel_turkish,
+       *tl_babel_ukrainian, *tl_babel_vietnamese, *tl_babel_welsh, *tl_cyrillic,
+       *tl_greek_fontenc, *tl_lh, *tl_velthuis, *tl_xetex_devanagari]
+  # TeX Live's own configuration of what install.extra adds, as tlmgr makes it when it installs
+  # a package (tlmgr's "generate" and the fmtutil-sys and updmap-sys it runs), made once at
+  # install in the build's sandbox (no network), never at run time:
+  # * language.dat, language.def and language.dat.lua (TEXMFSYSVAR/tex/generic/config) from
+  #   TinyTeX's package database with the added packages' own records (texmf-extra/tlpkg/
+  #   tlpobj: their AddHyphen lines), by TeX Live's own TeXLive::TLUtils create_language_*;
+  #   updmap.cfg (TEXMFDIST/web2c) likewise, with the added fonts' MixedMap lines (cbfonts,
+  #   cm-super);
+  # * updmap-sys: pdftex.map and the other engines' maps (TEXMFSYSVAR/fonts/map) with them;
+  # * fmtutil-sys --all: every format TinyTeX has, rebuilt with every language's patterns
+  #   (pdflatex and xelatex hold them; lualatex loads them from language.dat.lua as it runs).
+  # The added packages are found through TEXMFHOME, as at run time (runner.py).
+  builds:
+    linux-x64:
+      - name: TeX Live's language and font map configuration
+        source: tex
+        path: [tex/bin/x86_64-linux]
+        env:
+          TEXMFHOME: "{install}/texmf-extra"
+        steps: &tex_config_steps
+          - - perl
+            - -e
+            - |-
+              use strict; use warnings;
+              my ($tex, $extra) = @ARGV;
+              unshift @INC, "$tex/tlpkg";
+              require TeXLive::TLPDB; require TeXLive::TLPOBJ; require TeXLive::TLUtils;
+              my $db = TeXLive::TLPDB->new(root => $tex) or die "no package database\n";
+              for my $f (sort glob("$extra/tlpkg/tlpobj/*.tlpobj")) {
+                next if $f =~ /\.(doc|source)\.tlpobj$/;
+                my $o = TeXLive::TLPOBJ->new; $o->from_file($f); $db->add_tlpobj($o);
+              }
+              my $cfg = "$tex/texmf-var/tex/generic/config";
+              my $local = "$tex/texmf-local/tex/generic/config/language-local";
+              TeXLive::TLUtils::create_language_dat($db, "$cfg/language.dat", "$local.dat");
+              TeXLive::TLUtils::create_language_def($db, "$cfg/language.def", "$local.def");
+              TeXLive::TLUtils::create_language_lua($db, "$cfg/language.dat.lua",
+                                                    "$local.dat.lua");
+              TeXLive::TLUtils::create_updmap($db, "$tex/texmf-dist/web2c/updmap.cfg");
+            - "{install}/tex"
+            - "{install}/texmf-extra"
+          - [updmap-sys]
+          # TinyTeX's own formats removed first, so each one checked below is a rebuilt one.
+          - [sh, -c, "rm -f texmf-var/web2c/*/*.fmt"]
+          - [fmtutil-sys, --all]
+        makes: &tex_config_makes
+          - tex/texmf-var/web2c/pdftex/pdflatex.fmt
+          - tex/texmf-var/web2c/xetex/xelatex.fmt
+          - tex/texmf-var/web2c/luahbtex/lualatex.fmt
+          - tex/texmf-var/fonts/map/pdftex/updmap/pdftex.map
+    linux-arm64:
+      - name: TeX Live's language and font map configuration
+        source: tex
+        path: [tex/bin/aarch64-linux]
+        env:
+          TEXMFHOME: "{install}/texmf-extra"
+        steps: *tex_config_steps
+        makes: *tex_config_makes
   programs:
     windows-x64: pandoc.exe
 entry_points:
@@ -84,9 +699,15 @@ entry_points:
     summary: Turns the Markdown into a Word document (.docx).
     argv: [pandoc, --to, docx]
     inputs:
-      # Optional lines: "file: docs/guide.md" (a Markdown file of the working copy; without it,
-      # every Markdown file of the working copy, README.md first) and "title: My report".
+      # Optional lines: "file: docs/guide.md" (a file of the working copy in any format pandoc
+      # reads; without it, every Markdown file of the working copy, README.md first), "url:",
+      # "from: <reader>", "title: My report", and "pandoc: <its options>".
       - {name: task, kind: task, required: false}
+      # A folder of Markdown documents to convert instead of the working copy's.
+      - {name: documents, kind: files, required: false}
+      # Files from your Library, read-only: its documents when none are given.
+      - {name: library, kind: files, required: false}
+    library_as: documents
     outputs:
       - {name: document, kind: word, glob: "*.docx"}
       # Pandoc's own log of what it warned about (an image it could not embed, a missing title).
@@ -97,6 +718,11 @@ entry_points:
     argv: [pandoc, --to, html5, --standalone, --embed-resources]
     inputs:
       - {name: task, kind: task, required: false}
+      # A folder of Markdown documents to convert instead of the working copy's.
+      - {name: documents, kind: files, required: false}
+      # Files from your Library, read-only: its documents when none are given.
+      - {name: library, kind: files, required: false}
+    library_as: documents
     outputs:
       - {name: document, kind: document, glob: "*.html"}
       - {name: log, kind: data, glob: pandoc-log.json}
@@ -106,10 +732,36 @@ entry_points:
     argv: [pandoc, --to, epub3]
     inputs:
       - {name: task, kind: task, required: false}
+      # A folder of Markdown documents to convert instead of the working copy's.
+      - {name: documents, kind: files, required: false}
+      # Files from your Library, read-only: its documents when none are given.
+      - {name: library, kind: files, required: false}
+    library_as: documents
     outputs:
       - {name: document, kind: document, glob: "*.epub"}
       - {name: log, kind: data, glob: pandoc-log.json}
     timeout_s: 600
+  - id: convert
+    summary: >-
+      Converts a document from any format pandoc reads to any it writes (PowerPoint, OpenDocument,
+      LaTeX, Beamer, reveal.js slides, Typst, man pages, JATS...), or to PDF through LaTeX or
+      Typst.
+    argv: [pandoc, --to]
+    inputs:
+      # Lines: "to: pptx" (a pandoc writer, its extension, or pdf: pdflatex, unless a pandoc:
+      # line gives --pdf-engine=xelatex, lualatex, latexmk or typst), and optionally "file:
+      # docs/guide.docx" or "url: https://...", "from: docx", "title: ...", and "pandoc:
+      # <its options>" (--toc, --citeproc --bibliography refs.bib, --template, --lua-filter...).
+      - {name: task, kind: task}
+      # A folder of documents to convert instead of the working copy's.
+      - {name: documents, kind: files, required: false}
+      # Files from your Library, read-only: its documents when none are given.
+      - {name: library, kind: files, required: false}
+    library_as: documents
+    outputs:
+      - {name: document, kind: document, glob: "converted/*"}
+      - {name: log, kind: data, glob: pandoc-log.json}
+    timeout_s: 1200
 models:
   protocol: none
   connections:
@@ -124,6 +776,8 @@ models:
 network:
   models: proxy-only
   search: none
+  # A document's remote images and resources, and a URL given as its input, fetched by it.
+  web: public
 sandbox:
   workspace: ro
 compute:
@@ -135,17 +789,20 @@ controls:
   pause: proxy-hold-and-stop
   resume: restart
   search: blocked
-  risky_commands: no-commands
+  # Its filters (--filter, a Lua filter's os.execute) and its PDF engine start programs: each
+  # is checked at the kernel before it runs.
+  risky_commands: execve-audit
   result_checks: by-output-kind
   approval: settings-mode
   credit: graph-node
 risk:
   tier: R0
   reasons:
-    - Reads the working copy read-only and writes only its document and log; calls no model, reaches no network and runs no command of its own.
-    - Pandoc's own sandbox mode (--sandbox) limits its reading to the Markdown it is given, and the runner passes no filter, reference document or data directory, so the working copy cannot make it fetch a resource or run a script.
+    - Reads the working copy read-only and writes only its document and log; calls no model, and reaches only public web pages, for a document's remote images or a URL given as its input. Every program it starts (a filter, its PDF engine) is checked at the kernel first.
+    - "A filter, template, reference document or defaults file runs or is read only when a pandoc line of the task names it; the working copy's own (its documents' metadata) never makes it run a script."
 tests:
-  offline: [tests/entries/test_sbom_config_doc_entries.py]
+  offline: [tests/entries/test_sbom_config_doc_entries.py,
+            tests/entries/test_pandoc_tex_languages.py]
 # Its own steps, from pandoc's conversion (pandoc-cli/src/pandoc.hs; src/Text/Pandoc/App.hs:
 # convertWithOpts; Readers/Markdown and Commonmark; Writers/Docx, HTML, EPUB; Class/Sandbox;
 # SelfContained for --embed-resources), as this adapter runs it (runner.py: GitHub-flavoured

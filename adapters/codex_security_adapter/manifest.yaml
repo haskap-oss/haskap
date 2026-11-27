@@ -10,8 +10,10 @@
 # optionally fix vulnerabilities. It scans the workspace, writes findings to its output
 # directory as SARIF, and gates its exit code on severity (--fail-on-severity).
 #
-# No login or account: the CLI uses OPENAI_API_KEY and OPENAI_BASE_URL, both set by Haskap's
-# proxy grant. No telemetry (DO_NOT_TRACK). No install scripts (npm ci --ignore-scripts).
+# No login or account for its scans: the CLI uses OPENAI_API_KEY and OPENAI_BASE_URL, both set
+# by Haskap's proxy grant. Its Codex Security Cloud publication is on the person's ChatGPT plan
+# sign-in, through Haskap's proxy (harness.runtime.proxy AARDVARK_ROUTE): the jail holds only
+# the grant. No telemetry (DO_NOT_TRACK). No install scripts (npm ci --ignore-scripts).
 schema: 1
 id: codex-security
 name: Codex Security
@@ -47,6 +49,23 @@ install:
         to: node
         strip: 1
         only: [node-v24.21.0-linux-x64/bin/node, node-v24.21.0-linux-x64/LICENSE]
+      # GitHub CLI 2.105.0 (MIT), which its GitHub collectors sign in through (`gh auth
+      # token`, the person's GH_TOKEN): GitHub's sha256, the pin Trail of Bits' pack uses.
+      - url: https://github.com/cli/cli/releases/download/v2.105.0/gh_2.105.0_linux_amd64.tar.gz
+        sha256: 79e7ab5db738c48777b696e374f8b428f0647debfb424f44d2f426370407fe2f
+        size: 15050573
+        unpack: tar.gz
+        to: gh
+        strip: 1
+      # The SonarQube CLI 1.13.1.18209 (LGPL-3.0), which its Sonar import runs (`sonar auth
+      # status`, `sonar api get`) on the person's SonarQube Cloud token: SonarSource's build
+      # and sha256 (its .sha256 file; its .asc signature checked against SonarSource's key
+      # 679F1EE92B19609DE816FDE81DB198F93525EC1A when pinned).
+      - url: https://binaries.sonarsource.com/Distribution/sonarqube-cli/1.13.1.18209/linux/sonarqube-cli-1.13.1.18209-linux-x86-64.bin
+        sha256: b2e3facf6038514c846f7c3cfa2b7cf0a0761c8b052fc5b76fe424cdfbc9c9b7
+        size: 113379504
+        unpack: file
+        to: sonar/sonar
     linux-arm64:
       - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-arm64.tar.xz
         sha256: 6ad1325edbdb5649c379b75a237147a666c95d4f9ae8d340fef2d1575d289ad2
@@ -54,6 +73,25 @@ install:
         to: node
         strip: 1
         only: [node-v24.21.0-linux-arm64/bin/node, node-v24.21.0-linux-arm64/LICENSE]
+      # GitHub CLI 2.105.0 (MIT), which its GitHub collectors sign in through (`gh auth
+      # token`, the person's GH_TOKEN): GitHub's sha256, the pin Trail of Bits' pack uses.
+      - url: https://github.com/cli/cli/releases/download/v2.105.0/gh_2.105.0_linux_arm64.tar.gz
+        sha256: b1278c75107423d818f1937fd92cafc9e5e9b606631568f68d7fb816f5885a02
+        size: 13684308
+        unpack: tar.gz
+        to: gh
+        strip: 1
+      # The SonarQube CLI 1.13.1.18209 (LGPL-3.0), which its Sonar import runs (`sonar auth
+      # status`, `sonar api get`) on the person's SonarQube Cloud token: SonarSource's build
+      # and sha256 (its .sha256 file; its .asc signature checked against SonarSource's key
+      # 679F1EE92B19609DE816FDE81DB198F93525EC1A when pinned).
+      - url: https://binaries.sonarsource.com/Distribution/sonarqube-cli/1.13.1.18209/linux/sonarqube-cli-1.13.1.18209-linux-arm64.bin
+        sha256: ce018c8dda6cef163416aad742d8192c587c73a51bd40be9441f48780f24f343
+        size: 113429496
+        unpack: file
+        to: sonar/sonar
+    # (SonarSource publishes no Intel Mac build of its SonarQube CLI: its Sonar import is not
+    # offered there.)
     darwin-x64:
       - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-darwin-x64.tar.xz
         sha256: 0ae5a24c24bb7d015cd816c5036b3f90f2945aa872fcf54e58da054753b3a299
@@ -61,6 +99,14 @@ install:
         to: node
         strip: 1
         only: [node-v24.21.0-darwin-x64/bin/node, node-v24.21.0-darwin-x64/LICENSE]
+      # GitHub CLI 2.105.0 (MIT), which its GitHub collectors sign in through (`gh auth
+      # token`, the person's GH_TOKEN): GitHub's sha256, the pin Trail of Bits' pack uses.
+      - url: https://github.com/cli/cli/releases/download/v2.105.0/gh_2.105.0_macOS_amd64.zip
+        sha256: 23602cbccbbdc6285a8520745b714cb927ce2ca621779373c2a20cd8e33fda66
+        size: 15734736
+        unpack: zip
+        to: gh
+        strip: 1
     darwin-arm64:
       - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-darwin-arm64.tar.xz
         sha256: 6239d4cf92d864487ec8cd3615038f7b67e7f58b77b21cd2f09ea9fbd68065fe
@@ -68,6 +114,23 @@ install:
         to: node
         strip: 1
         only: [node-v24.21.0-darwin-arm64/bin/node, node-v24.21.0-darwin-arm64/LICENSE]
+      # GitHub CLI 2.105.0 (MIT), which its GitHub collectors sign in through (`gh auth
+      # token`, the person's GH_TOKEN): GitHub's sha256, the pin Trail of Bits' pack uses.
+      - url: https://github.com/cli/cli/releases/download/v2.105.0/gh_2.105.0_macOS_arm64.zip
+        sha256: 2a5d03103ae444927383b93d9ffd65579a26e2eb900ce1cf11f55258d5319ded
+        size: 14135394
+        unpack: zip
+        to: gh
+        strip: 1
+      # The SonarQube CLI 1.13.1.18209 (LGPL-3.0), which its Sonar import runs (`sonar auth
+      # status`, `sonar api get`) on the person's SonarQube Cloud token: SonarSource's build
+      # and sha256 (its .sha256 file; its .asc signature checked against SonarSource's key
+      # 679F1EE92B19609DE816FDE81DB198F93525EC1A when pinned).
+      - url: https://binaries.sonarsource.com/Distribution/sonarqube-cli/1.13.1.18209/macos/sonarqube-cli-1.13.1.18209-macos-arm64.bin
+        sha256: f5de07e980a784a16c535ae51e2816df5961e2ecdb136224158be087f63ea9e2
+        size: 92911568
+        unpack: file
+        to: sonar/sonar
 entry_points:
   - id: scan
     summary: >-
@@ -75,11 +138,54 @@ entry_points:
       find-validate pipeline, reporting each finding with its severity and evidence.
     argv: [node, node_modules/.bin/codex-security, scan]
     inputs:
+      # The task; optional "codex-security: <its scan options>" lines (--path src, --diff
+      # main, --mode deep, --validate, --max-cost 5...).
       - {name: target, kind: task}
+      # Files from your Library, read-only (harness.entries.run).
+      - {name: library, kind: files, required: false}
     outputs:
       - {name: findings, kind: scan-findings, glob: findings.sarif.json}
+      # Every file of its scan's results: its report, findings, coverage and threat model.
+      - {name: results, kind: data, glob: "scan/**/*", required: false}
     timeout_s: 7200
     check: {findings: findings}
+  - id: command
+    summary: >-
+      Runs another of its commands on its saved scans or the codebase: its security policy
+      draft, an export (threat model, JSON, CSV), validating or verifying findings, listing,
+      rerunning or resuming scans, classifying severity, suggesting owners, importing
+      findings.
+    argv: [node, node_modules/.bin/codex-security]
+    inputs:
+      # A "command: <its command and options>" line (policy, export --scan <id> --format csv,
+      # validate, verify, scans list, classify-severity, suggest-owners...; import github
+      # OWNER/REPO and import github-advisories on your GitHub account, or with a "github:
+      # enterprise" line on your GitHub Enterprise Server account, import sonar
+      # --sonar-project KEY --dry-run, then import sonar <its capture> --yes, on your
+      # SonarQube Cloud account, publish scan --to linear --linear-team <id> on your Linear
+      # account; publish scan --to cloud (--scan <id>, --csv <file>), publish findings
+      # <report> --to cloud and import sonar <capture> --to cloud --yes to Codex Security
+      # Cloud on your ChatGPT plan, each upload shown to you first and sent on your yes;
+      # publish scan --to cloud --dry-run with no sign-in).
+      - {name: task, kind: task}
+    outputs:
+      - {name: results, kind: data, glob: "**/*", required: false}
+    timeout_s: 7200
+  - id: cloud-findings
+    summary: >-
+      Reads your existing Codex Security Cloud findings, their reports, recorded assignment and
+      verification, and scan status, through its $cloud-findings skill in Codex on your ChatGPT
+      plan; it changes nothing.
+    # Its own pinned Codex, run as Haskap runs Codex (adapters/codex_adapter), its bundled
+    # skill its one skill, its Apps connector at Haskap's proxy, which passes only that
+    # skill's reads (harness.runtime.proxy APPS_ROUTE).
+    argv: [codex, exec, --json]
+    inputs:
+      # What to read: "list the findings for example/security-demo", a finding link...
+      - {name: task, kind: task}
+    outputs:
+      - {name: summary, kind: document, glob: last_message.md, required: false}
+    timeout_s: 3600
 models:
   protocol: openai-chat
   env: {base_url: OPENAI_BASE_URL, key: OPENAI_API_KEY}
@@ -95,8 +201,23 @@ models:
 network:
   models: proxy-only
   search: none
+  # Its integrations, for the command that uses one, on the person's own account: its GitHub
+  # collectors (api.github.com, or the person's GitHub Enterprise Server by its name, on
+  # 443: a server on their private network too), its Sonar import (its SonarQube Cloud region's two hosts:
+  # sonarcloud.io and api.sonarcloud.io, or sonarqube.us and api.sonarqube.us), its Linear
+  # publication and patching (api.linear.app), each through Haskap's way out on 443 and
+  # recorded (LaunchPlan.hosts); its scans reach none.
+  input_hosts: true
+accounts: [github, linear, sonar, github-enterprise]
+account_use:
+  github: {why: "Import your repositories' GitHub code-scanning alerts and security advisories, on your token."}
+  linear: {why: "Publish its findings as issues in your Linear team, and patch the Linear issues you name, on your API key."}
+  sonar: {why: "Import your SonarQube Cloud project's open security issues, on your user token."}
+  github-enterprise: {why: "Import code-scanning alerts and security advisories from your own GitHub Enterprise Server (a github: enterprise line, or when it is your only GitHub), on your token there."}
 sandbox:
   workspace: ro
+  # Its scan history, kept across runs (harness.entries.homes).
+  home: true
 compute:
   local: true
   machine: true
@@ -121,7 +242,13 @@ risk:
       shell command is checked before it runs, without the run's grant token."
     - Its model requests go only through Haskap's proxy, with the run's grant token and
       budget.
-    - No login or account needed. No telemetry (DO_NOT_TRACK=1).
+    - No login or account needed for its scans. No telemetry (DO_NOT_TRACK=1).
+    - "Its integrations use your own accounts when you connect them, each only for the
+      command that needs it: your GitHub token to read your repositories' code-scanning
+      alerts and advisories (api.github.com, or your GitHub Enterprise Server's own host),
+      your SonarQube Cloud token to read your
+      project's security issues (sonarcloud.io, or sonarqube.us for the US region), your
+      Linear key to create issues in your team (api.linear.app)."
 tests:
   offline: [tests/entries/test_codex_security_adapter.py]
 # Its own steps, from Codex Security's SDK (sdk/typescript/src/cli.ts: the scan command,

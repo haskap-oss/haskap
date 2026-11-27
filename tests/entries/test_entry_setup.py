@@ -9,7 +9,8 @@
 #   scheduled job as a background run of the entry's scheduled entry point, once per due time,
 #   with a connection the entry works on and its jobs' own spending limit; the routes answering
 #   the same (404 when not installed); and its Python extras offered from its own lock, a request
-#   its lock lacks refused with why, and one it pins installed by a setup step (never a run page).
+#   its lock lacks refused with why, and one it pins installed by a setup step (never a run page);
+#   an entry with GPU environments has a Setup (its page shows their size) but no Settings row.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -50,7 +51,7 @@ def home(tmp_path, monkeypatch):
     return h
 
 
-def test_an_installed_entry_has_its_setup_and_an_uninstalled_one_none(home, monkeypatch):
+def test_an_installed_entry_has_its_setup_and_an_uninstalled_one_its_size_alone(home, monkeypatch):
     e = registry.get("hermes-agent")
     s = setup.setup_of(e)
     assert [a["id"] for a in s["accounts"]] == list(e.manifest.accounts)
@@ -60,10 +61,21 @@ def test_an_installed_entry_has_its_setup_and_an_uninstalled_one_none(home, monk
     assert s["packages"] == [{"name": "ripgrep", "version": "14.1.1", "sha256": "ab" * 32}]
     # Where it runs is not listed in its Setup.
     assert s["has_data"] and "platforms" not in s
-    # Uninstalled: no Setup at all, and what it keeps stays.
+    # Uninstalled: a Setup with its size alone (said from its card: {"installed": False}), no
+    # Settings row, and what it keeps stays.
     monkeypatch.setattr(setup, "_installed", lambda e: False)
-    assert setup.setup_of(e) is None and setup.installed_with_setup() == []
+    assert setup.setup_of(e) == {"installed": False} and setup.installed_with_setup() == []
     assert setup.memories() == [] and (home / "memories" / "MEMORY.md").is_file()
+
+
+def test_an_entry_with_a_gpu_layer_has_a_setup_for_its_size_but_no_settings_row(home,
+                                                                                monkeypatch):
+    # AIDE: its cu128 PyTorch layer (gpu: nvidia) and nothing else to set up. Its Setup is
+    # drawn, so its page shows its GPU layer's size beside its own; Settings lists it not.
+    monkeypatch.setattr(setup, "_installed", lambda e: e.id == "aide")
+    s = setup.setup_of(registry.get("aide"))
+    assert s["installed"] and s["gpu"] is True and s["accounts"] == [] and not s["home"]
+    assert setup.installed_with_setup() == []
 
 
 def test_settings_lists_only_installed_entries_with_something_to_set_up(home):

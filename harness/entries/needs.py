@@ -304,10 +304,12 @@ def install_for(entry) -> list[str]:
 
         out.append(container.pull(container.pin_of(m.sandbox.image)))
     if "container-engine" in m.sandbox.needs:
-        from harness.runtime import container
+        from harness.runtime import deb_image
 
+        # (Where its project publishes none for this platform, the image Haskap assembles in
+        # its place from its lock: harness.runtime.deb_image.)
         for img in m.sandbox.engine_images:
-            out.append(container.pull(container.pin_of(img)))
+            out.append(deb_image.pull_for(img))
     if "service-stack" in m.sandbox.needs and m.sandbox.stack is not None:
         from harness.runtime import container
 
@@ -335,7 +337,8 @@ def install_for(entry) -> list[str]:
         out.append(f"Its browser: {toolchain_install.install_pinned_tool('relay_browser')}")
     for name in m.install.toolchains:
         out.append(f"{name}: {toolchain_install.install_pinned_tool(name)}")
-    if "container-daemon" in m.sandbox.needs and sys.platform.startswith("linux"):
+    if "container-daemon" in (*m.sandbox.needs, *getattr(m.sandbox, "optional_needs", ())) \
+            and sys.platform.startswith("linux"):
         # The container daemon's pinned Podman, and the Docker CLI and kind its runs call.
         from harness.entries.broker import DAEMON_TOOLS
 

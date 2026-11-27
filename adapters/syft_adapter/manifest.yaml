@@ -1,9 +1,13 @@
 # syft: lists the packages in a working copy (its lockfiles and manifests: Python, JavaScript,
-# Go, Rust, Java, Ruby, PHP, .NET and more) as a software bill of materials, run as itself from
-# its own pinned release build (anchore/syft, Apache-2.0), unmodified, offline. It calls no
-# model and never phones home: the runner sets SYFT_CHECK_FOR_APP_UPDATE=false (its update
-# check), its jail has no network, and it is given a configuration file of the runner's own,
-# so a .syft.yaml in the working copy is not read.
+# Go, Rust, Java, Ruby, PHP, .NET and more) or a container image (an archive from the Library,
+# or pulled from its registry) as a software bill of materials, run as itself from its own
+# pinned release build (anchore/syft, Apache-2.0), unmodified. It calls no model and never
+# phones home: the runner sets SYFT_CHECK_FOR_APP_UPDATE=false (its update check); it reaches
+# the network only for the --enrich look-ups a task asks for, an image it pulls and an
+# attestation it pushes. As a check, it is given a configuration file of the runner's own, so
+# a .syft.yaml in the working copy is not read. Its attest runs the pinned cosign
+# (sigstore/cosign v3.1.4, Apache-2.0, its project's own build: install.optional_data), once
+# the person says yes.
 #
 # Each archive's sha256 is that of upstream's own syft_1.57.2_checksums.txt (the release's
 # published list), and equals the one computed here from the downloaded archive.
@@ -11,10 +15,10 @@ schema: 1
 id: syft
 name: Syft
 summary: >-
-  A software bill of materials generator: it reads the working copy's lockfiles and manifests
-  and lists every package and its version, as SPDX JSON and CycloneDX JSON. It reads the
-  working copy read-only, offline, and does not look up vulnerabilities (that is another
-  tool's job). No model.
+  A software bill of materials generator: it reads the working copy's lockfiles and manifests,
+  or a container image's (from your Library or its registry), and lists every package and its
+  version, as SPDX JSON and CycloneDX JSON. It reads the working copy read-only, and does not
+  look up vulnerabilities (that is another tool's job). No model.
 outcome: List the packages my project is built from (an SBOM)
 kind: own-client
 shelf: secure
@@ -69,14 +73,103 @@ install:
   programs:
     windows-x64: syft.exe
     windows-arm64: syft.exe
+  # The cosign its attest runs (exec "cosign" on its PATH): sigstore/cosign v3.1.4's own
+  # builds, each sha256 and size equal to its cosign_checksums.txt line and GitHub's digest of
+  # the release asset; fetched the first time a run attests, not part of the installation.
+  # The shim that asks the person first runs on the system Python: Linux and macOS.
+  optional_data:
+    cosign-linux-x64:
+      why: "cosign v3.1.4, which syft attest signs and pushes with."
+      files:
+        - {url: https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-linux-amd64, sha256: 424e2c97d0b45fd7a6b608a87f090f35633f4c23ece5f092d48bba11aaf4bbfa, size: 145688404, unpack: file, to: cosign}
+    cosign-linux-arm64:
+      why: "cosign v3.1.4, which syft attest signs and pushes with."
+      files:
+        - {url: https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-linux-arm64, sha256: ade83b7aac62e131cacfe96d958948b2150cc9efec46a570a2649b8e27dedad2, size: 136437761, unpack: file, to: cosign}
+    cosign-darwin-x64:
+      why: "cosign v3.1.4, which syft attest signs and pushes with."
+      files:
+        - {url: https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-darwin-amd64, sha256: 9d1e4abe2b6be279ed0d2ff706fde1ccd738747c834e3e6d44039c238867334f, size: 105951973, unpack: file, to: cosign}
+    cosign-darwin-arm64:
+      why: "cosign v3.1.4, which syft attest signs and pushes with."
+      files:
+        - {url: https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-darwin-arm64, sha256: 9f9b8cd557cf2e5b3df3373a00baa005a86b02391e3e06dd0ce37b3a1533d3a4, size: 99023586, unpack: file, to: cosign}
 entry_points:
   - id: sbom
     summary: Lists the working copy's packages as an SBOM, in SPDX JSON and CycloneDX JSON.
     argv: [syft, scan, "dir:."]
+    inputs:
+      # Optional: "formats: syft-json, table" (its other formats, beside SPDX and CycloneDX)
+      # and "syft: <its options>" lines (--select-catalogers, --exclude, --enrich all...).
+      - {name: task, kind: task, required: false}
+      # Files from your Library, read-only, scanned too, in a run of their own
+      # (adapters/_shared/injail/each_target.py).
+      - {name: library, kind: files, required: false}
     outputs:
       - {name: spdx, kind: data, glob: sbom.spdx.json}
       - {name: cyclonedx, kind: data, glob: sbom.cdx.json}
+      # Your Library files' own SBOMs, when given.
+      - {name: library-spdx, kind: data, glob: sbom-library.spdx.json, required: false}
+      - {name: library-cyclonedx, kind: data, glob: sbom-library.cdx.json, required: false}
+      # The other formats the task's formats: line asks for.
+      - {name: more, kind: data, glob: "formats/*", required: false}
     timeout_s: 1800
+  - id: image
+    summary: >-
+      Lists the packages of a container image, as an SPDX and a CycloneDX SBOM: an archive
+      from your Library (docker save, an OCI archive), or the image the task's image: line
+      names, pulled from its registry.
+    argv: [syft, scan]
+    inputs:
+      # Optional: "image: <name>" (alpine:3.19, ghcr.io/<owner>/<image>:<tag>, any registry's
+      # image; a private one on your container-registry login), "formats:" and "syft:" lines
+      # (--platform linux/arm64, --scope all-layers...).
+      - {name: task, kind: task, required: false}
+      # The image archive, from your Library, when no image: line names one.
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: spdx, kind: data, glob: sbom.spdx.json}
+      - {name: cyclonedx, kind: data, glob: sbom.cdx.json}
+      - {name: more, kind: data, glob: "formats/*", required: false}
+    timeout_s: 3600
+  - id: convert
+    summary: >-
+      Converts an SBOM from your Library (Syft JSON, SPDX JSON or tag-value, CycloneDX JSON or
+      XML) to SPDX JSON and CycloneDX JSON, and any other format the task names.
+    argv: [syft, convert]
+    inputs:
+      # Optional: "formats:" (syft-json, table, spdx-json@2.2, cyclonedx-xml...) and "syft:"
+      # lines (its options, its config-only settings as SYFT_*=value:
+      # SYFT_CONVERT_PASSTHROUGH_EXACT_FORMAT=true).
+      - {name: task, kind: task, required: false}
+      # The one SBOM file to convert.
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: spdx, kind: data, glob: sbom.spdx.json}
+      - {name: cyclonedx, kind: data, glob: sbom.cdx.json}
+      - {name: more, kind: data, glob: "formats/*", required: false}
+    timeout_s: 600
+  - id: attest
+    summary: >-
+      Makes the SBOM of a container image in its registry and attaches it to the image as a
+      signed attestation (syft attest, on the pinned cosign), signed with your own cosign key
+      from your Library and pushed on your container-registry login, after you say yes.
+    argv: [syft, attest]
+    inputs:
+      # "image: <name>" (ghcr.io/<owner>/<image>:<tag>), required; optional "formats: <one>"
+      # (syft-json, its default; cyclonedx-json, spdx-json, spdx-tag-value) and "syft:" lines
+      # (--platform linux/arm64, --scope all-layers...).
+      - {name: task, kind: task}
+      # Your cosign private key (cosign.key, from cosign generate-key-pair or import-key-pair;
+      # its cosign.pub beside it is left alone), its password on your cosign-key account (none
+      # for a key made without one).
+      - {name: library, kind: files, required: false}
+    outputs:
+      # What was asked and decided, and the SBOM it signed.
+      - {name: attestation, kind: data, glob: attest/attestation.json}
+      - {name: sbom, kind: data, glob: "attest/sbom.*", required: false}
+      - {name: log, kind: data, glob: attest/cosign.log, required: false}
+    timeout_s: 3600
 models:
   protocol: none
   connections:
@@ -91,6 +184,43 @@ models:
 network:
   models: proxy-only
   search: none
+  # Its --enrich look-ups (licences and metadata), when the task asks for them: Go's module
+  # proxy, Maven Central, npm's registry and PyPI.
+  hosts: [proxy.golang.org, search.maven.org, repo1.maven.org, registry.npmjs.org, pypi.org]
+  # An image it pulls (its image and attest entry points' image: line), from wherever its
+  # registry is on the web, as syft reaches it itself (the registry's own storage hosts it
+  # redirects to included), and what its attest's cosign reaches (that registry, to push the
+  # attestation; Sigstore's TUF repository, tuf-repo-cdn.sigstore.dev, for its signing
+  # configuration; the transparency log and timestamp authority it names, rekor.sigstore.dev
+  # and timestamp.sigstore.dev), through Haskap's public-web way out: public addresses on
+  # ports 80 and 443, each connection checked, counted against the run's web limit and
+  # recorded.
+  web: public
+  # The person's own container registry, by the registry its container-registry account names
+  # (its authority: a host, registry.lan:5000 or https://registry.lan/), on that authority's
+  # own port, else HTTPS's, a registry's default 5000 and HTTP's: reached even on a private
+  # address of their own network (their account names it), each connection recorded.
+  # And its attest's key in the person's own HashiCorp Vault (or OpenBao), by the address its
+  # hashicorp-vault account names, on its own port, else Vault's 8200; Amazon's, Google's and
+  # Microsoft's key services through the public-web way out above.
+  account_ports:
+    SYFT_REGISTRY_AUTH_AUTHORITY: [443, 5000, 80]
+    VAULT_ADDR: [8200]
+# The person's own container registry login, optional, for a private image (syft's own
+# SYFT_REGISTRY_AUTH_* variables, given only for a pull from that registry), and for its
+# attest's push (cosign's, as a Docker config.json of the run's own for that registry alone);
+# their cosign key's password (syft's attest.password, SYFT_ATTEST_PASSWORD); or, for a key in
+# their key management service (a syft: --key awskms://, gcpkms://, azurekms:// or
+# hashivault://), that service's account, its SDK's own variables given for that run alone.
+accounts: [container-registry, cosign-key, aws-kms, google-service-account, azure-key-vault,
+           hashicorp-vault]
+account_use:
+  container-registry: {why: "Pull and list your private container images from your registry, on your login; push the signed SBOM its attest attaches (a token that may push)."}
+  cosign-key: {why: "Unlocks your cosign key (from your Library) to sign the SBOM its attest attaches to an image."}
+  aws-kms: {why: "Signs the SBOM its attest attaches with your key in AWS KMS (syft: --key awskms:///<key>)."}
+  google-service-account: {why: "Signs the SBOM its attest attaches with your key in Google Cloud KMS (syft: --key gcpkms://projects/...)."}
+  azure-key-vault: {why: "Signs the SBOM its attest attaches with your key in Azure Key Vault (syft: --key azurekms://<vault>.vault.azure.net/<key>)."}
+  hashicorp-vault: {why: "Signs the SBOM its attest attaches with your key in your Vault's transit engine (syft: --key hashivault://<key>)."}
 sandbox:
   workspace: ro
 compute:
@@ -107,12 +237,14 @@ controls:
   approval: settings-mode
   credit: graph-node
 risk:
-  tier: R0
+  tier: R1
   reasons:
-    - Reads the working copy read-only and writes only its two SBOM files; calls no model, reaches no network and runs no command of its own.
-    - Its update check is off (SYFT_CHECK_FOR_APP_UPDATE=false) and its jail has no network, so nothing leaves this computer; it lists what the files declare and does not look up vulnerabilities.
+    - Reads the working copy read-only and writes only its SBOM files; calls no model and runs no command of its own (its attest runs the pinned cosign). It reaches its registries only for the --enrich look-ups a task asks for, and the public web only for an image it pulls or an attestation it pushes (each connection checked, counted and recorded).
+    - "Its attest signs with the person's key and pushes the attestation to the image's repository, which cosign also records in Sigstore's public transparency log (permanent, public), only after the person says yes to what it would attach; never while acting as a check."
+    - Its update check is off (SYFT_CHECK_FOR_APP_UPDATE=false); it lists what the files declare and does not look up vulnerabilities.
+    - "A private image is pulled on the person's own registry login, given to that run alone and only for that registry."
 tests:
-  offline: [tests/entries/test_sbom_config_doc_entries.py]
+  offline: [tests/entries/test_sbom_config_doc_entries.py, tests/entries/test_syft_attest.py]
 # Its own steps, from syft's directory scan (cmd/syft/internal/commands/scan.go: runScan;
 # syft/source/directorysource; syft/pkg/cataloger: its cataloger selection for a directory,
 # which reads lockfiles and manifests; syft/format: the SPDX JSON and CycloneDX JSON

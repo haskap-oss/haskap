@@ -11,9 +11,11 @@
 #   3. makes the "haskap" project, restricted: no network device, unprivileged containers,
 #      managed disks only, no low-level options; proxy devices (the way home), GPUs, nesting
 #      (for the step's sandbox) and snapshots allowed;
-#   4. prepares the image steps start from (haskap-base: python3, bubblewrap, xvfb and an
+#   4. prepares the image steps start from (haskap-base: python3, bubblewrap, xvfb, git and an
 #      unprivileged "haskap" user), built once with network in the default project, then
-#      copied into the haskap project;
+#      copied into the haskap project; its pin of what it holds (PREPARE_PIN, placement.PREPARE's)
+#      kept with it as its user.haskap.prepare property, and an image with another pin (one made
+#      before git was added) made again and the old one deleted;
 #   5. makes the folder the reverse tunnels' ends live in, owned by the SSH user, 0700;
 #   6. makes a one-time Incus trust token for Haskap's client certificate, restricted to the
 #      haskap project, and writes it with the join code and the machine's facts to the join file
@@ -85,7 +87,14 @@ if ! incus project show haskap >/dev/null 2>&1; then
   incus profile device add default root disk path=/ pool="$pool" --project haskap
 fi
 
-if ! incus image info haskap-base --project haskap >/dev/null 2>&1; then
+# The pin of what haskap-base holds: harness.machines.placement.PREPARE_PIN, the same for
+# this PC's image (tests/machines/test_machines.py checks they agree).
+PREPARE_PIN="0097e7dcbc7ae882"
+have="$(incus image get-property haskap-base user.haskap.prepare --project haskap 2>/dev/null \
+  || true)"
+if [ "$have" != "$PREPARE_PIN" ]; then
+  old="$(incus image info haskap-base --project haskap 2>/dev/null \
+    | sed -n 's/^Fingerprint: *//p' || true)"
   b="hx-base-$(date +%s)"
   incus launch "$IMAGE" "$b"
   i=0
@@ -94,12 +103,14 @@ if ! incus image info haskap-base --project haskap >/dev/null 2>&1; then
   done
   incus exec "$b" -- sh -c 'apt-get update -q && DEBIAN_FRONTEND=noninteractive \
     apt-get install -y -q --no-install-recommends python3 bubblewrap xvfb ca-certificates \
-    && apt-get clean && useradd -m -u 1000 -s /bin/sh haskap'
+    git && apt-get clean && useradd -m -u 1000 -s /bin/sh haskap'
   incus stop "$b"
-  incus publish "$b" --alias haskap-base-build
-  incus image copy haskap-base-build local: --target-project haskap --alias haskap-base
+  incus publish "$b" --alias haskap-base-build user.haskap.prepare="$PREPARE_PIN"
+  incus image copy haskap-base-build local: --target-project haskap --alias haskap-base --reuse
+  incus image set-property haskap-base user.haskap.prepare "$PREPARE_PIN" --project haskap
   incus image delete haskap-base-build
   incus delete "$b"
+  if [ -n "$old" ]; then incus image delete "$old" --project haskap || true; fi
 fi
 
 install -d -m 0755 -o root -g root /var/lib/haskap

@@ -31,6 +31,11 @@
 #   would answer the same, without a model); anything else goes to the risk service (the
 #   same classifier, model check and durable record as every hook). No service, no answer,
 #   or any error: EPERM. A program with no file (memfd, a deleted file) is refused.
+# - Audit mode (enforce False) records and refuses nothing, but for a launch asked to (marked:
+#   a LaunchPlan's exec_check_marked) it enforces, as above, for each process marked for the
+#   check: one with more seccomp filters than the tree has (/proc/PID/status Seccomp_filters),
+#   which only a filter of its own or an ancestor's gives, and no process can take off
+#   (adapters/_shared/injail/checked_server.py marks a project's MCP server so).
 # - A refused exec fails with EPERM, so the program never runs; one line saying why is
 #   written to the asking process's standard error. A file the jail does not have
 #   (ENOENT, ENOTDIR: a shell or execvp trying each PATH folder) gets that errno back with
@@ -528,10 +533,12 @@ def service(path: str, timeout: float = 90.0):
 class _Verify:
 
     def __init__(self, guard: ExecGuard, tid: int, tgid: int, nr: int, prog: _Program,
-                 argv: list[str], filename: str, before, held: bool) -> None:
+                 argv: list[str], filename: str, before, held: bool,
+                 enforce: bool | None = None) -> None:
         self.guard, self.tid, self.tgid, self.nr = guard, tid, tgid, nr
         self.prog, self.argv, self.filename, self.before = prog, argv, filename, before
         self.held = held
+        self.enforce = guard.enforce if enforce is None else enforce
         self.done = False
         self.lock = threading.Lock()
 
@@ -624,8 +631,9 @@ class _Verify:
         prog = _Program(real)
         prog.real, prog.ident = real, ident
         allowed, reason, via, command = self.guard._decide(prog, cmdline,
-                                                           f"/proc/{self.tgid}/cwd", self.tgid)
-        if not self.guard.enforce:
+                                                           f"/proc/{self.tgid}/cwd", self.tgid,
+                                                           self.enforce)
+        if not self.enforce:
             allowed = True
         self.guard._write(self.guard._row(self.tgid, "changed-allow" if allowed else
                                           "changed-kill", prog, cmdline, command, via, reason))
@@ -716,11 +724,29 @@ def _tgid(tid: int) -> int:
     return tid
 
 
+# Returns: How many seccomp filters process (or thread) ``pid`` has ("self": this one), as the
+#   kernel counts them (/proc/<pid>/status Seccomp_filters, Linux 5.9), or None when it does
+#   not say.
+def filters(pid="self") -> int | None:
+    try:
+        with open(f"/proc/{pid}/status", "rb") as fh:
+            for line in fh:
+                if line.startswith(b"Seccomp_filters:"):
+                    return int(line.split()[1])
+    except (OSError, ValueError, IndexError):
+        pass
+    return None
+
+
 # The supervisor of one jailed launch: checks every exec of the tree and records it.
 # Inputs: decide is (command, cwd) -> (allowed, reason) for what the deterministic step
 #   does not allow (service(path) for the run's risk socket; None refuses all of it);
 #   record is the JSONL audit file (None: not written); agent names the entry in it;
-#   enforce False only records (audit mode: nothing is refused, nothing asked).
+#   enforce False only records (audit mode: nothing is refused, nothing asked); marked
+#   True also enforces, in audit mode, for every process of the tree marked for the check
+#   (a process with more seccomp filters than the tree's own: one that put a filter of its
+#   own on itself, or descends from one, as Haskap's checked server marks a project's MCP
+#   server, adapters/_shared/injail/checked_server.py; no process can take a filter off).
 # State: _trusted maps exact argv tuples Haskap itself launches to the identity of their
 #   program; _cache is the allow-cache; _pending the verification of each process's last
 #   allowed exec.
@@ -745,11 +771,15 @@ def launched_by(argv) -> list[tuple[str, ...]]:
 class ExecGuard:
 
     def __init__(self, *, decide=None, record=None, agent: str = "",
-                 enforce: bool = True) -> None:
+                 enforce: bool = True, marked: bool = False) -> None:
         self.decide = decide
         self.record = None if record is None else os.fspath(record)
         self.agent = agent
         self.enforce = enforce
+        # The filters a process of the tree has unmarked: this process's own and the launch
+        # helper's (None: the kernel does not count them, so none is taken as marked).
+        own = filters() if marked else None
+        self._unmarked = None if own is None else own + 1
         self._trusted: dict[tuple[str, ...], tuple[int, int] | None] = {}
         self._cache: collections.OrderedDict[str, None] = collections.OrderedDict()
         self._cache_lock = threading.Lock()
@@ -770,6 +800,16 @@ class ExecGuard:
         self.counts = collections.Counter()
         self._nr = _arch()
         self.killable = False
+
+    # Returns: Whether process ``tid``'s execs are refused when Haskap's check refuses them:
+    #   always when enforcing; in audit mode when it is marked for the check (__init__).
+    def enforcing(self, tid: int) -> bool:
+        if self.enforce:
+            return True
+        if self._unmarked is None:
+            return False
+        n = filters(tid)
+        return n is not None and n > self._unmarked
 
     # Lets exactly ``argv`` (path and arguments) pass without a check, wherever in the tree
     # it is exec'd: what Haskap itself launches (the jail, the forwarder, the entry's start
@@ -938,6 +978,7 @@ class ExecGuard:
                 os.close(mem)
             if not self._valid(nid):
                 return None                        # gone: the read may not be its memory
+            enforce = self.enforcing(tid)
             prog = _resolve(tid, dirfd, path, flags)
             if prog.errno in _MISSING and not (flags & _AT_EMPTY_PATH):
                 # No such program where the jail looks (a shell's or execvp's search of
@@ -951,11 +992,11 @@ class ExecGuard:
                 allowed, reason, via = True, "started by Haskap", "launch"
             else:
                 allowed, reason, via, command = self._decide(prog, argv, f"/proc/{tid}/cwd",
-                                                             tgid)
+                                                             tgid, enforce)
             if via in ("anonymous", "launch"):
                 command = command_of(prog.name, argv)
             ms = round((time.monotonic() - started) * 1000, 3)
-            if not self.enforce:
+            if not enforce:
                 self._write(self._row(tid, "allow", prog, argv, command, via, reason, ms,
                                       would="ask" if via == "audit" else
                                       "allow" if allowed else "deny", path=path))
@@ -970,11 +1011,11 @@ class ExecGuard:
             # With a killable wait (Linux 5.19) the asking thread, still in this call, is
             # not stopped by a SIGSTOP; it takes it on its way back to user space, so the
             # new image stops before its first instruction and is verified then.
-            held = self.killable and self.enforce and _libc.syscall(
+            held = self.killable and enforce and _libc.syscall(
                 ctypes.c_long(_SYS_TGKILL[os.uname().machine]), tgid, tid,
                 signal.SIGSTOP) == 0
             check = _Verify(self, tid, tgid, nr, prog, argv, _filename(path, dirfd, flags),
-                            _image(tgid), held)
+                            _image(tgid), held, enforce)
             with self._pending_lock:
                 self._pending[tgid] = check
             self._answer(nid)
@@ -1002,7 +1043,9 @@ class ExecGuard:
     # itself): the command of each must pass. Cache, the deterministic step, then decide.
     # Returns: (allowed, reason, how: "cache" | "classify" | "service" | "no-service" |
     #   "audit", the command decided on).
-    def _decide(self, prog: _Program, argv: list[str], cwd_link: str, tgid: int = 0):
+    def _decide(self, prog: _Program, argv: list[str], cwd_link: str, tgid: int = 0,
+                enforce: bool | None = None):
+        enforce = self.enforce if enforce is None else enforce
         names = [prog.name, os.path.basename(prog.shown),
                  os.path.basename(argv[0]) if argv else ""]
         pairs: dict[str, str] = {}
@@ -1031,7 +1074,7 @@ class ExecGuard:
             return (True, "allowed before (no risky pattern)" if hit else
                     "No risky-action pattern found.", "cache" if hit else "classify",
                     commands[0])
-        if not self.enforce:
+        if not enforce:
             return False, "would be asked of the safety check", "audit", ask
         if self.decide is None:
             return (False, "Haskap's safety check is not reachable for this entry",

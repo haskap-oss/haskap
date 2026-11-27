@@ -1,0 +1,11 @@
+# adapters/paper_qa_adapter/envs/zotero.builds
+# Purpose: The zotero layer's dependencies PyPI publishes only as source (zotero-overrides.txt
+#   keeps them out of its wheel lock), each PyPI's archive by its sha256 (the one PaperQA's
+#   uv.lock names), built into a wheel in the install's jail with no network
+#   (harness.entries.py_source_build), their build requirements in docling-build.lock (the same
+#   two, setuptools and wheel):
+#   * sgmllib3k 1.0.0 (BSD): feedparser's SGML parser, which pyzotero's feeds are read with;
+#   * bibtexparser 1.4.4 (LGPL-3.0 or BSD): pyzotero's BibTeX reader (pure Python).
+# Used by: adapters/paper_qa_adapter/manifest.yaml (install.environments "zotero").
+https://files.pythonhosted.org/packages/9e/bd/3704a8c3e0942d711c1299ebf7b9091930adae6675d7c8f476a7ce48653c/sgmllib3k-1.0.0.tar.gz --hash=sha256:7868fb1c8bfa764c1ac563d3cf369c381d1325d36124933a726f29fcdaa812e9
+https://files.pythonhosted.org/packages/44/1c/577d3ce406e88f370e80a6ebf76ae52a2866521e0b585e8ec612759894f1/bibtexparser-1.4.4.tar.gz --hash=sha256:093b6c824f7a71d3a748867c4057b71f77c55b8dbc07efc993b781771520d8fb

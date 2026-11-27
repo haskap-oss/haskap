@@ -1,0 +1,2415 @@
+# tests/entries/test_machine_keys.py
+# Purpose: Account keys on a machine (harness.entries.intercept: KeyPlan, KeyGate): what a
+#   launch there is given of each connected account (a placeholder of the key's shape for a
+#   service Haskap stands in for, its plain settings as they are, nothing for any other key or a
+#   key file), the hosts of a pack's remote MCP servers with the header each names, and the gate
+#   that puts each key back in on this computer: only on its account's own hosts, only in a
+#   header that carries a credential, and in a query parameter, a path prefix, a JSON or form
+#   field or a websocket message only where its service's documented authentication puts it;
+#   Basic credentials decoded and encoded again around it; another host's connection passed
+#   through untouched; the service reached over TLS checked against the run's trusted
+#   authorities; SigV4's presigned URLs, aws-chunked uploads and bodies too large to read whole
+#   (signed again as they stream, or spooled), and presigned URLs the jail wrote into what the
+#   run hands the person signed again as it is brought back. The whole path on a machine
+#   (LocalTransport) is in tests/entries/test_remote_entry.py.
+# Used by: pytest (scripts/run_tests.py collects it).
+
+from __future__ import annotations
+
+import base64
+import contextlib
+import json
+import os
+import socket
+import ssl
+import struct
+import threading
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from harness.entries import accounts, intercept
+
+TG = "123456789:AAHreal-telegram-token-0123456789abcd"
+SERP = "serpREALkey0123456789abcdef0123456789abcd"
+TAVILY = "tvly-REALkey0123456789abcdefABCDEF012345"
+DEEPL = "deeplREALkey-0123-4567-89ab-cdef01234567:fx"
+DISCORD = "MTIzNDU2Nzg5.REALdiscord.token0123456789abcdef"
+D4S_LOGIN, D4S_PASS = "person@example.com", "d4sREALpassword0123456789"
+MCP_TOKEN = "mcpREALtoken0123456789abcdefABCDEF0123"
+
+
+def _manifest(mid, accts, remote_mcp=None):
+    return SimpleNamespace(id=mid, accounts=tuple(accts),
+                           pack=SimpleNamespace(remote_mcp=remote_mcp or {}))
+
+
+@pytest.fixture
+def saved(monkeypatch):
+    got = {"telegram": {"TELEGRAM_BOT_TOKEN": TG, "TELEGRAM_ALLOWED_USERS": "4242"},
+           "serpapi": {"SERPAPI_API_KEY": SERP}, "tavily": {"TAVILY_API_KEY": TAVILY},
+           "deepl": {"DEEPL_AUTH_KEY": DEEPL}, "discord": {"DISCORD_BOT_TOKEN": DISCORD,
+                                                           "DISCORD_ALLOWED_USERS": "7"},
+           "dataforseo": {"DATAFORSEO_LOGIN": D4S_LOGIN, "DATAFORSEO_PASSWORD": D4S_PASS},
+           "remote-mcp": {"REMOTE_MCP_URL": "https://mcp.example.org/mcp",
+                          "REMOTE_MCP_TOKEN": MCP_TOKEN},
+           "definite": {"DEFINITE_API_KEY": "definiteREALkey0123456789abc"},
+           "google-service-account": {"GOOGLE_APPLICATION_CREDENTIALS": '{"private_key": "x"}',
+                                      "GA4_PROPERTY_ID": "123"}}
+    monkeypatch.setattr(accounts, "_read", lambda: json.loads(json.dumps(got)))
+    return got
+
+
+def test_a_placeholder_keeps_the_keys_shape_and_never_holds_it():
+    for key in (TG, SERP, TAVILY, "ghp_" + "A1b2" * 9, "xoxb-1234-5678-abcdefABCDEF0123",
+                "Basic dXNlcjpwYXNzd29yZDEyMzQ1Njc4OTA=", "shortkey9"):
+        ph = intercept.placeholder(key)
+        assert ph != key and key not in ph
+        if len(key) > 24:
+            assert len(ph) == len(key), (key, ph)
+        assert [c for c in ph if not c.isalnum()] == [c for c in key if not c.isalnum()] \
+            or len(key) <= 24
+    assert intercept.placeholder(TG).split(":")[0].isdigit()
+    assert intercept.placeholder("xoxb-1234-5678-abcdefABCDEF0123").startswith("xoxb-")
+    assert intercept.placeholder(TAVILY).startswith("tvly-")
+    assert intercept.placeholder(TAVILY) != intercept.placeholder(TAVILY)
+
+
+def test_the_plan_gives_placeholders_for_stood_in_services_and_withholds_the_rest(saved):
+    pack = _manifest("p", ["telegram", "serpapi", "definite", "google-service-account"])
+    kp = intercept.plan(pack, None)
+    given = kp.given["p"]
+    # The key: a placeholder; the plain setting as it is.
+    assert given["TELEGRAM_BOT_TOKEN"] != TG and given["TELEGRAM_ALLOWED_USERS"] == "4242"
+    assert given["SERPAPI_API_KEY"] != SERP
+    # An account whose service Haskap does not stand in for, and a key file: not given.
+    assert "DEFINITE_API_KEY" not in given and "GOOGLE_APPLICATION_CREDENTIALS" not in given
+    assert given["GA4_PROPERTY_ID"] == "123"
+    gone = kp.replacing()
+    assert gone["definiteREALkey0123456789abc"] == "" and gone['{"private_key": "x"}'] == ""
+    tg = next(s for s in kp.swaps if s.account == "telegram")
+    assert tg.service.hosts == ("api.telegram.org",) and tg.value == TG
+    # Recorded, never a value.
+    said = {e["account"]: e for e in kp.said}
+    assert said["telegram"]["given"] == ["TELEGRAM_BOT_TOKEN"]
+    assert said["definite"]["withheld"] == ["DEFINITE_API_KEY"]
+    # (A key file whose key cannot be stood in for: withheld too.)
+    assert said["google-service-account"]["withheld"] == ["GOOGLE_APPLICATION_CREDENTIALS"]
+    assert TG not in json.dumps(kp.said) and SERP not in json.dumps(kp.said)
+    # scrub: every key replaced, inside other values too.
+    assert kp.scrub(f"token={TG};x") == f"token={given['TELEGRAM_BOT_TOKEN']};x"
+
+
+def test_a_packs_remote_mcp_servers_are_its_accounts_hosts(saved):
+    rm = {"d4s": SimpleNamespace(account="dataforseo", url="https://mcp.dataforseo.com/mcp",
+                                 url_env="", token_env="DATAFORSEO_PASSWORD",
+                                 header="Authorization", scheme="Basic", token_optional=False,
+                                 basic_user_env="DATAFORSEO_LOGIN"),
+          "own": SimpleNamespace(account="remote-mcp", url="", url_env="REMOTE_MCP_URL",
+                                 token_env="REMOTE_MCP_TOKEN", header="X-Mcp-Auth",
+                                 scheme="Bearer", token_optional=False, basic_user_env="")}
+    kp = intercept.plan(_manifest("p", ["dataforseo", "remote-mcp"], rm), None)
+    by = {s.account: s for s in kp.swaps if s.variables != ("DATAFORSEO_PASSWORD_BASIC_AUTH",)}
+    assert "mcp.dataforseo.com" in by["dataforseo"].service.hosts
+    assert "api.dataforseo.com" in by["dataforseo"].service.hosts
+    assert by["remote-mcp"].service.hosts == ("mcp.example.org",)
+    assert by["remote-mcp"].headers == ("x-mcp-auth",)
+    given = kp.given["p"]
+    # The Basic header Haskap makes for the host: a placeholder of its own, its scheme kept.
+    basic = given["DATAFORSEO_PASSWORD_BASIC_AUTH"]
+    assert basic.startswith("Basic ") and D4S_PASS not in basic
+    assert given["DATAFORSEO_LOGIN"] == D4S_LOGIN and given["DATAFORSEO_PASSWORD"] != D4S_PASS
+
+
+# ---------------------------------------------------------------------------------------
+# The gate
+
+
+# A TLS service on loopback standing in for ``hosts`` (a certificate of an authority of its own),
+# recording each request's raw bytes; a websocket upgrade is answered 101 and its first frame's
+# payload recorded unmasked.
+class _Svc:
+
+    def __init__(self, tmp: Path, hosts) -> None:
+        from cryptography import x509
+        from cryptography.hazmat.primitives import serialization
+
+        ca_key, ca_name, ca = intercept._authority()
+        self.cafile = tmp / "ca.pem"
+        self.cafile.write_bytes(ca.public_bytes(serialization.Encoding.PEM))
+        self.ctxs = {}
+        for h in hosts:
+            pem = tmp / f"{h}.pem"
+            pem.write_bytes(intercept._leaf(ca_key, ca_name, h))
+            c = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            c.load_cert_chain(pem)
+            self.ctxs[h] = c
+        del x509
+        first = next(iter(self.ctxs.values()))
+        first.sni_callback = lambda s, name, _c: setattr(s, "context", self.ctxs[name]) \
+            if name in self.ctxs else None
+        self.ctx = first
+        self.seen: list[bytes] = []
+        self.frames: list[bytes] = []
+        self.srv = socket.create_server(("127.0.0.1", 0))
+        self.port = self.srv.getsockname()[1]
+        threading.Thread(target=self._accept, daemon=True).start()
+
+    def _accept(self):
+        while True:
+            try:
+                c, _ = self.srv.accept()
+            except OSError:
+                return
+            threading.Thread(target=self._one, args=(c,), daemon=True).start()
+
+    def _one(self, c):
+        try:
+            t = self.ctx.wrap_socket(c, server_side=True)
+            f = t.makefile("rb")
+            while True:
+                head = b""
+                while not head.endswith(b"\r\n\r\n"):
+                    line = f.readline()
+                    if not line:
+                        return
+                    head += line
+                n = 0
+                for ln in head.split(b"\r\n"):
+                    if ln.lower().startswith(b"content-length:"):
+                        n = int(ln.split(b":")[1])
+                body = f.read(n) if n else b""
+                self.seen.append(head + body)
+                if b"upgrade: websocket" in head.lower():
+                    t.sendall(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n"
+                              b"Connection: Upgrade\r\n\r\n")
+                    h = f.read(2)
+                    size = h[1] & 0x7F
+                    if size == 126:
+                        size = struct.unpack("!H", f.read(2))[0]
+                    mask = f.read(4)
+                    payload = f.read(size)
+                    self.frames.append(bytes(b ^ mask[i % 4] for i, b in enumerate(payload)))
+                    t.sendall(b"\x81\x02ok")
+                    return
+                out = b"ok"
+                t.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n" + out)
+        except (OSError, ssl.SSLError):
+            pass
+
+    def close(self):
+        self.srv.close()
+
+
+# The run's way out, as a stand-in: a Unix socket answering each CONNECT 200 and piping it to
+# the service (whatever host it names), recording the CONNECT lines and what passed raw.
+class _WayOut:
+
+    def __init__(self, tmp: Path, port: int) -> None:
+        self.path = tmp / "w.sock"
+        self.port = port
+        self.connects: list[bytes] = []
+        self.srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.srv.bind(str(self.path))
+        self.srv.listen(8)
+        threading.Thread(target=self._accept, daemon=True).start()
+
+    def _accept(self):
+        while True:
+            try:
+                c, _ = self.srv.accept()
+            except OSError:
+                return
+            threading.Thread(target=self._one, args=(c,), daemon=True).start()
+
+    def _one(self, c):
+        head = b""
+        while b"\r\n\r\n" not in head:
+            got = c.recv(1)
+            if not got:
+                return
+            head += got
+        self.connects.append(head)
+        up = socket.create_connection(("127.0.0.1", self.port))
+        c.sendall(b"HTTP/1.1 200 Connection established\r\n\r\n")
+        from harness.entries.intercept import _splice
+
+        _splice(c, up)
+
+    def close(self):
+        self.srv.close()
+
+
+HOSTS = ("api.telegram.org", "serpapi.com", "api.tavily.com", "api.deepl.com", "discord.com",
+         "gateway.discord.gg", "api.dataforseo.com", "elsewhere.example")
+
+
+@pytest.fixture
+def gate(tmp_path, saved, monkeypatch):
+    svc = _Svc(tmp_path, HOSTS)
+    out = _WayOut(tmp_path, svc.port)
+    monkeypatch.setattr(intercept.KeyGate, "UPSTREAM_CAFILE", str(svc.cafile))
+    kp = intercept.plan(_manifest("p", ["telegram", "serpapi", "tavily", "deepl", "discord",
+                                        "dataforseo"]), None)
+    g = intercept.KeyGate(out.path, kp.swaps, parent=tmp_path)
+    (tmp_path / "gate-ca.pem").write_bytes(g.ca_pem)
+    yield SimpleNamespace(gate=g, svc=svc, out=out, given=kp.given["p"],
+                          ca=str(tmp_path / "gate-ca.pem"))
+    g.close()
+    out.close()
+    svc.close()
+
+
+# Returns: The TLS connection to ``host`` through the gate, as the jail's client makes it (a
+#   CONNECT, then TLS trusting the run's authority).
+def _connect(g, host: str, connect: bytes | None = None):
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.connect(str(g.gate.path))
+    s.sendall(connect or f"CONNECT {host}:443 HTTP/1.1\r\nHost: {host}:443\r\n\r\n".encode())
+    got = b""
+    while b"\r\n\r\n" not in got:
+        got += s.recv(1)
+    assert got.startswith(b"HTTP/1.1 200"), got
+    ctx = ssl.create_default_context(cafile=g.ca)
+    return ctx.wrap_socket(s, server_hostname=host)
+
+
+def _ask(g, host: str, request: bytes, connect: bytes | None = None) -> bytes:
+    t = _connect(g, host, connect)
+    t.sendall(request)
+    f = t.makefile("rb")
+    answer = f.readline()
+    t.close()
+    assert answer.startswith(b"HTTP/1.1 200"), answer
+    return g.svc.seen[-1]
+
+
+# Returns: The gate's latest record of a request to ``host`` (recorded once its answer is
+#   relayed, so waited for a moment).
+def _last_record(g, host: str) -> dict:
+    import time
+
+    for _ in range(100):
+        got = [r for r in g.records if r["host"] == host]
+        if got:
+            return got[-1]
+        time.sleep(0.02)
+    raise AssertionError(f"no record of {host}")
+
+
+def test_the_key_goes_in_its_header_and_its_documented_query_and_path_only(gate):
+    ph = gate.given["SERPAPI_API_KEY"]
+    sent = _ask(gate, "serpapi.com",
+                f"GET /search?q={ph}&api_key={ph} HTTP/1.1\r\nHost: serpapi.com\r\n"
+                f"Authorization: Bearer {ph}\r\nX-Note: {ph}\r\nContent-Length: 0\r\n\r\n"
+                .encode())
+    head = sent.decode()
+    # Its documented query parameter and its credential header: the key; the search query and a
+    # header that carries none: left as they are.
+    assert f"q={ph}&api_key={SERP} " in head and f"Authorization: Bearer {SERP}" in head
+    assert f"X-Note: {ph}" in head
+    tg = gate.given["TELEGRAM_BOT_TOKEN"]
+    sent = _ask(gate, "api.telegram.org",
+                f"GET /bot{tg}/getMe?x={tg} HTTP/1.1\r\nHost: api.telegram.org\r\n\r\n".encode())
+    assert sent.startswith(f"GET /bot{TG}/getMe?x={tg} ".encode()), sent
+    rec = _last_record(gate.gate, "api.telegram.org")
+    assert rec["path"] == "/bot<key>/getMe" and rec["where"] == ["path"] and TG not in str(rec)
+
+
+def test_a_key_is_put_in_only_on_its_own_accounts_hosts(gate):
+    serp, tg = gate.given["SERPAPI_API_KEY"], gate.given["TELEGRAM_BOT_TOKEN"]
+    # Another account's placeholder sent to this account's host: left as it is.
+    sent = _ask(gate, "serpapi.com", f"GET /s?api_key={tg} HTTP/1.1\r\nHost: serpapi.com\r\n"
+                                     f"Authorization: {tg}\r\n\r\n".encode())
+    assert TG.encode() not in sent and tg.encode() in sent
+    # A host no account declares: the gate does not stand in for it (the jail's client sees
+    # the service's own certificate, through the way out, untouched).
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.connect(str(gate.gate.path))
+    s.sendall(b"CONNECT elsewhere.example:443 HTTP/1.1\r\nHost: elsewhere.example:443\r\n\r\n")
+    got = b""
+    while b"\r\n\r\n" not in got:
+        got += s.recv(1)
+    t = ssl.create_default_context(cafile=str(gate.svc.cafile)).wrap_socket(
+        s, server_hostname="elsewhere.example")
+    t.sendall(f"GET /?k={serp} HTTP/1.1\r\nAuthorization: {serp}\r\n\r\n".encode())
+    assert t.makefile("rb").readline().startswith(b"HTTP/1.1 200")
+    t.close()
+    assert SERP.encode() not in gate.svc.seen[-1]
+    assert gate.out.connects[-1].startswith(b"CONNECT elsewhere.example:443")
+
+
+def test_a_transparent_jails_connection_is_stood_in_for_by_its_name(gate):
+    ph = gate.given["SERPAPI_API_KEY"]
+    connect = (b"CONNECT 203.0.113.9:443 HTTP/1.1\r\nHost: 203.0.113.9:443\r\n"
+               b"X-Haskap-Name: serpapi.com\r\n\r\n")
+    sent = _ask(gate, "serpapi.com", f"GET /s?api_key={ph} HTTP/1.1\r\n\r\n".encode(), connect)
+    assert f"api_key={SERP}".encode() in sent
+    # The way out was asked exactly what the jail asked (it checks the address and the name).
+    assert gate.out.connects[-1] == connect
+
+
+def test_a_body_field_and_basic_credentials_take_the_key(gate):
+    ph = gate.given["TAVILY_API_KEY"]
+    body = json.dumps({"api_key": ph, "query": ph}).encode()
+    sent = _ask(gate, "api.tavily.com",
+                b"POST /search HTTP/1.1\r\nContent-Type: application/json\r\n"
+                + f"Content-Length: {len(body)}\r\n\r\n".encode() + body)
+    got = json.loads(sent.split(b"\r\n\r\n", 1)[1])
+    assert got == {"api_key": TAVILY, "query": ph}
+    assert f"Content-Length: {len(json.dumps(got))}".encode() in sent
+    dl = gate.given["DEEPL_AUTH_KEY"]
+    form = f"text=hi&auth_key={dl}".encode()
+    sent = _ask(gate, "api.deepl.com",
+                b"POST /v2/translate HTTP/1.1\r\nContent-Type: application/x-www-form-urlencoded"
+                + f"\r\nTransfer-Encoding: chunked\r\n\r\n{len(form):x}\r\n".encode() + form
+                + b"\r\n0\r\n\r\n")
+    assert sent.split(b"\r\n\r\n", 1)[1] == b"text=hi&auth_key=" + DEEPL.replace(
+        ":", "%3A").encode()
+    pw = gate.given["DATAFORSEO_PASSWORD"]
+    pair = base64.b64encode(f"{D4S_LOGIN}:{pw}".encode()).decode()
+    sent = _ask(gate, "api.dataforseo.com",
+                f"GET /v3/x HTTP/1.1\r\nAuthorization: Basic {pair}\r\n\r\n".encode())
+    want = base64.b64encode(f"{D4S_LOGIN}:{D4S_PASS}".encode()).decode()
+    assert f"Authorization: Basic {want}".encode() in sent
+
+
+def test_a_websocket_message_takes_the_key_in_its_documented_field(gate):
+    ph = gate.given["DISCORD_BOT_TOKEN"]
+    t = _connect(gate, "gateway.discord.gg")
+    t.sendall(b"GET /?v=10 HTTP/1.1\r\nHost: gateway.discord.gg\r\nUpgrade: websocket\r\n"
+              b"Connection: Upgrade\r\nSec-WebSocket-Key: x\r\nSec-WebSocket-Version: 13\r\n"
+              b"Sec-WebSocket-Extensions: permessage-deflate\r\n\r\n")
+    f = t.makefile("rb")
+    assert f.readline().startswith(b"HTTP/1.1 101")
+    while f.readline() not in (b"\r\n", b""):
+        pass
+    msg = json.dumps({"op": 2, "d": {"token": ph, "note": ph}}).encode()
+    mask = os.urandom(4)
+    t.sendall(bytes([0x81, 0x80 | 126]) + struct.pack("!H", len(msg)) + mask
+              + bytes(b ^ mask[i % 4] for i, b in enumerate(msg)))
+    assert f.read(4) == b"\x81\x02ok"
+    t.close()
+    assert json.loads(gate.svc.frames[-1]) == {"op": 2, "d": {"token": DISCORD, "note": ph}}
+    # No compression agreed: its messages are read to put the key in.
+    assert b"permessage-deflate" not in gate.svc.seen[-1]
+
+
+def test_a_service_with_a_certificate_the_run_does_not_trust_is_never_sent_the_key(gate,
+                                                                                    monkeypatch):
+    monkeypatch.setattr(intercept.KeyGate, "UPSTREAM_CAFILE", None)
+    t = _connect(gate, "serpapi.com")
+    t.sendall(f"GET /?api_key={gate.given['SERPAPI_API_KEY']} HTTP/1.1\r\n\r\n".encode())
+    assert t.makefile("rb").readline() == b""
+    t.close()
+    assert not any(SERP.encode() in s for s in gate.svc.seen)
+
+
+# ---------------------------------------------------------------------------------------
+# Signed requests, key files, HTTP/2, protocols of their own, pinned trees: the real clients
+# (botocore, google-auth, PyJWT, grpc, imaplib, smtplib) through the gate, as from a jail.
+
+AWS_ID, AWS_SECRET = "AKIAEXAMPLE0123456789", "awsREALsecret/0123456789abcdefABCDEF0123"
+TENCENT_ID, TENCENT_SECRET = "AKIDexample0123456789", "tcREALsecret0123456789abcdefABCD"
+KLING_AK, KLING_SK = "kling-access-0123", "klingREALsecret0123456789abcdefAB"
+MAIL_PW, IRC_PW = "mailREALpassword-0123456789", "ircREALnickservPW-0123456789"
+
+
+def _real_rsa_pem() -> str:
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+
+    return rsa.generate_private_key(public_exponent=65537, key_size=2048).private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.TraditionalOpenSSL,
+        serialization.NoEncryption()).decode()
+
+
+SA_PEM = _real_rsa_pem()
+SA_JSON = json.dumps({"type": "service_account", "project_id": "p-1",
+                      "private_key_id": "kid-0123456789abcdef", "private_key": SA_PEM,
+                      "client_email": "bot@p-1.iam.gserviceaccount.com", "client_id": "1234",
+                      "token_uri": "https://oauth2.googleapis.com/token"})
+
+
+# A local TCP listener piping each connection to the gate's socket: the jail's forwarder, so a
+# client that honours a proxy (https_proxy, grpc's http_proxy) reaches the gate as from a jail.
+class _Forwarder:
+
+    def __init__(self, gate_path) -> None:
+        self.gate_path = str(gate_path)
+        self.srv = socket.create_server(("127.0.0.1", 0))
+        self.port = self.srv.getsockname()[1]
+        threading.Thread(target=self._accept, daemon=True).start()
+
+    def _accept(self):
+        from harness.entries.intercept import _splice
+
+        while True:
+            try:
+                c, _ = self.srv.accept()
+            except OSError:
+                return
+            up = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            up.connect(self.gate_path)
+            threading.Thread(target=_splice, args=(c, up), daemon=True).start()
+
+    def close(self):
+        self.srv.close()
+
+
+# An HTTPS stand-in for ``hosts`` (the test's own authority) answering each request with
+# ``answer(method, path, headers, body) -> (status, headers, body)``.
+class _Https:
+
+    def __init__(self, tmp: Path, hosts, answer) -> None:
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+        from cryptography.hazmat.primitives import serialization
+
+        ca_key, ca_name, ca = intercept._authority()
+        self.cafile = tmp / "https-ca.pem"
+        self.cafile.write_bytes(ca.public_bytes(serialization.Encoding.PEM))
+        ctxs = {}
+        for h in hosts:
+            pem = tmp / f"https-{h}.pem"
+            pem.write_bytes(intercept._leaf(ca_key, ca_name, h))
+            c = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            c.load_cert_chain(pem)
+            ctxs[h] = c
+        first = next(iter(ctxs.values()))
+        first.sni_callback = lambda s, n, _c: setattr(s, "context", ctxs[n]) if n in ctxs else None
+
+        class H(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def _do(self):
+                n = int(self.headers.get("Content-Length") or 0)
+                body = self.rfile.read(n) if n else b""
+                if "chunked" in (self.headers.get("Transfer-Encoding") or "").lower():
+                    # (A body in HTTP chunks: decoded, as a service reads it.)
+                    while size := int(self.rfile.readline().split(b";")[0] or b"0", 16):
+                        body += self.rfile.read(size)
+                        self.rfile.readline()
+                    while self.rfile.readline() not in (b"\r\n", b"\n", b""):
+                        pass
+                status, heads, out = answer(self.command, self.path, self.headers, body)
+                self.send_response(status)
+                for k, v in heads.items():
+                    self.send_header(k, v)
+                self.send_header("Content-Length", str(len(out)))
+                self.end_headers()
+                self.wfile.write(out)
+
+            do_GET = do_POST = do_PUT = _do
+
+            def log_message(self, *a):
+                pass
+
+        self.srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        self.srv.socket = first.wrap_socket(self.srv.socket, server_side=True)
+        self.port = self.srv.server_address[1]
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+
+    def close(self):
+        self.srv.shutdown()
+
+
+# The gate for accounts ``saved`` (the person's), its way out piping every connection to
+# ``port`` here, its TLS client trusting ``cafile``; and a forwarder to it.
+@pytest.fixture
+def make_gate(tmp_path, monkeypatch):
+    made = []
+
+    def make(accts: dict, port: int, cafile, *, files=None, manifest_accounts=None):
+        got = json.loads(json.dumps(accts))
+        monkeypatch.setattr(accounts, "_read", lambda: json.loads(json.dumps(got)))
+        if files is not None:
+            monkeypatch.setattr(accounts, "files_for", lambda m: dict(files))
+        out = _WayOut(tmp_path, port)
+        monkeypatch.setattr(intercept.KeyGate, "UPSTREAM_CAFILE", str(cafile))
+        kp = intercept.plan(_manifest("p", manifest_accounts or list(accts)), None)
+        g = intercept.KeyGate(out.path, kp.swaps, parent=tmp_path)
+        (tmp_path / "gate-ca.pem").write_bytes(g.ca_pem)
+        fwd = _Forwarder(g.path)
+        made.append((g, out, fwd))
+        return SimpleNamespace(gate=g, out=out, fwd=fwd, plan=kp, given=kp.given["p"],
+                               ca=str(tmp_path / "gate-ca.pem"))
+
+    yield make
+    for g, out, fwd in made:
+        fwd.close()
+        g.close()
+        out.close()
+
+
+def test_an_aws_sigv4_request_is_signed_again_with_the_real_secret(tmp_path, make_gate,
+                                                                   monkeypatch):
+    import datetime as dt
+
+    import botocore.auth
+    import botocore.awsrequest
+    import botocore.credentials
+
+    host = "runtime.sagemaker.eu-west-1.amazonaws.com"
+    got = {}
+
+    def answer(method, path, headers, body):
+        got.update(method=method, path=path, headers=dict(headers.items()), body=body)
+        return 200, {}, b"{}"
+
+    svc = _Https(tmp_path, [host], answer)
+    try:
+        g = make_gate({"aws-sagemaker": {"AWS_ACCESS_KEY_ID": AWS_ID,
+                                         "AWS_SECRET_ACCESS_KEY": AWS_SECRET}},
+                      svc.port, svc.cafile)
+        ph = g.given["AWS_SECRET_ACCESS_KEY"]
+        assert g.given["AWS_ACCESS_KEY_ID"] == AWS_ID and ph != AWS_SECRET
+        frozen = dt.datetime(2026, 11, 26, 12, 0, 0, tzinfo=dt.UTC)
+        monkeypatch.setattr(botocore.auth, "get_current_datetime", lambda: frozen)
+        url = f"https://{host}/endpoints/my-endpoint/invocations"
+        body = b'{"inputs": "hi"}'
+
+        def signed(secret):
+            req = botocore.awsrequest.AWSRequest("POST", url, data=body,
+                                                 headers={"Content-Type": "application/json"})
+            botocore.auth.SigV4Auth(botocore.credentials.Credentials(AWS_ID, secret),
+                                    "sagemaker", "eu-west-1").add_auth(req)
+            return req
+
+        jail = signed(ph)                       # as the jail there signs it
+        t = _connect(g, host)
+        heads = "".join(f"{k}: {v}\r\n" for k, v in jail.headers.items())
+        t.sendall(f"POST /endpoints/my-endpoint/invocations HTTP/1.1\r\nHost: {host}\r\n"
+                  f"{heads}Content-Length: {len(body)}\r\n\r\n".encode() + body)
+        assert t.makefile("rb").readline().startswith(b"HTTP/1.1 200")
+        t.close()
+    finally:
+        svc.close()
+    # What AWS receives is exactly botocore's own signature with the real secret.
+    assert got["headers"]["Authorization"] == signed(AWS_SECRET).headers["Authorization"]
+    assert ph not in json.dumps(got["headers"]) and got["body"] == body
+
+
+def test_a_request_the_jail_did_not_sign_is_not_signed_here(tmp_path, make_gate):
+    host = "runtime.sagemaker.eu-west-1.amazonaws.com"
+    got = {}
+    svc = _Https(tmp_path, [host], lambda m, p, h, b: (got.update(h=dict(h.items())) or
+                                                       (403, {}, b"no")))
+    try:
+        g = make_gate({"aws-sagemaker": {"AWS_ACCESS_KEY_ID": AWS_ID,
+                                         "AWS_SECRET_ACCESS_KEY": AWS_SECRET}},
+                      svc.port, svc.cafile)
+        forged = ("AWS4-HMAC-SHA256 Credential=" + AWS_ID + "/20261126/eu-west-1/sagemaker/"
+                  "aws4_request, SignedHeaders=host;x-amz-date, Signature=" + "0" * 64)
+        t = _connect(g, host)
+        t.sendall(f"GET / HTTP/1.1\r\nHost: {host}\r\nX-Amz-Date: 20261126T120000Z\r\n"
+                  f"Authorization: {forged}\r\n\r\n".encode())
+        t.makefile("rb").readline()
+        t.close()
+    finally:
+        svc.close()
+    assert got["h"]["Authorization"] == forged
+
+
+# Signed as Blender MCP's add-on signs Hunyuan3D's requests (addon.py's TC3-HMAC-SHA256, its
+# canonical x-tc-action in lower case): what Tencent receives is the same signature made with the
+# real SecretKey.
+def _tencent_headers(secret: str, body: bytes, host: str) -> dict:
+    import hashlib
+    import hmac
+
+    service, date, timestamp, action = "ai3d", "2025-11-26", 1764158400, "SubmitHunyuanTo3DJob"
+    ct = "application/json; charset=utf-8"
+    canonical_headers = f"content-type:{ct}\nhost:{host}\nx-tc-action:{action.lower()}\n"
+    signed_headers = "content-type;host;x-tc-action"
+    canonical_request = ("POST\n/\n\n" + canonical_headers + "\n" + signed_headers + "\n"
+                         + hashlib.sha256(body).hexdigest())
+    scope = f"{date}/{service}/tc3_request"
+    to_sign = ("TC3-HMAC-SHA256\n" + str(timestamp) + "\n" + scope + "\n"
+               + hashlib.sha256(canonical_request.encode()).hexdigest())
+
+    def sign(key, msg):
+        return hmac.new(key, msg.encode("utf-8"), hashlib.sha256).digest()
+
+    k = sign(sign(sign(("TC3" + secret).encode(), date), service), "tc3_request")
+    sig = hmac.new(k, to_sign.encode(), hashlib.sha256).hexdigest()
+    return {"Authorization": (f"TC3-HMAC-SHA256 Credential={TENCENT_ID}/{scope}, "
+                              f"SignedHeaders={signed_headers}, Signature={sig}"),
+            "Content-Type": ct, "Host": host, "X-TC-Action": action,
+            "X-TC-Timestamp": str(timestamp), "X-TC-Version": "2025-05-13",
+            "X-TC-Region": "ap-guangzhou"}
+
+
+def test_a_tencent_tc3_request_is_signed_again(tmp_path, make_gate):
+    host = "ai3d.tencentcloudapi.com"
+    got = {}
+    svc = _Https(tmp_path, [host], lambda m, p, h, b: (got.update(h=dict(h.items()), b=b) or
+                                                       (200, {}, b"{}")))
+    try:
+        g = make_gate({"hunyuan3d": {"TENCENTCLOUD_SECRET_ID": TENCENT_ID,
+                                     "TENCENTCLOUD_SECRET_KEY": TENCENT_SECRET}},
+                      svc.port, svc.cafile)
+        ph = g.given["TENCENTCLOUD_SECRET_KEY"]
+        body = json.dumps({"Prompt": "a cat"}).encode()
+        heads = _tencent_headers(ph, body, host)
+        t = _connect(g, host)
+        t.sendall(b"POST / HTTP/1.1\r\n" + "".join(f"{k}: {v}\r\n" for k, v in heads.items())
+                  .encode() + f"Content-Length: {len(body)}\r\n\r\n".encode() + body)
+        assert t.makefile("rb").readline().startswith(b"HTTP/1.1 200")
+        t.close()
+    finally:
+        svc.close()
+    assert got["h"]["Authorization"] == _tencent_headers(TENCENT_SECRET, body,
+                                                         host)["Authorization"]
+
+
+def test_an_hs256_jwt_made_with_the_placeholder_is_made_again_with_the_key(tmp_path, make_gate):
+    import time
+
+    import jwt
+
+    host = "api-singapore.klingai.com"
+    got = {}
+    svc = _Https(tmp_path, [host], lambda m, p, h, b: (got.update(h=dict(h.items())) or
+                                                       (200, {}, b"{}")))
+    try:
+        g = make_gate({"kling": {"KLING_ACCESS_KEY": KLING_AK, "KLING_SECRET_KEY": KLING_SK}},
+                      svc.port, svc.cafile)
+        token = jwt.encode({"iss": KLING_AK, "exp": int(time.time()) + 1800,
+                            "nbf": int(time.time()) - 5}, g.given["KLING_SECRET_KEY"],
+                           algorithm="HS256", headers={"typ": "JWT"})
+        t = _connect(g, host)
+        t.sendall(f"GET /v1/images/generations HTTP/1.1\r\nHost: {host}\r\n"
+                  f"Authorization: Bearer {token}\r\n\r\n".encode())
+        t.makefile("rb").readline()
+        t.close()
+    finally:
+        svc.close()
+    sent = got["h"]["Authorization"].removeprefix("Bearer ")
+    assert jwt.decode(sent, KLING_SK, algorithms=["HS256"])["iss"] == KLING_AK
+
+
+# A Google service account's key file, through google-auth itself: its jail there holds a key
+# file of the same shape with a private key made for the run; its JWT-bearer grant reaches
+# oauth2.googleapis.com signed with the real key.
+def test_a_service_account_key_file_is_stood_in_for_and_its_grant_signed_again(
+        tmp_path, make_gate, monkeypatch):
+    import jwt
+    from cryptography.hazmat.primitives import serialization
+    from google.auth.transport.requests import Request
+    from google.oauth2 import service_account
+
+    got = {}
+
+    def answer(method, path, headers, body):
+        from urllib.parse import parse_qs
+
+        got["assertion"] = parse_qs(body.decode())["assertion"][0]
+        return 200, {"Content-Type": "application/json"}, json.dumps(
+            {"access_token": "ya29.test", "expires_in": 3600, "token_type": "Bearer"}).encode()
+
+    svc = _Https(tmp_path, ["oauth2.googleapis.com"], answer)
+    try:
+        g = make_gate({"google-service-account": {"GOOGLE_APPLICATION_CREDENTIALS": SA_JSON,
+                                                  "GA4_PROPERTY_ID": "123"}},
+                      svc.port, svc.cafile)
+        assert g.given["GA4_PROPERTY_ID"] == "123"
+        stand_in = g.plan.replacing()[SA_JSON]
+        doc = json.loads(stand_in)
+        # The same shape: its key a private key made for the run, everything else as it is.
+        assert doc["private_key"] != json.loads(SA_JSON)["private_key"]
+        assert "PRIVATE KEY" in doc["private_key"]
+        assert {k: v for k, v in doc.items() if k != "private_key"} == \
+            {k: v for k, v in json.loads(SA_JSON).items() if k != "private_key"}
+        assert SA_PEM not in stand_in
+        (tmp_path / "sa.json").write_text(stand_in)
+        monkeypatch.setenv("HTTPS_PROXY", f"http://127.0.0.1:{g.fwd.port}")
+        monkeypatch.setenv("REQUESTS_CA_BUNDLE", g.ca)
+        creds = service_account.Credentials.from_service_account_file(
+            str(tmp_path / "sa.json"), scopes=["https://www.googleapis.com/auth/analytics"])
+        creds.refresh(Request())
+    finally:
+        svc.close()
+    assert creds.token == "ya29.test"
+    real_pub = serialization.load_pem_private_key(SA_PEM.encode(), None).public_key()
+    claims = jwt.decode(got["assertion"], real_pub, algorithms=["RS256"],
+                        audience="https://oauth2.googleapis.com/token")
+    assert claims["iss"] == "bot@p-1.iam.gserviceaccount.com"
+
+
+def test_a_json_valued_key_is_stood_in_for_member_by_member(saved, monkeypatch):
+    ctx = json.dumps({"auth_token": "dnxREALtoken0123456789abcdef", "auth_token_type": "Bearer"})
+    monkeypatch.setattr(accounts, "_read", lambda: {"dnanexus": {"DX_SECURITY_CONTEXT": ctx}})
+    kp = intercept.plan(_manifest("p", ["dnanexus"]), None)
+    given = json.loads(kp.given["p"]["DX_SECURITY_CONTEXT"])
+    assert given["auth_token_type"] == "Bearer"
+    assert given["auth_token"] != "dnxREALtoken0123456789abcdef"
+    (swap,) = kp.swaps
+    assert swap.value == "dnxREALtoken0123456789abcdef" and swap.placeholder == given["auth_token"]
+
+
+# gRPC (HTTP/2) through the gate: a real grpc client and server, the key in its metadata.
+def test_a_grpc_call_takes_its_key_in_its_metadata_over_http2(tmp_path, make_gate):
+    from concurrent import futures
+
+    import grpc
+    from cryptography.hazmat.primitives import serialization
+
+    host = "gdmscience.googleapis.com"
+    ca_key, ca_name, ca = intercept._authority()
+    cafile = tmp_path / "grpc-ca.pem"
+    cafile.write_bytes(ca.public_bytes(serialization.Encoding.PEM))
+    pem = intercept._leaf(ca_key, ca_name, host)
+    seen = []
+
+    def echo(request, context):
+        seen.append(dict(context.invocation_metadata()))
+        return request[::-1]
+
+    server = grpc.server(futures.ThreadPoolExecutor(max_workers=2))
+    server.add_generic_rpc_handlers([grpc.method_handlers_generic_handler(
+        "t.Echo", {"Call": grpc.unary_unary_rpc_method_handler(echo)})])
+    key_pem = pem[pem.index(b"-----BEGIN PRIVATE KEY"):]
+    cert_pem = pem[:pem.index(b"-----BEGIN PRIVATE KEY")]
+    port = server.add_secure_port("127.0.0.1:0", grpc.ssl_server_credentials([(key_pem,
+                                                                              cert_pem)]))
+    server.start()
+    try:
+        g = make_gate({"alphagenome": {"ALPHAGENOME_API_KEY": "agREALkey0123456789abcdefABCD"}},
+                      port, cafile)
+        ph = g.given["ALPHAGENOME_API_KEY"]
+        creds = grpc.ssl_channel_credentials(Path(g.ca).read_bytes())
+        with grpc.secure_channel(f"{host}:443", creds, options=[
+                ("grpc.http_proxy", f"http://127.0.0.1:{g.fwd.port}"),
+                ("grpc.enable_http_proxy", 1)]) as ch:
+            call = ch.unary_unary("/t.Echo/Call")
+            out = call(b"abc", metadata=[("x-goog-api-key", ph), ("x-note", ph)], timeout=20)
+            out2 = call(b"xyz", metadata=[("x-goog-api-key", ph)], timeout=20)
+    finally:
+        server.stop(0)
+    assert out == b"cba" and out2 == b"zyx"
+    assert seen[0]["x-goog-api-key"] == "agREALkey0123456789abcdefABCD"
+    assert seen[0]["x-note"] == ph
+    rec = _last_record(g.gate, host)
+    assert rec["path"] == "/t.Echo/Call" and rec["status"] == 200
+
+
+# ---- protocols of their own
+
+class _LineServer:
+    # A TLS server on loopback (the test's authority, for ``host``) that runs ``script(f, w)``
+    # for each connection: f reads lines, w writes them; what it read is in ``lines``.
+
+    def __init__(self, tmp: Path, host: str, script, tls_first: bool = True) -> None:
+        from cryptography.hazmat.primitives import serialization
+
+        ca_key, ca_name, ca = intercept._authority()
+        self.cafile = tmp / f"{host}-ca.pem"
+        self.cafile.write_bytes(ca.public_bytes(serialization.Encoding.PEM))
+        pem = tmp / f"{host}-leaf.pem"
+        pem.write_bytes(intercept._leaf(ca_key, ca_name, host))
+        self.ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        self.ctx.load_cert_chain(pem)
+        self.script, self.tls_first, self.lines = script, tls_first, []
+        self.srv = socket.create_server(("127.0.0.1", 0))
+        self.port = self.srv.getsockname()[1]
+        threading.Thread(target=self._accept, daemon=True).start()
+
+    def _accept(self):
+        while True:
+            try:
+                c, _ = self.srv.accept()
+            except OSError:
+                return
+            threading.Thread(target=self._one, args=(c,), daemon=True).start()
+
+    def _one(self, c):
+        try:
+            s = self.ctx.wrap_socket(c, server_side=True) if self.tls_first else c
+            f = s.makefile("rb")
+
+            def read():
+                line = f.readline().decode().rstrip("\r\n")
+                self.lines.append(line)
+                return line
+
+            self.script(read, lambda text: s.sendall((text + "\r\n").encode()))
+        except (OSError, ssl.SSLError):
+            pass
+
+    def close(self):
+        self.srv.close()
+
+
+# A connection to ``host``:``port`` through the gate, as the jail's client makes it (CONNECT,
+# then TLS trusting the run's authority).
+def _wire_socket(g, host: str, port: int, tls: bool = True):
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.connect(str(g.gate.path))
+    s.sendall(f"CONNECT {host}:{port} HTTP/1.1\r\nHost: {host}:{port}\r\n\r\n".encode())
+    got = b""
+    while b"\r\n\r\n" not in got:
+        got += s.recv(1)
+    assert got.startswith(b"HTTP/1.1 200"), got
+    return ssl.create_default_context(cafile=g.ca).wrap_socket(s, server_hostname=host) \
+        if tls else s
+
+
+def test_imap_login_and_smtp_auth_take_the_mail_password_here(tmp_path, make_gate):
+    import imaplib
+    import smtplib
+
+    def imap(read, write):
+        write("* OK IMAP4rev1 ready")
+        while True:
+            tag, _, rest = read().partition(" ")
+            if rest.upper().startswith("LOGIN"):
+                write(f"{tag} OK LOGIN completed")
+            elif rest.upper().startswith("LOGOUT"):
+                write("* BYE")
+                write(f"{tag} OK LOGOUT")
+                return
+            else:
+                write("* CAPABILITY IMAP4rev1 AUTH=PLAIN")
+                write(f"{tag} OK done")
+
+    def smtp(read, write):
+        write("220 mail ready")
+        while True:
+            line = read().upper()
+            if line.startswith("EHLO"):
+                write("250-mail")
+                write("250 AUTH PLAIN LOGIN")
+            elif line.startswith("AUTH PLAIN"):
+                # (Refused: its client falls back to AUTH LOGIN, still given the password.)
+                write("535 no PLAIN here")
+            elif line.startswith("AUTH LOGIN"):
+                if len(line.split()) < 3:
+                    write("334 VXNlcm5hbWU6")
+                    read()
+                write("334 UGFzc3dvcmQ6")
+                read()
+                write("235 ok")
+            elif line.startswith("QUIT"):
+                write("221 bye")
+                return
+            else:
+                write("250 ok")
+
+    im = _LineServer(tmp_path, "imap.mail.example", imap)
+    sm = _LineServer(tmp_path, "smtp.mail.example", smtp)
+    try:
+        acct = {"hermes-email": {"EMAIL_ADDRESS": "me@mail.example", "EMAIL_PASSWORD": MAIL_PW,
+                                 "EMAIL_IMAP_HOST": "imap.mail.example",
+                                 "EMAIL_SMTP_HOST": "smtp.mail.example",
+                                 "EMAIL_SMTP_PORT": "465"}}
+        g = make_gate(acct, im.port, im.cafile)
+        ph = g.given["EMAIL_PASSWORD"]
+        sock = _wire_socket(g, "imap.mail.example", 993)
+
+        class Imap(imaplib.IMAP4):
+            def _create_socket(self, timeout):
+                return sock
+
+        c = Imap("imap.mail.example", 993)
+        assert c.login("me@mail.example", ph)[0] == "OK"
+        c.logout()
+        g.out.port = sm.port
+        intercept.KeyGate.UPSTREAM_CAFILE = str(sm.cafile)
+        ssock = _wire_socket(g, "smtp.mail.example", 465)
+
+        class Smtp(smtplib.SMTP):
+            def _get_socket(self, host, port, timeout):
+                return ssock
+
+        s = Smtp("smtp.mail.example", 465)
+        s.ehlo()
+        s.login("me@mail.example", ph)            # AUTH LOGIN here (smtplib's choice)
+        s.quit()
+    finally:
+        im.close()
+        sm.close()
+    assert any(ln.split(" ", 1)[1] == f'LOGIN me@mail.example "{MAIL_PW}"' for ln in im.lines
+               if " LOGIN " in ln), im.lines
+    assert ph not in "\n".join(im.lines)
+    plain = next(x for x in sm.lines if x.upper().startswith("AUTH PLAIN"))
+    assert base64.b64decode(plain.split()[2]).decode() == f"\0me@mail.example\0{MAIL_PW}"
+    at = next(i for i, x in enumerate(sm.lines) if x.upper().startswith("AUTH LOGIN"))
+    sent = [base64.b64decode(x).decode() for x in sm.lines[at + 1:at + 2]]
+    assert MAIL_PW in sent and ph not in sent, sm.lines
+
+
+def test_irc_pass_sasl_and_nickserv_take_their_passwords_here(tmp_path, make_gate):
+    def irc(read, write):
+        for _ in range(5):
+            line = read()
+            if line.startswith("QUIT"):
+                return
+        write(":srv NOTICE * :done")
+
+    srv = _LineServer(tmp_path, "irc.example.net", irc)
+    try:
+        g = make_gate({"hermes-irc": {"IRC_SERVER": "irc.example.net", "IRC_PORT": "6697",
+                                      "IRC_CHANNEL": "#chan", "IRC_NICKNAME": "bot",
+                                      "IRC_SERVER_PASSWORD": "srvREALpass0123456789",
+                                      "IRC_NICKSERV_PASSWORD": IRC_PW}}, srv.port, srv.cafile)
+        ph_srv, ph_ns = g.given["IRC_SERVER_PASSWORD"], g.given["IRC_NICKSERV_PASSWORD"]
+        t = _wire_socket(g, "irc.example.net", 6697)
+        plain = base64.b64encode(f"bot\0bot\0{ph_ns}".encode()).decode()
+        for line in (f"PASS {ph_srv}", "NICK bot", f"AUTHENTICATE {plain}",
+                     f"PRIVMSG NickServ :IDENTIFY {ph_ns}", f"PRIVMSG #chan :{ph_ns}"):
+            t.sendall((line + "\r\n").encode())
+        t.makefile("rb").readline()
+        t.close()
+    finally:
+        srv.close()
+    got = srv.lines
+    assert got[0] == "PASS srvREALpass0123456789"
+    assert base64.b64decode(got[2].split(" ")[1]).decode() == f"bot\0bot\0{IRC_PW}"
+    assert got[3] == f"PRIVMSG NickServ :IDENTIFY {IRC_PW}"
+    # A message to a channel is never given the password.
+    assert got[4] == f"PRIVMSG #chan :{ph_ns}"
+
+
+def test_a_pinned_tree_holding_a_key_is_never_shipped(tmp_path, saved):
+    from harness.entries import remote
+
+    kp = intercept.plan(_manifest("p", ["serpapi"]), None)
+    clean, dirty = tmp_path / "clean", tmp_path / "dirty"
+    for d in (clean, dirty):
+        d.mkdir()
+        (d / "a.txt").write_text("nothing here\n")
+    (dirty / "conf.ini").write_text(f"key={SERP}\n")
+    launch = SimpleNamespace(keys=kp, entry_name="E")
+    remote._assert_no_keys(clean, remote.tree_digest(clean), launch)
+    with pytest.raises(remote.RemoteRefused, match="would carry one of its account keys"):
+        remote._assert_no_keys(dirty, remote.tree_digest(dirty), launch)
+
+
+@pytest.mark.filterwarnings("ignore::cryptography.utils.CryptographyDeprecationWarning")
+def test_the_java_trust_store_holds_the_runs_authority(tmp_path):
+    from cryptography.hazmat.primitives.serialization import pkcs12
+
+    g = intercept.KeyGate(tmp_path / "none.sock", [], parent=tmp_path)
+    try:
+        where = g.write_ca(tmp_path / "ca")
+        store = pkcs12.load_pkcs12((where / intercept.JAVA_STORE).read_bytes(),
+                                   intercept.JAVA_STORE_PASSWORD.encode())
+        pem = [c.certificate.public_bytes(__import__("cryptography.hazmat.primitives.serialization",
+                                                     fromlist=["Encoding"]).Encoding.PEM)
+               for c in store.additional_certs]
+        assert g.ca_pem in pem
+    finally:
+        g.close()
+    env = intercept.keys_env(Path(intercept.KEYS_CA_INSIDE), {"JAVA_TOOL_OPTIONS": "-Xmx1g"})
+    assert env["JAVA_TOOL_OPTIONS"].startswith("-Xmx1g -Djavax.net.ssl.trustStore=")
+    assert env["PGSSLROOTCERT"].endswith(intercept.BUNDLE)
+
+
+# ---- Nostr (Buzz): events signed by the key itself
+
+BUZZ_KEY = "3d9f2b7c1e8a4f6b0c2d4e6f8a1b3c5d7e9f0a2b4c6d8e0f1a3b5c7d9e1f2a4b"
+RELAY = "relay.buzz.test"
+
+
+# Returns: Upstream's own Nostr signing (hermes-agent plugins/platforms/buzz/nostr_auth.py, the
+#   pinned copy), run from its text (nothing written beside it).
+def _upstream_nostr():
+    import types
+
+    from harness.paths import harness_root
+
+    path = harness_root() / "catalog_upstream/hermes-agent/plugins/platforms/buzz/nostr_auth.py"
+    if not path.is_file():
+        pytest.skip("hermes-agent's pinned copy is not here")
+    mod = types.ModuleType("nostr_auth_upstream")
+    exec(compile(path.read_text(encoding="utf-8"), str(path), "exec"), mod.__dict__)  # noqa: S102
+    return mod
+
+
+def test_bip340_matches_its_published_vectors_and_upstreams_signing():
+    from harness.entries import key_nostr as kn
+
+    # BIP-340's test vectors 0 and 1 (bips/bip-0340/test-vectors.csv).
+    assert kn.public_key(3).hex().upper() == (
+        "F9308A019258C31049344F85F89D5229B531C845836F99B08601F113BCE036F9")
+    assert kn.sign(bytes(32), 3, bytes(32)).hex().upper() == (
+        "E907831F80848D1069A5371B402410364BDF1C5F8307B0084C55F1CE2DCA8215"
+        "25F66A4A85EA8B71E482A74F382D2CE5EBEEE8FDB2172F477DF4900D310536C0")
+    d = 0xB7E151628AED2A6ABF7158809CF4F3C762E7160F38B4DA56A784D9045190CFEF
+    msg = bytes.fromhex("243F6A8885A308D313198A2E03707344A4093822299F31D0082EFA98EC4E6C89")
+    sig = kn.sign(msg, d, bytes(31) + b"\x01")
+    assert sig.hex().upper() == (
+        "6896BD60EEAE296DB48A229FF71DFE071BDE413E6D43F917DC8DCF8C78DE3341"
+        "8906D11AC976ABCCB20B091292BFF4EA897EFCB639EA871CFA95F6DE339E4B0A")
+    assert kn.verify(msg, kn.public_key(d), sig)
+    assert not kn.verify(msg, kn.public_key(d), sig[:-1] + bytes([sig[-1] ^ 1]))
+    # Its placeholder is a key of the same encoding; upstream reads it and signs with it.
+    up = _upstream_nostr()
+    for real in (BUZZ_KEY, BUZZ_KEY.upper()):
+        ph = kn.placeholder(real)
+        assert ph != real and len(ph) == 64 and ph.isupper() == real.isupper()
+        assert up.public_key_hex(ph) == kn.public_key(kn.secret(ph)).hex()
+    nsec = kn._nsec(bytes.fromhex(BUZZ_KEY))
+    assert up.decode_private_key(nsec) == int(BUZZ_KEY, 16) == kn.secret(nsec)
+    ph = kn.placeholder(nsec)
+    assert ph.startswith("nsec1") and up.decode_private_key(ph) == kn.secret(ph)
+    assert kn.placeholder("not a key") is None
+
+
+# A Nostr relay over TLS standing in for ``RELAY``: NIP-42's challenge, then each AUTH or EVENT
+# message checked against ``pub`` (the real key's) and answered ["OK", id, accepted, why].
+class _Relay(_Svc):
+
+    def __init__(self, tmp: Path, pub: str) -> None:
+        self.pub = pub
+        self.events: list[dict] = []
+        super().__init__(tmp, [RELAY])
+
+    def _one(self, c):
+        from harness.entries import key_nostr as kn
+
+        try:
+            t = c = self.ctx.wrap_socket(c, server_side=True)
+            f = t.makefile("rb")
+            head = b""
+            while not head.endswith(b"\r\n\r\n"):
+                line = f.readline()
+                if not line:
+                    return
+                head += line
+            self.seen.append(head)
+            t.sendall(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n"
+                      b"Connection: Upgrade\r\n\r\n")
+
+            def send(doc):
+                data = json.dumps(doc).encode()
+                t.sendall(bytes([0x81]) + (bytes([len(data)]) if len(data) < 126 else
+                                           bytes([126]) + struct.pack("!H", len(data))) + data)
+
+            send(["AUTH", "challenge-0123"])
+            while True:
+                h = f.read(2)
+                if len(h) < 2:
+                    return
+                size = h[1] & 0x7F
+                if size == 126:
+                    size = struct.unpack("!H", f.read(2))[0]
+                mask = f.read(4)
+                msg = json.loads(bytes(b ^ mask[i % 4] for i, b in enumerate(f.read(size))))
+                ev = msg[-1]
+                self.events.append(ev)
+                good = (ev["pubkey"] == self.pub and kn.event_id(ev).hex() == ev["id"]
+                        and kn.verify(bytes.fromhex(ev["id"]), bytes.fromhex(ev["pubkey"]),
+                                      bytes.fromhex(ev["sig"])))
+                send(["OK", ev["id"], good, "" if good else "invalid: signature"])
+        except (OSError, ssl.SSLError, ValueError):
+            pass
+        finally:
+            # (Its end, as a relay closes: the gate's reading side sees it at once.)
+            with contextlib.suppress(OSError):
+                c.shutdown(socket.SHUT_RDWR)
+
+
+def _ws_send(t, doc) -> None:
+    msg = json.dumps(doc, separators=(",", ":")).encode()
+    mask = os.urandom(4)
+    t.sendall(bytes([0x81, 0x80 | 126]) + struct.pack("!H", len(msg)) + mask
+              + bytes(b ^ mask[i % 4] for i, b in enumerate(msg)))
+
+
+def _ws_recv(f):
+    h = f.read(2)
+    size = h[1] & 0x7F
+    if size == 126:
+        size = struct.unpack("!H", f.read(2))[0]
+    return json.loads(f.read(size))
+
+
+# Buzz's NIP-42 sign-in and an event it publishes, from the jail on a machine: built and signed
+# by upstream's own code with the placeholder key; the relay here receives them signed by the
+# real key (pubkey, id and signature made again, the placeholder's pubkey in its tags replaced),
+# and the jail is told its own event's id was accepted.
+def test_a_nostr_relays_sign_in_and_events_are_signed_again_with_the_real_key(tmp_path,
+                                                                             make_gate):
+    from harness.entries import key_nostr as kn
+
+    up = _upstream_nostr()
+    real_pub = kn.public_key(int(BUZZ_KEY, 16)).hex()
+    relay = _Relay(tmp_path, real_pub)
+    try:
+        g = make_gate({"hermes-buzz": {"BUZZ_RELAY_URL": f"wss://{RELAY}",
+                                       "BUZZ_PRIVATE_KEY": BUZZ_KEY}}, relay.port, relay.cafile)
+        ph = g.given["BUZZ_PRIVATE_KEY"]
+        assert ph != BUZZ_KEY and kn.secret(ph) is not None
+        assert g.given["BUZZ_RELAY_URL"] == f"wss://{RELAY}"
+        ph_pub = up.public_key_hex(ph)
+        t = _connect(g, RELAY)
+        t.sendall(f"GET / HTTP/1.1\r\nHost: {RELAY}\r\nUpgrade: websocket\r\nConnection: "
+                  "Upgrade\r\nSec-WebSocket-Key: x\r\nSec-WebSocket-Version: 13\r\n\r\n".encode())
+        f = t.makefile("rb")
+        assert f.readline().startswith(b"HTTP/1.1 101")
+        while f.readline() not in (b"\r\n", b""):
+            pass
+        challenge = _ws_recv(f)
+        assert challenge[0] == "AUTH"
+        auth = up.build_auth_event(private_key=ph, challenge=challenge[1],
+                                   relay_url=f"wss://{RELAY}")
+        _ws_send(t, ["AUTH", auth])
+        assert _ws_recv(f) == ["OK", auth["id"], True, ""]
+        # A note mentioning itself (a "p" tag of its own pubkey), signed as upstream signs.
+        note = {"pubkey": ph_pub, "created_at": 1790000000, "kind": 9,
+                "tags": [["p", ph_pub], ["h", "channel-1"]], "content": "hello"}
+        note["id"] = kn.event_id(note).hex()
+        note["sig"] = up.schnorr_sign(bytes.fromhex(note["id"]), ph).hex()
+        _ws_send(t, ["EVENT", note])
+        assert _ws_recv(f) == ["OK", note["id"], True, ""]
+        # One the jail did not sign with its placeholder is passed as it is (and refused).
+        forged = {**note, "content": "changed"}
+        _ws_send(t, ["EVENT", forged])
+        assert _ws_recv(f)[2] is False
+        f.close()
+        t.close()
+    finally:
+        relay.close()
+    signed_in, sent = relay.events[0], relay.events[1]
+    assert signed_in["pubkey"] == sent["pubkey"] == real_pub
+    assert ["challenge", "challenge-0123"] in signed_in["tags"]
+    assert sent["tags"] == [["p", real_pub], ["h", "channel-1"]] and sent["content"] == "hello"
+    assert ph_pub not in json.dumps(relay.events[:2])
+    assert relay.events[2]["pubkey"] == ph_pub
+    rec = _last_record(g.gate, RELAY)
+    assert rec["accounts"] == ["hermes-buzz"] and "signature" in rec["where"]
+
+
+# NIP-98's HTTP auth (an event in "Authorization: Nostr <base64>") to the relay: signed again.
+def test_a_nip98_http_authorization_is_signed_again(tmp_path, make_gate):
+    from harness.entries import key_nostr as kn
+
+    got = {}
+    svc = _Https(tmp_path, [RELAY], lambda m, p, h, b: (got.update(h=dict(h.items())) or
+                                                        (200, {}, b"{}")))
+    try:
+        g = make_gate({"hermes-buzz": {"BUZZ_RELAY_URL": f"https://{RELAY}",
+                                       "BUZZ_PRIVATE_KEY": BUZZ_KEY}}, svc.port, svc.cafile)
+        ph = g.given["BUZZ_PRIVATE_KEY"]
+        ev = {"pubkey": kn.public_key(kn.secret(ph)).hex(), "created_at": 1790000000,
+              "kind": 27235, "tags": [["u", f"https://{RELAY}/api/x"], ["method", "GET"]],
+              "content": ""}
+        ev["id"] = kn.event_id(ev).hex()
+        ev["sig"] = kn.sign(bytes.fromhex(ev["id"]), kn.secret(ph)).hex()
+        auth = base64.b64encode(json.dumps(ev).encode()).decode()
+        t = _connect(g, RELAY)
+        t.sendall(f"GET /api/x HTTP/1.1\r\nHost: {RELAY}\r\nAuthorization: Nostr {auth}\r\n\r\n"
+                  .encode())
+        assert t.makefile("rb").readline().startswith(b"HTTP/1.1 200")
+        t.close()
+    finally:
+        svc.close()
+    sent = json.loads(base64.b64decode(got["h"]["Authorization"].split(" ", 1)[1]))
+    real_pub = kn.public_key(int(BUZZ_KEY, 16)).hex()
+    assert sent["pubkey"] == real_pub and sent["tags"] == ev["tags"]
+    assert kn.verify(bytes.fromhex(sent["id"]), bytes.fromhex(real_pub),
+                     bytes.fromhex(sent["sig"])) and kn.event_id(sent).hex() == sent["id"]
+
+
+# ---- SigV4: presigned URLs and aws-chunked uploads
+
+def test_aws_chunked_signatures_match_aws_s_own_example():
+    from harness.entries import key_sign
+
+    # S3's documented example ("Signature calculations for the Authorization header:
+    # Transferring payload in multiple chunks"): its seed and three chunk signatures.
+    secret = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
+    scope = ["AKIAIOSFODNN7EXAMPLE", "20130524", "us-east-1", "s3", "aws4_request"]
+    signed = ["content-encoding", "content-length", "host", "x-amz-content-sha256",
+              "x-amz-date", "x-amz-decoded-content-length", "x-amz-storage-class"]
+    heads = [("Host", "s3.amazonaws.com"), ("x-amz-date", "20130524T000000Z"),
+             ("x-amz-storage-class", "REDUCED_REDUNDANCY"), ("Content-Encoding", "aws-chunked"),
+             ("x-amz-decoded-content-length", "66560"), ("Content-Length", "66824"),
+             ("x-amz-content-sha256", "STREAMING-AWS4-HMAC-SHA256-PAYLOAD")]
+    seed = key_sign._sigv4_signature(secret, scope, signed, "PUT",
+                                     "/examplebucket/chunkObject.txt", heads, b"")
+    assert seed == "4f232c4386841ef735655705268965c44a0e4690baa4adea153f7db9fa80a0a9"
+    zero = b"0" * 64
+    body = (b"10000;chunk-signature=" + zero + b"\r\n" + b"a" * 65536 + b"\r\n"
+            + b"400;chunk-signature=" + zero + b"\r\n" + b"a" * 1024 + b"\r\n"
+            + b"0;chunk-signature=" + zero + b"\r\n\r\n")
+    out = key_sign.aws_chunked(body, secret, scope, "20130524T000000Z", seed)
+    import re
+
+    assert re.findall(rb"chunk-signature=([0-9a-f]{64})", out) == [
+        b"ad80c730a21e5b8d04586a2213dd63b9a0e99e0e2307b0ade35a65485a288648",
+        b"0055627c9e194cb4542bae2aa5492e3c1575bbb81b612b7d234b86a503ef5497",
+        b"b6c6ea8a5354eaf15b3cb7646744f4275b71ea724fed81ceb9323e279d449df9"]
+    assert len(out) == len(body)
+
+
+# An S3 presigned URL the jail made (botocore's own presigning, with the placeholder secret) and
+# fetched: what S3 receives is the URL botocore presigns with the real secret.
+def test_an_s3_presigned_url_is_signed_again_with_the_real_secret(tmp_path, make_gate,
+                                                                 monkeypatch):
+    import datetime as dt
+
+    import botocore.auth
+    import botocore.awsrequest
+    import botocore.credentials
+
+    host = "examplebucket.s3.eu-west-1.amazonaws.com"
+    got = {}
+    svc = _Https(tmp_path, [host], lambda m, p, h, b: (got.update(path=p) or (200, {}, b"hi")))
+    try:
+        g = make_gate({"aws-sagemaker": {"AWS_ACCESS_KEY_ID": AWS_ID,
+                                         "AWS_SECRET_ACCESS_KEY": AWS_SECRET}},
+                      svc.port, svc.cafile)
+        ph = g.given["AWS_SECRET_ACCESS_KEY"]
+        frozen = dt.datetime(2026, 11, 26, 12, 0, 0, tzinfo=dt.UTC)
+        monkeypatch.setattr(botocore.auth, "get_current_datetime", lambda: frozen)
+
+        def presign(secret):
+            req = botocore.awsrequest.AWSRequest("GET", f"https://{host}/reports/a%20b.csv")
+            botocore.auth.S3SigV4QueryAuth(botocore.credentials.Credentials(AWS_ID, secret),
+                                           "s3", "eu-west-1", expires=900).add_auth(req)
+            return req.prepare().url
+
+        jail_url = presign(ph)
+        assert "X-Amz-Signature=" in jail_url
+        t = _connect(g, host)
+        t.sendall(f"GET {jail_url.split(host, 1)[1]} HTTP/1.1\r\nHost: {host}\r\n\r\n".encode())
+        f = t.makefile("rb")
+        assert f.readline().startswith(b"HTTP/1.1 200")
+        while f.readline() not in (b"\r\n", b""):
+            pass
+        assert f.read(2) == b"hi"           # (the whole answer read: then it is recorded)
+        f.close()
+        t.close()
+    finally:
+        svc.close()
+    assert got["path"] == presign(AWS_SECRET).split(host, 1)[1]
+    assert _last_record(g.gate, host)["where"] == ["signature"]
+
+
+# An aws-chunked upload (STREAMING-AWS4-HMAC-SHA256-PAYLOAD, as the AWS SDKs for Java and Go
+# send one): its request signed and each chunk signed in a chain, by the jail with the
+# placeholder; S3 receives the same request signed with the real secret.
+@pytest.mark.parametrize("trailer", [False, True])
+def test_an_aws_chunked_upload_is_signed_again_chunk_by_chunk(tmp_path, make_gate, trailer):
+    from harness.entries import key_sign
+
+    host = "examplebucket.s3.eu-west-1.amazonaws.com"
+    got = {}
+    svc = _Https(tmp_path, [host], lambda m, p, h, b: (got.update(h=dict(h.items()), b=b)
+                                                       or (200, {}, b"")))
+    data = [b"x" * 70000, b"y" * 300]
+    mode = "STREAMING-AWS4-HMAC-SHA256-PAYLOAD" + ("-TRAILER" if trailer else "")
+    scope = [AWS_ID, "20261126", "eu-west-1", "s3", "aws4_request"]
+    when = "20261126T120000Z"
+    signed = ["content-encoding", "host", "x-amz-content-sha256", "x-amz-date",
+              "x-amz-decoded-content-length"] + (["x-amz-trailer"] if trailer else [])
+
+    def request(secret):
+        heads = [("Host", host), ("Content-Encoding", "aws-chunked"),
+                 ("x-amz-content-sha256", mode), ("x-amz-date", when),
+                 ("x-amz-decoded-content-length", str(sum(map(len, data))))]
+        if trailer:
+            heads.append(("x-amz-trailer", "x-amz-checksum-crc32"))
+        seed = key_sign._sigv4_signature(secret, scope, signed, "PUT", "/up.bin", heads, b"")
+        body = b"".join(f"{len(d):x};chunk-signature={'0' * 64}\r\n".encode() + d + b"\r\n"
+                        for d in data) + f"0;chunk-signature={'0' * 64}\r\n".encode()
+        body += (b"x-amz-checksum-crc32:AAAAAA==\r\nx-amz-trailer-signature:" + b"0" * 64
+                 + b"\r\n\r\n") if trailer else b"\r\n"
+        body = key_sign.aws_chunked(body, secret, scope, when, seed)
+        auth = (f"AWS4-HMAC-SHA256 Credential={'/'.join(scope)}, SignedHeaders="
+                f"{';'.join(signed)}, Signature={seed}")
+        return heads, auth, body
+
+    try:
+        g = make_gate({"aws-sagemaker": {"AWS_ACCESS_KEY_ID": AWS_ID,
+                                         "AWS_SECRET_ACCESS_KEY": AWS_SECRET}},
+                      svc.port, svc.cafile)
+        heads, auth, body = request(g.given["AWS_SECRET_ACCESS_KEY"])
+        t = _connect(g, host)
+        t.sendall(("PUT /up.bin HTTP/1.1\r\n" + "".join(f"{k}: {v}\r\n" for k, v in heads)
+                   + f"Authorization: {auth}\r\nContent-Length: {len(body)}\r\n\r\n").encode()
+                  + body)
+        assert t.makefile("rb").readline().startswith(b"HTTP/1.1 200")
+        t.close()
+    finally:
+        svc.close()
+    _heads, real_auth, real_body = request(AWS_SECRET)
+    assert got["h"]["Authorization"] == real_auth
+    assert got["b"] == real_body and got["b"] != body
+
+
+# ---- SigV4: presigned URLs handed on, and bodies too large to read whole
+
+S3_HOST = "examplebucket.s3.eu-west-1.amazonaws.com"
+_AWS = {"aws-sagemaker": {"AWS_ACCESS_KEY_ID": AWS_ID, "AWS_SECRET_ACCESS_KEY": AWS_SECRET}}
+
+
+# Returns: A URL botocore presigns with ``secret`` for ``method`` on ``url``, at ``when``.
+def _presign(monkeypatch, secret: str, url: str, when, method: str = "GET",
+             expires: int = 900) -> str:
+    import botocore.auth
+    import botocore.awsrequest
+    import botocore.credentials
+
+    monkeypatch.setattr(botocore.auth, "get_current_datetime", lambda: when)
+    req = botocore.awsrequest.AWSRequest(method, url)
+    botocore.auth.S3SigV4QueryAuth(botocore.credentials.Credentials(AWS_ID, secret),
+                                   "s3", "eu-west-1", expires=expires).add_auth(req)
+    return req.prepare().url
+
+
+# A presigned URL the jail made with the placeholder and wrote into what it hands the person (a
+# report, an HTML page, an answer): brought back here, it is the URL botocore presigns with the
+# real secret, for the same method and time; one expired, one on another host, one another
+# secret signed and one whose signed headers this cannot know are left as they are, every
+# other byte unchanged, and each one signed again recorded (never its query).
+def test_a_presigned_url_handed_on_is_signed_again_in_what_the_run_wrote(tmp_path, saved,
+                                                                        monkeypatch):
+    import datetime as dt
+    import time
+
+    saved.update(json.loads(json.dumps(_AWS)))
+    kp = intercept.plan(_manifest("p", ["aws-sagemaker"]), None)
+    ph = kp.given["p"]["AWS_SECRET_ACCESS_KEY"]
+    now = dt.datetime.now(dt.UTC).replace(microsecond=0)
+    old = now - dt.timedelta(hours=2)
+    get = f"https://{S3_HOST}/reports/a%20b.csv"
+    put = f"https://{S3_HOST}/uploads/in.bin"
+    mine = _presign(monkeypatch, ph, get, now)
+    mine_put = _presign(monkeypatch, ph, put, now, "PUT", 3600)
+    expired = _presign(monkeypatch, ph, get, old, expires=60)
+    other = _presign(monkeypatch, "someone/else's0secret0123456789abcdef", get, now)
+    elsewhere = mine.replace(S3_HOST, "files.example.org")
+    out = tmp_path / "back"
+    (out / "site").mkdir(parents=True)
+    report = (f"Download: [the CSV]({mine})\nUpload to: {mine_put}\nOld: {expired}\n"
+              f"Another's: {other}\nElsewhere: {elsewhere}\n").encode()
+    (out / "result.md").write_bytes(report)
+    page = f'<a href="{mine.replace("&", "&amp;")}">csv</a>'.encode()
+    (out / "site" / "index.html").write_bytes(page)
+    (out / "link").symlink_to(out / "result.md")
+    records = intercept.resign_outputs(out, kp, now=time.time())
+    real = _presign(monkeypatch, AWS_SECRET, get, now)
+    real_put = _presign(monkeypatch, AWS_SECRET, put, now, "PUT", 3600)
+    got = (out / "result.md").read_bytes()
+    assert got == report.replace(mine.encode(), real.encode()).replace(mine_put.encode(),
+                                                                       real_put.encode())
+    assert len(got) == len(report) and ph not in got.decode()
+    assert (out / "site" / "index.html").read_bytes() == page.replace(
+        mine.replace("&", "&amp;").encode(), real.replace("&", "&amp;").encode())
+    assert sorted((r["method"], r["path"], r["file"]) for r in records) == [
+        ("GET", "/reports/a%20b.csv", "result.md"),
+        ("GET", "/reports/a%20b.csv", "site/index.html"),
+        ("PUT", "/uploads/in.bin", "result.md")]
+    for r in records:
+        assert r["control"] == "account_key" and r["accounts"] == ["aws-sagemaker"]
+        assert r["host"] == S3_HOST and "X-Amz" not in json.dumps(r)
+    assert next(r for r in records if r["method"] == "PUT")["until"] == \
+        (now + dt.timedelta(seconds=3600)).isoformat(timespec="seconds")
+
+
+# A presigned URL signed over headers beyond its host (botocore signs Content-Type, Content-MD5
+# and S3's unhoistable x-amz-server-side-encryption into it): the values what the run wrote
+# gives them beside it (a JSON object, a curl line) are tried, and the one the jail's
+# placeholder signature checks out for is signed again with the real secret, the URL botocore
+# presigns with it for those same headers; one whose header values the file does not give is
+# left as it is, and said (its host, file and those headers' names: never its path or query),
+# as is not one of another account's key id.
+def test_a_presigned_url_signed_over_more_headers_is_signed_again(tmp_path, saved,
+                                                                  monkeypatch):
+    import datetime as dt
+    import time
+
+    import botocore.auth
+    import botocore.awsrequest
+    import botocore.credentials
+
+    saved.update(json.loads(json.dumps(_AWS)))
+    kp = intercept.plan(_manifest("p", ["aws-sagemaker"]), None)
+    ph = kp.given["p"]["AWS_SECRET_ACCESS_KEY"]
+    now = dt.datetime.now(dt.UTC).replace(microsecond=0)
+    monkeypatch.setattr(botocore.auth, "get_current_datetime", lambda: now)
+    sent = {"Content-Type": "text/csv", "Content-MD5": "1B2M2Y8AsgTpgAmY7PhCfg==",
+            "x-amz-server-side-encryption": "aws:kms"}
+
+    def presign(secret, url, headers):
+        req = botocore.awsrequest.AWSRequest("PUT", url, headers=dict(headers))
+        botocore.auth.S3SigV4QueryAuth(botocore.credentials.Credentials(AWS_ID, secret), "s3",
+                                       "eu-west-1", expires=900).add_auth(req)
+        return req.prepare().url
+
+    put = f"https://{S3_HOST}/uploads/in.csv"
+    mine = presign(ph, put, sent)
+    assert "content-md5%3Bcontent-type%3Bhost%3Bx-amz-server-side-encryption" in mine
+    unknown = presign(ph, f"https://{S3_HOST}/uploads/other.csv",
+                      {"Content-Type": "application/x-unseen"})
+    doc = json.dumps({"upload": {"url": mine, "method": "PUT", "headers": {
+        "Content-Type": "text/plain", **sent}}}, indent=1)
+    curl = (f"curl -X PUT -H 'Content-Type: text/csv' -H 'Content-MD5: {sent['Content-MD5']}' "
+            f"-H 'x-amz-server-side-encryption: aws:kms' --upload-file in.csv '{mine}'\n")
+    out = tmp_path / "back"
+    out.mkdir()
+    (out / "upload.json").write_bytes(doc.encode())
+    (out / "upload.sh").write_bytes(curl.encode())
+    (out / "other.md").write_bytes(f"Put it at {unknown}\n".encode())
+    strangers = presign(ph, f"https://{S3_HOST}/uploads/x.csv",
+                        {"Content-Type": "application/x-unseen"}).replace(AWS_ID,
+                                                                          "AKIAOTHERSOMEONE0000")
+    (out / "theirs.md").write_bytes(f"Theirs: {strangers}\n".encode())
+    records = intercept.resign_outputs(out, kp, now=time.time())
+    left = [r for r in records if r["control"] == "presigned_left"]
+    records = [r for r in records if r["control"] == "account_key"]
+    assert [(r["file"], r["host"], r["headers"], r["accounts"]) for r in left] == [
+        ("other.md", S3_HOST, ["content-type"], ["aws-sagemaker"])]
+    assert "content-type" in left[0]["problem"] and S3_HOST in left[0]["problem"]
+    assert "/uploads/other.csv" not in json.dumps(left) and "X-Amz" not in json.dumps(left)
+    assert (out / "theirs.md").read_bytes() == f"Theirs: {strangers}\n".encode()
+    real = presign(AWS_SECRET, put, sent)
+    assert (out / "upload.json").read_bytes() == doc.encode().replace(mine.encode(),
+                                                                      real.encode())
+    assert (out / "upload.sh").read_bytes() == curl.encode().replace(mine.encode(),
+                                                                     real.encode())
+    assert (out / "other.md").read_bytes() == f"Put it at {unknown}\n".encode()
+    assert sorted((r["method"], r["path"], r["file"]) for r in records) == [
+        ("PUT", "/uploads/in.csv", "upload.json"), ("PUT", "/uploads/in.csv", "upload.sh")]
+
+
+# What a run on a machine wrote is signed again as it is brought back (remote._bring_back),
+# before it is put in its places here, and recorded with the run's key events.
+def test_a_runs_outputs_from_a_machine_have_their_presigned_urls_signed_again(tmp_path, saved,
+                                                                             monkeypatch):
+    import datetime as dt
+    import shutil
+
+    from harness.entries import remote
+
+    saved.update(json.loads(json.dumps(_AWS)))
+    kp = intercept.plan(_manifest("p", ["aws-sagemaker"]), None)
+    ph = kp.given["p"]["AWS_SECRET_ACCESS_KEY"]
+    now = dt.datetime.now(dt.UTC).replace(microsecond=0)
+    url = f"https://{S3_HOST}/reports/r.csv"
+    there = tmp_path / "there"
+    there.mkdir()
+    (there / "result.md").write_text(f"Get it at {_presign(monkeypatch, ph, url, now)}\n")
+    here = tmp_path / "here"
+    here.mkdir()
+
+    def fetch(paths, d):
+        for i, p in enumerate(paths):
+            shutil.copytree(p, Path(d) / str(i))
+
+    m = SimpleNamespace(fetch=fetch)
+    plan = SimpleNamespace(back=[(str(there), here)])
+    launch = SimpleNamespace(keys=kp, guard=None)
+    monkeypatch.setattr(remote, "spool_dir", lambda: tmp_path)
+    assert remote._bring_back(m, plan, launch, "/run", None) == ""
+    assert (here / "result.md").read_text() == \
+        f"Get it at {_presign(monkeypatch, AWS_SECRET, url, now)}\n"
+    assert [r["file"] for r in kp.resigned] == ["result.md"]
+
+
+# A presigned URL a run on a machine wrote, signed over a header whose value nothing it wrote
+# gives, is left as it is and said: its record's problem and its event in words (the run's
+# outcome through a machine: test_remote_entry's).
+def test_a_presigned_url_that_cannot_be_signed_again_is_said_in_words(
+        tmp_path, saved, monkeypatch):
+    import datetime as dt
+
+    import botocore.auth
+    import botocore.awsrequest
+    import botocore.credentials
+
+    from harness.ui import host_runs
+
+    saved.update(json.loads(json.dumps(_AWS)))
+    kp = intercept.plan(_manifest("p", ["aws-sagemaker"]), None)
+    ph = kp.given["p"]["AWS_SECRET_ACCESS_KEY"]
+    now = dt.datetime.now(dt.UTC).replace(microsecond=0)
+    monkeypatch.setattr(botocore.auth, "get_current_datetime", lambda: now)
+    req = botocore.awsrequest.AWSRequest("PUT", f"https://{S3_HOST}/in/secret-name.bin",
+                                         headers={"x-amz-meta-owner": "someone"})
+    botocore.auth.S3SigV4QueryAuth(botocore.credentials.Credentials(AWS_ID, ph), "s3",
+                                   "eu-west-1", expires=600).add_auth(req)
+    url = req.prepare().url
+    out = tmp_path / "back"
+    out.mkdir()
+    (out / "answer.txt").write_text(f"Upload with PUT to {url}\n")
+    kp.resigned.extend(intercept.resign_outputs(out, kp))
+    assert (out / "answer.txt").read_text() == f"Upload with PUT to {url}\n"
+    (rec,) = kp.resigned
+    assert rec["control"] == "presigned_left" and rec["headers"] == ["x-amz-meta-owner"]
+    words = host_runs.event_words(rec)
+    assert S3_HOST in words and "x-amz-meta-owner" in words and "answer.txt" in words
+    assert "secret-name" not in words and "X-Amz" not in words and not words.endswith("..")
+
+
+# A PUT through the gate whose body is too large to read whole (MAX_BODY, lowered here): its
+# signature over S3's UNSIGNED-PAYLOAD, or a payload hash its fields declare, signed again from
+# its fields alone and its body sent on as it came; one over the body's own hash (no hash
+# declared: SageMaker's, botocore's SigV4Auth) spooled to disk while it is hashed, then signed
+# with the real secret, also when it came in HTTP chunks.
+@pytest.mark.parametrize("declared", ["UNSIGNED-PAYLOAD", "hash", "", "chunked"])
+def test_a_large_signed_body_is_signed_again_without_reading_it_whole(tmp_path, make_gate,
+                                                                    monkeypatch, declared):
+    import hashlib
+
+    from harness.entries import key_sign
+
+    monkeypatch.setattr(intercept, "MAX_BODY", 4096)
+    monkeypatch.setattr(key_sign, "MEMORY_CHUNK", 1024)
+    got = {}
+    svc = _Https(tmp_path, [S3_HOST], lambda m, p, h, b: (got.update(h=dict(h.items()), b=b)
+                                                          or (200, {}, b"")))
+    body = os.urandom(50000)
+    scope = [AWS_ID, "20261126", "eu-west-1", "s3", "aws4_request"]
+    when = "20261126T120000Z"
+    payload = {"UNSIGNED-PAYLOAD": "UNSIGNED-PAYLOAD",
+               "hash": hashlib.sha256(body).hexdigest()}.get(declared, "")
+    heads = [("Host", S3_HOST), ("x-amz-date", when)] + (
+        [("x-amz-content-sha256", payload)] if payload else [])
+    signed = sorted(k.lower() for k, _ in heads)
+
+    def auth(secret):
+        sig = key_sign._sigv4_signature(secret, scope, signed, "PUT", "/big.bin", heads, body)
+        return (f"AWS4-HMAC-SHA256 Credential={'/'.join(scope)}, SignedHeaders="
+                f"{';'.join(signed)}, Signature={sig}")
+
+    try:
+        g = make_gate(_AWS, svc.port, svc.cafile)
+        head = "PUT /big.bin HTTP/1.1\r\n" + "".join(f"{k}: {v}\r\n" for k, v in heads) \
+            + f"Authorization: {auth(g.given['AWS_SECRET_ACCESS_KEY'])}\r\n"
+        if declared == "chunked":
+            framed = b"".join(f"{len(body[i:i + 7000]):x}\r\n".encode() + body[i:i + 7000]
+                              + b"\r\n" for i in range(0, len(body), 7000)) + b"0\r\n\r\n"
+            raw = (head + "Transfer-Encoding: chunked\r\n\r\n").encode() + framed
+        else:
+            raw = (head + f"Content-Length: {len(body)}\r\n\r\n").encode() + body
+        t = _connect(g, S3_HOST)
+        t.sendall(raw)
+        assert t.makefile("rb").readline().startswith(b"HTTP/1.1 200")
+        t.close()
+    finally:
+        svc.close()
+    assert got["h"]["Authorization"] == auth(AWS_SECRET)
+    assert got["b"] == body
+    assert _last_record(g.gate, S3_HOST)["where"] == ["signature"]
+    assert not [p for p in tmp_path.rglob("*") if p.is_file() and p.stat().st_size >= len(body)
+                and p.read_bytes() == body], "a spooled body was left behind"
+
+
+# An aws-chunked upload too large to read whole: each chunk signed again in the chain as it
+# passes (one held at a time, a large one spooled), the trailer's signature too; S3 receives
+# the request the real secret signs. Also inside HTTP chunked framing (Transfer-Encoding:
+# chunked, its length unknown, so never read whole however long: sent on in HTTP chunks of its
+# own, its HTTP trailer fields kept).
+@pytest.mark.parametrize("framing", ["length", "chunked"])
+@pytest.mark.parametrize("trailer", [False, True])
+def test_a_large_aws_chunked_upload_is_signed_again_as_it_streams(tmp_path, make_gate,
+                                                                  monkeypatch, trailer,
+                                                                  framing):
+    from harness.entries import key_sign
+
+    monkeypatch.setattr(intercept, "MAX_BODY", 4096)
+    monkeypatch.setattr(key_sign, "MEMORY_CHUNK", 1024)
+
+    def whole(*a, **k):
+        raise AssertionError("an aws-chunked body was read whole")
+
+    monkeypatch.setattr(intercept, "_read_body", whole)
+    got = {}
+    svc = _Https(tmp_path, [S3_HOST], lambda m, p, h, b: (got.update(h=dict(h.items()), b=b)
+                                                          or (200, {}, b"")))
+    data = [os.urandom(70000), os.urandom(500), os.urandom(3000)]
+    mode = "STREAMING-AWS4-HMAC-SHA256-PAYLOAD" + ("-TRAILER" if trailer else "")
+    scope = [AWS_ID, "20261126", "eu-west-1", "s3", "aws4_request"]
+    when = "20261126T120000Z"
+    signed = ["content-encoding", "host", "x-amz-content-sha256", "x-amz-date",
+              "x-amz-decoded-content-length"] + (["x-amz-trailer"] if trailer else [])
+    heads = [("Host", S3_HOST), ("Content-Encoding", "aws-chunked"),
+             ("x-amz-content-sha256", mode), ("x-amz-date", when),
+             ("x-amz-decoded-content-length", str(sum(map(len, data))))]
+    if trailer:
+        heads.append(("x-amz-trailer", "x-amz-checksum-crc32"))
+
+    def request(secret):
+        seed = key_sign._sigv4_signature(secret, scope, signed, "PUT", "/up.bin", heads, b"")
+        body = b"".join(f"{len(d):x};chunk-signature={'0' * 64}\r\n".encode() + d + b"\r\n"
+                        for d in data) + f"0;chunk-signature={'0' * 64}\r\n".encode()
+        body += (b"x-amz-checksum-crc32:AAAAAA==\r\nx-amz-trailer-signature:" + b"0" * 64
+                 + b"\r\n\r\n") if trailer else b"\r\n"
+        auth = (f"AWS4-HMAC-SHA256 Credential={'/'.join(scope)}, SignedHeaders="
+                f"{';'.join(signed)}, Signature={seed}")
+        return auth, key_sign.aws_chunked(body, secret, scope, when, seed)
+
+    try:
+        g = make_gate(_AWS, svc.port, svc.cafile)
+        auth, body = request(g.given["AWS_SECRET_ACCESS_KEY"])
+        t = _connect(g, S3_HOST)
+        head = "PUT /up.bin HTTP/1.1\r\n" + "".join(f"{k}: {v}\r\n" for k, v in heads) \
+            + f"Authorization: {auth}\r\n"
+        if framing == "chunked":
+            # HTTP chunks cut across the aws-chunked framing (sizes unrelated to its chunks).
+            framed = b"".join(f"{len(body[i:i + 6151]):x}\r\n".encode() + body[i:i + 6151]
+                              + b"\r\n" for i in range(0, len(body), 6151)) + b"0\r\n\r\n"
+            t.sendall((head + "Transfer-Encoding: chunked\r\n\r\n").encode() + framed)
+        else:
+            t.sendall((head + f"Content-Length: {len(body)}\r\n\r\n").encode() + body)
+        assert t.makefile("rb").readline().startswith(b"HTTP/1.1 200")
+        t.close()
+    finally:
+        svc.close()
+    real_auth, real_body = request(AWS_SECRET)
+    assert got["h"]["Authorization"] == real_auth
+    assert got["b"] == real_body and got["b"] != body
+    if framing == "chunked":
+        assert "chunked" in got["h"].get("Transfer-Encoding", "")
+    assert _last_record(g.gate, S3_HOST)["where"] == ["signature"]
+
+
+# A presigned PUT URL with a body too large to read whole: its query signed again, the body sent
+# on as it came. One whose signature covers a body larger than Haskap spools is refused with 413
+# and why, and nothing is sent on.
+def test_a_large_presigned_put_streams_and_an_oversized_spool_is_refused(tmp_path, make_gate,
+                                                                       monkeypatch):
+    import datetime as dt
+    import re
+
+    from harness.entries import key_sign
+
+    monkeypatch.setattr(intercept, "MAX_BODY", 4096)
+    got = []
+    svc = _Https(tmp_path, [S3_HOST], lambda m, p, h, b: (got.append((p, b)) or (200, {}, b"")))
+    body = os.urandom(20000)
+    when = dt.datetime(2026, 11, 26, 12, 0, 0, tzinfo=dt.UTC)
+    try:
+        g = make_gate(_AWS, svc.port, svc.cafile)
+        ph = g.given["AWS_SECRET_ACCESS_KEY"]
+        url = _presign(monkeypatch, ph, f"https://{S3_HOST}/up.bin", when, "PUT")
+        t = _connect(g, S3_HOST)
+        t.sendall(f"PUT {url.split(S3_HOST, 1)[1]} HTTP/1.1\r\nHost: {S3_HOST}\r\n"
+                  f"Content-Length: {len(body)}\r\n\r\n".encode() + body)
+        assert t.makefile("rb").readline().startswith(b"HTTP/1.1 200")
+        t.close()
+        assert got == [(_presign(monkeypatch, AWS_SECRET, f"https://{S3_HOST}/up.bin", when,
+                                 "PUT").split(S3_HOST, 1)[1], body)]
+        monkeypatch.setattr(intercept, "SPOOL_MAX", 10000)
+        scope = [AWS_ID, "20261126", "eu-west-1", "s3", "aws4_request"]
+        heads = [("Host", S3_HOST), ("x-amz-date", "20261126T120000Z")]
+        sig = key_sign._sigv4_signature(ph, scope, ["host", "x-amz-date"], "PUT", "/x", heads,
+                                        body)
+        t = _connect(g, S3_HOST)
+        t.sendall(f"PUT /x HTTP/1.1\r\nHost: {S3_HOST}\r\nx-amz-date: 20261126T120000Z\r\n"
+                  f"Authorization: AWS4-HMAC-SHA256 Credential={'/'.join(scope)}, "
+                  f"SignedHeaders=host;x-amz-date, Signature={sig}\r\n"
+                  f"Content-Length: {len(body)}\r\n\r\n".encode())
+        f = t.makefile("rb")
+        answer = f.readline()
+        while (line := f.readline()) not in (b"\r\n", b""):
+            answer += line
+        answer += f.read(int(re.search(rb"Content-Length: (\d+)", answer).group(1)))
+        t.close()
+    finally:
+        svc.close()
+    assert answer.startswith(b"HTTP/1.1 413") and b"at most 5 GiB" in answer
+    assert len(got) == 1
+
+
+# ---- promptfoo's Microsoft accounts: SharePoint's certificate, Azure Storage, an Entra app
+
+# Returns: (promptfoo's pinned Node, its node_modules) where promptfoo is installed, else None.
+def _promptfoo_node():
+    from harness.entries import install, registry
+
+    e = registry.get("promptfoo")
+    inst = install.installed(e) if e is not None else None
+    if inst is None or not (inst / "node" / "bin" / "node").is_file() \
+            or not (inst / "node_modules" / "@azure" / "msal-node").is_dir():
+        return None
+    return inst / "node" / "bin" / "node", inst / "node_modules"
+
+
+_NODE = _promptfoo_node()
+_needs_node = pytest.mark.skipif(_NODE is None, reason="promptfoo (its Node and its Azure "
+                                                       "libraries) is not installed here")
+
+
+# Runs Node ``script`` with promptfoo's own libraries, its requests through the gate ``g`` (the
+# jail's forwarder: Node's fetch and Azure's pipeline both honour HTTPS_PROXY) trusting the
+# run's authority and the stand-in's ``cafile``.
+# Returns: What it printed.
+def _node_run(tmp_path, g, script: str, cafile, env: dict) -> str:
+    import subprocess
+
+    node, mods = _NODE
+    (tmp_path / "trust.pem").write_bytes(Path(g.ca).read_bytes() + b"\n"
+                                         + Path(cafile).read_bytes())
+    (tmp_path / "run.cjs").write_text(script)
+    got = subprocess.run(
+        [str(node), str(tmp_path / "run.cjs")], cwd=tmp_path, capture_output=True, text=True,
+        timeout=120, check=False, env={"PATH": "/usr/bin:/bin", "HOME": str(tmp_path),
+                          "NODE_PATH": str(mods), "NODE_USE_ENV_PROXY": "1",
+                          "HTTPS_PROXY": f"http://127.0.0.1:{g.fwd.port}",
+                          "NODE_EXTRA_CA_CERTS": str(tmp_path / "trust.pem"), **env})
+    assert got.returncode == 0, got.stderr[-3000:]
+    return got.stdout
+
+
+# An HTTPS stand-in for ``hosts`` (the test's own authority) answering every method (HEAD with
+# no body) with ``answer(method, path, headers, body) -> (status, headers, body)``.
+class _AnyHttps(_Https):
+
+    def __init__(self, tmp: Path, hosts, answer) -> None:
+        super().__init__(tmp, hosts, answer)
+        handler = self.srv.RequestHandlerClass
+
+        def head(h):
+            status, heads, _out = answer("HEAD", h.path, h.headers, b"")
+            h.send_response(status)
+            for k, v in heads.items():
+                h.send_header(k, v)
+            h.end_headers()
+
+        handler.do_HEAD = head
+        handler.do_DELETE = handler.do_GET
+
+
+AZ_ACCOUNT = "haskapacct"
+AZ_HOST = f"{AZ_ACCOUNT}.blob.core.windows.net"
+AZ_CSV = b"question,answer\nWhat is 2+2?,4\n"
+
+
+# Returns: The stand-in for Azure Blob Storage's account: a blob's properties and its bytes,
+#   each request kept in ``seen`` as (method, URL, its fields in lower case).
+def _blob_answer(seen: list):
+    def answer(method, path, headers, body):
+        seen.append((method, f"https://{AZ_HOST}{path}",
+                     {k.lower(): v for k, v in headers.items()}))
+        heads = {"Content-Length": str(len(AZ_CSV)), "x-ms-blob-type": "BlockBlob",
+                 "ETag": '"0x8DC"', "Last-Modified": "Wed, 26 Nov 2026 12:00:00 GMT",
+                 "x-ms-version": "2025-11-05", "Accept-Ranges": "bytes"}
+        if method == "HEAD":
+            return 200, heads, b""
+        return 200, {k: v for k, v in heads.items() if k != "Content-Length"}, AZ_CSV
+    return answer
+
+
+_BLOB_DOWNLOAD = """
+const { BlobServiceClient } = require("@azure/storage-blob");
+(async () => {
+  const c = BlobServiceClient.fromConnectionString(process.env.AZURE_STORAGE_CONNECTION_STRING);
+  const buf = await c.getContainerClient("tests").getBlobClient("cases.csv").downloadToBuffer();
+  process.stdout.write(buf.toString("utf8"));
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+
+# Each request's SharedKey signature as @azure/storage-blob's own policy makes it with the real
+# key (its clock set to the request's x-ms-date), from the requests on its stdin.
+_SHAREDKEY_AGAIN = """
+const fs = require("fs");
+const path = require("path");
+const mods = process.env.NODE_PATH;
+const { storageSharedKeyCredentialPolicy } = require(path.join(mods,
+  "@azure/storage-common/dist/commonjs/policies/StorageSharedKeyCredentialPolicyV2.js"));
+const { createPipelineRequest, createHttpHeaders } = require("@azure/core-rest-pipeline");
+(async () => {
+  const out = [];
+  const RealDate = Date;
+  for (const [method, url, heads] of JSON.parse(fs.readFileSync(0, "utf8"))) {
+    global.Date = class extends RealDate {
+      constructor(...a) { if (a.length) super(...a); else super(heads["x-ms-date"]); } };
+    const h = createHttpHeaders();
+    for (const [k, v] of Object.entries(heads)) if (k !== "authorization") h.set(k, v);
+    const req = createPipelineRequest({ url, method, headers: h });
+    const policy = storageSharedKeyCredentialPolicy({ accountName: process.env.ACCOUNT,
+      accountKey: Buffer.from(process.env.KEY, "base64") });
+    await policy.sendRequest(req, async (r) => r);
+    out.push(req.headers.get("authorization"));
+  }
+  global.Date = RealDate;
+  process.stdout.write(JSON.stringify(out));
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+
+
+# Azure Blob Storage on its connection string's account key, through @azure/storage-blob itself
+# (promptfoo's fromConnectionString and downloadToBuffer): its jail there holds the same
+# connection string with the key a placeholder of its shape; each request reaches Azure with
+# the SharedKey signature @azure/storage-blob's own policy makes with the real key.
+@_needs_node
+def test_azure_storages_shared_key_requests_are_signed_again(tmp_path, make_gate):
+    import subprocess
+
+    real = base64.b64encode(os.urandom(64)).decode()
+    cs = (f"DefaultEndpointsProtocol=https;AccountName={AZ_ACCOUNT};AccountKey={real};"
+          "EndpointSuffix=core.windows.net")
+    seen: list = []
+    svc = _AnyHttps(tmp_path, [AZ_HOST], _blob_answer(seen))
+    try:
+        g = make_gate({"azure-storage": {"AZURE_STORAGE_CONNECTION_STRING": cs}}, svc.port,
+                      svc.cafile)
+        given = g.given["AZURE_STORAGE_CONNECTION_STRING"]
+        ph = given.split("AccountKey=")[1].split(";")[0]
+        assert given == cs.replace(real, ph) and ph != real and len(ph) == len(real)
+        assert len(base64.b64decode(ph)) == 64
+        said = _node_run(tmp_path, g, _BLOB_DOWNLOAD, svc.cafile,
+                         {"AZURE_STORAGE_CONNECTION_STRING": given})
+    finally:
+        svc.close()
+    assert said == AZ_CSV.decode()
+    assert seen and all(h["authorization"].startswith(f"SharedKey {AZ_ACCOUNT}:")
+                        for _m, _u, h in seen)
+    node, mods = _NODE
+    again = subprocess.run([str(node), "-e", _SHAREDKEY_AGAIN], input=json.dumps(seen),
+                           capture_output=True, text=True, timeout=60, check=False,
+                           env={"PATH": "/usr/bin:/bin", "NODE_PATH": str(mods),
+                                "ACCOUNT": AZ_ACCOUNT, "KEY": real})
+    assert again.returncode == 0, again.stderr
+    assert json.loads(again.stdout) == [h["authorization"] for _m, _u, h in seen]
+    assert _last_record(g.gate, AZ_HOST)["where"] == ["signature"]
+
+
+# A GitHub Enterprise Server on its own CA, on a machine: the account's CA certificate (a file
+# field) is no key: its file is sent there as it is, never stood in for, and the gate trusts it
+# for that server's host alone (on its own GH_PORT too) when it speaks to it, the token put in
+# there; another account's host whose certificate the same CA signed is not trusted by it.
+def test_a_github_enterprise_servers_own_ca_is_trusted_for_its_host_alone(tmp_path,
+                                                                           make_gate,
+                                                                           monkeypatch):
+    ghe, other = "ghe.example.test", "serpapi.com"
+    token = "ghp_" + "e" * 36
+    got = []
+    svc = _Https(tmp_path, [ghe, other], lambda m, p, h, b: (
+        got.append((p, h.get("Authorization"))) or (200, {}, b"{}")))
+    private_ca = svc.cafile.read_text()
+    try:
+        g = make_gate({"github-enterprise": {"GH_HOST": ghe, "GH_PORT": "8443",
+                                             "GH_ENTERPRISE_TOKEN": token},
+                       "serpapi": {"SERPAPI_API_KEY": SERP}}, svc.port, svc.cafile,
+                      files={"GH_ENTERPRISE_CA_FILE": private_ca})
+        # This computer's authorities do not hold the private CA.
+        monkeypatch.setattr(intercept.KeyGate, "UPSTREAM_CAFILE", None)
+        assert private_ca not in g.plan.replacing() and private_ca not in g.plan.withheld
+        (mine,) = [s for s in g.plan.swaps if s.account == "github-enterprise"]
+        assert mine.ca == private_ca and mine.service.ports == ((ghe, 8443),)
+        ph = g.given["GH_ENTERPRISE_TOKEN"]
+        t = _connect(g, ghe, f"CONNECT {ghe}:8443 HTTP/1.1\r\nHost: {ghe}:8443\r\n\r\n"
+                     .encode())
+        t.sendall(f"GET /api/v3/user HTTP/1.1\r\nHost: {ghe}:8443\r\n"
+                  f"Authorization: token {ph}\r\n\r\n".encode())
+        assert t.makefile("rb").readline().startswith(b"HTTP/1.1 200")
+        t.close()
+        assert got == [("/api/v3/user", f"token {token}")]
+        # The same CA is not trusted for another account's host: the gate refuses to send on.
+        t = _connect(g, other)
+        t.sendall(f"GET /search?api_key={g.given['SERPAPI_API_KEY']} HTTP/1.1\r\n"
+                  f"Host: {other}\r\n\r\n".encode())
+        assert t.makefile("rb").readline() == b""
+        t.close()
+        assert len(got) == 1
+    finally:
+        svc.close()
+
+
+# A connection string naming a custom Blob endpoint (BlobEndpoint=: the account's own domain,
+# on 443 or a port of its own): that host is one of the account's hosts on a machine too, its
+# requests through @azure/storage-blob itself signed again with the real key there; one on
+# plain http is not stood in for (no key over plain text through the gate), and the run here
+# reaches the endpoint's host on its own port (run.account_services).
+@_needs_node
+@pytest.mark.parametrize("port", [443, 8443])
+def test_a_custom_blob_endpoint_is_stood_in_for(tmp_path, make_gate, monkeypatch, port):
+    import subprocess
+
+    from harness.entries import registry
+    from harness.entries import run as entry_run
+
+    host = "blobs.contoso.example"
+    endpoint = f"https://{host}" + (f":{port}" if port != 443 else "")
+    real = base64.b64encode(os.urandom(64)).decode()
+    cs = (f"DefaultEndpointsProtocol=https;AccountName={AZ_ACCOUNT};AccountKey={real};"
+          f"BlobEndpoint={endpoint};QueueEndpoint=http://queues.contoso.example")
+    seen: list = []
+    svc = _AnyHttps(tmp_path, [host], _blob_answer(seen))
+    try:
+        g = make_gate({"azure-storage": {"AZURE_STORAGE_CONNECTION_STRING": cs}}, svc.port,
+                      svc.cafile)
+        (swap,) = g.plan.swaps
+        assert host in swap.service.hosts and "queues.contoso.example" not in swap.service.hosts
+        assert swap.service.ports == (((host, port),) if port != 443 else ())
+        given = g.given["AZURE_STORAGE_CONNECTION_STRING"]
+        assert real not in given and f"BlobEndpoint={endpoint}" in given
+        said = _node_run(tmp_path, g, _BLOB_DOWNLOAD, svc.cafile,
+                         {"AZURE_STORAGE_CONNECTION_STRING": given})
+    finally:
+        svc.close()
+    assert said == AZ_CSV.decode()
+    node, mods = _NODE
+    again = subprocess.run([str(node), "-e", _SHAREDKEY_AGAIN], input=json.dumps(seen),
+                           capture_output=True, text=True, timeout=60, check=False,
+                           env={"PATH": "/usr/bin:/bin", "NODE_PATH": str(mods),
+                                "ACCOUNT": AZ_ACCOUNT, "KEY": real})
+    assert again.returncode == 0, again.stderr
+    assert seen and json.loads(again.stdout) == [h["authorization"] for _m, _u, h in seen]
+    assert _last_record(g.gate, host)["where"] == ["signature"]
+    assert any(f"CONNECT {host}:{port} ".encode() in c for c in g.out.connects)
+    # Here: the endpoints' hosts on their own ports, for promptfoo and promptfoo MCP.
+    for mid in ("promptfoo", "promptfoo-mcp"):
+        m = registry.get(mid).manifest
+        monkeypatch.setattr(accounts, "env_for", lambda m: {
+            "AZURE_STORAGE_CONNECTION_STRING": cs})
+        assert entry_run.account_services(m) == {host: (port,),
+                                                 "queues.contoso.example": (80,)}
+
+
+# A request the jail did not sign with the placeholder (another key's signature) is sent on as
+# it is: the gate signs nothing it was not asked to by the placeholder.
+def test_a_shared_key_signature_not_the_placeholders_is_left_alone(tmp_path, make_gate):
+    import hashlib
+    import hmac as hmac_mod
+
+    from harness.entries import key_sign
+
+    real = base64.b64encode(os.urandom(64)).decode()
+    cs = f"AccountName={AZ_ACCOUNT};AccountKey={real};EndpointSuffix=core.windows.net"
+    seen: list = []
+    svc = _AnyHttps(tmp_path, [AZ_HOST], _blob_answer(seen))
+    try:
+        g = make_gate({"azure-storage": {"AZURE_STORAGE_CONNECTION_STRING": cs}}, svc.port,
+                      svc.cafile)
+        heads = [("x-ms-date", "Wed, 26 Nov 2026 12:00:00 GMT"), ("x-ms-version", "2025-11-05")]
+        text = key_sign._sharedkey_strings("GET", "/tests/cases.csv", heads, AZ_ACCOUNT)[0]
+        other = base64.b64encode(hmac_mod.new(os.urandom(64), text.encode(),
+                                              hashlib.sha256).digest()).decode()
+        t = _connect(g, AZ_HOST)
+        t.sendall(f"GET /tests/cases.csv HTTP/1.1\r\nHost: {AZ_HOST}\r\n".encode()
+                  + "".join(f"{k}: {v}\r\n" for k, v in heads).encode()
+                  + f"Authorization: SharedKey {AZ_ACCOUNT}:{other}\r\n\r\n".encode())
+        assert t.makefile("rb").readline().startswith(b"HTTP/1.1 200")
+        t.close()
+    finally:
+        svc.close()
+    assert seen[0][2]["authorization"] == f"SharedKey {AZ_ACCOUNT}:{other}"
+
+
+# Azure Blob Storage on a connection string's shared access signature: its jail there holds its
+# sig as a placeholder (decoded, of its shape, encoded again); each request's query carries the
+# real one here.
+@_needs_node
+def test_azure_storages_shared_access_signature_is_put_in_each_query(tmp_path, make_gate):
+    from urllib.parse import parse_qs, quote, urlsplit
+
+    sig = base64.b64encode(os.urandom(32)).decode()
+    sas = ("sv=2022-11-02&ss=b&srt=sco&sp=rl&se=2030-01-01T00:00:00Z&spr=https&sig="
+           + quote(sig, safe=""))
+    cs = f"BlobEndpoint=https://{AZ_HOST}/;SharedAccessSignature={sas}"
+    seen: list = []
+    svc = _AnyHttps(tmp_path, [AZ_HOST], _blob_answer(seen))
+    try:
+        g = make_gate({"azure-storage": {"AZURE_STORAGE_CONNECTION_STRING": cs}}, svc.port,
+                      svc.cafile)
+        given = g.given["AZURE_STORAGE_CONNECTION_STRING"]
+        assert quote(sig, safe="") not in given and given.startswith(
+            f"BlobEndpoint=https://{AZ_HOST}/;SharedAccessSignature=sv=2022-11-02&ss=b&")
+        said = _node_run(tmp_path, g, _BLOB_DOWNLOAD, svc.cafile,
+                         {"AZURE_STORAGE_CONNECTION_STRING": given})
+    finally:
+        svc.close()
+    assert said == AZ_CSV.decode()
+    assert seen and all(parse_qs(urlsplit(u).query)["sig"] == [sig] for _m, u, _h in seen)
+    assert _last_record(g.gate, AZ_HOST)["where"] == ["query"]
+
+
+# Returns: (a PEM file as an Entra app's certificate is kept: its private key, then its
+#   self-signed certificate; that certificate's SHA-256 thumbprint, base64url).
+def _entra_cert_pem() -> tuple[str, str]:
+    import datetime as dt
+    import hashlib
+
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from cryptography.x509.oid import NameOID
+
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "haskap-test-app")])
+    now = dt.datetime.now(dt.UTC)
+    cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name)
+            .public_key(key.public_key()).serial_number(x509.random_serial_number())
+            .not_valid_before(now - dt.timedelta(days=1))
+            .not_valid_after(now + dt.timedelta(days=30)).sign(key, hashes.SHA256()))
+    pem = (key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                             serialization.NoEncryption()).decode()
+           + cert.public_bytes(serialization.Encoding.PEM).decode())
+    der = cert.public_bytes(serialization.Encoding.DER)
+    return pem, base64.urlsafe_b64encode(hashlib.sha256(der).digest()).rstrip(b"=").decode()
+
+
+TENANT = "11111111-2222-3333-4444-555555555555"
+CLIENT = "66666666-7777-8888-9999-000000000000"
+
+
+# Returns: The stand-in for login.microsoftonline.com (instance discovery, the tenant's OpenID
+#   configuration, its token endpoint: an access token for any grant), each token request's
+#   form kept in ``forms``.
+def _login_answer(forms: list):
+    from urllib.parse import parse_qs
+
+    base = f"https://login.microsoftonline.com/{TENANT}"
+
+    def answer(method, path, headers, body):
+        if "discovery/instance" in path:
+            doc = {"tenant_discovery_endpoint":
+                   f"{base}/v2.0/.well-known/openid-configuration", "api-version": "1.1",
+                   "metadata": [{"preferred_network": "login.microsoftonline.com",
+                                 "preferred_cache": "login.windows.net",
+                                 "aliases": ["login.microsoftonline.com", "login.windows.net",
+                                             "login.microsoft.com", "sts.windows.net"]}]}
+        elif "openid-configuration" in path:
+            doc = {"token_endpoint": f"{base}/oauth2/v2.0/token",
+                   "authorization_endpoint": f"{base}/oauth2/v2.0/authorize",
+                   "end_session_endpoint": f"{base}/oauth2/v2.0/logout",
+                   "issuer": f"{base}/v2.0", "jwks_uri": f"{base}/discovery/v2.0/keys",
+                   "response_modes_supported": ["query"]}
+        else:
+            forms.append({k: v[0] for k, v in parse_qs(body.decode()).items()})
+            doc = {"token_type": "Bearer", "expires_in": 3599, "ext_expires_in": 3599,
+                   "access_token": "eyJ0eXAiOiJKV1QifQ.eyJhdWQiOiJ0ZXN0In0.c2ln"}
+        return 200, {"Content-Type": "application/json"}, json.dumps(doc).encode()
+    return answer
+
+
+# promptfoo's SharePoint sign-in (src/microsoftSharepoint.ts), as it makes it: the PEM file's
+# private key and its certificate's SHA-256 thumbprint to MSAL's client credentials.
+_SHAREPOINT_TOKEN = """
+const crypto = require("crypto");
+const fs = require("fs");
+const { ConfidentialClientApplication } = require("@azure/msal-node");
+(async () => {
+  const pemContent = fs.readFileSync(process.env.SHAREPOINT_CERT_PATH, "utf8");
+  const privateKeyMatch = pemContent.match(/-----BEGIN PRIVATE KEY-----[\\s\\S]+?-----END PRIVATE KEY-----/);
+  const privateKey = privateKeyMatch ? privateKeyMatch[0] : pemContent;
+  const certMatch = pemContent.match(/-----BEGIN CERTIFICATE-----\\n([\\s\\S]+?)\\n-----END CERTIFICATE-----/);
+  const certDer = Buffer.from(certMatch[1].replace(/\\s/g, ""), "base64");
+  const thumbprintSha256 = crypto.createHash("sha256").update(certDer).digest("hex").toUpperCase();
+  const cca = new ConfidentialClientApplication({ auth: {
+    clientId: process.env.SHAREPOINT_CLIENT_ID,
+    authority: `https://login.microsoftonline.com/${process.env.SHAREPOINT_TENANT_ID}`,
+    clientCertificate: { thumbprintSha256, privateKey } } });
+  const got = await cca.acquireTokenByClientCredential({
+    scopes: [`${process.env.SHAREPOINT_BASE_URL}/.default`] });
+  process.stdout.write(got.accessToken);
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+
+
+# SharePoint as an Entra app with its certificate, through MSAL itself: its jail there holds the
+# PEM file with the real certificate (public: its thumbprint is the x5t#S256 Entra matches) and
+# a private key made for the run; the client assertion MSAL signs with it (PS256) reaches the
+# token endpoint signed with the real key, its header and claims as MSAL made them.
+@_needs_node
+def test_sharepoints_certificate_assertion_is_signed_again_with_the_real_key(tmp_path,
+                                                                            make_gate):
+    import jwt
+    from cryptography.hazmat.primitives import serialization
+
+    pem, thumb = _entra_cert_pem()
+    forms: list = []
+    svc = _AnyHttps(tmp_path, ["login.microsoftonline.com"], _login_answer(forms))
+    try:
+        g = make_gate({"sharepoint": {"SHAREPOINT_BASE_URL": "https://haskap.sharepoint.com",
+                                      "SHAREPOINT_TENANT_ID": TENANT,
+                                      "SHAREPOINT_CLIENT_ID": CLIENT,
+                                      "SHAREPOINT_CERT_PATH": pem}}, svc.port, svc.cafile,
+                      files={"SHAREPOINT_CERT_PATH": pem})
+        stand_in = g.plan.replacing()[pem]
+        key_block = pem.split("-----BEGIN CERTIFICATE-----")[0].strip()
+        cert_block = "-----BEGIN CERTIFICATE-----" + pem.split("-----BEGIN CERTIFICATE-----")[1]
+        # Its certificate as it is; its private key one made for the run, of the same kind.
+        assert cert_block in stand_in and key_block not in stand_in
+        assert stand_in.startswith("-----BEGIN PRIVATE KEY-----")
+        (tmp_path / "app.pem").write_text(stand_in)
+        token = _node_run(tmp_path, g, _SHAREPOINT_TOKEN, svc.cafile, {
+            "SHAREPOINT_CERT_PATH": str(tmp_path / "app.pem"), "SHAREPOINT_TENANT_ID": TENANT,
+            "SHAREPOINT_CLIENT_ID": CLIENT,
+            "SHAREPOINT_BASE_URL": "https://haskap.sharepoint.com"})
+    finally:
+        svc.close()
+    assert token.startswith("eyJ")
+    (form,) = forms
+    assert form["client_assertion_type"] == \
+        "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"
+    sent = form["client_assertion"]
+    head = jwt.get_unverified_header(sent)
+    assert head["alg"] == "PS256" and head["x5t#S256"] == thumb
+    real_pub = serialization.load_pem_private_key(pem.encode(), None).public_key()
+    # (MSAL rounds its clock to the nearest second: a moment's leeway.)
+    claims = jwt.decode(sent, real_pub, algorithms=["PS256"], leeway=5,
+                        audience=f"https://login.microsoftonline.com/{TENANT}/oauth2/v2.0/token")
+    assert claims["iss"] == claims["sub"] == CLIENT
+    assert _last_record(g.gate, "login.microsoftonline.com")["accounts"] == ["sharepoint"]
+
+
+# promptfoo's Azure Blob Storage as an Entra app (azureBlob.ts: DefaultAzureCredential, whose
+# EnvironmentCredential reads AZURE_TENANT_ID, AZURE_CLIENT_ID and AZURE_CLIENT_SECRET).
+_ENTRA_TOKEN = """
+const { DefaultAzureCredential } = require("@azure/identity");
+(async () => {
+  const got = await new DefaultAzureCredential().getToken("https://storage.azure.com/.default");
+  process.stdout.write(got.token);
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+
+
+# An Entra app's client secret, through @azure/identity itself: its jail there holds a
+# placeholder; the client credentials grant reaches the token endpoint with the real secret.
+@_needs_node
+def test_an_entra_apps_client_secret_is_put_in_its_token_request(tmp_path, make_gate):
+    secret = "Qx8Q~REALsecret0123456789abcdefABCDEF.-_"
+    forms: list = []
+    svc = _AnyHttps(tmp_path, ["login.microsoftonline.com"], _login_answer(forms))
+    try:
+        g = make_gate({"azure-app": {"AZURE_TENANT_ID": TENANT, "AZURE_CLIENT_ID": CLIENT,
+                                     "AZURE_CLIENT_SECRET": secret}}, svc.port, svc.cafile)
+        ph = g.given["AZURE_CLIENT_SECRET"]
+        assert ph != secret and g.given["AZURE_TENANT_ID"] == TENANT
+        token = _node_run(tmp_path, g, _ENTRA_TOKEN, svc.cafile, {
+            "AZURE_TENANT_ID": TENANT, "AZURE_CLIENT_ID": CLIENT, "AZURE_CLIENT_SECRET": ph})
+    finally:
+        svc.close()
+    assert token.startswith("eyJ")
+    assert [f["client_secret"] for f in forms] == [secret]
+    assert _last_record(g.gate, "login.microsoftonline.com")["where"] == ["body"]
+
+
+# ---- HTTP/2 request bodies
+
+# A JSON body that takes the key, over HTTP/2 (a service whose client speaks it): the request is
+# read whole, the key put in its documented field, its content-length made again; the h2
+# library on both ends.
+def test_an_http2_request_body_takes_the_key_in_its_documented_field(tmp_path, make_gate,
+                                                                    monkeypatch):
+    import h2.config
+    import h2.connection
+    import h2.events
+    from cryptography.hazmat.primitives import serialization
+
+    host = "api.tavily.com"
+    monkeypatch.setitem(intercept.SERVICES, "tavily", intercept.Service(
+        (host,), body=("api_key",), h2=True))
+    ca_key, ca_name, ca = intercept._authority()
+    cafile = tmp_path / "h2-ca.pem"
+    cafile.write_bytes(ca.public_bytes(serialization.Encoding.PEM))
+    pem = tmp_path / "h2-leaf.pem"
+    pem.write_bytes(intercept._leaf(ca_key, ca_name, host))
+    sctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    sctx.load_cert_chain(pem)
+    sctx.set_alpn_protocols(["h2"])
+    lsock = socket.create_server(("127.0.0.1", 0))
+    got = {}
+
+    def serve():
+        c, _ = lsock.accept()
+        t = sctx.wrap_socket(c, server_side=True)
+        conn = h2.connection.H2Connection(h2.config.H2Configuration(client_side=False))
+        conn.initiate_connection()
+        t.sendall(conn.data_to_send())
+        body = b""
+        while True:
+            data = t.recv(65536)
+            if not data:
+                return
+            for e in conn.receive_data(data):
+                if isinstance(e, h2.events.RequestReceived):
+                    got["headers"] = dict(e.headers)
+                elif isinstance(e, h2.events.DataReceived):
+                    body += e.data
+                    conn.acknowledge_received_data(e.flow_controlled_length, e.stream_id)
+                elif isinstance(e, h2.events.StreamEnded):
+                    got["body"] = body
+                    conn.send_headers(e.stream_id, [(":status", "200"),
+                                                    ("content-length", "2")])
+                    conn.send_data(e.stream_id, b"ok", end_stream=True)
+            t.sendall(conn.data_to_send())
+
+    threading.Thread(target=serve, daemon=True).start()
+    try:
+        g = make_gate({"tavily": {"TAVILY_API_KEY": TAVILY}}, lsock.getsockname()[1], cafile)
+        ph = g.given["TAVILY_API_KEY"]
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        s.connect(str(g.gate.path))
+        s.sendall(f"CONNECT {host}:443 HTTP/1.1\r\nHost: {host}:443\r\n\r\n".encode())
+        head = b""
+        while b"\r\n\r\n" not in head:
+            head += s.recv(1)
+        cctx = ssl.create_default_context(cafile=g.ca)
+        cctx.set_alpn_protocols(["h2"])
+        t = cctx.wrap_socket(s, server_hostname=host)
+        assert t.selected_alpn_protocol() == "h2"
+        conn = h2.connection.H2Connection(h2.config.H2Configuration(client_side=True))
+        conn.initiate_connection()
+        body = json.dumps({"api_key": ph, "query": ph}).encode()
+        conn.send_headers(1, [(":method", "POST"), (":path", "/search"), (":scheme", "https"),
+                              (":authority", host), ("content-type", "application/json"),
+                              ("content-length", str(len(body)))])
+        conn.send_data(1, body[:10])
+        conn.send_data(1, body[10:], end_stream=True)
+        t.sendall(conn.data_to_send())
+        status, answer = None, b""
+        while status is None or not answer:
+            data = t.recv(65536)
+            if not data:
+                break
+            for e in conn.receive_data(data):
+                if isinstance(e, h2.events.ResponseReceived):
+                    status = dict(e.headers)[b":status"]
+                elif isinstance(e, h2.events.DataReceived):
+                    answer += e.data
+            t.sendall(conn.data_to_send())
+        t.close()
+    finally:
+        lsock.close()
+    assert status == b"200" and answer == b"ok"
+    sent = json.loads(got["body"])
+    assert sent == {"api_key": TAVILY, "query": ph}
+    assert got["headers"][b"content-length"] == str(len(got["body"])).encode()
+    rec = _last_record(g.gate, host)
+    assert rec["path"] == "/search" and "body" in rec["where"]
+
+
+# ---- OMERO: ZeroC Ice's Glacier2 login
+
+OMERO_PW = "omeroREALpassword-0123456789"
+
+
+# Returns: The Python of Scientific Skills' omero environment (omero-py on ZeroC IcePy 3.6.5),
+#   where ./setup.sh installed it; None when it is not here.
+def _icepy() -> str | None:
+    from tests.support.claude_fixture import toolchains_root
+
+    for py in sorted(Path(toolchains_root()).glob("entries/scientific-skills/*/envs/omero/bin/"
+                                                   "python")):
+        import subprocess
+
+        if subprocess.run([str(py), "-c", "import Ice, Glacier2"], capture_output=True,
+                          check=False).returncode == 0:
+            return str(py)
+    return None
+
+
+# A Glacier2 router standing in for an OMERO server (TLS with a certificate of its own, as an
+# OMERO server's is self-signed): ValidateConnection first, then each request recorded and
+# answered with a null session proxy.
+class _Glacier2(_Svc):
+
+    def __init__(self, tmp: Path, host: str) -> None:
+        self.requests: list[bytes] = []
+        super().__init__(tmp, [host])
+
+    def _one(self, c):
+        try:
+            t = self.ctx.wrap_socket(c, server_side=True)
+            t.sendall(b"IceP\x01\x00\x01\x00\x03\x00" + struct.pack("<i", 14))
+            f = t.makefile("rb")
+            while True:
+                head = f.read(14)
+                if len(head) < 14:
+                    return
+                body = f.read(struct.unpack("<i", head[10:14])[0] - 14)
+                if head[8] == 4:                    # CloseConnection: closed, as Ice does
+                    return t.close()
+                if head[8] != 0:
+                    continue
+                self.requests.append(head + body)
+                reply = body[:4] + b"\x00" + struct.pack("<i", 8) + b"\x01\x01\x00\x00"
+                t.sendall(b"IceP\x01\x00\x01\x00\x02\x00" + struct.pack("<i", 14 + len(reply))
+                          + reply)
+        except (OSError, ssl.SSLError):
+            pass
+
+
+# A transparent jail's forwarder (harness.runtime.netjail_forward) for one connection's
+# address: each connection to this listener asks the gate for ``address``:``port`` with the name
+# its look-up gave beside it (X-Haskap-Name), then is piped.
+class _Transparent:
+
+    def __init__(self, gate_path, address: str, port: int, name: str) -> None:
+        self.gate_path, self.ask = str(gate_path), (
+            f"CONNECT {address}:{port} HTTP/1.1\r\nHost: {address}:{port}\r\n"
+            f"X-Haskap-Name: {name}\r\n\r\n").encode()
+        self.srv = socket.create_server(("127.0.0.1", 0))
+        self.port = self.srv.getsockname()[1]
+        threading.Thread(target=self._accept, daemon=True).start()
+
+    def _accept(self):
+        from harness.entries.intercept import _splice
+
+        while True:
+            try:
+                c, _ = self.srv.accept()
+            except OSError:
+                return
+            up = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            up.connect(self.gate_path)
+            up.sendall(self.ask)
+            got = b""
+            while b"\r\n\r\n" not in got:
+                got += up.recv(1)
+            threading.Thread(target=_splice, args=(c, up), daemon=True).start()
+
+    def close(self):
+        self.srv.close()
+
+
+# omero-py's own Ice runtime (IcePy 3.6.5, the jail's client there; its jail's network the
+# public web's, transparent) signs in to the Glacier2 router with the placeholder through the
+# gate; the router here receives createSession with the real password, the message's framing
+# made again.
+@pytest.mark.parametrize("field", ["OMERO_PASSWORD", "OMERO_SESSION_KEY"])
+def test_omeros_glacier2_login_takes_the_password_here(tmp_path, make_gate, field):
+    import subprocess
+
+    from harness.entries import key_wire
+
+    py = _icepy()
+    if py is None:
+        pytest.skip("Scientific Skills' omero environment (IcePy) is not installed here")
+    host = "omero.example.org"
+    router = _Glacier2(tmp_path, host)
+    fwd = None
+    try:
+        g = make_gate({"omero": {"OMERO_HOST": host, "OMERO_USER": "alice", field: OMERO_PW}},
+                      router.port, router.cafile)
+        ph = g.given[field]
+        assert ph != OMERO_PW
+        fwd = _Transparent(g.gate.path, "203.0.113.7", 4064, host)
+        user = "alice" if field == "OMERO_PASSWORD" else ph
+        script = (
+            "import sys, Ice, Glacier2\n"
+            "d = Ice.InitializationData(); d.properties = Ice.createProperties()\n"
+            "for k, v in (('Ice.Plugin.IceSSL', 'IceSSL:createIceSSL'),"
+            " ('IceSSL.VerifyPeer', '0'), ('Ice.Default.Timeout', '20000')):\n"
+            "    d.properties.setProperty(k, v)\n"
+            "ic = Ice.initialize(d)\n"
+            f"r = Glacier2.RouterPrx.uncheckedCast(ic.stringToProxy("
+            f"'OMERO.Glacier2/router:ssl -p {fwd.port} -h 127.0.0.1'))\n"
+            "print(r.createSession(sys.argv[1], sys.argv[2], {'omero.agent': 'OMERO.py'}))\n"
+            "ic.destroy()\n")
+        done = subprocess.run([py, "-I", "-c", script, user, ph], capture_output=True,
+                              text=True, timeout=60, check=False)
+    finally:
+        if fwd is not None:
+            fwd.close()
+        router.close()
+    assert done.returncode == 0 and done.stdout.strip() == "None", done.stderr[-2000:]
+    (msg,) = router.requests
+    seen = []
+    key_wire.ice_login(msg[:14], msg[14:], lambda text, how: seen.append(text) or text)
+    want = ["alice", OMERO_PW] if field == "OMERO_PASSWORD" else [OMERO_PW, OMERO_PW]
+    assert seen == want and ph.encode() not in msg
+    assert b"omero.agent" in msg and struct.unpack("<i", msg[10:14])[0] == len(msg)
+    rec = _last_record(g.gate, host)
+    assert rec["method"] == "ICE" and rec["accounts"] == ["omero"]

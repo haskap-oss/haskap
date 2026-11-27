@@ -499,14 +499,19 @@ def test_a_steps_machine_modifier_places_only_that_step():
 def test_this_pcs_image_is_built_once_on_first_use_without_network_after(tmp_path):
     t = placement.Target(remote="this-pc", project=None)
     asked: list[list[str]] = []
-    have = {"image": False}
+    have = {"image": False, "pin": ""}
 
     def call(args, input=None, timeout=None):
         asked.append(list(args))
         if args[:2] == ["image", "info"] and not have["image"]:
             raise incus.IncusError("not found")
+        if args[:2] == ["image", "get-property"]:
+            if not have["pin"]:
+                raise incus.IncusError("Property not found")
+            return subprocess.CompletedProcess(args, 0, have["pin"] + "\n", "")
         if args[0] == "publish":
             have["image"] = True
+            have["pin"] = args[-1].split("=", 1)[1]
         out = "pool1,dir,,CREATED\n" if args[:2] == ["storage", "list"] else ""
         return subprocess.CompletedProcess(args, 0, out, "")
 
@@ -515,15 +520,73 @@ def test_this_pcs_image_is_built_once_on_first_use_without_network_after(tmp_pat
     assert kinds == ["storage", "image", "launch", "exec", "stop", "publish", "delete"]
     assert asked[2][1] == "images:debian/13" and "--user" not in asked[3]
     assert asked[5][asked[5].index("--alias") + 1] == "haskap-base"
+    # The image keeps the pin of what it holds (PREPARE's content).
+    assert asked[5][-1] == f"user.haskap.prepare={placement.PREPARE_PIN}"
     assert "sudo" not in json.dumps(asked)
     asked.clear()
     placement.ensure_local_image(t, call)
-    assert [a[0] for a in asked] == ["image"]          # built once
+    assert [a[:2] for a in asked] == [["image", "info"], ["image", "get-property"]]  # built once
     # Its steps' instances there have no profile (so no network device), only a root disk.
     create = placement.Instance(t, "hx-1").create_calls(memory_mb=512)[0]
     assert create[create.index("--storage") + 1] == "pool1" and "--no-profiles" in create
-    # A machine's image is its setup script's: nothing is built there.
+    # A machine's image is its setup script's: nothing is built there, its pin only read.
     asked.clear()
     placement.ensure_local_image(placement.Target(remote="m-1", project="haskap",
                                                   machine=_machine()), call)
-    assert asked == []
+    assert asked == [["image", "get-property", "m-1:haskap-base", "user.haskap.prepare",
+                      "--project", "haskap"]]
+
+
+# An image made before PREPARE changed (an already built haskap-base without git): on this PC
+# it is made again at its next use, said in the log, and the older image deleted once the new
+# one has its alias; on a machine it is refused with why until the machine is set up again,
+# whose script stores the same pin as this PC's.
+def test_an_image_made_before_prepare_changed_is_made_again(tmp_path, caplog):
+    import logging
+    import re
+
+    t = placement.Target(remote="this-pc", project=None, pool="pool1")
+    asked: list[list[str]] = []
+    pins = {"this-pc:haskap-base": "", "m-1:haskap-base": "0123456789abcdef"}
+
+    def call(args, input=None, timeout=None):
+        asked.append(list(args))
+        if args[:2] == ["image", "info"]:
+            return subprocess.CompletedProcess(args, 0, "Fingerprint: f00d\nSize: 1MiB\n", "")
+        if args[:2] == ["image", "get-property"]:
+            if not pins.get(args[2]):
+                raise incus.IncusError("Property not found")
+            return subprocess.CompletedProcess(args, 0, pins[args[2]] + "\n", "")
+        if args[0] == "publish":
+            pins["this-pc:haskap-base"] = args[-1].split("=", 1)[1]
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+    with caplog.at_level(logging.WARNING, logger="harness.machines.placement"):
+        placement.ensure_local_image(t, call)
+    kinds = [a[0] if a[0] != "image" else " ".join(a[:2]) for a in asked]
+    assert kinds == ["image info", "image get-property", "launch", "exec", "stop", "publish",
+                     "delete", "image delete"], kinds
+    assert "--reuse" in asked[5] and asked[-1][2] == "this-pc:f00d"
+    assert "made again" in caplog.text and "git" in caplog.text
+    assert pins["this-pc:haskap-base"] == placement.PREPARE_PIN
+    asked.clear()
+    placement.ensure_local_image(t, call)
+    assert [a[0] for a in asked] == ["image", "image"]       # now current: nothing built
+    # A machine's: refused with why, nothing made there.
+    m = placement.Target(remote="m-1", project="haskap", machine=_machine())
+    with pytest.raises(remote.RemoteRefused, match="Lab box.*set the machine up again"):
+        placement.ensure_local_image(m, call)
+    pins["m-1:haskap-base"] = ""
+    with pytest.raises(remote.RemoteRefused, match="older Haskap setup"):
+        placement.ensure_local_image(m, call)
+    pins["m-1:haskap-base"] = placement.PREPARE_PIN
+    placement.ensure_local_image(m, call)
+    # The machine's script pins the same, and installs what PREPARE installs.
+    script = (Path(__file__).resolve().parents[2] / "adapters/_shared/machines/"
+              "prepare_incus.sh").read_text()
+    assert re.search(r'^PREPARE_PIN="([0-9a-f]{16})"$', script, re.M).group(1) \
+        == placement.PREPARE_PIN
+    pkgs = re.search(r"--no-install-recommends (.*?) &&", placement.PREPARE).group(1).split()
+    there = re.search(r"--no-install-recommends ([^&]*?)\s*&&", script.replace("\\\n", " "))
+    assert there and there.group(1).split() == pkgs
+    assert 'user.haskap.prepare="$PREPARE_PIN"' in script and "--reuse" in script

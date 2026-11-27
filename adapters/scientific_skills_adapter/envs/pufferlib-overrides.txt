@@ -1,0 +1,4 @@
+# adapters/scientific_skills_adapter/envs/pufferlib-overrides.txt
+# Purpose: The packages of pufferlib.in published only as source, kept out of the wheel lock and built from their archives instead (pufferlib.builds).
+# Used by: maintainers, when a pin moves.
+gym ; sys_platform == "never"

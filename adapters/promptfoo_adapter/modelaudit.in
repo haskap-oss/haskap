@@ -1,0 +1,1 @@
+modelaudit[h5,onnx,safetensors,dill,sevenzip,flax,joblib,tflite]==0.2.54

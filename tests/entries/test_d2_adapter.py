@@ -62,12 +62,13 @@ class _NoGrant:
 # Returns: The context of a run of D2's render entry point over ``workspace`` with
 #   ``inputs``, its folders under ``run_dir``.
 def _ctx(workspace: Path, run_dir: Path, inputs: dict[str, Path],
-         installed: Path | None = None) -> RunContext:
+         installed: Path | None = None, point: str = "render") -> RunContext:
     entry = registry.entries()["d2"]
     out, scratch = run_dir / "out", run_dir / "scratch"
     for d in (out, scratch):
         d.mkdir(parents=True, exist_ok=True)
-    return RunContext(entry=entry, entry_point=entry.manifest.entry_points[0],
+    return RunContext(entry=entry, entry_point=next(p for p in entry.manifest.entry_points
+                                                    if p.id == point),
                       install_dir=installed or install.installed(entry) or run_dir,
                       workspace=workspace, outputs_dir=out, scratch=scratch, inputs=inputs,
                       connection="api_key", model="", proxy_port=broker.PROXY_PORT,
@@ -79,9 +80,9 @@ def _ctx(workspace: Path, run_dir: Path, inputs: dict[str, Path],
 # outputs collected and checked, the adapter's reading of its exit.
 # Returns: (the Outcome, the outputs folder).
 def render(workspace: Path, run_dir: Path, inputs: dict[str, Path] | None = None, *,
-           make_gate=None):
+           make_gate=None, point: str = "render"):
     entry = registry.entries()["d2"]
-    ctx = _ctx(workspace, run_dir, dict(inputs or {}))
+    ctx = _ctx(workspace, run_dir, dict(inputs or {}), point=point)
     runner = entry_run.load_runner(entry)
     plan = runner.prepare(ctx)
     ptmp = Path(tempfile.mkdtemp(prefix="hxd2-", dir="/tmp"))
@@ -133,15 +134,18 @@ def test_its_manifest_calls_no_model_and_draws_typed_pictures():
     assert set(m.models.connections.values()) == {"unsupported"}
     assert m.controls["risky_commands"] == "no-commands"
     assert m.controls["search"] == "blocked"
-    assert m.network.hosts == ("icons.terrastruct.com",)
+    # The images its diagrams name by URL, on any public page (its icon library among them).
+    assert m.network.web == "public" and m.network.hosts == ()
     assert m.sandbox.workspace == "ro"
     assert m.install.method == "release" and m.install.program == "bin/d2"
     assert sorted(m.install.release) == ["darwin-arm64", "darwin-x64", "linux-arm64",
                                          "linux-x64"]
     assert all("/v0.9.0/" in d.url for d in m.install.release.values())
-    (point,) = m.entry_points
+    point, fmt, validate = m.entry_points
+    assert (fmt.id, fmt.workspace, [o.kind for o in fmt.outputs]) == ("fmt", "rw", ["files"])
+    assert (validate.id, [o.kind for o in validate.outputs]) == ("validate", ["data"])
     assert [(o.name, o.kind) for o in point.outputs] == [
-        ("svg", "image"), ("png", "image"), ("summary", "data")]
+        ("svg", "image"), ("png", "image"), ("more", "data"), ("summary", "data")]
     # The picture kind holds exactly the formats it writes, and a workflow step may declare
     # it (Haskap's own "diagram" kind is only Haskap's).
     assert {"svg", "png"} <= set(artifacts.get("image").formats)
@@ -231,7 +235,7 @@ def test_it_draws_every_source_as_svg_and_png_and_each_board_of_a_layered_one(tm
     assert svg.lstrip().startswith("<?xml") and "<svg" in svg and 'data-d2-version="v0.9.0"' in svg
     assert (out / "diagrams" / "system.png").read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
     kinds = sorted({(o.name, o.kind) for o in outcome.outputs})
-    assert kinds == [("png", "image"), ("summary", "data"), ("svg", "image")]
+    assert kinds == [("more", "data"), ("png", "image"), ("summary", "data"), ("svg", "image")]
     assert len([o for o in outcome.outputs if o.name == "svg"]) == 3
     rows = {r["source"]: r for r in _summary(out)["diagrams"]}
     assert rows["system.d2"]["status"] == "rendered"
@@ -310,3 +314,67 @@ def test_it_draws_an_icon_from_its_library_through_exactly_its_host(tmp_path):
     assert "elsewhere.d2: not drawn" in "\n".join(outcome.problems)
     assert gates[0].reached() == ["icons.terrastruct.com:443"]
     assert "example.com:443" in gates[0].refused()
+
+
+
+# Its other formats (PDF, PowerPoint, ASCII art) and its options, from the task's lines.
+def test_its_formats_and_options_come_from_the_task(tmp_path):
+    import dataclasses
+
+    from adapters.d2_adapter import runner
+    from tests.entries.test_sbom_config_doc_entries import _ctx
+
+    ctx = _ctx("d2", tmp_path, task="formats: svg, pdf, pptx, txt\nd2: --layout elk --sketch\n")
+    (ctx.workspace / "a.d2").write_text("x -> y\n")
+    argv = list(runner.RUNNER.prepare(ctx).argv)
+    assert argv[argv.index("--formats") + 1] == "svg,pdf,pptx,txt"
+    assert "--opt=--layout" in argv and "--opt=elk" in argv and "--opt=--sketch" in argv
+    (tmp_path / "task.md").write_text("formats: bmp\n")
+    with pytest.raises(ValueError, match="draws"):
+        runner.RUNNER.prepare(ctx)
+    (tmp_path / "task.md").write_text("d2: --watch\n")
+    with pytest.raises(ValueError, match="Haskap sets"):
+        runner.RUNNER.prepare(dataclasses.replace(ctx))
+
+
+@needs_d2
+def test_it_draws_a_pdf_and_ascii_art_when_the_task_asks(tmp_path):
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "flow.d2").write_text("web -> api\n")
+    task = tmp_path / "task.md"
+    task.write_text("formats: pdf, txt\n")
+    outcome, out, _ = render(ws, tmp_path, {"task": task})
+    assert outcome.status == "completed", outcome
+    assert (out / "diagrams" / "flow.pdf").read_bytes()[:5] == b"%PDF-"
+    art = (out / "diagrams" / "flow.txt").read_text()
+    assert "web" in art and "api" in art
+
+
+# Its formatter (`d2 fmt`) rewrites the working copy's sources in place as it lays them out;
+# its validator (`d2 validate`) names each source that does not compile, in d2's words.
+@needs_d2
+def test_it_formats_the_working_copy_and_validates_each_source(tmp_path):
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "a.d2").write_text("x->y\n  z   :   {shape: circle}\n")
+    (ws / "sub").mkdir()
+    (ws / "sub" / "b.d2").write_text("p   ->   q\n")
+
+    def run(point):
+        shutil.rmtree(tmp_path / "out", ignore_errors=True)
+        return render(ws, tmp_path, point=point)
+
+    outcome, _out, _ = run("fmt")
+    assert outcome.status == "completed", outcome
+    assert (ws / "a.d2").read_text() == "x -> y\nz: {shape: circle}\n"
+    assert (ws / "sub" / "b.d2").read_text() == "p -> q\n"
+    (ws / "broken.d2").write_text("a -> {\n")
+    outcome, out, _ = run("validate")
+    assert outcome.status == "failed"
+    record = json.loads((out / "validate.json").read_text())
+    assert (record["sources"], record["valid"]) == (3, 2)
+    assert [p.split(":")[0] for p in outcome.problems] == ["broken.d2"]
+    (ws / "broken.d2").unlink()
+    outcome, out, _ = run("validate")
+    assert outcome.status == "completed", outcome

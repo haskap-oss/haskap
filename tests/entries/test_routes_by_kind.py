@@ -170,12 +170,14 @@ def _installed(entry_id: str) -> bool:
 
 # Returns: The entry that makes the run's requests (a pack's chosen host) and its RunContext.
 # The entry point whose requests are the model's, where the entry's first makes none.
-MODEL_POINT = {"pynguin": "generate-with-model"}
+MODEL_POINT = {"pynguin": "generate-with-model", "docling": "describe", "spec-kit": "workflow"}
 # A task an entry reads as settings, not prose.
 SETTINGS_TASK = {"auto-editor": "margin: 0.1s\n",
                  # The translators need the language to translate into, each as it reads it.
                  "videolingo": "target: French\n",
-                 "pdf-math-translate": "Translate it into French.\n"}
+                 "pdf-math-translate": "Translate it into French.\n",
+                 # ZAP's target: the person's own app.
+                 "zaproxy": "url: http://127.0.0.1:3000/\n"}
 # A minimal PDF (one empty page) for the entries that read one from the working copy.
 PDF = (b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n"
        b"2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n"
@@ -298,8 +300,12 @@ def check_cell(stand_in, tmp_path, monkeypatch, entry_id: str, route: str) -> No
         # Its client is pointed at the proxy with the grant token, never a provider key. (A
         # client of the Claude plan holds its own sign-in instead: no request of it passes the
         # proxy, so nothing is sent below.)
-        written = json.dumps(plan.env) + "".join(
-            f.read_text(errors="replace") for f in (tmp_path / "scratch").rglob("*")
+        # (An orchestrator's agent in a jail of its own holds its grant there: its jail's
+        # environment, its files beside the scratch.)
+        written = json.dumps(plan.env) + json.dumps(
+            [j.env for j in getattr(plan, "agent_jails", ()) or ()]) + "".join(
+            f.read_text(errors="replace") for d in ("scratch", "scratch.agents")
+            for f in (tmp_path / d).rglob("*")
             if f.is_file() and f.stat().st_size < 1 << 20)
         assert not any(k in written for k in (*KEYS.values(), PLAN_TOKEN)), (entry_id, route)
         if way == "native" and connection == "claude_sub":

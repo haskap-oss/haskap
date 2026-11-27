@@ -68,7 +68,8 @@ def test_its_parts_are_google_s_files_laid_out_as_sdkmanager_does():
     assert where["android-ndk-r27c-linux.zip"] == ("sdk/ndk/27.2.12479018", 1)
     assert where["platform-36_r02.zip"] == ("sdk/platforms", 0)
     assert where["OpenJDK17U-jdk_x64_linux_hotspot_17.0.21.1_2.tar.gz"] == ("jdk", 1)
-    assert set(m.install.release) == {"linux-x64"} and m.platforms == ("linux-x64",)
+    assert set(m.install.release) == {"linux-x64", "linux-arm64"}
+    assert m.platforms == ("linux-x64", "linux-arm64")
     # The debug keystore, made with the JDK's keytool when it is installed.
     (keystore,) = m.install.builds["linux-x64"]
     assert keystore.makes == ("debug.keystore",) and keystore.steps[0][0] == "keytool"
@@ -115,7 +116,7 @@ def _standin(root: Path) -> None:
 def test_game_dev_skills_uses_it_only_once_installed_and_accepted(tmp_path, monkeypatch):
     gamedev = registry.get("gamedev-skills")
     # Through Android Skills, which brings the SDK (its card is where it is installed).
-    assert gamedev.manifest.pack.companions == ("android-skills",)
+    assert gamedev.manifest.pack.companions[0] == "android-skills"
     # Never needed: Game Dev Skills stays in main.
     assert areas.area(gamedev.manifest) == areas.MAIN
     taken = [("--symlink", "/x/java", f"{packs.TOOLS_INSIDE}/java")]
@@ -198,3 +199,76 @@ def test_the_jail_exports_a_tiny_godot_project_to_a_signed_debug_apk(tmp_path, m
     assert "ANDROID_HOME=/" in proc.stdout
     assert "CN=Android Debug" in proc.stdout, proc.stdout[-2000:]
     assert (tmp_path / "run" / "ws" / "game" / "build" / "berries.apk").stat().st_size > 1 << 20
+
+
+# On Linux arm64: Google's own x86-64 files, the same as on x86-64, run through Debian's
+# qemu-x86_64 with Debian's amd64 libraries as their root (QEMU_LD_PREFIX), Temurin's arm64
+# JDK, and the same debug keystore build.
+def test_on_arm64_it_runs_google_s_x86_64_files_through_a_pinned_qemu():
+    m = _sdk().manifest
+    i = m.install
+    assert set(m.platforms) == {"linux-x64", "linux-arm64"}
+    assert registry.get("android-skills").manifest.platforms == ("linux-x64", "linux-arm64")
+    assert i.release["linux-arm64"] == i.release["linux-x64"]
+    google = [d for d in i.extra["linux-x64"] if d.url.startswith("https://dl.google.com/")]
+    arm = i.extra["linux-arm64"]
+    assert google and google == [d for d in arm if d.url.startswith("https://dl.google.com/")]
+    (jdk,) = [d for d in arm if d.to == "jdk"]
+    assert "jdk_aarch64_linux_hotspot_17.0.21.1_2" in jdk.url
+    debs = {d.url.rsplit("/", 1)[1]: d for d in arm if d.unpack == "deb"}
+    assert set(debs) == {
+        "qemu-user_10.0.13+ds-0+deb13u1_arm64.deb", "libc6_2.41-12+deb13u5_amd64.deb",
+        "libgcc-s1_14.2.0-19_amd64.deb", "libstdc++6_14.2.0-19_amd64.deb",
+        "gcc-14-base_14.2.0-19_amd64.deb", "zlib1g_1.3.dfsg+really1.3.1-1+deb13u1_amd64.deb"}
+    assert all(d.url.startswith("https://deb.debian.org/debian/pool/main/") and d.size
+               for d in debs.values())
+    qemu = debs["qemu-user_10.0.13+ds-0+deb13u1_arm64.deb"]
+    assert (qemu.to, qemu.strip) == ("x86-64", 2) and "usr/bin/qemu-x86_64" in qemu.only
+    assert all(d.to == "x86-64/root" and d.strip == 1 for n, d in debs.items() if n != qemu.url
+               .rsplit("/", 1)[1])
+    assert i.emulators == {"linux-arm64": {"x86_64": "x86-64/qemu-x86_64"}}
+    assert m.pack.env["QEMU_LD_PREFIX"] == "{install}/x86-64/root"
+    assert i.builds["linux-arm64"] == i.builds["linux-x64"]
+
+
+# The jail of a pack whose vendor program has an emulator for this computer's platform (Android
+# Skills' SDK on Linux arm64) is started by binfmt_jail with it; never on Linux x86-64, and never
+# from an installation that does not hold it.
+def test_its_emulator_is_given_to_android_skills_jail_on_arm64_only(tmp_path, monkeypatch):
+    inst = tmp_path / "sdk"
+    (inst / "x86-64").mkdir(parents=True)
+    (inst / "x86-64" / "qemu-x86_64").write_text("")
+    skills = registry.get("android-skills")
+    monkeypatch.setattr(install, "installed",
+                        lambda e: inst if e.id == "android-sdk" else None)
+    monkeypatch.setattr(install, "platform_key", lambda: "linux-arm64")
+    got = broker._emulators(skills, skills, None)
+    assert got == (("x86_64", str((inst / "x86-64" / "qemu-x86_64").resolve())),)
+    monkeypatch.setattr(install, "platform_key", lambda: "linux-x64")
+    assert broker._emulators(skills, skills, None) == ()
+    monkeypatch.setattr(install, "platform_key", lambda: "linux-arm64")
+    (inst / "x86-64" / "qemu-x86_64").unlink()
+    assert broker._emulators(skills, skills, None) == ()
+
+
+def test_an_emulating_jail_is_started_by_binfmt_jail_and_checked_as_a_jail(tmp_path):
+    from harness.runtime import binfmt_jail, confine_check, jail
+
+    if not shutil.which("bwrap"):
+        pytest.skip("no bubblewrap here")
+    layout = jail.JailSpec(chdir=tmp_path, emulate=(("x86_64", "/opt/q/qemu-x86_64"),),
+                           emulate_python="/usr/bin/python3")
+    argv = jail.argv(layout, ["true"], missing=RuntimeError("no bwrap"))
+    assert argv[:5] == ["/usr/bin/python3", "-I", binfmt_jail.__file__,
+                        "x86_64=/opt/q/qemu-x86_64", "--"]
+    assert Path(argv[5]).name == "bwrap" and argv[-2:] == ["--", "true"]
+    assert jail.argv(jail.JailSpec(chdir=tmp_path), ["true"], missing=RuntimeError())[0] \
+        == argv[5]
+    # What follows the launcher must be a jail like any other.
+    with pytest.raises(confine_check.ConfinementRefused):
+        confine_check.jailed(argv[:5] + ["/bin/sh", "-c", "true"])
+    # Debian's own registration of qemu-x86_64 (its binfmt.d), under Haskap's name.
+    assert binfmt_jail.entry("x86_64", "/q") == (
+        r":haskap-x86_64:M::\x7f\x45\x4c\x46\x02\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00"
+        r"\x02\x00\x3e\x00:\xff\xff\xff\xff\xff\xfe\xfe\xfc\xff\xff\xff\xff\xff\xff\xff\xff"
+        r"\xfe\xff\xff\xff:/q:POF")

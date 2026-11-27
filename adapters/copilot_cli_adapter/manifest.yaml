@@ -1,0 +1,133 @@
+# adapters/copilot_cli_adapter/manifest.yaml
+# GitHub Copilot CLI: GitHub's own terminal coding agent (github/copilot-cli), run as itself
+# through Haskap's pinned binary of it (config/toolchains.yaml ``copilot``, the same one the
+# Copilot plan's sign-in runs), unmodified. Its own custom-provider mode (its documented
+# COPILOT_PROVIDER_* settings, `copilot help providers-env`) sends its model requests to
+# Haskap's proxy as OpenAI Chat Completions: forwarded on a provider that speaks them,
+# translated on every other connection, and on the Copilot plan re-hosted there.
+# Non-free: the GitHub Copilot CLI License (its LICENSE.md, nonfree_upstream/copilot-cli):
+# installed and run as published, never copied or changed; Haskap downloads it from its
+# publisher.
+schema: 1
+id: copilot-cli
+name: GitHub Copilot CLI
+summary: >-
+  GitHub's terminal coding agent: it reads the repository, runs commands and edits files in
+  its working copy until the task is done, with its own skills, custom instructions and
+  context files.
+outcome: Runs any coding task or skill pack
+kind: host-agent
+shelf: software
+group: coding-agents
+upstream:
+  repo: https://github.com/github/copilot-cli
+  # The commit the tag v1.0.112 points to, the release of the pinned binary.
+  commit: a0d26c24bac920219dccbd39ee99632d67fe1cbe
+  tag: v1.0.112
+  licence: LicenseRef-GitHub-Copilot-CLI
+  licence_files: [LICENSE.md]
+  authors: GitHub, Inc.
+source:
+  path: nonfree_upstream/copilot-cli
+install:
+  # Haskap's pinned Copilot CLI (its npm package's native build, its binary's sha256 the one in
+  # GitHub's release); on Linux, x86-64 and arm64.
+  method: binary
+  toolchain: copilot
+entry_points:
+  - id: change
+    summary: Makes the change the task asks for in the working copy.
+    argv: [copilot, -p]
+    inputs:
+      - {name: task, kind: task}
+      # Files from the person's Library, read-only, outside the working copy
+      # (harness.record.library_inputs; harness.entries.run binds them and names each in
+      # the task).
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: change, kind: files}
+    timeout_s: 3600
+models:
+  # Its custom provider speaks OpenAI's Chat Completions (COPILOT_PROVIDER_TYPE openai,
+  # COPILOT_PROVIDER_WIRE_API completions): forwarded by Haskap's proxy on a provider that
+  # speaks it, translated for every other provider and plan (harness.providers.translation,
+  # harness.entries.rehost).
+  protocol: openai-chat
+  connections:
+    api_key: proxy
+    openrouter: proxy
+    local: proxy
+    claude_sub: rehost
+    chatgpt_sub: rehost
+    kimi_sub: rehost
+    glm_sub: rehost
+    copilot_sub: rehost
+network:
+  models: proxy-only
+  # Haskap's search and fetch, offered as its MCP servers when the run's settings allow them
+  # (adapters/_shared/web_tool.py); its own web tools are off in its offline mode.
+  search: haskap
+sandbox:
+  workspace: rw
+compute:
+  local: true
+  machine: true
+  # Haskap's pinned Copilot CLI is built for Linux (config/toolchains.yaml copilot).
+  platforms: [linux-x64, linux-arm64]
+  gpu: none
+  memory_mb: 2048
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search: recorded
+  # Its own PreToolUse hook (Haskap's check, in its user settings) before every shell
+  # command, which is refused unless allowed.
+  risky_commands: hooks
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R0
+  reasons:
+    - "Works in its sandbox on a copy of your project: every command it runs is checked first, and what it changes reaches your project only when you approve it."
+    - "Its model requests go through Haskap's proxy on your connection, never to GitHub: its offline mode is on, so it signs in to nothing and sends no telemetry, update check or session sync; its web searches and page reads are Haskap's, each recorded."
+    - "Its model grant (valid only for this run, revoked when it ends) never reaches a command or hook it runs: each runs in a Landlock domain of its own, without the grant. On a computer whose kernel cannot do that (Linux older than 5.19, or Landlock off), a command could read the grant from its process; the run records which protection applied."
+tests:
+  offline: [tests/entries/test_copilot_cli_adapter.py]
+  live: [api_key]
+# Its own steps, as this adapter runs it (`copilot -p`, its non-interactive prompt mode): one
+# agent; each turn is one model request, its tool calls run before the next; it ends when a
+# turn calls no tool (Haskap's timeout bounds it). It compacts its history when it is nearly
+# full.
+graph:
+  rows:
+    - id: think
+      label: Decide
+      steps:
+        - id: agent
+          kind: agent
+          label: Copilot CLI
+          note: One model request a turn
+          does: >-
+            Its agent reads the task and the session so far, with the last tools' results,
+            and decides its next tool calls, or answers when the task is done.
+    - id: act
+      label: Act
+      steps:
+        - id: shell
+          kind: tool
+          label: Shell
+          note: Runs commands
+          does: Runs a command in the working copy (tests, builds, git), each checked by Haskap first.
+        - id: files
+          kind: tool
+          label: Files
+          note: View, create, edit
+          does: Views files, searches them by name or content, edits part of one or creates a whole one.
+  loops:
+    - {id: turns, rows: [think, act], label: Turns until it calls no tool}
+  edges:
+    - {from: agent, to: [shell, files]}
+    - {from: shell, to: agent, back: true, label: "The results: its next turn"}
+    - {from: files, to: agent, back: true, label: "The results: its next turn"}
+    - {from: agent, to: end, label: When it answers with no tool call}

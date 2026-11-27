@@ -72,13 +72,13 @@ def test_an_exception_names_a_modifier_with_a_reason():
 
 
 def test_a_machine_per_step_follows_the_compute_contract():
-    # Penpot's stack is given only on this computer: its compute exceptions say why, here too.
+    # Penpot's stack is given on a machine too (harness.entries.remote): no exception.
     pp = registry.load_one("penpot").manifest
-    status, why = modifiers.support(pp, "machine", "api_key")
-    assert status == "exception" and "only on this computer" in why
-    # Claude Code on the Claude plan keeps its sign-in here; on an API key it goes anywhere.
+    assert modifiers.support(pp, "machine", "api_key") == ("supported", "")
+    # Claude Code on the Claude plan runs on a machine too (its requests relayed here, the
+    # sign-in never leaving this computer: harness.subscription.claude_relay).
     cc = registry.load_one("claude-code").manifest
-    assert modifiers.support(cc, "machine", "claude_sub")[0] == "exception"
+    assert modifiers.support(cc, "machine", "claude_sub") == ("supported", "")
     assert modifiers.support(cc, "machine", "api_key") == ("supported", "")
     assert modifiers.support(registry.load_one("gitleaks").manifest, "machine") == (
         "supported", "")

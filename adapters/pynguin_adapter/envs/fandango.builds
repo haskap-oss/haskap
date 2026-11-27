@@ -1,0 +1,14 @@
+# adapters/pynguin_adapter/envs/fandango.builds
+# Purpose: The fandango layer's dependencies PyPI publishes only as source
+#   (fandango-overrides.txt keeps them out of its wheel lock), each PyPI's archive by its
+#   sha256, built into a wheel in the install's jail with no network
+#   (harness.entries.py_source_build), their build requirements in fandango-build.lock:
+#   * py010parser 0.1.18 (BSD): fandango-fuzzer's parser of 010 Editor binary templates (pure
+#     Python);
+#   * accumulation-tree 0.6.4 (MIT): tdigest's red-black tree (a Cython extension);
+#   * pyudorandom 1.0.0 (MIT, its repository mewwts/pyudorandom; its archive names no
+#     licence): tdigest's pseudorandom ordering (pure Python).
+# Used by: adapters/pynguin_adapter/manifest.yaml (install.environments "fandango").
+https://files.pythonhosted.org/packages/5c/a9/9295a03da91d89cdac8059312a05f752c9465be897217d889681e91e117e/py010parser-0.1.18.tar.gz --hash=sha256:98238272a5f7d7c96cc7ce1ac1212e49655f462d91365a60b0f895f5d8b179a7
+https://files.pythonhosted.org/packages/ac/dc/4ffda8a22b6af3f41bcec07ddfebe723218976eaa016cefbc904634a4e85/accumulation_tree-0.6.4.tar.gz --hash=sha256:5f907667e4106b5ba140b6b871e1902eb2a93d429b92f8a9f7ddb2bee7704334
+https://files.pythonhosted.org/packages/13/14/6fc20ea903eda547d6a255e995f8d4a09fdc3cf8bfacb6f85e6d669bc259/pyudorandom-1.0.0.tar.gz --hash=sha256:f30a093a0170c15f9c7f87eb29f71f0f5fde995528b7c6dc4606d389e8c37755

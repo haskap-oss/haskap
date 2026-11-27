@@ -1,0 +1,13 @@
+# adapters/docling_adapter/overrides.txt
+# Purpose: Its ASR engine, openai-whisper, is published only as source: kept out of the wheel
+#   lock and built at install instead (source-builds.txt); and triton, which openai-whisper
+#   names for NVIDIA GPUs only (its CUDA timing kernels), is never installed: on the CPU
+#   Whisper falls back to its own code. webrtcvad, which Resemblyzer (its speaker
+#   diarization) needs, is published only as source too (source-builds.txt); and "typing",
+#   which Resemblyzer names, is the standard library's own module on Python 3.12 (its PyPI
+#   backport is for Python before 3.5).
+# Used by: requirements.in's compile command (--overrides overrides.txt).
+openai-whisper ; sys_platform == 'never'
+triton ; sys_platform == 'never'
+webrtcvad ; sys_platform == 'never'
+typing ; sys_platform == 'never'

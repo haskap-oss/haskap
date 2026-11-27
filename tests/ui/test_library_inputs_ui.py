@@ -38,13 +38,13 @@ PDF = b"%PDF-1.4\n% the weekly report\n%%EOF\n"
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 40
 # A plan whose one step is a scanner of the working copy: it reads no file it is given (a
 # coding agent, a host agent and their skill packs take any Library file).
-SCAN_ONLY = {**TASK, "title": "Check for secrets", "goal": "No secrets in the code",
-             "plan": [{"entry": "gitleaks", "entry_point": "scan", "does": "check for secrets"}],
+SCAN_ONLY = {**TASK, "title": "Score the tests", "goal": "Tests that catch changes",
+             "plan": [{"entry": "mutmut", "entry_point": "score", "does": "score the tests"}],
              "alternatives": []}
 TRANSLATE = {**TASK, "title": "Translate the report", "goal": "The report in French",
              "plan": [{"entry": "pdf-math-translate", "entry_point": "translate",
                        "does": "translate the report into French"},
-                      {"entry": "gitleaks", "entry_point": "scan", "does": "check for secrets",
+                      {"entry": "mutmut", "entry_point": "score", "does": "score the tests",
                        "uses": [1]}],
              "alternatives": []}
 

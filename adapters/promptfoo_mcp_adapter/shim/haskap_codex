@@ -1,0 +1,41 @@
+#!/bin/sh
+# adapters/promptfoo_mcp_adapter/shim/haskap_codex
+# (A copy of adapters/promptfoo_adapter/shim/haskap_codex.)
+# Purpose: The program promptfoo's openai:codex-sdk provider starts Codex through in the
+#   entry's jail (shim/haskap_node_preload.mjs gives the Codex SDK this path): the real Codex
+#   the SDK would run (HASKAP_CODEX_BIN), with the folder of programs it ships beside it
+#   (codex-path: its ripgrep) first on PATH as the SDK puts it, and the SDK's arguments with two
+#   changes:
+#   * its own flag that trusts the enabled hooks for this invocation, so Haskap's PreToolUse
+#     hook (the one hook it is given besides the config's own) runs before each shell command;
+#   * its sandbox is Haskap's jail: Codex's own (bubblewrap) cannot make the namespaces it
+#     needs inside a jail, so every command would fail; it is told danger-full-access, as
+#     Haskap's own Codex is (adapters/codex_adapter), while the jail keeps what it may reach to
+#     the run's own places (the working copy read-only, its scratch, outputs and home) and its
+#     network to the entry's way out.
+# Used by: adapters/promptfoo_mcp_adapter/shim/haskap_node_preload.mjs (Codex codexPathOverride).
+
+[ -n "$HASKAP_CODEX_BIN" ] || { echo "haskap_codex: no Codex to run" >&2; exit 127; }
+tools="$(dirname "$(dirname "$HASKAP_CODEX_BIN")")/codex-path"
+[ -d "$tools" ] && PATH="$tools:$PATH" && export PATH
+sub="$1"
+shift
+seen=""
+prev=""
+for a in "$@"; do
+  shift
+  was="$a"
+  if [ "$prev" = "--sandbox" ] || [ "$prev" = "-s" ]; then
+    a="danger-full-access"
+    seen=1
+  fi
+  case "$a" in
+    --sandbox=*) a="--sandbox=danger-full-access"; seen=1 ;;
+  esac
+  set -- "$@" "$a"
+  prev="$was"
+done
+if [ -z "$seen" ]; then
+  exec "$HASKAP_CODEX_BIN" "$sub" --dangerously-bypass-hook-trust --sandbox danger-full-access "$@"
+fi
+exec "$HASKAP_CODEX_BIN" "$sub" --dangerously-bypass-hook-trust "$@"

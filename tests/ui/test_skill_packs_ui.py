@@ -1,9 +1,7 @@
 # tests/ui/test_skill_packs_ui.py
 # Purpose: Skill packs made understandable and usable, in a real Chrome at 1280 px and 390 px, light
-#   and dark: a skill pack's View workflow has Use it (Ask Haskap to use it puts "Use <pack> to " in a
-#   new conversation's box, unsent, the cursor at its end; Make an agent with it and Add to a workflow
-#   open New agent and New workflow with the pack chosen); a pack not installed says so and offers
-#   Install first, its ways on once installed; New agent and New workflow open with Haskap's own
+#   and dark: a skill pack's View workflow has no Use it section; New agent and New workflow open
+#   with Haskap's own
 #   message at once, with no model request, naming the chosen pack, and a suggestion sends as the
 #   person's message; the Catalog's All · Agents · Skill packs keeps each shelf's groups and star
 #   order and is remembered by the browser (and works with storage closed); an agent of the
@@ -87,13 +85,11 @@ def _page(world, tmp_path, at="/#catalog", width=1280, height=900):
     return page
 
 
-# Opens entry eid's View workflow on the Catalog and waits for its Use it.
-def _use_it(page, eid: str) -> dict:
+# Opens entry eid's View workflow on the Catalog and waits for it.
+def _view(page, eid: str) -> dict:
     return page.js(f"""location.hash = '#catalog/{eid}';
-        await until(() => document.querySelector('[data-part=entry-workflow-sheet][data-entry="{eid}"] [data-part=catalog-use] button'), 15000);
-        const u = document.querySelector('[data-part=catalog-use]');
-        return {{text: u.innerText, buttons: [...u.querySelectorAll('button')].map(b => [b.dataset.part, b.innerText, b.disabled]),
-          overflow: document.documentElement.scrollWidth - innerWidth}}""")
+        await until(() => document.querySelector('[data-part=entry-workflow-sheet][data-entry="{eid}"] [data-part=catalog-entry]'), 15000);
+        return {{overflow: document.documentElement.scrollWidth - innerWidth}}""")
 
 
 # The opening on the new conversation's page, once drawn: whether the start page's heading, logo
@@ -121,100 +117,17 @@ def _reply(page, words: str) -> None:
     page.click("#send")
 
 
-# Use it on an installed pack: Ask Haskap to use it types "Use Premortem to " in a new conversation's
-# box (unsent, the cursor at its end); Make an agent with it opens New agent with Haskap's opening
-# naming Premortem at once, as an ordinary first message (no heading or cards), with no model
-# request; the person's reply is kept after Haskap's opening; Add to a workflow opens New workflow naming it.
-def test_use_it_on_an_installed_pack(world, tmp_path):
-    from harness.haskap_agents import planner
-
+# A skill pack's View workflow has no Use it section (removed: Haskap picks skills for plans by
+# itself, and New agent and New workflow on Agents and workflows start from a pack).
+def test_a_packs_view_workflow_has_no_use_it(world, tmp_path):
     page = _page(world, tmp_path)
     try:
-        use = _use_it(page, "premortem")
-        assert [b[0] for b in use["buttons"]] == ["catalog-use-ask", "catalog-use-agent", "catalog-use-workflow"]
-        assert [b[1] for b in use["buttons"]] == ["Ask Haskap to use it", "Make an agent with it", "Add to a workflow"]
-        assert not any(b[2] for b in use["buttons"]) and "isn’t installed" not in use["text"], use
-        page.click("[data-part=catalog-use-ask]")
-        ask = page.js("""await until(() => view.kind === 'none' && document.getElementById('input').value, 15000);
-            const i = document.getElementById('input');
-            return {value: i.value, at: [i.selectionStart, i.selectionEnd], focus: document.activeElement === i,
-              pop: !!document.querySelector('.modal.cat-pop'), hash: location.hash,
-              sent: window.__reqs.filter(r => r[0] === 'POST' && /\\/api\\/agents/.test(r[1]))}""")
-        assert ask["value"] == "Use Premortem to " and ask["at"] == [17, 17] and ask["focus"], ask
-        assert not ask["pop"] and not ask["sent"], ask
-        # Make an agent with it.
-        page.js("document.getElementById('input').value = ''; document.getElementById('input').dispatchEvent(new Event('input')); window.__reqs.length = 0; return 1")
-        _use_it(page, "premortem")
-        page.click("[data-part=catalog-use-agent]")
-        o = _opening(page)
-        assert not o["heading"] and not o["logo_hero"] and not o["cards"] and not o["steps"], o
-        assert o["who"] == "planner" and o["name"] == "Haskap" and o["logo"], o
-        assert o["text"].startswith("I'm Haskap. I can make an agent that uses Premortem."), o
-        assert len(o["ideas"]) == 3 and all("Premortem" in x for x in o["ideas"]), o["ideas"]
-        assert [r for r in o["reqs"] if "/api/agents/opening" in r[1]] == [["GET", "/api/agents/opening?for=agent&pack=premortem"]], o["reqs"]
-        assert not [r for r in o["reqs"] if r[0] == "POST"], o["reqs"]
-        assert world["made"] == [], "no model request before the person sends"
-        _reply(page, o["ideas"][0])
-        cid = page.js("""await until(() => view.kind === 'planner' && view.id, 30000); return view.id""")
-        sent = page.js("return window.__reqs.filter(r => r[0] === 'POST').map(r => r[1])")
-        assert "/api/agents/planner" in sent, sent
-        page.js("""await until(() => document.querySelectorAll('.np-msgs > .np-msg').length >= 2, 30000); return 1""")
-        conv = planner._load(planner.Planner, cid, None).doc
-        assert [m["who"] for m in conv["messages"][:2]] == ["planner", "person"]
-        # Kept as the server wrote it (Markdown); the page drew the same words.
-        kept = conv["messages"][0]["text"]
-        assert conv["messages"][0]["opening"] and kept.startswith("I'm Haskap. I can make an agent that uses Premortem.")
-        assert kept.endswith("\n".join("- " + x for x in o["ideas"])), kept
-        assert conv["messages"][1]["text"] == o["ideas"][0] and conv["pack"] == "premortem"
-        assert "The person chose the skill pack Premortem" in _told(world)
-        # Add to a workflow.
-        page.js("window.__reqs.length = 0; return 1")
-        _use_it(page, "premortem")
-        page.click("[data-part=catalog-use-workflow]")
-        w = _opening(page)
-        # GitHub connected and a repository chosen: no start steps under the opening.
-        assert not w["steps"], w
-        assert not w["heading"] and not w["cards"] and w["text"].startswith(
-            "I'm Haskap. A workflow is a set of steps you can run again. Each step is a project from the catalog, a skill pack, or one of your own agents. "
-            "I'll build it around Premortem"), w
-        assert all("Premortem" in x for x in w["ideas"]) and "Workflows tab" in w["hint"], w
-        assert not page.errors, page.errors
-    finally:
-        page.close()
-
-
-# Use it on a pack not installed: it says so with its size and offers Install first; the three ways
-# are off until it is installed, then on (the Catalog's own install, here a stand-in that installs).
-def test_use_it_on_a_pack_not_installed(world, monkeypatch, tmp_path):
-    from harness.entries import install_queue
-
-    def request(eid):
-        install_packs(monkeypatch, tmp_path / "now", {"premortem": {"premortem": PREMORTEM},
-                                                       eid: {"red-team-review": "# R\n"}})
-        return 200, {"entry": eid, "state": "installed"}
-
-    monkeypatch.setattr(install_queue, "request", request)
-    page = _page(world, tmp_path)
-    try:
-        use = _use_it(page, "plan-critique")
-        assert "Plan Critique isn’t installed yet" in use["text"] and "Install it first to use it." in use["text"], use
-        parts = {b[0]: b[2] for b in use["buttons"]}
-        assert parts == {"catalog-use-install": False, "catalog-use-ask": True, "catalog-use-agent": True,
-                         "catalog-use-workflow": True}, use
-        page.click("[data-part=catalog-use-install]")
-        after = page.js("""await until(() => !document.querySelector('[data-part=catalog-use-install]')
-              && document.querySelector('[data-part=catalog-use-ask]:not(:disabled)'), 15000);
-            const u = document.querySelector('[data-part=catalog-use]');
-            return {buttons: [...u.querySelectorAll('button')].map(b => [b.dataset.part, b.disabled]),
-              card: document.querySelector('[data-part=catalog-card][data-entry="plan-critique"]').dataset.installed}""")
-        assert after["buttons"] == [["catalog-use-ask", False], ["catalog-use-agent", False],
-                                    ["catalog-use-workflow", False]], after
-        assert after["card"] == "true", after
-        # A pack with no skills an agent can carry: Make an agent with it is off, said why.
-        marp = page.js("""location.hash = '#catalog/marp';
-            await until(() => document.querySelector('[data-part=entry-workflow-sheet][data-entry="marp"] [data-part=catalog-use-agent]'), 15000);
-            const b = document.querySelector('[data-part=catalog-use-agent]'); return [b.disabled, b.title]""")
-        assert marp[0] and "has no skills an agent can carry" in marp[1], marp
+        for eid in ("premortem", "plan-critique"):
+            got = page.js(f"""location.hash = '#catalog/{eid}';
+                await until(() => document.querySelector('[data-part=entry-workflow-sheet][data-entry="{eid}"] [data-part=catalog-entry]'), 15000);
+                const s = document.querySelector('[data-part=entry-workflow-sheet]');
+                return {{use: !!s.querySelector('[data-part=catalog-use]'), text: s.innerText}}""")
+            assert not got["use"] and "Ask Haskap to use it" not in got["text"], (eid, got)
         assert not page.errors, page.errors
     finally:
         page.close()
@@ -358,7 +271,7 @@ def test_help_has_a_skill_packs_topic(world, tmp_path):
               toc: [...document.querySelectorAll('[data-part=help-toc] a')].map(a => a.innerText)}""")
         assert got["title"] == "Skill packs" and "Skill packs" in got["toc"], got
         for words in ("A skill teaches an agent how to do one job", "searches every pack’s skills and picks",
-                      "Make an agent with it", "Add to a workflow", "Use it", "isn’t installed"):
+                      "New agent", "New workflow", "isn’t installed"):
             assert words in got["text"], words
         assert not page.errors, page.errors
     finally:
@@ -366,7 +279,7 @@ def test_help_has_a_skill_packs_topic(world, tmp_path):
 
 
 # Each place at 1280 px and 390 px, light and dark: the Catalog filtered to Skill packs, a pack's
-# Use it, New agent's opening and Help's topic; nothing scrolls sideways. Screenshots with
+# View workflow, New agent's opening and Help's topic; nothing scrolls sideways. Screenshots with
 # HASKAP_TEST_SHOTS.
 def test_skill_pack_places_at_each_size_light_and_dark(world, tmp_path):
     page = _page(world, tmp_path)
@@ -382,14 +295,14 @@ def test_skill_pack_places_at_each_size_light_and_dark(world, tmp_path):
                 assert page.js(OVERFLOW) <= 1, (scheme, width, "catalog")
                 if SHOTS.name:
                     page.shot(SHOTS / f"catalog-packs-{width}-{scheme}.png")
-                use = _use_it(page, "premortem")
-                assert use["overflow"] <= 1, (scheme, width, "use it")
+                use = _view(page, "premortem")
+                assert use["overflow"] <= 1, (scheme, width, "view workflow")
                 box = page.js("""const r = document.querySelector('.modal.cat-pop .sheet').getBoundingClientRect();
                     return [r.left, innerWidth - r.right]""")
                 assert box[0] >= 8 and box[1] >= 8, box
                 if SHOTS.name:
-                    page.shot(SHOTS / f"use-it-{width}-{scheme}.png")
-                page.click("[data-part=catalog-use-agent]")
+                    page.shot(SHOTS / f"view-workflow-{width}-{scheme}.png")
+                page.js("npStartAgent({pack: 'premortem'}); return 1")
                 o = _opening(page)
                 assert o["overflow"] <= 1, (scheme, width, "opening")
                 if SHOTS.name:

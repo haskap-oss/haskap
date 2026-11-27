@@ -57,7 +57,7 @@ def test_text_to_cad_is_a_sound_pack_on_claude_code_or_codex():
         e.source_dir / "LICENSE").read_text()
     assert e.source_refusal() == ""
     assert packs.problems(e) == []
-    assert m.pack.hosts == ("claude-code", "codex")
+    assert m.pack.hosts == ("claude-code", "codex", "opencode")
     for host in m.pack.hosts:
         assert m.controls == registry.get(host).manifest.controls
     assert m.risk.tier == "R1" == m.pack.tier

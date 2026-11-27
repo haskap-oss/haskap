@@ -17,6 +17,8 @@
 #   Completions (harness.entries.rehost: parse, to_chat, from_chat, encode).
 # * The Responses API on a provider that speaks only Messages (Codex on an Anthropic key): the
 #   same neutral form, its Chat Completions request then sent as Messages (both of the above).
+# * Google's Gemini API (Gemini CLI) on any provider but Gemini: the same neutral form, sent as
+#   Chat Completions (or then as Messages); on a Gemini API key it is Gemini's own route.
 
 from __future__ import annotations
 
@@ -26,8 +28,11 @@ from harness.providers import wire
 DIRECT, VIA_CHAT, VIA_MESSAGES = "direct", "chat", "messages"
 CHAT_PATH, MESSAGES_PATH, RESPONSES_PATH = "/chat/completions", "/v1/messages", "/responses"
 # The proxy path each entry client protocol (manifest models.protocol) sends to.
+# A Gemini client's path (its model is in the real one: /v1beta/models/<model>:<method>);
+# Gemini's own API serves it, every other provider translated.
+GEMINI_PATH = "/v1beta/models/gemini:generateContent"
 CLIENT_PATHS = {"openai-chat": CHAT_PATH, "anthropic-messages": MESSAGES_PATH,
-                "openai-responses": RESPONSES_PATH}
+                "openai-responses": RESPONSES_PATH, "gemini": GEMINI_PATH}
 
 
 # Returns: How a request a client sends to ``path`` reaches provider adapter ``a``: DIRECT
@@ -35,13 +40,19 @@ CLIENT_PATHS = {"openai-chat": CHAT_PATH, "anthropic-messages": MESSAGES_PATH,
 def way(a, path: str) -> str:
     if a is None:
         return ""
-    if a.protocol_for(path):
+    from harness.entries import rehost
+
+    gemini = rehost.protocol_of(path) == rehost.GEMINI
+    if gemini and a.id == "gemini":
+        # Gemini's own API (harness.runtime.gemini), on the Gemini API key.
+        return DIRECT
+    if not gemini and a.protocol_for(path):
         return DIRECT
     chat = a.protocol_for(CHAT_PATH) == wire.OPENAI_CHAT
     messages = a.protocol_for(MESSAGES_PATH) == wire.ANTHROPIC
     if path == CHAT_PATH:
         return VIA_MESSAGES if messages else ""
-    if path in (MESSAGES_PATH, RESPONSES_PATH):
+    if gemini or path in (MESSAGES_PATH, RESPONSES_PATH):
         # Chat Completions first: one translation, not two.
         return VIA_CHAT if chat else VIA_MESSAGES if messages else ""
     return ""

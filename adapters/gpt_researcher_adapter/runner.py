@@ -6,8 +6,11 @@
 #   grant (its search provider the retriever plugin "haskap": every search counted and
 #   recorded by Haskap, with no search limit; --report_source web, or hybrid with
 #   documents given too), else from local documents only (--report_source local, DOC_PATH,
-#   the retriever plugin that searches nothing), keyword ranking of passages instead of
-#   embeddings (CONTEXT_FILTER=keyword: no embeddings endpoint is needed), its three models the
+#   the retriever plugin that searches nothing), its passages ranked by keyword as its own
+#   default does without a Typesafe key (CONTEXT_FILTER=keyword), or by embeddings with a
+#   "context: embeddings" task line (its OpenAI-compatible embeddings, text-embedding-3-small,
+#   at Haskap's proxy's embeddings route: OpenAI's on an OpenAI API key, else Haskap's own
+#   embedding model; harness.runtime.embeddings), or not at all ("context: none"), its three models the
 #   run's model at Haskap's proxy with the run's grant token, its PDF and Word copies of the
 #   report (its md2pdf with WeasyPrint, and htmldocx, as its command line makes them), and every
 #   telemetry, tracing and model-map download off. Settings on the task's first lines
@@ -49,9 +52,28 @@ DOCUMENT_TYPES = frozenset({"pdf", "txt", "html", "htm", "md", "doc", "docx", "p
 # Its settings on the task's first lines, "name: value", and their defaults: its arXiv
 # retriever and its inline pictures off (as upstream), its PDF and Word copies on (as its
 # command line makes them).
-SETTINGS = {"arxiv": False, "images": False, "pdf": True, "docx": True}
-_SETTING = re.compile(r"^\s*(arxiv|images|pdf|docx)\s*:\s*(on|off|yes|no|true|false|google|"
-                      r"modelslab)\s*$", re.IGNORECASE)
+SETTINGS = {"arxiv": False, "images": False, "pdf": True, "docx": True,
+            "pubmed": False, "semantic-scholar": False, "openalex": False,
+            "report": "research_report", "tone": "objective", "domains": "",
+            "context": "keyword"}
+_SETTING = re.compile(r"^\s*(arxiv|images|pdf|docx|pubmed|semantic-scholar|openalex)\s*:\s*"
+                      r"(on|off|yes|no|true|false|google|modelslab)\s*$", re.IGNORECASE)
+_VALUE = re.compile(r"^\s*(report|tone|domains|context)\s*:\s*(\S.*?)\s*$", re.IGNORECASE)
+# How it ranks its passages (its CONTEXT_FILTER; jev needs Typesafe's key, which it has not).
+CONTEXTS = ("keyword", "embeddings", "none")
+# Its embeddings for "context: embeddings": its own OpenAI-compatible client ("custom", which
+# sends the texts, not token ids) at Haskap's proxy, its default model.
+EMBEDDING = "custom:text-embedding-3-small"
+# Its report types and tones (its cli.py's choices), and the keyless academic retrievers a
+# task may turn on with their hosts (gpt_researcher/retrievers/).
+REPORTS = ("research_report", "detailed_report", "resource_report", "outline_report",
+           "custom_report", "subtopic_report", "deep")
+TONES = ("objective", "formal", "analytical", "persuasive", "informative", "explanatory",
+         "descriptive", "critical", "comparative", "speculative", "reflective", "narrative",
+         "humorous", "optimistic", "pessimistic")
+ACADEMIC = {"pubmed": ("pubmed_central", ("eutils.ncbi.nlm.nih.gov", "www.ncbi.nlm.nih.gov")),
+            "semantic-scholar": ("semantic_scholar", ("api.semanticscholar.org",)),
+            "openalex": ("openalex", ("api.openalex.org",))}
 # Its picture providers (gpt_researcher/skills/image_generator.py): "google" (Gemini's image
 # models, through Haskap's Gemini route) or "modelslab" (ModelsLab's, on the person's own
 # account, its key read from a file of the run's scratch by the shim).
@@ -69,7 +91,19 @@ ARXIV_HOSTS = ("export.arxiv.org", "arxiv.org")
 def settings_of(text: str) -> tuple[str, dict]:
     lines = text.strip().splitlines()
     out: dict = dict(SETTINGS)
-    while lines and _SETTING.match(lines[0]):
+    while lines and (_SETTING.match(lines[0]) or _VALUE.match(lines[0])):
+        if _VALUE.match(lines[0]):
+            key, value = _VALUE.match(lines[0]).groups()
+            key = key.lower()
+            if key == "report" and value.lower() not in REPORTS:
+                raise ValueError(f"its report types are {', '.join(REPORTS)}")
+            if key == "tone" and value.lower() not in TONES:
+                raise ValueError(f"its tones are {', '.join(TONES)}")
+            if key == "context" and value.lower() not in CONTEXTS:
+                raise ValueError(f"context: is {', '.join(CONTEXTS)}")
+            out[key] = value if key == "domains" else value.lower()
+            lines = lines[1:]
+            continue
         key, value = (g.lower() for g in _SETTING.match(lines[0]).groups())
         on = value in ("on", "yes", "true", *IMAGE_PROVIDERS)
         if key == "images":
@@ -102,6 +136,11 @@ def _protocol(model: str) -> str:
 # gpt_researcher/context/select.py): one query beside the question itself, and the passages that
 # fit it best, so it stays quick and fits a small model's context.
 QUICK = "quick"
+# Its own web app (the app entry point: main.py's server) and its port.
+APP = "app"
+APP_PORT = 8000
+# Its multi-agent mode (multi_agents/: LangGraph).
+MULTI = "multi-agent"
 QUICK_SETTINGS = {"MAX_ITERATIONS": "1", "MAX_SEARCH_RESULTS_PER_QUERY": "5",
                   "KEYWORD_MAX_RESULTS": "12", "HASKAP_GPTR_ONCE": "1"}
 # The notes its retriever plugin keeps of the searches it made, in its scratch.
@@ -301,6 +340,15 @@ def _llm(ctx) -> tuple[str, dict[str, str]]:
 # Returns: The environment every run of it has: its folders, its retriever plugin and source, its
 #   three models at the proxy with the run's grant token, Haskap's search when the run has it, and
 #   every telemetry, tracing and download off.
+# Returns: Its passage ranking's settings for ``context`` (CONTEXTS): its CONTEXT_FILTER, and
+#   for embeddings its embedding client at Haskap's proxy with the grant token.
+def context_env(ctx, context: str) -> dict[str, str]:
+    if context != "embeddings":
+        return {"CONTEXT_FILTER": context}
+    return {"CONTEXT_FILTER": "embeddings", "EMBEDDING": EMBEDDING,
+            "OPENAI_BASE_URL": model_env.base_url(ctx), "OPENAI_API_KEY": ctx.proxy_token}
+
+
 def _env(ctx) -> dict[str, str]:
     llm, client_env = _llm(ctx)
     cache = ctx.scratch / "cache"
@@ -333,11 +381,15 @@ class _Runner:
     #   else over its documents.
     # Errors: ValueError without a task, or with neither web search nor documents to read.
     def prepare(self, ctx):
+        if ctx.entry_point.id == APP:
+            return self._app(ctx)
         task = ctx.inputs.get("task")
         if task is None:
             raise ValueError("GPT Researcher needs a question (the task)")
         if ctx.entry_point.id == QUICK:
             return self._quick(ctx, Path(task).read_text(encoding="utf-8").strip())
+        if ctx.entry_point.id == MULTI:
+            return self._multi(ctx, Path(task).read_text(encoding="utf-8"))
         question, settings = settings_of(Path(task).read_text(encoding="utf-8"))
         if not question:
             raise ValueError("the question is empty")
@@ -363,7 +415,9 @@ class _Runner:
         hosts = remote_hosts(servers)
         # Its arXiv retriever's hosts are its manifest's own (network.hosts): through its one
         # way out, like a remote MCP server's.
-        out_way = bool(hosts) or settings["arxiv"] or settings["images"] == "modelslab"
+        academic = [k for k in ACADEMIC if settings[k]]
+        out_way = bool(hosts) or settings["arxiv"] or settings["images"] == "modelslab" \
+            or bool(academic)
         accounts_file = None
         if settings["images"] == "modelslab":
             # ModelsLab's pictures on the person's own account: its key in a file of the run's
@@ -381,11 +435,14 @@ class _Runner:
                 json.dump({"MODELSLAB_API_KEY": key}, fh)
         argv = (str(python), str(HERE / "shim" / "haskap_gptr_main.py"), str(source / "cli.py"),
                 question,
-                "--report_type", "research_report", "--report_source", report_source,
-                "--tone", "objective", *(() if settings["pdf"] else ("--no-pdf",)),
+                "--report_type", settings["report"], "--report_source", report_source,
+                "--tone", settings["tone"],
+                *(("--query_domains", settings["domains"]) if settings["domains"] else ()),
+                *(() if settings["pdf"] else ("--no-pdf",)),
                 *(() if settings["docx"] else ("--no-docx",)))
         retrievers = ["haskap" if web else "haskap_none", *(["arxiv"] if settings["arxiv"]
-                                                             else [])]
+                                                             else []),
+                      *(ACADEMIC[k][0] for k in academic)]
         env = {
             **_env(ctx),
             # What it researches and how (gpt_researcher/config/variables/default.py).
@@ -393,7 +450,8 @@ class _Runner:
             **({"DOC_PATH": str(docs)} if docs is not None else {}),
             # Its MCP retriever, on the servers it was given (its documented default strategy,
             # "fast": one round of tool calls on the question), else off.
-            "CONTEXT_FILTER": "keyword", "MCP_STRATEGY": "fast" if servers else "disabled",
+            **context_env(ctx, settings["context"]),
+            "MCP_STRATEGY": "fast" if servers else "disabled",
             **({"HASKAP_GPTR_MCP": str(mcp_file), "HASKAP_SHARED": str(SHARED)}
                if mcp_file is not None else {}),
             # Its remote MCP servers and its arXiv retriever through its one way out (the
@@ -432,6 +490,93 @@ class _Runner:
 
     # Returns: The launch of its quick answer (shim/haskap_gptr_quick.py) on ``question``.
     # Errors: ValueError without a question or without web search.
+    # Returns: The launch of its own web app (main.py's FastAPI server, backend.server.app, with
+    #   its frontend) on APP_PORT, opened by the person from the run's page (Haskap's preview):
+    #   its researches on the run's model at the proxy, its retriever Haskap's search when the
+    #   run may search, the person's Library documents as its my-docs folder (its local
+    #   reports), what it writes (outputs/, logs/) in a working folder of the run's.
+    def _app(self, ctx):
+        import shutil
+
+        from harness.entries import install
+
+        work = ctx.scratch / "app"
+        docs = work / "my-docs"
+        docs.mkdir(parents=True, exist_ok=True)
+        lib = (ctx.inputs or {}).get("library")
+        if lib is not None:
+            src = Path(lib)
+            for p in ([src] if src.is_file() else sorted(src.rglob("*"))):
+                if p.is_file() and not p.is_symlink():
+                    shutil.copyfile(p, docs / p.name)
+        env = {**_env(ctx), "DOC_PATH": str(docs),
+               "RETRIEVER": "haskap" if ctx.search_token else "haskap_none",
+               "CONTEXT_FILTER": "keyword", "MCP_STRATEGY": "disabled",
+               "PYTHONPATH": f"{HERE / 'shim'}:{ctx.entry.source_dir}:"
+                             f"{ctx.entry.source_dir / 'backend'}"}
+        python = ctx.install_dir / "venv" / "bin" / "python"
+        interpreter = install.interpreter_root(ctx.install_dir)
+        return grant_env.guard_python(LaunchPlan(
+            argv=(str(python), "-m", "uvicorn", "backend.server.app:app", "--host", "127.0.0.1",
+                  "--port", str(APP_PORT)), env=env, chdir=work,
+            ro=(ctx.install_dir, ctx.entry.source_dir, HERE / "shim", ctx.workspace,
+                *((interpreter,) if interpreter else ())),
+            rw=(ctx.outputs_dir, ctx.scratch)))
+
+    # Returns: The launch of its multi-agent mode (shim/haskap_gptr_multi.py) on the task's
+    #   question: its own task.json with the question and the task's "sections: N",
+    #   "revisions: N", "guidelines: ..." (follow-guidelines on with any), "formats:
+    #   markdown,pdf,docx" in its place; its retriever Haskap's search; written into the
+    #   outputs folder.
+    # Errors: ValueError for an empty question, a value that is not one, or no web search.
+    def _multi(self, ctx, text: str):
+        import json
+        import re
+
+        from harness.entries import install
+
+        task: dict = {"include_human_feedback": False, "verbose": False}
+        words, guidelines = [], []
+        for line in text.splitlines():
+            m = re.match(r"^\s*(sections|revisions|guidelines?|formats)\s*:\s*(.+?)\s*$",
+                         line, re.I)
+            if not m:
+                words.append(line)
+                continue
+            key, value = m.group(1).lower(), m.group(2)
+            if key in ("sections", "revisions"):
+                if not value.isdigit() or not 1 <= int(value) <= 10:
+                    raise ValueError(f"{key}: is a whole number from 1 to 10")
+                task["max_sections" if key == "sections" else "max_plan_revisions"] = int(value)
+            elif key.startswith("guideline"):
+                guidelines.append(value)
+            else:
+                asked = {f.strip().lower() for f in value.split(",") if f.strip()}
+                if asked - {"markdown", "pdf", "docx"}:
+                    raise ValueError("formats: are markdown, pdf and docx")
+                task["publish_formats"] = {f: f in asked for f in ("markdown", "pdf", "docx")}
+        task["query"] = "\n".join(words).strip()
+        if not task["query"]:
+            raise ValueError("the question is empty")
+        task["guidelines"], task["follow_guidelines"] = guidelines, bool(guidelines)
+        if not ctx.search_token:
+            raise ValueError("its multi-agent research is on the web, and this run has no web "
+                             "search" + (f": {ctx.search_refusal}" if ctx.search_refusal else ""))
+        given = ctx.scratch / "multi-task.json"
+        given.parent.mkdir(parents=True, exist_ok=True)
+        given.write_text(json.dumps(task), encoding="utf-8")
+        env = {**_env(ctx), "REPORT_SOURCE": "web", "RETRIEVER": "haskap",
+               "CONTEXT_FILTER": "keyword", "MCP_STRATEGY": "disabled"}
+        python = ctx.install_dir / "venv" / "bin" / "python"
+        interpreter = install.interpreter_root(ctx.install_dir)
+        return grant_env.guard_python(LaunchPlan(
+            argv=(str(python), str(HERE / "shim" / "haskap_gptr_multi.py"),
+                  str(ctx.entry.source_dir), str(given), str(ctx.outputs_dir)),
+            env=env, chdir=ctx.outputs_dir,
+            ro=(ctx.install_dir, ctx.entry.source_dir, HERE / "shim", ctx.workspace,
+                *((interpreter,) if interpreter else ())),
+            rw=(ctx.outputs_dir, ctx.scratch)))
+
     def _quick(self, ctx, question: str):
         from harness.entries import install
 
@@ -495,6 +640,19 @@ class _Runner:
         if returncode != 0 or problems:
             return Outcome(status="failed", outputs=outputs, problems=problems,
                            detail=f"GPT Researcher exited with status {returncode}.")
+        if ctx.entry_point.id == MULTI:
+            if returncode == 0 and not problems and (ctx.outputs_dir / "report.md").is_file():
+                return Outcome(status="completed", outputs=outputs,
+                               detail="GPT Researcher's agents wrote their report.")
+            return Outcome(status="failed", outputs=outputs, problems=problems,
+                           detail=f"GPT Researcher's multi-agent research exited with status "
+                                  f"{returncode}.")
+        if ctx.entry_point.id == APP:
+            if not problems and returncode in (0, -15, 143):
+                return Outcome(status="completed", outputs=outputs,
+                               detail="GPT Researcher's web app was closed.")
+            return Outcome(status="failed", outputs=outputs, problems=problems,
+                           detail=f"GPT Researcher's web app exited with status {returncode}.")
         if ctx.entry_point.id == QUICK:
             return self._quick_outcome(ctx, outputs)
         report = next((o for o in outputs if o.name == "report"), None)

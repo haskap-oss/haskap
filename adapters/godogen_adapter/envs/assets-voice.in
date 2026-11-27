@@ -1,0 +1,23 @@
+# adapters/godogen_adapter/envs/assets-voice.in
+# Purpose: godogen_assets' voice part (qwen-tts: Qwen3-TTS 1.7B), its voice/requirements.txt as
+#   its voice/setup.sh installs it into voice/.venv (Python 3.12): torch 2.14.0 (PyPI's build,
+#   CUDA 13), soundfile and numpy at its tested versions; qwen-tts from git at its pinned commit
+#   (QwenLM/Qwen3-TTS 022e286b) is published only as source, so kept out of this lock
+#   (assets-voice-overrides.txt) and built in the install's jail (assets-voice.builds), its own
+#   requirements (its pyproject.toml) listed below. Installed only on a computer with an NVIDIA
+#   GPU (gpu: nvidia). The nvidia-* and cuda-* wheels are under NVIDIA's own licence.
+#   Compiled: uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-06 --override assets-voice-overrides.txt assets-voice.in -o assets-voice.lock
+# Used by: maintainers, when a pin moves.
+torch==2.14.0
+qwen-tts
+soundfile==0.14.0
+numpy==2.5.3
+# qwen-tts 0.1.1's own requirements (its pyproject.toml).
+transformers==4.57.3
+accelerate==1.12.0
+gradio
+librosa
+torchaudio
+sox
+onnxruntime
+einops

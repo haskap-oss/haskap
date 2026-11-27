@@ -455,7 +455,10 @@ def test_a_host_agent_gets_its_own_notes_file_and_your_claude_md_and_agents_md_a
         given = Path(plan.env["CODEX_HOME"]) / "AGENTS.md"
     else:
         conf = json.loads((Path(plan.env["OPENCODE_CONFIG_DIR"]) / "opencode.json").read_text())
-        (instr,) = conf["instructions"]
+        # (Its own instructions: Haskap's notes, and the working copy's AGENTS.md, which it
+        # reads as without Haskap.)
+        (instr,) = [i for i in conf["instructions"] if not Path(i).resolve().is_relative_to(
+            ws.resolve())]
         given = Path(instr)
     assert "NOTE-MARKER-9" in given.read_text()
     assert given.name == ("CLAUDE.md" if host == "claude-code" else "AGENTS.md")

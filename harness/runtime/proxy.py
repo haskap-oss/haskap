@@ -77,7 +77,134 @@ KEY_ENV = {a.id: a.env for a in providers.registry().values() if a.env}
 # and renewed when due, here at each request (plan_token); it never enters the entry's jail,
 # which holds only its grant token. Only an entry's grant is relayed; Haskap's own sessions
 # on the plan run its runtime as before (harness.subscription.broker).
-PLAN_RELAY = {"chatgpt": {"/responses": wire.OPENAI_RESPONSES}}
+# The Claude plan's is the pinned Claude Code run on a machine (harness.subscription
+# .claude_relay): relayed only on a grant marked so (Grant.relay, ProxyState.set_relay), each
+# request first checked to be in its own shape (claude_relay.refusal), its own headers passed on
+# (PLAN_RELAY_HEADERS) and the plan's sign-in on this computer put in place of its grant.
+PLAN_RELAY = {"chatgpt": {"/responses": wire.OPENAI_RESPONSES},
+              "claude-code": {"/v1/messages": wire.ANTHROPIC,
+                              "/v1/messages/count_tokens": wire.ANTHROPIC}}
+# The relayed plans whose grants must be marked for it (Grant.relay).
+MARKED_RELAY = frozenset({"claude-code"})
+# The client's own request headers a relayed plan's requests carry on, by plan route.
+PLAN_RELAY_HEADERS = {"claude-code": ("anthropic-beta", "anthropic-version",
+                                      "anthropic-dangerous-direct-browser-access", "x-app",
+                                      "User-Agent", "X-Claude-Code-Session-Id",
+                                      "X-Stainless-Arch", "X-Stainless-Lang", "X-Stainless-OS",
+                                      "X-Stainless-Package-Version", "X-Stainless-Retry-Count",
+                                      "X-Stainless-Runtime", "X-Stainless-Runtime-Version",
+                                      "X-Stainless-Timeout", "Accept")}
+# Codex Security's Cloud API (its cloud-endpoint.ts DEFAULT_CLOUD_BASE_URL), which its Cloud
+# publication reaches with the person's ChatGPT sign-in: re-hosted here for that entry alone
+# (AARDVARK_ENTRIES), its jail holding only its grant (its CODEX_SECURITY_CLOUD_BASE_URL is
+# AARDVARK_ROUTE on this proxy: adapters/codex_security_adapter). Each request is checked
+# against the requests its pinned CLI makes (AARDVARK_PATHS: cloud-publish.ts,
+# external-findings-publish.ts, private-finding-import.ts), sent with the person's ChatGPT
+# access token (plan_token, renewed when due) and account id in place of the grant, and
+# recorded (_aardvark). AARDVARK_UPSTREAM is a dict entry so a stand-in can take its place.
+AARDVARK_ROUTE = "/aardvark"
+AARDVARK_UPSTREAM = {"aardvark": "https://chatgpt.com/backend-api/aardvark"}
+AARDVARK_ENTRIES = frozenset({"codex-security"})
+_SEG = r"[^/?#]+"
+AARDVARK_PATHS = tuple((m, re.compile(p)) for m, p in (
+    ("POST", r"/cli/findings"),
+    ("GET", r"/external/repositories"),
+    ("GET", (rf"/external(?:/v2)?/repository_connectors/{_SEG}/repositories/{_SEG}"
+             rf"/source_reports(?:/{_SEG})?")),
+    ("POST", r"/external(?:/v2)?/finding_imports"),
+    ("GET", r"/finding-imports/context"),
+    ("POST", r"/finding-imports/files"),
+    ("GET", rf"/finding-imports/file-requests/{_SEG}"),
+    ("POST", r"/finding-imports/jobs"),
+    ("GET", rf"/finding-imports/jobs/{_SEG}")))
+AARDVARK_CONNECT = ("Codex Security's Cloud uses your ChatGPT plan: connect it (Sign in with "
+                    "ChatGPT in Settings, Models), then run it again; not sent")
+# ChatGPT's Apps connector server (Codex's codex_apps MCP server, codex-rs/codex-mcp
+# codex_apps_mcp_url_for_base_url: <chatgpt_base_url>/ps/mcp, Streamable HTTP), which Codex
+# Security's $cloud-findings skill reads Codex Security Cloud through (its
+# connector_openai_defense_factory's defense_factory_* tools): re-hosted here for that entry
+# alone, the pinned Codex given APPS_ROUTE as its chatgpt_base_url and the run's grant as its
+# connectors token (adapters/codex_security_adapter). Only the JSON-RPC of an MCP session
+# (APPS_METHODS) passes, and of the connectors' tools only the reads that skill uses
+# (APPS_TOOLS): a tools/list answer keeps those alone, a call of any other is refused unsent.
+# Sent with the person's ChatGPT token and account id, each recorded (_apps).
+APPS_ROUTE = "/chatgpt-apps/backend-api"
+APPS_UPSTREAM = {"apps": "https://chatgpt.com/backend-api"}
+APPS_CONNECTOR = "connector_openai_defense_factory"
+APPS_TOOLS = frozenset(f"defense_factory_{t}" for t in (
+    "bootstrap", "github_search", "github_repositories", "github_get",
+    "workflow_repositories", "findings_list", "findings_get", "findings_evidence_read",
+    "workflow_get", "workflow_output", "workflow_artifact_read", "scan_history",
+    "workflow_list", "monitoring_scan_get"))
+APPS_METHODS = frozenset({"initialize", "notifications/initialized", "notifications/cancelled",
+                          "ping", "tools/list", "tools/call"})
+
+
+# Returns: Why the JSON-RPC message ``doc`` may not go to ChatGPT's Apps server (APPS_METHODS,
+#   APPS_TOOLS), or "" when it may.
+def apps_refusal(doc) -> str:
+    if not isinstance(doc, dict) or doc.get("jsonrpc") != "2.0":
+        return "not one JSON-RPC message"
+    method = doc.get("method")
+    if method not in APPS_METHODS:
+        return f"{method!r} is not part of an MCP session's reads"
+    if method == "tools/call":
+        params = doc.get("params") if isinstance(doc.get("params"), dict) else {}
+        if params.get("name") not in APPS_TOOLS:
+            return (f"the tool {params.get('name')!r} is not one of the Codex Security Cloud "
+                    "reads its $cloud-findings skill makes")
+    return ""
+
+
+# Returns: ``doc`` (a JSON-RPC answer to tools/list) with only the tools of APPS_TOOLS from
+#   APPS_CONNECTOR (or naming no connector); any other answer as it is.
+def apps_filtered(doc):
+    result = doc.get("result") if isinstance(doc, dict) else None
+    if not isinstance(result, dict) or not isinstance(result.get("tools"), list):
+        return doc
+    def ours(t) -> bool:
+        meta = t.get("_meta") if isinstance(t.get("_meta"), dict) else {}
+        return t.get("name") in APPS_TOOLS and meta.get("connector_id", APPS_CONNECTOR) \
+            == APPS_CONNECTOR
+    return {**doc, "result": {**result, "tools": [t for t in result["tools"]
+                                                  if isinstance(t, dict) and ours(t)]}}
+
+
+# Returns: A tools/list answer's body ``out`` (JSON, or server-sent events of ``kind``
+#   text/event-stream) with each JSON-RPC message in it apps_filtered; a body it cannot read
+#   is answered as an empty JSON-RPC error instead, so nothing unfiltered passes.
+def _apps_listing(out: bytes, kind: str) -> bytes:
+    error = json.dumps({"jsonrpc": "2.0", "id": None, "error": {
+        "code": -32603, "message": "Haskap could not read the connectors' tool list"}}).encode()
+    if "text/event-stream" not in kind:
+        try:
+            return json.dumps(apps_filtered(json.loads(out))).encode()
+        except ValueError:
+            return error
+    events = []
+    for ev in out.decode("utf-8", "replace").replace("\r\n", "\n").split("\n\n"):
+        lines = ev.split("\n")
+        data = "\n".join(ln[5:].lstrip(" ") for ln in lines if ln.startswith("data:"))
+        if data:
+            try:
+                doc = apps_filtered(json.loads(data))
+            except ValueError:
+                return error
+            lines = [ln for ln in lines if not ln.startswith("data:")] + [
+                "data: " + json.dumps(doc)]
+        events.append("\n".join(lines))
+    return "\n\n".join(events).encode()
+
+
+# Returns: Whether ``method`` on ``sub`` (a path below AARDVARK_ROUTE, its query apart) is one
+#   of the requests Codex Security's Cloud publication makes (AARDVARK_PATHS); no segment may
+#   be, or decode to, a dot segment or hold a slash.
+def aardvark_allowed(method: str, sub: str) -> bool:
+    for seg in sub.split("/")[1:]:
+        plain = urllib.parse.unquote(seg)
+        if plain in (".", "..") or "/" in plain or "\\" in plain:
+            return False
+    return any(m == method and p.fullmatch(sub) for m, p in AARDVARK_PATHS)
 # The Local model connection (harness.providers.local_models): its address is the person's
 # server, read from Settings at each request, or the server of the model Haskap runs, started
 # on demand before the request is sent (harness.local_llm.server); its key is optional (never
@@ -98,6 +225,8 @@ def _content_length(headers) -> int:
 #   when the grant is not an entry's on a relayed plan, or the path is not one it relays.
 def relayed_protocol(grant, route: str) -> str | None:
     if grant is None or not grant.entry_id:
+        return None
+    if grant.adapter in MARKED_RELAY and not getattr(grant, "relay", False):
         return None
     return PLAN_RELAY.get(grant.adapter, {}).get(route.split("?", 1)[0])
 
@@ -125,10 +254,35 @@ def _rehost_paths() -> dict:
     return rehost.PATHS
 
 
+# Returns: The model ``name`` a re-hosted or translated client asked for stands for: the run's
+#   model it was given that name for (Grant.model_names), and for a Gemini client (which names
+#   its own utility models: a router, summaries, checks) any name it gives, since its run has
+#   one model; ``name`` itself otherwise.
+def _client_model(grant: Grant, name: str) -> str:
+    if name in grant.model_names:
+        return grant.model_names[name]
+    if grant.client == "gemini" and grant.model_names:
+        return next(iter(grant.model_names.values()))
+    return name
+
+
+# Returns: Whether ``route`` is one a re-hosted or translated entry's client may send (its
+#   PATHS, or a Gemini generate path: rehost.protocol_of).
+def _rehost_path(route: str) -> bool:
+    from harness.entries import rehost
+
+    return bool(rehost.protocol_of(route))
+
+
 # Returns: The plan's current access token for relayed plan ``route`` (renewed first when it
 #   is about to expire), or None when nobody is signed in, the sign-in must be made again,
 #   or the token is one a Disconnect revoked.
 def plan_token(route: str) -> str | None:
+    if route == "claude-code":
+        # Claude Code's own stored sign-in on this computer, renewed by Claude Code itself.
+        from harness.subscription import claude_relay
+
+        return claude_relay.access_token()
     if route != "chatgpt":
         return None
     from harness.providers import accounts
@@ -146,6 +300,10 @@ def plan_token(route: str) -> str | None:
 
 # Returns: The API base relayed plan ``route``'s requests go to, or "".
 def plan_base(route: str) -> str:
+    if route == "claude-code":
+        from harness.subscription import claude_relay
+
+        return claude_relay.BASE
     if route != "chatgpt":
         return ""
     from harness.subscription import openai_signin
@@ -214,6 +372,10 @@ class Grant:
     # to OpenAI's own), so it is given a name that keeps it on Haskap's proxy. Only the
     # run's model can be named, so a name can never choose another. {} for most.
     model_names: dict = field(default_factory=dict)
+    # The run's own model ("provider/model"), which a model listing on the grant (GET
+    # /v1/models) names: what an entry's client asks for to learn its model's limits (Roo Code
+    # CLI's context window); "" for a grant with none set (ProxyState.set_model).
+    model: str = ""
     # Whether its entry may make images (manifest network.images): its requests on the Images
     # API routes (harness.runtime.images.ROUTES) are sent, paid by the connection that makes
     # images, and the provider's own image tool may be asked for.
@@ -225,9 +387,24 @@ class Grant:
     # requests on the speech route (harness.runtime.speech.ROUTE) are sent, paid by an OpenAI
     # API key.
     speech: bool = False
+    # Whether its entry has speech recognised through OpenRouter (manifest network
+    # .transcription): its requests on the transcription route (harness.runtime.transcription
+    # .ROUTE) are sent, paid by an OpenRouter API key.
+    transcription: bool = False
+    # Whether its entry makes embeddings (manifest network.embeddings): its requests on the
+    # embeddings route (harness.runtime.embeddings.ROUTES) are answered.
+    embeddings: bool = False
     # What its requests are decided as (dispatch_gate's purpose): "model" for most; "search" for
     # one paid web search of Haskap's own (harness.providers.search.key_search).
     purpose: str = "model"
+    # Its entry's own model client's protocol when that is Gemini's (manifest models.protocol
+    # "gemini": Gemini CLI): its requests on Gemini's paths are its own model requests, sent to
+    # the run's provider (translated when that is not Gemini), never the Gemini API key's
+    # route for an entry's tools. "" for most.
+    client: str = ""
+    # Whether its requests are relayed to its plan with the plan's sign-in on this computer
+    # (a plan in MARKED_RELAY: the pinned Claude Code on a machine, ProxyState.set_relay).
+    relay: bool = False
 
 
 # How long a request on a held grant waits before it is refused unsent (its entry stays
@@ -242,6 +419,34 @@ HOLD_POLL_S = 0.25
 # its models, its picture models, and one model's endpoints.
 _OPENROUTER_LISTING = re.compile(
     r"^/(models|images/models)(/[A-Za-z0-9._:~-]+){0,3}/?$")
+
+# Returns: The run's model on ``grant`` as a model listing's row (GET /v1/models): OpenAI's
+#   fields (id, object, created, owned_by) and the window and output limit Haskap uses for it
+#   (harness.catalog.capabilities.limits on its connection, else models.dev's snapshot), under
+#   the names Roo Code's model list reads (context_window, max_tokens, name, description, type,
+#   pricing: the run's spending is Haskap's, so no price is given); 0 for a limit not known.
+def model_row(grant) -> dict:
+    full = grant.model
+    bare = full.split("/", 1)[1] if "/" in full else full
+    context = output = 0
+    with contextlib.suppress(Exception):
+        from harness.catalog import capabilities
+
+        lim = capabilities.limits(grant.rehost or grant.adapter, bare) or {}
+        context, output = int(lim.get("context") or 0), int(lim.get("max_output") or 0)
+    if not context or not output:
+        with contextlib.suppress(Exception):
+            from harness.providers import models_dev
+
+            f = models_dev.facts(full) or models_dev.facts(bare)
+            context = context or int(f.get("context") or 0)
+            output = output or int(f.get("max_output") or 0)
+    return {"id": bare, "object": "model", "created": int(grant.issued_at),
+            "owned_by": full.split("/", 1)[0] if "/" in full else "haskap", "name": bare,
+            "description": f"The run's model, through Haskap ({full})",
+            "context_window": context, "max_tokens": output, "type": "language",
+            "pricing": {"input": "0", "output": "0"}}
+
 
 HOSTED_TOOLS = ("web_search", "web_fetch", "code_execution", "file_search",
                 "image_generation", "mcp")
@@ -613,7 +818,8 @@ class ProxyState:
              note: dict | None = None, entry_id: str = "", ttl: float | None = None,
              hosted_tools: frozenset[str] | None = None, rehost: str = "",
              images: bool = False, gemini: bool = False,
-             speech: bool = False, purpose: str = "model") -> tuple[str, str]:
+             speech: bool = False, embeddings: bool = False, purpose: str = "model",
+             client: str = "", transcription: bool = False) -> tuple[str, str]:
         token = "hx-" + secrets.token_urlsafe(24)
         grant_id = "grant-" + secrets.token_hex(6)
         if entry_id and hosted_tools is None:
@@ -625,9 +831,22 @@ class ProxyState:
                 expires_at=(time.time() + ttl) if ttl is not None else None,
                 hosted_tools=hosted_tools, rehost=rehost if entry_id else "",
                 images=bool(images and entry_id), gemini=bool(gemini and entry_id),
-                speech=bool(speech and entry_id), purpose=purpose,
+                speech=bool(speech and entry_id),
+                transcription=bool(transcription and entry_id),
+                embeddings=bool(embeddings and entry_id), purpose=purpose,
+                client=client if entry_id else "",
             )
         return token, grant_id
+
+    # Gives the live grant named ``grant_id`` the run's model (Grant.model).
+    # Returns: Whether a live grant was given it.
+    def set_model(self, grant_id: str, model: str) -> bool:
+        with self._lock:
+            for g in self._grants.values():
+                if g.grant_id == grant_id and not g.revoked:
+                    g.model = str(model)
+                    return True
+        return False
 
     # Gives the live grant named ``grant_id`` the names its entry's client is given for the
     # run's model (Grant.model_names); each must name ``model`` (the run's, bare).
@@ -641,6 +860,39 @@ class ProxyState:
             for g in self._grants.values():
                 if g.grant_id == grant_id and not g.revoked:
                     g.model_names = dict(names)
+                    return True
+        return False
+
+    # Re-hosts the live grant named ``grant_id`` on plan ``connection`` (Grant.rehost), set
+    #   after it was minted: an orchestrator's, once its agent is known to reach the plan
+    #   re-hosted. Returns: whether a live grant was re-hosted.
+    def set_rehost(self, grant_id: str, connection: str) -> bool:
+        with self._lock:
+            for g in self._grants.values():
+                if g.grant_id == grant_id and not g.revoked and g.entry_id:
+                    g.rehost = connection
+                    return True
+        return False
+
+    # Marks the live entry grant named ``grant_id`` as relayed to its plan (Grant.relay): the
+    #   pinned Claude Code on a machine on the Claude plan. Returns: whether one was marked.
+    def set_relay(self, grant_id: str) -> bool:
+        with self._lock:
+            for g in self._grants.values():
+                if g.grant_id == grant_id and not g.revoked and g.entry_id \
+                        and g.adapter in MARKED_RELAY and not g.rehost:
+                    g.relay = True
+                    return True
+        return False
+
+    # Gives the live grant named ``grant_id`` its model client's protocol (Grant.client), set
+    #   after it was minted: an orchestrator's, once the agent it hosts is known. Returns:
+    #   whether a live grant was given it.
+    def set_client(self, grant_id: str, client: str) -> bool:
+        with self._lock:
+            for g in self._grants.values():
+                if g.grant_id == grant_id and not g.revoked and g.entry_id:
+                    g.client = client
                     return True
         return False
 
@@ -1383,7 +1635,7 @@ class _Handler(BaseHTTPRequestHandler):
         if grant.model_names and doc.get("model") in grant.model_names:
             doc["model"] = grant.model_names[doc["model"]]
             body = json.dumps(doc).encode()
-        protocol = rehost.PATHS[self.path.split("?", 1)[0]]
+        protocol = rehost.protocol_of(self.path)
         if self._steer_into(grant, call, protocol, doc=doc):
             body = json.dumps(doc).encode()
         call.hosted_tools = hosted_tools_in(protocol, body)
@@ -1395,9 +1647,12 @@ class _Handler(BaseHTTPRequestHandler):
             return self._reject(400, "provider-hosted tools are not allowed for this entry: "
                                      + ", ".join(barred), call)
         try:
-            req = rehost.parse(protocol, doc)
+            req = rehost.parse(protocol, doc, self.path)
         except rehost.RehostError as exc:
             return self._reject(exc.status, str(exc), call)
+        # A Gemini client names its model in its path: the name it was given stands for the
+        # run's model (Grant.model_names), as a model field's does.
+        req.model = _client_model(grant, req.model)
         call.billing = "subscription"
         call.call_id = grant.call_id
         call.request_id = "req-" + secrets.token_hex(6)
@@ -1504,9 +1759,198 @@ class _Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(payload)
 
+    # Answers one request of Codex Security's Cloud publication (AARDVARK_ROUTE) on an entry's
+    # grant: refused unsent (403) without a live grant of an entry in AARDVARK_ENTRIES, for a
+    # request its CLI does not make (aardvark_allowed; a query only on a read), or without
+    # the person's ChatGPT plan connected (AARDVARK_CONNECT); else sent to
+    # AARDVARK_UPSTREAM's Cloud API with their ChatGPT access token (plan_token) and account
+    # id (openai_signin.account_id) in place of the grant and any account header the client
+    # gave, its body and its Content-Type and Accept as they came; a redirect is never
+    # followed. Its answer (status, body, Content-Type, Retry-After and the CLI's
+    # Codex-Security-Private-Import-Providers) is passed back; every request is recorded.
+    def _aardvark(self, method: str) -> None:
+        from harness.runtime import egress_guard
+        from harness.subscription import openai_signin
+
+        route, _, query = self.path.partition("?")
+        sub = route[len(AARDVARK_ROUTE):]
+        token = self._presented_token()
+        grant = self.state.grant_for(token) if token else None
+        call = CallRecord(grant_id=grant.grant_id if grant else "<none>",
+                          role=grant.role if grant else "<unknown>",
+                          builder_id=grant.builder_id if grant else None,
+                          provider="chatgpt", route=route, status=0, billing="subscription")
+        call._t0 = time.monotonic()  # type: ignore[attr-defined]
+        length = _content_length(self.headers)
+        body = self.rfile.read(length) if length else b""
+        if grant is None:
+            return self._reject(403, "no valid grant presented", call)
+        refusal = self.state.refusal_of(grant)
+        if not refusal and grant.held:
+            refusal = self._wait_while_held(grant)
+        if refusal:
+            return self._reject(403, refusal, call)
+        if grant.entry_id not in AARDVARK_ENTRIES:
+            return self._reject(403, "only Codex Security's Cloud commands reach its Cloud API "
+                                     "here; not sent", call)
+        if not aardvark_allowed(method, sub) or (query and method != "GET"):
+            return self._reject(403, f"{method} {sub} is not a request Codex Security's Cloud "
+                                     "publication makes; not sent", call)
+        key, account = plan_token("chatgpt"), openai_signin.account_id()
+        if not key or not account:
+            return self._reject(403, AARDVARK_CONNECT, call)
+        url = AARDVARK_UPSTREAM["aardvark"].rstrip("/") + sub + (f"?{query}" if query else "")
+        req = urllib.request.Request(url, data=body if method == "POST" else None,
+                                     method=method)
+        for name in ("Content-Type", "Accept"):
+            if self.headers.get(name):
+                req.add_header(name, str(self.headers.get(name)))
+        req.add_header("Authorization", f"Bearer {key}")
+        req.add_header("ChatGPT-Account-ID", account)
+        req.add_header("User-Agent", wire.user_agent())
+        headers: Any = None
+        try:
+            with egress_guard.urlopen(req, timeout=120, redirects=False) as resp:
+                status, out, headers = resp.status, resp.read(), resp.headers
+        except urllib.error.HTTPError as exc:
+            if 300 <= exc.code < 400:
+                exc.close()
+                return self._reject(502, f"Codex Security's Cloud answered with a redirect "
+                                         f"(HTTP {exc.code}); it was not followed", call)
+            status, out, headers = exc.code, exc.read(), exc.headers
+        except egress_guard.LocalOnlyRefused as exc:
+            return self._reject(403, str(exc.reason), call)
+        except (urllib.error.URLError, OSError, http.client.HTTPException) as exc:
+            return self._reject(502, f"Codex Security's Cloud unreachable: {exc}", call)
+        call.status = status
+        if status >= 400:
+            call.reason = f"Codex Security's Cloud answered {status}"
+        self.state.record(call)
+        with contextlib.suppress(OSError):
+            self.send_response(status)
+            for name in ("Content-Type", "Retry-After", "Codex-Security-Private-Import-Providers"):
+                if headers is not None and headers.get(name):
+                    self.send_header(name, headers.get(name))
+            self.send_header("Content-Length", str(len(out)))
+            self.end_headers()
+            self.wfile.write(out)
+
+    # Answers one request of Codex's connection to ChatGPT's Apps server (APPS_ROUTE) on an
+    # entry's grant, as _aardvark does its Cloud API's: refused unsent (403) without a live grant
+    # of an entry in AARDVARK_ENTRIES, for anything but a POST of one JSON-RPC message to
+    # /ps/mcp that apps_refusal lets through, or without the person's ChatGPT plan; else sent to
+    # APPS_UPSTREAM's /ps/mcp with their ChatGPT access token and account id in place of the
+    # grant, with the client's MCP headers (its session, protocol version, product and
+    # originator); a redirect is never followed. Its answer (JSON or a server-sent event stream,
+    # read whole) is passed back with its session header, a tools/list answer keeping only the
+    # tools apps_filtered keeps. Each request is recorded, its route naming its method and tool.
+    def _apps(self, method: str) -> None:
+        from harness.runtime import egress_guard
+        from harness.subscription import openai_signin
+
+        route = self.path.split("?", 1)[0]
+        token = self._presented_token()
+        grant = self.state.grant_for(token) if token else None
+        call = CallRecord(grant_id=grant.grant_id if grant else "<none>",
+                          role=grant.role if grant else "<unknown>",
+                          builder_id=grant.builder_id if grant else None,
+                          provider="chatgpt", route=route, status=0, billing="subscription")
+        call._t0 = time.monotonic()  # type: ignore[attr-defined]
+        length = _content_length(self.headers)
+        body = self.rfile.read(length) if length else b""
+        if grant is None:
+            return self._reject(403, "no valid grant presented", call)
+        refusal = self.state.refusal_of(grant)
+        if not refusal and grant.held:
+            refusal = self._wait_while_held(grant)
+        if refusal:
+            return self._reject(403, refusal, call)
+        if grant.entry_id not in AARDVARK_ENTRIES:
+            return self._reject(403, "only Codex Security's Cloud reads reach ChatGPT's Apps "
+                                     "server here; not sent", call)
+        if method != "POST" or route != APPS_ROUTE + "/ps/mcp" or "?" in self.path:
+            return self._reject(403, f"{method} {route} is not Codex's Apps connection; not "
+                                     "sent", call)
+        try:
+            doc = json.loads(body)
+        except ValueError:
+            doc = None
+        why = apps_refusal(doc)
+        rpc = doc.get("method", "") if isinstance(doc, dict) else ""
+        params = doc.get("params") if isinstance(doc, dict) else None
+        tool = params.get("name", "") if rpc == "tools/call" and isinstance(params, dict) else ""
+        call.route = f"{route}#{rpc}" + (f"/{tool}" if tool else "")
+        if why:
+            return self._reject(403, f"{why}; not sent", call)
+        key, account = plan_token("chatgpt"), openai_signin.account_id()
+        if not key or not account:
+            return self._reject(403, AARDVARK_CONNECT, call)
+        url = APPS_UPSTREAM["apps"].rstrip("/") + "/ps/mcp"
+        req = urllib.request.Request(url, data=body, method="POST")
+        for name in ("Content-Type", "Accept", "Mcp-Session-Id", "Mcp-Protocol-Version",
+                     "X-OpenAI-Product-Sku", "originator", "User-Agent"):
+            if self.headers.get(name):
+                req.add_header(name, str(self.headers.get(name)))
+        req.add_header("Authorization", f"Bearer {key}")
+        req.add_header("ChatGPT-Account-ID", account)
+        headers: Any = None
+        try:
+            with egress_guard.urlopen(req, timeout=300, redirects=False) as resp:
+                status, out, headers = resp.status, resp.read(), resp.headers
+        except urllib.error.HTTPError as exc:
+            if 300 <= exc.code < 400:
+                exc.close()
+                return self._reject(502, f"ChatGPT's Apps server answered with a redirect "
+                                         f"(HTTP {exc.code}); it was not followed", call)
+            status, out, headers = exc.code, exc.read(), exc.headers
+        except egress_guard.LocalOnlyRefused as exc:
+            return self._reject(403, str(exc.reason), call)
+        except (urllib.error.URLError, OSError, http.client.HTTPException) as exc:
+            return self._reject(502, f"ChatGPT's Apps server unreachable: {exc}", call)
+        kind = str(headers.get("Content-Type") or "") if headers is not None else ""
+        if rpc == "tools/list" and 200 <= status < 300:
+            out = _apps_listing(out, kind)
+        call.status = status
+        if status >= 400:
+            call.reason = f"ChatGPT's Apps server answered {status}"
+        self.state.record(call)
+        with contextlib.suppress(OSError):
+            self.send_response(status)
+            for name in ("Content-Type", "Mcp-Session-Id"):
+                if headers is not None and headers.get(name):
+                    self.send_header(name, headers.get(name))
+            self.send_header("Content-Length", str(len(out)))
+            self.end_headers()
+            self.wfile.write(out)
+
     # Answers the one GET the proxy serves: a web search in SearxNG's shape on an entry's
     # search grant (harness.entries.search_service.handle_searxng), recorded as every search
     # is; anything else is 404 and sends nothing.
+    # Reads or deletes one of Google's Interactions or Voices (harness.runtime.gemini
+    #   RESOURCE) on an entry's grant (_gemini_resource). Returns: whether the path was one.
+    def _gemini_read(self) -> bool:
+        from harness.runtime import gemini as gemini_mod
+
+        route = self.path.split("?", 1)[0]
+        made = gemini_mod.resource_of(route)
+        if made is None:
+            return False
+        self._steer = self._hosted_search = None
+        self._held_tokens = ""
+        token = self._presented_token()
+        self._gemini_resource(self.state.grant_for(token) if token else None, route, made)
+        return True
+
+    def do_DELETE(self) -> None:
+        if not self._gemini_read():
+            payload = b'{"error": {"message": "not found"}}'
+            with contextlib.suppress(OSError):
+                self.send_response(404)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+
     def do_GET(self) -> None:
         from harness.entries import search_service
         from harness.runtime import realtime as realtime_mod
@@ -1521,7 +1965,21 @@ class _Handler(BaseHTTPRequestHandler):
                 return self._realtime()
             finally:
                 self.state.busy(False)
+        if self.path.startswith((AARDVARK_ROUTE + "/", APPS_ROUTE + "/")):
+            # Codex Security's Cloud API (_aardvark) or ChatGPT's Apps server (_apps), on the
+            # person's ChatGPT sign-in.
+            self.state.busy(True)
+            try:
+                if self.path.startswith(APPS_ROUTE + "/"):
+                    return self._apps("GET")
+                return self._aardvark("GET")
+            finally:
+                self.state.busy(False)
+        if self._gemini_read():
+            return
         if self._openrouter_listing():
+            return
+        if self._model_listing():
             return
         if not search_service.claims_get(self):
             payload = b'{"error": {"message": "not found"}}'
@@ -1795,6 +2253,27 @@ class _Handler(BaseHTTPRequestHandler):
             for r in left:
                 settle(r, None, status=499, why="the session ended before the response was done")
 
+    # Answers a model listing (GET /v1/models, or /models off the OpenRouter connection) on a
+    # grant that has the run's model (Grant.model): that model alone, with its limits
+    # (model_row), sent nowhere.
+    # Returns: Whether the GET was one (answered here); False leaves it to do_GET.
+    def _model_listing(self) -> bool:
+        route = self.path.split("?", 1)[0].rstrip("/")
+        if route not in ("/v1/models", "/models"):
+            return False
+        token = self._presented_token()
+        grant = self.state.grant_for(token) if token else None
+        if grant is None or not grant.model or self.state.refusal_of(grant):
+            return False
+        body = json.dumps({"object": "list", "data": [model_row(grant)]}).encode()
+        with contextlib.suppress(OSError):
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        return True
+
     # Answers a GET of OpenRouter's public model listings (/models, /images/models and a model's
     # /endpoints: what a tool whose openrouter.ai is intercepted reads to choose its parameters)
     # on a grant on the OpenRouter connection while that connection may send: fetched from
@@ -1905,6 +2384,12 @@ class _Handler(BaseHTTPRequestHandler):
             # A web search on an entry's search grant: Haskap's search service, each search
             # recorded (harness.entries.search_service).
             return search_service.handle(self)
+        if self.path.startswith(AARDVARK_ROUTE + "/"):
+            # Codex Security's Cloud API, on the person's ChatGPT sign-in (_aardvark).
+            return self._aardvark("POST")
+        if self.path.startswith(APPS_ROUTE + "/"):
+            # ChatGPT's Apps server, for Codex Security Cloud's reads (_apps).
+            return self._apps("POST")
         token = self._presented_token()
         grant = self.state.grant_for(token) if token else None
         route = self.path.split("?", 1)[0]
@@ -1912,8 +2397,14 @@ class _Handler(BaseHTTPRequestHandler):
         from harness.runtime import gemini as gemini_mod
         from harness.runtime import images as images_mod
 
+        made = gemini_mod.resource_of(route)
+        if made is not None:
+            # Google's Interactions and Voices APIs (harness.runtime.gemini): paid by the Gemini
+            # API key, as its generateContent is.
+            return self._gemini_resource(grant, route, made)
         got = gemini_mod.parse_path(route)
-        if got is not None:
+        if got is not None and not (grant is not None and grant.client == "gemini"
+                                    and grant.adapter != gemini_mod.PAYER):
             # An entry's own Gemini client (harness.runtime.gemini): paid by the Gemini API
             # key, whatever the run's own connection is.
             return self._gemini(grant, route, got)
@@ -1937,6 +2428,18 @@ class _Handler(BaseHTTPRequestHandler):
             # An entry's speech with OpenAI's voices (harness.runtime.speech): paid by an OpenAI
             # API key, whatever the run's own connection is.
             return self._speech(grant, route)
+        from harness.runtime import transcription as transcription_mod
+
+        if route == transcription_mod.ROUTE:
+            # An entry's speech recognised through OpenRouter (harness.runtime.transcription):
+            # paid by an OpenRouter API key, whatever the run's own connection is.
+            return self._transcription(grant, route)
+        from harness.runtime import embeddings as embeddings_mod
+
+        if route in embeddings_mod.ROUTES:
+            # An entry's embeddings (harness.runtime.embeddings): OpenAI's own models on an
+            # OpenAI API key, anything else Haskap's own embedding model on this computer.
+            return self._embeddings(grant, route)
         if route == "/images" and grant is not None and grant.adapter == "openrouter":
             # OpenRouter's own Image API, from a tool whose openrouter.ai is intercepted
             # (harness.runtime.openrouter_images).
@@ -1965,13 +2468,13 @@ class _Handler(BaseHTTPRequestHandler):
             # same two steps.
             # (Chat Completions itself is the bridge's, above, never translated twice.)
             crossed = bool(a is not None and not grant.rehost and grant.entry_id
-                           and route in _rehost_paths() and route != translation.CHAT_PATH
+                           and _rehost_path(route) and route != translation.CHAT_PATH
                            and translation.translated(a, route)
                            and not relayed_protocol(grant, route))
             via_messages = crossed and how == translation.VIA_MESSAGES
             provider = (a.id if a is not None and (
                 a.protocol_for(route) or relayed_protocol(grant, route) or bridged or crossed
-                or (grant.rehost and route in _rehost_paths())) else None)
+                or (grant.rehost and _rehost_path(route))) else None)
         else:
             a = None
             provider = classify_route(self.path)
@@ -2043,6 +2546,17 @@ class _Handler(BaseHTTPRequestHandler):
 
         if grant.rehost and grant.rehost in _rehost_plans():
             return self._rehost(a, grant, call)
+        # The pinned Claude Code's own request on its plan from a machine (MARKED_RELAY): in its
+        # own shape, or refused unsent before the plan's sign-in is read.
+        shaped = None
+        if provider in MARKED_RELAY and relayed_protocol(grant, route):
+            from harness.subscription import claude_relay
+
+            length = _content_length(self.headers)
+            shaped = self.rfile.read(length) if length else b""
+            why = claude_relay.refusal(self.command, self.path, self.headers, shaped)
+            if why:
+                return self._reject(403, why + "; not sent", call)
         key = self.state.upstream_key(provider)
         if provider == LOCAL:
             # A local model's server: its address from Settings, a key only when one is saved;
@@ -2055,11 +2569,17 @@ class _Handler(BaseHTTPRequestHandler):
                 return self._reject(502, (why or "the local model server is not set up "
                                           "(Settings, Models)") + "; not sent", call)
             key = "" if local_models.haskap_way() else (key or "")
+        elif not key and shaped is not None:
+            from harness.subscription import claude_relay
+
+            return self._reject(502, (claude_relay.why() or "the Claude plan's sign-in cannot "
+                                      "be read") + "; not sent", call)
         elif not key:
             return self._reject(502, f"no upstream key for {provider}", call)
 
         length = _content_length(self.headers)
-        body = _named_model(grant, self.rfile.read(length) if length else b"")
+        body = _named_model(grant, shaped if shaped is not None
+                            else (self.rfile.read(length) if length else b""))
         # The model it names, recorded even for a request refused before it is priced.
         call.model = _model_named(a, body)
         call.instructions = instructions_in(grant.role, body)
@@ -2089,7 +2609,7 @@ class _Handler(BaseHTTPRequestHandler):
         if grant.rehost or crossed:
             from harness.entries import rehost
 
-            protocol = rehost.PATHS[route]
+            protocol = rehost.protocol_of(route)
         if grant.hosted_tools is not None:
             # A catalog entry's request: tools the provider would run itself (its web
             # search, code execution...) are invisible to the sandbox and the network
@@ -2123,7 +2643,10 @@ class _Handler(BaseHTTPRequestHandler):
         if grant.rehost or crossed:
             try:
                 doc = json.loads(body or b"{}")
-                translated = rehost.parse(protocol, doc if isinstance(doc, dict) else {})
+                translated = rehost.parse(protocol, doc if isinstance(doc, dict) else {},
+                                          route)
+                # A Gemini client's model, named in its path (Grant.model_names).
+                translated.model = _client_model(grant, translated.model)
             except (ValueError, RecursionError, rehost.RehostError) as exc:
                 return self._reject(400, f"the request could not be read: {exc}", call)
             chat_req = rehost.to_chat(translated, doc)
@@ -2439,6 +2962,145 @@ class _Handler(BaseHTTPRequestHandler):
     # with the key, charged per character (tts-1, tts-1-hd) or from its usage or its audio's
     # length (gpt-4o-mini-tts; its worst case when neither can be told), and recorded. Without an
     # OpenAI key, the client is told what to connect.
+    # Answers one embeddings request of an entry's grant (harness.runtime.embeddings): one of
+    # OpenAI's own embedding models with an OpenAI API key connected goes to OpenAI on that
+    # key, reserved at its worst case inside the run's spending limit and the day's cap on
+    # keys and charged from its usage; anything else is answered by Haskap's own embedding
+    # model in its confined worker, at $0, nothing sent. Counted against the run's request
+    # limit either way, and recorded.
+    def _embeddings(self, grant: Grant | None, route: str) -> None:
+        from harness.runtime import embeddings as emb
+        from harness.runtime import key_spend_cap, switchgate
+        from harness.subscription import request_limit
+
+        call = CallRecord(grant_id=grant.grant_id if grant else "<none>",
+                          role=grant.role if grant else "<unknown>",
+                          builder_id=grant.builder_id if grant else None,
+                          provider=emb.LOCAL_PROVIDER, route=route, status=0)
+        call._t0 = time.monotonic()  # type: ignore[attr-defined]
+        if grant is None:
+            return self._reject(403, "no valid grant presented", call)
+        refusal = self.state.refusal_of(grant)
+        if not refusal and grant.held:
+            refusal = self._wait_while_held(grant)
+        if refusal:
+            return self._reject(403, refusal, call)
+        refusal = self.state.cap_refusal(grant)
+        if refusal:
+            return self._reject(400, refusal, call)
+        if not grant.embeddings:
+            return self._reject(403, "this entry does not make embeddings (its manifest's "
+                                     "network.embeddings); not sent", call)
+        length = _content_length(self.headers)
+        raw = self.rfile.read(length) if length else b""
+        try:
+            req = emb.read(raw)
+        except emb.EmbeddingError as exc:
+            return self._reject(400, f"the request could not be read: {exc}", call)
+        price = emb.price_of(req.model)
+        paid = price is not None and not self._picture_payer_refusal(grant, emb.PAYER)
+        call.call_id = grant.call_id
+        call.request_id = "req-" + secrets.token_hex(6)
+        if not paid:
+            refusal = emb.local_refusal(req)
+            call.model = f"{emb.LOCAL_PROVIDER}/{emb.local_model() or req.model}"
+            if refusal:
+                return self._reject(400, refusal, call)
+            refusal = request_limit.take_one(call.request_id, note=grant.note)
+            if refusal:
+                return self._reject(400, refusal, call)
+            self.state.record_sent({
+                "request_id": call.request_id, "call_id": grant.call_id,
+                "grant_id": grant.grant_id, "role": grant.role, "provider": emb.LOCAL_PROVIDER,
+                "model": call.model, "kind": "embeddings", "inputs": req.count,
+                "bound_usd": 0.0, "refused": ""})
+            try:
+                out, tokens = emb.answer_locally(req)
+            except emb.EmbeddingError as exc:
+                return self._reject(502, f"Haskap's embedding model gave no answer: {exc}",
+                                    call)
+            call.status, call.calculated_usd = 200, 0.0
+            call.usage = {"prompt": tokens, "cache_read": 0, "cache_write": 0, "output": 0}
+            self.state.record(call)
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(out)))
+            self.end_headers()
+            self.wfile.write(out)
+            return None
+        call.provider, call.billing = emb.PAYER, "api"
+        call.model = f"{emb.PAYER}/{req.model}"
+        worst = emb.worst_usd(price, raw, req)
+        refusal = request_limit.take_one(call.request_id, note=grant.note)
+        if refusal:
+            return self._reject(400, refusal, call)
+        refusal = key_spend_cap.refusal(worst)
+        reserved = None
+        ledger = self.state.ledger
+        if not refusal and ledger is not None:
+            _limit, reserved, refusal, _waited = ledger.reserve_request(
+                call_id=grant.call_id, request_id=call.request_id, input_usd=worst,
+                output_rate=0.0, requested=1, minimum=1)
+        self.state.record_sent({
+            "request_id": call.request_id, "call_id": grant.call_id, "grant_id": grant.grant_id,
+            "role": grant.role, "provider": emb.PAYER, "model": call.model,
+            "kind": "embeddings", "inputs": req.count,
+            "bound_usd": round(reserved if reserved is not None else worst, 9),
+            "refused": refusal})
+        call.reserved_usd = round(reserved, 9) if reserved is not None else None
+        if refusal:
+            request_limit.untake(call.request_id)
+            if ledger is not None:
+                ledger.refuse(grant.call_id, refusal)
+            return self._reject(400, refusal, call)
+        saved, self.path = self.path, "/embeddings"
+        try:
+            status, out, headers = self._forward(
+                emb.PAYER, self.state.upstream_key(emb.PAYER) or "", raw, stream=False,
+                auth=grant.auth)
+        except (switchgate.Refused, switchgate.Unknown) as exc:
+            request_limit.untake(call.request_id)
+            if ledger is not None:
+                ledger.request_done(grant.call_id, call.request_id, 0.0)
+            return self._reject(503 if isinstance(exc, switchgate.Unknown) else 403,
+                                f"{exc}; not sent", call)
+        except (urllib.error.URLError, OSError, http.client.HTTPException) as exc:
+            if ledger is not None:
+                ledger.request_done(grant.call_id, call.request_id, None)
+            key_spend_cap.add(worst)
+            return self._reject(502, f"upstream unreachable: {exc}", call)
+        finally:
+            self.path = saved
+        if not isinstance(out, bytes):
+            try:
+                out = out.read()
+            finally:
+                with contextlib.suppress(Exception):
+                    out.close()
+        call.status = status
+        if status == 200:
+            spent, usage = emb.cost(price, out)
+            if spent is None:
+                spent = worst
+            call.usage = {"prompt": int(usage.get("prompt") or 0), "cache_read": 0,
+                          "cache_write": 0, "output": 0}
+        else:
+            spent = 0.0 if status in NOT_PROCESSED or 400 <= status < 500 else worst
+        # Nine places: an embeddings request often costs less than a millionth of a dollar.
+        call.calculated_usd = round(spent, 9)
+        call.exceeded = bool(reserved is not None and spent > reserved + 1e-9)
+        if ledger is not None:
+            ledger.request_done(grant.call_id, call.request_id, spent, grant.role, call.model)
+        key_spend_cap.add(spent)
+        self.state.record(call)
+        self.send_response(status)
+        self.send_header("Content-Type", (headers.get("Content-Type") if headers is not None
+                                          else None) or "application/json")
+        self.send_header("Content-Length", str(len(out)))
+        self.end_headers()
+        self.wfile.write(out)
+        return None
+
     def _speech(self, grant: Grant | None, route: str) -> None:
         from harness.runtime import key_spend_cap, switchgate
         from harness.runtime import speech as speech_mod
@@ -2547,6 +3209,135 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", (headers.get("Content-Type") if headers is not None
                                           else None) or "application/octet-stream")
+        self.send_header("Content-Length", str(len(out)))
+        self.end_headers()
+        self.wfile.write(out)
+
+    # Answers a transcription request (harness.runtime.transcription.ROUTE: OpenRouter's
+    # speech-to-text API, as JSON with its audio inline) on an entry grant that may have speech
+    # recognised (manifest network.transcription): paid by an OpenRouter API key whatever the
+    # grant's own route; read for its model and its audio's length (measured from the WAV or
+    # MP3 it holds), refused unsent without a pinned price or for audio that cannot be measured,
+    # counted against the run's request limit, reserved at its worst case (its length at the
+    # pinned price per hour) inside the run's spending limit and the day's cap on keys, sent
+    # with the key, charged at the usage.cost its answer reports (else its length at the
+    # pinned price), and recorded. Without an OpenRouter key, the client is told what to
+    # connect.
+    def _transcription(self, grant: Grant | None, route: str) -> None:
+        from harness.runtime import key_spend_cap, switchgate
+        from harness.runtime import transcription as tr
+        from harness.subscription import request_limit
+
+        call = CallRecord(grant_id=grant.grant_id if grant else "<none>",
+                          role=grant.role if grant else "<unknown>",
+                          builder_id=grant.builder_id if grant else None,
+                          provider=tr.PAYER, route=route, status=0)
+        call._t0 = time.monotonic()  # type: ignore[attr-defined]
+        if grant is None:
+            return self._reject(403, "no valid grant presented", call)
+        refusal = self.state.refusal_of(grant)
+        if not refusal and grant.held:
+            refusal = self._wait_while_held(grant)
+        if refusal:
+            return self._reject(403, refusal, call)
+        refusal = self.state.cap_refusal(grant)
+        if refusal:
+            return self._reject(400, refusal, call)
+        if not grant.transcription:
+            return self._reject(403, "this entry does not have speech recognised through "
+                                     "OpenRouter (its manifest's network.transcription); not "
+                                     "sent", call)
+        refusal = self._picture_payer_refusal(grant, tr.PAYER)
+        if refusal:
+            from harness.runtime import images as images_mod
+
+            return self._reject(403, tr.CONNECT if refusal == images_mod.CONNECT
+                                else refusal, call)
+        call.billing = "api"
+        length = _content_length(self.headers)
+        if length > tr.MAX_BYTES:
+            return self._reject(400, f"a transcription request is at most {tr.MAX_BYTES} "
+                                     "bytes; not sent", call)
+        raw = self.rfile.read(length) if length else b""
+        try:
+            req = tr.read(raw, self.headers.get("Content-Type") or "")
+        except tr.TranscriptionError as exc:
+            return self._reject(400, f"the request could not be read: {exc}; not sent", call)
+        price = tr.price_of(req.model)
+        call.model = f"{tr.PAYER}/{req.model}"
+        if price is None:
+            return self._reject(400, f"no price is pinned for the transcription model "
+                                     f"{req.model}, so its cost cannot be bounded; not sent",
+                                call)
+        worst = tr.worst_usd(price, req)
+        call.call_id = grant.call_id
+        call.request_id = "req-" + secrets.token_hex(6)
+        refusal = request_limit.take_one(call.request_id, note=grant.note)
+        if refusal:
+            return self._reject(400, refusal, call)
+        refusal = key_spend_cap.refusal(worst)
+        reserved = None
+        ledger = self.state.ledger
+        if not refusal and ledger is not None:
+            _limit, reserved, refusal, _waited = ledger.reserve_request(
+                call_id=grant.call_id, request_id=call.request_id, input_usd=worst,
+                output_rate=0.0, requested=1, minimum=1)
+        self.state.record_sent({
+            "request_id": call.request_id, "call_id": grant.call_id, "grant_id": grant.grant_id,
+            "role": grant.role, "provider": tr.PAYER, "model": call.model,
+            "kind": "transcription", "seconds": round(req.seconds, 3),
+            "bound_usd": round(reserved if reserved is not None else worst, 9),
+            "refused": refusal})
+        call.reserved_usd = round(reserved, 9) if reserved is not None else None
+        if refusal:
+            request_limit.untake(call.request_id)
+            if ledger is not None:
+                ledger.refuse(grant.call_id, refusal)
+            return self._reject(400, refusal, call)
+        saved, self.path = self.path, route
+        try:
+            status, out, headers = self._forward(
+                tr.PAYER, self.state.upstream_key(tr.PAYER) or "", raw, stream=False,
+                auth=grant.auth)
+        except (switchgate.Refused, switchgate.Unknown) as exc:
+            request_limit.untake(call.request_id)
+            if ledger is not None:
+                ledger.request_done(grant.call_id, call.request_id, 0.0)
+            return self._reject(503 if isinstance(exc, switchgate.Unknown) else 403,
+                                f"{exc}; not sent", call)
+        except (urllib.error.URLError, OSError, http.client.HTTPException) as exc:
+            if ledger is not None:
+                ledger.request_done(grant.call_id, call.request_id, None)
+            key_spend_cap.add(worst)
+            return self._reject(502, f"upstream unreachable: {exc}", call)
+        finally:
+            self.path = saved
+        if not isinstance(out, bytes):
+            try:
+                out = out.read()
+            finally:
+                with contextlib.suppress(Exception):
+                    out.close()
+        call.status = status
+        if status == 200:
+            spent, secs = tr.cost(price, req, out)
+            if spent is None:
+                spent, call.usage_unknown = worst, True
+            # Its audio's billed seconds, where a text request records its prompt tokens.
+            call.usage = {"prompt": tr.billed_seconds(secs), "cache_read": 0,
+                          "cache_write": 0, "output": 0}
+        else:
+            spent = 0.0 if status in NOT_PROCESSED or 400 <= status < 500 else worst
+        # Nine places: a few seconds of audio cost a few millionths of a dollar.
+        call.calculated_usd = round(spent, 9)
+        call.exceeded = bool(reserved is not None and spent > reserved + 1e-9)
+        if ledger is not None:
+            ledger.request_done(grant.call_id, call.request_id, spent, grant.role, call.model)
+        key_spend_cap.add(spent)
+        self.state.record(call)
+        self.send_response(status)
+        self.send_header("Content-Type", (headers.get("Content-Type") if headers is not None
+                                          else None) or "application/json")
         self.send_header("Content-Length", str(len(out)))
         self.end_headers()
         self.wfile.write(out)
@@ -3024,6 +3815,10 @@ class _Handler(BaseHTTPRequestHandler):
         call.model = f"{gm.PAYER}/{model}"
         length = _content_length(self.headers)
         raw = self.rfile.read(length) if length else b""
+        if grant.client == "gemini":
+            # Its own model's requests (Gemini CLI on a Gemini API key): steering notes for
+            # its step put in, as on every other route (harness.entries.steering).
+            raw = self._steer_body(grant, call, "gemini_generate", raw)
         try:
             req = gm.read(model, raw)
         except gm.GeminiError as exc:
@@ -3153,6 +3948,129 @@ class _Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(whole)))
             self.end_headers()
             self.wfile.write(whole)
+
+    # Answers a request on Google's Interactions or Voices API (harness.runtime.gemini.RESOURCE)
+    # on an entry grant that uses Gemini, paid by the Gemini API key: making an interaction or
+    # a voice (POST to the collection) is counted against the run's request limit, reserved at
+    # its worst case inside the run's spending limit (gemini.made_bounds, at its model's pinned
+    # rates) and charged from the usage its answer reports; reading, listing, cancelling or
+    # deleting one runs no model and is passed on as it is. Refused unsent without the key,
+    # without Gemini for this entry, or without a pinned price.
+    def _gemini_resource(self, grant: Grant | None, route: str, made) -> None:
+        from harness.runtime import dispatch_gate, key_spend_cap, switchgate
+        from harness.runtime import gemini as gm
+        from harness.subscription import request_limit
+
+        kind, ident, cancel = made
+        method = self.command
+        call = CallRecord(grant_id=grant.grant_id if grant else "<none>",
+                          role=grant.role if grant else "<unknown>",
+                          builder_id=grant.builder_id if grant else None,
+                          provider=gm.PAYER, route=route, status=0)
+        call._t0 = time.monotonic()  # type: ignore[attr-defined]
+        if grant is None:
+            return self._reject(403, "no valid grant presented", call)
+        refusal = self.state.refusal_of(grant)
+        if not refusal and grant.held:
+            refusal = self._wait_while_held(grant)
+        if refusal:
+            return self._reject(403, refusal, call)
+        if not (grant.gemini or grant.adapter == gm.PAYER):
+            return self._reject(403, "this entry does not use Gemini itself (its manifest's "
+                                     "network.gemini); not sent", call)
+        key = self.state.upstream_key(gm.PAYER)
+        decision = None
+        if key and gm.PAYER not in self.state.dropped:
+            try:
+                decision = dispatch_gate.decide(gm.PAYER, purpose=dispatch_gate.MODEL,
+                                                auth=grant.auth, mode="client")
+            except switchgate.Unknown:
+                decision = None
+        if not key or decision is None or not decision.ok:
+            why = decision.reason.rstrip(".") if decision is not None and not decision.ok \
+                else ""
+            return self._reject(403, gm.CONNECT + (f" ({why})" if why else ""), call)
+        call.billing = "api"
+        length = _content_length(self.headers)
+        raw = self.rfile.read(length) if length else b""
+        makes = method == "POST" and not ident and not cancel
+        reserved, rate_in, rate_out, ledger = None, 0.0, 0.0, self.state.ledger
+        if makes:
+            try:
+                doc = json.loads(raw or b"{}")
+                if not isinstance(doc, dict):
+                    raise gm.GeminiError("not a JSON object")
+                if doc.get("stream") is True:
+                    raise gm.GeminiError("a streamed interaction is not offered yet")
+                model, chars, out_max = gm.made_bounds(kind, doc)
+            except (ValueError, gm.GeminiError) as exc:
+                return self._reject(400, f"the request could not be read: {exc}", call)
+            call.model = f"{gm.PAYER}/{model}"
+            price = gm.price_of(model)
+            if price is None:
+                return self._reject(400, f"no price is pinned for the Gemini model {model}, "
+                                         "so its cost cannot be bounded; not sent", call)
+            rates = price.rates_for(chars)
+            rate_in, rate_out = rates.input / 1e6, rates.output / 1e6
+            worst = (chars + 1000) * rate_in + out_max * rate_out
+            call.call_id = grant.call_id
+            call.request_id = "req-" + secrets.token_hex(6)
+            refusal = request_limit.take_one(call.request_id, note=grant.note)
+            if refusal:
+                return self._reject(400, refusal, call)
+            refusal = key_spend_cap.refusal(worst)
+            if not refusal and ledger is not None:
+                _limit, reserved, refusal, _w = ledger.reserve_request(
+                    call_id=grant.call_id, request_id=call.request_id,
+                    input_usd=(chars + 1000) * rate_in, output_rate=rate_out,
+                    requested=out_max, minimum=1)
+            call.reserved_usd = round(reserved, 6) if reserved is not None else None
+            if refusal:
+                request_limit.untake(call.request_id)
+                if ledger is not None:
+                    ledger.refuse(grant.call_id, refusal)
+                return self._reject(400, refusal, call)
+        if "?" in self.path:
+            bare, query = self.path.split("?", 1)
+            kept = urllib.parse.urlencode([(k, v) for k, v in urllib.parse.parse_qsl(
+                query, keep_blank_values=True) if k != "key"])
+            self.path = bare + (f"?{kept}" if kept else "")
+        try:
+            status, out, _headers = self._forward(gm.PAYER, key, raw, auth=grant.auth,
+                                                 strip_base="/v1beta/openai",
+                                                 key_header="x-goog-api-key", method=method)
+        except (switchgate.Refused, switchgate.Unknown, urllib.error.URLError, OSError,
+                http.client.HTTPException) as exc:
+            if makes:
+                request_limit.untake(call.request_id)
+                if ledger is not None:
+                    ledger.request_done(grant.call_id, call.request_id, 0.0)
+            return self._reject(502, f"not sent: {exc}", call)
+        call.status = status
+        whole = out if isinstance(out, bytes) else out.read()
+        if makes:
+            try:
+                answer = json.loads(whole)
+            except (ValueError, TypeError):
+                answer = None
+            used = gm.made_usage(answer)
+            if used:
+                spent = used[0] * rate_in + used[1] * rate_out
+                call.usage = {"prompt": used[0], "cache_read": 0, "cache_write": 0,
+                              "output": used[1]}
+            else:
+                spent = 0.0 if status in NOT_PROCESSED else (reserved or 0.0)
+            call.calculated_usd = round(spent, 6)
+            if ledger is not None:
+                ledger.request_done(grant.call_id, call.request_id, spent, grant.role,
+                                    call.model)
+            key_spend_cap.add(spent)
+        self.state.record(call)
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(whole)))
+        self.end_headers()
+        self.wfile.write(whole)
 
     def _refused(self, a, grant: Grant, call: CallRecord, decision) -> None:
         if decision.state != "on":
@@ -3759,7 +4677,7 @@ class _Handler(BaseHTTPRequestHandler):
                  content_type: str = "application/json", strip_base: str = "",
                  key_header: str = "", base_url: str = "",
                  extra_headers: tuple[str, ...] = (),
-                 purpose: str = "model") -> tuple[int, Any, Any]:
+                 purpose: str = "model", method: str = "POST") -> tuple[int, Any, Any]:
         a = providers.adapter(provider)
         from harness.paths import is_loopback, local_only
 
@@ -3806,10 +4724,14 @@ class _Handler(BaseHTTPRequestHandler):
             # unsent (403 is a documented refusal, counted at $0).
             return 403, json.dumps({"error": {"message": "this instance only reaches local "
                                                          "stand-ins; the request was not sent"}}).encode(), None
-        req = urllib.request.Request(url, data=body, method="POST")
+        req = urllib.request.Request(url, data=body if method in ("POST", "PUT", "PATCH")
+                                     else None, method=method)
         req.add_header("Content-Type", content_type)
         client = getattr(self, "headers", None)
-        for name in ((*a.client_headers, *extra_headers) if a is not None and client is not None
+        # A relayed plan's client's own headers (PLAN_RELAY_HEADERS: only its relayed requests
+        # are sent on its route from here).
+        own = PLAN_RELAY_HEADERS.get(provider, ())
+        for name in ((*a.client_headers, *extra_headers, *own) if a is not None and client is not None
                      else ()):
             # The few client headers the route documents for a request's
             # features (Anthropic's ``anthropic-beta``); nothing else the
@@ -3823,6 +4745,9 @@ class _Handler(BaseHTTPRequestHandler):
             # The key in the header that API documents (Gemini's native x-goog-api-key).
             sent = {k: v for k, v in sent.items() if k != "Authorization"}
             sent[key_header] = key
+        if own and client is not None and client.get("User-Agent"):
+            # Its own client identity, as it sent it (the request is its own, not Haskap's).
+            sent = {k: v for k, v in sent.items() if k.lower() != "user-agent"}
         for name, value in sent.items():
             req.add_header(name, value)
         from harness.runtime import egress_guard

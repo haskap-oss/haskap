@@ -66,6 +66,12 @@ NON_FREE_TERMS: dict[str, tuple[str, str]] = {
     "LicenseRef-GitHub-CodeQL-Terms": (("Free only for open-source code, academic research and "
                                         "demonstrations; any other code needs a GitHub Advanced "
                                         "Security licence"), "open-source-only"),
+    # The GitHub Copilot CLI License (github/copilot-cli's LICENSE.md, the npm packages'
+    # LICENSE.md): installed and run as published, redistributed unmodified only as part of an
+    # application that does more than it; its models are reached on the person's own connection.
+    "LicenseRef-GitHub-Copilot-CLI": (("Free from GitHub to install and run as "
+                                               "published; it may not be copied or changed"),
+                                              ""),
     # Google's Android Software Development Kit License Agreement: the SDK may be used only to
     # develop apps for compatible implementations of Android, and the person accepts it in the
     # entry's Setup before it is installed (harness.entries.licence_accept).
@@ -80,6 +86,50 @@ NON_FREE_TERMS: dict[str, tuple[str, str]] = {
     "LicenseRef-Rowan-Terms": (("Used with your own Rowan account under Rowan's Terms of "
                                 "Service: free credits each week, more paid; it may not be "
                                 "copied or changed"), "own-plan"),
+    # MotherDuck's terms of service (its Master Subscription Agreement): its DuckDB extension is
+    # licensed to its customers, to install for reaching MotherDuck's service on their own
+    # account; the person accepts the terms in the entry's Setup before it is installed.
+    "LicenseRef-MotherDuck-Terms": (("Free from MotherDuck to install for using MotherDuck on "
+                                     "your own account, once you accept MotherDuck's terms of "
+                                     "service; it may not be copied or changed"), ""),
+    # The Commons Clause License Condition v1.0 on the LGPL 2.1 (opengrep-rules' LICENSE, the
+    # Semgrep rules it forked): used and changed as the LGPL allows, but never sold, nor a
+    # paid product or service (hosting, consulting, support) whose value comes from it; the
+    # person accepts it in the entry's Setup before it is fetched.
+    "LicenseRef-Commons-Clause-LGPL-2.1": (("Free to use and change, but not to sell, nor to "
+                                            "sell a product or service whose value comes from "
+                                            "it (the Commons Clause), once you accept its "
+                                            "licence"), ""),
+    # Valve's Steam Subscriber Agreement, which SteamCMD is used under with the person's own
+    # Steam account (publishing a game also needs their Steamworks partner account); the person
+    # accepts it in the entry's Setup before it is installed.
+    "LicenseRef-Steam-Subscriber-Agreement": (("Used with your own Steam account under Valve's "
+                                               "Steam Subscriber Agreement, once you accept it; "
+                                               "it may not be copied or changed"), "own-plan"),
+    # Unity's Terms of Service, which the Unity CLI and the person's own Unity editors are used
+    # under with their own Unity account and licence; an agent may use Unity only through the
+    # Unity CLI (17.2(ff), section 26 "Authorized Agentic Access"); the person accepts them in
+    # the entry's Setup before it is installed.
+    "LicenseRef-Unity-Terms-of-Service": (("Used with your own Unity account and licence under "
+                                           "Unity's Terms of Service, once you accept them; an "
+                                           "agent drives Unity only through the Unity CLI; it "
+                                           "may not be copied or changed"), "own-plan"),
+    # Epic's Unreal Engine End User License Agreement, which the person's own Unreal Engine
+    # installation is used under: free below its revenue thresholds, seats or royalties above
+    # them, and never "as prompt-based input where the Generative AI Program trains on input
+    # data" (its 6(e)); the person accepts it in the entry's Setup.
+    "LicenseRef-Unreal-Engine-EULA": (("Used on your own Unreal Engine installation under Epic's "
+                                       "Unreal Engine EULA, once you accept it: free below its "
+                                       "revenue thresholds, seats or a royalty above them; it "
+                                       "may not be copied or changed"), "unreal-eula"),
+    # No licence at all (Paper2All: no licence file, none named in its README): its authors
+    # keep every right, so no one has their permission to use, change or share it
+    # (choosealicense.com's "No License", which the person accepts in the entry's Setup before
+    # it is fetched from its own repository); it is used at the person's own discretion.
+    "LicenseRef-No-Licence": (("No licence: its authors have given no one permission to use, "
+                               "change or share it, so you use it at your own discretion, "
+                               "once you accept that; it may not be copied or changed"),
+                              "no-licence"),
 }
 # A non-free licence this table does not know: Haskap cannot say what it allows, so it asks.
 UNKNOWN = ("Not an open-source licence Haskap knows; its licence text says what it allows",
@@ -94,7 +144,14 @@ SHOWN = {
     "PolyForm-Noncommercial-1.0.0": "PolyForm Noncommercial 1.0.0",
     "LicenseRef-GitHub-CodeQL-Terms": "GitHub CodeQL Terms",
     "LicenseRef-Android-SDK-License": "Android SDK License",
+    "LicenseRef-GitHub-Copilot-CLI": "GitHub Copilot CLI License",
     "LicenseRef-Rowan-Terms": "Rowan Terms",
+    "LicenseRef-MotherDuck-Terms": "MotherDuck Terms",
+    "LicenseRef-Commons-Clause-LGPL-2.1": "LGPL 2.1 with the Commons Clause",
+    "LicenseRef-Steam-Subscriber-Agreement": "Steam Subscriber Agreement",
+    "LicenseRef-Unity-Terms-of-Service": "Unity Terms of Service",
+    "LicenseRef-Unreal-Engine-EULA": "Unreal Engine EULA",
+    "LicenseRef-No-Licence": "No licence",
 }
 
 # The plans whose sessions run on a program of the catalog: an entry reached on that plan
@@ -407,6 +464,14 @@ def question(m) -> str:
     if limit == "android-apps":
         return (f"{m.id} may be used only to make apps for Android, under Google's licence "
                 "agreement. Is this work an Android app?")
+    if limit == "unreal-eula":
+        return (f"{m.id} is used under Epic's Unreal Engine EULA: free below its revenue "
+                "thresholds, with seats or a royalty above them, and never sent to a model that "
+                "trains on what it is sent. Does your plan with Epic cover this work, and does "
+                "your model connection keep what it is sent out of training?")
+    if limit == "no-licence":
+        return (f"{m.id} has no licence: its authors have given no one permission to use it, so "
+                "you use it at your own discretion. Do you want to use it for this work?")
     if limit == "unknown":
         return (f"{m.id} is under {shown(m.upstream.licence)}, a licence that is not open "
                 "source and that Haskap does not know. Does its licence allow this work?")

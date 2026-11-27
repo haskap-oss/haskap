@@ -54,7 +54,8 @@ SIZES = ((1280, 900), (390, 844))
 # Stand-in stars: the stand-in entry has the most in its group, so its place shows the rule.
 STARS = {"gamedev-skills": 9_000, "godogen": 7_000, "godot-ai": 3_000, "example-vendor": 90_000,
          "android-skills": 50_000}
-HERMES_LINE = "Messaging from your phone needs a Telegram bot, Discord bot or Slack app."
+HERMES_LINE = ("Messaging from your phone needs a Telegram bot, Discord bot, Slack app or one "
+               "of 23 more.")
 
 
 def _overflows(page) -> bool:
@@ -164,8 +165,12 @@ def test_cards_and_view_workflow_say_what_they_need(journey, tmp_path, world):
                     underName: first[0].tagName === 'H4' && first[1].dataset.part === 'catalog-needs',
                     runsOn: /Runs on/.test(document.querySelector('[data-part=catalog]').textContent)
                       || !!document.querySelector('[data-part=catalog-runs-on]')}""")
+        # (SteamCMD, the Unity CLI and Unreal Engine, in the catalog since 2026-11-26, each
+        # needing its vendor's terms or the person's own install, after every entry that needs
+        # nothing: as tests/ui/test_catalog_needs.py's test_the_catalog_orders_each_group.)
         assert got["order"] == ["gamedev-skills", "godogen", "godot-ai",
-                                "claude-code-game-studios", "example-vendor", "android-skills"], got
+                                "claude-code-game-studios", "example-vendor", "android-skills",
+                                "steamcmd", "unity-cli", "unreal-engine"], got
         assert got["unity"] == [["Needs from you: an Example account", "false"]], got
         assert got["sdk"] == [["Needs from you: accept the Android SDK licence", "false"]], got
         assert got["godogen"] == [] and got["underName"] and not got["runsOn"], got
@@ -216,14 +221,14 @@ def test_cards_and_view_workflow_say_what_they_need(journey, tmp_path, world):
         assert got["until"] == "Haskap won't start a plan that uses Example Vendor until this is done.", got
         assert "Needs" not in got["facts"] and "Runs on" not in got["facts"] and not got["runsOn"], got
         _sweep(page, "standin-workflow")
-        # Android Skills': Read and accept the Android SDK's licence takes the person to its text in Setup.
-        page.js("location.hash = '#catalog/android-skills'; await until(() => document.querySelector('[data-part=entry-workflow-sheet][data-entry=android-skills] [data-part=entry-setup-licence]'), 15000);"
-                " document.querySelector('[data-part=catalog-needs-box] [data-part=catalog-need-action]').click();"
-                # Its text when there is one to read (else the licence's part itself).
-                " await until(() => document.activeElement && document.activeElement.closest('[data-part=entry-setup-licence]'), 5000); return 1")
-        got = page.js("""const b = document.querySelector('[data-part=catalog-needs-box] [data-part=catalog-need-action]');
-            return {button: b.textContent, until: document.querySelector('[data-part=catalog-needs-until]').textContent}""")
-        assert got == {"button": "Read and accept the licence",
+        # Android Skills': the box says the Android SDK's licence is needed, with no button of its
+        # own (its text and Accept are right below, in Setup).
+        page.js("location.hash = '#catalog/android-skills'; await until(() => document.querySelector('[data-part=entry-workflow-sheet][data-entry=android-skills] [data-part=entry-setup-licence]'), 15000); return 1")
+        got = page.js("""const box = document.querySelector('[data-part=catalog-needs-box]');
+            return {button: !!box.querySelector('[data-part=catalog-need-action]'),
+                    licence: !!document.querySelector('[data-part=entry-setup-licence]'),
+                    until: box.querySelector('[data-part=catalog-needs-until]').textContent}""")
+        assert got == {"button": False, "licence": True,
                        "until": ("Haskap won't install Android Skills until the Android SDK "
                                  "licence is accepted.")}, got
         # Hermes's View workflow: no box; the Optional row right after Risk, in the accent with

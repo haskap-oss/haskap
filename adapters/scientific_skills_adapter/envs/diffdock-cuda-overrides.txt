@@ -1,0 +1,6 @@
+# adapters/scientific_skills_adapter/envs/diffdock-cuda-overrides.txt
+# Purpose: The packages of diffdock-cuda.in published only as source, kept out of the wheel lock and built from their archives instead (diffdock-cuda.builds).
+# Used by: maintainers, when a pin moves.
+torch-geometric ; sys_platform == "never"
+prody ; sys_platform == "never"
+deepspeed ; sys_platform == "never"

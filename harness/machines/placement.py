@@ -3,7 +3,7 @@
 #   in an Incus instance of its own there, made for the step and deleted after it, with the same
 #   controls as on this PC:
 #   * the instance starts from the machine's prepared image (haskap-base: python3, bubblewrap,
-#     xvfb, an unprivileged "haskap" user) in the machine's "haskap" project, which Incus keeps
+#     xvfb, git, an unprivileged "haskap" user) in the machine's "haskap" project, which Incus keeps
 #     restricted (no network device, unprivileged containers, managed disks only, proxy and GPU
 #     devices allowed), so the instance has no network at all;
 #   * inside it, the step runs in the same bubblewrap jail built by the same code as here
@@ -173,27 +173,53 @@ def _call(args: list[str], input: str | None = None, timeout: float = incus.TIME
 
 
 # The commands that prepare the image steps start from, as root in a fresh Debian instance with
-# network (the same as adapters/_shared/machines/prepare_incus.sh does on a machine).
+# network (the same as adapters/_shared/machines/prepare_incus.sh does on a machine). git too:
+# Gas City's rigs and worktrees, which the Debian image lacks.
 PREPARE = ("i=0; until getent hosts deb.debian.org >/dev/null; do i=$((i+1)); "
            "[ $i -gt 120 ] && exit 5; sleep 1; done; apt-get update -q && "
            "DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends "
-           "python3 bubblewrap xvfb ca-certificates && apt-get clean && "
+           "python3 bubblewrap xvfb ca-certificates git && apt-get clean && "
            "useradd -m -u 1000 -s /bin/sh haskap")
 BUILD_TIMEOUT = 1800.0
+# The pin of what the prepared image holds (PREPARE's content), kept with the image as its
+# property PIN_KEY and compared at each use: an image made before PREPARE changed (one without
+# git) is made again here, and refused on a machine until its setup is run again. The machine
+# script (prepare_incus.sh) stores the same pin (tests/machines/test_machines.py checks it).
+PREPARE_PIN = hashlib.sha256(PREPARE.encode()).hexdigest()[:16]
+PIN_KEY = "user.haskap.prepare"
+
+
+# Returns: The pin the image ``ref`` was made with ("" when it has none: made before pins).
+def image_pin(t: Target, call, ref: str) -> str:
+    try:
+        return (call(["image", "get-property", ref, PIN_KEY, *t.p()]).stdout or "").strip()
+    except incus.IncusError:
+        return ""
 
 
 # Makes sure this PC's Incus has the image steps start from (haskap-base), building it once
-# when it is missing: a Debian instance from the pinned image alias (config/toolchains.yaml
-# incus: image), with network only while it is prepared, then published under IMAGE and
-# deleted. Through the pinned client and the user's own Incus access: never sudo. One build at
-# a time (a lock in Haskap's cache). A machine's image is made by its setup script instead.
+# when it is missing, and again when it was made from an older PREPARE (its pin, PIN_KEY, not
+# PREPARE_PIN; said in the log, and the old image deleted once the new one is there): a Debian
+# instance from the pinned image alias (config/toolchains.yaml incus: image), with network only
+# while it is prepared, then published under IMAGE with its pin and deleted. Through the pinned
+# client and the user's own Incus access: never sudo. One build at a time (a lock in Haskap's
+# cache). A machine's image is made by its setup script instead; one made before its PREPARE is
+# refused with why (its setup run again makes it again).
 # Also finds this PC's storage pool (Target.pool).
-# Errors: incus.IncusError when a step of it fails (the builder is deleted then).
+# Errors: incus.IncusError when a step of it fails (the builder is deleted then);
+#   remote.RemoteRefused for a machine's image made by an older setup.
 def ensure_local_image(t: Target, call=None) -> None:
     import fcntl
 
     call = call or _call
     if not t.local:
+        pin = image_pin(t, call, f"{t.remote}:{IMAGE}")
+        if pin != PREPARE_PIN:
+            name = (t.machine or {}).get("label") or t.remote
+            raise remote.RemoteRefused(
+                f"the machine {name}'s prepared image ({IMAGE}) was made by an older Haskap "
+                f"setup and lacks what steps now need there (git among them); set the machine "
+                f"up again (its setup script makes the image again, nothing else changes)")
         return
     if not t.pool:
         rows = call(["storage", "list", "--format", "csv", *t.p()]).stdout or ""
@@ -204,9 +230,18 @@ def ensure_local_image(t: Target, call=None) -> None:
     lock.parent.mkdir(parents=True, exist_ok=True)
     with open(lock, "a") as fh:
         fcntl.flock(fh, fcntl.LOCK_EX)
+        old = ""
         try:
-            call(["image", "info", f"{t.remote}:{IMAGE}", *t.p()])
-            return
+            info = call(["image", "info", f"{t.remote}:{IMAGE}", *t.p()]).stdout or ""
+            if image_pin(t, call, f"{t.remote}:{IMAGE}") == PREPARE_PIN:
+                return
+            old = next((ln.split(":", 1)[1].strip() for ln in info.splitlines()
+                        if ln.startswith("Fingerprint:")), "")
+            import logging
+
+            logging.getLogger(__name__).warning(
+                "This PC's prepared image (%s) was made before what it holds changed (git "
+                "among it); it is made again now, once (a few minutes).", IMAGE)
         except incus.IncusError:
             pass
         source = str((toolchains_decl().get("image")) or "images:debian/13")
@@ -216,10 +251,15 @@ def ensure_local_image(t: Target, call=None) -> None:
             call(["exec", b.ref, *t.p(), "--force-noninteractive", "--", "/bin/sh", "-c",
                   PREPARE], timeout=BUILD_TIMEOUT)
             call(["stop", b.ref, *t.p()], timeout=BUILD_TIMEOUT)
-            call(["publish", b.ref, "--alias", IMAGE, *t.p()], timeout=BUILD_TIMEOUT)
+            call(["publish", b.ref, "--alias", IMAGE, "--reuse", *t.p(),
+                  f"{PIN_KEY}={PREPARE_PIN}"], timeout=BUILD_TIMEOUT)
         finally:
             with contextlib.suppress(incus.IncusError):
                 call(b.delete_call())
+        # The older image, its alias now the new one's: deleted (its instances are their own).
+        if old:
+            with contextlib.suppress(incus.IncusError):
+                call(["image", "delete", f"{t.remote}:{old}", *t.p()])
 
 
 def toolchains_decl() -> dict:

@@ -324,6 +324,59 @@ def test_a_running_runs_browser_pages_and_its_approval(journey, tmp_path):
         driver.wait()
 
 
+# A running run whose entry exposes a port to this computer (ZAP's proxy for the person's own
+# browser: harness.entries.inbound serve_exposed's exposed.json in its step's preview folder)
+# shows that address in its strip, with Copy, beside Open for its live preview (a server in its
+# jail), while each is said; once its jail is gone, neither is shown. Nothing scrolls sideways
+# on a phone.
+def test_a_running_runs_exposed_address_and_live_preview_are_in_its_strip(journey, tmp_path):
+    import subprocess
+    import sys
+    import time
+
+    state = journey["state"]
+    state.host_runs_root = tmp_path / "host-runs"
+    d = _waiting(state.host_runs_root, "host-20261127-100000-eeeeee", entry="zaproxy")
+    (d / "host" / "status.json").write_text(json.dumps({"status": "running"}))
+    driver = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)", "host",
+                               d.name], start_new_session=True)
+    (d / "host" / "live.json").write_text(json.dumps({"pid": driver.pid}))
+    where = d / "host" / "nodes" / "run-1" / "scratch" / "haskap-preview"
+    where.mkdir(parents=True)
+    # (Its bridge's socket: there while its jail is; only its being there is read.)
+    (where / "bridge.sock").write_text("")
+    (where / "ports.json").write_text(json.dumps({"ports": [8080], "at": time.time() + 3600}))
+    said = {"host": "127.0.0.1", "port": 18123, "inside": 8090, "what": "OWASP ZAP's proxy",
+            "at": time.time() + 3600}
+    (where / "exposed.json").write_text(json.dumps(said))
+    page = _page(journey, tmp_path)
+    try:
+        page.js(f"location.hash = '#entryrun/{d.name}';"
+                " await until(() => document.querySelector('[data-part=run-strip] [data-part=run-exposed]'), 20000); return 1")
+        got = page.js("""const s = document.querySelector('[data-part=run-strip]');
+            const x = s.querySelector('[data-part=run-exposed]');
+            return {row: x.innerText, address: x.dataset.address, code: x.querySelector('code').innerText,
+              copy: [...x.querySelectorAll('button')].map(b => b.innerText),
+              open: [...s.querySelectorAll('[data-control=preview]')].map(b => [b.innerText, b.dataset.port])}""")
+        assert got["address"] == got["code"] == "127.0.0.1:18123", got
+        assert got["row"].startswith("OWASP ZAP's proxy is at") and "this computer only" in got["row"]
+        assert got["copy"] == ["Copy address"], got
+        assert got["open"] == [["Open live preview (port 8080)", "8080"]], got
+        _shot(page, "run-exposed-address.png")
+        page.size(390, 844)
+        assert not page.js("return document.documentElement.scrollWidth > innerWidth + 1")
+        page.size(1280, 900)
+        # Its jail gone (its bridge's list and its address no longer said): neither is offered.
+        (where / "ports.json").write_text(json.dumps({"ports": [8080], "at": 1}))
+        (where / "exposed.json").write_text(json.dumps({**said, "at": 1}))
+        page.js("await until(() => !document.querySelector('[data-part=run-strip] [data-part=run-live]'), 20000); return 1")
+        assert not page.errors, page.errors
+    finally:
+        page.close()
+        driver.kill()
+        driver.wait()
+
+
 # A run that stopped because something was not connected offers Connect in place on its page:
 # a connection that makes images (refused by the proxy) and its entry's own account (named by
 # its failure), each opening its own Connect pop-up; nothing scrolls sideways on a phone.

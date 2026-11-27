@@ -9,8 +9,14 @@
 #   download piped into a shell, which Haskap refuses at exec (the script carries on), and
 #   one harmless program, which is let through; both are in the run's exec record. Also
 #   checks its manifest (the honest note that scripts run unchecked inside the sandbox),
-#   its upstream copy, its trimmed hash-locked lockfile (CPU PyTorch), the task's settings,
-#   the models it refuses and its launch plan.
+#   its upstream copy, its trimmed hash-locked lockfile (CPU PyTorch) for each platform it
+#   runs on (Linux x86-64's packages as before, arm64's own CPU PyTorch), the task's
+#   settings, the models it refuses and its launch plan. bayespy and gym, published only as
+#   source, built from their pinned sdists at install, import in the code its model writes in
+#   its jail. Its web UI (the webui entry point): its launch (Streamlit on loopback, from a copy
+#   of its package, its models the run's), its model requests at the proxy with the run's
+#   grant (driven by Streamlit's own app tester: its example loaded, Run AIDE pressed), and
+#   its page served in its jail.
 # Used by: pytest (scripts/run_tests.py collects it). The jailed run is skipped where the
 #   entry is not installed (`harness entries install aide`), bubblewrap cannot start a
 #   sandbox, or this kernel has no seccomp user notification for the exec check.
@@ -18,6 +24,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import sys
 import tempfile
@@ -152,15 +159,17 @@ def make_data(folder: Path) -> None:
     (folder / "test.csv").write_text("x\n" + "".join(f"{i}\n" for i in range(30, 35)))
 
 
-def _ctx(tmp_path: Path, text: str, *, model: str = "claude-code/claude-haiku-5-5",
-         data: Path | None = None) -> RunContext:
+def _ctx(tmp_path: Path, text: str | None, *, model: str = "claude-code/claude-haiku-5-5",
+         data: Path | None = None, point: str = "experiment") -> RunContext:
     e = _entry()
     for d in ("ws", "out", "scratch"):
         (tmp_path / d).mkdir(exist_ok=True)
     task = tmp_path / "task.md"
-    task.write_text(text, encoding="utf-8")
-    inputs = {"task": task, **({"data": data} if data else {})}
-    return RunContext(entry=e, entry_point=e.manifest.entry_points[0],
+    if text is not None:
+        task.write_text(text, encoding="utf-8")
+    inputs = {**({"task": task} if text is not None else {}), **({"data": data} if data else {})}
+    return RunContext(entry=e, entry_point=next(p for p in e.manifest.entry_points
+                                                if p.id == point),
                       install_dir=tmp_path / "install", workspace=tmp_path / "ws",
                       outputs_dir=tmp_path / "out", scratch=tmp_path / "scratch",
                       inputs=inputs, connection="claude_sub", model=model,
@@ -194,44 +203,134 @@ def test_its_upstream_copy_is_the_pinned_commit_unchanged():
     assert e.source_refusal() == ""
 
 
-# The PyTorch project's own CPU-only builds, named by their download address.
+# The PyTorch project's own CPU-only builds, named by their download address, by platform.
+_CPU = "https://download-r2.pytorch.org/whl/cpu/"
 CPU_TORCH = {
-    "torch": ("https://download-r2.pytorch.org/whl/cpu/"
-              "torch-2.9.0%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl"),
-    "torchvision": ("https://download-r2.pytorch.org/whl/cpu/"
-                    "torchvision-0.24.0%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl")}
+    "linux-x64": {
+        "torch": f"{_CPU}torch-2.9.0%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl",
+        "torchvision": f"{_CPU}torchvision-0.24.0%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl",
+        "torchaudio": f"{_CPU}torchaudio-2.9.0%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl"},
+    "linux-arm64": {
+        "torch": f"{_CPU}torch-2.9.0%2Bcpu-cp312-cp312-manylinux_2_28_aarch64.whl",
+        "torchvision": f"{_CPU}torchvision-0.24.0-cp312-cp312-manylinux_2_28_aarch64.whl",
+        "torchaudio": f"{_CPU}torchaudio-2.9.0-cp312-cp312-manylinux_2_28_aarch64.whl"},
+}
+# Each platform's environment, for the lock's markers.
+_ENVIRONMENT = {
+    "linux-x64": {"sys_platform": "linux", "platform_machine": "x86_64"},
+    "linux-arm64": {"sys_platform": "linux", "platform_machine": "aarch64"},
+}
 
 
-def test_its_lockfile_is_trimmed_hash_pinned_with_cpu_torch():
+# Returns: What lockfile text ``lock`` installs on ``platform`` (_ENVIRONMENT): each package's
+#   requirement (a version, or a build's address) and its hashes, by name; a package pinned
+#   twice there is refused.
+def _pins(lock: str, platform: str) -> dict[str, tuple[str, list[str]]]:
+    from packaging.markers import Marker
+
+    out: dict[str, tuple[str, list[str]]] = {}
+    for block in re.split(r"\n(?=[a-z0-9])", lock):
+        head = block.split(" \\\n", 1)[0]
+        req, _, marker = head.partition(" ; ")
+        if marker and not Marker(marker).evaluate(
+                {"python_full_version": "3.12.12", **_ENVIRONMENT[platform]}):
+            continue
+        name = req.split("==")[0].split(" @ ")[0]
+        assert name not in out, f"{name} is pinned twice on {platform}"
+        out[name] = (req, re.findall(r"--hash=sha256:[0-9a-f]{64}", block))
+    return out
+
+
+def test_its_lockfile_holds_its_agent_requirements_hash_pinned_with_cpu_torch():
     lock = (_entry().adapter_dir / "requirements.lock").read_text()
-    # Every requirement is pinned exactly (a version, or for CPU PyTorch its build's own
-    # address), once, and carries its hashes.
-    pins = [line.split(" \\")[0].strip() for line in lock.splitlines()
-            if line and not line[0].isspace() and not line.startswith("#")]
-    assert all("==" in p or " @ https://" in p for p in pins), pins
-    names = {p.split("==")[0].split(" @ ")[0] for p in pins}
-    assert len(names) == len(pins) and len(names) < 100
-    current = None
-    hashed: set[str] = set()
-    for line in lock.splitlines():
-        if line and not line[0].isspace() and ("==" in line or " @ " in line):
-            current = line.split("==")[0].split(" @ ")[0]
-        elif "--hash=sha256:" in line and current:
-            hashed.add(current)
-    assert hashed == names
-    # Its own pins are kept; PyTorch and torchvision are the CPU-only builds (never the
-    # CUDA ones, which would pull NVIDIA's libraries); the rest of its deep-learning stack
-    # is not installed.
-    for pin in ("numpy==1.26.2", "pandas==2.1.4", "scikit-learn==1.5.0", "scipy==1.11.4",
-                "black==24.3.0", "humanize==4.8.0", "rich==13.7.0", "loguru==0.7.2"):
-        assert pin in lock
-    for name, url in CPU_TORCH.items():
-        assert f"{name} @ {url}" in pins
-    assert not any(n.startswith(("nvidia-", "triton")) for n in names), names
-    for absent in ("tensorflow", "datasets", "bayespy", "transformers",
-                   "antlr4-python3-runtime", "streamlit"):
-        assert absent not in names, absent
-    assert {"lightgbm", "xgboost-cpu", "statsmodels", "openai", "anthropic"} <= names
+    for platform in _ENVIRONMENT:
+        pins = _pins(lock, platform)
+        # Every requirement is pinned exactly (a version, or for CPU PyTorch its build's own
+        # address), once, and carries its hashes.
+        assert all("==" in r or " @ https://" in r for r, _ in pins.values()), pins
+        assert all(h for _, h in pins.values())
+        # Its own pins are kept; PyTorch, torchvision and torchaudio are the CPU-only builds
+        # (never the CUDA ones, which would pull NVIDIA's libraries); its agent requirements
+        # (what its prompt says is installed) are, but for those published only as source
+        # (built at install: test_bayespy_and_gym_are_built_from_their_pinned_sdists).
+        for pin in ("numpy==1.26.2", "pandas==2.1.4", "scikit-learn==1.5.0", "scipy==1.11.4",
+                    "black==24.3.0", "humanize==4.8.0", "rich==13.7.0", "loguru==0.7.2",
+                    "datasets==2.1.0"):
+            assert pin in {r for r, _ in pins.values()}, (platform, pin)
+        assert not any(n.startswith(("nvidia-", "triton")) for n in pins), pins
+        for absent in ("tensorflow", "bayespy", "gym", "antlr4-python3-runtime"):
+            assert absent not in pins, absent
+        assert {"lightgbm", "xgboost-cpu", "statsmodels", "openai", "anthropic", "transformers",
+                "timm", "optuna", "librosa", "opencv-python", "gensim", "fastai", "datasets",
+                "pytorch-lightning", "streamlit", "python-dotenv", "gym-notices",
+                "cloudpickle", "h5py", "matplotlib"} <= set(pins), platform
+
+
+def test_each_platform_gets_its_own_cpu_pytorch_and_linux_x64_its_lock_as_before():
+    m = _entry().manifest
+    assert m.compute.platforms == ("linux-x64", "linux-arm64")
+    lock = (_entry().adapter_dir / "requirements.lock").read_text()
+    for platform, builds in CPU_TORCH.items():
+        pins = _pins(lock, platform)
+        for name, url in builds.items():
+            req, hashes = pins[name]
+            assert req == f"{name} @ {url}" and len(hashes) == 1, (platform, name)
+        assert pins["xgboost-cpu"][0] == "xgboost-cpu==3.1.1"
+    # Linux x86-64's packages are the ones its lock held before the other platforms were added
+    # (230, spaCy 3.8.7) with gym's gym_notices; arm64's spaCy is 3.7.5, whose thinc has an
+    # aarch64 wheel.
+    x64, arm = _pins(lock, "linux-x64"), _pins(lock, "linux-arm64")
+    assert len(x64) == len(arm) == 231 and set(x64) == set(arm)
+    assert x64["spacy"][0] == "spacy==3.8.7" and arm["spacy"][0] == "spacy==3.7.5"
+    assert {n for n in x64 if x64[n] != arm[n]} == {
+        "torch", "torchvision", "torchaudio", "spacy", "thinc", "blis"}
+
+# bayespy (with its truncnorm) and gym (its last release), which their projects publish only
+# as source, are built at install from PyPI's sdists by their sha256 (install.source_builds),
+# with setuptools from a hash-locked build lock; their dependencies are wheels of its lock.
+# bayespy is the release PyPI held on AIDE's release day: its own pin, 0.5.1, reads
+# scipy.optimize.optimize._epsilon, which its own scipy pin (1.11.4) no longer has.
+def test_bayespy_and_gym_are_built_from_their_pinned_sdists():
+    from harness.entries import py_source_build
+
+    e = _entry()
+    m = e.manifest
+    assert m.install.source_builds == "source-builds.txt"
+    assert m.install.source_build_requirements == "build-requirements.lock"
+    archives = py_source_build.read_builds(e.adapter_dir / m.install.source_builds)
+    assert [(a.filename, a.sha256) for a in archives] == [
+        ("truncnorm-0.0.2.tar.gz",
+         "0fab29ccb2df76651a136f89f80e956bb099cde6fda6b26bde76f948d01698e8"),
+        ("bayespy-0.6.2.tar.gz",
+         "593f94ffd7dea5856c9836fec30c0b43f2245a1e5d6b6662d1a6c2a567489a2d"),
+        ("gym-0.26.2.tar.gz",
+         "e0d882f4b54f0c65f203104c24ab8a38b039f1289986803c7d02cdbe214fbcc4")]
+    assert all(a.url.startswith("https://files.pythonhosted.org/") and not a.env
+               for a in archives)
+    if (e.source_dir / "requirements.txt").is_file():
+        declared = (e.source_dir / "requirements.txt").read_text().split()
+        assert "bayespy==0.5.1" in declared and "scipy==1.11.4" in declared
+        assert "gym" in declared
+    build = (e.adapter_dir / "build-requirements.lock").read_text()
+    for name in ("setuptools", "wheel", "setuptools-scm"):
+        assert re.search(rf"^{name}==\S+ \\\n\s+--hash=sha256:", build, re.MULTILINE), name
+
+
+# On a Mac it runs in the Mac's Linux VM, as arm64 Linux (harness.machines.local_vm): until
+# that VM is set up, it says so.
+def test_on_a_mac_it_runs_in_the_macs_linux_vm(monkeypatch):
+    from harness.machines import local_vm
+
+    monkeypatch.setattr(support.sys, "platform", "darwin")
+    monkeypatch.setattr(install, "platform_key", lambda: "darwin-arm64")
+    monkeypatch.setattr(local_vm, "state", lambda: {})
+    monkeypatch.setattr(local_vm, "unavailable", lambda: "")
+    m = registry.get("aide").manifest
+    assert local_vm.reason(m) == "runs only on Linux"
+    assert "runs in this Mac's Linux VM" in local_vm.refusal(m.name, local_vm.reason(m))
+    monkeypatch.setattr(local_vm, "state", lambda: {"ready": True})
+    assert local_vm.refusal(m.name, local_vm.reason(m)) == ""
+
 
 
 # ------------------------------------------------------------------ task and model
@@ -321,6 +420,72 @@ def test_its_launch_points_both_clients_at_the_proxy_and_logs_into_its_outputs(t
     other = _runner().prepare(_ctx(tmp_path, "Predict y.", model="kimi-code/kimi-k2.6",
                                    data=data))
     assert "generate_report=True" in other.argv and "agent.code.model=kimi-k2.6" in other.argv
+
+
+# Its NVIDIA GPU: PyTorch's CUDA 12.8 builds of its CPU builds' releases, with NVIDIA's
+# libraries and Triton, a hash-locked layer on x86-64 Linux holding only what the main
+# environment lacks.
+def test_its_gpu_is_a_hash_locked_cuda_pytorch_layer():
+    e = _entry()
+    assert e.manifest.compute.gpu == "optional"
+    env = e.manifest.install.environments["cuda"]
+    assert env.layered and env.platforms == ("linux-x64",)
+    lock = (e.adapter_dir / env.lockfile).read_text()
+    pins = [ln for ln in lock.splitlines() if ln and not ln.startswith((" ", "#"))]
+    assert all(ln.rstrip().endswith("\\") for ln in pins)
+    names = {ln.split(" @ ")[0].split("==")[0].strip().lower() for ln in pins}
+    assert {"torch", "torchvision", "torchaudio", "triton", "nvidia-cudnn-cu12"} <= names
+    for build in ("torch-2.9.0%2Bcu128", "torchvision-0.24.0%2Bcu128", "torchaudio-2.9.0%2Bcu128"):
+        assert f"https://download.pytorch.org/whl/cu128/{build}-cp312-cp312-manylinux_2_28_x86_64.whl" \
+            in lock
+    main = (e.adapter_dir / "requirements.lock").read_text()
+    main_names = {ln.split(" @ ")[0].split("==")[0].strip().lower() for ln in main.splitlines()
+                  if ln and not ln.startswith((" ", "#"))}
+    assert names & main_names == {"torch", "torchvision", "torchaudio"}
+
+
+def _gpu_ctx(tmp_path, monkeypatch, nodes, layer=True, compute="local", point="experiment"):
+    from harness.runtime import gpu
+
+    data = tmp_path / "data"
+    make_data(data)
+    if layer:
+        site = tmp_path / "install" / "envs" / "cuda" / "lib" / "python3.12" / "site-packages"
+        site.mkdir(parents=True)
+        (tmp_path / "install" / "envs" / "cuda" / install.GPU_MARK).write_text(
+            install._gpu_pin(_entry(), "cuda"))
+
+    def refuse(*_a, **_k):
+        raise install.InstallError("no download in a test")
+
+    monkeypatch.setattr(install, "install_gpu_environment", refuse)
+    monkeypatch.setattr(gpu, "devices", lambda: gpu.Devices(
+        nodes=tuple(Path("/dev") / n for n in nodes)))
+    ctx = _ctx(tmp_path, "Predict y from x; RMSE.", data=data, point=point)
+    return RunContext(**{**ctx.__dict__, "compute": compute})
+
+
+@pytest.mark.parametrize("point", ["experiment", "webui"])
+def test_on_an_nvidia_gpu_the_code_it_writes_gets_cuda_pytorch(tmp_path, monkeypatch, point):
+    ctx = _gpu_ctx(tmp_path, monkeypatch, ("nvidia0", "nvidiactl", "nvidia-uvm"), point=point)
+    plan = _runner().prepare(ctx)
+    site = tmp_path / "install" / "envs" / "cuda" / "lib" / "python3.12" / "site-packages"
+    path = plan.env["PYTHONPATH"].split(":")
+    assert path[1] == str(site) and path[0].endswith("shim") and len(path) == 3
+
+
+@pytest.mark.parametrize("nodes,layer,compute", [
+    (("nvidia0", "nvidiactl"), False, "local"),
+    (("dri", "kfd"), True, "local"),
+    (("nvidiactl",), True, "local"),
+    ((), True, "local"),
+    (("nvidia0", "nvidiactl"), True, "machine"),
+])
+def test_without_an_nvidia_gpu_it_keeps_cpu_pytorch(tmp_path, monkeypatch, nodes, layer,
+                                                    compute):
+    plan = _runner().prepare(_gpu_ctx(tmp_path, monkeypatch, nodes, layer, compute))
+    assert "envs/cuda" not in plan.env["PYTHONPATH"]
+    assert len(plan.env["PYTHONPATH"].split(":")) == 2
 
 
 # The shim's one addition: the OpenAI library's Chat Completions call takes max_output_tokens
@@ -496,3 +661,193 @@ def test_a_pytorch_draft_trains_on_the_cpu_in_its_jail(tmp_path, monkeypatch):
     out = "".join(journal["nodes"][0]["_term_out"])
     assert "device: cpu torch 2.9.0+cpu" in out and "Validation RMSE" in out, out[-2000:]
     assert "import torch" in (tmp_path / "ws" / "best_solution.py").read_text()
+
+
+# Its other configuration from the task's aide: lines, key=value; its folders and models are
+# the run's.
+def test_its_configuration_comes_from_the_tasks_aide_lines():
+    from adapters.aide_adapter import runner as mod
+
+    assert mod.task_config("Predict prices.\naide: agent.k_fold_validation=3 "
+                           "agent.expose_prediction=true\naide: agent.code.temp=0.4\n") == [
+        "agent.k_fold_validation=3", "agent.expose_prediction=true", "agent.code.temp=0.4"]
+    for bad in ("aide: agent.code.model=gpt-x", "aide: data_dir=/etc", "aide: steps"):
+        with pytest.raises(ValueError):
+            mod.task_config(bad)
+
+
+# ------------------------------------------------------------------ bayespy and gym
+
+# A draft that uses bayespy and gym, built from source at install.
+SOURCE_BUILT_SOLUTION = '''import importlib.metadata as md
+import bayespy
+import gym
+import numpy as np
+import pandas as pd
+from bayespy.inference import VB
+from bayespy.nodes import Gamma, GaussianARD
+
+train = pd.read_csv("./input/train.csv")
+mu = GaussianARD(0, 1e-6)
+tau = Gamma(1e-6, 1e-6)
+y = GaussianARD(mu, tau, plates=(len(train),))
+y.observe(train["y"].values)
+VB(y, mu, tau).update(repeat=50, verbose=False)
+env = gym.make("CartPole-v1")
+obs, _ = env.reset(seed=0)
+print("bayespy", md.version("bayespy"), "gym", md.version("gym"), "obs", len(obs))
+print(f"posterior mean {float(mu.get_moments()[0]):.3f}")
+print("Validation RMSE: 0.5000")
+'''
+
+
+# The real broker and jail: the code its model writes imports bayespy and gym (built from
+# their sdists at install) and uses them, offline.
+@pytest.mark.skipif(not _ready() or not _exec_check_here(),
+                    reason="AIDE is not installed here, no sandbox, or no exec check")
+def test_bayespy_and_gym_import_in_the_code_it_writes_in_its_jail(tmp_path, monkeypatch):
+    from harness.runtime import proxy
+
+    monkeypatch.setattr(sys.modules[__name__], "SOLUTION", SOURCE_BUILT_SOLUTION)
+    data = tmp_path / "data"
+    make_data(data)
+    (tmp_path / "ws").mkdir()
+    task = tmp_path / "task.md"
+    task.write_text("steps: 1\ntimeout: 300\nPredict y from x. Evaluation: RMSE.\n")
+    ScriptedModel.seen = []
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), ScriptedModel)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    ptmp = Path(tempfile.mkdtemp(prefix="hxa-", dir="/tmp"))
+    b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp,
+                      writable=[tmp_path]).start()
+    try:
+        outcome = entry_run.run_entry(
+            ENTRY, "experiment", proxy_state=proxy.ProxyState({}, generations={}),
+            proxy_port=srv.server_address[1], provider="anthropic",
+            workspace=tmp_path / "ws", outputs_dir=tmp_path / "out",
+            scratch=tmp_path / "scratch", inputs={"task": task, "data": data},
+            connection="api_key", model="anthropic/claude-haiku-4-5",
+            checker=Checker(tmp_path), broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp)
+    finally:
+        b.stop()
+        srv.shutdown()
+        shutil.rmtree(ptmp, ignore_errors=True)
+    assert outcome.status == "completed", outcome.detail
+    journal = json.loads({o.name: o for o in outcome.outputs}["journal"].path.read_text())
+    out = "".join(journal["nodes"][0]["_term_out"])
+    assert "bayespy 0.6.2 gym 0.26.2 obs 4" in out, out[-2000:]
+    assert re.search(r"posterior mean 3[0-9]\.\d{3}", out), out[-2000:]
+
+
+# ------------------------------------------------------------------ its web UI
+
+def test_its_web_ui_is_streamlit_on_loopback_for_the_preview(tmp_path):
+    e = _entry()
+    if not (e.source_dir / "aide" / "webui" / "app.py").is_file():
+        pytest.skip("catalog_upstream/aide is not restored here (scripts/upstream_restore.py)")
+    m = e.manifest
+    assert m.sandbox.preview
+    point = next(p for p in m.entry_points if p.id == "webui")
+    assert [(i.name, i.required) for i in point.inputs] == [("task", False)]
+    mod = _runner_module()
+    ctx = _ctx(tmp_path, "aide: agent.k_fold_validation=3\n", model="chatgpt/gpt-6-luna",
+               point="webui")
+    plan = _runner().prepare(ctx)
+    from adapters._shared import grant_env
+
+    argv = list(plan.argv)
+    root = ctx.scratch / "aide"
+    app = root / "aide" / "webui" / "app.py"
+    # Streamlit's own `streamlit run app.py`, in its process with Haskap's grant guard (the
+    # forked child that runs its model's code confined too).
+    assert argv[1:6] == [str(grant_env.GRANT_RUN), "--forked", "haskap_aide_run", "--webui",
+                         str(app)]
+    # Its package, as pinned, copied: it writes what is uploaded into <its root>/input.
+    assert app.read_bytes() == (e.source_dir / "aide" / "webui" / "app.py").read_bytes()
+    assert plan.chdir == app.parent and ctx.scratch in plan.rw
+    opts = argv[argv.index("--") + 1:]
+    # Its models are the run's (here an OpenAI model under Haskap's name), its logs the
+    # outputs; its task's aide: lines its other configuration.
+    assert plan.model_names == {mod.MODEL_NAME: "gpt-6-luna"}
+    assert {o for o in opts if ".model=" in o} == {
+        f"agent.code.model={mod.MODEL_NAME}", f"agent.feedback.model={mod.MODEL_NAME}",
+        f"report.model={mod.MODEL_NAME}"}
+    assert f"log_dir={ctx.outputs_dir}" in opts and "agent.k_fold_validation=3" in opts
+    env = plan.env
+    assert env["PYTHONPATH"].split(":")[1] == str(root)
+    assert env["OPENAI_BASE_URL"] == env["ANTHROPIC_BASE_URL"] == (
+        f"http://127.0.0.1:{broker.PROXY_PORT}")
+    assert env["OPENAI_API_KEY"] == env["ANTHROPIC_API_KEY"] == "hx-grant-token"
+    assert (env["STREAMLIT_SERVER_ADDRESS"], env["STREAMLIT_SERVER_PORT"],
+            env["STREAMLIT_SERVER_HEADLESS"], env["STREAMLIT_BROWSER_GATHER_USAGE_STATS"]) == (
+        "127.0.0.1", "8501", "true", "false")
+    # Without a task it starts too; an aide: line may not set its models or folders.
+    assert _runner().prepare(_ctx(tmp_path, None, point="webui")).argv
+    with pytest.raises(ValueError):
+        _runner().prepare(_ctx(tmp_path, "aide: log_dir=/tmp", point="webui"))
+
+
+# Its web UI as the person uses it, by Streamlit's own app tester in its installed
+# environment (not jailed): its example loaded, one step, Run AIDE pressed; its Experiment's
+# model requests reach the proxy's address with the run's grant, on the run's model.
+@pytest.mark.skipif(not _ready(), reason="AIDE is not installed here")
+def test_its_web_ui_asks_the_runs_model_at_the_proxy_with_the_grant(tmp_path):
+    import subprocess
+
+    e = _entry()
+    ScriptedModel.seen = []
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), ScriptedModel)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    ctx = _ctx(tmp_path, None, model="openai/gpt-6-luna", point="webui")
+    ctx = RunContext(**{**ctx.__dict__, "install_dir": install.installed(e),
+                        "proxy_port": srv.server_address[1]})
+    plan = _runner().prepare(ctx)
+    argv = list(plan.argv)
+    app, options = argv[5], argv[argv.index("--") + 1:]
+    drive = tmp_path / "drive.py"
+    drive.write_text(f'''import sys
+import haskap_aide_run as shim
+shim._chat_output_limit()
+shim._config_options({options!r})
+from streamlit.testing.v1 import AppTest
+at = AppTest.from_file({app!r}, default_timeout=240).run()
+next(b for b in at.button if b.label == "Load Example Experiment").click().run()
+at.slider[0].set_value(1).run()
+next(b for b in at.button if b.label == "Run AIDE").click().run()
+print("ERRORS", [x.value for x in at.error])
+''')
+    env = {k: v for k, v in plan.env.items() if not k.startswith("HASKAP_")}
+    try:
+        done = subprocess.run([argv[0], str(drive)], check=False,
+                              env={**env, "PATH": "/usr/bin:/bin"},
+                              cwd=plan.chdir, capture_output=True, text=True, timeout=300)
+    finally:
+        srv.shutdown()
+    assert "ERRORS []" in done.stdout, (done.stdout[-2000:], done.stderr[-3000:])
+    # Its draft and its review, on its OpenAI-compatible client, under Haskap's name for the
+    # run's model, each with the run's grant.
+    mod = _runner_module()
+    assert len(ScriptedModel.seen) >= 2, done.stderr[-3000:]
+    assert {s["path"] for s in ScriptedModel.seen} == {"/chat/completions"}
+    assert {s["body"]["model"] for s in ScriptedModel.seen} == {mod.MODEL_NAME}
+    assert all(s["auth"] == "Bearer hx-grant-token" for s in ScriptedModel.seen)
+    # Its experiment's logs are in the outputs.
+    assert list((tmp_path / "out").glob("*/journal.json")), list((tmp_path / "out").iterdir())
+    assert (ctx.scratch / "aide" / "input" / "train.csv").is_file()
+
+
+# Its web UI served in its jail, through its preview bridge, until stopped.
+@pytest.mark.skipif(not _ready() or not _exec_check_here(),
+                    reason="AIDE is not installed here, no sandbox, or no exec check")
+def test_its_web_ui_is_served_in_its_jail_until_stopped(tmp_path):
+    from tests.support import preview_run
+
+    with preview_run.serving(ENTRY, "webui", tmp_path, "", 8501) as page:
+        assert page.ports == [8501], page.ports
+        got = page.get(8501, "/")
+        assert got.startswith(b"HTTP/1.") and b" 200 " in got.split(b"\r\n", 1)[0], got[:200]
+        assert b"<title>Streamlit</title>" in got or b"streamlit" in got.lower(), got[:500]
+        health = page.get(8501, "/_stcore/health")
+        assert b" 200 " in health.split(b"\r\n", 1)[0] and health.endswith(b"ok"), health[-200:]
+    # Stopped as the person stops it.
+    assert page.outcome is not None and page.outcome.status == "stopped", page.outcome

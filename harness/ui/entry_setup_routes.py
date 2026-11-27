@@ -8,7 +8,7 @@
 #   what the home Haskap keeps for it holds (each thing by kind with a readable name, its text
 #   for the page's viewer, Forget one at a time, and deleting the whole home), its Python extras
 #   (an install shown inline: Haskap runs the setup step under every control of a run, never
-#   shown as a run), and its setup activity. An entry that is not installed has no Setup:
+#   shown as a run). No recent activity is kept or shown. An entry that is not installed has no Setup:
 #   everything here answers 404 for it, and its stored data stays until the person deletes it.
 # Used by: harness.ui.agents_routes (hands these paths here, after the owner's session and the
 #   same-site rule were checked); harness/ui/page/entry_setup.js, page/catalog.js,
@@ -22,13 +22,11 @@
 #                                          record them: harness.ui.notifications_routes; services.notices)
 # GET  /api/entries/<id>/setup             {"setup": setup.setup_of(e), "services": [status],
 #                                          "jobs": schedules.jobs_view (an entry with scheduled
-#                                          jobs), "activity": its setup activity, newest first}
+#                                          jobs)}
 # GET  /api/entries/<id>/home-file?path=   {"path", "text"}: one memory or skill file
 # GET  /api/entries/<id>/kept-item?item=   {"item", "name", "text"}: one thing it keeps, as
 #                                          Markdown
 # GET  /api/entries/<id>/extras/<job>      where adding a Python extra stands (setup.extra_job)
-# GET  /api/entries/<id>/services/<point>/activity   what its service's latest run did, in
-#                                          words ({"service", "events"})
 # POST /api/entries/<id>/services/<point> {on} | {max_usd}   Turn off or on; its spending limit
 # POST /api/entries/<id>/kept/forget {item}                  forgets one thing it keeps
 # POST /api/entries/<id>/jobs/<job> {on}                     one scheduled job off or on
@@ -38,6 +36,10 @@
 #      asks for before it is installed (the text the Setup showed, by its sha256; served before
 #      it is installed too, as GET .../setup is for such an entry): 200 {"licence": status}, or
 #      400 {"error"} for another text (harness.entries.licence_accept)
+# POST /api/entries/<id>/optional/<set> {on, sha256}  turns on or off an optional download that
+#      waits for the person's yes (its terms or its size, for the text the Setup showed, by its
+#      sha256): 200 {"optional": its downloads after}, or 400 {"error"}
+#      (harness.entries.optional_terms)
 # POST /api/entries/<id>/home/delete {confirm: true}       deletes everything its home holds
 # POST /api/entries/<id>/cache/clear {confirm: true}       empties the model cache it keeps
 #      between runs (harness.entries.entry_cache): 200 {"cache": its view after, with "freed"},
@@ -53,8 +55,9 @@ import re
 _ENTRY = re.compile(r"^/api/entries/([a-z0-9][a-z0-9-]{1,62})/(setup|home-file|kept-item|"
                     r"kept/forget|home/delete|cache/clear|extras|licence/accept|schedule-limit|"
                     r"extras/([A-Za-z0-9][A-Za-z0-9_.-]{0,127})|"
-                    r"services/([a-z0-9][a-z0-9-]{0,40})(/activity)?|"
-                    r"jobs/([A-Za-z0-9][A-Za-z0-9_.:-]{0,127}))$")
+                    r"services/([a-z0-9][a-z0-9-]{0,40})()|"  # (an empty group: keeps the numbers)
+                    r"jobs/([A-Za-z0-9][A-Za-z0-9_.:-]{0,127})|"
+                    r"optional/([a-z0-9][a-z0-9_-]{0,63}))$")
 # What an entry's Setup serves before it is installed: the licence it asks to be accepted first.
 _BEFORE_INSTALL = ("setup", "licence/accept")
 _GETS = ("setup", "home-file", "kept-item")
@@ -137,7 +140,7 @@ def get(handler, path: str, query: dict) -> bool:
     if not m:
         return False
     part = m.group(2)
-    if not (part in _GETS or m.group(3) or m.group(5)):
+    if not (part in _GETS or m.group(3)):
         return False
     e = _entry(handler, m.group(1), part)
     if e is None:
@@ -146,7 +149,7 @@ def get(handler, path: str, query: dict) -> bool:
         from harness.entries import schedules
 
         s = setup.setup_of(e)
-        out = {"setup": s, "services": [], "activity": setup.activity(e.id)}
+        out = {"setup": s, "services": []}
         if s and s.get("installed"):
             out["services"] = [services.status(handler.state, e, p)
                                for p in e.manifest.entry_points if getattr(p, "service", False)]
@@ -169,19 +172,6 @@ def get(handler, path: str, query: dict) -> bool:
         except ValueError as exc:
             handler._json(404, {"error": _sentence(exc)})
         return True
-    if m.group(4):
-        p = _point(e, m.group(4))
-        if p is None:
-            handler._json(404, {"error": f"{e.manifest.name} has no service called "
-                                         f"{m.group(4)!r}."})
-            return True
-        from harness.ui import host_runs
-
-        st = services.status(handler.state, e, p)
-        events = host_runs.events_of(host_runs.root_of(handler.state) / st["run_id"]) \
-            if st["run_id"] else []
-        handler._json(200, {"service": st, "events": events})
-        return True
     rel = (query.get("path") or [""])[0]
     try:
         handler._json(200, {"path": rel, "text": setup.home_file(e, rel)})
@@ -193,7 +183,7 @@ def get(handler, path: str, query: dict) -> bool:
 # Answers the POSTs this module owns (body already parsed). Returns: True when it answered.
 def post(handler, path: str, body: dict) -> bool:
     m = _ENTRY.match(path)
-    if not m or m.group(2) in _GETS or m.group(3) or m.group(5):
+    if not m or m.group(2) in _GETS or m.group(3):
         return False
     if m.group(6) is not None or m.group(2) == "schedule-limit":
         return _post_jobs(handler, m, body if isinstance(body, dict) else {})
@@ -205,6 +195,17 @@ def post(handler, path: str, body: dict) -> bool:
     if e is None:
         return True
     part = m.group(2)
+    if m.group(7) is not None:
+        # The person's Turn on or Turn off of an optional download that waits for their yes,
+        # for the text the Setup showed them (its sha256).
+        try:
+            got = setup.answer_optional(e, m.group(7), body.get("on") is True,
+                                        str(body.get("sha256") or ""))
+        except ValueError as exc:
+            handler._json(400, {"error": str(exc)})
+            return True
+        handler._json(200, {"optional": got})
+        return True
     if part == "licence/accept":
         # The person's Accept: only the text the Setup showed them (its sha256), and only the
         # one pinned now.
@@ -263,8 +264,6 @@ def post(handler, path: str, body: dict) -> bool:
         if status >= 300:
             handler._json(status, got)
             return True
-        setup.record(e.id, f"You asked to add {request}: checking it against its lock.",
-                     key=f"extra-asked:{got['run_id']}")
         handler._json(202, {"job": got["run_id"], **plan})
         return True
     p = _point(e, m.group(4) or "")
@@ -277,11 +276,8 @@ def post(handler, path: str, body: dict) -> bool:
             if not isinstance(body["on"], bool):
                 raise ValueError("say whether it is on or off")
             st = services.turn(handler.state, e, p, body["on"])
-            setup.record(e.id, f"You turned {st['name']}'s {p.id} {'on' if body['on'] else 'off'}.")
         elif "max_usd" in body:
             st = services.set_limit(handler.state, e, p, body["max_usd"])
-            setup.record(e.id, f"You set {st['name']}'s {p.id} spending limit to "
-                               f"${st['max_usd']:.2f}.")
         else:
             raise ValueError("say what to change: on, or the spending limit")
     except ValueError as exc:
@@ -294,7 +290,7 @@ def post(handler, path: str, body: dict) -> bool:
 # Answers POST .../jobs/<job> {on} (one scheduled job off or on) and .../schedule-limit
 # {max_usd} (its scheduled jobs' spending limit, across their runs). Returns: True.
 def _post_jobs(handler, m, body: dict) -> bool:
-    from harness.entries import schedules, services, setup
+    from harness.entries import schedules, services
 
     e = _entry(handler, m.group(1), m.group(2))
     if e is None:
@@ -307,13 +303,9 @@ def _post_jobs(handler, m, body: dict) -> bool:
         if m.group(6) is not None:
             if not isinstance(body.get("on"), bool):
                 raise ValueError("say whether the job is on or off")
-            name = schedules.turn_job(e, m.group(6), body["on"])
-            setup.record(e.id, f"You turned the scheduled job “{name}” "
-                               f"{'on' if body['on'] else 'off'}.")
+            schedules.turn_job(e, m.group(6), body["on"])
         else:
-            got = services.save_choice(e.id, point.id, max_usd=body.get("max_usd"))
-            setup.record(e.id, f"You set its scheduled jobs' spending limit to "
-                               f"${got['max_usd']:.2f}.")
+            services.save_choice(e.id, point.id, max_usd=body.get("max_usd"))
     except ValueError as exc:
         handler._json(400 if m.group(6) is None else 404, {"error": _sentence(exc)})
         return True

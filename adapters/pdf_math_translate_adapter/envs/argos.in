@@ -1,0 +1,18 @@
+# adapters/pdf_math_translate_adapter/envs/argos.in
+# Purpose: Its Argos Translate translator (service: argos): argostranslate, PDFMathTranslate's
+#   own argostranslate extra ([project.optional-dependencies] of its pinned pyproject.toml),
+#   with everything argostranslate declares (CTranslate2, SentencePiece, sacremoses, Stanza,
+#   MiniSBD, spaCy), as a layer over its main environment (install.environments "argos",
+#   layered: each finds the other's packages, the main one's first). Stanza needs PyTorch: the
+#   PyTorch project's own CPU-only builds on Linux, named by their download address (no CUDA
+#   libraries), PyPI's on a Mac (CPU only there too). Compiled into argos.lock with the main
+#   lockfile as its constraints, for every platform it runs on:
+#     uv pip compile --python-version 3.12 --universal --only-binary :all: --generate-hashes \
+#       --no-header --exclude-newer 2026-10-30 -c ../requirements.lock argos.in -o argos.lock
+#   then the packages the main lockfile pins removed, and those only for other platforms
+#   (Windows, Linux on neither x86_64 nor aarch64: never installed here).
+# Used by: maintainers, when a pin moves.
+argostranslate==1.11.0
+torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.14.1%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl ; sys_platform == "linux" and platform_machine == "x86_64"
+torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.14.1%2Bcpu-cp312-cp312-manylinux_2_28_aarch64.whl ; sys_platform == "linux" and platform_machine == "aarch64"
+torch==2.14.1 ; sys_platform == "darwin"

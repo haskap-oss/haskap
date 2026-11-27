@@ -13,7 +13,24 @@
 # -silent, it makes no unsolicited requests (no update checks, no add-on fetches).
 #
 # The adapter's runner (runner.py) uses docker-py to start ZAP inside the container engine,
-# runs the baseline scan, and converts ZAP's JSON report to SARIF 2.1.0.
+# runs the baseline scan, and converts ZAP's JSON report to SARIF 2.1.0. Every ZAP is given
+# the container's one way out (the run's gate, 127.0.0.1:18080 in the container) as its
+# upstream proxy: its only route to the person's app.
+# Its daemon (zap.sh -daemon: its API and the API's web UI) and its desktop GUI (the image's
+# own Webswing, zap-webswing.sh, on the image's Xvfb) are servers the person opens in the
+# run's preview: the shim listens on the jail's loopback and carries each connection into the
+# container (shim/zaproxy_shim/relay.py), whose execs have a network of their own.
+# Its intercepting proxy ("proxy"): ZAP's daemon (or its GUI, with a "view: gui" line) whose
+# proxy port is exposed on this computer's loopback for that run alone (entry point exposes:
+# the run listens there and carries each connection in through its preview's bridge,
+# harness.entries.inbound), for the person to point their own browser at; ZAP's root
+# certificate, which it signs each site's certificate with, is kept as zap-root-ca.pem for them
+# to trust in their browser (and ZAP's own http://zap/ page offers it through the proxy), the
+# same on every run (made by ZAP once, its key kept in the entry's home, loaded with ZAP's own
+# -certload each run), so they trust it once. What
+# their browser asks for, ZAP reaches through the container's one way out: the public web by
+# its rules (entry point web: public: public addresses on 80 and 443, the run's web limit),
+# and their app (the run's confirmed target) where they name it, every connection recorded.
 schema: 1
 id: zaproxy
 name: OWASP ZAP
@@ -46,11 +63,120 @@ entry_points:
     argv: [python, -I, -m, zaproxy_shim]
     inputs:
       - {name: target, kind: task}
+      # Its zap: lines apart from the target, so the target is the app's address alone.
+      - {name: task, kind: task, required: false}
+      # Files from your Library, read-only (harness.entries.run).
+      - {name: library, kind: files, required: false}
     outputs:
       - {name: findings, kind: scan-findings, glob: findings.sarif.json}
       - {name: report, kind: data, glob: zap-report.json, required: false}
+      # Its HTML, Markdown and XML reports.
+      - {name: reports, kind: data, glob: "zap-report.*", required: false}
     timeout_s: 3600
     check: {findings: findings}
+  - id: full
+    summary: >-
+      Runs ZAP's full scan against the target URL: its spider and its active scan, which sends
+      attack payloads; for your own app only.
+    argv: [python, -I, -m, zaproxy_shim]
+    inputs:
+      # "url: https://..." and optional "zap: <its options>" lines (-m 5, -j, -n context...).
+      - {name: target, kind: task}
+      - {name: task, kind: task, required: false}
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: findings, kind: scan-findings, glob: findings.sarif.json}
+      - {name: reports, kind: data, glob: "zap-report.*", required: false}
+    timeout_s: 14400
+    check: {findings: findings}
+  - id: api
+    summary: >-
+      Runs ZAP's API scan of an OpenAPI, SOAP or GraphQL definition (by its URL, or a
+      "definition:" file of the working copy or your Library), active against the API it
+      describes.
+    argv: [python, -I, -m, zaproxy_shim]
+    inputs:
+      # "url:" (the definition's URL) or "definition: openapi.yaml", "format: openapi" (soap,
+      # graphql), and optional "zap:" lines.
+      - {name: target, kind: task}
+      - {name: task, kind: task, required: false}
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: findings, kind: scan-findings, glob: findings.sarif.json}
+      - {name: reports, kind: data, glob: "zap-report.*", required: false}
+    timeout_s: 14400
+    check: {findings: findings}
+  - id: automation
+    summary: >-
+      Runs ZAP's Automation Framework on your plan (a "plan:" YAML file of the working copy or
+      your Library): its own jobs, authentication and reports.
+    argv: [python, -I, -m, zaproxy_shim]
+    inputs:
+      - {name: target, kind: task}
+      - {name: task, kind: task, required: false}
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: findings, kind: scan-findings, glob: findings.sarif.json}
+      - {name: reports, kind: data, glob: "automation/*", required: false}
+    timeout_s: 14400
+  - id: daemon
+    summary: >-
+      Runs ZAP as a daemon and opens its API (and the API's own web pages) in your browser
+      while it runs, on an API key it shows you; it reaches only your app, when you name it.
+    argv: [python, -I, -m, zaproxy_shim]
+    inputs:
+      # Optional: your app's address (the only place ZAP may reach), and "zap:" lines (its
+      # zap.sh options: -port 8090, -config api.key=..., -config key=value, -session
+      # <file>, -configfile <file>, -certload <file>).
+      - {name: target, kind: task, required: false}
+      - {name: task, kind: task, required: false}
+      - {name: library, kind: files, required: false}
+    outputs:
+      # Its address and API key.
+      - {name: api, kind: data, glob: zap-api.json, required: false}
+      # What it left in its /zap/wrk: the reports and sessions it was asked to save there.
+      - {name: files, kind: data, glob: "wrk/**/*", required: false}
+      - {name: log, kind: data, glob: zap-output.txt, required: false}
+    # Served as long as you use it, up to a working day.
+    timeout_s: 28800
+  - id: gui
+    summary: >-
+      Opens ZAP's desktop interface in your browser (through Webswing, as ZAP's own image
+      serves it) while it runs, to explore, attack and report on your app by hand.
+    argv: [python, -I, -m, zaproxy_shim]
+    inputs:
+      - {name: target, kind: task, required: false}
+      - {name: task, kind: task, required: false}
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: files, kind: data, glob: "wrk/**/*", required: false}
+      - {name: log, kind: data, glob: zap-output.txt, required: false}
+    timeout_s: 28800
+  - id: proxy
+    summary: >-
+      Runs ZAP as an intercepting proxy for your own browser while it runs: point your
+      browser's proxy at the address the run shows (on this computer only) and trust ZAP's root
+      certificate it gives you; ZAP records and passively checks each page you visit, its API
+      (or, with a "view: gui" line, its desktop interface) open in your browser beside it.
+    argv: [python, -I, -m, zaproxy_shim]
+    inputs:
+      # Optional: your app's address (reached on any port, a local one too), "view: gui", and
+      # "zap:" lines (its zap.sh options, as the daemon's).
+      - {name: target, kind: task, required: false}
+      - {name: task, kind: task, required: false}
+      - {name: library, kind: files, required: false}
+    outputs:
+      # The proxy's address, its API's address and key.
+      - {name: api, kind: data, glob: zap-api.json, required: false}
+      # ZAP's root certificate, for your browser to trust.
+      - {name: root_ca, kind: data, glob: zap-root-ca.pem, required: false}
+      - {name: files, kind: data, glob: "wrk/**/*", required: false}
+      - {name: log, kind: data, glob: zap-output.txt, required: false}
+    # Public web pages: whatever site your browser asks it for.
+    web: public
+    # Its proxy port, on this computer's loopback for this run alone.
+    exposes: true
+    timeout_s: 28800
 models:
   protocol: none
   connections:
@@ -69,6 +195,13 @@ network:
 sandbox:
   workspace: ro
   needs: [container-engine]
+  # Its proxy's root certificate authority, kept across its runs (harness.entries.homes): made
+  # by ZAP on its first proxy run (-certfulldump: its certificate and private key), loaded on
+  # every later one (-certload), so your browser trusts it once (runner.py root_ca).
+  home: true
+  # Its daemon's API and its GUI (the shim's port on the jail's loopback), opened from the
+  # run's page.
+  preview: true
   engine_images:
     - ref: ghcr.io/zaproxy/zaproxy
       digest: "sha256:9624669db72f54d86c4b46a7064518bd9bf79d8c61a4c31befa9923489f328af"
@@ -90,19 +223,12 @@ controls:
 risk:
   tier: R2
   reasons:
-    - "Passive scan only: ZAP's baseline scanner reads responses but sends no attack payloads."
+    - "Its baseline scan is passive (it reads responses and sends no attack payloads); its full, API and automation scans are active and send attack payloads, which is why they are for the person's own app."
     - The target must be the person's own app, started inside the run or confirmed by the
       person. ZAP's container reaches only that target, through Haskap's container engine.
     - It calls no model, and its Docker image runs with -silent (no update checks).
-exceptions:
-  - {connection: api_key, compute: [machine], reason: "The container engine for the containers it starts is given only on this computer, not on a machine."}
-  - {connection: openrouter, compute: [machine], reason: "The container engine for the containers it starts is given only on this computer, not on a machine."}
-  - {connection: local, compute: [machine], reason: "The container engine for the containers it starts is given only on this computer, not on a machine."}
-  - {connection: claude_sub, compute: [machine], reason: "The container engine for the containers it starts is given only on this computer, not on a machine."}
-  - {connection: chatgpt_sub, compute: [machine], reason: "The container engine for the containers it starts is given only on this computer, not on a machine."}
-  - {connection: kimi_sub, compute: [machine], reason: "The container engine for the containers it starts is given only on this computer, not on a machine."}
-  - {connection: glm_sub, compute: [machine], reason: "The container engine for the containers it starts is given only on this computer, not on a machine."}
-  - {connection: copilot_sub, compute: [machine], reason: "The container engine for the containers it starts is given only on this computer, not on a machine."}
+    - "Its daemon and GUI serve ZAP's API and interface to your browser through Haskap's preview only (a short-lived address the run's page makes), the daemon's API on its own key; ZAP reaches only your app, through the run's way out."
+    - "Its proxy entry point listens on this computer's loopback (never another address) for the run alone, for your own browser; what your browser asks for ZAP reaches on the public web (public addresses on ports 80 and 443, within the run's web limit) through the run's way out, every connection recorded. Its root certificate lets ZAP read your browser's HTTPS traffic through it: trust it only in a browser profile you use with ZAP, and remove it after."
 tests:
   offline: [tests/entries/test_zaproxy_adapter.py]
 # Its own steps, from this adapter's shim (shim/zaproxy_shim/__main__.py: run_scan runs

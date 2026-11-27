@@ -68,6 +68,9 @@ entry_points:
       # A folder of documents (PDF, text, Markdown, CSV, Excel, JSON); without it, the files in
       # its workspace.
       - {name: documents, kind: files, required: false}
+      # Files from your Library, read-only (harness.entries.run).
+      - {name: library, kind: files, required: false}
+    library_as: documents
     outputs:
       - {name: report, kind: report, glob: report.md}
     timeout_s: 3600
@@ -78,6 +81,8 @@ entry_points:
     argv: [python, -m, haskap_crewai_run]
     inputs:
       - {name: task, kind: task}
+      # Files from your Library, read-only (harness.entries.run).
+      - {name: library, kind: files, required: false}
     outputs:
       - {name: result, kind: document, glob: result.md}
       # Its structured result (output_pydantic, output_json), when it has one.
@@ -106,9 +111,20 @@ network:
   models: proxy-only
   # Its web search and page tools (adapters/crewai_adapter/shim/haskap_crewai_tools.py).
   search: haskap
+  # A person's own crew's tools (crewai_tools' scrapers, browsers and service APIs) and its
+  # remote MCP servers: public addresses only, through its one way out, each connection
+  # recorded.
+  web: public
+# Its tools' services, on the person's own accounts, for their own crew (the run entry point).
+accounts: [tavily, brave-search, serpapi, serply, linkup, spider, scrapfly, scrapegraph,
+           browserbase, hyperbrowser, apify, bright-data, oxylabs, multion, patronus, e2b,
+           daytona, minds, exa, firecrawl, composio, parallel, zapier]
 sandbox:
   # Read; a person's own project runs in a copy of it in its scratch.
   workspace: ro
+  # Each project's crewAI storage (memory, knowledge, task outputs), checkpoints and trained
+  # agents, kept across its runs.
+  home: true
 compute:
   local: true
   machine: true

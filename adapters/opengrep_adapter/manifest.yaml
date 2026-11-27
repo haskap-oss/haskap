@@ -1,12 +1,17 @@
 # opengrep: static analysis by code patterns (the open fork of Semgrep CE), run as itself from
 # its own pinned, signed release build, with a rule set bundled in this adapter. It calls no
-# model.
+# model. Where the person has installed opengrep-rules (its own entry, non-free: the opengrep
+# project's rule set, under the Commons Clause on the LGPL 2.1, accepted in its Setup), its
+# runs are given that set's rules for the languages the bundled set lacks too
+# (adapters/opengrep_adapter/runner.py, COMPANION); this entry itself needs nothing non-free.
 schema: 1
 id: opengrep
 name: opengrep
 summary: >-
   A static analyser: it matches the working copy's code against a pinned set of security
-  rules (Python, JavaScript and TypeScript) and reports each place a rule matches.
+  rules (Python, JavaScript and TypeScript) and reports each place a rule matches. With
+  opengrep-rules installed, its rules for the other languages too (Go, Java, C#, PHP, Ruby,
+  Terraform, Dockerfile, YAML...).
 outcome: Check my code for security mistakes
 kind: own-client
 shelf: secure
@@ -60,14 +65,40 @@ install:
     windows-x64: opengrep.exe
 entry_points:
   - id: scan
-    summary: Matches the working copy against the bundled security rules.
+    summary: >-
+      Matches the working copy against the bundled security rules, and opengrep-rules' for
+      the other languages where it is installed.
     argv: [opengrep, scan]
+    inputs:
+      # Optional: "opengrep: <its options>" lines (--config rules/ of the working copy, -e
+      # 'pattern' --lang python, --taint-intrafile, --severity ERROR...), and a "formats:" line
+      # for its other reports.
+      - {name: task, kind: task, required: false}
+      # Files from your Library, read-only (harness.entries.run).
+      - {name: library, kind: files, required: false}
     outputs:
       # SARIF 2.1.0 (checked by the runner).
       - {name: findings, kind: scan-findings, glob: findings.sarif.json}
+      # Its other reports, as the task's formats: line asks (json, text, gitlab-sast,
+      # gitlab-secrets, junit-xml, emacs, vim), written by the same scan.
+      - {name: reports, kind: document, glob: "reports/*", required: false}
     timeout_s: 3600
     # It can act as a check of a result or the working copy; its findings decide it.
     check: {findings: findings}
+  - id: fix
+    summary: Applies the fixes its rules give to the working copy (opengrep scan --autofix).
+    argv: [opengrep, scan, --autofix]
+    # Its fixes, a change to a copy of the working copy, are its result.
+    workspace: rw
+    inputs:
+      # Optional: "opengrep: <its options>" lines (--config rules/ of the working copy...),
+      # and a "formats:" line for its other reports.
+      - {name: task, kind: task, required: false}
+    outputs:
+      - {name: change, kind: files}
+      - {name: findings, kind: scan-findings, glob: findings.sarif.json}
+      - {name: reports, kind: document, glob: "reports/*", required: false}
+    timeout_s: 1800
 models:
   protocol: none
   connections:
@@ -102,13 +133,14 @@ risk:
   reasons:
     - Reads the working copy read-only and writes only its findings; calls no model, reaches no network and runs no command of its own.
 tests:
-  offline: [tests/entries/test_scanner_entries.py]
+  offline: [tests/entries/test_scanner_entries.py, tests/entries/test_opengrep_rules.py]
 # Its own steps, from Opengrep's scan (src/osemgrep/cli_scan/Scan_subcommand.ml:
 # run_scan_conf, check_targets_with_rules; src/core_scan/Core_scan.ml: scan_exn; src/
 # core_scan/Parallel_targets.ml: two files at a time; Core_runner.ml: 5 s a rule a file), as
-# this adapter runs it (runner.py: only its own rule file, rules/haskap-security.yaml, 13
-# rules for Python, JavaScript and TypeScript; ignore files and nosemgrep comments off;
-# --jobs 2; SARIF). No model; no rounds.
+# this adapter runs it (runner.py: its own rule file, rules/haskap-security.yaml, 13 rules
+# for Python, JavaScript and TypeScript, and, where opengrep-rules is installed and accepted,
+# its 32 folders for the other languages, 1,397 rules; ignore files and nosemgrep comments off
+# acting as a check; --jobs 2; SARIF). No model; no rounds.
 graph:
   rows:
     - id: read
@@ -130,7 +162,7 @@ graph:
         - id: rules
           kind: check
           label: Its rules
-          note: 13 from this adapter
+          note: 13 bundled, more with opengrep-rules
           does: Matches each rule's code pattern in the parsed file (5 s a rule, a file dropped after 3 timeouts).
     - id: write
       label: Write

@@ -368,11 +368,14 @@ def graph_object(m, point_id: str = "") -> dict:
     loops = [{"id": f"loop:{lp.id}", "label": lp.title,
               "rows": [f"row:own-{r}" for r in lp.rows], "round": 0,
               "max_rounds": lp.rounds or 0, "rounds": []} for lp in flow.loops if lp.rows]
+    from harness.entries.manifest import workspace_of
+
+    mode = workspace_of(m, point)
     workspace = {"rw": "a copy of your files to work on", "ro": "your files, read only",
-                 "none": ""}[m.sandbox.workspace]
+                 "none": ""}[mode]
     ins = [_kind_name(i.kind) for i in point.inputs]
     uses_line = {"rw": "With a copy of your files", "ro": "With your files, read only",
-                 "none": ""}[m.sandbox.workspace]
+                 "none": ""}[mode]
     gives = ", ".join([*(f"the {n.lower()}" for n in ins), *([workspace] if workspace else [])])
     nodes = [_node(id="haskap:uses", kind="io", label=_words(ins) if ins else "Your request",
                    line=uses_line, row="row:uses", order=1,

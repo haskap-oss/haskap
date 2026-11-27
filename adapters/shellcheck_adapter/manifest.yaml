@@ -4,10 +4,11 @@ schema: 1
 id: shellcheck
 name: ShellCheck
 summary: >-
-  A shell script linter: it reads every shell script of the working copy (a .sh, .bash or .ksh
-  file, or a file whose first line is a sh, bash, dash, ksh or ash shebang) and reports each
-  mistake it finds by its own checks: quoting, word splitting, portability, and likely bugs.
-  The checked project's own .shellcheckrc is not read.
+  A shell script linter: it reads every shell script of the working copy (a .sh, .bash, .bats,
+  .dash or .ksh file, or a file whose first line is a sh, bash, bats, dash, ash, ksh or busybox
+  sh shebang: Bats test files among them) and reports each mistake it finds by its own checks:
+  quoting, word splitting, portability, and likely bugs. As a check, the checked project's own
+  .shellcheckrc is not read.
 outcome: Lint my shell scripts
 kind: own-client
 shelf: quality
@@ -60,12 +61,28 @@ entry_points:
   - id: check
     summary: Lints every shell script of the working copy.
     argv: [shellcheck, --norc, --format=json1]
+    inputs:
+      # Optional: "shellcheck: <its options>" lines (-x, -P SCRIPTDIR, --enable=all, --severity, --shell, --exclude...).
+      - {name: task, kind: task, required: false}
+      # Files from your Library, read-only (harness.entries.run).
+      - {name: library, kind: files, required: false}
     outputs:
       # SARIF 2.1.0, written by the adapter from ShellCheck's own json1 report.
       - {name: findings, kind: scan-findings, glob: findings.sarif.json}
     timeout_s: 1800
     # It can act as a check of a result or the working copy; its findings decide it.
     check: {findings: findings}
+  - id: fix
+    summary: Applies ShellCheck's own fixes to the working copy's shell scripts (its --format=diff).
+    argv: [shellcheck, --format=diff]
+    # Its fixes, a change to a copy of the working copy, are its result.
+    workspace: rw
+    inputs:
+      # Optional: "shellcheck: <its options>" lines.
+      - {name: task, kind: task, required: false}
+    outputs:
+      - {name: change, kind: files}
+    timeout_s: 1800
 models:
   protocol: none
   connections:
@@ -114,7 +131,7 @@ graph:
           kind: tool
           label: Finds scripts
           note: By name or shebang
-          does: Finds the shell scripts of the working copy, by a .sh, .bash or .ksh name or a shell shebang line.
+          does: Finds the shell scripts of the working copy, by a .sh, .bash, .bats, .dash or .ksh name or a shell shebang line (bats among them).
     - id: check
       label: Check
       steps:

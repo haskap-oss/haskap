@@ -7,11 +7,16 @@
 #
 # Imported whole (scripts/upstream_import.py): the data plugin (all 10 of its skills, its
 # README, CONNECTORS.md and .mcp.json) and the repository's licence; all 10 skills offered.
-# The plugin's connectors (its .mcp.json: Snowflake, Databricks, BigQuery, Hex, Amplitude,
-# Atlassian, Definite) are remote MCP servers that each need the person's own account with
-# that service; Haskap gives a run no remote MCP server, so none is given (the file stays in
-# the pinned copy, unread). Its skills work on the files and databases in the working copy,
-# as each says it does without a connector; data-context-extractor discovers the schema of a
+# The plugin's connectors (its .mcp.json) are remote MCP servers on the person's own accounts,
+# each given to its host when the person connected it in this entry's Setup (pack.remote_mcp,
+# harness.entries.accounts): Snowflake's and Databricks' managed MCP servers (each account's own
+# address, with a programmatic access token), Definite's, BigQuery's, Hex's, Amplitude's and
+# Atlassian's (each signed in with OAuth in the person's own browser, harness.entries.mcp_oauth;
+# BigQuery with their own Google OAuth client), and, as CONNECTORS.md says any MCP
+# server of a category works, one of the person's own (its address and a token). Each
+# server's host is reached through the run's one way out on port 443, every connection
+# recorded; the host reads the token from its environment. Without a connector its skills work
+# on the files and databases in the working copy, as each says it does; data-context-extractor discovers the schema of a
 # database in the working copy (DuckDB, SQLite through Python's sqlite3, or CSV and Parquet files)
 # and writes the company data skill from it and the task. The Python they
 # write runs on a hash-locked environment (requirements.in: pandas, numpy, scipy, statsmodels,
@@ -49,6 +54,22 @@ install:
 pack:
   # Claude Code first: it is the Claude plan's own client; Codex is the ChatGPT plan's.
   hosts: [claude-code, codex, opencode]
+  # Its connectors (.mcp.json), each on the person's own account.
+  remote_mcp:
+    snowflake: {account: snowflake, url_env: SNOWFLAKE_MCP_URL, token_env: SNOWFLAKE_PAT}
+    databricks: {account: databricks, url_env: DATABRICKS_MCP_URL, token_env: DATABRICKS_TOKEN}
+    definite: {account: definite, url: "https://api.definite.app/v3/mcp/http",
+               token_env: DEFINITE_API_KEY}
+    bigquery: {account: bigquery, url: "https://bigquery.googleapis.com/mcp",
+               token_env: BIGQUERY_MCP_TOKEN}
+    hex: {account: hex, url: "https://app.hex.tech/mcp", token_env: HEX_MCP_TOKEN}
+    amplitude: {account: amplitude, url: "https://mcp.amplitude.com/mcp",
+                token_env: AMPLITUDE_MCP_TOKEN}
+    amplitude-eu: {account: amplitude-eu, url: "https://mcp.eu.amplitude.com/mcp",
+                   token_env: AMPLITUDE_EU_MCP_TOKEN}
+    atlassian: {account: atlassian, url: "https://mcp.atlassian.com/v1/mcp",
+                token_env: ATLASSIAN_MCP_TOKEN}
+    custom: {account: remote-mcp, url_env: REMOTE_MCP_URL, token_env: REMOTE_MCP_TOKEN}
   skills:
     # Their hosts run the Python and SQL they write on the data, in the sandbox; each
     # command is checked.
@@ -83,6 +104,19 @@ entry_points:
 network:
   models: proxy-only
   search: none
+# Its connectors' accounts, connected in its Setup: each optional.
+accounts: [snowflake, databricks, bigquery, definite, hex, amplitude, amplitude-eu, atlassian,
+           remote-mcp]
+account_use:
+  bigquery: {why: "Query your BigQuery datasets (~~data warehouse); sign in with Google."}
+  hex: {why: "Work with your Hex notebooks (~~notebook); sign in with Hex."}
+  amplitude: {why: "Query your Amplitude analytics (~~product analytics); sign in."}
+  amplitude-eu: {why: "Query your Amplitude analytics in the EU (~~product analytics); sign in."}
+  atlassian: {why: "Read and update Jira and Confluence (~~project tracker); sign in."}
+  snowflake: {why: "Query your Snowflake warehouse (~~data warehouse)."}
+  databricks: {why: "Query your Databricks workspace (~~data warehouse)."}
+  definite: {why: "Query your Definite data platform (~~data warehouse)."}
+  remote-mcp: {why: "Any other MCP server of a connector category (a notebook, analytics, a tracker)."}
 sandbox:
   workspace: rw
 compute:
@@ -104,7 +138,10 @@ risk:
   tier: R1
   reasons:
     - Its host runs the Python and SQL it writes on your data, in the sandbox; every command is checked.
-    - No network, and no connector of the plugin is given.
+    - "Its connectors reach the services whose accounts you connected (their MCP servers, on port
+      443), with what its queries ask of them; nothing else is reachable."
+    - "With a connector, its queries run on your own warehouse or tool with your token: they can
+      read what that token can read."
 tests:
   offline: [tests/entries/test_skill_packs.py, tests/entries/test_new_skill_packs.py]
   live: [claude_sub, chatgpt_sub]

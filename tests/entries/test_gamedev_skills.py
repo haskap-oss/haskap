@@ -1,6 +1,6 @@
 # tests/entries/test_gamedev_skills.py
-# Purpose: Checks the Game Dev Skills pack's engines: every skill of its pinned source offered but
-#   the few its manifest names with their reasons; each engine pinned for every computer its
+# Purpose: Checks the Game Dev Skills pack's engines: every skill of its pinned source offered,
+#   its router among them; each engine pinned for every computer its
 #   vendor publishes it for (Godot and its .NET build with every platform's export templates,
 #   the .NET SDK, Rust, Go, Java and Defold's Bob, LÖVE, Lune, Rojo, selene and luau-lsp,
 #   butler, Node.js), each download by its sha256; the broker naming only this computer's library
@@ -25,19 +25,6 @@ import pytest
 
 from harness.entries import accounts, broker, install, manifest, packs, registry
 
-# What its source has that it does not offer, each for the reason its manifest gives.
-NOT_OFFERED = {
-    # The Unity Editor: proprietary, on the person's own licence, its use by AI agents limited by
-    # Unity's terms; Haskap has no Unity entry.
-    "unity-animation", "unity-build-pipeline", "unity-build-size", "unity-csharp-scripting",
-    "unity-input-system", "unity-navmesh", "unity-physics", "unity-scriptableobjects",
-    "unity-tilemap-2d",
-    # Unreal Engine: downloadable only with an Epic Games account, never redistributable.
-    "unreal-behavior-trees", "unreal-blueprints", "unreal-cpp-gameplay",
-    "unreal-enhanced-input", "unreal-niagara", "unreal-packaging",
-    # It needs SteamCMD, Valve's own program, which is not in the catalog.
-    "steam-publish",
-}
 # The programs every computer's installation gives, and those that differ by computer.
 TOOLS = {"dotnet", "cargo", "rustc", "rustfmt", "cargo-clippy", "go", "gofmt", "lune", "rojo",
          "luau-lsp", "butler", "node", "npm", "npx"}
@@ -50,20 +37,35 @@ def _pack() -> registry.Entry:
     return e
 
 
-def test_every_skill_but_the_named_few_is_offered():
+# Every skill of its source is offered, its router among them: Unity's through the Unity CLI
+# entry and Unreal's on the Unreal Engine entry's engine, the person's own installs (companions).
+def test_every_skill_is_offered():
     e = _pack()
     found = {packs.frontmatter(p)["name"] for p in (e.source_dir / "skills").rglob("SKILL.md")}
     offered = {s.name for s in e.manifest.pack.skills}
-    assert offered == found - NOT_OFFERED
+    assert offered == found | {"router"}
+    assert {"unity-cli", "unreal-engine"} <= set(e.manifest.pack.companions)
     # The reasons are in its manifest for the person reading it.
     text = (e.adapter_dir / "manifest.yaml").read_text()
-    for word in ("Unity's Terms of Service", "Epic Games account", "SteamCMD", "Roblox Studio"):
+    for word in ("Unity's Terms of Service", "Authorized Agentic Access", "Unreal Engine EULA",
+                 "SteamCMD", "Roblox Studio"):
         assert word in text, word
     # Publishing acts in the world: its tier says so, and the pack's covers it.
     by_name = {s.name: s for s in e.manifest.pack.skills}
     assert by_name["itch-publish"].risk == "R3" and e.manifest.risk.tier == "R3"
-    assert e.manifest.accounts == ("itch-io",)
+    assert e.manifest.accounts[0] == "itch-io"
     assert "BUTLER_API_KEY" in {f.env for f in accounts.ACCOUNTS["itch-io"].fields}
+
+
+# create-game-assets generates art: Haskap's image and Gemini routes, and each picture, 3D or
+# voice service on the person's own account, every one optional (connected in its Setup).
+def test_its_art_generation_has_haskaps_routes_and_the_persons_accounts():
+    m = _pack().manifest
+    assert m.network.images and m.network.gemini
+    assert set(m.accounts) == {"itch-io", "fal", "bfl", "ideogram", "stability", "replicate",
+                               "tripo", "meshy", "elevenlabs"}
+    assert not any(u.required for u in m.account_use.values())
+    assert all(i in accounts.ACCOUNTS for i in m.accounts)
 
 
 def test_each_engine_is_pinned_for_every_computer_its_vendor_publishes_for():

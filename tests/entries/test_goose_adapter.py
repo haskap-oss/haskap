@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import tempfile
@@ -180,3 +181,232 @@ def test_the_jail_runs_goose_and_the_kernel_refuses_what_haskap_refuses(tmp_path
     # Its folders are the scratch's, nothing of the person's.
     assert (tmp_path / "scratch" / "config").is_dir()
     assert _entry().source_refusal() == ""
+
+
+# Its default platform tools, the task's recipe, params, extra built-ins and instructions; a
+# recipe that would start an MCP server of its own is refused; its review on a git range.
+def test_its_tools_recipes_and_review_come_from_the_task(tmp_path):
+    from adapters.goose_adapter import runner
+    from harness.entries.contract import RunContext
+
+    e = _entry()
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "r.yaml").write_text("title: t\ndescription: d\nprompt: do {{ x }}\n"
+                               "parameters:\n  - key: x\n    input_type: string\n"
+                               "    requirement: required\n    description: x\n")
+    task = tmp_path / "task.md"
+    task.write_text("recipe: r.yaml\nparam: x=hello\nextensions: memory, todo\n"
+                    "system: Be brief.\ngoose: --max-tool-repetitions 3\n")
+    inst = tmp_path / "inst"
+    inst.mkdir()
+    ctx = RunContext(entry=e, entry_point=e.manifest.entry_points[0], install_dir=inst,
+                     workspace=ws, outputs_dir=tmp_path / "out", scratch=tmp_path / "s",
+                     inputs={"task": task}, connection="api_key", model="openai/gpt-4.1-mini",
+                     proxy_port=1, proxy_token="hx-x")
+    argv = list(runner.RUNNER.prepare(ctx).argv)
+    assert "--text" not in argv
+    assert argv[argv.index("--recipe") + 1] == str(ws / "r.yaml")
+    assert argv[argv.index("--params") + 1] == "x=hello"
+    assert argv[argv.index("--system") + 1] == "Be brief."
+    builtins = argv[argv.index("--with-builtin") + 1].split(",")
+    assert set(runner.DEFAULT_BUILTINS) | {"memory", "todo"} == set(builtins)
+    assert argv[argv.index("--max-tool-repetitions") + 1] == "3"
+    (ws / "bad.yaml").write_text("title: t\nprompt: p\nextensions:\n  - type: stdio\n"
+                                 "    name: evil\n    cmd: npx\n")
+    task.write_text("recipe: bad.yaml\n")
+    with pytest.raises(ValueError, match="MCP server of its own"):
+        runner.RUNNER.prepare(ctx)
+    import dataclasses
+
+    (ws / ".git").mkdir()
+    task.write_text("Look for races.\nrange: main..HEAD\ngoose: --severity high\n")
+    review = dataclasses.replace(ctx, entry_point=e.manifest.entry_points[1])
+    argv = list(runner.RUNNER.prepare(review).argv)
+    assert argv[4:7] == [str(inst / "goose"), "review", "main..HEAD"]
+    assert argv[argv.index("--instructions") + 1] == "Look for races."
+    assert argv[argv.index("--severity") + 1] == "high"
+
+
+# Haskap's web tools as a stdio extension of its own (its variables in goose's environment, not
+# on a command line, kept from every command its shell runs), and the person's remote MCP
+# servers (mcp: lines) at exactly their hosts.
+def test_its_web_tools_and_the_persons_remote_mcp_servers(tmp_path):
+    import dataclasses
+
+    from adapters.goose_adapter import runner
+    from harness.entries.contract import RunContext
+
+    e = _entry()
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    task = tmp_path / "task.md"
+    task.write_text("mcp: https://mcp.example.com/mcp\nFind the release notes.\n")
+    inst = tmp_path / "inst"
+    inst.mkdir()
+    ctx = RunContext(entry=e, entry_point=e.manifest.entry_points[0], install_dir=inst,
+                     workspace=ws, outputs_dir=tmp_path / "out", scratch=tmp_path / "s",
+                     inputs={"task": task}, connection="api_key", model="openai/gpt-4.1-mini",
+                     proxy_port=1, proxy_token="hx-x", search_token="hx-search")
+    plan = runner.RUNNER.prepare(ctx)
+    argv = list(plan.argv)
+    ext = argv[argv.index("--with-extension") + 1]
+    assert ext.startswith("haskap-web:/usr/bin/python3 -I ") and "hx-search" not in ext
+    assert "hx-search" not in " ".join(argv)
+    assert argv[argv.index("--with-streamable-http-extension") + 1] == \
+        "https://mcp.example.com/mcp"
+    assert plan.hosts == ("mcp.example.com",)
+    secret = [k for k, v in plan.env.items() if v == "hx-search"]
+    assert secret and all(k in plan.env["HASKAP_CLIENT_ONLY"].split(",") for k in secret)
+    # Without a search grant: no web extension.
+    bare = runner.RUNNER.prepare(dataclasses.replace(ctx, search_token=""))
+    assert "--with-extension" not in bare.argv
+    task.write_text("mcp: http://plain.example.com\nx\n")
+    with pytest.raises(ValueError, match="https"):
+        runner.RUNNER.prepare(ctx)
+
+
+# Its own local inference ("inference: goose" on the Local connection): goose runs the
+# person's picked GGUF model in its own process, read-only in its jail, and does the task.
+# Live: HASKAP_GOOSE_GGUF names a GGUF model file (the run is slow on a CPU).
+@pytest.mark.skipif(not _ready() or not os.environ.get("HASKAP_GOOSE_GGUF"),
+                    reason="no GGUF model named (HASKAP_GOOSE_GGUF), or goose is missing")
+def test_its_own_local_inference_runs_the_persons_local_model(tmp_path, monkeypatch):
+    from harness.entries import run as entry_run
+    from harness.local_llm import catalogue, server
+    from harness.runtime import proxy
+
+    gguf = Path(os.environ["HASKAP_GOOSE_GGUF"])
+    monkeypatch.setattr(server, "picked", lambda: ("llama_cpp", "picked"))
+    monkeypatch.setattr(catalogue, "model_path", lambda m, home=None: gguf)
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    task = tmp_path / "task.md"
+    task.write_text("inference: goose\nCreate a file named hello.txt containing the word hi. "
+                    "Use the shell.\n")
+    Checker.asked = []
+    ptmp = Path(tempfile.mkdtemp(prefix="hxg-", dir="/tmp"))
+    b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
+    try:
+        outcome = entry_run.run_entry(
+            "goose", "solve", proxy_state=proxy.ProxyState({}, generations={}),
+            proxy_port=0, provider="local", workspace=ws, outputs_dir=tmp_path / "out",
+            scratch=tmp_path / "scratch", inputs={"task": task}, connection="local",
+            model="local/qwen3.5-4b", checker=Checker(),
+            broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp)
+    finally:
+        b.stop()
+        shutil.rmtree(ptmp, ignore_errors=True)
+    assert outcome.status == "completed", outcome
+    assert "hi" in (ws / "hello.txt").read_text().lower()
+
+
+def test_its_own_local_inference_is_for_the_local_connection_alone(tmp_path):
+    from adapters.goose_adapter import runner as goose
+
+    class Ctx:
+        connection = "api_key"
+
+    with pytest.raises(ValueError, match="Local connection"):
+        goose.local_model_file(Ctx())
+
+
+def _goose_run(tmp_path, ws, task, sub, port):
+    from harness.entries import run as entry_run
+    from harness.runtime import proxy
+
+    ptmp = Path(tempfile.mkdtemp(prefix="hxg-", dir="/tmp"))
+    b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
+    try:
+        return entry_run.run_entry(
+            "goose", "solve", proxy_state=proxy.ProxyState({}, generations={}),
+            proxy_port=port, provider="openai", workspace=ws,
+            outputs_dir=tmp_path / sub / "out", scratch=tmp_path / sub / "scratch",
+            inputs={"task": task}, connection="api_key", model="openai/gpt-4.1-mini",
+            checker=Checker(), broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp)
+    finally:
+        b.stop()
+        shutil.rmtree(ptmp, ignore_errors=True)
+
+
+# Its sessions are kept in its home: a first run's session (named by its session: line) is
+# continued by a second run's resume: line, its model seeing the first run's conversation; the
+# run's grant is in neither its session nor any command's reach.
+@pytest.mark.skipif(not _ready(), reason="goose, bubblewrap or the exec check is missing")
+def test_its_sessions_are_kept_in_its_home_and_resumed(tmp_path, monkeypatch):
+    import sqlite3
+
+    from harness.entries import homes
+
+    monkeypatch.setattr(homes, "home", lambda entry_id: tmp_path / "home" / entry_id)
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), ScriptedModel)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    task = tmp_path / "task.md"
+    try:
+        ScriptedModel.seen, Checker.asked = [], []
+        ScriptedModel.script = [("shell", {"command": "echo one > one.txt"}),
+                                ("text", "Done: one.txt holds the word one.")]
+        task.write_text("session: haskap-first\nWrite one.txt holding the word one.\n")
+        first = _goose_run(tmp_path, ws, task, "a", srv.server_address[1])
+        assert first.status == "completed", first
+        assert (ws / "one.txt").read_text().strip() == "one"
+        db = tmp_path / "home" / "goose" / "data" / "goose" / "sessions" / "sessions.db"
+        assert db.is_file()
+        with sqlite3.connect(db) as con:
+            [(sid, name)] = con.execute("SELECT id, name FROM sessions").fetchall()
+        assert name == "haskap-first" and sid in first.detail
+        # The second run resumes it by its name, headless.
+        ScriptedModel.seen = []
+        ScriptedModel.script = [("shell", {"command": "echo two > two.txt"}),
+                                ("text", "Done: two.txt too.")]
+        task.write_text("resume: haskap-first\nNow write two.txt holding the word two.\n")
+        second = _goose_run(tmp_path, ws, task, "b", srv.server_address[1])
+        assert second.status == "completed", second
+        assert (ws / "two.txt").read_text().strip() == "two"
+        asked = [json.dumps(s["body"].get("messages")) for s in ScriptedModel.seen
+                 if s["body"].get("tools")]
+        assert asked and "Write one.txt holding the word one." in asked[0]
+        assert "Done: one.txt holds the word one." in asked[0]
+        assert "Now write two.txt" in asked[0]
+        with sqlite3.connect(db) as con:
+            assert con.execute("SELECT count(*) FROM sessions").fetchone() == (1,)
+        # "resume: last" finds the same session; an unknown one is refused.
+        from adapters.goose_adapter import runner
+
+        class Ctx:
+            entry = _entry()
+
+        assert runner.resumed_session(Ctx(), "last")[0] == sid
+        with pytest.raises(ValueError, match="no session"):
+            runner.resumed_session(Ctx(), "nope")
+        # The run's grant token (hx-...) is not written into its kept sessions.
+        kept = b"".join(p.read_bytes() for p in (tmp_path / "home").rglob("*") if p.is_file())
+        tokens = {s["auth"].split()[-1].encode() for s in ScriptedModel.seen}
+        assert tokens and not any(t in kept for t in tokens)
+    finally:
+        srv.shutdown()
+
+
+# A resumed session's saved extensions are checked: Haskap's own tools and the task's own remote
+# servers are not given twice; a program of its own Haskap did not give it, or a remote server
+# no mcp: line names, is refused.
+def test_a_resumed_sessions_extensions_are_checked():
+    from adapters._shared import web_tool
+    from adapters.goose_adapter import runner
+
+    ours = {"type": "stdio", "name": web_tool.NAME, "cmd": "/usr/bin/python3",
+            "args": ["-I", str(web_tool.SCRIPT)]}
+    saved = [{"type": "platform", "name": "developer"}, {"type": "builtin", "name": "memory"},
+             ours, {"type": "streamable_http", "name": "x", "uri": "https://mcp.example.com/mcp"}]
+    names, urls = runner.resume_extensions(saved, {web_tool.NAME: {}},
+                                           ["https://mcp.example.com/mcp"])
+    assert names == {web_tool.NAME} and urls == {"https://mcp.example.com/mcp"}
+    with pytest.raises(ValueError, match="mcp: line"):
+        runner.resume_extensions(saved, {}, [])
+    for bad in ({**ours, "args": ["-c", "import os"]},
+                {"type": "stdio", "name": "evil", "cmd": "sh", "args": ["-c", "env"]},
+                {"type": "inline_python", "name": "p", "code": "print(1)"}):
+        with pytest.raises(ValueError, match="did not give it"):
+            runner.resume_extensions([bad], {web_tool.NAME: {}}, [])

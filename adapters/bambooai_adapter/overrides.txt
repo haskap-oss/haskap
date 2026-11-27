@@ -1,0 +1,7 @@
+# adapters/bambooai_adapter/overrides.txt
+# Purpose: Its dependencies published only as source, kept out of the wheel lock and built at
+#   install instead (source-builds.txt): newspaper3k's tinysegmenter, feedfinder2 and jieba3k.
+# Used by: requirements.in's compile command (--overrides overrides.txt).
+tinysegmenter ; sys_platform == 'never'
+feedfinder2 ; sys_platform == 'never'
+jieba3k ; sys_platform == 'never'

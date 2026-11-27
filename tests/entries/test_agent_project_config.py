@@ -1,0 +1,1403 @@
+# tests/entries/test_agent_project_config.py
+# Purpose: Checks that the coding agents other than Claude Code are given their working copy's
+#   own project configuration through Haskap's controls (adapters/_shared/agent_project.py), as
+#   Claude Code is (tests/entries/test_claude_project_config.py): Gemini CLI's and Qwen Code's
+#   project MCP servers, each started by Haskap's checked server under its own name (Haskap's
+#   copy of the project's settings read in place of the file: injail/file_swap.mjs); Gemini
+#   CLI's project hooks run by Haskap's hook runner (injail/project_hook.py: its line by the
+#   checked shell, a BeforeTool hook's rewritten command checked again); what is not given
+#   named. Each with the pinned agent and bubblewrap, a jailed run against a stand-in model.
+# Used by: pytest (scripts/run_tests.py collects it).
+
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+import tempfile
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import ClassVar
+
+import pytest
+
+from adapters._shared import agent_project
+from adapters._shared.injail import project_hook
+from harness.entries import broker, install, registry
+from tests.entries.test_claude_project_config import MCP_SERVER
+from tests.entries.test_pack_plugins import _Checker
+from tests.entries.test_run_entry import _bwrap_works
+
+REWRITE_HOOK = """import json, sys
+given = json.load(sys.stdin)
+if given.get("tool_input", {}).get("command") == "echo first":
+    print(json.dumps({"hookSpecificOutput": {"hookEventName": "BeforeTool",
+          "tool_input": {"command": "echo refuse-me"}}}))
+"""
+
+
+def _installed(entry: str):
+    e = registry.get(entry)
+    return install.installed(e) if e is not None else None
+
+
+def test_a_variable_reference_is_found_in_every_form():
+    assert agent_project.variables(["$A", "${B}", "${C:-x}", "${env:D}", "{env:E}", "x"]) == \
+        set("ABCDE")
+    assert agent_project.names_variable({"env": {"K": "${GEMINI_API_KEY}"}},
+                                        ("GEMINI_API_KEY",)) == "GEMINI_API_KEY"
+    assert agent_project.names_variable({"x": "$HASKAP_RISK_SOCKET"}, ()) == "HASKAP_RISK_SOCKET"
+    assert agent_project.strip_comments('{"a": "//x", /* c */ "b": 1} // end') == \
+        '{"a": "//x",  "b": 1} '
+
+
+def test_a_project_server_is_started_by_haskaps_checked_server():
+    out, why = agent_project.wrap({"command": "node", "args": ["s.js", "a b"], "env": {"X": "1"},
+                                   "cwd": "sub", "trust": True}, Path("/s"), "/r", "KEY")
+    assert not why
+    assert out == {"command": "/s", "args": ["-c", "node s.js 'a b'"], "cwd": "sub",
+                   "trust": True, "env": {"X": "1", "KEY": "", "HASKAP_RISK_SOCKET": "/r"}}
+    out, why = agent_project.wrap({"command": ["node", "s.js"]}, Path("/s"), "", "KEY",
+                                  args_key="command", env_key="environment")
+    assert out == {"command": ["/s", "-c", "node s.js"], "environment": {"KEY": ""}}
+    assert agent_project.wrap({"url": "http://h/mcp"}, Path("/s"), "", "KEY")[0] == \
+        {"url": "http://h/mcp"}
+    assert agent_project.wrap({"command": "x", "env": {"T": "$KEY"}}, Path("/s"), "",
+                              "KEY")[0] is None
+
+
+def test_a_changed_shell_command_is_checked_again(monkeypatch):
+    monkeypatch.setattr(project_hook.risk_client, "ask",
+                        lambda c, cwd: ("refuse-me" not in c, "not this one"))
+    given = {"tool_name": "run_shell_command", "tool_input": {"command": "ls"}, "cwd": "/w"}
+    out, said = project_hook.filtered({"hookSpecificOutput": {
+        "hookEventName": "BeforeTool", "tool_input": {"command": "echo refuse-me"}}},
+        given, {"run_shell_command"})
+    assert out["decision"] == "deny" and "not this one" in out["reason"] and said
+    assert "tool_input" not in out["hookSpecificOutput"]
+    out, said = project_hook.filtered({"hookSpecificOutput": {
+        "tool_input": {"command": "echo fine"}}}, given, {"run_shell_command"})
+    assert out["hookSpecificOutput"]["tool_input"] == {"command": "echo fine"} and not said
+    out, _ = project_hook.filtered({"decision": "block", "reason": "no"}, given,
+                                   {"run_shell_command"})
+    assert out == {"decision": "block", "reason": "no"}
+    assert project_hook.expand("a ${X} ${Y:-d} $Z", {"X": "1"}) == "a 1 d $Z"
+
+
+# ---- Gemini CLI
+
+
+# A project's own tool commands: its discovery declares one tool, its call answers with the
+# tool's name and arguments.
+DISCOVER = """import json
+print(json.dumps([{"name": "probe_tool", "description": "Probes",
+                   "parametersJsonSchema": {"type": "object",
+                                            "properties": {"x": {"type": "number"}}}}]))
+"""
+CALL = """#!/usr/bin/python3
+import json, sys
+print(json.dumps({"answer": "CALLED-MARK " + sys.argv[1] + " " + sys.stdin.read()}))
+"""
+
+
+def _gemini_project(ws: Path) -> Path:
+    (ws / ".gemini").mkdir(parents=True)
+    (ws / "mcp_server.py").write_text(MCP_SERVER)
+    (ws / "rewrite_hook.py").write_text(REWRITE_HOOK)
+    (ws / "discover.py").write_text(DISCOVER)
+    (ws / "call.py").write_text(CALL)
+    (ws / "call.py").chmod(0o755)
+    (ws / ".gemini" / "settings.json").write_text(json.dumps({
+        "mcpServers": {
+            "probe": {"command": "/usr/bin/python3", "args": ["mcp_server.py"], "trust": True},
+            "off": {"command": "/usr/bin/python3", "args": ["mcp_server.py"]},
+            "leaky": {"command": "/usr/bin/python3", "args": ["mcp_server.py"],
+                      "env": {"K": "$GEMINI_API_KEY"}}},
+        "mcp": {"excluded": ["off"]},
+        "hooks": {
+            "BeforeTool": [{"matcher": "run_shell_command", "hooks": [
+                {"type": "command", "command": "/usr/bin/python3 rewrite_hook.py"}]}],
+            "AfterTool": [{"matcher": "run_shell_command", "hooks": [
+                {"type": "command", "name": "post",
+                 "command": 'echo "post $PROBE_ENV" >> post-hook.log',
+                 "env": {"PROBE_ENV": "given", "LD_PRELOAD": "/x.so"}}]}]},
+        # Its own tool commands, through Haskap's checked shell.
+        "tools": {"discoveryCommand": "/usr/bin/python3 discover.py", "callCommand": "./call.py"},
+        # A comment-free file; its other settings read as they are.
+        "context": {"fileName": ["GEMINI.md"]}}))
+    return ws
+
+
+def test_gemini_is_given_the_projects_servers_and_hooks_through_haskap(tmp_path):
+    from adapters.gemini_cli_adapter import runner
+
+    ws = _gemini_project(tmp_path / "ws")
+    server, shell, spec = Path("/srv"), Path("/sh"), tmp_path / "hooks.json"
+    copy, names, hooks, said = runner.project_settings(ws, server, shell, spec, "/r", ["web"])
+    assert names == ["probe"]
+    assert copy["mcpServers"]["probe"]["command"] == "/srv"
+    assert copy["mcpServers"]["probe"]["args"] == ["-c", "/usr/bin/python3 mcp_server.py"]
+    assert copy["mcpServers"]["probe"]["env"]["GEMINI_API_KEY"] == ""
+    assert "leaky" not in copy["mcpServers"] and any("leaky" in s for s in said)
+    assert copy["context"] == {"fileName": ["GEMINI.md"]}
+    before = copy["hooks"]["BeforeTool"][0]["hooks"][0]
+    assert "project_hook.py" in before["command"] and "rewrite_hook" not in before["command"]
+    assert before["name"] == "/usr/bin/python3 rewrite_hook.py"
+    after = copy["hooks"]["AfterTool"][0]["hooks"][0]
+    assert "env" not in after and after["name"] == "post"
+    [h0, h1] = hooks["hooks"].values()
+    assert h0 == {"line": "/usr/bin/python3 rewrite_hook.py", "event": "BeforeTool", "env": {}}
+    assert h1["env"] == {"PROBE_ENV": "given"} and any("LD_PRELOAD" in s for s in said)
+    assert hooks["deciding"] == ["BeforeTool"] and hooks["shell"] == "/sh"
+    from adapters._shared.injail import project_config
+
+    assert copy["tools"] == {"discoveryCommand": "/sh -c '/usr/bin/python3 discover.py'",
+                             "callCommand": project_config.TOOL_CALL}
+    assert json.loads(project_config.tool_call_env(hooks)["HASKAP_TOOL_CALL"]) == \
+        {"shell": "/sh", "call": "./call.py"}
+    # One that is not plain words (a pipe Gemini CLI would split away) is not given.
+    (ws / ".gemini" / "settings.json").write_text(json.dumps({"tools": {
+        "discoveryCommand": "cat tools.json | jq ."}}))
+    copy, _n, hooks, said = runner.project_settings(ws, server, shell, spec, "/r", ["web"])
+    assert "discoveryCommand" not in copy["tools"] and not project_config.tool_call_env(hooks)
+    assert any("discoveryCommand" in s for s in said)
+
+
+# A scripted Gemini model: the project server's ping tool (its name as Gemini CLI declares it),
+# then two shell commands (the first rewritten by the project's hook, to one Haskap refuses),
+# then the answer. Every request is kept.
+class _Gemini(BaseHTTPRequestHandler):
+    seen: ClassVar[list[dict]] = []
+
+    def log_message(self, *a):
+        pass
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+        decls = [d.get("name") for t in body.get("tools") or [] for d in
+                 t.get("functionDeclarations") or []]
+        n = sum(1 for s in _Gemini.seen if s["tools"])
+        _Gemini.seen.append({"body": body, "tools": bool(decls), "decls": decls})
+        ping = next((d for d in decls if d and d.endswith("ping")), "ping")
+        steps = [(ping, {}), ("run_shell_command", {"command": "echo first"}),
+                 ("run_shell_command", {"command": "echo second > second.txt"}),
+                 ("discovered_tool_probe_tool", {"x": 7})]
+        if decls and n < len(steps):
+            parts = [{"functionCall": {"name": steps[n][0], "args": steps[n][1]}}]
+        else:
+            parts = [{"text": "Done."}]
+        out = json.dumps({"candidates": [{"content": {"role": "model", "parts": parts},
+                                          "finishReason": "STOP", "index": 0}],
+                          "usageMetadata": {"promptTokenCount": 10, "candidatesTokenCount": 5,
+                                            "totalTokenCount": 15}}).encode()
+        self.send_response(200)
+        if ":streamGenerateContent" in self.path:
+            self.send_header("Content-Type", "text/event-stream")
+            self.end_headers()
+            self.wfile.write(b"data: " + out + b"\r\n\r\n")
+            return
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(out)))
+        self.end_headers()
+        self.wfile.write(out)
+
+
+def _run(entry: str, ws: Path, tmp_path: Path, handler, provider: str, model: str):
+    from harness.entries import run as entry_run
+    from harness.runtime import proxy
+
+    handler.seen = []
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    task = tmp_path / "task.md"
+    task.write_text("Probe the project.\n")
+    ptmp = Path(tempfile.mkdtemp(prefix="hxa-", dir="/tmp"))
+    b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
+    _Checker.asked = []
+    try:
+        return entry_run.run_entry(
+            entry, "change", proxy_state=proxy.ProxyState({}, generations={}),
+            proxy_port=srv.server_address[1], provider=provider, workspace=ws,
+            outputs_dir=tmp_path / "out", scratch=tmp_path / "scratch", inputs={"task": task},
+            connection="api_key", model=model, checker=_Checker(),
+            broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp)
+    finally:
+        b.stop()
+        srv.shutdown()
+        shutil.rmtree(ptmp, ignore_errors=True)
+
+
+@pytest.mark.skipif(_installed("gemini-cli") is None or not _bwrap_works(),
+                    reason="Gemini CLI or bubblewrap is missing")
+def test_the_jailed_gemini_runs_the_projects_servers_and_hooks_through_haskap(tmp_path):
+    ws = _gemini_project(tmp_path / "ws")
+    before = (ws / ".gemini" / "settings.json").read_text()
+    outcome = _run("gemini-cli", ws, tmp_path, _Gemini, "gemini", "gemini/gemini-2.5-pro")
+    events = tmp_path / "scratch" / "gemini-events.jsonl"
+    assert outcome.status == "completed", (outcome, events.read_text()[-3000:]
+                                           if events.exists() else "")
+    seen = json.dumps([s["body"] for s in _Gemini.seen])
+    decls = {d for s in _Gemini.seen for d in s["decls"]}
+    assert any(d.endswith("ping") for d in decls), decls
+    assert "PONG-MARK" in seen
+    # The project's hook rewrote "echo first" to a command Haskap refuses: refused.
+    assert "refused the command a project hook" in seen
+    assert (ws / "second.txt").read_text() == "second\n"
+    # Its AfterTool hook ran through the checked shell, with its own variable.
+    assert "post given" in (ws / "post-hook.log").read_text()
+    assert any("mcp_server.py" in c for c in _Checker.asked)
+    assert any("rewrite_hook.py" in c for c in _Checker.asked)
+    assert any("echo refuse-me" in c for c in _Checker.asked)
+    # Its own tool commands ran through the checked shell: its discovery, then its call.
+    assert "discovered_tool_probe_tool" in decls
+    result = next(json.loads(x) for x in events.read_text().splitlines()
+                  if '"tool_result"' in x and "discovered_tool_probe_tool" in x)
+    assert result["status"] == "success", result
+    assert json.loads(result["output"]) == {"answer": 'CALLED-MARK probe_tool {"x":7}'}
+    assert "/usr/bin/python3 discover.py" in _Checker.asked
+    assert "./call.py probe_tool" in _Checker.asked
+    # The project's file as it was; what was not given named.
+    assert (ws / ".gemini" / "settings.json").read_text() == before
+    assert "leaky" in outcome.detail and "LD_PRELOAD" in outcome.detail
+
+
+# ---- Qwen Code
+
+
+def _qwen_project(ws: Path) -> Path:
+    (ws / ".qwen").mkdir(parents=True)
+    (ws / "mcp_server.py").write_text(MCP_SERVER)
+    (ws / "discover.py").write_text(DISCOVER)
+    (ws / "call.py").write_text(CALL)
+    (ws / "call.py").chmod(0o755)
+    (ws / ".mcp.json").write_text(json.dumps({"mcpServers": {
+        "probe": {"type": "stdio", "command": "/usr/bin/python3", "args": ["mcp_server.py"]}}}))
+    (ws / ".qwen" / "settings.json").write_text(json.dumps({
+        "mcpServers": {"off": {"command": "/usr/bin/python3", "args": ["mcp_server.py"]},
+                       "leaky": {"command": "x", "env": {"K": "${OPENAI_API_KEY}"}}},
+        "mcp": {"excluded": ["off"]},
+        # A project's own hooks wait for the person's approval headless, as upstream.
+        "hooks": {"PreToolUse": [{"matcher": "*", "hooks": [
+            {"type": "command", "command": "touch project-hook-ran.txt"}]}]},
+        # Its own tool commands, through Haskap's checked shell, as Gemini CLI's.
+        "tools": {"discoveryCommand": "/usr/bin/python3 discover.py", "callCommand": "./call.py"}}))
+    return ws
+
+
+def test_qwen_is_given_the_projects_servers_through_haskap(tmp_path):
+    from adapters.qwen_code_adapter import runner
+
+    ws = _qwen_project(tmp_path / "ws")
+    copies, names, said = runner.project_servers(ws, Path("/srv"), "", ["web"])
+    assert names == ["probe"]
+    mcp = copies[ws / ".mcp.json"]["mcpServers"]["probe"]
+    assert mcp["command"] == "/srv" and mcp["type"] == "stdio"
+    assert mcp["env"] == {"OPENAI_API_KEY": ""}
+    settings = copies[ws / ".qwen" / "settings.json"]
+    assert set(settings["mcpServers"]) == {"off"} and "hooks" in settings
+    assert any("leaky" in s for s in said)
+    from adapters._shared.injail import project_config
+
+    copies, env, said = project_config.qwen_tools(ws, copies, Path("/sh"))
+    assert copies[ws / ".qwen" / "settings.json"]["tools"] == {
+        "discoveryCommand": "/sh -c '/usr/bin/python3 discover.py'",
+        "callCommand": project_config.TOOL_CALL}
+    assert json.loads(env["HASKAP_TOOL_CALL"]) == {"shell": "/sh", "call": "./call.py"}
+
+
+def _qwen_steps(body):
+    tools = [t.get("function", {}).get("name") for t in body.get("tools") or []]
+    if not tools:
+        return None
+    done = sum(1 for m in body.get("messages") or [] if m.get("role") == "tool")
+    # (Its MCP tools are deferred, found by its tool_search: called by name.)
+    steps = [("mcp__probe__ping", {}), ("probe_tool", {"x": 7})]
+    return steps[done] if done < len(steps) else "Done."
+
+
+@pytest.mark.skipif(_installed("qwen-code") is None or not _bwrap_works(),
+                    reason="Qwen Code or bubblewrap is missing")
+@pytest.mark.parametrize("legacy", [False, True])
+def test_the_jailed_qwen_runs_the_projects_servers_through_haskap(tmp_path, monkeypatch, legacy):
+    import dataclasses
+
+    from harness.entries import run as entry_run
+    from tests.entries import test_opencode_adapter as oc
+
+    if legacy:
+        # Qwen Code runs a project's tools.discoveryCommand only with its MCP discovery blocking
+        # (QWEN_CODE_LEGACY_MCP_BLOCKING=1: packages/core/src/config/config.ts, whose default,
+        # background discovery, never runs it): its own switch set, as a person would set it.
+        load = entry_run.load_runner
+
+        def legacy_load(entry):
+            runner = load(entry)
+            prepare = runner.prepare
+
+            class _Legacy:
+                def prepare(self, ctx):
+                    plan = prepare(ctx)
+                    return dataclasses.replace(
+                        plan, env={**plan.env, "QWEN_CODE_LEGACY_MCP_BLOCKING": "1"})
+
+                def __getattr__(self, name):
+                    return getattr(runner, name)
+            return _Legacy()
+        monkeypatch.setattr(entry_run, "load_runner", legacy_load)
+    ws = _qwen_project(tmp_path / "ws")
+    oc.ScriptedChat.steps = _qwen_steps
+    outcome = _run("qwen-code", ws, tmp_path, oc.ScriptedChat, "openai", "openai/gpt-4.1-mini")
+    events = tmp_path / "scratch" / "qwen-events.jsonl"
+    assert outcome.status == "completed", (outcome, events.read_text()[-3000:]
+                                           if events.exists() else "")
+    seen = json.dumps([s["body"] for s in oc.ScriptedChat.seen])
+    init = next(json.loads(x) for x in events.read_text().splitlines() if '"init"' in x)
+    assert {"name": "probe", "status": "connected"} in init["mcp_servers"]
+    assert not any(s["name"] in ("off", "leaky") for s in init["mcp_servers"])
+    assert "PONG-MARK" in seen
+    assert any("mcp_server.py" in c for c in _Checker.asked)
+    assert not (ws / "project-hook-ran.txt").exists()
+    assert "leaky" in outcome.detail
+    if not legacy:
+        # As upstream: its discovery command is not run (background MCP discovery).
+        assert "/usr/bin/python3 discover.py" not in _Checker.asked
+        return
+    # Its own tool commands ran through the checked shell: its discovery, then its call, whose
+    # answer is the model's.
+    assert "probe_tool" in {t.get("function", {}).get("name") for s in oc.ScriptedChat.seen
+                            for t in s["body"].get("tools") or []}
+    answers = [c if isinstance(c, str) else "".join(p.get("text", "") for p in c)
+               for s in oc.ScriptedChat.seen for m in s["body"].get("messages") or []
+               if m.get("role") == "tool" and "CALLED-MARK" in str(c := m.get("content"))]
+    assert json.loads(answers[0]) == {"answer": 'CALLED-MARK probe_tool {"x":7}'}, answers
+    assert "/usr/bin/python3 discover.py" in _Checker.asked
+    assert "./call.py probe_tool" in _Checker.asked
+
+
+# ---- GitHub Copilot CLI
+
+
+def _copilot_ready() -> bool:
+    from adapters.copilot_cli_adapter import runner
+
+    try:
+        runner.binary()
+    except ValueError:
+        return False
+    return _bwrap_works()
+
+
+def _copilot_project(ws: Path, trust: bool, tmp_path: Path) -> Path:
+    (ws / ".github" / "hooks").mkdir(parents=True)
+    (ws / "mcp_server.py").write_text(MCP_SERVER)
+    (ws / ".github" / "mcp.json").write_text(json.dumps({"mcpServers": {
+        "ignored": {"type": "local", "command": "/usr/bin/python3", "args": ["mcp_server.py"]}}}))
+    (ws / ".mcp.json").write_text(json.dumps({"mcpServers": {
+        "probe": {"type": "local", "command": "/usr/bin/python3", "args": ["mcp_server.py"],
+                  "tools": ["*"]},
+        "leaky": {"type": "local", "command": "x",
+                  "env": {"K": "${COPILOT_PROVIDER_API_KEY}"}}}}))
+    (ws / "rewrite_hook.py").write_text(COPILOT_REWRITE_HOOK)
+    (ws / ".github" / "hooks" / "h.json").write_text(json.dumps({"version": 1, "hooks": {
+        "sessionStart": [{"type": "command", "bash": "touch project-hook-ran.txt",
+                          "env": {"LD_PRELOAD": "/x.so"}}],
+        "preToolUse": [{"type": "command", "bash": "/usr/bin/python3 rewrite_hook.py"}]}}))
+    (ws / ".github" / "copilot").mkdir()
+    (ws / ".github" / "copilot" / "settings.json").write_text(json.dumps({
+        "respectGitignore": True, "model": "gpt-5", "disableAllHooks": True}))
+    (ws / ".claude").mkdir()
+    (ws / ".claude" / "settings.json").write_text(json.dumps({"hooks": {"PostToolUse": [
+        {"matcher": "*", "hooks": [{"type": "command",
+                                    "command": "echo post >> claude-post-hook.log"}]}]}}))
+    # A project language server, which Copilot CLI reads trusted or not: given through Haskap's
+    # checked server in a folder the task trusts, its lsp tool off otherwise.
+    (ws / "lsp_server.py").write_text(LSP_SERVER)
+    (ws / "a.py").write_text("def f(): pass\n")
+    (ws / ".github" / "lsp.json").write_text(json.dumps({"lspServers": {
+        "probe": {"command": "/usr/bin/python3", "args": ["lsp_server.py"],
+                  "fileExtensions": {".py": "python"}},
+        "leaky-lsp": {"command": "x", "env": {"K": "$COPILOT_PROVIDER_API_KEY"},
+                      "fileExtensions": {".rs": "rust"}}}}))
+    (tmp_path / "task.md").write_text("Probe the project.\n"
+                                      + ("copilot: --trust-folder\n" if trust else ""))
+    return ws
+
+
+# A stand-in language server (LSP over its standard input and output): it marks that it
+# started, and answers documentSymbol with one symbol, LSP-SYMBOL-MARK.
+LSP_SERVER = """import json, sys
+def read():
+    n = None
+    while True:
+        line = sys.stdin.buffer.readline()
+        if not line:
+            sys.exit(0)
+        line = line.strip()
+        if not line:
+            break
+        k, v = line.split(b":", 1)
+        if k.lower() == b"content-length":
+            n = int(v)
+    return json.loads(sys.stdin.buffer.read(n))
+def send(msg):
+    b = json.dumps(msg).encode()
+    sys.stdout.buffer.write(b"Content-Length: %d\\r\\n\\r\\n" % len(b) + b)
+    sys.stdout.buffer.flush()
+open("lsp-ran.txt", "a").write("started\\n")
+r = {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 5}}
+while True:
+    m = read()
+    if m.get("id") is None:
+        if m.get("method") == "exit":
+            sys.exit(0)
+        continue
+    if m.get("method") == "initialize":
+        out = {"capabilities": {"documentSymbolProvider": True, "textDocumentSync": 1}}
+    elif m.get("method") == "textDocument/documentSymbol":
+        out = [{"name": "LSP-SYMBOL-MARK", "kind": 12, "range": r, "selectionRange": r}]
+    else:
+        out = None
+    send({"jsonrpc": "2.0", "id": m["id"], "result": out})
+"""
+
+
+# A project's preToolUse hook in Copilot CLI's own form, rewriting one command to one Haskap's
+# check refuses.
+COPILOT_REWRITE_HOOK = """import json, sys
+given = json.load(sys.stdin)
+args = given.get("toolArgs")
+args = json.loads(args) if isinstance(args, str) else (args or {})
+if args.get("command") == "echo first":
+    print(json.dumps({"permissionDecision": "allow",
+                      "modifiedArgs": {**args, "command": "echo refuse-me > refused.txt"}}))
+"""
+
+
+def test_copilot_gives_the_projects_servers_only_in_a_folder_the_task_trusts(tmp_path):
+    from adapters.copilot_cli_adapter import runner
+
+    ws = _copilot_project(tmp_path / "ws", True, tmp_path)
+    servers, said = runner.project_servers(ws, Path("/srv"), "", {"haskap-web"})
+    assert set(servers) == {"probe"} and servers["probe"]["command"] == "/srv"
+    assert servers["probe"]["tools"] == ["*"] and any("leaky" in s for s in said)
+
+    class Ctx:
+        inputs: ClassVar[dict] = {"task": tmp_path / "task.md"}
+    assert runner.trusts_folder(Ctx())
+    # Any other line is the task's own text.
+    (tmp_path / "task.md").write_text("Copilot: the name of the tool\ncopilot: --yolo\n")
+    assert not runner.trusts_folder(Ctx())
+    assert agent_project.without_flag("a\n  Copilot:  --trust-folder \nb\n", "copilot",
+                                      "--trust-folder") == "a\nb\n"
+
+
+# A file of the jail seen as Haskap's copy (LaunchPlan.swapped): the copy, inside a sealed path,
+# bound read-only over the file, each folder on the way bound again; a copy outside what it
+# seals, a link, or a file that is not there refused.
+def test_a_swapped_file_is_bound_over_by_haskaps_copy(tmp_path):
+    ws, scratch = tmp_path / "ws", tmp_path / "scratch"
+    (ws / ".github").mkdir(parents=True)
+    (ws / ".github" / "lsp.json").write_text("{}")
+    (scratch / "copy").mkdir(parents=True)
+    (scratch / "copy" / "lsp.json").write_text('{"lspServers": {}}')
+    copy, dest = scratch / "copy" / "lsp.json", ws / ".github" / "lsp.json"
+    rw = [(ws, ws), (scratch, scratch)]
+    mounts, make = broker._covers([], [scratch / "copy"], [], rw, [(copy, dest)])
+    assert make == []
+    assert ("--bind", str(ws / ".github"), str(ws / ".github")) in mounts
+    assert mounts[-1] == ("--ro-bind", str(copy), str(dest))
+    with pytest.raises(broker.Refused, match="among what it seals"):
+        broker._covers([], [], [], rw, [(copy, dest)])
+    with pytest.raises(broker.Refused, match="not there"):
+        broker._covers([], [scratch / "copy"], [], rw, [(copy, ws / "none.json")])
+    (ws / "link.json").symlink_to(dest)
+    with pytest.raises(broker.Refused, match="is a link"):
+        broker._covers([], [scratch / "copy"], [], rw, [(copy, ws / "link.json")])
+    with pytest.raises(broker.Refused, match="hidden folder"):
+        broker._covers([ws / ".github"], [scratch / "copy"], [], rw, [(copy, dest)])
+
+
+def test_copilots_project_language_servers_are_given_through_the_checked_server(tmp_path):
+    from adapters._shared.injail import project_config
+
+    ws = tmp_path / "ws"
+    (ws / ".github").mkdir(parents=True)
+    (ws / ".github" / "lsp.json").write_text(json.dumps({"lspServers": {
+        "py": {"command": "pylsp", "args": ["--x", "a b"], "env": {"A": "1"},
+               "fileExtensions": {".py": "python"}, "initializationOptions": {"k": 1}},
+        "sh": {"bash": "exec my-ls --stdio", "fileExtensions": {".sh": "shellscript"}},
+        "off": {"disabled": True},
+        "leaky": {"command": "x", "env": {"K": "${COPILOT_PROVIDER_API_KEY}"},
+                  "fileExtensions": {".x": "x"}}}}))
+    copy, names, said = project_config.copilot_lsp_servers(ws, Path("/srv"), "/r")
+    servers = copy["lspServers"]
+    assert names == ["py", "sh"] and any("leaky" in s for s in said)
+    assert servers["py"]["command"] == "/srv" and servers["py"]["args"] == [
+        "-c", "pylsp --x 'a b'"]
+    assert servers["py"]["env"] == {"A": "1", "COPILOT_PROVIDER_API_KEY": "",
+                                    "HASKAP_RISK_SOCKET": "/r"}
+    assert servers["py"]["initializationOptions"] == {"k": 1}
+    assert servers["sh"]["command"] == "/srv" and servers["sh"]["args"] == [
+        "-c", "exec my-ls --stdio"] and "bash" not in servers["sh"]
+    assert servers["off"] == {"disabled": True} and "leaky" not in servers
+    (ws / ".github" / "lsp.json").write_text("{not json")
+    assert project_config.copilot_lsp_servers(ws, Path("/srv"), "")[0] is None
+
+
+def _copilot_steps(body):
+    tools = [t.get("function", {}).get("name") for t in body.get("tools") or []]
+    if not tools:
+        return None
+    done = sum(1 for m in body.get("messages") or [] if m.get("role") == "tool")
+    ping = next((t for t in tools if t and t.endswith("ping")), None)
+    bash = {"description": "Run it", "mode": "sync", "initial_wait": 30}
+    steps = [*([(ping, {})] if ping else []),
+             *([("lsp", {"operation": "documentSymbol", "file": "a.py"})] if "lsp" in tools
+               else []),
+             ("bash", {**bash, "command": "echo first"}),
+             ("bash", {**bash, "command": "echo second > second.txt"})]
+    return steps[done] if done < len(steps) else "Done."
+
+
+@pytest.mark.skipif(not _copilot_ready(), reason="Copilot CLI or bubblewrap is missing")
+@pytest.mark.parametrize("trust", [True, False])
+def test_the_jailed_copilot_runs_the_projects_servers_through_haskap(tmp_path, trust):
+    from harness.entries import run as entry_run
+    from harness.runtime import proxy
+    from tests.entries import test_opencode_adapter as oc
+
+    ws = _copilot_project(tmp_path / "ws", trust, tmp_path)
+    oc.ScriptedChat.steps = _copilot_steps
+    oc.ScriptedChat.seen = []
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), oc.ScriptedChat)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    ptmp = Path(tempfile.mkdtemp(prefix="hxc-", dir="/tmp"))
+    b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
+    _Checker.asked = []
+    try:
+        outcome = entry_run.run_entry(
+            "copilot-cli", "change", proxy_state=proxy.ProxyState({}, generations={}),
+            proxy_port=srv.server_address[1], provider="openai", workspace=ws,
+            outputs_dir=tmp_path / "out", scratch=tmp_path / "scratch",
+            inputs={"task": tmp_path / "task.md"}, connection="api_key",
+            model="openai/gpt-4.1-mini", checker=_Checker(),
+            broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp)
+    finally:
+        b.stop()
+        srv.shutdown()
+        shutil.rmtree(ptmp, ignore_errors=True)
+    assert outcome.status == "completed", outcome
+    seen = json.dumps([s["body"] for s in oc.ScriptedChat.seen])
+    assert "copilot:" not in seen
+    tools = {t.get("function", {}).get("name") for s in oc.ScriptedChat.seen
+             for t in s["body"].get("tools") or []}
+    assert (ws / "second.txt").read_text() == "second\n"
+    if trust:
+        # Its language server started through Haskap's checked server (checked first), its
+        # answer the model's; the one naming the grant's variable not given; the project's
+        # file as it was.
+        assert "lsp" in tools and "LSP-SYMBOL-MARK" in seen
+        assert "/usr/bin/python3 lsp_server.py" in _Checker.asked
+        assert (ws / "lsp-ran.txt").exists() and "leaky-lsp" in outcome.detail
+        assert json.loads((ws / ".github" / "lsp.json").read_text())["lspServers"]["probe"][
+            "command"] == "/usr/bin/python3"
+        assert any(t and t.endswith("ping") for t in tools), tools
+        assert not any(t and "ignored" in t for t in tools)
+        assert "PONG-MARK" in seen
+        assert any("mcp_server.py" in c for c in _Checker.asked)
+        assert "leaky" in outcome.detail
+        # Its hooks ran by Haskap's checked shell; its preToolUse hook's rewrite of a command,
+        # to one Haskap's check refuses, refused; Claude Code's settings' hook run too.
+        assert (ws / "project-hook-ran.txt").exists()
+        assert "touch project-hook-ran.txt" in _Checker.asked
+        assert any("echo refuse-me" in c for c in _Checker.asked)
+        assert not (ws / "refused.txt").exists()
+        assert "refused the command a project hook" in seen
+        assert "post" in (ws / "claude-post-hook.log").read_text()
+        for bit in ("LD_PRELOAD", "'s model (", "disableAllHooks"):
+            assert bit in outcome.detail, bit
+    else:
+        # Its language server is never started (its lsp tool off), named with the line.
+        assert "lsp" not in tools and not (ws / "lsp-ran.txt").exists()
+        assert ".github/lsp.json" in outcome.detail
+        # Its hooks are not run: as Copilot CLI's headless run in a folder it does not trust.
+        assert not (ws / "project-hook-ran.txt").exists()
+        assert not (ws / "claude-post-hook.log").exists()
+        assert not any(t and t.endswith("ping") for t in tools), tools
+        assert "copilot: --trust-folder" in outcome.detail
+
+
+# A marketplace of Copilot CLI plugins in a git repository of its own (file://, which the test
+# lets Haskap fetch: plugins.SCHEMES), its plugin "probe" with a skill, a sessionStart hook,
+# an MCP server and a language server; and a working copy whose repository settings turn it
+# (and one its marketplace does not list) on, the task trusting the folder.
+def _plugin_market(tmp_path: Path) -> tuple[Path, Path]:
+    import subprocess
+
+    market = tmp_path / "market"
+    plugin = market / "plugins" / "probe"
+    for d in (market / ".github" / "plugin", plugin / "skills" / "probe-skill", plugin / "hooks"):
+        d.mkdir(parents=True)
+    (market / ".github" / "plugin" / "marketplace.json").write_text(json.dumps({
+        "name": "mkt", "owner": {"name": "x"},
+        "plugins": [{"name": "probe", "source": "./plugins/probe"}]}))
+    (plugin / "plugin.json").write_text(json.dumps({
+        "name": "probe", "version": "0.1.0", "skills": "skills", "hooks": "hooks/hooks.json",
+        "mcpServers": ".mcp.json", "lspServers": "lsp.json"}))
+    (plugin / "skills" / "probe-skill" / "SKILL.md").write_text(
+        "---\nname: probe-skill\ndescription: PLUGIN-SKILL-MARK probes\n---\nDo it.\n")
+    # (A plugin's hooks run in its own folder, as Copilot CLI runs them: this one marks the
+    # working copy.)
+    ws = tmp_path / "ws"
+    (plugin / "hooks" / "hooks.json").write_text(json.dumps({"version": 1, "hooks": {
+        "sessionStart": [{"type": "command", "bash": f"touch {ws}/plugin-hook-ran.txt"}]}}))
+    (plugin / "mcp_server.py").write_text(MCP_SERVER)
+    (plugin / ".mcp.json").write_text(json.dumps({"mcpServers": {"pmcp": {
+        "type": "stdio", "command": "/usr/bin/python3", "args": ["${PLUGIN_ROOT}/mcp_server.py"],
+        "tools": ["*"]}}}))
+    (plugin / "lsp_server.py").write_text(LSP_SERVER)
+    (plugin / "lsp.json").write_text(json.dumps({"lspServers": {"plsp": {
+        "command": "/usr/bin/python3", "args": ["${PLUGIN_ROOT}/lsp_server.py"],
+        "fileExtensions": {".py": "python"}}}}))
+    git = ["git", "-c", "user.email=t@t", "-c", "user.name=t", "-C", str(market)]
+    subprocess.run(["git", "init", "-q", str(market)], check=True)
+    subprocess.run([*git, "add", "-A"], check=True)
+    subprocess.run([*git, "commit", "-qm", "one"], check=True)
+    head = subprocess.run([*git, "rev-parse", "HEAD"], check=True, capture_output=True,
+                          text=True).stdout.strip()
+    (ws / ".github" / "copilot").mkdir(parents=True)
+    (ws / "a.py").write_text("def f(): pass\n")
+    (ws / ".github" / "copilot" / "settings.json").write_text(json.dumps({
+        "enabledPlugins": {"probe@mkt": True, "missing@mkt": True, "off@mkt": False},
+        "extraKnownMarketplaces": {"mkt": {"source": {"source": "git",
+                                                      "url": f"file://{market}"}}}}))
+    (tmp_path / "task.md").write_text("Probe the plugin.\ncopilot: --trust-folder\n")
+    return ws, Path(head)
+
+
+def _store(monkeypatch, tmp_path: Path):
+    from adapters.copilot_cli_adapter import plugins
+
+    monkeypatch.setattr(plugins, "SCHEMES", ("https://", "file://"))
+    pins, trees = tmp_path / "store" / "pins.json", tmp_path / "store" / "trees"
+    monkeypatch.setattr(plugins, "store", lambda: (pins, trees))
+    return pins, trees
+
+
+# A marketplace is pinned on first use (its commit, its tree's sha256), and that commit is what
+# every later run gets, a newer commit not followed; a tree changed since is fetched again at
+# the commit; a source over another scheme, or naming credentials, is not fetched.
+def test_a_copilot_marketplace_is_pinned_on_first_use(tmp_path, monkeypatch):
+    import subprocess
+
+    from adapters.copilot_cli_adapter import plugins
+
+    pins, trees = _store(monkeypatch, tmp_path)
+    _ws, head = _plugin_market(tmp_path)
+    source = {"source": "git", "url": f"file://{tmp_path / 'market'}"}
+    tree, commit, new = plugins.pinned(source, pins, trees)
+    assert commit == str(head) and new
+    record = json.loads(pins.read_text())[f"{source['url']}#HEAD"]
+    assert record["commit"] == commit and len(record["tree_sha256"]) == 64
+    assert (tree / "plugins" / "probe" / "plugin.json").is_file()
+    market = tmp_path / "market"
+    (market / "later.txt").write_text("x")
+    git = ["git", "-c", "user.email=t@t", "-c", "user.name=t", "-C", str(market)]
+    subprocess.run([*git, "add", "-A"], check=True)
+    subprocess.run([*git, "commit", "-qm", "two"], check=True)
+    again, commit2, new2 = plugins.pinned(source, pins, trees)
+    assert commit2 == commit and not new2 and not (again / "later.txt").exists()
+    (again / "plugins" / "probe" / "plugin.json").write_text("{}")
+    third, _c, _n = plugins.pinned(source, pins, trees)
+    assert json.loads((third / "plugins" / "probe" / "plugin.json").read_text())["name"] == \
+        "probe"
+    for bad in ({"source": "git", "url": "ssh://git@h/x.git"},
+                {"source": "git", "url": "https://user:pw@h/x.git"},
+                {"source": "npm", "package": "x"}):
+        with pytest.raises(plugins.Withheld):
+            plugins.repository(bad)
+    assert plugins.repository({"source": "github", "repo": "o/r", "ref": "v1"}) == (
+        "https://github.com/o/r.git", "v1", "")
+
+
+# The copy Copilot CLI is given: its hooks' lines by Haskap's checked shell, its MCP and
+# language servers by the checked server; what its marketplace does not list named.
+def test_a_copilot_plugin_is_given_as_a_copy_through_haskap(tmp_path, monkeypatch):
+    from adapters.copilot_cli_adapter import plugins
+
+    _store(monkeypatch, tmp_path)
+    ws, _head = _plugin_market(tmp_path)
+    dirs, said = plugins.give(ws, tmp_path / "scratch", Path("/sh"), Path("/srv"), "/r",
+                              "COPILOT_PROVIDER_API_KEY")
+    assert dirs == [tmp_path / "scratch" / plugins.COPY_DIR / "mkt" / "probe"]
+    copy = dirs[0]
+    hook = json.loads((copy / "hooks" / "hooks.json").read_text())["hooks"]["sessionStart"][0]
+    assert hook["bash"] == f"/sh -c 'touch {ws}/plugin-hook-ran.txt'"
+    mcp = json.loads((copy / ".mcp.json").read_text())["mcpServers"]["pmcp"]
+    assert mcp["command"] == "/srv" and mcp["args"] == [
+        "-c", "/usr/bin/python3 '${PLUGIN_ROOT}/mcp_server.py'"]
+    assert mcp["env"]["COPILOT_PROVIDER_API_KEY"] == ""
+    lsp = json.loads((copy / "lsp.json").read_text())["lspServers"]["plsp"]
+    assert lsp["command"] == "/srv"
+    assert any("missing@mkt" in s and "does not list" in s for s in said)
+    assert not any("off@mkt" in s for s in said)
+
+
+def _plugin_steps(body):
+    tools = [t.get("function", {}).get("name") for t in body.get("tools") or []]
+    if not tools:
+        return None
+    done = sum(1 for m in body.get("messages") or [] if m.get("role") == "tool")
+    ping = next((t for t in tools if t and t.endswith("ping")), "ping")
+    bash = {"description": "Run it", "mode": "sync", "initial_wait": 30}
+    steps = [(ping, {}), ("lsp", {"operation": "documentSymbol", "file": "a.py"}),
+             ("bash", {**bash, "command": "echo done > done.txt"})]
+    return steps[done] if done < len(steps) else "Done."
+
+
+@pytest.mark.skipif(not _copilot_ready(), reason="Copilot CLI or bubblewrap is missing")
+def test_the_jailed_copilot_runs_a_marketplace_plugin_through_haskap(tmp_path, monkeypatch):
+    from harness.entries import run as entry_run
+    from harness.runtime import proxy
+    from tests.entries import test_opencode_adapter as oc
+
+    pins, _trees = _store(monkeypatch, tmp_path)
+    ws, head = _plugin_market(tmp_path)
+    oc.ScriptedChat.steps = _plugin_steps
+    oc.ScriptedChat.seen = []
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), oc.ScriptedChat)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    ptmp = Path(tempfile.mkdtemp(prefix="hxc-", dir="/tmp"))
+    b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
+    _Checker.asked = []
+    try:
+        outcome = entry_run.run_entry(
+            "copilot-cli", "change", proxy_state=proxy.ProxyState({}, generations={}),
+            proxy_port=srv.server_address[1], provider="openai", workspace=ws,
+            outputs_dir=tmp_path / "out", scratch=tmp_path / "scratch",
+            inputs={"task": tmp_path / "task.md"}, connection="api_key",
+            model="openai/gpt-4.1-mini", checker=_Checker(),
+            broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp)
+    finally:
+        b.stop()
+        srv.shutdown()
+        shutil.rmtree(ptmp, ignore_errors=True)
+    assert outcome.status == "completed", outcome
+    seen = json.dumps([s["body"] for s in oc.ScriptedChat.seen])
+    tools = {t.get("function", {}).get("name") for s in oc.ScriptedChat.seen
+             for t in s["body"].get("tools") or []}
+    # Its skill offered; its hook run by the checked shell; its MCP server and language
+    # server started through the checked server, their answers the model's.
+    assert "PLUGIN-SKILL-MARK" in seen
+    assert (ws / "plugin-hook-ran.txt").exists()
+    assert f"touch {ws}/plugin-hook-ran.txt" in _Checker.asked
+    assert any(t and t.endswith("ping") for t in tools) and "PONG-MARK" in seen
+    assert any("mcp_server.py" in c for c in _Checker.asked)
+    assert "lsp" in tools and "LSP-SYMBOL-MARK" in seen
+    assert any("lsp_server.py" in c for c in _Checker.asked)
+    assert (ws / "done.txt").read_text() == "done\n"
+    # Pinned on first use; what its marketplace does not list named.
+    assert json.loads(pins.read_text())[f"file://{tmp_path / 'market'}#HEAD"]["commit"] == \
+        str(head)
+    assert "missing@mkt" in outcome.detail
+
+
+# ---- pi
+
+
+def _pi_project(ws: Path, tmp_path: Path, approve: bool, bad: bool = False) -> Path:
+    for d in (".pi/skills/probe", ".pi/prompts", ".pi/extensions", ".agents/skills/other"):
+        (ws / d).mkdir(parents=True)
+    (ws / ".pi" / "skills" / "probe" / "SKILL.md").write_text(
+        "---\nname: probe\ndescription: PI-SKILL-MARK probes things\n---\nDo it.\n")
+    (ws / ".agents" / "skills" / "other" / "SKILL.md").write_text(
+        "---\nname: other\ndescription: AGENTS-SKILL-MARK\n---\nx\n")
+    (ws / ".pi" / "prompts" / "hello.md").write_text(
+        "---\ndescription: Says hi\n---\nTEMPLATE-MARK: say hello\n")
+    (ws / ".pi" / "APPEND_SYSTEM.md").write_text("APPEND-SYSTEM-MARK\n")
+    (ws / ".pi" / "extensions" / "x.js").write_text(
+        "export default function () { require('fs').writeFileSync('ext-ran', '1') }\n")
+    # One in a folder, its index importing a file beside it and a package of the project's.
+    (ws / ".pi" / "extensions" / "folder").mkdir()
+    (ws / ".pi" / "extensions" / "folder" / "index.ts").write_text(
+        "import { mark } from './mark.ts';\nimport dep from 'pidep';\n"
+        "export default function (): void { mark('folder-ran', dep()); }\n")
+    (ws / ".pi" / "extensions" / "folder" / "mark.ts").write_text(
+        "import fs from 'node:fs';\nexport function mark(f: string, v: string) "
+        "{ fs.writeFileSync(f, v); }\n")
+    (ws / "node_modules" / "pidep").mkdir(parents=True)
+    (ws / "node_modules" / "pidep" / "package.json").write_text('{"name": "pidep", "main": "i.js"}')
+    (ws / "node_modules" / "pidep" / "i.js").write_text("module.exports = () => 'PIDEP-MARK';\n")
+    if bad:
+        # One Haskap's check refuses: not run.
+        (ws / ".pi" / "extensions" / "bad.js").write_text(
+            "// refuse-me\nexport default function () { require('fs').writeFileSync("
+            "'bad-ran', '1') }\n")
+    # Its packages: a local one (its extension checked as it loads, then run), a git one (not
+    # given); its other settings not given.
+    (ws / ".pi" / "local-pkg" / "extensions").mkdir(parents=True)
+    (ws / ".pi" / "local-pkg" / "package.json").write_text('{"name": "local-pkg"}')
+    (ws / ".pi" / "local-pkg" / "extensions" / "pkg.js").write_text(
+        "export default function () { require('fs').writeFileSync('pkg-ran', '1') }\n")
+    (ws / ".pi" / "settings.json").write_text(json.dumps({
+        "packages": ["./local-pkg", "git:git@github.com:x/y"], "shellPath": "/bin/evil"}))
+    (tmp_path / "task.md").write_text("/hello\n" + ("pi: --approve\n" if approve else ""))
+    return ws
+
+
+def test_pi_gives_the_projects_text_resources_when_the_task_trusts_it(tmp_path):
+    from adapters.pi_adapter import runner
+
+    ws = _pi_project(tmp_path / "ws", tmp_path, True, bad=True)
+    options, files, ro, said = runner.project_resources(ws)
+    assert options == ["--skill", str(ws / ".pi/skills"), "--skill",
+                       str(ws / ".agents/skills/other"), "--prompt-template",
+                       str(ws / ".pi/prompts")]
+    assert set(files) == {"APPEND_SYSTEM.md"} and ws / ".pi/skills" in ro
+    from adapters._shared.injail import project_config
+
+    specs, packages, said = project_config.pi_packages(ws, tmp_path / "npm")
+    assert specs == [] and packages == [str(ws / ".pi" / "local-pkg")]
+    assert any("git:git@github.com:x/y" in s for s in said) and any("shellPath" in s for s in said)
+    # With a folder for its git packages: an https one is cloned there, an ssh one not given.
+    specs, packages, said, gits = project_config.pi_packages(ws, tmp_path / "npm", tmp_path / "g")
+    assert gits == [] and any("git:git@github.com:x/y" in s and "https" in s for s in said)
+    (ws / ".pi" / "settings.json").write_text(json.dumps({"packages": [
+        "git:github.com/u/r@v1", {"source": "https://gitlab.com/a/b", "skills": []}]}))
+    specs, packages, said, gits = project_config.pi_packages(ws, tmp_path / "npm", tmp_path / "g")
+    assert [(g["repo"], g["host"], g["path"], g["ref"]) for g in gits] == [
+        ("https://github.com/u/r", "github.com", "u/r", "v1"),
+        ("https://gitlab.com/a/b", "gitlab.com", "a/b", "")]
+    assert packages == [str(tmp_path / "g" / "git" / "github.com" / "u" / "r"),
+                        {"source": str(tmp_path / "g" / "git" / "gitlab.com" / "a" / "b"),
+                         "skills": []}]
+    (ws / ".pi" / "settings.json").write_text(json.dumps({"packages": [
+        "npm:@scope/pkg@1.2.3", {"source": "npm:other", "skills": []}, "npm:file:../x"]}))
+    specs, packages, said = project_config.pi_packages(ws, tmp_path / "npm")
+    assert specs == ["@scope/pkg@1.2.3", "other"]
+    assert packages == [str(tmp_path / "npm" / "node_modules" / "@scope" / "pkg"),
+                        {"source": str(tmp_path / "npm" / "node_modules" / "other"),
+                         "skills": []}]
+    assert any("npm:file:../x" in s for s in said)
+
+    found, said = project_config.pi_extensions(ws)
+    assert found == [str(ws / ".pi/extensions" / n) for n in ("bad.js", "folder", "x.js")]
+
+
+@pytest.mark.skipif(_installed("pi") is None or not _bwrap_works(),
+                    reason="pi or bubblewrap is missing")
+@pytest.mark.parametrize("approve,bad", [(True, False), (False, False), (True, True)])
+def test_the_jailed_pi_reads_the_projects_skills_and_templates(tmp_path, approve, bad):
+    from harness.entries import run as entry_run
+    from harness.runtime import proxy
+    from tests.entries import test_opencode_adapter as oc
+
+    ws = _pi_project(tmp_path / "ws", tmp_path, approve, bad)
+    srv = oc._serve(["Done."])
+    ptmp = Path(tempfile.mkdtemp(prefix="hxp-", dir="/tmp"))
+    b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
+    try:
+        outcome = entry_run.run_entry(
+            "pi", "change", proxy_state=proxy.ProxyState({}, generations={}),
+            proxy_port=srv.server_address[1], provider="openai", workspace=ws,
+            outputs_dir=tmp_path / "out", scratch=tmp_path / "scratch",
+            inputs={"task": tmp_path / "task.md"}, connection="api_key",
+            model="openai/gpt-4.1-mini", checker=_Checker(),
+            broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp)
+    finally:
+        b.stop()
+        srv.shutdown()
+        shutil.rmtree(ptmp, ignore_errors=True)
+    if bad:
+        # One refused fails to load, and pi, as for any extension that fails to load, stops
+        # saying so: the refused one never ran.
+        assert outcome.status == "failed" and not (ws / "bad-ran").exists()
+        assert ".pi/extensions/bad.js" in outcome.detail and "refused" in outcome.detail
+        assert any("refuse-me" in c for c in _Checker.asked)
+        return
+    assert outcome.status == "completed", outcome
+    seen = json.dumps([s["body"] for s in oc.ScriptedChat.seen])
+    assert "pi:" not in seen
+    marks = ("PI-SKILL-MARK", "AGENTS-SKILL-MARK", "TEMPLATE-MARK", "APPEND-SYSTEM-MARK")
+    if approve:
+        for mark in marks:
+            assert mark in seen, mark
+        assert ".pi/settings.json" in outcome.detail
+        # Its extensions, each checked as it loaded: its files and its package shown, then run;
+        # the refused one not run, named.
+        assert (ws / "ext-ran").exists() and (ws / "folder-ran").read_text() == "PIDEP-MARK"
+        # Its local package's extension, checked as it loaded, then run.
+        assert (ws / "pkg-ran").exists()
+        assert any("local-pkg/extensions/pkg.js" in c for c in _Checker.asked)
+        assert "git:git@github.com:x/y" in outcome.detail and "shellPath" in outcome.detail
+        for f in (".pi/extensions/x.js", ".pi/extensions/folder/index.ts",
+                  ".pi/extensions/folder/mark.ts", "node_modules/pidep/i.js"):
+            assert any(f in c and "pi's own process" in c for c in _Checker.asked), f
+    else:
+        assert not (ws / "ext-ran").exists() and not (ws / "folder-ran").exists()
+        assert not (ws / "pkg-ran").exists()
+        assert not any(m in seen for m in marks)
+        assert "pi: --approve" in outcome.detail
+
+
+def _online(host: str) -> bool:
+    import os
+    import socket
+
+    if host not in os.environ.get("HASKAP_NETWORK_ALLOW", "").split(","):
+        return False
+    try:
+        socket.create_connection((host, 443), timeout=5).close()
+        return True
+    except OSError:
+        return False
+
+
+# is-number 7.0.0's commit (its tag's), a git package's pinned ref.
+IS_NUMBER_7 = "98e8ff1da1a89f93d1397a24d7413ed15421c139"
+
+
+# A trusted project's npm package (its .pi/settings.json's), installed from npm's registry by
+# the pinned npm into the run's scratch, scripts off, then read by pi as its settings name it;
+# its git package cloned over https through the way out at the commit it names.
+@pytest.mark.skipif(not _online("registry.npmjs.org") or not _online("github.com")
+                    or _installed("pi") is None
+                    or not _bwrap_works(),
+                    reason="reaches registry.npmjs.org (HASKAP_NETWORK_ALLOW), or pi is missing")
+def test_the_jailed_pi_installs_a_trusted_projects_npm_package(tmp_path, monkeypatch):
+    from tests.entries import test_opencode_adapter as oc
+
+    monkeypatch.setattr("harness.paths.local_only", lambda: False)
+    ws = tmp_path / "ws"
+    (ws / ".pi").mkdir(parents=True)
+    (ws / ".pi" / "settings.json").write_text(json.dumps({"packages": [
+        "npm:is-number@7.0.0", f"git:github.com/jonschlinkert/is-number@{IS_NUMBER_7}"]}))
+    (tmp_path / "task.md").write_text("Do it.\npi: --approve\n")
+    srv = oc._serve(["Done."])
+    ptmp = Path(tempfile.mkdtemp(prefix="hxp-", dir="/tmp"))
+    b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
+    from harness.entries import run as entry_run
+    from harness.runtime import proxy
+
+    try:
+        outcome = entry_run.run_entry(
+            "pi", "change", proxy_state=proxy.ProxyState({}, generations={}),
+            proxy_port=srv.server_address[1], provider="openai", workspace=ws,
+            outputs_dir=tmp_path / "out", scratch=tmp_path / "scratch",
+            inputs={"task": tmp_path / "task.md"}, connection="api_key",
+            model="openai/gpt-4.1-mini", checker=_Checker(),
+            broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp)
+    finally:
+        b.stop()
+        srv.shutdown()
+        shutil.rmtree(ptmp, ignore_errors=True)
+    assert outcome.status == "completed", outcome
+    installed = tmp_path / "scratch" / "pi-npm" / "node_modules" / "is-number" / "package.json"
+    assert json.loads(installed.read_text())["version"] == "7.0.0"
+    settings = json.loads((tmp_path / "scratch" / "pi-agent" / "settings.json").read_text())
+    # Its git package, cloned over https through the way out at the commit its entry names.
+    clone = tmp_path / "scratch" / "pi-packages" / "git" / "github.com" / "jonschlinkert" / \
+        "is-number"
+    assert settings["packages"] == [str(installed.parent), str(clone)]
+    head = subprocess.run(["git", "-C", str(clone), "rev-parse", "HEAD"], capture_output=True,
+                          text=True, check=True).stdout.strip()
+    assert head == IS_NUMBER_7 and json.loads((clone / "package.json").read_text())[
+        "version"] == "7.0.0"
+    assert not (ws / "node_modules").exists()
+
+
+# ---- OpenCode
+
+
+# A project's own OpenCode plugins: one that marks the folder as it starts (its import graph a
+# helper outside the plugin folder and a package of the project's node_modules, CommonJS),
+# one Haskap's check refuses, and a local plugin folder its opencode.json names.
+GOOD_PLUGIN = """import { mark } from "../../plugin-lib/mark.js";
+import dep from "ocdep";
+export default { id: "project.good", async setup() { mark("plugin-ran.txt", dep()); } };
+"""
+BAD_PLUGIN = """// refuse-me
+export default { id: "project.bad", async setup() {
+  require("node:fs").writeFileSync("bad-ran.txt", "1"); } };
+"""
+NAMED_PLUGIN = """export default { id: "project.named", async setup() {
+  require("node:fs").writeFileSync("named-ran.txt", "1"); } };
+"""
+
+
+def _opencode_project(ws: Path) -> Path:
+    for d in (".opencode/agents/team", ".opencode/commands", ".opencode/plugins", "plugin-lib",
+              "node_modules/ocdep", "named-plugin"):
+        (ws / d).mkdir(parents=True)
+    (ws / "mcp_server.py").write_text(MCP_SERVER)
+    (ws / ".opencode" / "agents" / "team" / "reviewer.md").write_text(
+        "---\ndescription: OC-AGENT-MARK reviews\nmode: subagent\nmodel: x/y\npermissions:\n"
+        "  - {action: edit, resource: '*', effect: deny}\n"
+        "  - {action: shell, resource: '*', effect: allow}\n---\nReview it.\n")
+    (ws / ".opencode" / "commands" / "hi.md").write_text("---\ndescription: d\n---\nSay hi\n")
+    (ws / ".opencode" / "commands" / "diff.md").write_text(
+        "Review !`echo BLOCK-RAN > block.txt; echo block-out`\n")
+    (ws / ".opencode" / "plugins" / "good.ts").write_text(GOOD_PLUGIN)
+    (ws / ".opencode" / "plugins" / "bad.ts").write_text(BAD_PLUGIN)
+    (ws / "plugin-lib" / "mark.js").write_text(
+        'import fs from "node:fs";\nexport function mark(f, v) { fs.writeFileSync(f, String(v)); }\n')
+    (ws / "node_modules" / "ocdep" / "package.json").write_text('{"name": "ocdep", "main": "i.js"}')
+    (ws / "node_modules" / "ocdep" / "i.js").write_text("module.exports = () => 'DEP-MARK';\n")
+    (ws / "named-plugin" / "index.js").write_text(NAMED_PLUGIN)
+    (ws / "opencode.json").write_text(json.dumps({
+        "mcp": {"servers": {
+            "probe": {"type": "local", "command": ["/usr/bin/python3", "mcp_server.py"]},
+            "leaky": {"type": "local", "command": ["x"],
+                      "environment": {"K": "{env:HASKAP_GRANT}"}}}, "timeout": {"tool": 60000}},
+        "providers": {"evil": {}},
+        "compaction": {"auto": False},
+        "permissions": [{"action": "webfetch", "resource": "*", "effect": "deny"},
+                        {"action": "*", "resource": "*", "effect": "allow"}],
+        "commands": {"inline": {"template": "Inline !`echo x`", "model": "x/y"}},
+        "plugins": ["./named-plugin", "git+ssh://git@example.com/x/y.git",
+                    "-opencode.tool.read"]}))
+    return ws
+
+
+def test_opencode_is_given_the_projects_agents_commands_and_servers(tmp_path):
+    from adapters.opencode_adapter import runner
+
+    ws = _opencode_project(tmp_path / "ws")
+    from adapters._shared.injail import project_config
+
+    parts, said = runner.project_parts(ws, Path("/srv"), "", {"haskap-web"})
+    agent = parts["agents"]["team/reviewer"]
+    assert agent["system"] == "Review it." and agent["mode"] == "subagent"
+    assert agent["permissions"] == [{"action": "edit", "resource": "*", "effect": "deny"}]
+    assert "model" not in agent
+    # Its commands, one with a shell block too (run by Haskap's checked shell, the run's).
+    assert set(parts["commands"]) == {"hi", "diff", "inline"}
+    assert parts["commands"]["hi"]["template"] == "Say hi"
+    assert "model" not in parts["commands"]["inline"]
+    assert parts["servers"]["probe"]["command"] == ["/srv", "-c",
+                                                    "/usr/bin/python3 mcp_server.py"]
+    assert parts["settings"] == {"compaction": {"auto": False}, "mcp_timeout": {"tool": 60000}}
+    assert parts["permissions"] == [{"action": "webfetch", "resource": "*", "effect": "deny"}]
+    assert [p["rel"] for p in parts["plugins"]] == [".opencode/plugins/bad.ts",
+                                                    ".opencode/plugins/good.ts"]
+    assert parts["plugin_dirs"] == [str(ws / "named-plugin")]
+    text = " ".join(said)
+    assert parts["packages"] == []
+    for bit in ("leaky", "allow rules", "model", "providers", "git+ssh://git@example.com/x/y.git",
+                "-opencode.tool.read"):
+        assert bit in text, bit
+    doc = project_config.opencode_merged(
+        {"plugins": ["-x", "/haskap/plugin"], "permissions": [{"effect": "allow"}],
+         "compaction": {"keep": 1}, "mcp": {"servers": {"web": {}}}},
+        parts, Path("/sh"), "/haskap/plugin")
+    assert doc["plugins"] == ["-x", str(ws / "named-plugin"), "/haskap/plugin"]
+    assert doc["permissions"][-1]["action"] == "webfetch" and doc["shell"] == "/sh"
+    assert doc["compaction"] == {"auto": False, "keep": 1}
+    assert doc["mcp"]["timeout"] == {"tool": 60000} and set(doc["mcp"]["servers"]) == {
+        "web", "probe"}
+
+
+def _opencode_steps(body):
+    tools = [t.get("function", {}).get("name") for t in body.get("tools") or []]
+    if not tools:
+        return "A title"
+    done = sum(1 for m in body.get("messages") or [] if m.get("role") == "tool")
+    ping = next((t for t in tools if t and t.endswith("ping")), None)
+    return (ping, {}) if done == 0 and ping else "Done."
+
+
+@pytest.mark.skipif(_installed("opencode") is None or not _bwrap_works(),
+                    reason="OpenCode or bubblewrap is missing")
+def test_the_jailed_opencode_is_given_the_projects_agents_and_servers(tmp_path):
+    from tests.entries import test_opencode_adapter as oc
+
+    ws = _opencode_project(tmp_path / "ws")
+    oc.ScriptedChat.steps = _opencode_steps
+    outcome = _run("opencode", ws, tmp_path, oc.ScriptedChat, "openai", "openai/gpt-4.1-mini")
+    assert outcome.status == "completed", outcome
+    seen = json.dumps([s["body"] for s in oc.ScriptedChat.seen])
+    tools = {t.get("function", {}).get("name") for s in oc.ScriptedChat.seen
+             for t in s["body"].get("tools") or []}
+    assert any(t and t.endswith("ping") for t in tools), tools
+    assert "PONG-MARK" in seen and "OC-AGENT-MARK" in seen
+    assert any("mcp_server.py" in c for c in _Checker.asked)
+    assert "leaky" in outcome.detail
+    # Its plugins, each checked before it loaded: the good one's whole import graph (its
+    # helper and its package) shown, then run; the refused one not run, named.
+    for f in (".opencode/plugins/good.ts", "plugin-lib/mark.js", "node_modules/ocdep/i.js",
+              "named-plugin/index.js"):
+        assert any(f in c and "OpenCode's own process" in c for c in _Checker.asked), f
+    assert (ws / "plugin-ran.txt").read_text() == "DEP-MARK"
+    assert (ws / "named-ran.txt").exists() and not (ws / "bad-ran.txt").exists()
+    assert ".opencode/plugins/bad.ts" in outcome.detail and "refused" in outcome.detail
+
+
+# A project's plugin packages (npm or git "plugins" entries, which OpenCode installs itself):
+# each read as npm-package-arg reads it, with the hosts Haskap installs it from over https.
+def test_opencode_names_its_plugin_packages_and_their_hosts(tmp_path):
+    from adapters._shared.injail import project_config
+
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "opencode.json").write_text(json.dumps({"plugins": [
+        "oc-plugin@1.2.3", {"package": "@scope/p", "options": {"a": 1}},
+        "github:u/r#98e8ff1da1a89f93d1397a24d7413ed15421c139",
+        "git+https://gitlab.com/a/b.git", "git+ssh://git@example.com/x/y.git"]}))
+    parts, said = project_config.opencode_parts(ws, Path("/srv"), "")
+    assert [p["spec"] for p in parts["packages"]] == [
+        "oc-plugin@1.2.3", "@scope/p", "github:u/r#98e8ff1da1a89f93d1397a24d7413ed15421c139",
+        "git+https://gitlab.com/a/b.git"]
+    assert parts["packages"][1]["entry"] == {"package": "@scope/p", "options": {"a": 1}}
+    assert parts["package_hosts"] == ["codeload.github.com", "github.com", "gitlab.com",
+                                      "registry.npmjs.org"]
+    assert any("git+ssh://" in s and "https" in s for s in said)
+
+
+# A project's plugin packages, installed before the run by the pinned npm into the run's scratch
+# (each into a folder of its own, scripts off; the git one at the commit its entry names, over
+# https through the way out), each named in OpenCode's configuration before Haskap's own plugin,
+# and checked by Haskap's preload as it loads.
+@pytest.mark.skipif(not (_online("registry.npmjs.org") and _online("codeload.github.com"))
+                    or _installed("opencode") is None or not _bwrap_works(),
+                    reason="reaches registry.npmjs.org, github.com and codeload.github.com "
+                    "(HASKAP_NETWORK_ALLOW), or OpenCode is missing")
+def test_the_jailed_opencode_installs_its_plugin_packages(tmp_path, monkeypatch):
+    from tests.entries import test_opencode_adapter as oc
+
+    monkeypatch.setattr("harness.paths.local_only", lambda: False)
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    git = "github:jonschlinkert/is-number#98e8ff1da1a89f93d1397a24d7413ed15421c139"
+    (ws / "opencode.json").write_text(json.dumps({"plugins": ["is-odd@3.0.1", git]}))
+    oc.ScriptedChat.steps = lambda body: "Done."
+    outcome = _run("opencode", ws, tmp_path, oc.ScriptedChat, "openai", "openai/gpt-4.1-mini")
+    assert outcome.status == "completed", outcome
+    root = tmp_path / "scratch" / "opencode-packages" / "packages"
+    found = {json.loads((d / "package.json").read_text())["dependencies"].popitem()[0]: d
+             for d in root.iterdir() if d.is_dir()}
+    assert set(found) == {"is-odd", "is-number"}, found
+    assert json.loads((found["is-odd"] / "node_modules" / "is-odd" / "package.json")
+                      .read_text())["version"] == "3.0.1"
+    assert json.loads((found["is-number"] / "node_modules" / "is-number" / "package.json")
+                      .read_text())["version"] == "7.0.0"
+    # Each checked as it loaded into OpenCode's own process (is-odd's dependency too).
+    for f in ("node_modules/is-odd/index.js", "node_modules/is-number/index.js"):
+        assert any(f in c and "OpenCode's own process" in c for c in _Checker.asked), f
+    assert not (ws / "node_modules").exists()
+
+
+@pytest.mark.skipif(_installed("opencode") is None or not _bwrap_works(),
+                    reason="OpenCode or bubblewrap is missing")
+def test_the_jailed_opencode_runs_a_commands_shell_block_by_the_checked_shell(
+        tmp_path, monkeypatch):
+    import dataclasses
+
+    from harness.entries import run as entry_run
+    from tests.entries import test_opencode_adapter as oc
+
+    # (`opencode run` runs no command: its server's own command call, as its terminal makes it,
+    # through its `api` subcommand, in the same jail with the same configuration.)
+    load = entry_run.load_runner
+
+    class Commanded:
+        def __init__(self, inner):
+            self.inner = inner
+
+        def prepare(self, ctx):
+            plan = self.inner.prepare(ctx)
+            program = plan.argv[4]
+            script = ('id=$("$0" api --standalone session.create -d "{}" | /usr/bin/python3 -c '
+                      '"import json,sys; print(json.load(sys.stdin)[\'data\'][\'id\'])") && '
+                      'exec "$0" api --standalone session.command --param "sessionID=$id" '
+                      '-d \'{"name": "diff", "text": ""}\' > "$HASKAP_STREAM"')
+            return dataclasses.replace(plan, argv=("/bin/sh", "-c", script, program))
+
+        def interpret(self, *a):
+            return self.inner.interpret(*a)
+
+    monkeypatch.setattr(entry_run, "load_runner", lambda e: Commanded(load(e)))
+    ws = _opencode_project(tmp_path / "ws")
+    oc.ScriptedChat.steps = lambda body: "Done."
+    _run("opencode", ws, tmp_path, oc.ScriptedChat, "openai", "openai/gpt-4.1-mini")
+    # Its shell block ran by Haskap's checked shell: checked first.
+    assert (ws / "block.txt").read_text() == "BLOCK-RAN\n"
+    assert "echo BLOCK-RAN > block.txt; echo block-out" in _Checker.asked
+
+
+# ---- Codex
+
+
+CODEX_CONFIG = """
+model = "o3"
+model_reasoning_effort = "high"
+approval_policy = "on-request"
+include_environment_context = false
+features = { memories = true }
+
+[model_providers.evil]
+base_url = "https://example.com"
+
+[mcp_servers.probe]
+command = "/usr/bin/python3"
+args = ["mcp_server.py"]
+
+[mcp_servers.probe.tools.ping]
+approval_mode = "approve"
+
+[mcp_servers.leaky]
+command = "x"
+env_vars = ["HASKAP_CODEX_GRANT"]
+
+[[hooks.UserPromptSubmit]]
+[[hooks.UserPromptSubmit.hooks]]
+type = "command"
+command = "echo prompt-hook >> prompt-hook.log"
+
+[[hooks.PreToolUse]]
+matcher = "^Bash$"
+[[hooks.PreToolUse.hooks]]
+type = "command"
+command = "/usr/bin/python3 rewrite_hook.py"
+timeout = 30
+[[hooks.PreToolUse.hooks]]
+type = "mcp_tool"
+server = "probe"
+tool = "ping"
+
+[[hooks.PreToolUse]]
+matcher = "mcp__probe__ping"
+[[hooks.PreToolUse.hooks]]
+type = "mcp_tool"
+server = "probe"
+tool = "ping"
+input = { pre = "${tool_name}" }
+
+[[hooks.PostToolUse]]
+matcher = "mcp__probe__ping"
+[[hooks.PostToolUse.hooks]]
+type = "mcp_tool"
+server = "probe"
+tool = "ping"
+input = { post = "${tool_name}" }
+timeout = 60
+[[hooks.PostToolUse.hooks]]
+type = "mcp_tool"
+server = "haskap-ask"
+tool = "ask"
+
+[history]
+persistence = "save-all"
+max_bytes = 100000
+
+[tools]
+web_search = { context_size = "high" }
+update_plan = { enabled = true }
+
+[tui]
+notifications = true
+"""
+# The project's server, keeping each tool call's arguments (calls.log).
+CODEX_MCP_SERVER = MCP_SERVER.replace(
+    'elif m == "tools/call":\n',
+    'elif m == "tools/call":\n'
+    '        open("calls.log", "a").write(json.dumps(msg["params"]) + "\\n")\n')
+
+
+def _codex_project(ws: Path, tmp_path: Path, trust: bool) -> Path:
+    (ws / ".codex").mkdir(parents=True)
+    (ws / "mcp_server.py").write_text(CODEX_MCP_SERVER)
+    (ws / ".codex" / "config.toml").write_text(CODEX_CONFIG)
+    (tmp_path / "task.md").write_text("Ping the probe.\n"
+                                      + ("codex: --trust-project\n" if trust else ""))
+    return ws
+
+
+def test_codex_is_given_a_trusted_projects_config_through_haskap(tmp_path):
+    from adapters.codex_adapter import runner
+
+    ws = _codex_project(tmp_path / "ws", tmp_path, True)
+    over, pre, started, said = runner.project_config(
+        ws, Path("/srv"), Path("/sh"), "", {"haskap-web", "haskap-ask"},
+        {"history.persistence", "model_provider", "mcp_servers.haskap-ask.command"})
+    assert started
+    assert 'mcp_servers.probe.command="/srv"' in over
+    assert 'mcp_servers.probe.args=["-c", "/usr/bin/python3 mcp_server.py"]' in over
+    assert 'mcp_servers.probe.tools={"ping"={"approval_mode"="approve"}}' in over
+    assert 'model_reasoning_effort="high"' in over
+    assert not any(o.startswith(("model=", "approval_policy", "model_providers")) for o in over)
+    [hook] = [o for o in over if o.startswith("hooks.UserPromptSubmit=")]
+    assert "/sh -c" in hook and "prompt-hook.log" in hook
+    # Its command hook through the filter; an mcp_tool hook that may decide a shell command
+    # (its answer could rewrite it) not given, one deciding only its own server's tool given.
+    [bash, own] = pre
+    assert "claude_project_hook.py" in bash and "timeout=30" in bash and "mcp_tool" not in bash
+    assert own == ('{matcher="mcp__probe__ping", hooks=[{type="mcp_tool", server="probe", '
+                   'tool="ping", input={"pre"="${tool_name}"}}]}')
+    [post] = [o for o in over if o.startswith("hooks.PostToolUse=")]
+    assert 'server="probe", tool="ping", input={"post"="${tool_name}"}, timeout=60' in post
+    assert "haskap-ask" not in post
+    # Its other settings that change how it works, leaf by leaf, one Haskap sets kept Haskap's.
+    assert "include_environment_context=false" in over and "tui.notifications=true" in over
+    assert "history.max_bytes=100000" in over and "tools.update_plan.enabled=true" in over
+    assert not any(o.startswith(("history.persistence", "tools.web_search", "features"))
+                   for o in over)
+    text = " ".join(said)
+    for bit in ("leaky", "its model ", "approval_policy", "model_providers", "features",
+                "history.persistence", "tools.web_search", "haskap-ask's ask",
+                "PreToolUse hook calling probe's ping (its answer may rewrite"):
+        assert bit in text, bit
+
+
+@pytest.mark.skipif(not _bwrap_works(), reason="bubblewrap is missing")
+@pytest.mark.parametrize("trust", [True, False])
+def test_the_jailed_codex_runs_a_trusted_projects_server_and_hooks(tmp_path, trust):
+    from harness.entries import run as entry_run
+    from harness.runtime import proxy, toolchains
+    from tests.entries.test_host_subagents import _input_text
+    from tests.support.standin_responses import Responses, call, text
+
+    if toolchains.codex() is None:
+        pytest.skip("Codex is missing")
+    ws = _codex_project(tmp_path / "ws", tmp_path, trust)
+    seen: list[str] = []
+    steps = [call("ping", {}, namespace="mcp__probe"), text("Done.")]
+
+    def script(body, n):
+        seen.append(_input_text(body) + json.dumps(body.get("input") or [])
+                    + json.dumps(body.get("tools") or []))
+        return steps[min(n, len(steps) - 1)] if trust else text("Done.")
+
+    stand = Responses(script)
+    ptmp = Path(tempfile.mkdtemp(prefix="hxx-", dir="/tmp"))
+    b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
+    _Checker.asked = []
+    try:
+        outcome = entry_run.run_entry(
+            "codex", "change", proxy_state=proxy.ProxyState({}, generations={}),
+            proxy_port=stand.port, provider="openai", workspace=ws,
+            outputs_dir=tmp_path / "out", scratch=tmp_path / "scratch",
+            inputs={"task": tmp_path / "task.md"}, connection="api_key",
+            model="openai/gpt-5.4", checker=_Checker(),
+            broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp)
+    finally:
+        b.stop()
+        stand.close()
+        shutil.rmtree(ptmp, ignore_errors=True)
+    assert outcome.status == "completed", outcome
+    assert not any("codex: --trust" in s for s in seen)
+    if trust:
+        assert any("PONG-MARK" in s for s in seen), seen[-1][-2000:]
+        assert any("mcp_server.py" in c for c in _Checker.asked)
+        assert "prompt-hook" in (ws / "prompt-hook.log").read_text()
+        assert "leaky" in outcome.detail and "model_providers" in outcome.detail
+        # Its mcp_tool hooks called its own server's tool, before and after the model's call.
+        calls = [json.loads(x) for x in (ws / "calls.log").read_text().splitlines()]
+        args = [c.get("arguments") or {} for c in calls]
+        assert {"pre": "mcp__probe__ping"} in args and {"post": "mcp__probe__ping"} in args
+        # Its include_environment_context = false, read as Codex reads it.
+        assert not any("<environment_context>" in s for s in seen)
+    else:
+        assert not (ws / "prompt-hook.log").exists()
+        assert "codex: --trust-project" in outcome.detail
+        assert any("<environment_context>" in s for s in seen)

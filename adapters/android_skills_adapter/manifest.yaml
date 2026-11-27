@@ -131,9 +131,10 @@ sandbox:
 compute:
   local: true
   machine: true
-  # Google publishes the SDK's Linux tools for x86-64 only, and its macOS downloads are not
-  # pinned yet.
-  platforms: [linux-x64]
+  # Google publishes the SDK's Linux tools for x86-64 only: on Linux arm64 they run unmodified
+  # through QEMU, which the jail registers for x86-64 programs (adapters/android_sdk_adapter,
+  # install.emulators); its macOS downloads are not pinned yet.
+  platforms: [linux-x64, linux-arm64]
   gpu: none
   # A Gradle build's daemon and the NDK's compilers beside its host.
   memory_mb: 8192

@@ -2,7 +2,7 @@
 # Purpose: markdownlint-cli2 ("Check my Markdown"): David Anson's Markdown linter, its npm
 #   release run unmodified on the pinned Node as a no-model check whose findings are SARIF.
 # Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.run,
-#   tests/entries/test_code_quality_entries.py.
+#   tests/entries/test_code_quality_entries.py, tests/entries/test_markdownlint_cli2_adapter.py.
 schema: 1
 id: markdownlint-cli2
 name: markdownlint-cli2
@@ -33,6 +33,17 @@ install:
   method: npm-ci
   lockfile: package-lock.json
   node: "24.21.0"
+  data:
+    # npm 11.20.0 (Artistic-2.0, its own dependencies bundled), the npm release the pinned
+    # Node toolchain ships (config/toolchains.yaml), from its registry tarball (this sha256;
+    # the registry's sha512 matched), run on the entry's own Node to install the custom rules
+    # and plugins a project names but has not installed.
+    - url: https://registry.npmjs.org/npm/-/npm-11.20.0.tgz
+      sha256: d1a92f40e6c407b84c3a00c3cf978a10b24fd42f153c527e2016cef7bb34a483
+      size: 3004748
+      unpack: tar.gz
+      to: npm
+      strip: 1
   extra:
     linux-x64:
       - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-x64.tar.xz
@@ -59,12 +70,32 @@ entry_points:
   - id: lint
     summary: Checks every Markdown file of the working copy against markdownlint's rules.
     argv: [node, node_modules/markdownlint-cli2/markdownlint-cli2-bin.mjs]
+    inputs:
+      # Files from your Library, read-only (harness.entries.run). In a person's own run it
+      # runs in the working copy, reading every folder's .markdownlint-cli2.* and
+      # .markdownlint.* files (.cjs and .mjs ones too), and loads their customRules,
+      # markdownItPlugins and outputFormatters: paths in the project, packages from its
+      # node_modules or, where it has not installed one a .jsonc or .yaml file names or a
+      # .cjs or .mjs file needs (learnt by running it in the jail first), from npm's
+      # registry. Acting as a check it reads none of them.
+      - {name: library, kind: files, required: false}
     outputs:
       # SARIF 2.1.0, by its own SARIF formatter (checked by the runner).
       - {name: findings, kind: scan-findings, glob: findings.sarif.json}
+      # The reports the project's own output formatters write (markdownlint-cli2-formatter-
+      # json, -junit...), at the path they write in the working copy (a person's own run).
+      - {name: reports, kind: document, glob: "reports/**/*", required: false}
     timeout_s: 1800
     # It can act as a check of a result or the working copy; its findings decide it.
     check: {findings: findings}
+  - id: fix
+    summary: Fixes what markdownlint can fix in the working copy's Markdown (markdownlint-cli2 --fix).
+    argv: [markdownlint-cli2, --fix]
+    # Its fixes, a change to a copy of the working copy, are its result.
+    workspace: rw
+    outputs:
+      - {name: change, kind: files}
+    timeout_s: 1800
 models:
   protocol: none
   connections:
@@ -79,6 +110,11 @@ models:
 network:
   models: proxy-only
   search: none
+  # The custom rules, markdown-it plugins and output formatters a project's own options name
+  # as npm packages it has not installed itself (in a person's own run, never as a check):
+  # npm's registry, on 443 through Haskap's way out, for the pinned npm's install of them
+  # into the run's scratch.
+  hosts: [registry.npmjs.org]
 sandbox:
   workspace: ro
 compute:
@@ -98,13 +134,15 @@ controls:
 risk:
   tier: R0
   reasons:
-    - Reads a copy of the working copy's Markdown and writes only its findings; calls no model, reaches no network and runs no command of its own.
+    - Reads the working copy's Markdown and writes only its findings (and the reports of the project's own formatters); calls no model and runs no command of its own. In a person's own run it loads the .cjs and .mjs options and rule files, custom rules, plugins and formatters the project's own configuration names, as markdownlint-cli2 does (the project's code, in its jail, the working copy read-only); one the project has not installed is downloaded from npm's registry (no install script runs). Acting as a check it lints a copy of the Markdown alone by Haskap's configuration, loads none of them and reaches no network.
 tests:
-  offline: [tests/entries/test_code_quality_entries.py]
+  offline: [tests/entries/test_code_quality_entries.py,
+            tests/entries/test_markdownlint_cli2_adapter.py]
 # Its own steps, from markdownlint-cli2 (markdownlint-cli2.mjs: main, getBaseOptions,
 # createDirInfos, lintFiles, outputResults; formatter-sarif/), as this adapter runs it
-# (runner.py: your Markdown files copied, its own settings with the default rules, inline
-# settings ignored, nothing fixed, the SARIF formatter). No model; no rounds.
+# (runner.py: in a person's own run, the project's own configuration in every folder and its
+# formatters beside the SARIF one; acting as a check, your Markdown files copied, the default
+# rules, inline settings ignored; nothing fixed). No model; no rounds.
 graph:
   rows:
     - id: read
@@ -121,16 +159,16 @@ graph:
         - id: rules
           kind: check
           label: Its rules
-          note: The default set
-          does: Checks each file with markdownlint's default rules (headings, lists, spacing, links and more); nothing is fixed.
+          note: Your configuration, or the default set
+          does: Checks each file with markdownlint's rules (headings, lists, spacing, links and more), as your project configures them in each folder, its custom rules too; acting as a check, the default set alone. Nothing is fixed.
     - id: write
       label: Write
       steps:
         - id: findings
           kind: tool
           label: Findings
-          note: SARIF
-          does: Writes each rule broken with its file and line.
+          note: SARIF, and your formatters
+          does: Writes each rule broken with its file and line, and the reports your project's own formatters write.
   edges:
     - {from: files, to: rules}
     - {from: rules, to: findings}

@@ -1,7 +1,8 @@
 # tests/entries/test_vhs_pack.py
 # Purpose: Checks the VHS entry ("Record a terminal demo"): a pack giving its host VHS 0.12.1
 #   (MIT) from its release build at its tag, with its pinned ttyd, Chrome Headless Shell and
-#   FFmpeg (each by its sha256, each executable), no setting of Haskap's, and VHS finding the
+#   FFmpeg (each by its sha256, each executable), each the build for Linux x86-64 or arm64, no
+#   setting of Haskap's, and VHS finding the
 #   pinned Chrome before any of the computer's; that it asks for the exec check over its
 #   host's whole jail (pack.exec_check) and the broker enforces it for its host's run, only
 #   for it; and, where it is installed with Codex, the real jail against a stand-in model
@@ -37,9 +38,10 @@ def test_it_is_a_sound_pack_of_the_pinned_release():
     assert m.upstream.commit == "24fa2254a9806091e6ee6a980e9f3bcfe0a9ba53"
     assert m.upstream.tag == "v0.12.1"
     assert m.upstream.licence == "MIT" and e.source_refusal() == ""
-    assert packs.problems(e) == [] and list(m.pack.hosts) == ["claude-code", "codex"]
-    assert m.install.method == "release" and list(m.install.release) == ["linux-x64"]
-    assert m.compute.platforms == ("linux-x64",) and m.compute.machine is True
+    assert packs.problems(e) == [] and list(m.pack.hosts) == ["claude-code", "codex", "opencode"]
+    assert m.install.method == "release"
+    assert list(m.install.release) == list(m.install.extra) == ["linux-x64", "linux-arm64"]
+    assert m.platforms == ("linux-x64", "linux-arm64") and m.compute.machine is True
     assert set(m.pack.tools) == {"vhs", "ttyd", "chrome", "ffmpeg"}
     # Only VHS's own switch for Chrome without its own sandbox (the jail confines it).
     assert m.pack.env == {"VHS_NO_SANDBOX": "true"}
@@ -56,6 +58,40 @@ def test_it_is_a_sound_pack_of_the_pinned_release():
                        / "package-lock.json").read_text())
     ffmpeg = lock["packages"]["node_modules/@ffmpeg-installer/linux-x64"]
     assert Path(ffmpeg["resolved"]).name == "linux-x64-4.1.0.tgz" in hashes
+
+
+# Each Linux platform's own builds, checked against their publishers when pinned: VHS's by its
+# release's checksums.txt, ttyd's by its SHA256SUMS, Chrome Headless Shell from Playwright's CDN,
+# and FFmpeg's npm tarball by the integrity hash Motion Canvas's lockfile gives it.
+ARM64 = {
+    "vhs_0.12.1_Linux_arm64.tar.gz":
+        "0b27029809fcc2ca2c381cceb854cbe03479a0f229b963e9bc3a2f2c36ffd3e7",
+    "ttyd.aarch64": "b38acadd89d1d396a0f5649aa52c539edbad07f4bc7348b27b4f4b7219dd4165",
+    "chrome-headless-shell-linux-arm64.zip":
+        "81ab9d4d3c301dc5fdfb6c541b9e6632b16fc819a6a854460f40a76fe2b2c476",
+    "linux-arm64-4.1.4.tgz": "2dbe7362c21f8d6bec085d6ad5dfd4b883876013d670e0a8ec60fdb51399814a",
+}
+
+
+def test_linux_arm64_has_its_own_builds_laid_out_as_on_x86_64():
+    m = _entry().manifest
+    x64, arm64 = m.install.release["linux-x64"], m.install.release["linux-arm64"]
+    assert (arm64.unpack, arm64.strip) == (x64.unpack, x64.strip) == ("tar.gz", 1)
+    assert arm64.only == ("vhs_0.12.1_Linux_arm64/vhs", "vhs_0.12.1_Linux_arm64/LICENSE")
+    assert arm64.url.startswith("https://github.com/charmbracelet/vhs/releases/download/v0.12.1/")
+    pins = {Path(d.url).name: d.sha256 for d in (arm64, *m.install.extra["linux-arm64"])}
+    assert pins == ARM64
+    assert all(d.size for d in (arm64, *m.install.extra["linux-arm64"]))
+    # Every helper lands where it does on x86-64, so the pack's tools are the same paths.
+    assert [(d.unpack, d.to, d.strip) for d in m.install.extra["linux-arm64"]] == \
+        [(d.unpack, d.to, d.strip) for d in m.install.extra["linux-x64"]]
+    ffmpeg = m.install.extra["linux-arm64"][2]
+    assert ffmpeg.only == ("package/ffmpeg", "package/package.json")
+    lock = json.loads((registry.get("motion-canvas").adapter_dir
+                       / "package-lock.json").read_text())
+    assert lock["packages"]["node_modules/@ffmpeg-installer/linux-arm64"]["resolved"] == ffmpeg.url
+    # A Mac is left out: ttyd publishes no macOS build.
+    assert not any(p.startswith("darwin") for p in m.platforms)
 
 
 def test_go_rod_looks_for_chrome_first():

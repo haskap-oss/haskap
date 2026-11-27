@@ -52,7 +52,11 @@ def test_a_vendor_requirement_has_no_stars_row_and_is_never_a_default():
     assert "android-sdk" not in rows
     assert stars.count("android-sdk") is None
     assert "android-sdk" not in stars.defaults(registry.entries())
-    assert all(v["forge"] is not None for v in rows.values())
+    # A vendor's terms (MotherDuck's) name no repository: its card shows no stars.
+    listed = registry.entries()
+    assert all(v["forge"] is not None or listed[i].manifest.upstream.kind == "vendor-terms"
+               for i, v in rows.items())
+    assert stars.count("motherduck") is None and "motherduck" not in stars.defaults(listed)
 
 def test_an_entry_whose_licence_limits_its_use_is_never_a_default():
     # Non-commercial or vendor-terms entries are installed only by name, never by default,

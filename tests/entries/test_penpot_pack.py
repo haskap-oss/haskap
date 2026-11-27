@@ -45,7 +45,7 @@ def test_it_is_a_sound_pack_of_the_pinned_release_and_images():
     assert m.upstream.tag == "2.19.2"
     assert m.upstream.licence == "MPL-2.0" and e.source_refusal() == ""
     assert (e.source_dir / "LICENSE").read_text().startswith("Mozilla Public License")
-    assert packs.problems(e) == [] and list(m.pack.hosts) == ["claude-code", "codex"]
+    assert packs.problems(e) == [] and list(m.pack.hosts) == ["claude-code", "codex", "opencode"]
     assert (m.shelf, m.group) == ("content", "design-copy")
     assert m.install.method == "none" and m.sandbox.needs == ("service-stack",)
     st = m.sandbox.stack
@@ -173,11 +173,18 @@ t.y = b.y + 400;
 return b.name;"""
 
 
+# Here, and on a machine (this computer through harness.entries.remote's LocalTransport): there
+# its stack and its MCP gate are the machine's own, its images found in the pack's own store
+# there (seeded with this computer's copies: a pull through the pull gate home is
+# tests/entries/test_remote_entry's), its egress the gate here through the tunnel home, its
+# exports in the machine's copy of the outputs folder, which comes home with the rest.
 @pytest.mark.skipif(not _ready(), reason="Penpot's images, Codex, bubblewrap or a memory "
                                          "limit is missing")
-def test_codex_designs_in_its_own_penpot_and_penpot_exports_it(tmp_path, monkeypatch):
+@pytest.mark.parametrize("where", ["here", "machine"])
+def test_codex_designs_in_its_own_penpot_and_penpot_exports_it(tmp_path, monkeypatch, where):
     import socket
 
+    from harness.entries import remote
     from harness.entries import run as entry_run
     from harness.runtime import browser_gate, proxy
     from harness.workflow import artifacts
@@ -198,8 +205,24 @@ def test_codex_designs_in_its_own_penpot_and_penpot_exports_it(tmp_path, monkeyp
     task = tmp_path / "task.md"
     task.write_text("Design a square launch post.\n")
     ptmp = Path(tempfile.mkdtemp(prefix="hxp-", dir="/tmp"))
+    rroot = Path(tempfile.mkdtemp(prefix="hxr-", dir="/tmp"))
+    on = {}
+    if where == "machine":
+        from harness.entries import remote_agent
+        from harness.runtime import container
+
+        if not remote_agent._scope_works()[0]:
+            pytest.skip("no systemd user scope can be made here")
+        store = rroot / "container-images" / "penpot"
+        store.mkdir(parents=True)
+        for img in _entry().manifest.sandbox.stack.images:
+            (store / img.digest.removeprefix("sha256:")).symlink_to(
+                container.image_dir(container.pin_of(img)))
+        monkeypatch.setattr("harness.machines.placement.any_ready", lambda: "")
+        on = {"machine": "m1"}
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp,
-                      writable=[tmp_path]).start()
+                      writable=[tmp_path], machines=lambda _mid: remote.LocalTransport(),
+                      remote_root=str(rroot)).start()
     Checker.asked = []
     events = []
     try:
@@ -208,14 +231,19 @@ def test_codex_designs_in_its_own_penpot_and_penpot_exports_it(tmp_path, monkeyp
             proxy_port=stand.port, provider="openai", workspace=tmp_path / "ws",
             outputs_dir=out, scratch=tmp_path / "scratch", inputs={"task": task},
             connection="api_key", model="openai/gpt-5.4", checker=Checker(),
-            broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp, on_event=events.append)
+            broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp, on_event=events.append,
+            **on)
+        # On a machine its installation was shipped there and its run's folder is gone.
+        ran_there = (rroot / "trees").is_dir() and not any((rroot / "runs").iterdir())
     finally:
         b.stop()
         stand.close()
         shutil.rmtree(ptmp, ignore_errors=True)
+        shutil.rmtree(rroot, ignore_errors=True)
     results = [i for r in stand.responses() for i in (r["body"].get("input") or [])
                if isinstance(i, dict) and i.get("type") == "function_call_output"]
     assert outcome.status == "completed", (outcome.detail[-3000:], results[-2:])
+    assert ran_there == (where == "machine")
     assert "Launch Post" in str(results[0].get("output"))
     assert "Haskap's safety check did not allow this code" in str(results[-1].get("output"))
     # Haskap saw both pieces of code first, as the JavaScript they are.

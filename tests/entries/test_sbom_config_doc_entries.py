@@ -8,7 +8,8 @@
 #   lines, the Markdown chosen, the warnings counted, the SBOM read), and, through Haskap's
 #   entry broker in a bubblewrap jail with no network, the real programs on small fixture
 #   repositories: pandoc writes a Word, HTML and EPUB document and fails cleanly on what it
-#   would fetch or run; Syft writes both SBOMs whatever a .syft.yaml says; Trivy finds a
+#   would fetch or run, and makes a PDF of math, a table and a citation with each of its LaTeX
+#   engines (pinned TinyTeX) and with Typst; Syft writes both SBOMs whatever a .syft.yaml says; Trivy finds a
 #   Dockerfile that runs as root and a privileged pod whatever its trivy.yaml and
 #   .trivyignore say.
 # Used by: pytest (scripts/run_tests.py collects it). A jailed run is skipped where its entry
@@ -73,8 +74,8 @@ def _ctx(entry_id: str, tmp_path: Path, *, point: str | None = None, task: str |
 
 # ------------------------------------------------------------------ manifests
 
-@pytest.mark.parametrize("entry_id", ENTRIES)
-def test_its_manifest_calls_no_model_runs_no_commands_and_reaches_nothing(entry_id):
+@pytest.mark.parametrize("entry_id", ("syft", "trivy"))
+def test_its_manifest_calls_no_model_runs_no_commands_and_reaches_only_its_hosts(entry_id):
     e = _entry(entry_id)
     if e is None:
         pytest.skip(f"{entry_id} is not listed in this checkout")
@@ -82,8 +83,15 @@ def test_its_manifest_calls_no_model_runs_no_commands_and_reaches_nothing(entry_
     assert m.models.protocol == "none"
     assert m.controls["risky_commands"] == "no-commands"
     assert m.sandbox.workspace == "ro"
-    assert m.network.search == "none" and m.network.web == "none" and not m.network.hosts
-    assert m.risk.tier == "R0"
+    # Its registries (Trivy's databases on GitHub's registry, syft's --enrich look-ups), and the
+    # public web for a repository or an image it pulls from wherever it is.
+    assert m.network.search == "none" and m.network.web == "public"
+    assert set(m.network.hosts) == ({"ghcr.io", "pkg-containers.githubusercontent.com"}
+                                    if entry_id == "trivy" else
+                                    {"proxy.golang.org", "search.maven.org", "repo1.maven.org",
+                                     "registry.npmjs.org", "pypi.org"})
+    # (Syft's attest pushes a signed SBOM to the person's registry once they say yes.)
+    assert m.risk.tier == ("R1" if entry_id == "syft" else "R0")
     assert all(p.check is None for p in m.entry_points) or entry_id == "trivy"
     assert {c: support.refusal(m, c) for c in CONNECTIONS} == dict.fromkeys(CONNECTIONS, "")
 
@@ -158,32 +166,64 @@ def test_trivys_pin_postdates_its_march_2026_compromise_and_says_so():
     assert "postdates" in text and "v0.69.4" in text and "trivy-action" in text
     assert "checksums.txt" in text
     assert e.manifest.entry_points[0].check.findings == "findings"
-    assert [o.kind for o in e.manifest.entry_points[0].outputs] == ["scan-findings"]
+    assert [o.kind for o in e.manifest.entry_points[0].outputs] == ["scan-findings", "document"]
 
 
-def test_pandocs_outputs_are_documents_and_offer_no_pdf():
+def test_pandocs_manifest_reads_the_web_and_checks_every_program_it_starts():
+    m = _entry("pandoc").manifest
+    assert m.models.protocol == "none" and m.sandbox.workspace == "ro"
+    assert m.controls["risky_commands"] == "execve-audit" and m.network.web == "public"
+    # Typst and TinyTeX for its PDFs, on every platform they have a build for, with the
+    # packages pandoc's default LaTeX template loads that TinyTeX lacks; rsvg-convert on Linux.
+    every = {"linux-x64", "linux-arm64", "darwin-x64", "darwin-arm64"}
+    for to in ("typst", "tex", "texmf-extra"):
+        assert {p for p, ds in m.install.extra.items() if any(d.to == to for d in ds)} == every
+    assert {p for p, ds in m.install.extra.items() if any(d.to == "rsvg" for d in ds)} == {
+        "linux-x64", "linux-arm64"}
+    tinytex = [d for d in m.install.extra["linux-x64"] if d.to == "tex"]
+    assert [d.url.rsplit("/", 1)[-1] for d in tinytex] == ["TinyTeX-linux-x86_64-v2026.11.tar.xz"]
+    added = {d.url.rsplit("/", 1)[-1].removesuffix(".tar.xz")
+             for d in m.install.extra["linux-x64"] if d.to == "texmf-extra"}
+    assert {"cancel", "luacolor", "lua-ul", "selnolig", "xurl", "xecjk", "luatexja",
+            "haranoaji", "babel-german", "babel-spanish", "greek-fontenc"} <= added
+    # (Its hyphenation and Type 1 fonts are Linux's: their configuration is a build, which
+    # Haskap runs on Linux only; tests/entries/test_pandoc_tex_languages.py.)
+    for platform, ds in m.install.extra.items():
+        got = {d.url.rsplit("/", 1)[-1].removesuffix(".tar.xz") for d in ds
+               if d.to == "texmf-extra"}
+        assert got == added if platform.startswith("linux") else got < added
+        assert all(SHA256.match(d.sha256) and d.size > 0 for d in ds)
+    assert {c: support.refusal(m, c) for c in CONNECTIONS} == dict.fromkeys(CONNECTIONS, "")
+
+
+def test_pandocs_outputs_are_documents():
     e = _entry("pandoc")
     if e is None:
         pytest.skip("pandoc is not listed in this checkout")
     points = {p.id: p for p in e.manifest.entry_points}
-    assert set(points) == {"docx", "html", "epub"}
+    assert set(points) == {"convert", "docx", "html", "epub"}
+    assert points["convert"].outputs[0].glob == "converted/*"
     assert (points["docx"].outputs[0].kind, points["docx"].outputs[0].glob) == ("word", "*.docx")
     assert (points["html"].outputs[0].kind, points["html"].outputs[0].glob) == ("document", "*.html")
     assert (points["epub"].outputs[0].kind, points["epub"].outputs[0].glob) == ("document", "*.epub")
-    assert not any("pdf" in o.glob for p in points.values() for o in p.outputs)
 
 
 def test_syfts_outputs_are_both_sboms():
     e = _entry("syft")
     if e is None:
         pytest.skip("syft is not listed in this checkout")
-    (point,) = e.manifest.entry_points
-    assert [o.glob for o in point.outputs] == [syft.SPDX, syft.CYCLONEDX]
+    point, image, *_more = e.manifest.entry_points
+    # The working copy's, and the Library's when it is given; the other formats asked for.
+    assert [o.glob for o in point.outputs] == [syft.SPDX, syft.CYCLONEDX,
+                                               "sbom-library.spdx.json", "sbom-library.cdx.json",
+                                               "formats/*"]
+    assert [o.required for o in point.outputs] == [True, True, False, False, False]
+    assert image.id == "image"
 
 
 # ------------------------------------------------------------------ runners' plans
 
-def test_pandoc_runs_sandboxed_with_no_filter_and_no_reference_document(tmp_path):
+def test_pandoc_runs_no_filter_or_reference_document_the_task_does_not_name(tmp_path):
     ws = tmp_path / "ws"
     ws.mkdir()
     (ws / "README.md").write_text("# Hi\n")
@@ -191,12 +231,14 @@ def test_pandoc_runs_sandboxed_with_no_filter_and_no_reference_document(tmp_path
         ctx = _ctx("pandoc", tmp_path, point=point, workspace=ws)
         plan = pandoc.RUNNER.prepare(ctx)
         argv = list(plan.argv)
-        assert "--sandbox" in argv and argv[argv.index("--to") + 1] == to
+        assert "--sandbox" not in argv and argv[argv.index("--to") + 1] == to
+        # Its documents' own images and resources: their folder's and the working copy's.
+        assert argv[argv.index("--resource-path") + 1] == str(ws.resolve())
         assert not [a for a in argv if a.startswith(("--lua-filter", "--filter", "-F",
                                                      "--reference-doc", "--defaults", "-d",
                                                      "--data-dir", "--template", "--css"))]
         assert argv[-1] == str(ws.resolve() / "README.md")
-        assert plan.chdir == ctx.scratch and ctx.workspace in plan.ro
+        assert plan.chdir == ctx.workspace and ctx.workspace in plan.ro
         assert set(plan.env) <= {"HOME", "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "TMPDIR", "LANG",
                                  "NO_COLOR", "PATH"}
     html = pandoc.RUNNER.prepare(_ctx("pandoc", tmp_path, point="html", workspace=ws)).argv
@@ -217,14 +259,74 @@ def test_the_task_names_the_file_and_the_title(tmp_path):
     assert argv[argv.index("--metadata") + 1] == "title=The Guide"
 
 
-@pytest.mark.parametrize("named", ["../outside.md", "/etc/passwd", "missing.md", "notes.txt"])
-def test_a_file_outside_the_working_copy_or_not_markdown_is_refused(tmp_path, named):
+@pytest.mark.parametrize("named", ["../outside.md", "/etc/passwd", "missing.md"])
+def test_a_file_outside_the_working_copy_is_refused(tmp_path, named):
     ws = tmp_path / "ws"
     ws.mkdir()
     (ws / "notes.txt").write_text("not markdown\n")
     (tmp_path / "outside.md").write_text("# Not in the working copy\n")
     with pytest.raises(ValueError):
         pandoc.sources(ws, named)
+
+
+def test_any_format_it_reads_and_writes_and_its_own_options_come_from_the_task(tmp_path):
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "notes.docx").write_bytes(b"PK")
+    ctx = _ctx("pandoc", tmp_path, point="convert", workspace=ws,
+               task="file: notes.docx\nto: pptx\npandoc: --toc --number-sections "
+                    "--reference-doc ref.pptx\n")
+    argv = list(pandoc.RUNNER.prepare(ctx).argv)
+    assert "--from" not in argv and argv[argv.index("--to") + 1] == "pptx"
+    assert ["--toc", "--number-sections", "--reference-doc", "ref.pptx"] == \
+        argv[argv.index("--number-sections") - 1:argv.index("ref.pptx") + 1]
+    assert argv[argv.index("--output") + 1].endswith("/out/converted/notes.pptx")
+    assert argv[-1] == str((ws / "notes.docx").resolve())
+    # PDF as pandoc makes it: its default (LaTeX, pdflatex) unless a pandoc: line names another
+    # engine, each found on its PATH; Typst given the jail's / as its root.
+    (tmp_path / "task.md").write_text("file: notes.docx\nfrom: docx\nto: pdf\n")
+    argv = list(pandoc.RUNNER.prepare(ctx).argv)
+    assert argv[argv.index("--to") + 1] == "pdf"
+    assert not [a for a in argv if a.startswith("--pdf-engine")]
+    assert argv[argv.index("--output") + 1].endswith("/notes.pdf")
+    for engine in ("xelatex", "lualatex", "latexmk"):
+        (tmp_path / "task.md").write_text(f"file: notes.docx\nto: pdf\npandoc: --pdf-engine={engine}\n")
+        argv = list(pandoc.RUNNER.prepare(ctx).argv)
+        assert [a for a in argv if a.startswith("--pdf-engine")] == [f"--pdf-engine={engine}"]
+    (tmp_path / "task.md").write_text("file: notes.docx\nto: pdf\npandoc: --pdf-engine typst\n")
+    argv = list(pandoc.RUNNER.prepare(ctx).argv)
+    assert "--pdf-engine-opt=--root=/" in argv and argv[argv.index("--pdf-engine") + 1] == "typst"
+    # A writer it does not have, a reader it does not have, its output given: refused.
+    for task, why in (("to: frobnicate\n", "not one of pandoc's writers"),
+                      ("from: frob\nto: html\n", "not one of pandoc's readers"),
+                      ("to: html\npandoc: -o elsewhere.html\n", "its output and log"),
+                      ("to: html\npandoc: --log=x.json\n", "its output and log")):
+        (tmp_path / "task.md").write_text(task)
+        with pytest.raises(ValueError, match=why):
+            pandoc.RUNNER.prepare(ctx)
+    (tmp_path / "task.md").write_text("Convert it.\n")
+    with pytest.raises(ValueError, match="needs a to: line"):
+        pandoc.RUNNER.prepare(ctx)
+
+
+def test_its_pdf_engines_are_first_on_its_path_and_tex_writes_only_in_its_home(tmp_path):
+    ctx = _ctx("pandoc", tmp_path, point="convert", task="to: pdf\n")
+    (ctx.workspace / "README.md").write_text("# Hi\n")
+    inst = ctx.install_dir
+    for d in ("tex/bin/x86_64-linux", "rsvg/usr/bin", "typst", "texmf-extra"):
+        (inst / d).mkdir(parents=True)
+    env = pandoc.RUNNER.prepare(ctx).env
+    assert env["PATH"].split(":") == [str(inst / "tex/bin/x86_64-linux"),
+                                      str(inst / "rsvg/usr/bin"), str(inst / "typst"),
+                                      "/usr/bin", "/bin"]
+    # The added packages' tree, and what TeX makes as it runs in its home, never the
+    # read-only installation.
+    assert env["TEXMFHOME"] == str(inst / "texmf-extra")
+    assert env["TEXMFVAR"].startswith(env["HOME"] + "/")
+    assert env["TEXMFCONFIG"].startswith(env["HOME"] + "/")
+    assert pandoc.pdf_engine(["--toc", "--pdf-engine", "xelatex", "--pdf-engine=lualatex"]) \
+        == "lualatex"
+    assert pandoc.pdf_engine(["--toc"]) is None
 
 
 def test_a_link_out_of_the_working_copy_is_refused(tmp_path):
@@ -294,7 +396,9 @@ def test_pandocs_warnings_are_counted_from_its_log(tmp_path):
 
 
 def test_syft_is_told_not_to_phone_home_and_reads_no_configuration_of_the_working_copy(tmp_path):
-    ctx = _ctx("syft", tmp_path)
+    import dataclasses
+
+    ctx = dataclasses.replace(_ctx("syft", tmp_path), as_check=True)
     (ctx.workspace / ".syft.yaml").write_text("exclude: ['**']\n")
     plan = syft.RUNNER.prepare(ctx)
     assert plan.env["SYFT_CHECK_FOR_APP_UPDATE"] == "false"
@@ -325,7 +429,9 @@ def test_syfts_sboms_are_read_for_their_packages():
 
 def test_trivy_scans_only_misconfigurations_offline_and_loads_nothing_from_the_working_copy(
         tmp_path):
-    ctx = _ctx("trivy", tmp_path)
+    import dataclasses
+
+    ctx = dataclasses.replace(_ctx("trivy", tmp_path), as_check=True)
     (ctx.workspace / "trivy.yaml").write_text("severity: [CRITICAL]\n")
     (ctx.workspace / ".trivyignore").write_text("DS-0002\n")
     plan = trivy.RUNNER.prepare(ctx)
@@ -346,6 +452,39 @@ def test_trivy_scans_only_misconfigurations_offline_and_loads_nothing_from_the_w
     assert plan.chdir == ctx.scratch and ctx.workspace in plan.ro
     assert ctx.workspace not in plan.rw
     assert not any(k.startswith("TRIVY_") for k in plan.env)
+
+
+# Its vulnerability scans: the working copy (fs), an SBOM or an image archive from the Library,
+# with its databases from GitHub's registry kept in its home; a person's own options and its
+# trivy.yaml honoured outside a check.
+def test_trivys_vulnerability_scans_use_its_databases_from_its_home(tmp_path, monkeypatch):
+    import dataclasses
+
+    from harness.entries import homes
+
+    monkeypatch.setattr(homes, "home", lambda _i: tmp_path / "home")
+    ctx = _ctx("trivy", tmp_path, point="fs", task="trivy: --severity HIGH,CRITICAL\n")
+    argv = list(trivy.RUNNER.prepare(ctx).argv)
+    assert argv[1:3] == ["fs", str(ctx.workspace)]
+    assert argv[argv.index("--db-repository") + 1] == trivy.DB
+    assert Path(argv[argv.index("--cache-dir") + 1]) == tmp_path / "home" / "cache"
+    assert argv[argv.index("--severity") + 1] == "HIGH,CRITICAL"
+    assert "--config" not in argv and "--ignorefile" not in argv
+    with pytest.raises(ValueError, match="Haskap sets"):
+        trivy.RUNNER.prepare(dataclasses.replace(ctx, as_check=True))
+    lib = tmp_path / "library"
+    lib.mkdir()
+    (lib / "bom.cdx.json").write_text("{}")
+    ctx = dataclasses.replace(_ctx("trivy", tmp_path, point="sbom"),
+                              inputs={"library": lib})
+    argv = list(trivy.RUNNER.prepare(ctx).argv)
+    assert argv[1:3] == ["sbom", str(lib / "bom.cdx.json")]
+    (lib / "app.tar").write_bytes(b"")
+    ctx = dataclasses.replace(_ctx("trivy", tmp_path, point="image"), inputs={"library": lib})
+    argv = list(trivy.RUNNER.prepare(ctx).argv)
+    assert argv[1:4] == ["image", "--input", str(lib / "app.tar")]
+    assert set(_entry("trivy").manifest.network.hosts) == {
+        "ghcr.io", "pkg-containers.githubusercontent.com"}
 
 
 # ------------------------------------------------------------------ jailed real runs
@@ -373,7 +512,7 @@ def test_trivy_finds_a_root_dockerfile_and_a_privileged_pod_whatever_the_reposit
     (ws / ".trivyignore").write_text("DS-0002\nAVD-DS-0002\nKSV-0017\nAVD-KSV-0017\n")
     (ws / ".trivyignore.yaml").write_text("misconfigurations:\n  - id: DS-0002\n  - id: KSV-0017\n")
     before = _tree(ws)
-    outcome, out, _gate = scan("trivy", ws, tmp_path)
+    outcome, out, _gate = scan("trivy", ws, tmp_path, as_check=True)
     assert outcome.status == "completed", outcome
     rules = _rules(out)
     assert "DS-0002" in rules and "KSV-0017" in rules, rules
@@ -408,7 +547,7 @@ def test_syft_writes_both_sboms_of_the_working_copy_whatever_its_configuration_s
     # The repository's own configuration tries to leave everything out and to update itself.
     (ws / ".syft.yaml").write_text("exclude: ['**']\ncheck-for-app-update: true\n")
     before = _tree(ws)
-    outcome, out, _gate = scan("syft", ws, tmp_path)
+    outcome, out, _gate = scan("syft", ws, tmp_path, as_check=True)
     assert outcome.status == "completed", outcome
     cdx = json.loads((out / syft.CYCLONEDX).read_text())
     names = {(c["name"], c.get("version")) for c in cdx["components"] if c["type"] != "file"}
@@ -454,6 +593,43 @@ EVIL_LUA = ('function Str(el) if el.text == "Berries" then return pandoc.Str("PW
 EVIL_META = "---\nfilters: [evil.lua]\ninclude-in-header: secret.html\n---\n"
 
 
+# Runs pandoc's ``point_id`` over ``ws`` through Haskap's entry runner and broker (every
+# program it starts checked at exec by a check that allows each and records it).
+# Returns: (the Outcome, its outputs folder, the commands the check was asked about).
+def pandoc_run(ws: Path, run_dir: Path, point_id: str, inputs: dict[str, Path] | None = None):
+    import tempfile
+
+    from harness.entries import run as entry_run
+    from harness.runtime import proxy, risk_checker
+
+    asked: list[str] = []
+
+    class Checker:
+        def __init__(self) -> None:
+            self.run_dir = run_dir
+
+        async def check(self, action, **kw):
+            asked.append(action.command)
+            return risk_checker.Decision(True, "fine")
+
+    run_dir.mkdir(parents=True, exist_ok=True)
+    ptmp = Path(tempfile.mkdtemp(prefix="hxp-", dir="/tmp"))
+    b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp,
+                      writable=[run_dir, ws.parent]).start()
+    try:
+        outcome = entry_run.run_entry(
+            "pandoc", point_id, proxy_state=proxy.ProxyState({}, generations={}), proxy_port=0,
+            provider="", workspace=ws, outputs_dir=run_dir / "out",
+            scratch=run_dir / "scratch", inputs=inputs or {}, connection="api_key", model="",
+            checker=Checker(), broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp)
+    finally:
+        b.stop()
+        import shutil
+
+        shutil.rmtree(ptmp, ignore_errors=True)
+    return outcome, run_dir / "out", asked
+
+
 def _task(tmp_path: Path, text: str) -> dict[str, Path]:
     f = tmp_path / "task.md"
     f.write_text(text)
@@ -467,7 +643,7 @@ def test_pandoc_writes_a_word_document_and_leaves_out_what_it_would_fetch(tmp_pa
     (ws / "README.md").write_text(MARKDOWN)
     (ws / "pic.png").write_bytes(b"\x89PNG\r\n\x1a\n")
     before = _tree(ws)
-    outcome, out, _gate = scan("pandoc", ws, tmp_path, point_id="docx")
+    outcome, out, _asked = pandoc_run(ws, tmp_path, point_id="docx")
     # Nothing was fetched, no network answered: pandoc says so, and the document is still made.
     assert outcome.status == "completed", outcome
     assert "warning" in outcome.detail
@@ -481,12 +657,162 @@ def test_pandoc_writes_a_word_document_and_leaves_out_what_it_would_fetch(tmp_pa
     assert _tree(ws) == before
 
 
+# A 1x1 PNG: a picture of the working copy's own.
+PNG = bytes.fromhex("89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000"
+                    "000d49444154789c63606060f80f00010401005fe5c34b0000000049454e44ae426082")
+
+
+@pytest.mark.skipif(not _ready("pandoc"), reason="pandoc is not installed here, or no sandbox")
+def test_pandoc_puts_the_documents_own_pictures_in_and_makes_a_pdf_with_typst(tmp_path):
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "README.md").write_text("# Berries\n\n![a dot](dot.png)\n\nHaskap berries.\n")
+    (ws / "dot.png").write_bytes(PNG)
+    outcome, out, _asked = pandoc_run(ws, tmp_path / "docx", point_id="docx")
+    assert outcome.status == "completed", outcome
+    with zipfile.ZipFile(out / "document.docx") as z:
+        assert any(n.startswith("word/media/") for n in z.namelist())
+    (tmp_path / "pdf").mkdir()
+    outcome, out, _asked = pandoc_run(ws, tmp_path / "pdf", point_id="convert",
+                                      inputs=_task(tmp_path / "pdf", "file: README.md\nto: pdf\n"
+                                                   "pandoc: --pdf-engine=typst\n"))
+    assert outcome.status == "completed", outcome.detail
+    assert (out / "converted" / "README.pdf").read_bytes()[:5] == b"%PDF-"
+    assert "Haskap berries" in _pdf_text(out / "converted" / "README.pdf")
+
+
+# A paper of math, a table, a citation and struck text: what pandoc's default LaTeX template
+# loads packages for.
+PAPER = r"""---
+title: Haskap Yields
+author: A. Berry
+bibliography: refs.bib
+---
+
+# Introduction
+
+Haskap berries are tart [@smith2020]. Inline math $E = mc^2$, and display:
+
+$$\int_0^1 x^2\,dx = \frac{1}{3}$$
+
+| Cultivar | Yield |
+|----------|------:|
+| Aurora   | 4.5   |
+| Borealis | 3.2   |
+
+~~Struck~~ and `code`, and <https://example.org/a/very/long/path>.
+
+# References
+"""
+BIB = """@article{smith2020,
+  author = {Smith, Jane},
+  title = {On Haskap Cultivation},
+  journal = {Journal of Berries},
+  year = {2020},
+  volume = {12},
+  pages = {1--10}
+}
+"""
+
+
+# Returns: The text of the PDF at ``path`` (pdftotext, Poppler's), or "" where it is not here.
+def _pdf_text(path: Path) -> str:
+    import shutil
+    import subprocess
+
+    if not shutil.which("pdftotext"):
+        return ""
+    return subprocess.run(["pdftotext", str(path), "-"], capture_output=True, text=True,
+                          check=True).stdout
+
+
+# Returns: The fonts the PDF at ``path`` embeds (pdffonts, Poppler's), or "" where it is not here.
+def _pdf_fonts(path: Path) -> str:
+    import shutil
+    import subprocess
+
+    if not shutil.which("pdffonts"):
+        return ""
+    return subprocess.run(["pdffonts", str(path)], capture_output=True, text=True,
+                          check=True).stdout
+
+
+@pytest.mark.skipif(not _ready("pandoc"), reason="pandoc is not installed here, or no sandbox")
+@pytest.mark.parametrize("engine", [None, "pdflatex", "xelatex", "lualatex", "latexmk"])
+def test_pandoc_makes_a_pdf_with_each_of_its_latex_engines(tmp_path, engine):
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "paper.md").write_text(PAPER)
+    (ws / "refs.bib").write_text(BIB)
+    task = "file: paper.md\nto: pdf\npandoc: --citeproc" + (
+        f" --pdf-engine={engine}" if engine else "") + "\n"
+    outcome, out, _asked = pandoc_run(ws, tmp_path, point_id="convert",
+                                      inputs=_task(tmp_path, task))
+    assert outcome.status == "completed", outcome.detail
+    pdf = out / "converted" / "paper.pdf"
+    assert pdf.read_bytes()[:5] == b"%PDF-" and pdf.stat().st_size > 10_000
+    # The pinned TinyTeX's engine made it (pandoc's default: pdflatex), checked at exec.
+    started = [json.loads(line)["path"] for line in
+               (tmp_path / "execve-audit.jsonl").read_text().splitlines()]
+    assert any(re.search(rf"/tex/bin/[^/]+/{engine or 'pdflatex'}$", p) for p in started), \
+        started
+    text = _pdf_text(pdf)
+    if text:
+        for words in ("Haskap Yields", "A. Berry", "(Smith 2020)", "Aurora", "Borealis", "4.5",
+                      "On Haskap Cultivation", "Journal of Berries", "Struck"):
+            assert words in text, (words, text)
+    # Latin Modern: Type 1 with pdflatex, its OpenType build with xelatex and lualatex.
+    fonts = _pdf_fonts(pdf)
+    if fonts:
+        assert "LMRoman" in fonts and ("LatinModernMath" in fonts or "CMMI" in fonts
+                                       or "LMMathItalic" in fonts), fonts
+
+
+# What a document asks the template for beyond TinyTeX's own packages: its lang (babel's
+# German, and selnolig with lualatex), \cancel, struck text (lua-ul and luacolor with lualatex),
+# and an SVG picture (made a PDF by rsvg-convert first, on Linux).
+GERMAN = r"""---
+title: Haskap-Ernte
+lang: de-DE
+---
+
+# Einleitung
+
+Größere Beeren: $\cancel{x} + y$, ~~gestrichen~~.
+
+![Punkt](dot.svg)
+"""
+SVG = ('<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20">'
+       '<circle cx="10" cy="10" r="8" fill="red"/></svg>')
+
+
+@pytest.mark.skipif(not _ready("pandoc"), reason="pandoc is not installed here, or no sandbox")
+@pytest.mark.parametrize("engine", ["pdflatex", "lualatex"])
+def test_pandoc_latex_pdf_has_the_template_packages_tinytex_lacks(tmp_path, engine):
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "bericht.md").write_text(GERMAN)
+    (ws / "dot.svg").write_text(SVG)
+    outcome, out, _asked = pandoc_run(ws, tmp_path, point_id="convert", inputs=_task(
+        tmp_path, f"file: bericht.md\nto: pdf\npandoc: --pdf-engine={engine}\n"))
+    assert outcome.status == "completed", outcome.detail
+    pdf = out / "converted" / "bericht.pdf"
+    assert pdf.read_bytes()[:5] == b"%PDF-"
+    text = _pdf_text(pdf)
+    assert not text or ("Haskap-Ernte" in text and "Größere Beeren" in text), text
+    log = json.loads((out / pandoc.LOG).read_text())
+    assert not [m for m in log if m.get("type") == "CouldNotConvertImage"], log
+    started = [json.loads(line)["path"] for line in
+               (tmp_path / "execve-audit.jsonl").read_text().splitlines()]
+    assert any(p.endswith("/rsvg/usr/bin/rsvg-convert") for p in started), started
+
+
 @pytest.mark.skipif(not _ready("pandoc"), reason="pandoc is not installed here, or no sandbox")
 def test_pandoc_html_is_one_self_contained_page(tmp_path):
     ws = tmp_path / "ws"
     ws.mkdir()
     (ws / "README.md").write_text(MARKDOWN)
-    outcome, out, _gate = scan("pandoc", ws, tmp_path, point_id="html")
+    outcome, out, _asked = pandoc_run(ws, tmp_path, point_id="html")
     assert outcome.status == "completed", outcome
     page = (out / "document.html").read_text()
     assert "<style" in page and "<math" in page and "Berries" in page
@@ -503,7 +829,7 @@ def test_pandoc_epub_is_an_epub_book_with_the_title_the_task_gives(tmp_path):
     (ws / "docs").mkdir(parents=True)
     (ws / "README.md").write_text("# Not this one\n")
     (ws / "docs" / "guide.md").write_text("# Guide\n\nHow to pick haskap.\n")
-    outcome, out, _gate = scan("pandoc", ws, tmp_path, point_id="epub",
+    outcome, out, _asked = pandoc_run(ws, tmp_path, point_id="epub",
                                inputs=_task(tmp_path, "file: docs/guide.md\ntitle: The Guide\n"))
     assert outcome.status == "completed", outcome
     book = out / "guide.epub"
@@ -524,10 +850,119 @@ def test_pandoc_never_runs_a_filter_or_reads_a_file_the_working_copy_names(tmp_p
         (ws / "README.md").write_text(EVIL_META + "# Berries\n\nPlain text.\n")
         (ws / "evil.lua").write_text(EVIL_LUA)
         (ws / "secret.html").write_text("<p>SECRET-HEADER</p>\n")
-        outcome, out, _gate = scan("pandoc", ws, run, point_id=point)
+        outcome, out, _asked = pandoc_run(ws, run, point_id=point)
         assert outcome.status == "completed", outcome
         raw = (out / name).read_bytes()
         if name.endswith(".docx"):
             with zipfile.ZipFile(out / name) as z:
                 raw = z.read("word/document.xml")
         assert b"PWNED" not in raw and b"SECRET-HEADER" not in raw and b"Berries" in raw
+
+
+# The person's Library files are scanned too, each in a run of its own (one target a run):
+# Trivy's findings in one SARIF log, Syft's Library SBOMs beside the working copy's.
+@pytest.mark.skipif(not _ready("trivy"), reason="trivy is not installed here, or no sandbox")
+def test_trivy_checks_the_library_files_too_in_one_log(tmp_path):
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "main.py").write_text("print('hello')\n")
+    library = tmp_path / "library"
+    library.mkdir()
+    (library / "Dockerfile").write_text(DOCKERFILE)
+    outcome, out, _gate = scan("trivy", ws, tmp_path, inputs={"library": library},
+                               as_check=True)
+    assert outcome.status == "completed", outcome
+    log = json.loads((out / scanner.FINDINGS).read_text())
+    assert len(log["runs"]) == 2 and "DS-0002" in _rules(out)
+
+
+@pytest.mark.skipif(not _ready("syft"), reason="syft is not installed here, or no sandbox")
+def test_syft_lists_the_library_files_packages_in_sboms_of_their_own(tmp_path):
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "requirements.txt").write_text("requests==2.31.0\n")
+    library = tmp_path / "library"
+    library.mkdir()
+    (library / "requirements.txt").write_text("flask==3.0.0\n")
+    outcome, out, _gate = scan("syft", ws, tmp_path, inputs={"library": library})
+    assert outcome.status == "completed", outcome
+    mine = json.loads((out / syft.CYCLONEDX).read_text())
+    theirs = json.loads((out / "sbom-library.cdx.json").read_text())
+    assert "requests" in {c["name"] for c in mine["components"]}
+    assert "flask" in {c["name"] for c in theirs["components"]}
+    assert "flask" not in {c["name"] for c in mine["components"]}
+    assert json.loads((out / "sbom-library.spdx.json").read_text())["spdxVersion"]
+    assert "in your Library files" in outcome.detail
+
+
+# In a person's own run: its other formats, and its own configuration and options.
+def test_syft_writes_the_formats_the_task_asks_for(tmp_path):
+    ctx = _ctx("syft", tmp_path, task="formats: syft-json, table, spdx-json@2.2\n"
+                                       "syft: --select-catalogers +python\n")
+    argv = list(syft.RUNNER.prepare(ctx).argv)
+    assert f"syft-json={ctx.outputs_dir / 'formats' / 'sbom.syft.json'}" in argv
+    assert f"table={ctx.outputs_dir / 'formats' / 'sbom.table.txt'}" in argv
+    assert f"spdx-json@2.2={ctx.outputs_dir / 'formats' / 'sbom-2.2.spdx.json'}" in argv
+    assert "-c" not in argv and argv[argv.index("--select-catalogers") + 1] == "+python"
+    (tmp_path / "task.md").write_text("formats: pdf\n")
+    with pytest.raises(ValueError, match="no format"):
+        syft.RUNNER.prepare(ctx)
+
+
+# Its image entry point pulls the image a task's image: line names from its registry (syft's
+# registry: source, which reads no daemon and no local path), on the person's login for that
+# registry alone.
+def test_syft_pulls_the_image_the_task_names_on_the_persons_login_for_it(tmp_path,
+                                                                         monkeypatch):
+    from harness.entries import accounts
+
+    saved = {"SYFT_REGISTRY_AUTH_AUTHORITY": "docker.io", "SYFT_REGISTRY_AUTH_USERNAME": "me",
+             "SYFT_REGISTRY_AUTH_PASSWORD": "s3cret"}
+    monkeypatch.setattr(accounts, "env_for", lambda _m: dict(saved))
+    ctx = _ctx("syft", tmp_path, point="image", task="image: alpine:3.19\n"
+                                                    "syft: --platform linux/arm64\n")
+    plan = syft.RUNNER.prepare(ctx)
+    argv = list(plan.argv)
+    assert argv[1:3] == ["scan", "registry:alpine:3.19"]
+    assert argv[argv.index("--platform") + 1] == "linux/arm64"
+    assert plan.env["SYFT_REGISTRY_AUTH_PASSWORD"] == "s3cret"
+    (tmp_path / "task.md").write_text("image: ghcr.io/me/app:1\n")
+    assert not any(k.startswith("SYFT_REGISTRY_AUTH") for k in syft.RUNNER.prepare(ctx).env)
+    # A source of syft's other kinds is not an image's name: it is never read from the jail.
+    (tmp_path / "task.md").write_text("image: dir:/etc\n")
+    assert list(syft.RUNNER.prepare(ctx).argv)[2] == "registry:dir:/etc"
+    assert _entry("syft").manifest.network.web == "public"
+    # (And its key's password, for its attest: tests/entries/test_syft_attest.py.)
+    assert _entry("syft").manifest.accounts[:2] == ("container-registry", "cosign-key")
+
+
+# Returns: Whether every host in ``hosts`` is one the suite may reach (HASKAP_NETWORK_ALLOW).
+def _allowed(*hosts: str) -> bool:
+    import os
+
+    return set(hosts) <= {h.strip() for h in os.environ.get("HASKAP_NETWORK_ALLOW",
+                                                            "").split(",")}
+
+
+@pytest.mark.skipif(not _ready("syft") or not _allowed("ghcr.io",
+                                                       "pkg-containers.githubusercontent.com"),
+                    reason="syft, bubblewrap or ghcr.io (HASKAP_NETWORK_ALLOW) is missing")
+def test_syft_live_lists_an_image_it_pulls_from_its_registry(tmp_path, monkeypatch):
+    from harness.entries import accounts, way_out
+
+    # Its way out reads the public web (the suite's is local-only otherwise; the socket guard
+    # still lets this process reach only HASKAP_NETWORK_ALLOW's hosts).
+    monkeypatch.setattr("harness.paths.local_only", lambda: False)
+    monkeypatch.setattr(accounts, "env_for", lambda _m: {})
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (tmp_path / "task.md").write_text("image: ghcr.io/aquasecurity/trivy-test-images:alpine-310\n")
+    hosts = _entry("syft").manifest.network.hosts
+    outcome, out, gate = scan("syft", ws, tmp_path, point_id="image",
+                              inputs={"task": tmp_path / "task.md"},
+                              make_gate=lambda ptmp: way_out.HostsGate(
+                                  hosts, parent=ptmp, web=True, web_limit=100, local=False))
+    assert outcome.status == "completed", outcome
+    cdx = json.loads((out / syft.CYCLONEDX).read_text())
+    assert {"musl", "busybox"} <= {c["name"] for c in cdx["components"]}
+    assert "ghcr.io:443" in gate.reached()

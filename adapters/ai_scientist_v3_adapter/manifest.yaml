@@ -1,19 +1,25 @@
 # adapters/ai_scientist_v3_adapter/manifest.yaml
-# AI-Scientist-v3 (the Agentic Scientist): it turns a task (its evaluator and a seed program)
-# into an exploratory study: ideas, experiments, baselines and ablations, a sealed final
-# evaluation, post-hoc analyses and a paper, every stage driven by a coding agent. Here its
-# agents are Haskap's pinned Claude Code through its own Headless CLI (pinned below), each with
-# the controls Claude Code's own adapter gives it (adapters/_shared/host_agents.py).
+# AI-Scientist-v3 (the Agentic Scientist): it turns a task (its evaluator and a seed program, or
+# only words, which its task_drafting phase makes a task of) into an exploratory study: ideas,
+# experiments, baselines and ablations, the sealed final evaluation, post-hoc analyses and a
+# paper, every stage driven by a coding agent. It runs as it does by default, in its container
+# mode: on Haskap's container daemon (sandbox.needs container-daemon), with its agent image
+# built from the adapter's pinned Containerfile (container/), and its agents (Claude Code,
+# Codex or OpenCode, through its own Headless CLI, pinned below) in those containers with the
+# controls each one's own adapter gives it (adapters/_shared/host_agents.py; what each agent
+# container is given: shim/haskap_docker.py).
 schema: 1
 id: ai-scientist-v3
 name: AI-Scientist-v3
 summary: >-
   The Agentic Scientist: from a task with an evaluator, coding agents propose ideas, run and
-  evaluate experiments, iterate toward a stronger program, then run baselines and ablations, a
-  sealed final evaluation and post-hoc analyses, and write the paper with its references,
-  every stage kept in one run folder.
+  evaluate experiments, iterate toward a stronger program, then run baselines, ablations and
+  post-hoc analyses, and write the paper with its references, every stage kept in one run
+  folder.
 outcome: Run an exploratory study
 kind: own-client
+shelf: research
+group: experiment
 upstream:
   repo: https://github.com/SakanaAI/AI-Scientist-v3
   # Its main branch at the pin (it has no tags or releases).
@@ -30,15 +36,16 @@ install:
   # Run from the read-only upstream copy (its `agsci` command's module, src.agsci.main); its
   # declared dependencies are hash-locked (requirements.in says how).
   source_use: path
+  # Its run inspector's frontend (apps/run_inspector/frontend, React and Vite), built at install
+  # as `agsci inspect build` builds it, from its own package-lock.json (a copy in the adapter,
+  # every package integrity-pinned); only its dist/ is kept.
+  node_builds:
+    - source: apps/run_inspector/frontend
+      to: inspector
+      lockfile: inspector/package-lock.json
+      run: [build]
+      makes: [dist/index.html]
   data:
-    # Node 24.21.0 for its Headless CLI, the build config/toolchains.yaml pins (checked
-    # against nodejs.org's SHASUMS256.txt): its program and licence only.
-    - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-x64.tar.xz
-      sha256: fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6
-      unpack: tar.xz
-      to: node
-      strip: 1
-      only: [node-v24.21.0-linux-x64/bin/node, node-v24.21.0-linux-x64/LICENSE]
     # Headless CLI (@roberttlange/headless, Apache-2.0) at the commit AI-Scientist-v3 pins it to
     # (npx -y git+https://github.com/RobertTLange/headless-cli.git#93cd9b06...), newer than any
     # npm release: its source tree, run from its TypeScript by its own pinned tsx.
@@ -50,19 +57,13 @@ install:
       strip: 1
     # Its dependencies exactly as its package-lock.json pins them (each sha256 is of the
     # tarball whose sha512 matched the lockfile's integrity), its optional native packages
-    # left out, and of its development tools only tsx with esbuild (and esbuild's Linux x86-64
-    # build), which run its TypeScript; each where npm would place it.
+    # left out, and of its development tools only tsx with esbuild (and esbuild's native build
+    # for the platform, install.extra), which run its TypeScript; each where npm would place it.
     - url: https://registry.npmjs.org/@agentclientprotocol/sdk/-/sdk-0.21.0.tgz
       sha256: f19a8134c9060c3673bd58293597c6dd34004c626c7ecc09ef281af367f683f2
       size: 143695
       unpack: tar.gz
       to: headless/node_modules/@agentclientprotocol/sdk
-      strip: 1
-    - url: https://registry.npmjs.org/@esbuild/linux-x64/-/linux-x64-0.28.1.tgz
-      sha256: 9ed00ab5330c94386f3273eda99a1fb0e8f37cfd6cb5270e4ad2fe3527da3546
-      size: 4728498
-      unpack: tar.gz
-      to: headless/node_modules/@esbuild/linux-x64
       strip: 1
     - url: https://registry.npmjs.org/@grpc/grpc-js/-/grpc-js-1.14.4.tgz
       sha256: f628897b6f550d0309b76c0ae2d33470d5b9ac840d71f9da3c10e54b9d6ee086
@@ -352,28 +353,76 @@ install:
       unpack: tar.gz
       to: headless/node_modules/zod
       strip: 1
-    # TinyTeX v2026.11 (rstudio/tinytex-releases, its own published sha256): TeX Live's
-    # pdflatex, bibtex and latexmk with the LaTeX packages its paper template needs (fancyhdr,
-    # eso-pic, natbib, psnfss's times, hyperref, caption...), unpacked rootless, used offline.
-    - url: https://github.com/rstudio/tinytex-releases/releases/download/v2026.11/TinyTeX-linux-x86_64-v2026.11.tar.xz
-      sha256: 50e68059058db770a28bcca44d5a323cb57fc10d470017c858404aafeaac9dd7
-      size: 151918900
-      unpack: tar.xz
-      to: tex
-      strip: 1
+  # Its programs built for each platform it runs on (Linux x86-64 and arm64), laid out the same
+  # way on each: Node 24.21.0 for its Headless CLI, the build config/toolchains.yaml pins
+  # (checked against nodejs.org's SHASUMS256.txt), its program and licence only; esbuild 0.28.1's
+  # native build for Headless's tsx (each sha256 of the tarball whose sha512 matched Headless's
+  # lockfile's integrity), where npm would place it; TinyTeX v2026.11 (rstudio/tinytex-releases,
+  # its sha256 the digest GitHub records for the release asset): TeX Live's pdflatex, bibtex and
+  # latexmk with the LaTeX packages its paper template needs (fancyhdr, eso-pic, natbib,
+  # psnfss's times, hyperref, caption...; the same 18,470 files in both builds), unpacked
+  # rootless, used offline, its programs in TeX Live's folder for the platform (bin/x86_64-linux,
+  # bin/aarch64-linux: the runner's TEX_BINS).
+  extra:
+    linux-x64:
+      - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-x64.tar.xz
+        sha256: fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6
+        unpack: tar.xz
+        to: node
+        strip: 1
+        only: [node-v24.21.0-linux-x64/bin/node, node-v24.21.0-linux-x64/LICENSE]
+      - url: https://registry.npmjs.org/@esbuild/linux-x64/-/linux-x64-0.28.1.tgz
+        sha256: 9ed00ab5330c94386f3273eda99a1fb0e8f37cfd6cb5270e4ad2fe3527da3546
+        size: 4728498
+        unpack: tar.gz
+        to: headless/node_modules/@esbuild/linux-x64
+        strip: 1
+      - url: https://github.com/rstudio/tinytex-releases/releases/download/v2026.11/TinyTeX-linux-x86_64-v2026.11.tar.xz
+        sha256: 50e68059058db770a28bcca44d5a323cb57fc10d470017c858404aafeaac9dd7
+        size: 151918900
+        unpack: tar.xz
+        to: tex
+        strip: 1
+    linux-arm64:
+      - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-arm64.tar.xz
+        sha256: 6ad1325edbdb5649c379b75a237147a666c95d4f9ae8d340fef2d1575d289ad2
+        size: 30843004
+        unpack: tar.xz
+        to: node
+        strip: 1
+        only: [node-v24.21.0-linux-arm64/bin/node, node-v24.21.0-linux-arm64/LICENSE]
+      - url: https://registry.npmjs.org/@esbuild/linux-arm64/-/linux-arm64-0.28.1.tgz
+        sha256: 2145e9e686c95ee47c1181f83f272f0ff95820e52d7736fdcd9eeb106fd6456a
+        size: 4275227
+        unpack: tar.gz
+        to: headless/node_modules/@esbuild/linux-arm64
+        strip: 1
+      - url: https://github.com/rstudio/tinytex-releases/releases/download/v2026.11/TinyTeX-linux-arm64-v2026.11.tar.xz
+        sha256: a493b548ba82aafd715f297397de959bc8131c16a9be9e4b90fa6454e5d57fb1
+        size: 158464028
+        unpack: tar.xz
+        to: tex
+        strip: 1
 entry_points:
   - id: study
     summary: >-
-      Runs an exploratory study of the task: ideas, experiments, baselines and ablations, a
-      sealed final evaluation, post-hoc analyses and a paper with its references.
+      Runs an exploratory study of the task: ideas, experiments, baselines and ablations,
+      post-hoc analyses and a paper with its references.
     argv: [python, -m, haskap_agsci_run]
     inputs:
       # What to study, optionally after settings lines ("ideas: 2", "replications: 1",
-      # "analyses: 1", "paper: off", "example: circpack" for its own circle-packing task).
+      # "analyses: 1", "paper: off", "example: circpack" for its own circle-packing task,
+      # "agent: codex", "phases: investigation,ablations") and any Hydra override of its own
+      # ("paper.ai_review=openai", "investigation.execution.workers=2", "+preset=grpo").
       - {name: task, kind: task}
       # A task folder in its own layout (task.md, evaluate.py, a seed program_0/...); without
-      # it, the example the task names, else a task drafted from the task's words.
+      # it, the example the task names, else its task drafting writes one from the words.
       - {name: study, kind: files, required: false}
+      # An earlier run's outputs (its study/ folder): the run resumes it (its own
+      # investigation.execution.resume).
+      - {name: previous, kind: files, required: false}
+      # Files from your Library, read-only, for its agents too.
+      - {name: library, kind: files, required: false}
     outputs:
       # Its paper (PDF) and its LaTeX source, when its paper phase ran.
       - {name: paper, kind: pdf, glob: "study/**/paper/paper.pdf", required: false}
@@ -383,41 +432,109 @@ entry_points:
       # Its own summary of what it found, phase by phase.
       - {name: summary, kind: document, glob: summary.md}
     timeout_s: 21600
-# Its agents: Haskap's pinned Claude Code, through its pinned Headless CLI.
-agents: [claude-code]
+  - id: review
+    summary: >-
+      Reviews a paper PDF with its automated reviewer (agsci review: The AI Scientist's
+      Automated Reviewer on OpenAI's o4-mini), the review as JSON.
+    argv: [python, -m, haskap_agsci_run]
+    inputs:
+      - {name: paper, kind: pdf, required: false}
+      # Files from your Library, read-only: its first PDF is the paper when none is given.
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: review, kind: data, glob: review.json}
+    timeout_s: 3600
+  - id: doctor
+    summary: >-
+      Checks its setup as it runs here (agsci doctor: its agent, container daemon and image,
+      tools and sign-ins), the report as text.
+    argv: [python, -m, haskap_agsci_run]
+    inputs:
+      - {name: task, kind: task, required: false}
+    outputs:
+      - {name: report, kind: report, glob: doctor.md}
+    timeout_s: 1800
+  - id: inspect
+    summary: >-
+      Opens its run inspector (agsci inspect's web UI) in your browser while it runs, on the
+      results you give: an earlier run's outputs, or several, with their ideas, programs and
+      scores.
+    argv: [python, -m, haskap_agsci_inspect]
+    inputs:
+      - {name: task, kind: task, required: false}
+      # The results it shows: an earlier run's outputs (or a folder of several).
+      - {name: results, kind: files, required: false}
+      # Files from your Library, read-only: its results when none are given.
+      - {name: library, kind: files, required: false}
+    library_as: results
+    outputs:
+      # Its port and the results it served.
+      - {name: inspector, kind: data, glob: inspector.json}
+    # Served as long as you use it, up to a working day.
+    timeout_s: 28800
+# Its agents: Haskap's pinned Claude Code, Codex and OpenCode (each through its own wrapper with
+# its adapter's controls), started by its pinned Headless CLI; the one that serves the run's
+# connection, or the one the task names (adapters/_shared/host_agents.choose).
+agents: [claude-code, codex, opencode, pi, gemini-cli]
 models:
-  # Claude Code's Messages, on every connection: through the proxy on an Anthropic key,
-  # translated on OpenRouter and a local model, its own sign-in on the Claude plan, and
-  # re-hosted on the other plans.
+  # Its agents' protocols: Claude Code's Messages, Codex's Responses or OpenCode's own, on a
+  # connection that serves them.
   protocol: anthropic-messages
   env: {base_url: ANTHROPIC_BASE_URL, key: ANTHROPIC_API_KEY}
   connections:
     api_key: proxy
     openrouter: rehost
     local: rehost
+    # Claude Code on its own sign-in, through the allow-list gate (on a machine, OpenCode
+    # re-hosted on the plan).
     claude_sub: native
-    chatgpt_sub: rehost
+    # Codex relayed with the plan's token by Haskap's proxy.
+    chatgpt_sub: native
     kimi_sub: rehost
     glm_sub: rehost
     copilot_sub: rehost
+  # Its reviewer's OpenAI calls (src/aireview.py: the review phase and `agsci review`, on
+  # o4-mini), through Haskap's proxy on the run's grant: the person's OpenAI key, or on the
+  # ChatGPT plan the plan's own client re-hosted.
+  tool_routes:
+    - {provider: openai, base_url_env: OPENAI_BASE_URL, key_env: OPENAI_API_KEY, plan: true}
 network:
   models: proxy-only
   search: none
-  # Its paper's literature search (its retrieve-references skill's scripts and paper.sh)
-  # reaches Semantic Scholar's and OpenAlex's APIs itself: exactly these hosts, on 443,
-  # through the run's single way out, every connection recorded (hosts.jsonl). Google Scholar
-  # (its `scholarly` fallback, which scrapes) is not on the list.
-  hosts: [api.semanticscholar.org, api.openalex.org]
+  # Its literature search (Semantic Scholar's and OpenAlex's APIs, its `scholarly` Google
+  # Scholar fallback), what its agents fetch for a study, and its agent image's build (its
+  # base image from Docker Hub, its Debian packages from snapshot.debian.org, drawio from
+  # GitHub, its Python packages from PyPI) through Haskap's public-web way out: public
+  # addresses on ports 80 and 443, every connection checked, counted against the run's web
+  # limit and recorded. Its containers have no other way out.
+  web: public
+  # Its hosted agents' own folders' packages (pi's, OpenCode's: npm's registry, a git host) and
+  # URL MCP servers: exactly their hosts, port 443, recorded with the run
+  # (host_agents.Hosted.hosts), as Bernstein's.
+  input_hosts: true
 sandbox:
   workspace: none
+  # Its container mode (its default): Haskap's container daemon, rootless Podman in a
+  # sandbox of its own (harness.runtime.podman_engine), reached by its `docker`.
+  needs: [container-daemon]
   # Claude Code's own sign-in, for its agents on the Claude plan.
   signin: claude-code
+  # Its run inspector (the inspect entry point), opened by the person from the run's page while
+  # it runs (harness.ui.previews).
+  preview: true
 compute:
   local: true
   machine: true
-  # Its Headless CLI's esbuild and its TinyTeX are Linux x86-64 builds.
-  platforms: [linux-x64]
-  gpu: none
+  # Its Node, its Headless CLI's esbuild and its TinyTeX are pinned for Linux x86-64 and arm64
+  # (install.extra), and its agent image builds on either (its base image's index and Debian
+  # have both; drawio and Node are pinned for both). Not a Mac: it needs Haskap's container
+  # daemon (rootless Podman), which macOS cannot run natively.
+  platforms: [linux-x64, linux-arm64]
+  # Its GPU presets (container.gpu_count, AGENT_CONTAINER_GPUS): this computer's GPU when it
+  # has one, given to its jail (its nvidia-smi discovery) and to its container daemon, whose
+  # containers take it by Podman's own --gpus where the computer's NVIDIA container toolkit
+  # has written its CDI specs (harness.runtime.podman_engine); without one it runs on CPU.
+  gpu: optional
   memory_mb: 8192
 controls:
   pause: proxy-hold-and-stop
@@ -436,14 +553,114 @@ risk:
     - "Its agents write and run programs and evaluators in its sandbox; every shell command they run is checked first."
     - "Its literature search reaches only Semantic Scholar's and OpenAlex's APIs, through the run's way out, each connection recorded."
     - "The skills it writes for its agents are checked before they are offered, and offered read-only; each file is recorded with its sha256."
+graph:
+  rows:
+    - id: task
+      label: Task
+      steps:
+        - id: snapshot
+          kind: tool
+          label: Your task folder
+          note: task.md, evaluate.py, a seed program
+          does: >-
+            Copies your task folder (or the example you name) into its run folder: the brief,
+            the evaluator that scores a program, and the seed program it starts from.
+    - id: investigate
+      label: Investigate
+      steps:
+        - id: ideas
+          kind: agent
+          label: Propose an idea
+          note: Claude Code
+          does: Reads the task and what was tried so far, and proposes the next idea to test.
+        - id: experiment
+          kind: agent
+          label: Run the experiment
+          note: Claude Code
+          does: >-
+            Changes the program to try the idea and runs it, fixing what breaks along the way.
+    - id: evaluate
+      label: Evaluate
+      steps:
+        - id: score
+          kind: check
+          label: Evaluator
+          note: Your evaluate.py
+          does: >-
+            Scores the new program with the task's own evaluator; the best one so far is kept.
+            3 idea cycles by default ("ideas: N" sets it).
+    - id: ablate
+      label: Ablations
+      steps:
+        - id: variants
+          kind: agent
+          label: Baselines and ablations
+          note: 5 replications each
+          does: >-
+            Runs the winning program against baselines and against variants with one part
+            taken out, each several times, to show what its score comes from.
+    - id: posthoc
+      label: Analyses
+      steps:
+        - id: analyses
+          kind: agent
+          label: Post-hoc analyses
+          note: More evidence
+          does: Mines the run's results and programs for further evidence and figures.
+    - id: paper
+      label: Paper
+      steps:
+        - id: write
+          kind: agent
+          label: Write the paper
+          note: LaTeX, with references
+          when: 'Unless the task says "paper: off".'
+          when_tag: Paper on
+          does: >-
+            Writes the paper from the evidence, finding its references through Semantic
+            Scholar and OpenAlex.
+        - id: compile
+          kind: tool
+          label: Compile
+          note: pdflatex, bibtex
+          when: 'Unless the task says "paper: off".'
+          when_tag: Paper on
+          does: Builds paper.pdf with its pinned TeX, offline.
+        - id: audit
+          kind: check
+          label: Audit
+          note: Claims against evidence
+          when: 'Unless the task says "paper: off".'
+          when_tag: Paper on
+          does: >-
+            Checks the manuscript against the run's evidence and its references, and repairs
+            what fails (up to 10 rounds).
+  loops:
+    - {id: cycles, rows: [investigate, evaluate], label: "3 idea cycles by default"}
+    - {id: repairs, rows: [paper], label: "Up to 10 repair rounds"}
+  edges:
+    - {from: snapshot, to: ideas}
+    - {from: ideas, to: experiment}
+    - {from: experiment, to: score}
+    - {from: score, to: ideas, back: true, label: The next idea}
+    - {from: score, to: variants, label: After the last cycle}
+    - {from: variants, to: analyses}
+    - {from: analyses, to: write}
+    - {from: write, to: compile}
+    - {from: compile, to: audit}
+    - {from: audit, to: write, back: true, label: A repair}
+    - {from: audit, to: end, label: When it passes}
+# Where a note reaches it while it runs: through Haskap's proxy with its agents' next model
+# request; on the Claude plan, where Claude Code's own sign-in passes no proxy, with the answer of
+# its next command's check (its PreToolUse hook gives the note to the model).
+injection:
+  inside:
+    - id: before-command
+      at: hook
+      event: PreToolUse
+      tools: [Bash]
+      step: experiment
+      label: Before its agent's next command
+      carries: [note]
 tests:
   offline: [tests/entries/test_ai_scientist_adapter.py]
-# The one cell it does not support, on purpose (tests/entries/test_contract.py): its
-# Claude Code agents on the Claude plan, as Claude Code's own.
-exceptions:
-  - connection: claude_sub
-    compute: [machine]
-    reason: >-
-      Claude Code on the Claude plan uses Claude Code's own sign-in, and the plan's
-      rules let only that program on this computer hold it, so it never goes to a
-      machine. Use the Claude plan here, or another connection on a machine.

@@ -1,0 +1,5 @@
+# adapters/scientific_skills_adapter/envs/pathml-overrides.txt
+# Purpose: The packages of pathml.in published only as source, kept out of the wheel lock and built from their archives instead (pathml.builds).
+# Used by: maintainers, when a pin moves.
+python-javabridge ; sys_platform == "never"
+openslide-python ; sys_platform == "never"

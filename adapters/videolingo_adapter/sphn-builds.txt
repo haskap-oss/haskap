@@ -1,0 +1,20 @@
+# adapters/videolingo_adapter/sphn-builds.txt
+# Purpose: sphn 0.2.1 (MIT OR Apache-2.0, Laurent Mazare), the Rust extension Demucs reads and
+#   writes audio with, which publishes no Linux aarch64 wheel: on Linux arm64 its PyPI source
+#   archive, by its sha256, built into a wheel with maturin in the install's jail with no
+#   network (install.environments.sphn, harness.entries.py_source_build) on Rust 1.99.1 (the
+#   installation's rust/bin) and the pinned Zig as its C compiler and linker, and installed
+#   into the sphn layer over the main environment. Its crates are the ones its Cargo.lock names,
+#   each crates.io's own .crate pinned by the checksum that lock records (the manifest's
+#   install.extra), which Cargo reads as its only source of crates (CARGO_HOME's config.toml,
+#   made at install by install.builds). Its settings are the ones its own release workflow
+#   builds its Linux wheels with (.github/workflows/CI.yml: LIBOPUS_STATIC, OPUS_STATIC,
+#   LIBOPUS_NO_PKG, OPUS_NO_PKG: the Opus library it bundles, built and linked statically, as
+#   its x86-64 wheel has it), Cargo offline, CMake's own CMAKE_POLICY_VERSION_MINIMUM for that
+#   bundled Opus 1.3's cmake_minimum_required(VERSION 3.1), which CMake 4 refuses without it,
+#   and the cc crate's CRATE_CC_NO_DEFAULTS, with -fPIC (the one default flag a library linked
+#   into an extension module needs) given as CFLAGS: its defaults add clang's
+#   --target=aarch64-unknown-linux-gnu, which Zig's cc does not parse (the build is native;
+#   CMake gives Opus its optimisation and debug flags from the Release build type).
+# Used by: adapters/videolingo_adapter/manifest.yaml (install.environments.sphn.builds).
+https://files.pythonhosted.org/packages/b7/94/0957f866030d6071bcfd285977ff3652bacf85e663a634d3172cf47055a7/sphn-0.2.1.tar.gz --hash=sha256:3b19b1fece67d979d84080458bed545d1f55ddc5abac6ca5deae2672a184c7fe --env CARGO_HOME={install}/sphn-cargo --env CARGO_NET_OFFLINE=true --env LIBOPUS_STATIC=1 --env OPUS_STATIC=1 --env LIBOPUS_NO_PKG=1 --env OPUS_NO_PKG=1 --env CMAKE_POLICY_VERSION_MINIMUM=3.5 --env CRATE_CC_NO_DEFAULTS=1 --env CFLAGS=-fPIC

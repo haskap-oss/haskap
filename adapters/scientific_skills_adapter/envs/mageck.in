@@ -1,0 +1,7 @@
+# adapters/scientific_skills_adapter/envs/mageck.in
+# Purpose: mageck: MAGeCK 0.5.9.5 from its official SourceForge archive, as references/runtime.md installs it (Python 3.11, NumPy 1.26.4, SciPy 1.13.1; setuptools 69.5.1 builds it), with matplotlib for its plots; built from source in the install's jail (mageck.builds): mageck, its RRA and mageckGSEA programs compiled with the pinned Zig and the installation's GNU Make (build_path)
+#   Compiled: uv pip compile --python-version 3.11 --python-platform x86_64-manylinux_2_28 --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-06 mageck.in -o mageck.lock
+# Used by: maintainers, when a pin moves.
+numpy==1.26.4
+scipy==1.13.1
+matplotlib

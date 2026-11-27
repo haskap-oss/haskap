@@ -75,7 +75,7 @@ def test_godot_ai_is_a_sound_pack_on_claude_code_or_codex():
               "pyproject.toml"):
         assert (e.source_dir / f).is_file(), f
     assert 'version="4.4.1"' in (e.source_dir / "plugin/addons/godot_ai/plugin.cfg").read_text()
-    assert m.pack.hosts == ("claude-code", "codex") and packs.problems(e) == []
+    assert m.pack.hosts == ("claude-code", "codex", "opencode") and packs.problems(e) == []
     for host in m.pack.hosts:
         assert m.controls == registry.get(host).manifest.controls
     assert m.risk.tier == "R1" == m.pack.tier

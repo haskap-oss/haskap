@@ -128,7 +128,8 @@ def bounds(price, req: Request) -> tuple[int, float, float, float, int]:
     rates = price.rates_for(tokens)
     mine = (x.get("models") or {}).get(req.model) or {}
     rate_in = max(rates.input, float(mine.get("audio_input") or 0.0)) / 1e6
-    rate_out = max(rates.output, float(mine.get("image_output") or 0.0)) / 1e6
+    rate_out = max(rates.output, float(mine.get("image_output") or 0.0),
+                   float(mine.get("video_output") or 0.0)) / 1e6
     n = int(x.get("searches_per_request") or 5) if req.grounded else 0
     return tokens, rate_in, rate_out, search_price(req.model), n
 
@@ -170,7 +171,7 @@ def _by_modality(rows: Any) -> dict[str, int]:
 
 # Returns: What ``usage`` (usageMetadata) costs for ``model`` at text price ``price``: its
 #   input (audio at the audio rate, cached at the cache rate, at the tier its prompt reaches),
-#   its output and thinking at the output rate, and pictures it made at the picture rate.
+#   its output and thinking at the output rate, and pictures and video it made at their rates.
 def cost(price, model: str, usage: dict) -> float:
     prompt = int(usage.get("promptTokenCount") or 0)
     cached = int(usage.get("cachedContentTokenCount") or 0)
@@ -184,10 +185,12 @@ def cost(price, model: str, usage: dict) -> float:
     made = int(usage.get("candidatesTokenCount") or 0)
     image_out = outs.get("IMAGE", 0)
     image_rate = float(mine.get("image_output") or rates.output)
+    video_out = outs.get("VIDEO", 0)
+    video_rate = float(mine.get("video_output") or rates.output)
     thoughts = int(usage.get("thoughtsTokenCount") or 0)
     return (plain * rates.input + cached * rates.cache_read + audio_in * audio_rate
-            + (max(made - image_out, 0) + thoughts) * rates.output
-            + image_out * image_rate) / 1e6
+            + (max(made - image_out - video_out, 0) + thoughts) * rates.output
+            + image_out * image_rate + video_out * video_rate) / 1e6
 
 
 # Returns: (how many Google searches an answer ran, what they asked) from its candidates'
@@ -244,3 +247,74 @@ class StreamRead:
     def answer(self) -> dict:
         return {"usageMetadata": self.usage or {},
                 "candidates": [{"groundingMetadata": g} for g in self.grounding]}
+
+
+# ------------------------------------------------------------------ its other resources
+# Google's Interactions API (an interaction: a model's answer, Gemini's text-to-speech among
+# them, POST /<version>/interactions) and its Voices API (a designed voice and its sample, POST
+# /<version>/voices; listing and reading voices), as google-genai's client.interactions and
+# client.voices call them (godogen's speech and voice design). Making one is reserved at its
+# worst case and charged from the usage its answer reports; reading, listing, cancelling or
+# deleting one runs no model and costs nothing.
+RESOURCE = re.compile(r"^/(v1beta|v1|v1alpha)/(interactions|voices)"
+                      r"(?:/([A-Za-z0-9._-]{1,200}))?(:cancel)?$")
+# The most output tokens one made voice's sample is reserved at, beside its prompt.
+VOICE_SAMPLE_TOKENS = 4000
+# Text-to-speech output, reserved per character of the text it reads (well above speech's
+# rate of audio tokens per character).
+TTS_TOKENS_PER_CHAR = 8
+
+
+# Returns: (its kind, "interactions" or "voices"; the id it names, or ""; whether it cancels)
+#   of a path on one of these resources, or None for another path.
+def resource_of(path: str):
+    m = RESOURCE.match(path.split("?", 1)[0])
+    if not m:
+        return None
+    return m.group(2), m.group(3) or "", bool(m.group(4))
+
+
+# Returns: The text of every text part in ``value`` (a string, a part, or lists of them).
+def _texts(value: Any) -> str:
+    if isinstance(value, str):
+        return value
+    if isinstance(value, list):
+        return "\n".join(_texts(v) for v in value)
+    if isinstance(value, dict):
+        return "\n".join(_texts(v) for k, v in value.items()
+                         if k in ("text", "content", "input", "parts", "prompted"))
+    return ""
+
+
+# Returns: (its model, its input's characters, the most output tokens it is reserved at) of a
+#   made interaction or voice's request ``doc``.
+# Errors: GeminiError for a request that names no model.
+def made_bounds(kind: str, doc: dict) -> tuple[str, int, int]:
+    x = extras()
+    cap = int(x.get("default_max_output") or 65536)
+    if kind == "voices":
+        voice = doc.get("voice") if isinstance(doc.get("voice"), dict) else {}
+        model, chars = str(voice.get("model") or ""), len(_texts(voice.get("prompted")))
+        out = VOICE_SAMPLE_TOKENS + TTS_TOKENS_PER_CHAR * chars
+    else:
+        model, chars = str(doc.get("model") or ""), len(_texts(doc.get("input")))
+        cfg = doc.get("generation_config") or doc.get("generationConfig") or {}
+        asked = cfg.get("max_output_tokens") if isinstance(cfg, dict) else None
+        fmt = doc.get("response_format")
+        audio = isinstance(fmt, dict) and fmt.get("type") == "audio"
+        out = (int(asked) if isinstance(asked, int) and asked > 0
+               else 1000 + TTS_TOKENS_PER_CHAR * chars if audio else cap)
+    model = model.removeprefix("models/")
+    if not model:
+        raise GeminiError("it names no model")
+    return model, chars, min(out, cap)
+
+
+# Returns: (input tokens, output tokens with its thinking) of a made interaction's or voice's
+#   answer ``doc`` (its usage), or None when it reports none.
+def made_usage(doc: Any) -> tuple[int, int] | None:
+    u = doc.get("usage") if isinstance(doc, dict) else None
+    if not isinstance(u, dict):
+        return None
+    return (int(u.get("total_input_tokens") or 0),
+            int(u.get("total_output_tokens") or 0) + int(u.get("total_thought_tokens") or 0))

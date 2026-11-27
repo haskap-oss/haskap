@@ -1,0 +1,6485 @@
+{
+ "platform": "linux-arm64",
+ "suite": "sid",
+ "snapshot": "20261122T203011Z",
+ "base": {
+  "ref": "docker.io/library/debian",
+  "digest": "sha256:221cb1673dc474811ff69c5d40750ad1c7043b45df553072709a58328b6a156e",
+  "tag": "sid-20261123-slim"
+ },
+ "inrelease": {
+  "sha256": "3c6840386d80680ec7b4b586f55251d632317dd01d8480566c8c3ca7ff33de1c",
+  "signed": "gpgv against debian-archive-keyring 2025.1: \"Debian Archive Automatic Signing Key (12/bookworm) <ftpmaster@debian.org>\" \"Debian Archive Automatic Signing Key (13/trixie) <ftpmaster@debian.org>\""
+ },
+ "index": {
+  "main/binary-arm64/Packages.xz": "19ed29f177bb5150c6edd4ffb2c4e19191552313d654715e5b978e9669b52ef2",
+  "main/binary-all/Packages.xz": "4f20ef994921c115cbeac6db09bf04882b507a1b9fa60b963cca4ab1831a879c"
+ },
+ "roots": [
+  "melt",
+  "libmlt-data",
+  "ffmpeg",
+  "dumb-init",
+  "xvfb",
+  "xauth",
+  "libxkbcommon-x11-0",
+  "qt6-image-formats-plugins",
+  "frei0r-plugins",
+  "blepvco",
+  "blop",
+  "bs2b-ladspa",
+  "caps",
+  "cmt",
+  "csladspa",
+  "fil-plugins",
+  "mcp-plugins",
+  "omins",
+  "rev-plugins",
+  "ste-plugins",
+  "swh-plugins",
+  "tap-plugins",
+  "vco-plugins",
+  "wah-plugins",
+  "lsp-plugins-ladspa",
+  "dpf-plugins-ladspa",
+  "dpf-plugins-vst",
+  "lsp-plugins-vst",
+  "fonts-liberation",
+  "fonts-dejavu-core",
+  "ttf-bitstream-vera"
+ ],
+ "debs": [
+  {
+   "package": "blepvco",
+   "version": "0.1.0-5+b1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/b/blepvco/blepvco_0.1.0-5+b1_arm64.deb",
+   "sha256": "cc88513e5ad8956741d57fd10d44b7e36998a90f7a26d53044dd0bcc4a50a6d2",
+   "size": 62104
+  },
+  {
+   "package": "blop",
+   "version": "0.2.8-10+b1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/b/blop/blop_0.2.8-10+b1_arm64.deb",
+   "sha256": "f121254500909bbfe0d9d245635c375ed7c43c5f1092df939fc6a6fac4525ede",
+   "size": 580512
+  },
+  {
+   "package": "bs2b-ladspa",
+   "version": "0.9.1-4+b1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/b/bs2b-ladspa/bs2b-ladspa_0.9.1-4+b1_arm64.deb",
+   "sha256": "cd6a09ebe14fe484fb904f572b143716d961183f12c8f75f25da319a7d5de0ab",
+   "size": 7240
+  },
+  {
+   "package": "bubblewrap",
+   "version": "0.13.1-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/b/bubblewrap/bubblewrap_0.13.1-1_arm64.deb",
+   "sha256": "8fb89c2cc941e88349c23748b87acaff32a43fe1b308380a7bcc77309bd1ffe8",
+   "size": 53024
+  },
+  {
+   "package": "caps",
+   "version": "0.9.26-1+b2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/c/caps/caps_0.9.26-1+b2_arm64.deb",
+   "sha256": "cb91e68a36eca1ab0e3d54b5c72f45473b871b960603f5730f33c18896eed7cf",
+   "size": 211444
+  },
+  {
+   "package": "cmt",
+   "version": "1.18-2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/c/cmt/cmt_1.18-2_arm64.deb",
+   "sha256": "2c810e71d357fec38cc6e66c5e1131a0b9e4410c774ba59d2c9ca56a54f3d53d",
+   "size": 46284
+  },
+  {
+   "package": "csladspa",
+   "version": "1:6.11.1-1.1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/c/csladspa/csladspa_6.11.1-1.1_arm64.deb",
+   "sha256": "2edb6eb4c01537eabec784e600bdd8c8cbebaf57027d779bd130a2a5e07a4810",
+   "size": 20068
+  },
+  {
+   "package": "csound-data",
+   "version": "1:6.18.1+dfsg-6",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/c/csound/csound-data_6.18.1+dfsg-6_all.deb",
+   "sha256": "321260dcfc46eefea35311b1110e77853b588d0fe7bdb56a3bee076dcdb005d5",
+   "size": 1457312
+  },
+  {
+   "package": "csound-soundfont",
+   "version": "1:6.18.1+dfsg-6",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/c/csound/csound-soundfont_6.18.1+dfsg-6_all.deb",
+   "sha256": "a758049b5cf28000282871d1ef753d4b57dd41990acad9b2fac8ae411bea092d",
+   "size": 3734568
+  },
+  {
+   "package": "dirmngr",
+   "version": "2.4.9-8",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/g/gnupg2/dirmngr_2.4.9-8_arm64.deb",
+   "sha256": "a1c0b432223b00a1033f7ae7508b38d87db61883cfc581c028b5d1b70c77276a",
+   "size": 352864
+  },
+  {
+   "package": "dpf-plugins-common",
+   "version": "1.7+ds1-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/d/dpf-plugins/dpf-plugins-common_1.7+ds1-1_arm64.deb",
+   "sha256": "15f43b7d71ca84451a8b48cd1632a9bf67db0e02fb129638ea705fd7d318b7f3",
+   "size": 1388796
+  },
+  {
+   "package": "dpf-plugins-ladspa",
+   "version": "1.7+ds1-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/d/dpf-plugins/dpf-plugins-ladspa_1.7+ds1-1_arm64.deb",
+   "sha256": "4283a219b3a7d3033b2098c6635b6721f2e3b9e9b454686db73593c4b5ed80c9",
+   "size": 73232
+  },
+  {
+   "package": "dpf-plugins-vst",
+   "version": "1.7+ds1-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/d/dpf-plugins/dpf-plugins-vst_1.7+ds1-1_arm64.deb",
+   "sha256": "c42200774d0e94d13f312a3fc61f3d08bf01d3030ccb67e59b2b1367e30a9f7a",
+   "size": 1403824
+  },
+  {
+   "package": "dumb-init",
+   "version": "1.2.5-3.1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/d/dumb-init/dumb-init_1.2.5-3.1_arm64.deb",
+   "sha256": "f6166aec01fdc53531cb2b185c460345a2d735e2ca52a2e1d96b0e3011d3b3d3",
+   "size": 13820
+  },
+  {
+   "package": "ffmpeg",
+   "version": "7:9.0.2-6+b1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/f/ffmpeg/ffmpeg_9.0.2-6+b1_arm64.deb",
+   "sha256": "95fa0900b12d85cd6aace74febf93ebbff766c2fc1d4ab854f168dfefceba8b5",
+   "size": 1679216
+  },
+  {
+   "package": "fil-plugins",
+   "version": "0.3.0-7+b2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/f/fil-plugins/fil-plugins_0.3.0-7+b2_arm64.deb",
+   "sha256": "c37587284b2075a82f2faaffc328f2d43ea18df4a6b3e31ec48c4322deee896c",
+   "size": 8384
+  },
+  {
+   "package": "fontconfig",
+   "version": "2.17.1-5",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/f/fontconfig/fontconfig_2.17.1-5_arm64.deb",
+   "sha256": "1d7fd582950f3031ffd8dcd032ece525af387c5c2cf7a74a52daf2662a485dba",
+   "size": 191036
+  },
+  {
+   "package": "fontconfig-config",
+   "version": "2.17.1-5",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/f/fontconfig/fontconfig-config_2.17.1-5_arm64.deb",
+   "sha256": "8950a4836c8be844decd41a356015bd2ad8fcc91d30dd5f98c09959a8269f84e",
+   "size": 56060
+  },
+  {
+   "package": "fonts-dejavu-core",
+   "version": "2.37-9",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/f/fonts-dejavu/fonts-dejavu-core_2.37-9_all.deb",
+   "sha256": "b86ec13576ccf766f7066e783cf06ebd7af955d22276ccceac41b7ffefdcf8eb",
+   "size": 840032
+  },
+  {
+   "package": "fonts-dejavu-mono",
+   "version": "2.37-9",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/f/fonts-dejavu/fonts-dejavu-mono_2.37-9_all.deb",
+   "sha256": "156a3e2e83f094f8aa1248433e92833ddcfdf12f0392497fbe127170a2dd19cf",
+   "size": 487948
+  },
+  {
+   "package": "fonts-liberation",
+   "version": "1:2.1.5-3",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/f/fonts-liberation/fonts-liberation_2.1.5-3_all.deb",
+   "sha256": "3d5c47480067b9615f6bf9b0eda6eefcab9d837af609827015445e8e759b5b8c",
+   "size": 1475396
+  },
+  {
+   "package": "frei0r-plugins",
+   "version": "3.7.1-2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/f/frei0r/frei0r-plugins_3.7.1-2_arm64.deb",
+   "sha256": "48dcdb17767ef6c3c2bf7a44f98c06480879b41f037d303e199710745b9444de",
+   "size": 484712
+  },
+  {
+   "package": "gdal-data",
+   "version": "3.13.3+dfsg-2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/g/gdal/gdal-data_3.13.3+dfsg-2_all.deb",
+   "sha256": "e08cec4bf33ae977ee59e15db18480054e1995aec96f68f3a9a862696656b73b",
+   "size": 462740
+  },
+  {
+   "package": "gdal-plugins",
+   "version": "3.13.3+dfsg-2+b3",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/g/gdal/gdal-plugins_3.13.3+dfsg-2+b3_arm64.deb",
+   "sha256": "b9ea1fc0ed4a1051ce5726c75391026a68f8ccda244596c4f5db83842ceb0ff7",
+   "size": 233028
+  },
+  {
+   "package": "glycin-loaders",
+   "version": "2.2.3+ds-1+b1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/g/glycin/glycin-loaders_2.2.3+ds-1+b1_arm64.deb",
+   "sha256": "57b75eab201f6b795a967520b3173dd482a9c240d837770b89adfb8c2956ce07",
+   "size": 2677268
+  },
+  {
+   "package": "glycin-thumbnailers",
+   "version": "2.2.3+ds-1+b1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/g/glycin/glycin-thumbnailers_2.2.3+ds-1+b1_arm64.deb",
+   "sha256": "05ec960db086f112d641e7e37afbe3fff64815598eeeb9d3875aa77414aab6e4",
+   "size": 184888
+  },
+  {
+   "package": "gnupg",
+   "version": "2.4.9-8",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/g/gnupg2/gnupg_2.4.9-8_all.deb",
+   "sha256": "bdf99fef596facabe030de147a66da8ce4251025638f9f613cf2daad55cca09d",
+   "size": 415264
+  },
+  {
+   "package": "gnupg-l10n",
+   "version": "2.4.9-8",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/g/gnupg2/gnupg-l10n_2.4.9-8_all.deb",
+   "sha256": "86ae7275930c6b044531ae320a0b995f8c4edf6c7ab54724e883cbef3bcf9c3c",
+   "size": 748544
+  },
+  {
+   "package": "gpg",
+   "version": "2.4.9-8",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/g/gnupg2/gpg_2.4.9-8_arm64.deb",
+   "sha256": "2df9843dc34440f460e6c96d45a1581ffadd5f764b5dbd93fa626ee2e693b7fc",
+   "size": 567744
+  },
+  {
+   "package": "gpg-agent",
+   "version": "2.4.9-8",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/g/gnupg2/gpg-agent_2.4.9-8_arm64.deb",
+   "sha256": "dc062257e27eab2b9a710b584e2fd563fb35ab58649b723ecf3e0f31d11a6d7e",
+   "size": 245056
+  },
+  {
+   "package": "gpgconf",
+   "version": "2.4.9-8",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/g/gnupg2/gpgconf_2.4.9-8_arm64.deb",
+   "sha256": "4558a4c670ef68003673183946d8c04d4c35a24a7c5d5513b700a5e9f2094cf4",
+   "size": 118144
+  },
+  {
+   "package": "gpgsm",
+   "version": "2.4.9-8",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/g/gnupg2/gpgsm_2.4.9-8_arm64.deb",
+   "sha256": "785557a371e5ab52f6d792a0a1d81f31fa62e3ba8d9d2f016ef34f9f3eff4920",
+   "size": 245588
+  },
+  {
+   "package": "libabsl20260526",
+   "version": "20260526.0-2+b1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/a/abseil/libabsl20260526_20260526.0-2+b1_arm64.deb",
+   "sha256": "e0c517dcc7de766f370348a01f5216bf994f8c84dc4b625c17aba5c1bbacd608",
+   "size": 509112
+  },
+  {
+   "package": "libaec0",
+   "version": "1.1.8-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/liba/libaec/libaec0_1.1.8-1_arm64.deb",
+   "sha256": "86f8249416bf514c250dad7f541000c2db87c2e3890b09a86a5535ff18c74db5",
+   "size": 21472
+  },
+  {
+   "package": "libaom3",
+   "version": "3.14.1-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/a/aom/libaom3_3.14.1-1_arm64.deb",
+   "sha256": "819c12668b350aeaa407afc5a3dabf412be25ca27135c8dd7a2ed1658d25e591",
+   "size": 1663916
+  },
+  {
+   "package": "libarchive13t64",
+   "version": "3.8.11-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/liba/libarchive/libarchive13t64_3.8.11-1_arm64.deb",
+   "sha256": "58a4e25f6a7e0d8cd14409fa7e0c610252f38ab1cea6c46de611e5bca6a5d9cf",
+   "size": 332748
+  },
+  {
+   "package": "libarmadillo15",
+   "version": "1:15.6.2+dfsg-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/a/armadillo/libarmadillo15_15.6.2+dfsg-1_arm64.deb",
+   "sha256": "838446cf7411a8d7925c2bc0477a637d1fe71b509a57ad9796c218bb649d292a",
+   "size": 106204
+  },
+  {
+   "package": "libarpack2t64",
+   "version": "3.9.1-6+b2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/a/arpack/libarpack2t64_3.9.1-6+b2_arm64.deb",
+   "sha256": "a12e06ab07c786e257d14a75e978a6aeeb7f9058e9c6786fa66e0a6da53fdb28",
+   "size": 81708
+  },
+  {
+   "package": "libasound2-data",
+   "version": "1.2.16.1-2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/a/alsa-lib/libasound2-data_1.2.16.1-2_all.deb",
+   "sha256": "7983ec78dc65f53be74cc87dd27aa02a7f0b38ff6e832d3a44a08b1270eabd6c",
+   "size": 19432
+  },
+  {
+   "package": "libasound2t64",
+   "version": "1.2.16.1-2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/a/alsa-lib/libasound2t64_1.2.16.1-2_arm64.deb",
+   "sha256": "a1e6486997b04d2dd8cd919b0bba60b00cdc755ff0ee3e75fd015314bd2f9393",
+   "size": 346904
+  },
+  {
+   "package": "libass9",
+   "version": "1:0.17.5-1+b1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/liba/libass/libass9_0.17.5-1+b1_arm64.deb",
+   "sha256": "92f582b13cc34a2d8b1658e7edf082b5bad9331bff1d611eb368f97e5b8cacd2",
+   "size": 100496
+  },
+  {
+   "package": "libassuan9",
+   "version": "3.0.2-2+b2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/liba/libassuan/libassuan9_3.0.2-2+b2_arm64.deb",
+   "sha256": "c45e49708ebc5e78597fb04a1d9639cdefc2469514ce8a3696ddfe221b64e92f",
+   "size": 57628
+  },
+  {
+   "package": "libasyncns0",
+   "version": "0.8-8",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/liba/libasyncns/libasyncns0_0.8-8_arm64.deb",
+   "sha256": "4f3409de40c06bd1e33191566c68477c8ad62f27fa03b73e19c8bfa587b1d077",
+   "size": 11828
+  },
+  {
+   "package": "libatomic1",
+   "version": "16.2.0-5",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/g/gcc-16/libatomic1_16.2.0-5_arm64.deb",
+   "sha256": "b7a5198ed9f0847abf6d3947fd120d7ca1c2e69e69340cbc8a18fd0970826b2e",
+   "size": 9796
+  },
+  {
+   "package": "libavc1394-0",
+   "version": "0.5.4-6",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/liba/libavc1394/libavc1394-0_0.5.4-6_arm64.deb",
+   "sha256": "af6aecac513c29adad0caecfae6a14e51695e49aab89c83086c2beaaeb495ab4",
+   "size": 17708
+  },
+  {
+   "package": "libavcodec63",
+   "version": "7:9.0.2-6+b1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/f/ffmpeg/libavcodec63_9.0.2-6+b1_arm64.deb",
+   "sha256": "d8ec4df49e3e158a51624ab59fbdafac2147187d12dc3c13ee285567c6d59bda",
+   "size": 6906092
+  },
+  {
+   "package": "libavdevice63",
+   "version": "7:9.0.2-6+b1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/f/ffmpeg/libavdevice63_9.0.2-6+b1_arm64.deb",
+   "sha256": "218adee6659b98d47a72a25ff1f96886d9f903e784510773f4a5de7523681d5e",
+   "size": 101484
+  },
+  {
+   "package": "libavfilter12",
+   "version": "7:9.0.2-6+b1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/f/ffmpeg/libavfilter12_9.0.2-6+b1_arm64.deb",
+   "sha256": "2a98d9b43e680d579b8b0c7bb00c9518d367af87215bec8844b0fb4aee8fdf94",
+   "size": 2092652
+  },
+  {
+   "package": "libavformat63",
+   "version": "7:9.0.2-6+b1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/f/ffmpeg/libavformat63_9.0.2-6+b1_arm64.deb",
+   "sha256": "f39e183cf2fe7be0cb85344d1571e982c396c7eb41146c5d9d88a702b0ff6032",
+   "size": 1212148
+  },
+  {
+   "package": "libavif16",
+   "version": "1.4.2-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/liba/libavif/libavif16_1.4.2-1_arm64.deb",
+   "sha256": "71ed1b1d7bc2baea13422f8bb7fc183367995d1377ee8a40810f1df4cb914116",
+   "size": 135476
+  },
+  {
+   "package": "libavutil61",
+   "version": "7:9.0.2-6+b1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/f/ffmpeg/libavutil61_9.0.2-6+b1_arm64.deb",
+   "sha256": "15653dacbe30ecf91d90e123c7a638801fdde543d8058eb1a6b35bc8f119cf2a",
+   "size": 410800
+  },
+  {
+   "package": "libb2-1",
+   "version": "0.98.1-1.1+b3",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libb/libb2/libb2-1_0.98.1-1.1+b3_arm64.deb",
+   "sha256": "3944c3b259c95fe130db8e7cf9935b78f7408e879555bac3af60cd0910808b62",
+   "size": 17356
+  },
+  {
+   "package": "libblas3",
+   "version": "3.12.1-9",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/l/lapack/libblas3_3.12.1-9_arm64.deb",
+   "sha256": "ba03fe0e811f3c8d55f26c39c3ec384f9569134e21897658b40784b86614e24d",
+   "size": 122332
+  },
+  {
+   "package": "libblosc1",
+   "version": "1.21.7+ds-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/c/c-blosc/libblosc1_1.21.7+ds-1_arm64.deb",
+   "sha256": "e9737972e456257dee50131eba4df2a906dc350f0bada0ccbdf9972a9646878b",
+   "size": 38716
+  },
+  {
+   "package": "libbluray4",
+   "version": "1:1.5.0-3",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libb/libbluray/libbluray4_1.5.0-3_arm64.deb",
+   "sha256": "de868d4d22994f6e18af08816be4e37e38f8b627bba5131d295a5567ccce8576",
+   "size": 119644
+  },
+  {
+   "package": "libbrotli1",
+   "version": "1.2.0-4.1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/b/brotli/libbrotli1_1.2.0-4.1_arm64.deb",
+   "sha256": "ff90055f0c42dc39fdf8f12d7f68c7da32da2ec90d0a49eb39e80b764988ee02",
+   "size": 292008
+  },
+  {
+   "package": "libbs2b0",
+   "version": "3.1.0+dfsg-8+b2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libb/libbs2b/libbs2b0_3.1.0+dfsg-8+b2_arm64.deb",
+   "sha256": "ee561f474955734723bb13550dfd699eb945ad2425caf1f28085bb0bd747ff47",
+   "size": 11524
+  },
+  {
+   "package": "libcairo-gobject2",
+   "version": "1.18.6-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/c/cairo/libcairo-gobject2_1.18.6-1_arm64.deb",
+   "sha256": "dd690df242a08c41b408759c52a6a7d368a29cd83a8afb4225e833feaa5dd6c2",
+   "size": 18868
+  },
+  {
+   "package": "libcairo2",
+   "version": "1.18.6-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/c/cairo/libcairo2_1.18.6-1_arm64.deb",
+   "sha256": "9940fc46419570f3c112f991c9ec81fb3f85cbce1b38e00202cc15da6bd6135a",
+   "size": 582892
+  },
+  {
+   "package": "libcbor0.10",
+   "version": "0.10.2-2.2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libc/libcbor/libcbor0.10_0.10.2-2.2_arm64.deb",
+   "sha256": "4fc52990f4c62768abb246ab29b706c9f70e63c953531dc9e9cd5d7a5a9476df",
+   "size": 27124
+  },
+  {
+   "package": "libcdio-cdda2t64",
+   "version": "10.2+2.0.2-2+b2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libc/libcdio-paranoia/libcdio-cdda2t64_10.2+2.0.2-2+b2_arm64.deb",
+   "sha256": "d5e9ca55d83cb3b51c8fa1d91ce392949220a19e504db202c28169bffefc9ab8",
+   "size": 17224
+  },
+  {
+   "package": "libcdio-paranoia2t64",
+   "version": "10.2+2.0.2-2+b2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libc/libcdio-paranoia/libcdio-paranoia2t64_10.2+2.0.2-2+b2_arm64.deb",
+   "sha256": "8e66eaee2d8d265b4f316deca6295beedf86cdad521a12644700ffefc7148b9b",
+   "size": 16508
+  },
+  {
+   "package": "libcdio19t64",
+   "version": "2.2.0-4.1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libc/libcdio/libcdio19t64_2.2.0-4.1_arm64.deb",
+   "sha256": "cd5fe62d28b103f961e893e437100f85abfc901f655ff3a0988d9c80e3c75d0c",
+   "size": 58920
+  },
+  {
+   "package": "libcfitsio10t64",
+   "version": "4.7.0-2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/c/cfitsio/libcfitsio10t64_4.7.0-2_arm64.deb",
+   "sha256": "cea853bb233629235a7bd4dc96d1feb0293ac772aacbb108b3badad5b7abce54",
+   "size": 520088
+  },
+  {
+   "package": "libcharls2",
+   "version": "2.4.5-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/c/charls/libcharls2_2.4.5-1_arm64.deb",
+   "sha256": "0ce54dfd7ed0ea9072fc0b40ccf241de9a6847ab9e241a6a25c1a5a1ac64c61c",
+   "size": 81968
+  },
+  {
+   "package": "libchromaprint1",
+   "version": "1.6.2-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/c/chromaprint/libchromaprint1_1.6.2-1_arm64.deb",
+   "sha256": "0eeed62b40f5eab104524c8cc498ba52d432515cb761d0f7edcdc7edbf3edc5c",
+   "size": 40244
+  },
+  {
+   "package": "libcjson1",
+   "version": "1.7.19-2+b1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/c/cjson/libcjson1_1.7.19-2+b1_arm64.deb",
+   "sha256": "50d88d8709013944351cab38ca848f3bedf7ce7908d79724557918ffc68957c4",
+   "size": 29060
+  },
+  {
+   "package": "libcodec2-1.2",
+   "version": "1.2.0-5",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/c/codec2/libcodec2-1.2_1.2.0-5_arm64.deb",
+   "sha256": "ec6b415be7993e38e60a0151cc637956ecee626b021a02e6ce21e20bd109ca86",
+   "size": 8165848
+  },
+  {
+   "package": "libcom-err2",
+   "version": "1.47.4-1+b3",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/e/e2fsprogs/libcom-err2_1.47.4-1+b3_arm64.deb",
+   "sha256": "2fdb9932e6c83609ec2050f8b15b57b5f093924b0912c3bcd3c8c185cad8c17f",
+   "size": 19428
+  },
+  {
+   "package": "libcsound64-6.0",
+   "version": "1:6.18.1+dfsg-6+b2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/c/csound/libcsound64-6.0_6.18.1+dfsg-6+b2_arm64.deb",
+   "sha256": "3082a2f87075a6e67a5cf591d5fe76e06ec1db7a6fa44778481c1a7d7df96d85",
+   "size": 1265080
+  },
+  {
+   "package": "libcurl4-gnutls",
+   "version": "8.24.0~rc1-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/c/curl/libcurl4-gnutls_8.24.0~rc1-1_arm64.deb",
+   "sha256": "3f0206dcf0c759a8144ac1714445921dbbbfa76310d5501213ac5b859b8e2a67",
+   "size": 400108
+  },
+  {
+   "package": "libcurl4t64",
+   "version": "8.24.0~rc1-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/c/curl/libcurl4t64_8.24.0~rc1-1_arm64.deb",
+   "sha256": "c28b56a3428be3291f2f890d2858f23e4b8e0f3d4b243f5d09b645efa2258cd8",
+   "size": 403828
+  },
+  {
+   "package": "libdatrie1",
+   "version": "0.2.14-2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libd/libdatrie/libdatrie1_0.2.14-2_arm64.deb",
+   "sha256": "20d866aaab784c154da699dfdefafb6b1ac17c4efc4ebddfc29d07e6400fbb70",
+   "size": 38408
+  },
+  {
+   "package": "libdav1d7",
+   "version": "1.5.4-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/d/dav1d/libdav1d7_1.5.4-1_arm64.deb",
+   "sha256": "e19de2b1fbda93e7a93e44cf0c783eef1f5d309aa034c53d15c79819c7a611d9",
+   "size": 265884
+  },
+  {
+   "package": "libdbus-1-3",
+   "version": "1.16.4-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/d/dbus/libdbus-1-3_1.16.4-1_arm64.deb",
+   "sha256": "a9ea354dc91cc74203b1aed7e4209af6ff4cb80fd86e8b09785a289c508ad94e",
+   "size": 166940
+  },
+  {
+   "package": "libdc1394-25",
+   "version": "2.2.6-6+b2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libd/libdc1394/libdc1394-25_2.2.6-6+b2_arm64.deb",
+   "sha256": "bc1a9e2437170831b2e0a5fd0b5846dd35f84b18eca68407919410ba146cfac3",
+   "size": 107956
+  },
+  {
+   "package": "libde265-0",
+   "version": "1.1.3-1+b1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libd/libde265/libde265-0_1.1.3-1+b1_arm64.deb",
+   "sha256": "cac60078299b8fee2a43bcfc043026d5f6ecdd0a681bdbbe4b3e913523bb0a06",
+   "size": 160360
+  },
+  {
+   "package": "libdecor-0-0",
+   "version": "0.2.5-1+b1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libd/libdecor-0/libdecor-0-0_0.2.5-1+b1_arm64.deb",
+   "sha256": "e19d88e5b296fe3806c9f3efe63961ced2de7ebe035158020c7952e14fc3750c",
+   "size": 15464
+  },
+  {
+   "package": "libdeflate0",
+   "version": "1.25-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libd/libdeflate/libdeflate0_1.25-1_arm64.deb",
+   "sha256": "787599d06707e3fc7fc18b5e4cfc24c34afe6433762f0fe740bb15414f4faf15",
+   "size": 41364
+  },
+  {
+   "package": "libdouble-conversion3",
+   "version": "3.4.0-1+b1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/d/double-conversion/libdouble-conversion3_3.4.0-1+b1_arm64.deb",
+   "sha256": "7684ff1eff37b67db578ebb70d9fdad7fdf3f311bfeced5f1b8631d7528e13f4",
+   "size": 36768
+  },
+  {
+   "package": "libdovi3",
+   "version": "3.4.0-2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/r/rust-dolby-vision/libdovi3_3.4.0-2_arm64.deb",
+   "sha256": "f5460bc5f696e73ba3b6a5e544e3d6bbdfdb5a91bbcb53a927b8c5f6e31d0e05",
+   "size": 270312
+  },
+  {
+   "package": "libdrm-amdgpu1",
+   "version": "2.4.134-3",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libd/libdrm/libdrm-amdgpu1_2.4.134-3_arm64.deb",
+   "sha256": "fabe0d8d121f4580416282188e53e8ebf1db72c40cc8d4c6fcbae5066c53ff89",
+   "size": 22096
+  },
+  {
+   "package": "libdrm-common",
+   "version": "2.4.134-3",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libd/libdrm/libdrm-common_2.4.134-3_all.deb",
+   "sha256": "89127ee70fd643f0f1c1fe294bfda51315ea4e92234500211f9956351706363f",
+   "size": 7860
+  },
+  {
+   "package": "libdrm2",
+   "version": "2.4.134-3",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libd/libdrm/libdrm2_2.4.134-3_arm64.deb",
+   "sha256": "1df69d19f0b01148abbd589e80db5b4aa39bf4e0b9409ca1b3fa458acea2baa0",
+   "size": 37084
+  },
+  {
+   "package": "libduktape207",
+   "version": "2.7.0-2+b3",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/d/duktape/libduktape207_2.7.0-2+b3_arm64.deb",
+   "sha256": "c88f4dcc671af75380b74911fbd5f68799813538b1eba35dce5cdcf7ca9990e2",
+   "size": 126344
+  },
+  {
+   "package": "libdvdnav4",
+   "version": "7.0.0-2+b1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libd/libdvdnav/libdvdnav4_7.0.0-2+b1_arm64.deb",
+   "sha256": "b14367b200ceb19cb6775255d2fe938d0921b947509450294ae2f897c042e75c",
+   "size": 40968
+  },
+  {
+   "package": "libdvdread8t64",
+   "version": "7.1.1-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libd/libdvdread/libdvdread8t64_7.1.1-1_arm64.deb",
+   "sha256": "990bb4ad12d2d2b596ef9c8df41863fc56adfd68ee7dbb9b09a7011534c0f23d",
+   "size": 59072
+  },
+  {
+   "package": "libebur128-1",
+   "version": "1.2.6-2+b2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libe/libebur128/libebur128-1_1.2.6-2+b2_arm64.deb",
+   "sha256": "7df1e37f705bcd508d6d21731c475e9db4d1971ac5653f5c7738473bb9b2e51b",
+   "size": 14676
+  },
+  {
+   "package": "libedit2",
+   "version": "3.1-20260512-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libe/libedit/libedit2_3.1-20260512-1_arm64.deb",
+   "sha256": "fa75fe1893a77cc4473945158fc186d96bcb4b32e517e1e3dc633e0b760c2d12",
+   "size": 88296
+  },
+  {
+   "package": "libegl-mesa0",
+   "version": "26.2.6-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/m/mesa/libegl-mesa0_26.2.6-1_arm64.deb",
+   "sha256": "22f6576000a6fc69679c52e0289ee362948083f06fd6d797115089ecd6b9cb62",
+   "size": 117432
+  },
+  {
+   "package": "libegl1",
+   "version": "1.7.0-3+b1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libg/libglvnd/libegl1_1.7.0-3+b1_arm64.deb",
+   "sha256": "31f34f7f8759435361bf58393eb43cb302cc374ab2f79a22455ed2fe7b1bc2c1",
+   "size": 33244
+  },
+  {
+   "package": "libelf1t64",
+   "version": "0.196-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/e/elfutils/libelf1t64_0.196-1_arm64.deb",
+   "sha256": "ead8a1244824d982ce51fb82be4904312d5dc44ddc157e589def58c257738476",
+   "size": 57868
+  },
+  {
+   "package": "libepoxy0",
+   "version": "1.5.10-2+b2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libe/libepoxy/libepoxy0_1.5.10-2+b2_arm64.deb",
+   "sha256": "1405c46f90c12e32dff833cabb555400816cac89bc8708ae59e3fb37e06343a1",
+   "size": 201504
+  },
+  {
+   "package": "libevdev2",
+   "version": "1.14.0+dfsg-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libe/libevdev/libevdev2_1.14.0+dfsg-1_arm64.deb",
+   "sha256": "185466bc935daa4cdeff7026f2722476763d85e3ea85464263a4e8f443caa016",
+   "size": 30524
+  },
+  {
+   "package": "libexif12",
+   "version": "0.6.26-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libe/libexif/libexif12_0.6.26-1_arm64.deb",
+   "sha256": "ff8e4f6eac3590cccc2fdfe958448cf93bbcd91abc62ac58e2aae1a5e4212d17",
+   "size": 448276
+  },
+  {
+   "package": "libexpat1",
+   "version": "2.10.0-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/e/expat/libexpat1_2.10.0-1_arm64.deb",
+   "sha256": "85b512bb1342e2321c468d89476beba4b2077d75b3fb48348334408679e408d5",
+   "size": 118896
+  },
+  {
+   "package": "libffi8",
+   "version": "3.8.0-2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libf/libffi/libffi8_3.8.0-2_arm64.deb",
+   "sha256": "b6e6930ad3b9423237fb64bcf5fb65fdd36890613b7f083094fcf16041c5e851",
+   "size": 25888
+  },
+  {
+   "package": "libfftw3-double3",
+   "version": "3.3.11-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/f/fftw3/libfftw3-double3_3.3.11-1_arm64.deb",
+   "sha256": "79e601b3667f4bef78e9420d6296f6cdb5934fd62a4465283d8def14257b4955",
+   "size": 298044
+  },
+  {
+   "package": "libfftw3-single3",
+   "version": "3.3.11-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/f/fftw3/libfftw3-single3_3.3.11-1_arm64.deb",
+   "sha256": "f7fd3980c1c261170453820852a1fe9e5c7f4b54529e94072ef41d8e33fb0ce1",
+   "size": 458504
+  },
+  {
+   "package": "libfido2-1",
+   "version": "1.17.0-2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libf/libfido2/libfido2-1_1.17.0-2_arm64.deb",
+   "sha256": "25abd150187363518c15ec50b0be0fd9c7a58a8fbdf146a7daab31980568ff92",
+   "size": 74496
+  },
+  {
+   "package": "libflac14",
+   "version": "1.5.0+ds-5+b1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/f/flac/libflac14_1.5.0+ds-5+b1_arm64.deb",
+   "sha256": "4f56e8740b64e44e30fedcf9fa230616469ab25c246231654584668eb21aa950",
+   "size": 152276
+  },
+  {
+   "package": "libflite1",
+   "version": "2.2-7+b2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/f/flite/libflite1_2.2-7+b2_arm64.deb",
+   "sha256": "5ee03c44883f2b7c0d77b42473b3c526b80cfdb5860d2fd1cbb63974de1b65b6",
+   "size": 12815944
+  },
+  {
+   "package": "libfontconfig1",
+   "version": "2.17.1-5",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/f/fontconfig/libfontconfig1_2.17.1-5_arm64.deb",
+   "sha256": "a060fc66af0e596961062323435219b54b7a6c0eb629d0baf0b29512431c920f",
+   "size": 125280
+  },
+  {
+   "package": "libfontenc1",
+   "version": "1:1.1.10-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libf/libfontenc/libfontenc1_1.1.10-1_arm64.deb",
+   "sha256": "8608dfc02021caac01f78faf40452021ed88b23108ac6df6d341f17923288c1f",
+   "size": 22148
+  },
+  {
+   "package": "libfreetype6",
+   "version": "2.15.0+dfsg-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/f/freetype/libfreetype6_2.15.0+dfsg-1_arm64.deb",
+   "sha256": "3d709de16d409e0164b0d20453ad209f00035cf0435afb74dde23cd69d8cadaf",
+   "size": 488500
+  },
+  {
+   "package": "libfreexl1",
+   "version": "2.0.0-1+b4",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/f/freexl/libfreexl1_2.0.0-1+b4_arm64.deb",
+   "sha256": "0affa53dd72a4c9be2c85ac0bd10bfc713417498ed4457d0e0e268448221ff00",
+   "size": 38412
+  },
+  {
+   "package": "libfribidi0",
+   "version": "1.0.16-5+b1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/f/fribidi/libfribidi0_1.0.16-5+b1_arm64.deb",
+   "sha256": "88defb3c6c3edcef1010083fe225402446337df98e338170a6c7b3c9cdfcfcef",
+   "size": 26112
+  },
+  {
+   "package": "libfyba0t64",
+   "version": "4.1.1-11+b2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/f/fyba/libfyba0t64_4.1.1-11+b2_arm64.deb",
+   "sha256": "1f6f287fd18bc89d2e7c81927f41c4c389efc790ef2bdb326c212c3b20440b0b",
+   "size": 104716
+  },
+  {
+   "package": "libgav1-2",
+   "version": "0.20.0-2+b2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libg/libgav1/libgav1-2_0.20.0-2+b2_arm64.deb",
+   "sha256": "2f03ffaebadcabac9832c38ab62c0d147c913f9b371d53aa6cbc0498d0faea9b",
+   "size": 468488
+  },
+  {
+   "package": "libgavl3",
+   "version": "2.0.1-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/g/gavl/libgavl3_2.0.1-1_arm64.deb",
+   "sha256": "0009f20c7519081b44fd855a4a59f39db287589c64fa7e791682584a8f218f5a",
+   "size": 3375948
+  },
+  {
+   "package": "libgbm1",
+   "version": "26.2.6-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/m/mesa/libgbm1_26.2.6-1_arm64.deb",
+   "sha256": "0ba69c68e3851d69d3248e62c08c0fe421b53885682e50d4af6e95290b0f52df",
+   "size": 47660
+  },
+  {
+   "package": "libgcrypt20",
+   "version": "1.12.4-2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libg/libgcrypt20/libgcrypt20_1.12.4-2_arm64.deb",
+   "sha256": "1088e817d6ec9cb6f04077cd5e83d37fc4ca34e960e46a945a2b98b8afa0e947",
+   "size": 803592
+  },
+  {
+   "package": "libgdal39",
+   "version": "3.13.3+dfsg-2+b3",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/g/gdal/libgdal39_3.13.3+dfsg-2+b3_arm64.deb",
+   "sha256": "14b7a866f51a7a60e165a7d5928e3772e979c09e8c5418eb993865934a49a579",
+   "size": 10079164
+  },
+  {
+   "package": "libgdcm3.0t64",
+   "version": "3.0.24-14",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/g/gdcm/libgdcm3.0t64_3.0.24-14_arm64.deb",
+   "sha256": "81ef0e1a26a25c14f2e0ccc664347e3dce5536c7cfe8f4b21ed7d104be19df7a",
+   "size": 2149044
+  },
+  {
+   "package": "libgdk-pixbuf-2.0-0",
+   "version": "2.44.8+dfsg-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/g/gdk-pixbuf/libgdk-pixbuf-2.0-0_2.44.8+dfsg-1_arm64.deb",
+   "sha256": "61b75b381f23531a92e42ed190309eb8397866d24ceecfbd11c50ac07defe328",
+   "size": 90836
+  },
+  {
+   "package": "libgdk-pixbuf2.0-common",
+   "version": "2.44.8+dfsg-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/g/gdk-pixbuf/libgdk-pixbuf2.0-common_2.44.8+dfsg-1_all.deb",
+   "sha256": "5ba1653c195e434b72ef9e1e880ae8bdad8b3c84a0602bbdb33a003de4aa5d64",
+   "size": 315612
+  },
+  {
+   "package": "libgeos-c1t64",
+   "version": "3.15.0-2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/g/geos/libgeos-c1t64_3.15.0-2_arm64.deb",
+   "sha256": "ca9726fd36696dde2ebd6d610c21fed1539349f64418668110e054b18bd23cc7",
+   "size": 121376
+  },
+  {
+   "package": "libgeos3.15.0",
+   "version": "3.15.0-2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/g/geos/libgeos3.15.0_3.15.0-2_arm64.deb",
+   "sha256": "27bbb2acccdc912da8958b6ba99cc08ce6afb317a73f168c9594c7b1d9fbc70f",
+   "size": 1036368
+  },
+  {
+   "package": "libgeotiff5",
+   "version": "1.7.4-2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libg/libgeotiff/libgeotiff5_1.7.4-2_arm64.deb",
+   "sha256": "6dbd426819b8dab055f6d82a0508bfd9f52c335184dc17659bb5f215b15d272a",
+   "size": 65280
+  },
+  {
+   "package": "libgfortran5",
+   "version": "16.2.0-5",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/g/gcc-16/libgfortran5_16.2.0-5_arm64.deb",
+   "sha256": "827dd32cf719902d1a41f6592d1fe8499d5226abb57d6603c8dbcb387978a298",
+   "size": 368468
+  },
+  {
+   "package": "libgif7",
+   "version": "6.1.3-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/g/giflib/libgif7_6.1.3-1_arm64.deb",
+   "sha256": "9fd1003fcbf4886b7b7edbad2f3e978923d5e7002ccfde42edf4490fab2b638a",
+   "size": 45252
+  },
+  {
+   "package": "libgl1",
+   "version": "1.7.0-3+b1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libg/libglvnd/libgl1_1.7.0-3+b1_arm64.deb",
+   "sha256": "92797ee237822c6d05f92f3bb8c4797d18303108a8c2bf00c5e53724c173b1ea",
+   "size": 88684
+  },
+  {
+   "package": "libgl1-mesa-dri",
+   "version": "26.2.6-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/m/mesa/libgl1-mesa-dri_26.2.6-1_arm64.deb",
+   "sha256": "41d0ce0191671540893b8966e1f0927ec36e15408c320b683dc2b4df5986cd75",
+   "size": 36976
+  },
+  {
+   "package": "libglib2.0-0t64",
+   "version": "2.90.1-2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/g/glib2.0/libglib2.0-0t64_2.90.1-2_arm64.deb",
+   "sha256": "c0edaf6213a459aa72d80c537b0444730787fc0ab942686dcf0cbfd661b7ef9d",
+   "size": 1438640
+  },
+  {
+   "package": "libglvnd0",
+   "version": "1.7.0-3+b1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libg/libglvnd/libglvnd0_1.7.0-3+b1_arm64.deb",
+   "sha256": "c403404e7d396367c66bd8ee784312c53ab6d0eaaecb00e76dc9871c6215172c",
+   "size": 40892
+  },
+  {
+   "package": "libglx-mesa0",
+   "version": "26.2.6-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/m/mesa/libglx-mesa0_26.2.6-1_arm64.deb",
+   "sha256": "1bdd4df43dfec86418cda2f921826233e0bf1c47f29d55a712f3bd4395277164",
+   "size": 111504
+  },
+  {
+   "package": "libglx0",
+   "version": "1.7.0-3+b1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libg/libglvnd/libglx0_1.7.0-3+b1_arm64.deb",
+   "sha256": "dda12f6ed6eb7aea17208ac4cd4126ff14c3bb81798cc201c184488bd6b40540",
+   "size": 30644
+  },
+  {
+   "package": "libglycin-2-0",
+   "version": "2.2.3+ds-1+b1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/g/glycin/libglycin-2-0_2.2.3+ds-1+b1_arm64.deb",
+   "sha256": "d54f0f778017f285c4656c7f7439de1274a67d0b702537147a6342ff85c01a7a",
+   "size": 1409156
+  },
+  {
+   "package": "libgme0",
+   "version": "0.6.5-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/g/game-music-emu/libgme0_0.6.5-1_arm64.deb",
+   "sha256": "ce0ebfc9732c8a535e052c96c67e416340bd7c76323195fa827e71349e4c93c9",
+   "size": 129812
+  },
+  {
+   "package": "libgnutls30t64",
+   "version": "3.8.14-2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/g/gnutls28/libgnutls30t64_3.8.14-2_arm64.deb",
+   "sha256": "0db17d8309ed75dace7dbd49e87ad04498ec518257004f181c1b444969427b49",
+   "size": 1457324
+  },
+  {
+   "package": "libgomp1",
+   "version": "16.2.0-5",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/g/gcc-16/libgomp1_16.2.0-5_arm64.deb",
+   "sha256": "f39291448fb17f42d48d7a7d713e353ed30ea5a5521139708d073605d313ad64",
+   "size": 131572
+  },
+  {
+   "package": "libgpg-error0",
+   "version": "1.61-5",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libg/libgpg-error/libgpg-error0_1.61-5_arm64.deb",
+   "sha256": "abb24f860ff5c08fda163a083373a48fd965f948db034de94648dfc09caead55",
+   "size": 84796
+  },
+  {
+   "package": "libgpgme45",
+   "version": "2.3.1-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/g/gpgme1.0/libgpgme45_2.3.1-1_arm64.deb",
+   "sha256": "cac0296d4baf8d281646804b2f2217cd8c086a2f587a20048af7d370da5b9ea0",
+   "size": 336204
+  },
+  {
+   "package": "libgpgmepp7",
+   "version": "2.2.0-3",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/g/gpgmepp/libgpgmepp7_2.2.0-3_arm64.deb",
+   "sha256": "9899689cbcda08321d872357984a0c01ea0f8585f990083bf2fee57d9443a5b5",
+   "size": 157288
+  },
+  {
+   "package": "libgraphite2-3",
+   "version": "1.3.15-3",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/g/graphite2/libgraphite2-3_1.3.15-3_arm64.deb",
+   "sha256": "ffff99a843c922e87e1797e9a38e10ea8782b1786952226c8b4f42f77ed6a602",
+   "size": 69764
+  },
+  {
+   "package": "libgsm1",
+   "version": "1.0.24-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libg/libgsm/libgsm1_1.0.24-1_arm64.deb",
+   "sha256": "7f72f530165322055423526096d9d9ce342b92c10fc50ebaffdddf8df2590fee",
+   "size": 26356
+  },
+  {
+   "package": "libgssapi-krb5-2",
+   "version": "1.22.3-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/k/krb5/libgssapi-krb5-2_1.22.3-1_arm64.deb",
+   "sha256": "12fb4e88edbda06c573e8699274da53fcff4e8ac7dd73d8184af9590b84ddaee",
+   "size": 124428
+  },
+  {
+   "package": "libgudev-1.0-0",
+   "version": "238-7+b2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libg/libgudev/libgudev-1.0-0_238-7+b2_arm64.deb",
+   "sha256": "3f942708254b0f150f5ce3630c5d7ff830e34077c1d3b858b661df7de3dfc861",
+   "size": 13916
+  },
+  {
+   "package": "libharfbuzz0b",
+   "version": "14.4.0+ds-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/h/harfbuzz/libharfbuzz0b_14.4.0+ds-1_arm64.deb",
+   "sha256": "08b46fcd29ffe1d5f79df4a4dd92b1c1320d4df31b5d535c856742619baf66b8",
+   "size": 492256
+  },
+  {
+   "package": "libhdf4-11",
+   "version": "4.4.0-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libh/libhdf4/libhdf4-11_4.4.0-1_arm64.deb",
+   "sha256": "b6755608ed6e3b2fde439a25587d4df04786d99588857a46164dabaaf6568b83",
+   "size": 226224
+  },
+  {
+   "package": "libhdf5-320",
+   "version": "2.2.0+repack-6",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/h/hdf5/libhdf5-320_2.2.0+repack-6_arm64.deb",
+   "sha256": "32682d989333c87d1f171c668616d935177cc76f226400841fc78e256f391324",
+   "size": 1654228
+  },
+  {
+   "package": "libhdf5-hl-320",
+   "version": "2.2.0+repack-6",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/h/hdf5/libhdf5-hl-320_2.2.0+repack-6_arm64.deb",
+   "sha256": "bf60b0e0c9a030e0f8465484e0085b1db08fc84c989e601c7eafd8836b372585",
+   "size": 71968
+  },
+  {
+   "package": "libheif-plugin-dav1d",
+   "version": "1.23.7-2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libh/libheif/libheif-plugin-dav1d_1.23.7-2_arm64.deb",
+   "sha256": "e549b41885c2d1da06676d9ea466c06d7eeb56c96ac95c6ceba7e70eccdc39da",
+   "size": 21244
+  },
+  {
+   "package": "libheif-plugin-libde265",
+   "version": "1.23.7-2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libh/libheif/libheif-plugin-libde265_1.23.7-2_arm64.deb",
+   "sha256": "7683c65cca37a3db6f67ca92ddaadbeb1e83294ce216d34e29fa5af3695f4843",
+   "size": 19544
+  },
+  {
+   "package": "libheif1",
+   "version": "1.23.7-2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libh/libheif/libheif1_1.23.7-2_arm64.deb",
+   "sha256": "60165b17d3591a786e9a44b895d6cfa03ef7fbf5a9be210079a19ab131ddfd2e",
+   "size": 703608
+  },
+  {
+   "package": "libhwloc15",
+   "version": "2.16.0-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/h/hwloc/libhwloc15_2.16.0-1_arm64.deb",
+   "sha256": "7986ef49902ddb7d87f43d06b1991c013b4e8f3e53c2d4ee651cb16949a9b766",
+   "size": 142468
+  },
+  {
+   "package": "libhwy1t64",
+   "version": "1.3.0-5.1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/h/highway/libhwy1t64_1.3.0-5.1_arm64.deb",
+   "sha256": "b5aa8ece68b79738473b14141811891e12e90fbff0d810c2f163fa4586e0c301",
+   "size": 421200
+  },
+  {
+   "package": "libice6",
+   "version": "2:1.1.1-1+b2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libi/libice/libice6_1.1.1-1+b2_arm64.deb",
+   "sha256": "87d690c568eeac3c7059efff19263c0c676c397656bfe160be05252f2d692dd0",
+   "size": 63096
+  },
+  {
+   "package": "libicu78",
+   "version": "78.3-2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/i/icu/libicu78_78.3-2_arm64.deb",
+   "sha256": "1f1ff7e0072bc7b273a9287829bcd367051d147426f483f17c92654ff3fa62f1",
+   "size": 9802628
+  },
+  {
+   "package": "libid3tag0",
+   "version": "0.16.3-4",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libi/libid3tag/libid3tag0_0.16.3-4_arm64.deb",
+   "sha256": "37d51774a45ce8c482ddba917084bbb57b24a0669e20f37bf4037cf53277a6d2",
+   "size": 33740
+  },
+  {
+   "package": "libidn2-0",
+   "version": "2.3.8-5",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libi/libidn2/libidn2-0_2.3.8-5_arm64.deb",
+   "sha256": "5ecbc32716dea96d94bc51f5b0625bba1e676c2910e3ca41b4d403a926262474",
+   "size": 106724
+  },
+  {
+   "package": "libiec61883-0",
+   "version": "1.2.0-8",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libi/libiec61883/libiec61883-0_1.2.0-8_arm64.deb",
+   "sha256": "f9ef8c0423542326784b2a75c19a6b302a91a39c49588d4270a38510bc99d5d1",
+   "size": 28884
+  },
+  {
+   "package": "libimath-3-2-30",
+   "version": "3.2.3-5",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/i/imath/libimath-3-2-30_3.2.3-5_arm64.deb",
+   "sha256": "cbe24b484b3fd2ae2ae86b6f3397df68b12c25abc20a56550fd5d3ffe6b2f345",
+   "size": 41028
+  },
+  {
+   "package": "libinput-bin",
+   "version": "1.31.3-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libi/libinput/libinput-bin_1.31.3-1_arm64.deb",
+   "sha256": "5a866c32d16c54df64f26003aa300f716414683081ce75b4f9de20ccb8afeb6e",
+   "size": 28032
+  },
+  {
+   "package": "libinput10",
+   "version": "1.31.3-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libi/libinput/libinput10_1.31.3-1_arm64.deb",
+   "sha256": "8803173c9056f7014b38c14c6ad1f00a4814ff9cd0e87d9272769afb7967e93d",
+   "size": 141832
+  },
+  {
+   "package": "libjack-jackd2-0",
+   "version": "1.9.22~dfsg-6",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/j/jackd2/libjack-jackd2-0_1.9.22~dfsg-6_arm64.deb",
+   "sha256": "abde0497ee75a17ecf9fccd5cb2289afe077be9c5fa25e9bf8391dd5fe4fd09f",
+   "size": 258936
+  },
+  {
+   "package": "libjbig0",
+   "version": "2.1-6.1+b3",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/j/jbigkit/libjbig0_2.1-6.1+b3_arm64.deb",
+   "sha256": "646f07ee43601d65802ba26a3ca8c4cac195f4cfbcc521d70103ef865671301e",
+   "size": 30176
+  },
+  {
+   "package": "libjpeg62-turbo",
+   "version": "1:3.1.3-4",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libj/libjpeg-turbo/libjpeg62-turbo_3.1.3-4_arm64.deb",
+   "sha256": "e494cbc89f909d3f65c8f7013bcaba92456d2e9f9f09abecebba306a1bad0e16",
+   "size": 217496
+  },
+  {
+   "package": "libjson-c5",
+   "version": "0.19+ds-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/j/json-c/libjson-c5_0.19+ds-1_arm64.deb",
+   "sha256": "0e943d0fb043fdfec7f31040033a9c52dc7a5a3cd7276b148e59c805c9ad23a6",
+   "size": 45256
+  },
+  {
+   "package": "libjxl0.13",
+   "version": "0.13.0-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/j/jpeg-xl/libjxl0.13_0.13.0-1_arm64.deb",
+   "sha256": "0c56877400169bc0a78fcf032f3a1f416e51c33dd1c59e52ac5b0b6750f93b00",
+   "size": 1094896
+  },
+  {
+   "package": "libk5crypto3",
+   "version": "1.22.3-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/k/krb5/libk5crypto3_1.22.3-1_arm64.deb",
+   "sha256": "0a660ed1f66df0bba7be671eb07460524112d7f926a348afb8cd9a86766df4ea",
+   "size": 75504
+  },
+  {
+   "package": "libkeyutils1",
+   "version": "1.6.3-6+b2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/k/keyutils/libkeyutils1_1.6.3-6+b2_arm64.deb",
+   "sha256": "a8abebdab5bc9a9d2c3e1c28b81cf3a473ce62a334f318f0adced1ea29a6250b",
+   "size": 9444
+  },
+  {
+   "package": "libkrb5-3",
+   "version": "1.22.3-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/k/krb5/libkrb5-3_1.22.3-1_arm64.deb",
+   "sha256": "b42ce4b8802fe002729725bb630829f542bab060f577144b6dbe3bb99da0bf1a",
+   "size": 314396
+  },
+  {
+   "package": "libkrb5support0",
+   "version": "1.22.3-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/k/krb5/libkrb5support0_1.22.3-1_arm64.deb",
+   "sha256": "8ff1b0ce50ff8746da82d94298f8e36fd444cb06d2ba2beb115c44b3dabf17ca",
+   "size": 31004
+  },
+  {
+   "package": "libksba8",
+   "version": "1.8.1-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libk/libksba/libksba8_1.8.1-1_arm64.deb",
+   "sha256": "7388f85a12326a2c15d05ca38774130d5a960b1bdb69ef00dd83def385def3a5",
+   "size": 127424
+  },
+  {
+   "package": "liblapack3",
+   "version": "3.12.1-9",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/l/lapack/liblapack3_3.12.1-9_arm64.deb",
+   "sha256": "ed712881c26b7f2fd97d0dd4f024bae1d01ae12d53b57b51dafe072f9e104cd3",
+   "size": 1808444
+  },
+  {
+   "package": "liblcms2-2",
+   "version": "2.19.1-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/l/lcms2/liblcms2-2_2.19.1-1_arm64.deb",
+   "sha256": "d2852c815a651decb563a4d68b831aba98f1099d31c15a477ba52bfbee726242",
+   "size": 153288
+  },
+  {
+   "package": "libldap2",
+   "version": "2.6.14+dfsg-2+b1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/o/openldap/libldap2_2.6.14+dfsg-2+b1_arm64.deb",
+   "sha256": "62f341a28a5fd36bcec364f161a281eacc029ebef301afaaca3b605a96ff6faf",
+   "size": 172872
+  },
+  {
+   "package": "libleptonica6",
+   "version": "1.86.0-1+b1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/l/leptonlib/libleptonica6_1.86.0-1+b1_arm64.deb",
+   "sha256": "0c1b48f78d41a774fb54fcaad0a049bb4d341e7df96da680da90bd6ad4f859f8",
+   "size": 981220
+  },
+  {
+   "package": "liblerc4",
+   "version": "4.3.0+ds-2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/l/lerc/liblerc4_4.3.0+ds-2_arm64.deb",
+   "sha256": "b9a028cbec940e663c2d2c84ac55d17cb9ff9fdd469fce5e97af7e4a1d2d02e9",
+   "size": 151504
+  },
+  {
+   "package": "liblilv-0-0",
+   "version": "0.28.0-2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/l/lilv/liblilv-0-0_0.28.0-2_arm64.deb",
+   "sha256": "15d2c949195911ccafdfc9952ad73de81bf79d0082226870c634b70037b3b859",
+   "size": 44184
+  },
+  {
+   "package": "libllvm22",
+   "version": "1:22.1.8-4",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/l/llvm-toolchain-22/libllvm22_22.1.8-4_arm64.deb",
+   "sha256": "f6f04456074aa1763a537ab0de58d71b1eeb5ff6339e1b28ff088e52ed73e5ee",
+   "size": 26547536
+  },
+  {
+   "package": "liblo7",
+   "version": "0.36-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libl/liblo/liblo7_0.36-1_arm64.deb",
+   "sha256": "afee480319ef73b51286ac1c66e376cc8a2343317e722997457f84e243d20848",
+   "size": 42784
+  },
+  {
+   "package": "libltdl7",
+   "version": "2.6.2-3",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libt/libtool/libltdl7_2.6.2-3_arm64.deb",
+   "sha256": "9f6c53fd5c1b34f3aec31dc3d70dab126ddceef781e86777989bd2cd57ecba1c",
+   "size": 425576
+  },
+  {
+   "package": "libmad0",
+   "version": "0.16.5-2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libm/libmad/libmad0_0.16.5-2_arm64.deb",
+   "sha256": "a902738c0ddb3621b953751689f56661de35c38b301c15e4cdad97682a128526",
+   "size": 65320
+  },
+  {
+   "package": "libmagic-mgc",
+   "version": "1:5.47-4",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/f/file/libmagic-mgc_5.47-4_arm64.deb",
+   "sha256": "beb6a90628c976e3ea69a5e5e8d299556ac32346f6790f383038c983b03e53c0",
+   "size": 345464
+  },
+  {
+   "package": "libmagic1t64",
+   "version": "1:5.47-4",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/f/file/libmagic1t64_5.47-4_arm64.deb",
+   "sha256": "d439ae4de2323c9fdb0810d70169b30e64b76901023a74e23086d41f4bff70d6",
+   "size": 103732
+  },
+  {
+   "package": "libmariadb3",
+   "version": "1:11.8.9+ds-4",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/m/mariadb/libmariadb3_11.8.9+ds-4_arm64.deb",
+   "sha256": "56d9c38bf6ad400a17ba864c309d43c60847e1d0b3be111411e7de54ba3b3726",
+   "size": 166160
+  },
+  {
+   "package": "libmd4c0",
+   "version": "0.5.3-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/m/md4c/libmd4c0_0.5.3-1_arm64.deb",
+   "sha256": "b619a74bb10ccf843c668eee1ba627c2245b2a3725322efcf286ea9d6fb4a376",
+   "size": 46272
+  },
+  {
+   "package": "libminizip1t64",
+   "version": "1:1.3.dfsg+really1.3.2-4",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/z/zlib/libminizip1t64_1.3.dfsg+really1.3.2-4_arm64.deb",
+   "sha256": "b0a32c61c9654f35572763e9c1d4e3380427962825e094a8ce7b4090f24e1791",
+   "size": 56652
+  },
+  {
+   "package": "libmlt++7",
+   "version": "7.42.0-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/m/mlt/libmlt++7_7.42.0-1_arm64.deb",
+   "sha256": "6795f727799166f5ab39260bafa1bc956d7c7e04592cf17bad1ee40594f61325",
+   "size": 43628
+  },
+  {
+   "package": "libmlt-data",
+   "version": "7.42.0-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/m/mlt/libmlt-data_7.42.0-1_all.deb",
+   "sha256": "8c1d318d607bcc32e8016f4be109155a5d542870f8964ad03b3d89a990b47d46",
+   "size": 99428
+  },
+  {
+   "package": "libmlt7",
+   "version": "7.42.0-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/m/mlt/libmlt7_7.42.0-1_arm64.deb",
+   "sha256": "a9659630e94d155ce2b4722e5f2a409dc67d9056b19ee2a3e07b0cc7f6a84b23",
+   "size": 1643016
+  },
+  {
+   "package": "libmng2",
+   "version": "2.0.3+dfsg-5+b1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libm/libmng/libmng2_2.0.3+dfsg-5+b1_arm64.deb",
+   "sha256": "f852e2b39cd4d70a1ad0906f1d7a978f3c6bc27d1429599e482a5e5ab7b63bce",
+   "size": 183388
+  },
+  {
+   "package": "libmovit8",
+   "version": "1.7.2-1+b2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/m/movit/libmovit8_1.7.2-1+b2_arm64.deb",
+   "sha256": "72a030ee97c3a42170f238cae0b306f7640de97af68c44e4b23bc1fa3aceb7e4",
+   "size": 161336
+  },
+  {
+   "package": "libmp3lame0",
+   "version": "4.0-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/l/lame/libmp3lame0_4.0-1_arm64.deb",
+   "sha256": "8184766706d8664c846eb5e05500161f33b9d4d3f07b9a3b9d1759107a6e4ee1",
+   "size": 281888
+  },
+  {
+   "package": "libmpg123-0t64",
+   "version": "1.33.7-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/m/mpg123/libmpg123-0t64_1.33.7-1_arm64.deb",
+   "sha256": "0c21616a0c86fcb8772c2916bf2da5ff557dd9d3545299db698903c9798e9ced",
+   "size": 143424
+  },
+  {
+   "package": "libmtdev1t64",
+   "version": "1.1.7-1+b2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/m/mtdev/libmtdev1t64_1.1.7-1+b2_arm64.deb",
+   "sha256": "80eadc967daf6b98b652b7613148cacdb5943a5e5e859eaecaaa929934b919f7",
+   "size": 22728
+  },
+  {
+   "package": "libmuparser2v5",
+   "version": "2.3.4-2+b1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/m/muparser/libmuparser2v5_2.3.4-2+b1_arm64.deb",
+   "sha256": "0898773518281129654c701ae18834b6f72f20acb1c52c75136961259606f5ef",
+   "size": 126796
+  },
+  {
+   "package": "libmysofa1",
+   "version": "1.3.5+dfsg-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libm/libmysofa/libmysofa1_1.3.5+dfsg-1_arm64.deb",
+   "sha256": "18476f8febbef35bbd15418262e35afe4a230f9485a64da83973462c8b780d85",
+   "size": 1156460
+  },
+  {
+   "package": "libncursesw6",
+   "version": "6.6+20260608-2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/n/ncurses/libncursesw6_6.6+20260608-2_arm64.deb",
+   "sha256": "a27d49cd2f7c3b02caf56b59d2c52f7bbf9d18dcbc8f96c412cf767b6b36c43e",
+   "size": 125308
+  },
+  {
+   "package": "libnetcdf22",
+   "version": "1:4.10.1-1+b1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/n/netcdf/libnetcdf22_4.10.1-1+b1_arm64.deb",
+   "sha256": "c9ed9c6b8abd0356c773c180ed8d87524d8420be582a27e049d110b1e68d14ae",
+   "size": 488176
+  },
+  {
+   "package": "libnghttp2-14",
+   "version": "1.71.0-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/n/nghttp2/libnghttp2-14_1.71.0-1_arm64.deb",
+   "sha256": "6ee795442c689f36513776c58ca9d972ab4d3e8441c798ca2e56a79076ad2f15",
+   "size": 76472
+  },
+  {
+   "package": "libnghttp3-9",
+   "version": "1.17.0-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/n/nghttp3/libnghttp3-9_1.17.0-1_arm64.deb",
+   "sha256": "ed365a2882e1b52c44d157d6f8a3dc5e5b8ed6886c421eb7fbbd6d4da5dd1354",
+   "size": 63024
+  },
+  {
+   "package": "libngtcp2-16",
+   "version": "1.24.0-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/n/ngtcp2/libngtcp2-16_1.24.0-1_arm64.deb",
+   "sha256": "f13f27327a3bf5ced6af6ed84194bb7e02e8c0639db70e1e8f08d60bf786c1c5",
+   "size": 128792
+  },
+  {
+   "package": "libngtcp2-crypto-gnutls8",
+   "version": "1.24.0-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/n/ngtcp2/libngtcp2-crypto-gnutls8_1.24.0-1_arm64.deb",
+   "sha256": "ded29bf93d1fa2e281f8218dd77d3d0f579d895e20651ee51200f6042a5a9aea",
+   "size": 22492
+  },
+  {
+   "package": "libngtcp2-crypto-ossl0",
+   "version": "1.24.0-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/n/ngtcp2/libngtcp2-crypto-ossl0_1.24.0-1_arm64.deb",
+   "sha256": "e40f57584e653d15f4041a1e2b4c256b517d1fc83f20a7ed69aa1bafa7ed0848",
+   "size": 24720
+  },
+  {
+   "package": "libnorm1t64",
+   "version": "1.5.9+dfsg-4+b1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/n/norm/libnorm1t64_1.5.9+dfsg-4+b1_arm64.deb",
+   "sha256": "c79c322a3726e30c3021efd420b4372699fe3e304e8a6496b0ea74b699115b3f",
+   "size": 204860
+  },
+  {
+   "package": "libnpth0t64",
+   "version": "1.8-4",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/n/npth/libnpth0t64_1.8-4_arm64.deb",
+   "sha256": "686321ed00c65e686b6dca09ec6f150cbc401e3972775e173f6258399a45bcd9",
+   "size": 22712
+  },
+  {
+   "package": "libnspr4",
+   "version": "2:4.40-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/n/nspr/libnspr4_4.40-1_arm64.deb",
+   "sha256": "5196e51de4acfb544bc26ebbc0a4859ec9e7592f1e19887269fdff7a4eef1780",
+   "size": 100724
+  },
+  {
+   "package": "libnss3",
+   "version": "2:3.132-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/n/nss/libnss3_3.132-1_arm64.deb",
+   "sha256": "8ea63ec40cb08d49e8d567fca855dccdf2c62c48af38ece1c83e317bdd4594c6",
+   "size": 1314524
+  },
+  {
+   "package": "libnuma1",
+   "version": "2.0.19-1+b2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/n/numactl/libnuma1_2.0.19-1+b2_arm64.deb",
+   "sha256": "26eaf285d4031512e1698e4ec198dd7012845a560c28460cd81145a95f5e67ce",
+   "size": 21544
+  },
+  {
+   "package": "libodbc2",
+   "version": "2.3.14-2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/u/unixodbc/libodbc2_2.3.14-2_arm64.deb",
+   "sha256": "332e2018e2e5f412ef938ff93f90a2ca472f115ca54db3ed31597abbad498571",
+   "size": 129672
+  },
+  {
+   "package": "libodbcinst2",
+   "version": "2.3.14-2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/u/unixodbc/libodbcinst2_2.3.14-2_arm64.deb",
+   "sha256": "ec890032b660823124f7af71481faf7a4fc5e3cea28b1e3d9df47a6e32c87d3d",
+   "size": 34996
+  },
+  {
+   "package": "libogg0",
+   "version": "1.3.6-2+b1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libo/libogg/libogg0_1.3.6-2+b1_arm64.deb",
+   "sha256": "ce63fbd266bc2d02dea2af9dc5d7e98617431ec7bee2dd9d4e6754157ff71954",
+   "size": 23396
+  },
+  {
+   "package": "libopenal-data",
+   "version": "1:1.25.2-2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/o/openal-soft/libopenal-data_1.25.2-2_all.deb",
+   "sha256": "9b0bbc026614647ae7bc87deae6647ce0e42bb3502bf63ac92257ddf378a0fb1",
+   "size": 169700
+  },
+  {
+   "package": "libopenal1",
+   "version": "1:1.25.2-2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/o/openal-soft/libopenal1_1.25.2-2_arm64.deb",
+   "sha256": "8f720e6fa38c199206ff7b6ecd6d5bc41d6bc35c4881b235c65b51afac7c078e",
+   "size": 651804
+  },
+  {
+   "package": "libopencore-amrnb0",
+   "version": "0.1.6-1+b3",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/o/opencore-amr/libopencore-amrnb0_0.1.6-1+b3_arm64.deb",
+   "sha256": "9d77d52d8cc782dc4ae4610c985722ef54a1377a39940602fc09881bd811860d",
+   "size": 90468
+  },
+  {
+   "package": "libopencore-amrwb0",
+   "version": "0.1.6-1+b3",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/o/opencore-amr/libopencore-amrwb0_0.1.6-1+b3_arm64.deb",
+   "sha256": "89b9fe94e03206d4e0efb45143489894af4a6d8aa8b1d57e233ba346922348dd",
+   "size": 50068
+  },
+  {
+   "package": "libopencv-calib3d410",
+   "version": "4.10.0+dfsg-9+b2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/o/opencv/libopencv-calib3d410_4.10.0+dfsg-9+b2_arm64.deb",
+   "sha256": "261b5986353c9b28770a5620786a9cd2cb86b1b1422a2ae9a8f979cbad587fbd",
+   "size": 696444
+  },
+  {
+   "package": "libopencv-contrib410",
+   "version": "4.10.0+dfsg-9+b2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/o/opencv/libopencv-contrib410_4.10.0+dfsg-9+b2_arm64.deb",
+   "sha256": "c9476d48b5ab08c0f1965caa714e645c8e63874d80ae8ef6b5e533a88e054960",
+   "size": 3373176
+  },
+  {
+   "package": "libopencv-core410",
+   "version": "4.10.0+dfsg-9+b2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/o/opencv/libopencv-core410_4.10.0+dfsg-9+b2_arm64.deb",
+   "sha256": "51b965dd217749e6f8aea83d576297de60a0c1d1a28eb5404803a6a58e812d89",
+   "size": 925636
+  },
+  {
+   "package": "libopencv-dnn410",
+   "version": "4.10.0+dfsg-9+b2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/o/opencv/libopencv-dnn410_4.10.0+dfsg-9+b2_arm64.deb",
+   "sha256": "dbd8c5abe05d46f264ed5cb54f176b2dd4648a788cfe47b9afbf30e69646900c",
+   "size": 1229516
+  },
+  {
+   "package": "libopencv-features2d410",
+   "version": "4.10.0+dfsg-9+b2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/o/opencv/libopencv-features2d410_4.10.0+dfsg-9+b2_arm64.deb",
+   "sha256": "b67db394412b844781431b8823a260c5e7423bf7b0cffe17c000163baec97a89",
+   "size": 217608
+  },
+  {
+   "package": "libopencv-flann410",
+   "version": "4.10.0+dfsg-9+b2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/o/opencv/libopencv-flann410_4.10.0+dfsg-9+b2_arm64.deb",
+   "sha256": "4fd806f49764d5f49bde592f796277ae96db3e4e0e7d110d52bab1ef6db54f0e",
+   "size": 116340
+  },
+  {
+   "package": "libopencv-highgui410",
+   "version": "4.10.0+dfsg-9+b2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/o/opencv/libopencv-highgui410_4.10.0+dfsg-9+b2_arm64.deb",
+   "sha256": "125ca42d71ab6865299bf979f772f8c95803b0a9b548e984ce9ccac69ae59636",
+   "size": 115404
+  },
+  {
+   "package": "libopencv-imgcodecs410",
+   "version": "4.10.0+dfsg-9+b2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/o/opencv/libopencv-imgcodecs410_4.10.0+dfsg-9+b2_arm64.deb",
+   "sha256": "881ea3f1e34766136dd350756fd8d3c14bfc647ba051a83ed0c4c65b52001128",
+   "size": 124336
+  },
+  {
+   "package": "libopencv-imgproc410",
+   "version": "4.10.0+dfsg-9+b2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/o/opencv/libopencv-imgproc410_4.10.0+dfsg-9+b2_arm64.deb",
+   "sha256": "50d5f430dbfc56f16ba0187984f172c1dfc86b53917f36716708b0a5a3b2a807",
+   "size": 981684
+  },
+  {
+   "package": "libopencv-ml410",
+   "version": "4.10.0+dfsg-9+b2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/o/opencv/libopencv-ml410_4.10.0+dfsg-9+b2_arm64.deb",
+   "sha256": "b77b5c8b1103518bd2f63f446fdc2aa9e60654d89f75284a22723669dc66d776",
+   "size": 183052
+  },
+  {
+   "package": "libopencv-objdetect410",
+   "version": "4.10.0+dfsg-9+b2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/o/opencv/libopencv-objdetect410_4.10.0+dfsg-9+b2_arm64.deb",
+   "sha256": "313a3861f811f67a2ff89da1bc495343bc24474637061633eaebd7d592f46936",
+   "size": 460348
+  },
+  {
+   "package": "libopencv-video410",
+   "version": "4.10.0+dfsg-9+b2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/o/opencv/libopencv-video410_4.10.0+dfsg-9+b2_arm64.deb",
+   "sha256": "5f37bd87ff42d0d7ad55dc101c90edb4b6f88ecfa52b452b92c94fa021a11767",
+   "size": 161284
+  },
+  {
+   "package": "libopenexr-3-4-33",
+   "version": "3.4.16+ds-1+b1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/o/openexr/libopenexr-3-4-33_3.4.16+ds-1+b1_arm64.deb",
+   "sha256": "7d70a0a67c605ba30c53df778dfc6ea8aa1b96b99c707640637ab3d71907c4b7",
+   "size": 672440
+  },
+  {
+   "package": "libopengl0",
+   "version": "1.7.0-3+b1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libg/libglvnd/libopengl0_1.7.0-3+b1_arm64.deb",
+   "sha256": "92a1a79b0f4be8497aff88204cfc3380941b3ad964f65af50ecb6c1c9d219843",
+   "size": 31188
+  },
+  {
+   "package": "libopenjp2-7",
+   "version": "2.5.4-1.1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/o/openjpeg2/libopenjp2-7_2.5.4-1.1_arm64.deb",
+   "sha256": "ea8852830b3e3b5f890cb8334f1c89469da2a4db858db677624676f8d4fb7c86",
+   "size": 187440
+  },
+  {
+   "package": "libopenjph0.33",
+   "version": "0.33.0-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/o/openjph/libopenjph0.33_0.33.0-1_arm64.deb",
+   "sha256": "aa86a92d2708baf64d8e3e1871476568e5fdd0e3e2ebee0be1aac4f07f6b6b5a",
+   "size": 116592
+  },
+  {
+   "package": "libopenmpt0t64",
+   "version": "0.8.10-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libo/libopenmpt/libopenmpt0t64_0.8.10-1_arm64.deb",
+   "sha256": "f8c79ddc0e9764700a3c097acea53b5ee3328fe85343d4c2b39fa1fb1f5ff836",
+   "size": 910228
+  },
+  {
+   "package": "libopus0",
+   "version": "1.6.1-1+b1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/o/opus/libopus0_1.6.1-1+b1_arm64.deb",
+   "sha256": "47877eeb481aba61b08df3c1c9598ea964ce19e86737a853614c1153e6ea0a7a",
+   "size": 3443008
+  },
+  {
+   "package": "libopusfile0",
+   "version": "0.12-4+b4",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/o/opusfile/libopusfile0_0.12-4+b4_arm64.deb",
+   "sha256": "af9e081e30a4e320663bc5cf399cd84ac199ca0950b121d04264f956ebda6833",
+   "size": 39952
+  },
+  {
+   "package": "libp11-kit0",
+   "version": "0.26.6-2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/p/p11-kit/libp11-kit0_0.26.6-2_arm64.deb",
+   "sha256": "2e822efb8b39bd446630b604ff80f791e3cfc7bdab9db70e827696d48018f256",
+   "size": 457516
+  },
+  {
+   "package": "libpango-1.0-0",
+   "version": "1.58.2-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/p/pango1.0/libpango-1.0-0_1.58.2-1_arm64.deb",
+   "sha256": "8d35ebebd3cd87320fbe14d61d73f418b2e0d14dc97dbd57acb953a6dce9de07",
+   "size": 212396
+  },
+  {
+   "package": "libpangocairo-1.0-0",
+   "version": "1.58.2-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/p/pango1.0/libpangocairo-1.0-0_1.58.2-1_arm64.deb",
+   "sha256": "4d4a0f1a70fdd6226ffad0ff4ec4be022ae5f86a6ed2b97eed6f827c68df10d9",
+   "size": 31780
+  },
+  {
+   "package": "libpangoft2-1.0-0",
+   "version": "1.58.2-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/p/pango1.0/libpangoft2-1.0-0_1.58.2-1_arm64.deb",
+   "sha256": "88718f8db3872e966797ef090725ec37e4f7bff1b12cfff752ea04d2b467c7d8",
+   "size": 49920
+  },
+  {
+   "package": "libpcre2-16-0",
+   "version": "10.49-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/p/pcre2/libpcre2-16-0_10.49-1_arm64.deb",
+   "sha256": "bace5e0084022dafc416bdd04faaef8edabbaf3f989c4b870fafdc330b418641",
+   "size": 253856
+  },
+  {
+   "package": "libpgm-5.3-0t64",
+   "version": "5.3.128~dfsg-3",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libp/libpgm/libpgm-5.3-0t64_5.3.128~dfsg-3_arm64.deb",
+   "sha256": "124d9c6b368dc498b4f0aa07aa5ac64f9a85aeb5506e0a388c24f5cb3befe3bd",
+   "size": 150260
+  },
+  {
+   "package": "libpixman-1-0",
+   "version": "0.46.4-1+b2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/p/pixman/libpixman-1-0_0.46.4-1+b2_arm64.deb",
+   "sha256": "8c12115a885dfda259721decaa9f130d35076fa00a98cec816ee3a70d09fceb3",
+   "size": 173436
+  },
+  {
+   "package": "libplacebo387",
+   "version": "7.387.0-2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libp/libplacebo/libplacebo387_7.387.0-2_arm64.deb",
+   "sha256": "9b2cb1f0ebb523b814a65d1732cf5244162543682b1be95c53951fe7bf692abf",
+   "size": 2678084
+  },
+  {
+   "package": "libpng16-16t64",
+   "version": "1.6.59-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libp/libpng1.6/libpng16-16t64_1.6.59-1_arm64.deb",
+   "sha256": "ce774653bdd2fc0b284d7c98f61c2ec84605d660e0f6d528979e961a71b5c241",
+   "size": 276464
+  },
+  {
+   "package": "libpoppler162",
+   "version": "26.07.0-4",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/p/poppler/libpoppler162_26.07.0-4_arm64.deb",
+   "sha256": "cecdd652f4b4c39eedcc252a49c9fc01322b753ec05c46c0bd046d882b598b41",
+   "size": 2063392
+  },
+  {
+   "package": "libportaudio2",
+   "version": "19.7.0-1+b1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/p/portaudio19/libportaudio2_19.7.0-1+b1_arm64.deb",
+   "sha256": "d74b79be1af979e1e8ebbaf4220d2a612c0c5b557c90813365b0726b639b6e08",
+   "size": 58684
+  },
+  {
+   "package": "libportmidi2",
+   "version": "2:2.0.8-1+b1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/p/portmidi/libportmidi2_2.0.8-1+b1_arm64.deb",
+   "sha256": "5869fde2b5e083205a9078890a6a547f92362a920b0e98d5502136d7055ea5eb",
+   "size": 23356
+  },
+  {
+   "package": "libpq5",
+   "version": "19.0-2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/p/postgresql-19/libpq5_19.0-2_arm64.deb",
+   "sha256": "6e409e08ab87b8f5863d5fe2ab39c80753969baf0039c06876633170af80cb06",
+   "size": 253528
+  },
+  {
+   "package": "libproj25",
+   "version": "9.9.0-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/p/proj/libproj25_9.9.0-1_arm64.deb",
+   "sha256": "81f7b33cd274d2a6c155c6aedc51dc6dd58419f3073b9b82eb874336969c1fbd",
+   "size": 1320172
+  },
+  {
+   "package": "libprojectm3",
+   "version": "3.1.12-4+b3",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/p/projectm/libprojectm3_3.1.12-4+b3_arm64.deb",
+   "sha256": "c8058611a8a39db826f83c03038653254522e8e2143be7afc92f420ecdd9ad61",
+   "size": 348184
+  },
+  {
+   "package": "libprotobuf32t64",
+   "version": "3.21.12-17",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/p/protobuf/libprotobuf32t64_3.21.12-17_arm64.deb",
+   "sha256": "12cf22c111f13078a460f4824905df6727834b4631d87bb23e8f929a28040020",
+   "size": 890348
+  },
+  {
+   "package": "libproxy1v5",
+   "version": "0.5.12-3",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libp/libproxy/libproxy1v5_0.5.12-3_arm64.deb",
+   "sha256": "33c3b13a49cb0694b49d842a9ceba2ffda3b36d31138ba4ad5323f37da2ce58d",
+   "size": 23404
+  },
+  {
+   "package": "libpsl5t64",
+   "version": "0.23.3-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libp/libpsl/libpsl5t64_0.23.3-1_arm64.deb",
+   "sha256": "4147b777ca567b142127f88a19dde62c93bad421464e70fa27f8003165a828c2",
+   "size": 61012
+  },
+  {
+   "package": "libpulse0",
+   "version": "17.0+dfsg1-3",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/p/pulseaudio/libpulse0_17.0+dfsg1-3_arm64.deb",
+   "sha256": "ac39386284dd1492b5713eac11c2f82b0994bbc15b2248d72b17965fde55c57b",
+   "size": 226904
+  },
+  {
+   "package": "libqhull-r8.0",
+   "version": "2020.2-9",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/q/qhull/libqhull-r8.0_2020.2-9_arm64.deb",
+   "sha256": "95ca5c7a3bb149c45348fe734beec005a77ce457f665d89ef42c180413084c0a",
+   "size": 225736
+  },
+  {
+   "package": "libqt5core5t64",
+   "version": "5.15.19+dfsg-8",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/q/qtbase-opensource-src/libqt5core5t64_5.15.19+dfsg-8_arm64.deb",
+   "sha256": "24fa99872b2baca18c9e820a5e6e67f88cc3647f1cf35fc00bb88d83561efb48",
+   "size": 1797736
+  },
+  {
+   "package": "libqt5dbus5t64",
+   "version": "5.15.19+dfsg-8",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/q/qtbase-opensource-src/libqt5dbus5t64_5.15.19+dfsg-8_arm64.deb",
+   "sha256": "19716f570008eed3c0defd5424cab090c68edf05c3c63f79ef71636c19b47b7d",
+   "size": 194748
+  },
+  {
+   "package": "libqt5gui5t64",
+   "version": "5.15.19+dfsg-8",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/q/qtbase-opensource-src/libqt5gui5t64_5.15.19+dfsg-8_arm64.deb",
+   "sha256": "9f46398567153d414b7033cf639b3700b935b4bbcfb0fc0236fd1a4473b67fb0",
+   "size": 3234908
+  },
+  {
+   "package": "libqt5network5t64",
+   "version": "5.15.19+dfsg-8",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/q/qtbase-opensource-src/libqt5network5t64_5.15.19+dfsg-8_arm64.deb",
+   "sha256": "8a04404cf0fc6267c2ab7774656c4953411af719cf9ce4f2b6e5458f319c9a8b",
+   "size": 636176
+  },
+  {
+   "package": "libqt5opengl5t64",
+   "version": "5.15.19+dfsg-8",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/q/qtbase-opensource-src/libqt5opengl5t64_5.15.19+dfsg-8_arm64.deb",
+   "sha256": "ca9469910d77272ad3e8c5aea47c737cedcaa6d5ae3047f86382db7fbfe3e0d5",
+   "size": 137428
+  },
+  {
+   "package": "libqt5test5t64",
+   "version": "5.15.19+dfsg-8",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/q/qtbase-opensource-src/libqt5test5t64_5.15.19+dfsg-8_arm64.deb",
+   "sha256": "9468c35dd74350f7724fff16a8879717c73b5b90660deca1ba6b8c97b6c352a6",
+   "size": 130948
+  },
+  {
+   "package": "libqt5widgets5t64",
+   "version": "5.15.19+dfsg-8",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/q/qtbase-opensource-src/libqt5widgets5t64_5.15.19+dfsg-8_arm64.deb",
+   "sha256": "f46067a0ddf0cebb883233c95be14e1b3158cae217b6fd9143a51dc175abf27e",
+   "size": 2247452
+  },
+  {
+   "package": "libqt6core6t64",
+   "version": "6.11.2+dfsg-8",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/q/qt6-base/libqt6core6t64_6.11.2+dfsg-8_arm64.deb",
+   "sha256": "064243cf2ca49169d2d3528f06fd6499f7c6e1f0142a03294a7f48588b67165b",
+   "size": 1763084
+  },
+  {
+   "package": "libqt6dbus6",
+   "version": "6.11.2+dfsg-8",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/q/qt6-base/libqt6dbus6_6.11.2+dfsg-8_arm64.deb",
+   "sha256": "cacf1f0b718156494d2d23ac39aad9a9d0212fe80f206311b032f4a2d6c1bc97",
+   "size": 253196
+  },
+  {
+   "package": "libqt6gui6",
+   "version": "6.11.2+dfsg-8",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/q/qt6-base/libqt6gui6_6.11.2+dfsg-8_arm64.deb",
+   "sha256": "dde35960ad3495e38edfd8dffb288c95169370ee91030747a9f62e2bcb038cc9",
+   "size": 2980620
+  },
+  {
+   "package": "libqt6network6",
+   "version": "6.11.2+dfsg-8",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/q/qt6-base/libqt6network6_6.11.2+dfsg-8_arm64.deb",
+   "sha256": "493ef49f8fa79254692cd784d5dc0ac856cf7104a98e410de58acd62483af171",
+   "size": 769396
+  },
+  {
+   "package": "libqt6svg6",
+   "version": "6.11.2-2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/q/qt6-svg/libqt6svg6_6.11.2-2_arm64.deb",
+   "sha256": "dde8d2e6d186a6a808d615a1244eeea3e88bddb8304ab5a84588400458704a03",
+   "size": 201468
+  },
+  {
+   "package": "libqt6svgwidgets6",
+   "version": "6.11.2-2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/q/qt6-svg/libqt6svgwidgets6_6.11.2-2_arm64.deb",
+   "sha256": "3011ee9867275f6c07916729e82813818b62ed73a440f41de911a65b0154773c",
+   "size": 18544
+  },
+  {
+   "package": "libqt6widgets6",
+   "version": "6.11.2+dfsg-8",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/q/qt6-base/libqt6widgets6_6.11.2+dfsg-8_arm64.deb",
+   "sha256": "aa06bf923635d599195eb116e8b97c0cae88d003a6b8387d5459914c99a2ba67",
+   "size": 2461540
+  },
+  {
+   "package": "libqt6xml6",
+   "version": "6.11.2+dfsg-8",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/q/qt6-base/libqt6xml6_6.11.2+dfsg-8_arm64.deb",
+   "sha256": "70e94cb395df9567c3b5800c76d4d05a0381a5675513ce0a3f0ac3cbc3258133",
+   "size": 82100
+  },
+  {
+   "package": "librabbitmq4",
+   "version": "0.18.1-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libr/librabbitmq/librabbitmq4_0.18.1-1_arm64.deb",
+   "sha256": "12a13857c79f6f08661bb979bd4f50e56e2f1f673221232356fa265954a71584",
+   "size": 41236
+  },
+  {
+   "package": "librav1e0.8",
+   "version": "0.8.1-14",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/r/rust-rav1e/librav1e0.8_0.8.1-14_arm64.deb",
+   "sha256": "d7cef8bc917fb7ce212c208386aea7e73d85e9e04cd6a51559b8b10ae39c003e",
+   "size": 678780
+  },
+  {
+   "package": "libraw1394-11",
+   "version": "2.1.2-2.1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libr/libraw1394/libraw1394-11_2.1.2-2.1_arm64.deb",
+   "sha256": "14ed5602d574e0a8235438fa43efe87c3fdc45c248688e56369793243ea482c1",
+   "size": 36928
+  },
+  {
+   "package": "libreadline8t64",
+   "version": "8.3-4",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/r/readline/libreadline8t64_8.3-4_arm64.deb",
+   "sha256": "c8f93840910ad4db3778e3b730193e8f50ad947a9f6c978fa941cb6202e934b6",
+   "size": 167636
+  },
+  {
+   "package": "librist4",
+   "version": "0.2.20+dfsg-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libr/librist/librist4_0.2.20+dfsg-1_arm64.deb",
+   "sha256": "6003d2ed1bcbea3e4eec07cd638e292f9e5c6ed2cca85be514ff46c764b4b5d5",
+   "size": 133608
+  },
+  {
+   "package": "librsvg2-2",
+   "version": "2.63.4+dfsg-4",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libr/librsvg/librsvg2-2_2.63.4+dfsg-4_arm64.deb",
+   "sha256": "e5471cefa107639d4aaf32ff14a49504cd3464c677d1cf29c4239e69db51ce82",
+   "size": 1642024
+  },
+  {
+   "package": "librtaudio7",
+   "version": "6.0.1~ds-2+b2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/r/rtaudio/librtaudio7_6.0.1~ds-2+b2_arm64.deb",
+   "sha256": "5aa691421ec3e2ff9a7aa8de45d4c3d0f0335287c3d97d44b933eba144f82c9d",
+   "size": 49648
+  },
+  {
+   "package": "librtmidi7",
+   "version": "6.0.0-2+b2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/r/rtmidi/librtmidi7_6.0.0-2+b2_arm64.deb",
+   "sha256": "0d1d66464741a0dc778bc782bbf0aadf55f4390b184207bdfb9135091926f54f",
+   "size": 35464
+  },
+  {
+   "package": "librttopo1",
+   "version": "1.1.0-4+b2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libr/librttopo/librttopo1_1.1.0-4+b2_arm64.deb",
+   "sha256": "1ed327ad42809bfc110cbec700fc9269e1a7cbe790111d6f547d171ab0b80c4e",
+   "size": 164952
+  },
+  {
+   "package": "librubberband3",
+   "version": "4.0.0+dfsg-4",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/r/rubberband/librubberband3_4.0.0+dfsg-4_arm64.deb",
+   "sha256": "a632c6dde95f006c50313457cc8d25597cc14b1256606a767d71f09fe1de85d4",
+   "size": 139236
+  },
+  {
+   "package": "libsamplerate0",
+   "version": "0.2.2-4+b3",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libs/libsamplerate/libsamplerate0_0.2.2-4+b3_arm64.deb",
+   "sha256": "67c810fa7f06ce8a810480039e4b73268aeef484af46e19225661a3efb6250a5",
+   "size": 947024
+  },
+  {
+   "package": "libsasl2-2",
+   "version": "2.1.28+dfsg1-12",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/c/cyrus-sasl2/libsasl2-2_2.1.28+dfsg1-12_arm64.deb",
+   "sha256": "5ed715f5edba72341b8ba60176049501b6aed6dc27e90668fd53231d733e3abe",
+   "size": 52404
+  },
+  {
+   "package": "libsasl2-modules-db",
+   "version": "2.1.28+dfsg1-12",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/c/cyrus-sasl2/libsasl2-modules-db_2.1.28+dfsg1-12_arm64.deb",
+   "sha256": "57afe2c4d519ef3a656dce6288f1fe7cf7d77af571d084b93e31a80c2ef22c6d",
+   "size": 17316
+  },
+  {
+   "package": "libsdl2-2.0-0",
+   "version": "2.32.74+ds-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/s/sdl2-compat/libsdl2-2.0-0_2.32.74+ds-1_arm64.deb",
+   "sha256": "3170a838e7ae6bcf157db747227c713caf6728e141d22114a62e2df89f7cba79",
+   "size": 120880
+  },
+  {
+   "package": "libsdl3-0",
+   "version": "3.4.20+ds-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libs/libsdl3/libsdl3-0_3.4.20+ds-1_arm64.deb",
+   "sha256": "68783975b249984ab480b859e35578f2d436b9cb96edf0337f65e54fdb435418",
+   "size": 945860
+  },
+  {
+   "package": "libsensors-config",
+   "version": "1:3.6.2-2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/l/lm-sensors/libsensors-config_3.6.2-2_all.deb",
+   "sha256": "3056da80c7d963af795dab480ab6f6f4b154ad4ac39f522dc52d17c834fea253",
+   "size": 16236
+  },
+  {
+   "package": "libsensors5",
+   "version": "1:3.6.2-2+b2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/l/lm-sensors/libsensors5_3.6.2-2+b2_arm64.deb",
+   "sha256": "447a17a1e4e793a96a12822f5690e54af514a778ca2b82724496acb5e3774ce6",
+   "size": 36216
+  },
+  {
+   "package": "libserd-0-0",
+   "version": "0.32.10-2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/s/serd/libserd-0-0_0.32.10-2_arm64.deb",
+   "sha256": "664f96d2daad1df316cb5963b520da69efc5d818fe8c5467e74197f1689d4b3d",
+   "size": 45308
+  },
+  {
+   "package": "libsharpyuv0",
+   "version": "1.6.0-0.1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libw/libwebp/libsharpyuv0_1.6.0-0.1_arm64.deb",
+   "sha256": "fc6a3223eeaedaf5697087e0097b8f1b83268bd830be76916b99d56ef9d33ae7",
+   "size": 114708
+  },
+  {
+   "package": "libshine3",
+   "version": "3.1.1-4",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/s/shine/libshine3_3.1.1-4_arm64.deb",
+   "sha256": "8f07f9e4a809ef95ab3ab2e73ec5aacc787517c97b464a17f5eb617b7187e217",
+   "size": 24044
+  },
+  {
+   "package": "libsm6",
+   "version": "2:1.2.6-1+b2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libs/libsm/libsm6_1.2.6-1+b2_arm64.deb",
+   "sha256": "fdd92b782927d6b3afc4da0166df53e060772a232184a65233bd9e07bc1dbac0",
+   "size": 36808
+  },
+  {
+   "package": "libsnappy1v5",
+   "version": "1.3.1-4",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/s/snappy/libsnappy1v5_1.3.1-4_arm64.deb",
+   "sha256": "4c4a2430dec8b6adcd7af069b5cf37db107310a2367bf295d5fc8efcaf125ab0",
+   "size": 30444
+  },
+  {
+   "package": "libsndfile1",
+   "version": "1.2.2-4+b1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libs/libsndfile/libsndfile1_1.2.2-4+b1_arm64.deb",
+   "sha256": "9bcef5fc73d0afdbb866a826aa62c6969021f019f0bfad30aacd9e7e4a63bcc6",
+   "size": 186508
+  },
+  {
+   "package": "libsocket++1",
+   "version": "1.12.13+git20131030.5d039ba-2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/s/socket++/libsocket++1_1.12.13+git20131030.5d039ba-2_arm64.deb",
+   "sha256": "8dd16252f5d433757d68cf8355966fcf4c75de16db088b7738d2fe316b37f151",
+   "size": 73692
+  },
+  {
+   "package": "libsodium26",
+   "version": "1.0.22-2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libs/libsodium/libsodium26_1.0.22-2_arm64.deb",
+   "sha256": "8eb8908fa7d4b9e20e1e6d9de47f4711d5a65adf540319219d49da456be49847",
+   "size": 161644
+  },
+  {
+   "package": "libsord-0-0",
+   "version": "0.16.22-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/s/sord/libsord-0-0_0.16.22-1_arm64.deb",
+   "sha256": "bbf90abd83464cfdd53dfc2d19924832cbe7b108adb51340bbbae832d6aac6d3",
+   "size": 16444
+  },
+  {
+   "package": "libsox-ng3",
+   "version": "14.7.1.2+ds1-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/s/sox-ng/libsox-ng3_14.7.1.2+ds1-1_arm64.deb",
+   "sha256": "2dc930dec07398b54a7691de7e7e9bac409b443c4a591dbb022138eef19036c2",
+   "size": 331148
+  },
+  {
+   "package": "libsoxr0",
+   "version": "0.1.3-4.1+b1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libs/libsoxr/libsoxr0_0.1.3-4.1+b1_arm64.deb",
+   "sha256": "b9f9a7257950448f72567974caabfb80887b43269936cd54096efb71bc1f00de",
+   "size": 52980
+  },
+  {
+   "package": "libspatialite8t64",
+   "version": "5.1.0-4",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/s/spatialite/libspatialite8t64_5.1.0-4_arm64.deb",
+   "sha256": "f247821d9e8ef9950e521c6cee24cfc80b6f9e72ff273599a1eaea47241f1500",
+   "size": 1609644
+  },
+  {
+   "package": "libspeex1",
+   "version": "1.2.1-4",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/s/speex/libspeex1_1.2.1-4_arm64.deb",
+   "sha256": "bb4acb906ddb5d12a130178407a902ff0d491ffd4eb95658d70b07550bd0a8bd",
+   "size": 50864
+  },
+  {
+   "package": "libspeexdsp1",
+   "version": "1.2.1-4",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/s/speexdsp/libspeexdsp1_1.2.1-4_arm64.deb",
+   "sha256": "4da491f917b958692c711d9523b902872276f21b83a8a8c326faaa87ae27ca6b",
+   "size": 38204
+  },
+  {
+   "package": "libsqlite3-0",
+   "version": "3.54.1-2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/s/sqlite3/libsqlite3-0_3.54.1-2_arm64.deb",
+   "sha256": "27416ae5fd9a8a491cacc2316cb08ebf31ac0d3d628da5576e04eeba365605a4",
+   "size": 911484
+  },
+  {
+   "package": "libsratom-0-0",
+   "version": "0.6.22-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/s/sratom/libsratom-0-0_0.6.22-1_arm64.deb",
+   "sha256": "49d2bbb0659e5ab98133d5fc69f84e609fcc9278e9edbdb20c5ee83eb21bd369",
+   "size": 15716
+  },
+  {
+   "package": "libsrt1.5-gnutls",
+   "version": "1.5.7-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/s/srt/libsrt1.5-gnutls_1.5.7-1_arm64.deb",
+   "sha256": "feb9994da4796b1bd6789d32eb497003f98df21699b15ead5208300faed1d1c2",
+   "size": 296908
+  },
+  {
+   "package": "libssh-4",
+   "version": "0.12.2-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libs/libssh/libssh-4_0.12.2-1_arm64.deb",
+   "sha256": "ca0bfa3bf641194f9eb75aa283344365c460ba8bad48ec4c565f28354bbf6a05",
+   "size": 234496
+  },
+  {
+   "package": "libssh2-1t64",
+   "version": "1.11.1-6",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libs/libssh2/libssh2-1t64_1.11.1-6_arm64.deb",
+   "sha256": "224bf699e0e6d36e7cfb74b9c0d1b9250fc97e6ba2ab9107b3c1e588b570cd1f",
+   "size": 235220
+  },
+  {
+   "package": "libsuperlu7",
+   "version": "7.0.1+dfsg1-2+b2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/s/superlu/libsuperlu7_7.0.1+dfsg1-2+b2_arm64.deb",
+   "sha256": "f7eff20d1afdaf7b7f330d474e09acf1a9af7d5f1493507a1e59b3b98283573a",
+   "size": 141192
+  },
+  {
+   "package": "libsvtav1enc4",
+   "version": "4.3.0+dfsg-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/s/svt-av1/libsvtav1enc4_4.3.0+dfsg-1_arm64.deb",
+   "sha256": "09575c2e7a6fc87ecd125a0816e10d9bb28d90230ca2bfbf94f87c5e2b3f6354",
+   "size": 1685292
+  },
+  {
+   "package": "libswresample7",
+   "version": "7:9.0.2-6+b1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/f/ffmpeg/libswresample7_9.0.2-6+b1_arm64.deb",
+   "sha256": "a4a76108850ecbc25d29ef002d1258003f2a403a40b07e1f940cb78f4be51317",
+   "size": 96728
+  },
+  {
+   "package": "libswscale10",
+   "version": "7:9.0.2-6+b1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/f/ffmpeg/libswscale10_9.0.2-6+b1_arm64.deb",
+   "sha256": "79a928898b210a881c851b20c83a1a8e2a951405913b73a79cd06714b822e280",
+   "size": 481920
+  },
+  {
+   "package": "libsz2",
+   "version": "1.1.8-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/liba/libaec/libsz2_1.1.8-1_arm64.deb",
+   "sha256": "054c40d67b2cdaa97c54ec8592472fae21722857280c08f80b11514a0dc3fde5",
+   "size": 18172
+  },
+  {
+   "package": "libtasn1-6",
+   "version": "4.21.0-2+b1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libt/libtasn1-6/libtasn1-6_4.21.0-2+b1_arm64.deb",
+   "sha256": "abdbe39140c1b5a650c351eccefb11068d5ffa9a6d90d98e5a025d3557051711",
+   "size": 46948
+  },
+  {
+   "package": "libtbb12",
+   "version": "2023.1.0-3",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/o/onetbb/libtbb12_2023.1.0-3_arm64.deb",
+   "sha256": "4475f2b306f810e28d195507495233c860716bf7aa9ef75391131cf755ea70bf",
+   "size": 68744
+  },
+  {
+   "package": "libtbbbind-2-5",
+   "version": "2023.1.0-3",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/o/onetbb/libtbbbind-2-5_2023.1.0-3_arm64.deb",
+   "sha256": "e283dd963d70aac28c58314d224159a901240c67f5408d5ceb44441dc56718b6",
+   "size": 12704
+  },
+  {
+   "package": "libtbbmalloc2",
+   "version": "2023.1.0-3",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/o/onetbb/libtbbmalloc2_2023.1.0-3_arm64.deb",
+   "sha256": "b5594f89815de9ad1732dbf56c280afb2ce457bd54c0af5f938d73db43acd3fb",
+   "size": 34136
+  },
+  {
+   "package": "libtesseract5",
+   "version": "5.5.4-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/t/tesseract/libtesseract5_5.5.4-1_arm64.deb",
+   "sha256": "64a48fed3948c3ed94c858aee29e39b608a678dcf354e0545bd035415ebfb548",
+   "size": 1230204
+  },
+  {
+   "package": "libthai-data",
+   "version": "0.1.30-3",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libt/libthai/libthai-data_0.1.30-3_all.deb",
+   "sha256": "3581d94e52bf6b07611c7da8e32ed6e23d4406bbcac7b4aa5fd2013bd50ea0fa",
+   "size": 171672
+  },
+  {
+   "package": "libthai0",
+   "version": "0.1.30-3",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libt/libthai/libthai0_0.1.30-3_arm64.deb",
+   "sha256": "cee7dbb7082361a66398ecfdb791655c8764d851341ee6d9a7cf9d59c04c69bf",
+   "size": 50580
+  },
+  {
+   "package": "libtheoradec2",
+   "version": "1.2.0+dfsg-6+b2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libt/libtheora/libtheoradec2_1.2.0+dfsg-6+b2_arm64.deb",
+   "sha256": "82e059603f384e74cc0c60f172d04a10d0ac29ecd7da2af532155c0c35bf4cdc",
+   "size": 52236
+  },
+  {
+   "package": "libtheoraenc2",
+   "version": "1.2.0+dfsg-6+b2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libt/libtheora/libtheoraenc2_1.2.0+dfsg-6+b2_arm64.deb",
+   "sha256": "eb74d5d3b3e01f452e7852ebc7d9b73a5ee88cc1b767dc49ce357ceaed7a7d8c",
+   "size": 102592
+  },
+  {
+   "package": "libtiff6",
+   "version": "4.7.2-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/t/tiff/libtiff6_4.7.2-1_arm64.deb",
+   "sha256": "f9d9dcecd56355c783d697e73669b3e375ea9afeb0028d9813160bb3134075c2",
+   "size": 357960
+  },
+  {
+   "package": "libts0t64",
+   "version": "1.22-1.1+b2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/t/tslib/libts0t64_1.22-1.1+b2_arm64.deb",
+   "sha256": "c718ebef508e8d644e9e1b2679a37dd2df8b90011f191073843db2ea79e862d3",
+   "size": 61960
+  },
+  {
+   "package": "libtwolame0",
+   "version": "0.4.0-3",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/t/twolame/libtwolame0_0.4.0-3_arm64.deb",
+   "sha256": "655a7296ecd2f75333582e97cdff7d158b64df4d1ce81f4a2026995f31c398ec",
+   "size": 49048
+  },
+  {
+   "package": "libudfread3",
+   "version": "1.2.0-3",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libu/libudfread/libudfread3_1.2.0-3_arm64.deb",
+   "sha256": "651945479917784eeffe0c68fdb10c8d047705185735d5ef2609c1a3a06f01e6",
+   "size": 16116
+  },
+  {
+   "package": "libunibreak8",
+   "version": "8.0-2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libu/libunibreak/libunibreak8_8.0-2_arm64.deb",
+   "sha256": "243a104b1287301d3d002dcc0d280abeaa92a96ee531815c935ddc19a8de9d09",
+   "size": 25552
+  },
+  {
+   "package": "libunistring5",
+   "version": "1.4.2-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libu/libunistring/libunistring5_1.4.2-1_arm64.deb",
+   "sha256": "532a6e1cc3d9f154d8892e5c58bcfb070c4fbad7d221c6f81af3acf9a9fcb12e",
+   "size": 454972
+  },
+  {
+   "package": "libunwind8",
+   "version": "1.8.1-0.4",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libu/libunwind/libunwind8_1.8.1-0.4_arm64.deb",
+   "sha256": "1028ac98b78206d7429c8a6bfd3764dee8dd8ece229dbb33c5e8657d272e32f4",
+   "size": 53396
+  },
+  {
+   "package": "liburing2",
+   "version": "2.15-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libu/liburing/liburing2_2.15-1_arm64.deb",
+   "sha256": "ac25c889a56a515443d95fe261bd923fa6934cd5c7997c0b1ca812c32ba142d9",
+   "size": 28812
+  },
+  {
+   "package": "libusb-1.0-0",
+   "version": "2:1.0.30-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libu/libusb-1.0/libusb-1.0-0_1.0.30-1_arm64.deb",
+   "sha256": "b6462753bc435306e2f99349f54cacf26b2a4c49d64f4888e52dc8d2a40394bd",
+   "size": 56724
+  },
+  {
+   "package": "libva-drm2",
+   "version": "2.24.1-2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libv/libva/libva-drm2_2.24.1-2_arm64.deb",
+   "sha256": "3e2b6986f1ba69079630fc4b97b58e7eaec4e1d748013d943ca8b0e1abefaea1",
+   "size": 18252
+  },
+  {
+   "package": "libva-x11-2",
+   "version": "2.24.1-2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libv/libva/libva-x11-2_2.24.1-2_arm64.deb",
+   "sha256": "a8de6c4515823f9c70b697f1c34374cd37d07efd8c80bf05b8b82d51f1304965",
+   "size": 22628
+  },
+  {
+   "package": "libva2",
+   "version": "2.24.1-2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libv/libva/libva2_2.24.1-2_arm64.deb",
+   "sha256": "e1dee3742be6b3b7ae40e73fdedca71807785974e56064d529cb1d1ce5301119",
+   "size": 77360
+  },
+  {
+   "package": "libvdpau1",
+   "version": "1.5-4+b1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libv/libvdpau/libvdpau1_1.5-4+b1_arm64.deb",
+   "sha256": "3ec329c568639d882fa4fbf0ed3d8c6a01f151fb482342acb72e080ad604a545",
+   "size": 23032
+  },
+  {
+   "package": "libvidstab1.2",
+   "version": "1.1.1-4",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libv/libvidstab/libvidstab1.2_1.1.1-4_arm64.deb",
+   "sha256": "5e4b0a52179d3363e8fbf0110875159bc8097741ccccfbaf8c5d01b6e1c2b20b",
+   "size": 35996
+  },
+  {
+   "package": "libvorbis0a",
+   "version": "1.3.7-3+b2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libv/libvorbis/libvorbis0a_1.3.7-3+b2_arm64.deb",
+   "sha256": "a78b927958486341bb62218c1ed015672e7dfc627ec4f92c8873374ad8751acc",
+   "size": 84156
+  },
+  {
+   "package": "libvorbisenc2",
+   "version": "1.3.7-3+b2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libv/libvorbis/libvorbisenc2_1.3.7-3+b2_arm64.deb",
+   "sha256": "251eccc2b605f761be9f627192203fb48e975f8420461d272629801c9c0e6dd0",
+   "size": 75840
+  },
+  {
+   "package": "libvorbisfile3",
+   "version": "1.3.7-3+b2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libv/libvorbis/libvorbisfile3_1.3.7-3+b2_arm64.deb",
+   "sha256": "27e0645eb64b100699df5022a85a507567bf348e3c194408eaf56e430309bea9",
+   "size": 20264
+  },
+  {
+   "package": "libvpx12",
+   "version": "1.17.0-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libv/libvpx/libvpx12_1.17.0-1_arm64.deb",
+   "sha256": "6e1301459708d07b1579357de962dd14a7b77a80ba9706c31ad5757ebd35b377",
+   "size": 1131944
+  },
+  {
+   "package": "libvulkan1",
+   "version": "1.4.363.0-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/v/vulkan-loader/libvulkan1_1.4.363.0-1_arm64.deb",
+   "sha256": "f5d0bfaa1979362713ceb802de6a79067161d9cc85a9d708ec0da129b179d4eb",
+   "size": 164576
+  },
+  {
+   "package": "libwacom-common",
+   "version": "2.20.0-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libw/libwacom/libwacom-common_2.20.0-1_all.deb",
+   "sha256": "18676203b1e9bcbc56001ce7d8ab2daae67b966c7fdec38e75e2e72ab7969a13",
+   "size": 119084
+  },
+  {
+   "package": "libwacom9",
+   "version": "2.20.0-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libw/libwacom/libwacom9_2.20.0-1_arm64.deb",
+   "sha256": "be07bf445cd7bb4de88f2a75eecb89bab60710328e15200cc9a4f50092890fc8",
+   "size": 24376
+  },
+  {
+   "package": "libwavpack1",
+   "version": "5.9.0-2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/w/wavpack/libwavpack1_5.9.0-2_arm64.deb",
+   "sha256": "d8825c8de75d9d1a293034391dd875dec1a8dd0ab7ecbae7f3d2191fa24952d1",
+   "size": 82600
+  },
+  {
+   "package": "libwayland-client0",
+   "version": "1.26.0-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/w/wayland/libwayland-client0_1.26.0-1_arm64.deb",
+   "sha256": "e074f9f761d79b29cf331b0a8bd726651e0760cc61012fc31db22df56a5f009e",
+   "size": 27812
+  },
+  {
+   "package": "libwayland-cursor0",
+   "version": "1.26.0-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/w/wayland/libwayland-cursor0_1.26.0-1_arm64.deb",
+   "sha256": "9c30b03da57786ca5722a7f0fd28e4700a46dab2f3db0b594bf49f55b4153598",
+   "size": 11512
+  },
+  {
+   "package": "libwayland-egl1",
+   "version": "1.26.0-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/w/wayland/libwayland-egl1_1.26.0-1_arm64.deb",
+   "sha256": "cc5c696c29f95bd34c56cac2c04555cfc4528b368cc6f12393418c177dd180bc",
+   "size": 5824
+  },
+  {
+   "package": "libwebp7",
+   "version": "1.6.0-0.1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libw/libwebp/libwebp7_1.6.0-0.1_arm64.deb",
+   "sha256": "9fa4573c997f31a9551d8424609a1c500b29087738ac388378490c85b739186a",
+   "size": 279828
+  },
+  {
+   "package": "libwebpdemux2",
+   "version": "1.6.0-0.1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libw/libwebp/libwebpdemux2_1.6.0-0.1_arm64.deb",
+   "sha256": "fd315ecc6771d3d94eb00775b5ec6cdd70a14aecda4896ccf531de6c3bd3f37f",
+   "size": 113480
+  },
+  {
+   "package": "libwebpmux3",
+   "version": "1.6.0-0.1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libw/libwebp/libwebpmux3_1.6.0-0.1_arm64.deb",
+   "sha256": "18f02cd5fd02f19f946e85aff8478a709dd1c994c6b8d2676046e34f0430d226",
+   "size": 124852
+  },
+  {
+   "package": "libx11-6",
+   "version": "2:1.8.14-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libx/libx11/libx11-6_1.8.14-1_arm64.deb",
+   "sha256": "51c2ad982f79bd5f871f5314ea94b30e232dc3dcb5950eb43028d55e0890886c",
+   "size": 800724
+  },
+  {
+   "package": "libx11-data",
+   "version": "2:1.8.14-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libx/libx11/libx11-data_1.8.14-1_all.deb",
+   "sha256": "4e9d56e61e5eca504179adf0fe32aed8bce39dc2d112049a80387f6c1e1cb66b",
+   "size": 348828
+  },
+  {
+   "package": "libx11-xcb1",
+   "version": "2:1.8.14-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libx/libx11/libx11-xcb1_1.8.14-1_arm64.deb",
+   "sha256": "ad026b765c7cd831d602613b2b0ddcee4088793162e32825b805f9cf1addf13f",
+   "size": 252320
+  },
+  {
+   "package": "libx264-165",
+   "version": "2:0.165.3223+git20250910.0480cb0-1+b1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/x/x264/libx264-165_0.165.3223+git20250910.0480cb0-1+b1_arm64.deb",
+   "sha256": "8098d1a91eb7f191fec7cfb816760fe372cbe6bb47bf04156a7c7eb5ba231797",
+   "size": 436828
+  },
+  {
+   "package": "libx265-216",
+   "version": "4.2-4",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/x/x265/libx265-216_4.2-4_arm64.deb",
+   "sha256": "a702bf2ec62fcda360c4d1178a35098a214836c33013781b6f4bec8fc3a01f4f",
+   "size": 1954016
+  },
+  {
+   "package": "libxau6",
+   "version": "1:1.0.11-1+b2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libx/libxau/libxau6_1.0.11-1+b2_arm64.deb",
+   "sha256": "19fedd999557072f06b95493e66be33bed4c460a976e812f031190db3d848827",
+   "size": 20808
+  },
+  {
+   "package": "libxaw7",
+   "version": "2:1.0.16-1+b2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libx/libxaw/libxaw7_1.0.16-1+b2_arm64.deb",
+   "sha256": "af5f23b35db933dd3d0c0f1279685c14124a6ef788644dfdda1e15204c706877",
+   "size": 193988
+  },
+  {
+   "package": "libxcb-cursor0",
+   "version": "0.1.6-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/x/xcb-util-cursor/libxcb-cursor0_0.1.6-1_arm64.deb",
+   "sha256": "4ed0cedb310cb399e2f98d18b6a6c25e4b8981d0c61b3f4b186e4b79278cb781",
+   "size": 17768
+  },
+  {
+   "package": "libxcb-dri3-0",
+   "version": "1.17.0-2+b2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libx/libxcb/libxcb-dri3-0_1.17.0-2+b2_arm64.deb",
+   "sha256": "adc602585ca5de21770768fe3a49124a56a0a17713e5b92a2fcd18b879177347",
+   "size": 106900
+  },
+  {
+   "package": "libxcb-glx0",
+   "version": "1.17.0-2+b2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libx/libxcb/libxcb-glx0_1.17.0-2+b2_arm64.deb",
+   "sha256": "c1edc90cd10e7e086de22a031a0b78530a1dd1225f849de1398bcf48e849291f",
+   "size": 122172
+  },
+  {
+   "package": "libxcb-icccm4",
+   "version": "0.4.2-1+b2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/x/xcb-util-wm/libxcb-icccm4_0.4.2-1+b2_arm64.deb",
+   "sha256": "22a717eb4f4d6532a512a17c84fda0e14ab845af83e3e5c27be9090d060f18a4",
+   "size": 27516
+  },
+  {
+   "package": "libxcb-image0",
+   "version": "0.4.0-2+b3",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/x/xcb-util-image/libxcb-image0_0.4.0-2+b3_arm64.deb",
+   "sha256": "a2a54310614de84c0f4ac54acec6943573388b351b66543e7f1b31586ee863b6",
+   "size": 21832
+  },
+  {
+   "package": "libxcb-keysyms1",
+   "version": "0.4.1-1+b2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/x/xcb-util-keysyms/libxcb-keysyms1_0.4.1-1+b2_arm64.deb",
+   "sha256": "9534a2e7dcfa6e66917f0916716526919dd5172f6624d9467563471d89178418",
+   "size": 17104
+  },
+  {
+   "package": "libxcb-present0",
+   "version": "1.17.0-2+b2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libx/libxcb/libxcb-present0_1.17.0-2+b2_arm64.deb",
+   "sha256": "6bc9e0f84c66b0f92ddbfa8f4ab9d192f326e7364b9506197737b1e27027db55",
+   "size": 105628
+  },
+  {
+   "package": "libxcb-randr0",
+   "version": "1.17.0-2+b2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libx/libxcb/libxcb-randr0_1.17.0-2+b2_arm64.deb",
+   "sha256": "3f5d7c3db2bb6ee8e038d5af9835c23d52f2a37f797089642d2e3c88d10c4e49",
+   "size": 116400
+  },
+  {
+   "package": "libxcb-render-util0",
+   "version": "0.3.10-1+b2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/x/xcb-util-renderutil/libxcb-render-util0_0.3.10-1+b2_arm64.deb",
+   "sha256": "78479c0385aecbd220b8d362a3095d7ee17d7e91544da384cf4f885b04ab6cd9",
+   "size": 18680
+  },
+  {
+   "package": "libxcb-render0",
+   "version": "1.17.0-2+b2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libx/libxcb/libxcb-render0_1.17.0-2+b2_arm64.deb",
+   "sha256": "95fd720eebdaa16c953408891e44eafba54aa13a64f5b0eef48fb0addfd2bf36",
+   "size": 114716
+  },
+  {
+   "package": "libxcb-shape0",
+   "version": "1.17.0-2+b2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libx/libxcb/libxcb-shape0_1.17.0-2+b2_arm64.deb",
+   "sha256": "43a18a04b91f43314f2255b2d8d6a2170d5c64f1954821176534d00148e0ecc7",
+   "size": 105720
+  },
+  {
+   "package": "libxcb-shm0",
+   "version": "1.17.0-2+b2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libx/libxcb/libxcb-shm0_1.17.0-2+b2_arm64.deb",
+   "sha256": "a877402b2aeef44fc4a97a503f9e3775ca3ef7ea499e3a60eaeae4b6c9238fac",
+   "size": 105372
+  },
+  {
+   "package": "libxcb-sync1",
+   "version": "1.17.0-2+b2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libx/libxcb/libxcb-sync1_1.17.0-2+b2_arm64.deb",
+   "sha256": "daee5093f316a6da8f13687d21d6cd2381858d591df8d5ecd003991f6f4762be",
+   "size": 108636
+  },
+  {
+   "package": "libxcb-util1",
+   "version": "0.4.1-1+b2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/x/xcb-util/libxcb-util1_0.4.1-1+b2_arm64.deb",
+   "sha256": "595389ba549b71d35598f65ce78fa91f65841f61f56cbd2a3010b933ea923e35",
+   "size": 23756
+  },
+  {
+   "package": "libxcb-xfixes0",
+   "version": "1.17.0-2+b2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libx/libxcb/libxcb-xfixes0_1.17.0-2+b2_arm64.deb",
+   "sha256": "ee26c1c1b2db3834713c47f397274883ddf680765d5980a6afbcabb8810b478e",
+   "size": 109324
+  },
+  {
+   "package": "libxcb-xinerama0",
+   "version": "1.17.0-2+b2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libx/libxcb/libxcb-xinerama0_1.17.0-2+b2_arm64.deb",
+   "sha256": "e185201d7fbd7f92695d112d74e8fcd01e17105a700ed64e219b28d73ee1f2b6",
+   "size": 105132
+  },
+  {
+   "package": "libxcb-xinput0",
+   "version": "1.17.0-2+b2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libx/libxcb/libxcb-xinput0_1.17.0-2+b2_arm64.deb",
+   "sha256": "b340512e3921284749d40f7eebe4972a096e93205ab867cf0d23b519ffe2658d",
+   "size": 129244
+  },
+  {
+   "package": "libxcb-xkb1",
+   "version": "1.17.0-2+b2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libx/libxcb/libxcb-xkb1_1.17.0-2+b2_arm64.deb",
+   "sha256": "6028853d1b805703a7e8a6ed6b845d38e388656ed4e0c646dedc8e8d0d0f4fc1",
+   "size": 128172
+  },
+  {
+   "package": "libxcb1",
+   "version": "1.17.0-2+b2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libx/libxcb/libxcb1_1.17.0-2+b2_arm64.deb",
+   "sha256": "65da730d6bb5e167ba2e391990a62b4a52b5f9ebdb837f8578f0962b7bcf37f8",
+   "size": 142272
+  },
+  {
+   "package": "libxcursor1",
+   "version": "1:1.2.3-1+b2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libx/libxcursor/libxcursor1_1.2.3-1+b2_arm64.deb",
+   "sha256": "33de6289905f14301eb7bb03cd7d81cb55007259e1d2db75d63cfd79d577f17e",
+   "size": 39340
+  },
+  {
+   "package": "libxdmcp6",
+   "version": "1:1.1.5-2+b1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libx/libxdmcp/libxdmcp6_1.1.5-2+b1_arm64.deb",
+   "sha256": "422afbf863c6a592d49582bcad5e96c474372dc9596885204a8390275bdf7ab9",
+   "size": 28228
+  },
+  {
+   "package": "libxerces-c3.2t64",
+   "version": "3.2.4+debian-1.4",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/x/xerces-c/libxerces-c3.2t64_3.2.4+debian-1.4_arm64.deb",
+   "sha256": "e6f804d02f88b0ed80908ff7e7b1baa64c88ef9e19739eda680ac9327ea17a4a",
+   "size": 790012
+  },
+  {
+   "package": "libxext6",
+   "version": "2:1.3.4-1+b4",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libx/libxext/libxext6_1.3.4-1+b4_arm64.deb",
+   "sha256": "cf4196f69041c6cee2c3b162e4237108ad7a2f8c11987f5970ae3884c7d30a6c",
+   "size": 49044
+  },
+  {
+   "package": "libxfixes3",
+   "version": "1:6.0.0-2+b5",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libx/libxfixes/libxfixes3_6.0.0-2+b5_arm64.deb",
+   "sha256": "063888619588a7f277ba99dbff615fe1b27dca349960fcac5b43f85e6e1bc72f",
+   "size": 20364
+  },
+  {
+   "package": "libxfont2",
+   "version": "1:2.0.10-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libx/libxfont/libxfont2_2.0.10-1_arm64.deb",
+   "sha256": "c7f75168f639d0e78a21241bd132d8539975b4c69bf7fdd535d7b0077e181ce9",
+   "size": 124568
+  },
+  {
+   "package": "libxi6",
+   "version": "2:1.8.4-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libx/libxi/libxi6_1.8.4-1_arm64.deb",
+   "sha256": "bd3c574475d2c44e5e2745475708d51c12acefa97aa74f4593dff21fbacecad3",
+   "size": 88768
+  },
+  {
+   "package": "libxkbcommon-x11-0",
+   "version": "1.13.1-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libx/libxkbcommon/libxkbcommon-x11-0_1.13.1-1_arm64.deb",
+   "sha256": "23965453418a9d937ce88743be7568d37d8a722b3780dac33aebf39b6a29bd07",
+   "size": 19732
+  },
+  {
+   "package": "libxkbcommon0",
+   "version": "1.13.1-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libx/libxkbcommon/libxkbcommon0_1.13.1-1_arm64.deb",
+   "sha256": "4a124636e1acaab46b288f4b659f3eb0107402037cdd97f75d631d7641a688e8",
+   "size": 136032
+  },
+  {
+   "package": "libxkbfile1",
+   "version": "1:1.1.0-1+b5",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libx/libxkbfile/libxkbfile1_1.1.0-1+b5_arm64.deb",
+   "sha256": "3a21d08b31694b03937fbf68172c86de53ec24918930af225cba317d673f1c0d",
+   "size": 71220
+  },
+  {
+   "package": "libxml2-16",
+   "version": "2.15.4+dfsg-1+b1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libx/libxml2/libxml2-16_2.15.4+dfsg-1+b1_arm64.deb",
+   "sha256": "06acef645b03587c3c848c4c5859d9c29f1e2bbfe76b5e64f12838398c523f22",
+   "size": 602088
+  },
+  {
+   "package": "libxmu6",
+   "version": "2:1.1.3-4+b1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libx/libxmu/libxmu6_1.1.3-4+b1_arm64.deb",
+   "sha256": "e734a3d1488c7e701b7aa55cbb1644a18ed271274cf4ac2c2b64246f5af81dff",
+   "size": 55436
+  },
+  {
+   "package": "libxmuu1",
+   "version": "2:1.1.3-4+b1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libx/libxmu/libxmuu1_1.1.3-4+b1_arm64.deb",
+   "sha256": "d5d5a1adf7dcdb15f2f003b440fb1afd275b28711984e768d7318affc446fd8d",
+   "size": 22052
+  },
+  {
+   "package": "libxpm4",
+   "version": "1:3.5.20-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libx/libxpm/libxpm4_3.5.20-1_arm64.deb",
+   "sha256": "a950436dba3476baf79ee0b7f23e835888b0317ec3d10baea5b91047f88ebe82",
+   "size": 55464
+  },
+  {
+   "package": "libxrandr2",
+   "version": "2:1.5.4-1+b4",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libx/libxrandr/libxrandr2_1.5.4-1+b4_arm64.deb",
+   "sha256": "b2c5039ea618598a21a5280ee08c5e94deefbd04d61b746b73e87f99b6cef675",
+   "size": 35572
+  },
+  {
+   "package": "libxrender1",
+   "version": "1:0.9.13-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libx/libxrender/libxrender1_0.9.13-1_arm64.deb",
+   "sha256": "e89d28896e6a224d45482358b7b475e23e9ab4eaa7ba09ce79b333d83ea2671e",
+   "size": 26808
+  },
+  {
+   "package": "libxshmfence1",
+   "version": "1.3.3-1+b2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libx/libxshmfence/libxshmfence1_1.3.3-1+b2_arm64.deb",
+   "sha256": "1518768aaea47932532e27e4786b6c8a170b7d76d2a4e5708c3629eef6ba7262",
+   "size": 11420
+  },
+  {
+   "package": "libxss1",
+   "version": "1:1.2.3-1+b4",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libx/libxss/libxss1_1.2.3-1+b4_arm64.deb",
+   "sha256": "c9cdb34041754ec0eea5b21152832a3f501f0737efbe6f6c0f70164376842e8b",
+   "size": 16956
+  },
+  {
+   "package": "libxt6t64",
+   "version": "1:1.2.1-1.3+b2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libx/libxt/libxt6t64_1.2.1-1.3+b2_arm64.deb",
+   "sha256": "29bd348468debd0d8b311afcaa22ddafc6c73ad72117dadf8865ff1bb4e4edde",
+   "size": 173580
+  },
+  {
+   "package": "libxtst6",
+   "version": "2:1.2.6-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libx/libxtst/libxtst6_1.2.6-1_arm64.deb",
+   "sha256": "1e5280f1b121ed3cb53f984b7fe60fcf6bb29be0231a3dced5739c62a2980718",
+   "size": 25704
+  },
+  {
+   "package": "libxv1",
+   "version": "2:1.0.13-1+b1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libx/libxv/libxv1_1.0.13-1+b1_arm64.deb",
+   "sha256": "0895552659d9825533db461ec8f0b093205439add718442b7a1d97981600c030",
+   "size": 25248
+  },
+  {
+   "package": "libxvidcore4",
+   "version": "2:1.3.7-3+b2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/x/xvidcore/libxvidcore4_1.3.7-3+b2_arm64.deb",
+   "sha256": "29fe6172b3be33bb34f542310c504d42f911fa041d3e638419b120be547de312",
+   "size": 192292
+  },
+  {
+   "package": "libxxf86vm1",
+   "version": "1:1.1.4-2+b1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libx/libxxf86vm/libxxf86vm1_1.1.4-2+b1_arm64.deb",
+   "sha256": "a317f2483180310a11eef155c1b0c963854ef17537bd406919d4fd580ee0d651",
+   "size": 19792
+  },
+  {
+   "package": "libyuv0",
+   "version": "0.0.1984.20261118-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/liby/libyuv/libyuv0_0.0.1984.20261118-1_arm64.deb",
+   "sha256": "ab0e0a3bbfb0340d7adbb47c8a622e661256f0ceb205c6a299b34f58cdcee805",
+   "size": 170488
+  },
+  {
+   "package": "libz3-4",
+   "version": "4.13.3-1.1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/z/z3/libz3-4_4.13.3-1.1_arm64.deb",
+   "sha256": "85887321b2ad48a5c94d78a51d68561e5ebe22aae794b94d32316ce839361320",
+   "size": 7361388
+  },
+  {
+   "package": "libzimg2",
+   "version": "3.0.6+ds1-2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/z/zimg/libzimg2_3.0.6+ds1-2_arm64.deb",
+   "sha256": "f58b78d72277c7595d0a09c964199baae104e909141ecc9a3f62ff8711f546ba",
+   "size": 114680
+  },
+  {
+   "package": "libzix-0-0",
+   "version": "0.8.2-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/z/zix/libzix-0-0_0.8.2-1_arm64.deb",
+   "sha256": "f4e727e8ddb3d570a4964d9df8ecd7ae2cdbfe0b101f5aac545e65b93983bd0d",
+   "size": 23428
+  },
+  {
+   "package": "libzmq5",
+   "version": "4.3.5-1+b8",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/z/zeromq3/libzmq5_4.3.5-1+b8_arm64.deb",
+   "sha256": "c0c34f02de9192c49f2ef7046c3b364088ab20565225a8f5b5877cb9ecdc7ed9",
+   "size": 257908
+  },
+  {
+   "package": "libzvbi-common",
+   "version": "0.2.46-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/z/zvbi/libzvbi-common_0.2.46-1_all.deb",
+   "sha256": "80ecdfb2990d727ff8d6a8682e1232f96408b14bd5d5c558ad1aa12cfdebf898",
+   "size": 70908
+  },
+  {
+   "package": "libzvbi0t64",
+   "version": "0.2.46-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/z/zvbi/libzvbi0t64_0.2.46-1_arm64.deb",
+   "sha256": "dee68a5f5f397c4b2bd51178c7824557b63453d6ab6dbf78baf4b39307e4d010",
+   "size": 258328
+  },
+  {
+   "package": "lsp-plugins-ladspa",
+   "version": "1.2.37-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/l/lsp-plugins/lsp-plugins-ladspa_1.2.37-1_arm64.deb",
+   "sha256": "ef1861dff343701d29e262c78993967da7af757291de2b0ae51026391a437113",
+   "size": 992868
+  },
+  {
+   "package": "lsp-plugins-r3d-glx",
+   "version": "1.2.37-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/l/lsp-plugins/lsp-plugins-r3d-glx_1.2.37-1_arm64.deb",
+   "sha256": "f915f64694f14f7425fdd3319412ffae5dccb6ede3c669d552ae2dc7ec8158ba",
+   "size": 57188
+  },
+  {
+   "package": "lsp-plugins-vst",
+   "version": "1.2.37-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/l/lsp-plugins/lsp-plugins-vst_1.2.37-1_arm64.deb",
+   "sha256": "b323ca5e095c37633563a6feaf5a2b668d16319c65ee325b3b31bac8ba6e1af6",
+   "size": 3280768
+  },
+  {
+   "package": "mariadb-common",
+   "version": "1:11.8.9+ds-4",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/m/mariadb/mariadb-common_11.8.9+ds-4_all.deb",
+   "sha256": "411a5b285887383d8fe8d2b77f81153876b513dabc10321fa22725bdfd24d1e0",
+   "size": 24492
+  },
+  {
+   "package": "mcp-plugins",
+   "version": "0.4.0-7+b2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/m/mcp-plugins/mcp-plugins_0.4.0-7+b2_arm64.deb",
+   "sha256": "a48cb7ab93dbfcc0e1f235c75a6059b2f5e06b3cb52dec0995f4da689e386360",
+   "size": 22572
+  },
+  {
+   "package": "melt",
+   "version": "7.42.0-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/m/mlt/melt_7.42.0-1_arm64.deb",
+   "sha256": "74b66a7ea0d5fae3d5ee422f80e453b8271d992db58d20293785aea441abb243",
+   "size": 18468
+  },
+  {
+   "package": "mesa-libgallium",
+   "version": "26.2.6-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/m/mesa/mesa-libgallium_26.2.6-1_arm64.deb",
+   "sha256": "4b2121df421313fcf2d350b1b3804f7312441ad74a10f3ce089ce18cef22ef48",
+   "size": 10949080
+  },
+  {
+   "package": "mysql-common",
+   "version": "5.8+1.1.1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/m/mysql-defaults/mysql-common_5.8+1.1.1_all.deb",
+   "sha256": "a4e36be39be45d6f5267ac71b92d7eecd40a15f25d52a0bfb9c5eaca1b90e534",
+   "size": 6784
+  },
+  {
+   "package": "ocl-icd-libopencl1",
+   "version": "2.3.4-1+b1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/o/ocl-icd/ocl-icd-libopencl1_2.3.4-1+b1_arm64.deb",
+   "sha256": "58f4b89a9b8396789b62bb6075092933b8bac11beece1abc2c72992f8fdea849",
+   "size": 42036
+  },
+  {
+   "package": "omins",
+   "version": "0.2.0-9+b2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/o/omins/omins_0.2.0-9+b2_arm64.deb",
+   "sha256": "6f3efdbd42f74fbea17c424f1a9cec6407fa1c7dade6934a1205edb2e448fbc4",
+   "size": 26220
+  },
+  {
+   "package": "pinentry-curses",
+   "version": "1.3.3-3",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/p/pinentry/pinentry-curses_1.3.3-3_arm64.deb",
+   "sha256": "795afc420a2400e8f6570d930dcc15217dc1b68b99d64f3afc7152f202956c85",
+   "size": 88312
+  },
+  {
+   "package": "proj-data",
+   "version": "9.9.0-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/p/proj/proj-data_9.9.0-1_all.deb",
+   "sha256": "2d82b5ba91706139a11a55dedf388545e4eb5c84be3eb0e8ed72fc2e6a9a042b",
+   "size": 6384540
+  },
+  {
+   "package": "projectm-data",
+   "version": "3.1.12-4",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/p/projectm/projectm-data_3.1.12-4_all.deb",
+   "sha256": "b0253f7f4a2ad920a667c4c04b1040da371f7d53abfe1dc94ad696214056124f",
+   "size": 1992368
+  },
+  {
+   "package": "qt6-image-formats-plugins",
+   "version": "6.11.2-2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/q/qt6-imageformats/qt6-image-formats-plugins_6.11.2-2_arm64.deb",
+   "sha256": "0decb84b387d41c51cdd4b6cbdd0229db0e4dd726ad8112501a419171b02588a",
+   "size": 49760
+  },
+  {
+   "package": "readline-common",
+   "version": "8.3-4",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/r/readline/readline-common_8.3-4_all.deb",
+   "sha256": "0fbae1769293deda3cf2a349c472bc50302225812d8900def5c9dfa02404ad6d",
+   "size": 74828
+  },
+  {
+   "package": "rev-plugins",
+   "version": "0.8.1-1+b2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/r/rev-plugins/rev-plugins_0.8.1-1+b2_arm64.deb",
+   "sha256": "1bbe670898b470f45ebe0d2f41c335a12d04c0bde78b14e7e61a7de429e34ecc",
+   "size": 15392
+  },
+  {
+   "package": "shared-mime-info",
+   "version": "2.4-5+b4",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/s/shared-mime-info/shared-mime-info_2.4-5+b4_arm64.deb",
+   "sha256": "1a1aafa5b7818461b1942e7561852b983bd81ce88d52544fc7af975f1ef9575f",
+   "size": 754348
+  },
+  {
+   "package": "ste-plugins",
+   "version": "0.0.2-7+b2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/s/ste-plugins/ste-plugins_0.0.2-7+b2_arm64.deb",
+   "sha256": "3992dcf2c2680040b522b88bbdfbf50d60a151360b7aa11afd4ea3f96b830d82",
+   "size": 6140
+  },
+  {
+   "package": "swh-plugins",
+   "version": "0.4.17-4",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/s/swh-plugins/swh-plugins_0.4.17-4_arm64.deb",
+   "sha256": "3b5ac8abf49d672fe71674220e239d150968ae3227389b74385b4d65e4a9b54e",
+   "size": 408736
+  },
+  {
+   "package": "tap-plugins",
+   "version": "1.0.0-2+b1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/t/tap-plugins/tap-plugins_1.0.0-2+b1_arm64.deb",
+   "sha256": "6805848091705670d7dc63a9b83bbe1519bfabfab8fc3f9d842a092f7b63dee6",
+   "size": 67192
+  },
+  {
+   "package": "ttf-bitstream-vera",
+   "version": "1.10-11",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/t/ttf-bitstream-vera/ttf-bitstream-vera_1.10-11_all.deb",
+   "sha256": "83b93d840399322bb190bb2207f529648aaba4e90dc5c6629217584805c48473",
+   "size": 222524
+  },
+  {
+   "package": "unixodbc-common",
+   "version": "2.3.14-2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/u/unixodbc/unixodbc-common_2.3.14-2_all.deb",
+   "sha256": "ad84237d11d1d38de1d5c47e1c52a569a7c511cff253ac5e72bd888f33f3999f",
+   "size": 6944
+  },
+  {
+   "package": "vco-plugins",
+   "version": "0.3.0-6+b2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/v/vco-plugins/vco-plugins_0.3.0-6+b2_arm64.deb",
+   "sha256": "3ea9e8d572503bf9aa46c2464c243981b95b25261e78fc4711326fc0d5d4fd2d",
+   "size": 11380
+  },
+  {
+   "package": "wah-plugins",
+   "version": "0.1.0-5+b2",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/w/wah-plugins/wah-plugins_0.1.0-5+b2_arm64.deb",
+   "sha256": "6aa440cd2a328d5fa927b272cff3b74cebc0c700bf95b2400ce0c2f9717dca25",
+   "size": 7596
+  },
+  {
+   "package": "x11-common",
+   "version": "1:7.7+26",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/x/xorg/x11-common_7.7+26_all.deb",
+   "sha256": "f87c8913ba89bf843c5cd31758aef96177122ce6307f327cd868c416f5008015",
+   "size": 216876
+  },
+  {
+   "package": "x11-xkb-utils",
+   "version": "7.7+9+b1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/x/x11-xkb-utils/x11-xkb-utils_7.7+9+b1_arm64.deb",
+   "sha256": "b1e1ec042a1b32ea8acb697537b389c5a749bc0281961a6725375b40251f82dc",
+   "size": 149364
+  },
+  {
+   "package": "xauth",
+   "version": "1:1.1.2-1.1+b1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/x/xauth/xauth_1.1.2-1.1+b1_arm64.deb",
+   "sha256": "4dcb0bd920cdcf03523b2950365691f4b2f40d2884be415e8f91deb0c3980b0c",
+   "size": 35628
+  },
+  {
+   "package": "xkb-data",
+   "version": "2.48-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/x/xkeyboard-config/xkb-data_2.48-1_all.deb",
+   "sha256": "b3b59c1c304c50739f3a8f9589e08d0e1427a0de98dd132d2607ed7a62d31cb9",
+   "size": 840784
+  },
+  {
+   "package": "xserver-common",
+   "version": "2:21.1.26-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/x/xorg-server/xserver-common_21.1.26-1_all.deb",
+   "sha256": "b28871d2135f16527d77545e603b24455463834fcf010828a37f2c5247d2558d",
+   "size": 2474516
+  },
+  {
+   "package": "xvfb",
+   "version": "2:21.1.26-1",
+   "url": "https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/x/xorg-server/xvfb_21.1.26-1_arm64.deb",
+   "sha256": "8a6eeed715ed065a1ff8724eee79df17a4aa2910a06b42847d4238ed30adbb44",
+   "size": 3188288
+  }
+ ],
+ "links": {
+  "etc/mysql/my.cnf": "/etc/mysql/mariadb.cnf",
+  "usr/bin/pinentry": "/usr/bin/pinentry-curses",
+  "usr/lib/aarch64-linux-gnu/libblas.so.3": "/usr/lib/aarch64-linux-gnu/blas/libblas.so.3",
+  "usr/lib/aarch64-linux-gnu/liblapack.so.3": "/usr/lib/aarch64-linux-gnu/lapack/liblapack.so.3",
+  "usr/local/bin/ffmpeg": "/usr/bin/ffmpeg",
+  "usr/local/bin/ffprobe": "/usr/bin/ffprobe",
+  "usr/local/bin/melt": "/usr/bin/melt",
+  "usr/share/man/man1/pinentry.1.gz": "/usr/share/man/man1/pinentry-curses.1.gz"
+ },
+ "licences": {
+  "blepvco": [
+   "GPL-2+"
+  ],
+  "blop": [
+   "GPL"
+  ],
+  "bs2b-ladspa": [
+   "FSF-unlimited",
+   "GPL-2+",
+   "GPL-3+",
+   "MIT+FSF-public"
+  ],
+  "bubblewrap": [
+   "LGPL-2+",
+   "LGPL-2+ and LGPL-2.1+",
+   "LGPL-2.1+",
+   "pd-bubblewrap.jpg"
+  ],
+  "caps": [
+   "GPL-3+"
+  ],
+  "cmt": [
+   "GPL-2.0"
+  ],
+  "csladspa": [
+   "LGPL-2.1+",
+   "MIT"
+  ],
+  "csound-data": [
+   "Expat",
+   "GPL-2+",
+   "LGPL-2+",
+   "LGPL-2.1+",
+   "other-fftpack",
+   "other-hrtf-data",
+   "other-random",
+   "other-sdif",
+   "public-domain"
+  ],
+  "csound-soundfont": [
+   "Expat",
+   "GPL-2+",
+   "LGPL-2+",
+   "LGPL-2.1+",
+   "other-fftpack",
+   "other-hrtf-data",
+   "other-random",
+   "other-sdif",
+   "public-domain"
+  ],
+  "dirmngr": [
+   "BSD-3-clause",
+   "CC0-1.0",
+   "Expat",
+   "GPL-2+",
+   "GPL-3+",
+   "GPL-3+ or BSD-3-clause",
+   "LGPL-2.1+",
+   "LGPL-3+",
+   "LGPL-3+ or GPL-2+",
+   "RFC-Reference",
+   "TinySCHEME",
+   "permissive"
+  ],
+  "dpf-plugins-common": [
+   "Apache-2.0",
+   "BSD-3-clause",
+   "Expat",
+   "GPL-2",
+   "GPL-2+",
+   "GPL-3+",
+   "ISC",
+   "LGPL",
+   "LGPL-2+",
+   "LGPL-2.1+",
+   "LGPL-3",
+   "LGPL-3+",
+   "ZLIB",
+   "bitstream-vera",
+   "public-domain"
+  ],
+  "dpf-plugins-ladspa": [
+   "Apache-2.0",
+   "BSD-3-clause",
+   "Expat",
+   "GPL-2",
+   "GPL-2+",
+   "GPL-3+",
+   "ISC",
+   "LGPL",
+   "LGPL-2+",
+   "LGPL-2.1+",
+   "LGPL-3",
+   "LGPL-3+",
+   "ZLIB",
+   "bitstream-vera",
+   "public-domain"
+  ],
+  "dpf-plugins-vst": [
+   "Apache-2.0",
+   "BSD-3-clause",
+   "Expat",
+   "GPL-2",
+   "GPL-2+",
+   "GPL-3+",
+   "ISC",
+   "LGPL",
+   "LGPL-2+",
+   "LGPL-2.1+",
+   "LGPL-3",
+   "LGPL-3+",
+   "ZLIB",
+   "bitstream-vera",
+   "public-domain"
+  ],
+  "dumb-init": [
+   "Expat"
+  ],
+  "ffmpeg": [
+   "BSD-1-clause",
+   "BSD-2-clause",
+   "BSD-2-clause and LGPL-2.1+",
+   "BSD-2-clause or LGPL-2.1+",
+   "BSD-3-clause",
+   "BSD-3-clause and LGPL-2.1+",
+   "BSD-3-clause or LGPL-2.1+",
+   "BSL",
+   "BSL and LGPL-2.1+",
+   "Expat",
+   "Expat and LGPL-2.1+",
+   "GPL-2+",
+   "GPL-2+ and BSD-2-clause",
+   "GPL-3+",
+   "IJG",
+   "ISC",
+   "LGPL-2+",
+   "LGPL-2.1+",
+   "LGPL-2.1+ and Sundry",
+   "Sundry",
+   "Zlib",
+   "man-page",
+   "public-domain"
+  ],
+  "fil-plugins": [
+   "GPL-2+",
+   "LGPL-2.1+"
+  ],
+  "fontconfig": [
+   "(see its copyright file)"
+  ],
+  "fontconfig-config": [
+   "(see its copyright file)"
+  ],
+  "fonts-dejavu-core": [
+   "GPL-2+",
+   "bitstream-vera"
+  ],
+  "fonts-dejavu-mono": [
+   "GPL-2+",
+   "bitstream-vera"
+  ],
+  "fonts-liberation": [
+   "GPL-2+",
+   "SIL-OFL-1.1"
+  ],
+  "frei0r-plugins": [
+   "AGPL-3+",
+   "Expat",
+   "Expat or Unlicense",
+   "GPL-2",
+   "GPL-2+",
+   "GPL-3",
+   "GPL-3+",
+   "LGPL-2.1+",
+   "LGPL-3+",
+   "Unlicense",
+   "Zlib"
+  ],
+  "gdal-data": [
+   "Apache-2.0",
+   "Apache-2.0 and BSD-3-Clause",
+   "BSD-2-Clause",
+   "BSD-3-Clause",
+   "BSL-1.0",
+   "Base64",
+   "CC-BY-3.0-NZ",
+   "Expat",
+   "Expat and BSD-3-Clause",
+   "Expat and Base64",
+   "Expat and CC-BY-3.0-NZ and Apache-2.0",
+   "Expat and GPL-3+ with Bison exception",
+   "Expat and PostgreSQL",
+   "Expat and e_log",
+   "Expat and zlib",
+   "Expat or LGPL-2+",
+   "GPL-3+ with Bison exception",
+   "HPND-3i",
+   "HPND-eos",
+   "IJG",
+   "ISC",
+   "Info-ZIP",
+   "LGPL-2+",
+   "PostgreSQL",
+   "Qhull",
+   "Unlicense",
+   "e_log",
+   "fontconfig",
+   "libpng",
+   "libtiff",
+   "libtiff-greg-larson",
+   "libtiff-pixar",
+   "public-domain",
+   "public-domain or Expat",
+   "zlib",
+   "zlib or BSL-1.0"
+  ],
+  "gdal-plugins": [
+   "Apache-2.0",
+   "Apache-2.0 and BSD-3-Clause",
+   "BSD-2-Clause",
+   "BSD-3-Clause",
+   "BSL-1.0",
+   "Base64",
+   "CC-BY-3.0-NZ",
+   "Expat",
+   "Expat and BSD-3-Clause",
+   "Expat and Base64",
+   "Expat and CC-BY-3.0-NZ and Apache-2.0",
+   "Expat and GPL-3+ with Bison exception",
+   "Expat and PostgreSQL",
+   "Expat and e_log",
+   "Expat and zlib",
+   "Expat or LGPL-2+",
+   "GPL-3+ with Bison exception",
+   "HPND-3i",
+   "HPND-eos",
+   "IJG",
+   "ISC",
+   "Info-ZIP",
+   "LGPL-2+",
+   "PostgreSQL",
+   "Qhull",
+   "Unlicense",
+   "e_log",
+   "fontconfig",
+   "libpng",
+   "libtiff",
+   "libtiff-greg-larson",
+   "libtiff-pixar",
+   "public-domain",
+   "public-domain or Expat",
+   "zlib",
+   "zlib or BSL-1.0"
+  ],
+  "glycin-loaders": [
+   "CC-BY-SA-3.0",
+   "CC0-1.0",
+   "CC0-1.0 and CC-BY-SA-3.0",
+   "LGPL-2.1+",
+   "LGPL-2.1+ or MPL-2.0",
+   "MPL-2.0"
+  ],
+  "glycin-thumbnailers": [
+   "CC-BY-SA-3.0",
+   "CC0-1.0",
+   "CC0-1.0 and CC-BY-SA-3.0",
+   "LGPL-2.1+",
+   "LGPL-2.1+ or MPL-2.0",
+   "MPL-2.0"
+  ],
+  "gnupg": [
+   "BSD-3-clause",
+   "CC0-1.0",
+   "Expat",
+   "GPL-2+",
+   "GPL-3+",
+   "GPL-3+ or BSD-3-clause",
+   "LGPL-2.1+",
+   "LGPL-3+",
+   "LGPL-3+ or GPL-2+",
+   "RFC-Reference",
+   "TinySCHEME",
+   "permissive"
+  ],
+  "gnupg-l10n": [
+   "BSD-3-clause",
+   "CC0-1.0",
+   "Expat",
+   "GPL-2+",
+   "GPL-3+",
+   "GPL-3+ or BSD-3-clause",
+   "LGPL-2.1+",
+   "LGPL-3+",
+   "LGPL-3+ or GPL-2+",
+   "RFC-Reference",
+   "TinySCHEME",
+   "permissive"
+  ],
+  "gpg": [
+   "BSD-3-clause",
+   "CC0-1.0",
+   "Expat",
+   "GPL-2+",
+   "GPL-3+",
+   "GPL-3+ or BSD-3-clause",
+   "LGPL-2.1+",
+   "LGPL-3+",
+   "LGPL-3+ or GPL-2+",
+   "RFC-Reference",
+   "TinySCHEME",
+   "permissive"
+  ],
+  "gpg-agent": [
+   "BSD-3-clause",
+   "CC0-1.0",
+   "Expat",
+   "GPL-2+",
+   "GPL-3+",
+   "GPL-3+ or BSD-3-clause",
+   "LGPL-2.1+",
+   "LGPL-3+",
+   "LGPL-3+ or GPL-2+",
+   "RFC-Reference",
+   "TinySCHEME",
+   "permissive"
+  ],
+  "gpgconf": [
+   "BSD-3-clause",
+   "CC0-1.0",
+   "Expat",
+   "GPL-2+",
+   "GPL-3+",
+   "GPL-3+ or BSD-3-clause",
+   "LGPL-2.1+",
+   "LGPL-3+",
+   "LGPL-3+ or GPL-2+",
+   "RFC-Reference",
+   "TinySCHEME",
+   "permissive"
+  ],
+  "gpgsm": [
+   "BSD-3-clause",
+   "CC0-1.0",
+   "Expat",
+   "GPL-2+",
+   "GPL-3+",
+   "GPL-3+ or BSD-3-clause",
+   "LGPL-2.1+",
+   "LGPL-3+",
+   "LGPL-3+ or GPL-2+",
+   "RFC-Reference",
+   "TinySCHEME",
+   "permissive"
+  ],
+  "libabsl20260526": [
+   "Apache-2.0"
+  ],
+  "libaec0": [
+   "BSD-2-Clause"
+  ],
+  "libaom3": [
+   "BSD-2-Clause",
+   "BSD-2-clause",
+   "BSD-3-Clause",
+   "BSD-3-clause",
+   "Expat",
+   "ISC",
+   "public-domain-md5"
+  ],
+  "libarchive13t64": [
+   "Apache-2.0",
+   "Apache-2.0 or CC0-1.0 or OpenSSL+SSLeay",
+   "BSD-1-clause-UCB",
+   "BSD-124-clause-UCB",
+   "BSD-2-clause",
+   "BSD-2-clause and BSD-1-clause-UCB",
+   "BSD-2-clause and BSD-124-clause-UCB",
+   "BSD-2-clause and BSD-3-clause-UCB",
+   "BSD-2-clause and Expat",
+   "BSD-3-clause-UCB",
+   "BSD-4-clause-UCB",
+   "CC0-1.0",
+   "Expat",
+   "OpenSSL+SSLeay",
+   "PD"
+  ],
+  "libarmadillo15": [
+   "Apache",
+   "GPL-2"
+  ],
+  "libarpack2t64": [
+   "BSD-3-clause"
+  ],
+  "libasound2-data": [
+   "LGPL-2.1+"
+  ],
+  "libasound2t64": [
+   "LGPL-2.1+"
+  ],
+  "libass9": [
+   "BSD-2-clause",
+   "GPL-2+",
+   "ISC",
+   "NTP",
+   "Unlicense"
+  ],
+  "libassuan9": [
+   "FSFULLR",
+   "FSFULLRWD",
+   "GPL-2+ with Autoconf-data exception",
+   "GPL-2+ with Libtool exception",
+   "GPL-2.with.nonstandard.Autoconf-data.exception",
+   "GPL-3+",
+   "GPL-3+ with Autoconf-2.0~Archive exception",
+   "GPL-3+ with Autoconf-data exception",
+   "LGPL-2.1",
+   "LGPL-2.1+",
+   "LGPL-3+",
+   "X11"
+  ],
+  "libasyncns0": [
+   "LGPL-2.1+"
+  ],
+  "libatomic1": [
+   "(its copyright file is another package's)"
+  ],
+  "libavc1394-0": [
+   "GPL-2+",
+   "LGPL-2.1+"
+  ],
+  "libavcodec63": [
+   "BSD-1-clause",
+   "BSD-2-clause",
+   "BSD-2-clause and LGPL-2.1+",
+   "BSD-2-clause or LGPL-2.1+",
+   "BSD-3-clause",
+   "BSD-3-clause and LGPL-2.1+",
+   "BSD-3-clause or LGPL-2.1+",
+   "BSL",
+   "BSL and LGPL-2.1+",
+   "Expat",
+   "Expat and LGPL-2.1+",
+   "GPL-2+",
+   "GPL-2+ and BSD-2-clause",
+   "GPL-3+",
+   "IJG",
+   "ISC",
+   "LGPL-2+",
+   "LGPL-2.1+",
+   "LGPL-2.1+ and Sundry",
+   "Sundry",
+   "Zlib",
+   "man-page",
+   "public-domain"
+  ],
+  "libavdevice63": [
+   "BSD-1-clause",
+   "BSD-2-clause",
+   "BSD-2-clause and LGPL-2.1+",
+   "BSD-2-clause or LGPL-2.1+",
+   "BSD-3-clause",
+   "BSD-3-clause and LGPL-2.1+",
+   "BSD-3-clause or LGPL-2.1+",
+   "BSL",
+   "BSL and LGPL-2.1+",
+   "Expat",
+   "Expat and LGPL-2.1+",
+   "GPL-2+",
+   "GPL-2+ and BSD-2-clause",
+   "GPL-3+",
+   "IJG",
+   "ISC",
+   "LGPL-2+",
+   "LGPL-2.1+",
+   "LGPL-2.1+ and Sundry",
+   "Sundry",
+   "Zlib",
+   "man-page",
+   "public-domain"
+  ],
+  "libavfilter12": [
+   "BSD-1-clause",
+   "BSD-2-clause",
+   "BSD-2-clause and LGPL-2.1+",
+   "BSD-2-clause or LGPL-2.1+",
+   "BSD-3-clause",
+   "BSD-3-clause and LGPL-2.1+",
+   "BSD-3-clause or LGPL-2.1+",
+   "BSL",
+   "BSL and LGPL-2.1+",
+   "Expat",
+   "Expat and LGPL-2.1+",
+   "GPL-2+",
+   "GPL-2+ and BSD-2-clause",
+   "GPL-3+",
+   "IJG",
+   "ISC",
+   "LGPL-2+",
+   "LGPL-2.1+",
+   "LGPL-2.1+ and Sundry",
+   "Sundry",
+   "Zlib",
+   "man-page",
+   "public-domain"
+  ],
+  "libavformat63": [
+   "BSD-1-clause",
+   "BSD-2-clause",
+   "BSD-2-clause and LGPL-2.1+",
+   "BSD-2-clause or LGPL-2.1+",
+   "BSD-3-clause",
+   "BSD-3-clause and LGPL-2.1+",
+   "BSD-3-clause or LGPL-2.1+",
+   "BSL",
+   "BSL and LGPL-2.1+",
+   "Expat",
+   "Expat and LGPL-2.1+",
+   "GPL-2+",
+   "GPL-2+ and BSD-2-clause",
+   "GPL-3+",
+   "IJG",
+   "ISC",
+   "LGPL-2+",
+   "LGPL-2.1+",
+   "LGPL-2.1+ and Sundry",
+   "Sundry",
+   "Zlib",
+   "man-page",
+   "public-domain"
+  ],
+  "libavif16": [
+   "Apache-2.0",
+   "BSD-2-Clause",
+   "BSD-3-Clause",
+   "CC0-1.0",
+   "CC0-1.0 or BSD-2-Clause",
+   "MIT",
+   "custom-1"
+  ],
+  "libavutil61": [
+   "BSD-1-clause",
+   "BSD-2-clause",
+   "BSD-2-clause and LGPL-2.1+",
+   "BSD-2-clause or LGPL-2.1+",
+   "BSD-3-clause",
+   "BSD-3-clause and LGPL-2.1+",
+   "BSD-3-clause or LGPL-2.1+",
+   "BSL",
+   "BSL and LGPL-2.1+",
+   "Expat",
+   "Expat and LGPL-2.1+",
+   "GPL-2+",
+   "GPL-2+ and BSD-2-clause",
+   "GPL-3+",
+   "IJG",
+   "ISC",
+   "LGPL-2+",
+   "LGPL-2.1+",
+   "LGPL-2.1+ and Sundry",
+   "Sundry",
+   "Zlib",
+   "man-page",
+   "public-domain"
+  ],
+  "libb2-1": [
+   "CC0",
+   "public-domain"
+  ],
+  "libblas3": [
+   "BSD-3-clause",
+   "BSD-3-clause-intel"
+  ],
+  "libblosc1": [
+   "BSD-3-clause",
+   "Expat",
+   "Expat and BSD-3-clause",
+   "Zlib",
+   "Zlib and BSD-3-clause"
+  ],
+  "libbluray4": [
+   "BSD-2-clause",
+   "BSD-3-clause",
+   "Expat",
+   "GPL-2+",
+   "ISC",
+   "ISC and BSD-2-clause",
+   "LGPL-2.1+",
+   "MPL-1.0",
+   "MPL-1.0 or GPL-2+ or LGPL-2.1+"
+  ],
+  "libbrotli1": [
+   "MIT"
+  ],
+  "libbs2b0": [
+   "Expat",
+   "FSF-unlimited",
+   "GPL-2+",
+   "GPL-3+",
+   "MIT+FSF-public"
+  ],
+  "libcairo-gobject2": [
+   "(see its copyright file)"
+  ],
+  "libcairo2": [
+   "(see its copyright file)"
+  ],
+  "libcbor0.10": [
+   "Expat"
+  ],
+  "libcdio-cdda2t64": [
+   "FSFAP",
+   "FSFULLR",
+   "GFDL-NIV-1.2",
+   "GPL-3+",
+   "LGPL-2.1+"
+  ],
+  "libcdio-paranoia2t64": [
+   "FSFAP",
+   "FSFULLR",
+   "GFDL-NIV-1.2",
+   "GPL-3+",
+   "LGPL-2.1+"
+  ],
+  "libcdio19t64": [
+   "GFDL-1.2",
+   "GPL-2+ with autoconf-macro exception",
+   "GPL-3",
+   "GPL-3 and GFDL-1.2"
+  ],
+  "libcfitsio10t64": [
+   "FSFAP",
+   "FSFUL",
+   "FSFULLR",
+   "FSFULLR and GPL-2+ with Libtool exception",
+   "GPL-2+ with Libtool exception",
+   "GPL-3+ with Bison-2.2 exception",
+   "LGPL-2+",
+   "LGPL-2+ or cfortran",
+   "NOSA",
+   "SAO",
+   "X11",
+   "cfortran"
+  ],
+  "libcharls2": [
+   "BSD-3-clause"
+  ],
+  "libchromaprint1": [
+   "BSD-3-clause",
+   "Expat",
+   "LGPL-2.1+"
+  ],
+  "libcjson1": [
+   "Apache-2.0",
+   "MIT"
+  ],
+  "libcodec2-1.2": [
+   "JMVBSD",
+   "KISSFFTBSD",
+   "LGPL-2.1"
+  ],
+  "libcom-err2": [
+   "0BSD",
+   "Apache-2",
+   "BSD-3-Clause",
+   "BSD-3-Clause-Variant",
+   "BSD-4-Clause-CMU",
+   "Expat",
+   "GPL or MIT-US-export",
+   "GPL-2",
+   "GPL-2+",
+   "GPL-2+ with Texinfo exception",
+   "ISC",
+   "Kazlib",
+   "LGPL-2",
+   "Latex2e"
+  ],
+  "libcsound64-6.0": [
+   "Expat",
+   "GPL-2+",
+   "LGPL-2+",
+   "LGPL-2.1+",
+   "other-fftpack",
+   "other-hrtf-data",
+   "other-random",
+   "other-sdif",
+   "public-domain"
+  ],
+  "libcurl4-gnutls": [
+   "BSD-3-Clause",
+   "FSFUL",
+   "FSFUL or curl",
+   "FSFULLR",
+   "FSFULLR or GPL-2+ with Libtool exception",
+   "GPL-2+ with Autoconf-data exception",
+   "GPL-2+ with Libtool exception",
+   "GPL-3+ with Autoconf-data exception",
+   "ISC",
+   "OLDAP-2.8",
+   "X11",
+   "curl"
+  ],
+  "libcurl4t64": [
+   "BSD-3-Clause",
+   "FSFUL",
+   "FSFUL or curl",
+   "FSFULLR",
+   "FSFULLR or GPL-2+ with Libtool exception",
+   "GPL-2+ with Autoconf-data exception",
+   "GPL-2+ with Libtool exception",
+   "GPL-3+ with Autoconf-data exception",
+   "ISC",
+   "OLDAP-2.8",
+   "X11",
+   "curl"
+  ],
+  "libdatrie1": [
+   "GPL-2+",
+   "LGPL-2.1+"
+  ],
+  "libdav1d7": [
+   "BSD-2-clause",
+   "ISC",
+   "ISC and BSD-2-clause",
+   "public-domain"
+  ],
+  "libdbus-1-3": [
+   "AFL-2.1",
+   "BSD-3-clause",
+   "BSD-3-clause and BSD-3-clause-generic",
+   "BSD-3-clause-generic",
+   "Expat",
+   "GPL-2+",
+   "GPL-2+ or AFL-2.1, and Expat and Tcl-BSDish",
+   "LGPL-2.1+",
+   "Tcl-BSDish",
+   "g10-permissive"
+  ],
+  "libdc1394-25": [
+   "GPL-2+",
+   "LGPL-2.1+"
+  ],
+  "libde265-0": [
+   "BSD-4-clause-UC",
+   "Expat",
+   "LGPL-2.1+",
+   "LGPL-3+",
+   "other-1",
+   "public-domain"
+  ],
+  "libdecor-0-0": [
+   "Expat",
+   "GPL-3.0+"
+  ],
+  "libdeflate0": [
+   "Expat"
+  ],
+  "libdouble-conversion3": [
+   "BSD-3-clause"
+  ],
+  "libdovi3": [
+   "MIT"
+  ],
+  "libdrm-amdgpu1": [
+   "Expat",
+   "GPL-2"
+  ],
+  "libdrm-common": [
+   "Expat",
+   "GPL-2"
+  ],
+  "libdrm2": [
+   "Expat",
+   "GPL-2"
+  ],
+  "libduktape207": [
+   "CC0",
+   "expat",
+   "unicode"
+  ],
+  "libdvdnav4": [
+   "Expat",
+   "GPL-2+"
+  ],
+  "libdvdread8t64": [
+   "Expat",
+   "GPL-2",
+   "GPL-2 or GPL-3",
+   "GPL-2+",
+   "GPL-3",
+   "LGPL-2.1+"
+  ],
+  "libebur128-1": [
+   "BSD-3-clause",
+   "Expat"
+  ],
+  "libedit2": [
+   "BSD-3-clause"
+  ],
+  "libegl-mesa0": [
+   "Apache-2.0",
+   "BSD-2-clause",
+   "BSD-3-google",
+   "BSL",
+   "GPL",
+   "GPL-1+",
+   "GPL-2",
+   "GPL-2 or MIT",
+   "Khronos",
+   "MIT",
+   "MLAA",
+   "SGI"
+  ],
+  "libegl1": [
+   "Apache-2.0",
+   "BSD-1-clause",
+   "GPL-3+",
+   "MIT",
+   "public-domain"
+  ],
+  "libelf1t64": [
+   "GFDL-NIV-1.3",
+   "GPL-3+",
+   "GPL-3+ with Bison exception",
+   "LGPL-2.1+",
+   "LGPL-3+ or GPL-2+"
+  ],
+  "libepoxy0": [
+   "Expat"
+  ],
+  "libevdev2": [
+   "Apache-2.0",
+   "BSD-3",
+   "GPL-2",
+   "GPL-2+",
+   "MIT"
+  ],
+  "libexif12": [
+   "BSD-3-Clause",
+   "CC0-1.0",
+   "FSFAP",
+   "GPL-2.0",
+   "LGPL-2.0-or-later",
+   "LGPL-2.1-or-later",
+   "LicenseRef-Wrobel",
+   "MIT"
+  ],
+  "libexpat1": [
+   "MIT"
+  ],
+  "libffi8": [
+   "Expat",
+   "GPL",
+   "GPL-2+",
+   "GPL-3+",
+   "MPL-1.1 or GPL-2+ or LGPL-2.1+",
+   "X11",
+   "public-domain"
+  ],
+  "libfftw3-double3": [
+   "GPL-2+"
+  ],
+  "libfftw3-single3": [
+   "GPL-2+"
+  ],
+  "libfido2-1": [
+   "BSD-2-clause",
+   "ISC",
+   "ISC and BSD-2-clause",
+   "public-domain"
+  ],
+  "libflac14": [
+   "BSD-3-clause",
+   "GFDL-1.1+",
+   "GPL-2+",
+   "GPL-2+ or LGPL-2.1+",
+   "ISC",
+   "LGPL-2+",
+   "LGPL-2.1+",
+   "Public-domain"
+  ],
+  "libflite1": [
+   "(see its copyright file)"
+  ],
+  "libfontconfig1": [
+   "(see its copyright file)"
+  ],
+  "libfontenc1": [
+   "(see its copyright file)"
+  ],
+  "libfreetype6": [
+   "BSD-3-Clause",
+   "BSL-1.0",
+   "Expat",
+   "FSFAP",
+   "FTL",
+   "FTL and Expat",
+   "GPL-2+",
+   "GPL-3+",
+   "MIT-Modern-Variant",
+   "MIT-SMC",
+   "OpenGroup-MIT",
+   "Public-Domain",
+   "Zlib"
+  ],
+  "libfreexl1": [
+   "GPL-2+",
+   "LGPL-2.1+",
+   "MPL-1.1",
+   "MPL-1.1 or GPL-2+ or LGPL-2.1+"
+  ],
+  "libfribidi0": [
+   "LGPL-2.1+"
+  ],
+  "libfyba0t64": [
+   "GPL-2.0+",
+   "MIT"
+  ],
+  "libgav1-2": [
+   "Apache-2.0",
+   "BSD-3-clause"
+  ],
+  "libgavl3": [
+   "GPL-2+",
+   "GPL-2+ and LGPL-2.1+",
+   "LGPL-2.1+"
+  ],
+  "libgbm1": [
+   "Apache-2.0",
+   "BSD-2-clause",
+   "BSD-3-google",
+   "BSL",
+   "GPL",
+   "GPL-1+",
+   "GPL-2",
+   "GPL-2 or MIT",
+   "Khronos",
+   "MIT",
+   "MLAA",
+   "SGI"
+  ],
+  "libgcrypt20": [
+   "(see its copyright file)"
+  ],
+  "libgdal39": [
+   "Apache-2.0",
+   "Apache-2.0 and BSD-3-Clause",
+   "BSD-2-Clause",
+   "BSD-3-Clause",
+   "BSL-1.0",
+   "Base64",
+   "CC-BY-3.0-NZ",
+   "Expat",
+   "Expat and BSD-3-Clause",
+   "Expat and Base64",
+   "Expat and CC-BY-3.0-NZ and Apache-2.0",
+   "Expat and GPL-3+ with Bison exception",
+   "Expat and PostgreSQL",
+   "Expat and e_log",
+   "Expat and zlib",
+   "Expat or LGPL-2+",
+   "GPL-3+ with Bison exception",
+   "HPND-3i",
+   "HPND-eos",
+   "IJG",
+   "ISC",
+   "Info-ZIP",
+   "LGPL-2+",
+   "PostgreSQL",
+   "Qhull",
+   "Unlicense",
+   "e_log",
+   "fontconfig",
+   "libpng",
+   "libtiff",
+   "libtiff-greg-larson",
+   "libtiff-pixar",
+   "public-domain",
+   "public-domain or Expat",
+   "zlib",
+   "zlib or BSL-1.0"
+  ],
+  "libgdcm3.0t64": [
+   "Apache-2.0",
+   "BSD-2-clause",
+   "BSD-3-clause-alike-CREATIS",
+   "BSD-3-clause-alike-Jan-de-Vaan",
+   "BSD-3-clause-alike-Mathieu-Malaterre",
+   "BSD-3-clause-alike-Theodore-Ts",
+   "BSD-4-clause",
+   "BSL",
+   "Expat",
+   "LGPL-2+",
+   "Zlib",
+   "gdcmjpeg",
+   "public-domain",
+   "socketxx",
+   "zlib/libpng"
+  ],
+  "libgdk-pixbuf-2.0-0": [
+   "CC0-1.0",
+   "GPL-2+",
+   "LGPL-2+",
+   "LGPL-2+ and LGPL-2.1+ and CC0-1.0",
+   "LGPL-2.1+"
+  ],
+  "libgdk-pixbuf2.0-common": [
+   "CC0-1.0",
+   "GPL-2+",
+   "LGPL-2+",
+   "LGPL-2+ and LGPL-2.1+ and CC0-1.0",
+   "LGPL-2.1+"
+  ],
+  "libgeos-c1t64": [
+   "Apache-2.0",
+   "Apache-2.0 or BSL-1.0",
+   "BSL-1.0",
+   "Expat",
+   "LGPL-2.1+",
+   "zlib"
+  ],
+  "libgeos3.15.0": [
+   "Apache-2.0",
+   "Apache-2.0 or BSL-1.0",
+   "BSL-1.0",
+   "Expat",
+   "LGPL-2.1+",
+   "zlib"
+  ],
+  "libgeotiff5": [
+   "BSD-3-Clause",
+   "BSD-4-Clause",
+   "GPL-2+",
+   "HPND-sl-sgi",
+   "MIT",
+   "attribution"
+  ],
+  "libgfortran5": [
+   "(its copyright file is another package's)"
+  ],
+  "libgif7": [
+   "ISC",
+   "MIT"
+  ],
+  "libgl1": [
+   "Apache-2.0",
+   "BSD-1-clause",
+   "GPL-3+",
+   "MIT",
+   "public-domain"
+  ],
+  "libgl1-mesa-dri": [
+   "Apache-2.0",
+   "BSD-2-clause",
+   "BSD-3-google",
+   "BSL",
+   "GPL",
+   "GPL-1+",
+   "GPL-2",
+   "GPL-2 or MIT",
+   "Khronos",
+   "MIT",
+   "MLAA",
+   "SGI"
+  ],
+  "libglib2.0-0t64": [
+   "AFL-2.0",
+   "AFL-2.0 or LGPL-2.1+",
+   "Apache-2.0 with LLVM exception",
+   "CC-BY-SA-3.0",
+   "CC0-1.0",
+   "CC0-1.0 or Mingw-PD",
+   "Expat",
+   "FSFULLR",
+   "GPL-2+",
+   "Iconv-PD",
+   "Janik-permissive",
+   "Janik-permissive and old-glib-tests",
+   "Kuchling-PD",
+   "LGPL-2+",
+   "LGPL-2.1+",
+   "LGPL-2.1+ and Kuchling-PD and Plumb-PD",
+   "LGPL-3+",
+   "Mingw-PD",
+   "Plumb-PD",
+   "Unicode-DFS-2016",
+   "bzip2-1.0.6",
+   "cmph",
+   "old-glib-tests"
+  ],
+  "libglvnd0": [
+   "Apache-2.0",
+   "BSD-1-clause",
+   "GPL-3+",
+   "MIT",
+   "public-domain"
+  ],
+  "libglx-mesa0": [
+   "Apache-2.0",
+   "BSD-2-clause",
+   "BSD-3-google",
+   "BSL",
+   "GPL",
+   "GPL-1+",
+   "GPL-2",
+   "GPL-2 or MIT",
+   "Khronos",
+   "MIT",
+   "MLAA",
+   "SGI"
+  ],
+  "libglx0": [
+   "Apache-2.0",
+   "BSD-1-clause",
+   "GPL-3+",
+   "MIT",
+   "public-domain"
+  ],
+  "libglycin-2-0": [
+   "CC-BY-SA-3.0",
+   "CC0-1.0",
+   "CC0-1.0 and CC-BY-SA-3.0",
+   "LGPL-2.1+",
+   "LGPL-2.1+ or MPL-2.0",
+   "MPL-2.0"
+  ],
+  "libgme0": [
+   "LGPL-2.1+",
+   "MIT"
+  ],
+  "libgnutls30t64": [
+   "Apache-2.0",
+   "BSD-3-Clause",
+   "CC0 license",
+   "Expat",
+   "FSFAP",
+   "GPLv3+",
+   "LGPLv2.1+",
+   "LGPLv3+_or_GPLv2+",
+   "MIT OR Unlicense",
+   "The main library is licensed under GNU Lesser"
+  ],
+  "libgomp1": [
+   "(its copyright file is another package's)"
+  ],
+  "libgpg-error0": [
+   "BSD-3-clause",
+   "GPL-3+",
+   "LGPL-2.1+",
+   "LGPL-2.1+ or BSD-3-clause",
+   "g10-permissive"
+  ],
+  "libgpgme45": [
+   "GPL-2+",
+   "GPL-3+",
+   "LGPL-2.1+",
+   "LGPL-3+",
+   "LGPL-3+ or GPL-2+"
+  ],
+  "libgpgmepp7": [
+   "BSD-2-clause",
+   "BSD-3-clause",
+   "Expat",
+   "FSFULLRWD",
+   "GPL-2",
+   "GPL-2+",
+   "GPL-3+",
+   "LGPL-2+",
+   "LGPL-2.1+"
+  ],
+  "libgraphite2-3": [
+   "Artistic",
+   "Artistic or GPL-1+",
+   "GPL-1+",
+   "GPL-2+",
+   "LGPL-2.1+",
+   "LGPL-2.1+ or GPL-2+ or MPL-1.1",
+   "LGPL-2.1+ or MPL-1.1 or GPL-2+",
+   "MPL-1.1",
+   "custom-sil-open-font-license",
+   "public-domain"
+  ],
+  "libgsm1": [
+   "TU-Berlin-2.0"
+  ],
+  "libgssapi-krb5-2": [
+   "(see its copyright file)"
+  ],
+  "libgudev-1.0-0": [
+   "LGPL-2+"
+  ],
+  "libharfbuzz0b": [
+   "Apache-2.0",
+   "BSD-3-clause",
+   "Bitstream-Vera",
+   "CC0-1.0",
+   "Expat",
+   "GPL-2+ with Font exception",
+   "GPL-3+",
+   "GPL-3+ and Bitstream-Vera",
+   "HPND-sell-variant",
+   "ISC",
+   "MIT",
+   "Monotype",
+   "OFL-1.1",
+   "SGI-OpenGL",
+   "Unicode"
+  ],
+  "libhdf4-11": [
+   "Apache-2.0",
+   "BSD-3-Clause",
+   "GPL-2+",
+   "HDF4",
+   "HDF4Examples",
+   "IJG",
+   "NetCDF",
+   "NetCDF and HDF4",
+   "libtiff",
+   "zlib"
+  ],
+  "libhdf5-320": [
+   "Apache-2.0",
+   "BSD-3-clause",
+   "Expat",
+   "GPL-2+",
+   "HDF5"
+  ],
+  "libhdf5-hl-320": [
+   "Apache-2.0",
+   "BSD-3-clause",
+   "Expat",
+   "GPL-2+",
+   "HDF5"
+  ],
+  "libheif-plugin-dav1d": [
+   "BSD-2-clause",
+   "BSD-3-clause",
+   "BSD-4-Clause-UC",
+   "BSL-1.0",
+   "Expat",
+   "GPL-3+",
+   "LGPL-3+",
+   "LGPL-3+ and BSD-2-clause"
+  ],
+  "libheif-plugin-libde265": [
+   "BSD-2-clause",
+   "BSD-3-clause",
+   "BSD-4-Clause-UC",
+   "BSL-1.0",
+   "Expat",
+   "GPL-3+",
+   "LGPL-3+",
+   "LGPL-3+ and BSD-2-clause"
+  ],
+  "libheif1": [
+   "BSD-2-clause",
+   "BSD-3-clause",
+   "BSD-4-Clause-UC",
+   "BSL-1.0",
+   "Expat",
+   "GPL-3+",
+   "LGPL-3+",
+   "LGPL-3+ and BSD-2-clause"
+  ],
+  "libhwloc15": [
+   "(see its copyright file)"
+  ],
+  "libhwy1t64": [
+   "Apache-2.0"
+  ],
+  "libice6": [
+   "(see its copyright file)"
+  ],
+  "libicu78": [
+   "GPL-3",
+   "MIT"
+  ],
+  "libid3tag0": [
+   "GPL-2+"
+  ],
+  "libidn2-0": [
+   "Expat",
+   "FSFAP",
+   "GPL-2+",
+   "GPL-3+",
+   "LGPL-2.1+",
+   "LGPL-3+",
+   "LGPL-3+ or GPL-2+",
+   "Unicode"
+  ],
+  "libiec61883-0": [
+   "GPL-2+",
+   "LGPL-2+",
+   "LGPL-2.1+"
+  ],
+  "libimath-3-2-30": [
+   "BSD-3-Clause"
+  ],
+  "libinput-bin": [
+   "Expat",
+   "GPL-2"
+  ],
+  "libinput10": [
+   "Expat",
+   "GPL-2"
+  ],
+  "libjack-jackd2-0": [
+   "BSD-2-clause",
+   "BSD-3-clause",
+   "Expat",
+   "GPL-2",
+   "GPL-2+",
+   "GPL-2~either",
+   "GPL-2~or",
+   "LGPL-2+",
+   "LGPL-2.1+",
+   "public-domain~Kroon"
+  ],
+  "libjbig0": [
+   "GPL-2+"
+  ],
+  "libjpeg62-turbo": [
+   "BSD-3-clause",
+   "BSD-3-clause or Beerware",
+   "BSD-3-clause or public-domain",
+   "BSD-BY-LC-NE",
+   "Beerware",
+   "Expat",
+   "Expat or GPL-3",
+   "Expat or Zlib",
+   "GPL-2",
+   "GPL-3",
+   "NTP",
+   "Zlib",
+   "public-domain"
+  ],
+  "libjson-c5": [
+   "Expat"
+  ],
+  "libjxl0.13": [
+   "Apache-2.0",
+   "Apache-2.0 and MIT",
+   "BSD-3-clause",
+   "BSD-3-clause-Google",
+   "BSD-3-clause-Google and Zlib",
+   "CC0-1.0",
+   "ISC-License and BSD-3-clause-Google",
+   "MIT",
+   "Zlib"
+  ],
+  "libk5crypto3": [
+   "(see its copyright file)"
+  ],
+  "libkeyutils1": [
+   "GPL-2+",
+   "LGPL-2+"
+  ],
+  "libkrb5-3": [
+   "(see its copyright file)"
+  ],
+  "libkrb5support0": [
+   "(see its copyright file)"
+  ],
+  "libksba8": [
+   "FSFUL",
+   "LGPL-2.1-or-later"
+  ],
+  "liblapack3": [
+   "BSD-3-clause",
+   "BSD-3-clause-intel"
+  ],
+  "liblcms2-2": [
+   "GPL-2+",
+   "GPL-3",
+   "IJG",
+   "MIT"
+  ],
+  "libldap2": [
+   "BSD-3-clause",
+   "BSD-3-clause-California",
+   "BSD-3-clause-variant",
+   "BSD-4-clause-California",
+   "Beerware",
+   "Expat",
+   "Expat-ISC",
+   "Expat-UNM",
+   "F5",
+   "FSF-unlimited",
+   "FSF-unlimited and GPL-2+ with Autoconf exception",
+   "FSF-unlimited and GPL-2+ with Libtool exception",
+   "FSF-unlimited and OpenLDAP-2.8",
+   "GPL-2+",
+   "GPL-2+ with Autoconf exception",
+   "GPL-2+ with Libtool exception",
+   "GPL-2+ with Libtool exception and GPL-3+ with Libtool exception and GPL-3+",
+   "GPL-3+",
+   "GPL-3+ with Autoconf exception",
+   "GPL-3+ with Libtool exception",
+   "JCG",
+   "MIT-XC",
+   "NeoSoft-permissive",
+   "OpenLDAP-2.8",
+   "OpenLDAP-2.8 and BSD-3-clause",
+   "OpenLDAP-2.8 and BSD-3-clause-variant",
+   "OpenLDAP-2.8 and BSD-4-clause-California",
+   "OpenLDAP-2.8 and Beerware",
+   "OpenLDAP-2.8 and Expat",
+   "OpenLDAP-2.8 and Expat-ISC",
+   "OpenLDAP-2.8 and Expat-UNM",
+   "OpenLDAP-2.8 and FSF-unlimited and GPL-2+ with Libtool exception",
+   "OpenLDAP-2.8 and JCG and UMich",
+   "OpenLDAP-2.8 and UMich",
+   "OpenLDAP-2.8 and UMich and F5",
+   "UMich",
+   "public-domain"
+  ],
+  "libleptonica6": [
+   "(see its copyright file)"
+  ],
+  "liblerc4": [
+   "Apache-2.0"
+  ],
+  "liblilv-0-0": [
+   "0BSD",
+   "ISC"
+  ],
+  "libllvm22": [
+   "APACHE-2-LLVM-EXCEPTIONS",
+   "BSD-3-Clause",
+   "MIT",
+   "solar-public-domain"
+  ],
+  "liblo7": [
+   "GPL-2+",
+   "LGPL-2.1+"
+  ],
+  "libltdl7": [
+   "GFDL-NIV-1.3+",
+   "GPL-2+"
+  ],
+  "libmad0": [
+   "GPL-2+"
+  ],
+  "libmagic-mgc": [
+   "BSD-2-Clause-alike",
+   "BSD-2-Clause-netbsd",
+   "BSD-2-Clause-regents",
+   "MIT-Old-Style-with-legal-disclaimer-2",
+   "public-domain"
+  ],
+  "libmagic1t64": [
+   "BSD-2-Clause-alike",
+   "BSD-2-Clause-netbsd",
+   "BSD-2-Clause-regents",
+   "MIT-Old-Style-with-legal-disclaimer-2",
+   "public-domain"
+  ],
+  "libmariadb3": [
+   "Artistic",
+   "BSD-2-Clause",
+   "BSD-2-clause",
+   "BSD-3-Clause",
+   "BSD-3-clause",
+   "GPL-2",
+   "GPL-2 or Artistic",
+   "GPL-2+",
+   "GPL-2+-with-bison-exception",
+   "GPL-3+-with-bison-exception",
+   "LGPL-2",
+   "LGPL-2+",
+   "LGPL-2.1+",
+   "SWsoft",
+   "public-domain",
+   "zlib/libpng"
+  ],
+  "libmd4c0": [
+   "BSD-2-clause",
+   "CC-BY-SA-4.0",
+   "Expat"
+  ],
+  "libminizip1t64": [
+   "Zlib"
+  ],
+  "libmlt++7": [
+   "BSD-3-clause",
+   "BSL",
+   "Expat",
+   "GPL-2+",
+   "GPL-3+",
+   "LGPL-2.1+"
+  ],
+  "libmlt-data": [
+   "BSD-3-clause",
+   "BSL",
+   "Expat",
+   "GPL-2+",
+   "GPL-3+",
+   "LGPL-2.1+"
+  ],
+  "libmlt7": [
+   "BSD-3-clause",
+   "BSL",
+   "Expat",
+   "GPL-2+",
+   "GPL-3+",
+   "LGPL-2.1+"
+  ],
+  "libmng2": [
+   "BSD-3-clause",
+   "GPL-2+",
+   "LGPL-2+"
+  ],
+  "libmovit8": [
+   "GPL-2+",
+   "GPL-2+-shorttext"
+  ],
+  "libmp3lame0": [
+   "BSD-3-clause",
+   "GPL-1+",
+   "LGPL-2+",
+   "LGPL-2.1+",
+   "zlib/libpng"
+  ],
+  "libmpg123-0t64": [
+   "LGPL-2.1"
+  ],
+  "libmtdev1t64": [
+   "Expat"
+  ],
+  "libmuparser2v5": [
+   "Expat",
+   "GPL-2+"
+  ],
+  "libmysofa1": [
+   "Apache-2.0",
+   "BSD-3-clause",
+   "CC-BY-4.0",
+   "CC-BY-SA-3.0",
+   "Expat",
+   "cipic",
+   "listen-ircam",
+   "mit-kemar",
+   "public-domain"
+  ],
+  "libncursesw6": [
+   "(its copyright file is another package's)"
+  ],
+  "libnetcdf22": [
+   "BSD-3-Clause",
+   "BSD-3-Clause and HDF5",
+   "BSD-3-Clause and curl",
+   "BSL-1.0",
+   "CC-BY-4.0",
+   "Expat",
+   "GPL-3+ with Bison exception",
+   "HDF5",
+   "NetCDF",
+   "NetCDF and BSL-1.0",
+   "Unicode-data",
+   "Zlib",
+   "curl",
+   "ncxml",
+   "public-domain"
+  ],
+  "libnghttp2-14": [
+   "BSD-2-clause",
+   "Expat",
+   "GPL-3+ with autoconf exception",
+   "MIT",
+   "all-permissive"
+  ],
+  "libnghttp3-9": [
+   "FSFAP",
+   "FSFUL",
+   "FSFULLR",
+   "FSFULLR and MIT",
+   "GPL-2+ with Autoconf generic exception",
+   "GPL-2+ with Libtool Exception",
+   "GPL-3+",
+   "GPL-3+ with Autoconf generic exception",
+   "MIT"
+  ],
+  "libngtcp2-16": [
+   "FSFAP",
+   "FSFUL",
+   "FSFULLR",
+   "FSFULLR and MIT",
+   "GPL-2+ with Autoconf generic exception",
+   "GPL-2+ with Libtool Exception",
+   "GPL-3+ with Autoconf Macro's Exception",
+   "GPL-3+ with Autoconf generic exception",
+   "ISC",
+   "ISC and MIT",
+   "MIT"
+  ],
+  "libngtcp2-crypto-gnutls8": [
+   "FSFAP",
+   "FSFUL",
+   "FSFULLR",
+   "FSFULLR and MIT",
+   "GPL-2+ with Autoconf generic exception",
+   "GPL-2+ with Libtool Exception",
+   "GPL-3+ with Autoconf Macro's Exception",
+   "GPL-3+ with Autoconf generic exception",
+   "ISC",
+   "ISC and MIT",
+   "MIT"
+  ],
+  "libngtcp2-crypto-ossl0": [
+   "FSFAP",
+   "FSFUL",
+   "FSFULLR",
+   "FSFULLR and MIT",
+   "GPL-2+ with Autoconf generic exception",
+   "GPL-2+ with Libtool Exception",
+   "GPL-3+ with Autoconf Macro's Exception",
+   "GPL-3+ with Autoconf generic exception",
+   "ISC",
+   "ISC and MIT",
+   "MIT"
+  ],
+  "libnorm1t64": [
+   "BSD-2-clause",
+   "BSD-3-clause",
+   "BSD-4-clause-UC",
+   "NRL-2-clause",
+   "NRL-3-clause"
+  ],
+  "libnpth0t64": [
+   "LGPL-2.1+"
+  ],
+  "libnspr4": [
+   "MPL-2.0"
+  ],
+  "libnss3": [
+   "BSD-3",
+   "MPL-2.0",
+   "Zlib",
+   "public-domain"
+  ],
+  "libnuma1": [
+   "(see its copyright file)"
+  ],
+  "libodbc2": [
+   "GPL-2+",
+   "LGPL-2+",
+   "LGPL-2.1+",
+   "ppowell"
+  ],
+  "libodbcinst2": [
+   "GPL-2+",
+   "LGPL-2+",
+   "LGPL-2.1+",
+   "ppowell"
+  ],
+  "libogg0": [
+   "BSD-3-clause",
+   "rfc3533-license",
+   "rfc5334-license"
+  ],
+  "libopenal-data": [
+   "Apache-2.0",
+   "BSD-3-Clause",
+   "Expat",
+   "GPL-2+",
+   "GPL-3+",
+   "LGPL-2+"
+  ],
+  "libopenal1": [
+   "Apache-2.0",
+   "BSD-3-Clause",
+   "Expat",
+   "GPL-2+",
+   "GPL-3+",
+   "LGPL-2+"
+  ],
+  "libopencore-amrnb0": [
+   "(see its copyright file)"
+  ],
+  "libopencore-amrwb0": [
+   "(see its copyright file)"
+  ],
+  "libopencv-calib3d410": [
+   "Apache-2.0",
+   "Apache-2.0 AND BSD-3-Clause",
+   "BSD-2-Clause",
+   "BSD-3-Clause",
+   "BSD-3-clause",
+   "Expat",
+   "GPL-2.0+",
+   "ISC",
+   "STEREO_CALIB_PERMISSIVE"
+  ],
+  "libopencv-contrib410": [
+   "Apache-2.0",
+   "Apache-2.0 AND BSD-3-Clause",
+   "BSD-2-Clause",
+   "BSD-3-Clause",
+   "BSD-3-clause",
+   "Expat",
+   "GPL-2.0+",
+   "ISC",
+   "STEREO_CALIB_PERMISSIVE"
+  ],
+  "libopencv-core410": [
+   "Apache-2.0",
+   "Apache-2.0 AND BSD-3-Clause",
+   "BSD-2-Clause",
+   "BSD-3-Clause",
+   "BSD-3-clause",
+   "Expat",
+   "GPL-2.0+",
+   "ISC",
+   "STEREO_CALIB_PERMISSIVE"
+  ],
+  "libopencv-dnn410": [
+   "Apache-2.0",
+   "Apache-2.0 AND BSD-3-Clause",
+   "BSD-2-Clause",
+   "BSD-3-Clause",
+   "BSD-3-clause",
+   "Expat",
+   "GPL-2.0+",
+   "ISC",
+   "STEREO_CALIB_PERMISSIVE"
+  ],
+  "libopencv-features2d410": [
+   "Apache-2.0",
+   "Apache-2.0 AND BSD-3-Clause",
+   "BSD-2-Clause",
+   "BSD-3-Clause",
+   "BSD-3-clause",
+   "Expat",
+   "GPL-2.0+",
+   "ISC",
+   "STEREO_CALIB_PERMISSIVE"
+  ],
+  "libopencv-flann410": [
+   "Apache-2.0",
+   "Apache-2.0 AND BSD-3-Clause",
+   "BSD-2-Clause",
+   "BSD-3-Clause",
+   "BSD-3-clause",
+   "Expat",
+   "GPL-2.0+",
+   "ISC",
+   "STEREO_CALIB_PERMISSIVE"
+  ],
+  "libopencv-highgui410": [
+   "Apache-2.0",
+   "Apache-2.0 AND BSD-3-Clause",
+   "BSD-2-Clause",
+   "BSD-3-Clause",
+   "BSD-3-clause",
+   "Expat",
+   "GPL-2.0+",
+   "ISC",
+   "STEREO_CALIB_PERMISSIVE"
+  ],
+  "libopencv-imgcodecs410": [
+   "Apache-2.0",
+   "Apache-2.0 AND BSD-3-Clause",
+   "BSD-2-Clause",
+   "BSD-3-Clause",
+   "BSD-3-clause",
+   "Expat",
+   "GPL-2.0+",
+   "ISC",
+   "STEREO_CALIB_PERMISSIVE"
+  ],
+  "libopencv-imgproc410": [
+   "Apache-2.0",
+   "Apache-2.0 AND BSD-3-Clause",
+   "BSD-2-Clause",
+   "BSD-3-Clause",
+   "BSD-3-clause",
+   "Expat",
+   "GPL-2.0+",
+   "ISC",
+   "STEREO_CALIB_PERMISSIVE"
+  ],
+  "libopencv-ml410": [
+   "Apache-2.0",
+   "Apache-2.0 AND BSD-3-Clause",
+   "BSD-2-Clause",
+   "BSD-3-Clause",
+   "BSD-3-clause",
+   "Expat",
+   "GPL-2.0+",
+   "ISC",
+   "STEREO_CALIB_PERMISSIVE"
+  ],
+  "libopencv-objdetect410": [
+   "Apache-2.0",
+   "Apache-2.0 AND BSD-3-Clause",
+   "BSD-2-Clause",
+   "BSD-3-Clause",
+   "BSD-3-clause",
+   "Expat",
+   "GPL-2.0+",
+   "ISC",
+   "STEREO_CALIB_PERMISSIVE"
+  ],
+  "libopencv-video410": [
+   "Apache-2.0",
+   "Apache-2.0 AND BSD-3-Clause",
+   "BSD-2-Clause",
+   "BSD-3-Clause",
+   "BSD-3-clause",
+   "Expat",
+   "GPL-2.0+",
+   "ISC",
+   "STEREO_CALIB_PERMISSIVE"
+  ],
+  "libopenexr-3-4-33": [
+   "BSD-3-clause",
+   "openexr"
+  ],
+  "libopengl0": [
+   "Apache-2.0",
+   "BSD-1-clause",
+   "GPL-3+",
+   "MIT",
+   "public-domain"
+  ],
+  "libopenjp2-7": [
+   "BSD-2",
+   "BSD-3",
+   "LIBPNG",
+   "LIBTIFF",
+   "LIBTIFF-GLARSON",
+   "LIBTIFF-PIXAR",
+   "MIT",
+   "ZLIB"
+  ],
+  "libopenjph0.33": [
+   "BSD-2-clause",
+   "Expat"
+  ],
+  "libopenmpt0t64": [
+   "BSD-3-clause",
+   "BSD-3-clause or BSL-1.0",
+   "BSL-1.0",
+   "GNU-All-Permissive-License",
+   "GNU-All-Permissive-License-FSF",
+   "GPL-2+ with Autoconf exception",
+   "GPL-2+ with LibTool exception",
+   "GPL-3+ with AutoConf exception",
+   "GPL-3+ with Autoconf Macros exception",
+   "X11"
+  ],
+  "libopus0": [
+   "BSD-2-clause",
+   "BSD-3-clause"
+  ],
+  "libopusfile0": [
+   "BSD-3-clause"
+  ],
+  "libp11-kit0": [
+   "Apache-2.0",
+   "BSD-3-clause",
+   "FSFAP",
+   "FSFULLR",
+   "GPL-2+ with Autoconf-data exception",
+   "GPL-3+ with Autoconf-data exception",
+   "ISC",
+   "LGPL-2.1+",
+   "UNKNOWN",
+   "X11",
+   "customFSFULLRWD"
+  ],
+  "libpango-1.0-0": [
+   "Apache-2",
+   "Apache-2 and Bitstream-Vera and OFL-1.1",
+   "Bitstream-Vera",
+   "Chromium-BSD-style",
+   "Example",
+   "ICU",
+   "LGPL-2+",
+   "LGPL-2+ and ICU",
+   "LGPL-2+ and LGPL-2.1+",
+   "LGPL-2+ and TCL",
+   "LGPL-2.1+",
+   "OFL-1.1",
+   "TCL",
+   "Unicode"
+  ],
+  "libpangocairo-1.0-0": [
+   "Apache-2",
+   "Apache-2 and Bitstream-Vera and OFL-1.1",
+   "Bitstream-Vera",
+   "Chromium-BSD-style",
+   "Example",
+   "ICU",
+   "LGPL-2+",
+   "LGPL-2+ and ICU",
+   "LGPL-2+ and LGPL-2.1+",
+   "LGPL-2+ and TCL",
+   "LGPL-2.1+",
+   "OFL-1.1",
+   "TCL",
+   "Unicode"
+  ],
+  "libpangoft2-1.0-0": [
+   "Apache-2",
+   "Apache-2 and Bitstream-Vera and OFL-1.1",
+   "Bitstream-Vera",
+   "Chromium-BSD-style",
+   "Example",
+   "ICU",
+   "LGPL-2+",
+   "LGPL-2+ and ICU",
+   "LGPL-2+ and LGPL-2.1+",
+   "LGPL-2+ and TCL",
+   "LGPL-2.1+",
+   "OFL-1.1",
+   "TCL",
+   "Unicode"
+  ],
+  "libpcre2-16-0": [
+   "BSD-2-clause",
+   "BSD-3-clause",
+   "BSD-3-clause-Cambridge with BINARY LIBRARY-LIKE PACKAGES exception",
+   "X11",
+   "public-domain"
+  ],
+  "libpgm-5.3-0t64": [
+   "BSD-3-clause",
+   "BSD-3-clause and ISC",
+   "ISC",
+   "LGPL-2+",
+   "LGPL-2.1"
+  ],
+  "libpixman-1-0": [
+   "Expat"
+  ],
+  "libplacebo387": [
+   "CC0",
+   "Expat",
+   "LGPL-2.1+",
+   "LGPL-2.1+ and CC0",
+   "LGPL-2.1+ and Zlib",
+   "LGPL-2.1+ or Expat",
+   "Unlicense",
+   "Zlib"
+  ],
+  "libpng16-16t64": [
+   "Apache-2.0",
+   "BSD-3-clause",
+   "BSD-like-with-advertising-clause",
+   "GPL-2+",
+   "GPL-2+ or BSD-like-with-advertising-clause",
+   "expat",
+   "libpng",
+   "libpng OR Apache-2.0 OR BSD-3-clause"
+  ],
+  "libpoppler162": [
+   "Apache-2.0",
+   "GPL-2 or GPL-3"
+  ],
+  "libportaudio2": [
+   "(see its copyright file)"
+  ],
+  "libportmidi2": [
+   "Expat"
+  ],
+  "libpq5": [
+   "APACHE-2-LLVM-EXCEPTIONS",
+   "Apache-2.0",
+   "Apache-2.0 or BSL-1.0",
+   "BSD-2-clause",
+   "BSD-3-Clause",
+   "BSD-3-clause",
+   "BSL-1.0",
+   "Custom-Unicode",
+   "Custom-Whitley",
+   "Custom-pg_dump",
+   "Custom-regex",
+   "PostgreSQL",
+   "PostgreSQL and Custom-regex and Tcl",
+   "Tcl",
+   "double-metaphone"
+  ],
+  "libproj25": [
+   "Apache-2.0",
+   "Apache-2.0 and BSD-3-Clause",
+   "BSD-3-Clause",
+   "Expat",
+   "GPL-2+",
+   "GPL-3+ with Bison exception",
+   "LRUCache11",
+   "public-domain"
+  ],
+  "libprojectm3": [
+   "Expat",
+   "GPL-2+",
+   "LGPL-2.1+",
+   "bitstream-vera"
+  ],
+  "libprotobuf32t64": [
+   "Apache-2.0",
+   "BSD-3-Clause",
+   "BSD-3-Clause~Google",
+   "Expat",
+   "GPL-3",
+   "GPLWithACException",
+   "Public-Domain",
+   "Public-Domain or Expat"
+  ],
+  "libproxy1v5": [
+   "GPL-2+",
+   "GPL-3+",
+   "LGPL-2.1+",
+   "LGPL-2.1+ or GPL-2+ or NPL-1.1",
+   "MPL-1.1",
+   "NPL-1.1"
+  ],
+  "libpsl5t64": [
+   "Chromium",
+   "MIT",
+   "gnulib"
+  ],
+  "libpulse0": [
+   "GPL-2+",
+   "LGPL-2+",
+   "LGPL-2.1+",
+   "other"
+  ],
+  "libqhull-r8.0": [
+   "GPL-3+",
+   "Qhull"
+  ],
+  "libqt5core5t64": [
+   "Apache-2.0",
+   "BSD-2-clause",
+   "BSD-3-clause",
+   "BSL-1.0",
+   "Bitstream",
+   "CC0-1.0",
+   "Expat",
+   "FTL",
+   "GFDL-NIV-1.3",
+   "GPL-2",
+   "GPL-2+",
+   "GPL-2+ or FTL",
+   "GPL-3",
+   "GPL-3 with Qt-1.0 exception",
+   "Harfbuzz",
+   "Harfbuzz and Expat",
+   "Hybrid-BSD",
+   "ICC",
+   "LGPL-2.1+",
+   "LGPL-3",
+   "LGPL-3 or GPL-2",
+   "LGPL-3 or GPL-2+",
+   "LGPL-3 or GPL-3 with Qt-1.0 exception",
+   "MPL-2.0",
+   "MPL-2.0 or GPL-2+ or LGPL-2.1+",
+   "Unicode",
+   "W3C",
+   "Zlib",
+   "brg-endian",
+   "libjpeg",
+   "libjpeg and BSD-3-clause and Zlib",
+   "libpng",
+   "public-domain"
+  ],
+  "libqt5dbus5t64": [
+   "Apache-2.0",
+   "BSD-2-clause",
+   "BSD-3-clause",
+   "BSL-1.0",
+   "Bitstream",
+   "CC0-1.0",
+   "Expat",
+   "FTL",
+   "GFDL-NIV-1.3",
+   "GPL-2",
+   "GPL-2+",
+   "GPL-2+ or FTL",
+   "GPL-3",
+   "GPL-3 with Qt-1.0 exception",
+   "Harfbuzz",
+   "Harfbuzz and Expat",
+   "Hybrid-BSD",
+   "ICC",
+   "LGPL-2.1+",
+   "LGPL-3",
+   "LGPL-3 or GPL-2",
+   "LGPL-3 or GPL-2+",
+   "LGPL-3 or GPL-3 with Qt-1.0 exception",
+   "MPL-2.0",
+   "MPL-2.0 or GPL-2+ or LGPL-2.1+",
+   "Unicode",
+   "W3C",
+   "Zlib",
+   "brg-endian",
+   "libjpeg",
+   "libjpeg and BSD-3-clause and Zlib",
+   "libpng",
+   "public-domain"
+  ],
+  "libqt5gui5t64": [
+   "Apache-2.0",
+   "BSD-2-clause",
+   "BSD-3-clause",
+   "BSL-1.0",
+   "Bitstream",
+   "CC0-1.0",
+   "Expat",
+   "FTL",
+   "GFDL-NIV-1.3",
+   "GPL-2",
+   "GPL-2+",
+   "GPL-2+ or FTL",
+   "GPL-3",
+   "GPL-3 with Qt-1.0 exception",
+   "Harfbuzz",
+   "Harfbuzz and Expat",
+   "Hybrid-BSD",
+   "ICC",
+   "LGPL-2.1+",
+   "LGPL-3",
+   "LGPL-3 or GPL-2",
+   "LGPL-3 or GPL-2+",
+   "LGPL-3 or GPL-3 with Qt-1.0 exception",
+   "MPL-2.0",
+   "MPL-2.0 or GPL-2+ or LGPL-2.1+",
+   "Unicode",
+   "W3C",
+   "Zlib",
+   "brg-endian",
+   "libjpeg",
+   "libjpeg and BSD-3-clause and Zlib",
+   "libpng",
+   "public-domain"
+  ],
+  "libqt5network5t64": [
+   "Apache-2.0",
+   "BSD-2-clause",
+   "BSD-3-clause",
+   "BSL-1.0",
+   "Bitstream",
+   "CC0-1.0",
+   "Expat",
+   "FTL",
+   "GFDL-NIV-1.3",
+   "GPL-2",
+   "GPL-2+",
+   "GPL-2+ or FTL",
+   "GPL-3",
+   "GPL-3 with Qt-1.0 exception",
+   "Harfbuzz",
+   "Harfbuzz and Expat",
+   "Hybrid-BSD",
+   "ICC",
+   "LGPL-2.1+",
+   "LGPL-3",
+   "LGPL-3 or GPL-2",
+   "LGPL-3 or GPL-2+",
+   "LGPL-3 or GPL-3 with Qt-1.0 exception",
+   "MPL-2.0",
+   "MPL-2.0 or GPL-2+ or LGPL-2.1+",
+   "Unicode",
+   "W3C",
+   "Zlib",
+   "brg-endian",
+   "libjpeg",
+   "libjpeg and BSD-3-clause and Zlib",
+   "libpng",
+   "public-domain"
+  ],
+  "libqt5opengl5t64": [
+   "Apache-2.0",
+   "BSD-2-clause",
+   "BSD-3-clause",
+   "BSL-1.0",
+   "Bitstream",
+   "CC0-1.0",
+   "Expat",
+   "FTL",
+   "GFDL-NIV-1.3",
+   "GPL-2",
+   "GPL-2+",
+   "GPL-2+ or FTL",
+   "GPL-3",
+   "GPL-3 with Qt-1.0 exception",
+   "Harfbuzz",
+   "Harfbuzz and Expat",
+   "Hybrid-BSD",
+   "ICC",
+   "LGPL-2.1+",
+   "LGPL-3",
+   "LGPL-3 or GPL-2",
+   "LGPL-3 or GPL-2+",
+   "LGPL-3 or GPL-3 with Qt-1.0 exception",
+   "MPL-2.0",
+   "MPL-2.0 or GPL-2+ or LGPL-2.1+",
+   "Unicode",
+   "W3C",
+   "Zlib",
+   "brg-endian",
+   "libjpeg",
+   "libjpeg and BSD-3-clause and Zlib",
+   "libpng",
+   "public-domain"
+  ],
+  "libqt5test5t64": [
+   "Apache-2.0",
+   "BSD-2-clause",
+   "BSD-3-clause",
+   "BSL-1.0",
+   "Bitstream",
+   "CC0-1.0",
+   "Expat",
+   "FTL",
+   "GFDL-NIV-1.3",
+   "GPL-2",
+   "GPL-2+",
+   "GPL-2+ or FTL",
+   "GPL-3",
+   "GPL-3 with Qt-1.0 exception",
+   "Harfbuzz",
+   "Harfbuzz and Expat",
+   "Hybrid-BSD",
+   "ICC",
+   "LGPL-2.1+",
+   "LGPL-3",
+   "LGPL-3 or GPL-2",
+   "LGPL-3 or GPL-2+",
+   "LGPL-3 or GPL-3 with Qt-1.0 exception",
+   "MPL-2.0",
+   "MPL-2.0 or GPL-2+ or LGPL-2.1+",
+   "Unicode",
+   "W3C",
+   "Zlib",
+   "brg-endian",
+   "libjpeg",
+   "libjpeg and BSD-3-clause and Zlib",
+   "libpng",
+   "public-domain"
+  ],
+  "libqt5widgets5t64": [
+   "Apache-2.0",
+   "BSD-2-clause",
+   "BSD-3-clause",
+   "BSL-1.0",
+   "Bitstream",
+   "CC0-1.0",
+   "Expat",
+   "FTL",
+   "GFDL-NIV-1.3",
+   "GPL-2",
+   "GPL-2+",
+   "GPL-2+ or FTL",
+   "GPL-3",
+   "GPL-3 with Qt-1.0 exception",
+   "Harfbuzz",
+   "Harfbuzz and Expat",
+   "Hybrid-BSD",
+   "ICC",
+   "LGPL-2.1+",
+   "LGPL-3",
+   "LGPL-3 or GPL-2",
+   "LGPL-3 or GPL-2+",
+   "LGPL-3 or GPL-3 with Qt-1.0 exception",
+   "MPL-2.0",
+   "MPL-2.0 or GPL-2+ or LGPL-2.1+",
+   "Unicode",
+   "W3C",
+   "Zlib",
+   "brg-endian",
+   "libjpeg",
+   "libjpeg and BSD-3-clause and Zlib",
+   "libpng",
+   "public-domain"
+  ],
+  "libqt6core6t64": [
+   "Apache-2.0",
+   "Apache-2.0 or Expat",
+   "BSD-2-clause",
+   "BSD-3-clause",
+   "Bitstream",
+   "CC0-1.0",
+   "Expat",
+   "FTL",
+   "GFDL-NIV-1.3",
+   "GPL-2",
+   "GPL-2+",
+   "GPL-2+ or FTL",
+   "GPL-3",
+   "GPL-3 with Qt-1.0 exception",
+   "Harfbuzz",
+   "ICC",
+   "ISC",
+   "LGPL-3",
+   "LGPL-3 or GPL-2",
+   "Unicode",
+   "W3C",
+   "Zlib",
+   "brg-endian",
+   "libjpeg",
+   "libjpeg and BSD-3-clause and Zlib",
+   "libpng",
+   "public-domain"
+  ],
+  "libqt6dbus6": [
+   "Apache-2.0",
+   "Apache-2.0 or Expat",
+   "BSD-2-clause",
+   "BSD-3-clause",
+   "Bitstream",
+   "CC0-1.0",
+   "Expat",
+   "FTL",
+   "GFDL-NIV-1.3",
+   "GPL-2",
+   "GPL-2+",
+   "GPL-2+ or FTL",
+   "GPL-3",
+   "GPL-3 with Qt-1.0 exception",
+   "Harfbuzz",
+   "ICC",
+   "ISC",
+   "LGPL-3",
+   "LGPL-3 or GPL-2",
+   "Unicode",
+   "W3C",
+   "Zlib",
+   "brg-endian",
+   "libjpeg",
+   "libjpeg and BSD-3-clause and Zlib",
+   "libpng",
+   "public-domain"
+  ],
+  "libqt6gui6": [
+   "Apache-2.0",
+   "Apache-2.0 or Expat",
+   "BSD-2-clause",
+   "BSD-3-clause",
+   "Bitstream",
+   "CC0-1.0",
+   "Expat",
+   "FTL",
+   "GFDL-NIV-1.3",
+   "GPL-2",
+   "GPL-2+",
+   "GPL-2+ or FTL",
+   "GPL-3",
+   "GPL-3 with Qt-1.0 exception",
+   "Harfbuzz",
+   "ICC",
+   "ISC",
+   "LGPL-3",
+   "LGPL-3 or GPL-2",
+   "Unicode",
+   "W3C",
+   "Zlib",
+   "brg-endian",
+   "libjpeg",
+   "libjpeg and BSD-3-clause and Zlib",
+   "libpng",
+   "public-domain"
+  ],
+  "libqt6network6": [
+   "Apache-2.0",
+   "Apache-2.0 or Expat",
+   "BSD-2-clause",
+   "BSD-3-clause",
+   "Bitstream",
+   "CC0-1.0",
+   "Expat",
+   "FTL",
+   "GFDL-NIV-1.3",
+   "GPL-2",
+   "GPL-2+",
+   "GPL-2+ or FTL",
+   "GPL-3",
+   "GPL-3 with Qt-1.0 exception",
+   "Harfbuzz",
+   "ICC",
+   "ISC",
+   "LGPL-3",
+   "LGPL-3 or GPL-2",
+   "Unicode",
+   "W3C",
+   "Zlib",
+   "brg-endian",
+   "libjpeg",
+   "libjpeg and BSD-3-clause and Zlib",
+   "libpng",
+   "public-domain"
+  ],
+  "libqt6svg6": [
+   "BSD-3-clause",
+   "GFDL-NIV-1.3",
+   "GPL-2",
+   "GPL-3",
+   "HPND-sell-variant",
+   "LGPL-3",
+   "LGPL-3 or GPL-2 or GPL-3",
+   "LGPL-3 or GPL-2 or GPL-3, and HPND-sell-variant"
+  ],
+  "libqt6svgwidgets6": [
+   "BSD-3-clause",
+   "GFDL-NIV-1.3",
+   "GPL-2",
+   "GPL-3",
+   "HPND-sell-variant",
+   "LGPL-3",
+   "LGPL-3 or GPL-2 or GPL-3",
+   "LGPL-3 or GPL-2 or GPL-3, and HPND-sell-variant"
+  ],
+  "libqt6widgets6": [
+   "Apache-2.0",
+   "Apache-2.0 or Expat",
+   "BSD-2-clause",
+   "BSD-3-clause",
+   "Bitstream",
+   "CC0-1.0",
+   "Expat",
+   "FTL",
+   "GFDL-NIV-1.3",
+   "GPL-2",
+   "GPL-2+",
+   "GPL-2+ or FTL",
+   "GPL-3",
+   "GPL-3 with Qt-1.0 exception",
+   "Harfbuzz",
+   "ICC",
+   "ISC",
+   "LGPL-3",
+   "LGPL-3 or GPL-2",
+   "Unicode",
+   "W3C",
+   "Zlib",
+   "brg-endian",
+   "libjpeg",
+   "libjpeg and BSD-3-clause and Zlib",
+   "libpng",
+   "public-domain"
+  ],
+  "libqt6xml6": [
+   "Apache-2.0",
+   "Apache-2.0 or Expat",
+   "BSD-2-clause",
+   "BSD-3-clause",
+   "Bitstream",
+   "CC0-1.0",
+   "Expat",
+   "FTL",
+   "GFDL-NIV-1.3",
+   "GPL-2",
+   "GPL-2+",
+   "GPL-2+ or FTL",
+   "GPL-3",
+   "GPL-3 with Qt-1.0 exception",
+   "Harfbuzz",
+   "ICC",
+   "ISC",
+   "LGPL-3",
+   "LGPL-3 or GPL-2",
+   "Unicode",
+   "W3C",
+   "Zlib",
+   "brg-endian",
+   "libjpeg",
+   "libjpeg and BSD-3-clause and Zlib",
+   "libpng",
+   "public-domain"
+  ],
+  "librabbitmq4": [
+   "Expat"
+  ],
+  "librav1e0.8": [
+   "BSD-2-Clause",
+   "BSD-2-clause",
+   "ISC"
+  ],
+  "libraw1394-11": [
+   "Expat",
+   "LGPL-2.1+"
+  ],
+  "libreadline8t64": [
+   "GFDL-NIV-1.3+",
+   "GPL-2+",
+   "GPL-3",
+   "GPL-3+",
+   "ISC-no-attribution"
+  ],
+  "librist4": [
+   "BSD-1-clause",
+   "BSD-2-clause",
+   "ISC",
+   "ISC and BSD-2-clause",
+   "public-domain"
+  ],
+  "librsvg2-2": [
+   "0BSD",
+   "Apache-2.0",
+   "Apache-2.0, and BSD-2-clause, and BSD-3-clause, and Expat, and Apache-2.0 or Expat or 0BSD, and Apache-2.0 or Boost-1.0, and Apache-2.0 or Expat, and Expat or Unlicense, and MPL-2.0, and Sun-permissive, and zlib",
+   "BSD-2-clause",
+   "BSD-3-clause",
+   "Boost-1.0",
+   "CC-zero-waive-1.0-us",
+   "Expat",
+   "LGPL-2+",
+   "MPL-2.0",
+   "OFL-1.1",
+   "Sun-permissive",
+   "Unlicense",
+   "zlib"
+  ],
+  "librtaudio7": [
+   "GPL-3+",
+   "other-mit"
+  ],
+  "librtmidi7": [
+   "Apache-2.0",
+   "GPL-3+",
+   "other-mit"
+  ],
+  "librttopo1": [
+   "GPL-2+"
+  ],
+  "librubberband3": [
+   "BSD-3-clause",
+   "Expat",
+   "GPL-2+",
+   "Zlib",
+   "other-1"
+  ],
+  "libsamplerate0": [
+   "BSD-2-clause",
+   "FSFAP",
+   "GPL-2+",
+   "GPL-3+"
+  ],
+  "libsasl2-2": [
+   "BSD-2-clause",
+   "BSD-2-clause and MIT-CMU",
+   "BSD-2.2-clause",
+   "BSD-3-Clause-Attribution",
+   "BSD-3-Clause-Attribution and IBM-as-is",
+   "BSD-3-Clause-Attribution and MIT-Export",
+   "BSD-3-clause",
+   "BSD-3-clause-JANET",
+   "BSD-3-clause-JANET and BSD-3-Clause-Attribution",
+   "BSD-3-clause-PADL",
+   "BSD-3-clause-PADL and MIT-OpenVision",
+   "BSD-4-clause-UC",
+   "FSFULLR",
+   "FSFULLR and MIT-CMU",
+   "GPL-3",
+   "GPL-3+",
+   "IBM-as-is",
+   "MIT-CMU",
+   "MIT-Export",
+   "MIT-OpenVision",
+   "OpenLDAP",
+   "RSA-MD"
+  ],
+  "libsasl2-modules-db": [
+   "BSD-2-clause",
+   "BSD-2-clause and MIT-CMU",
+   "BSD-2.2-clause",
+   "BSD-3-Clause-Attribution",
+   "BSD-3-Clause-Attribution and IBM-as-is",
+   "BSD-3-Clause-Attribution and MIT-Export",
+   "BSD-3-clause",
+   "BSD-3-clause-JANET",
+   "BSD-3-clause-JANET and BSD-3-Clause-Attribution",
+   "BSD-3-clause-PADL",
+   "BSD-3-clause-PADL and MIT-OpenVision",
+   "BSD-4-clause-UC",
+   "FSFULLR",
+   "FSFULLR and MIT-CMU",
+   "GPL-3",
+   "GPL-3+",
+   "IBM-as-is",
+   "MIT-CMU",
+   "MIT-Export",
+   "MIT-OpenVision",
+   "OpenLDAP",
+   "RSA-MD"
+  ],
+  "libsdl2-2.0-0": [
+   "Apache-2.0",
+   "BSD-3-clause",
+   "Expat",
+   "PublicDomain_Sam_Lantinga",
+   "PublicDomain_tests",
+   "RSA_Data_Security-MD5",
+   "Zlib",
+   "Zlib and Expat",
+   "Zlib and Expat and Apache-2.0",
+   "Zlib and RSA_Data_Security-MD5",
+   "Zlib and Zlib-no-restrictions and PublicDomain_tests",
+   "Zlib-no-restrictions",
+   "Zlib-no-restrictions and BSD-3-clause",
+   "hidapi-orig",
+   "hidapi-orig and Zlib",
+   "unspecified_test_sample_wav",
+   "unspecified_test_shapes"
+  ],
+  "libsdl3-0": [
+   "Apache-2.0",
+   "BSD-3-clause",
+   "BSD-3-clause or GPL-3 or hidapi-orig, and Zlib",
+   "BSL-1.0",
+   "BrownUn_UnCalifornia_ErikCorry",
+   "CC-BY-4.0",
+   "CC0-1.0",
+   "Expat",
+   "Expat and Expat-like",
+   "Expat and MIT-open-group",
+   "Expat or Unlicense",
+   "Expat-like",
+   "GPL-3",
+   "Gareth_McCaughan",
+   "LGPL-2.1+",
+   "MIT-open-group",
+   "PublicDomain",
+   "PublicDomain_AlDraw",
+   "PublicDomain_Daniel_Gibson",
+   "PublicDomain_Edgar_Simo",
+   "PublicDomain_examples",
+   "RSA_Data_Security",
+   "SunPro",
+   "Unicode-3.0",
+   "Unlicense",
+   "Zlib",
+   "Zlib and CC0-1.0",
+   "Zlib and Expat-like",
+   "Zlib and RSA_Data_Security",
+   "Zlib and Zlib-like-permissive and Expat and PublicDomain_AlDraw",
+   "Zlib-like-permissive",
+   "hidapi-orig",
+   "hidapi-orig and Zlib"
+  ],
+  "libsensors-config": [
+   "GPL-2",
+   "GPL-2+",
+   "LGPL-2.1+",
+   "Linux-man-pages-copyleft"
+  ],
+  "libsensors5": [
+   "GPL-2",
+   "GPL-2+",
+   "LGPL-2.1+",
+   "Linux-man-pages-copyleft"
+  ],
+  "libserd-0-0": [
+   "0BSD",
+   "BSD-3-clause",
+   "ISC"
+  ],
+  "libsharpyuv0": [
+   "Apache-2.0",
+   "BSD-3-Clause"
+  ],
+  "libshine3": [
+   "GPL-2+",
+   "LGPL-2"
+  ],
+  "libsm6": [
+   "(see its copyright file)"
+  ],
+  "libsnappy1v5": [
+   "BSD-3-Clause",
+   "CC-BY-3.0",
+   "CC-BY-4.0",
+   "MIT",
+   "public-domain"
+  ],
+  "libsndfile1": [
+   "Apache-2.0",
+   "BSD-2-clause",
+   "BSD-3-clause",
+   "BSD-3-clause and LGPL-2.1+",
+   "FSFAP",
+   "GPL-2+",
+   "GPL-3+",
+   "LGPL-2+",
+   "LGPL-2.1+",
+   "NTP",
+   "gsm",
+   "sun"
+  ],
+  "libsocket++1": [
+   "AS_IS",
+   "PD"
+  ],
+  "libsodium26": [
+   "BSD-2-clause",
+   "CC0",
+   "GPL-2+",
+   "ISC",
+   "MIT",
+   "public-domain"
+  ],
+  "libsord-0-0": [
+   "ISC"
+  ],
+  "libsox-ng3": [
+   "BSD-2-clause",
+   "BSD-3-clause",
+   "BSD-3-clause or LGPL-2.1+",
+   "Expat",
+   "GPL-2",
+   "GPL-2+",
+   "ISC",
+   "LGPL-2.1+",
+   "LGPL-2.1+ or Expat",
+   "ZPL-2.1"
+  ],
+  "libsoxr0": [
+   "LGPL-2.1+",
+   "Spherepack",
+   "permissive1",
+   "permissive2"
+  ],
+  "libspatialite8t64": [
+   "BSD-4-Clause",
+   "GPL-2+",
+   "GPL-3+",
+   "LGPL-2+",
+   "LGPL-2.1+",
+   "MPL-1.1",
+   "MPL-1.1 or GPL-2+ or LGPL-2.1+",
+   "public-domain"
+  ],
+  "libspeex1": [
+   "BSD-3-Clause",
+   "BSD-3-Clause and custom-1",
+   "GFDL-1.1-or-later",
+   "LGPL-2.0-or-later",
+   "custom-1"
+  ],
+  "libspeexdsp1": [
+   "BSD-3-Clause",
+   "CC0-1.0",
+   "GFDL-1.1-or-later"
+  ],
+  "libsqlite3-0": [
+   "GPL-2+",
+   "public-domain"
+  ],
+  "libsratom-0-0": [
+   "0BSD",
+   "ISC"
+  ],
+  "libsrt1.5-gnutls": [
+   "BSD-3-clause",
+   "BSD-3-clause and MPL-2.0",
+   "LGPL-2.1+",
+   "MPL-2.0",
+   "Zlib",
+   "unlicense"
+  ],
+  "libssh-4": [
+   "BSD-2-clause",
+   "BSD-3-clause",
+   "ISC",
+   "LGPL-2.1",
+   "LGPL-2.1+~OpenSSL",
+   "LGPL-2.1+~OpenSSL or BSD-2-clause or BSD-3-clause",
+   "public-domain"
+  ],
+  "libssh2-1t64": [
+   "BSD3",
+   "ISC"
+  ],
+  "libsuperlu7": [
+   "BSD-3-clause",
+   "GPL-2+",
+   "permissive",
+   "permissive-colamd"
+  ],
+  "libsvtav1enc4": [
+   "Apache-2.0 with LLVM-exception",
+   "BSD-2-clause",
+   "BSD-3-Clause-Clear",
+   "BSD-3-clause",
+   "Expat",
+   "ISC"
+  ],
+  "libswresample7": [
+   "BSD-1-clause",
+   "BSD-2-clause",
+   "BSD-2-clause and LGPL-2.1+",
+   "BSD-2-clause or LGPL-2.1+",
+   "BSD-3-clause",
+   "BSD-3-clause and LGPL-2.1+",
+   "BSD-3-clause or LGPL-2.1+",
+   "BSL",
+   "BSL and LGPL-2.1+",
+   "Expat",
+   "Expat and LGPL-2.1+",
+   "GPL-2+",
+   "GPL-2+ and BSD-2-clause",
+   "GPL-3+",
+   "IJG",
+   "ISC",
+   "LGPL-2+",
+   "LGPL-2.1+",
+   "LGPL-2.1+ and Sundry",
+   "Sundry",
+   "Zlib",
+   "man-page",
+   "public-domain"
+  ],
+  "libswscale10": [
+   "BSD-1-clause",
+   "BSD-2-clause",
+   "BSD-2-clause and LGPL-2.1+",
+   "BSD-2-clause or LGPL-2.1+",
+   "BSD-3-clause",
+   "BSD-3-clause and LGPL-2.1+",
+   "BSD-3-clause or LGPL-2.1+",
+   "BSL",
+   "BSL and LGPL-2.1+",
+   "Expat",
+   "Expat and LGPL-2.1+",
+   "GPL-2+",
+   "GPL-2+ and BSD-2-clause",
+   "GPL-3+",
+   "IJG",
+   "ISC",
+   "LGPL-2+",
+   "LGPL-2.1+",
+   "LGPL-2.1+ and Sundry",
+   "Sundry",
+   "Zlib",
+   "man-page",
+   "public-domain"
+  ],
+  "libsz2": [
+   "BSD-2-Clause"
+  ],
+  "libtasn1-6": [
+   "(see its copyright file)"
+  ],
+  "libtbb12": [
+   "Apache-2.0",
+   "BSD-3-Clause",
+   "BSD-like-bzip2",
+   "GPL-1+",
+   "GPL-2",
+   "MIT"
+  ],
+  "libtbbbind-2-5": [
+   "Apache-2.0",
+   "BSD-3-Clause",
+   "BSD-like-bzip2",
+   "GPL-1+",
+   "GPL-2",
+   "MIT"
+  ],
+  "libtbbmalloc2": [
+   "Apache-2.0",
+   "BSD-3-Clause",
+   "BSD-like-bzip2",
+   "GPL-1+",
+   "GPL-2",
+   "MIT"
+  ],
+  "libtesseract5": [
+   "Apache-2.0",
+   "MIT"
+  ],
+  "libthai-data": [
+   "GPL-2+",
+   "LGPL-2.1+"
+  ],
+  "libthai0": [
+   "GPL-2+",
+   "LGPL-2.1+"
+  ],
+  "libtheoradec2": [
+   "BSD-3-Clause",
+   "BSD-4-Clause",
+   "GPL-2+",
+   "LGPL-2+"
+  ],
+  "libtheoraenc2": [
+   "BSD-3-Clause",
+   "BSD-4-Clause",
+   "GPL-2+",
+   "LGPL-2+"
+  ],
+  "libtiff6": [
+   "Hylafax"
+  ],
+  "libts0t64": [
+   "GPL-2+",
+   "LGPL-2+"
+  ],
+  "libtwolame0": [
+   "LGPL-2+"
+  ],
+  "libudfread3": [
+   "Expat",
+   "LGPL-2.1+"
+  ],
+  "libunibreak8": [
+   "Zlib",
+   "unicode-data"
+  ],
+  "libunistring5": [
+   "BSD-3-clause or LGPL-2.1+",
+   "BSD-3-clause or LGPL-3+",
+   "FSFAP",
+   "FSFUL",
+   "FSFULLR",
+   "FSFULLR or GPL-2+, and Libtool-exception",
+   "GFDL-1.2+ or GPL-3+ or LGPL-3",
+   "GFDL-1.3+",
+   "GPL",
+   "GPL-2+",
+   "GPL-2+ with Libtool exception",
+   "GPL-3+",
+   "ISC or LGPL-2.1+",
+   "LGPL-2+",
+   "LGPL-2+ or LGPL-3+",
+   "LGPL-2.1+",
+   "LGPL-3",
+   "LGPL-3+",
+   "Libtool-exception",
+   "Unicode-DFS-2016",
+   "X11",
+   "bsd-3-clause",
+   "gfdl-1.2+",
+   "gfdl-1.3+",
+   "isc",
+   "public-domain",
+   "unicode-dfs-2016"
+  ],
+  "libunwind8": [
+   "Expat",
+   "GPL-2+"
+  ],
+  "liburing2": [
+   "GPL-2 with Linux-syscall-note exception",
+   "GPL-2 with Linux-syscall-note exception or MIT",
+   "LGPL-2.1+",
+   "LGPL-2.1+ or MIT",
+   "MIT"
+  ],
+  "libusb-1.0-0": [
+   "FSFAP",
+   "GPL-2+",
+   "LGPL-2.1+",
+   "MIT"
+  ],
+  "libva-drm2": [
+   "Expat",
+   "Expat-advertising",
+   "GPL-2+",
+   "other"
+  ],
+  "libva-x11-2": [
+   "Expat",
+   "Expat-advertising",
+   "GPL-2+",
+   "other"
+  ],
+  "libva2": [
+   "Expat",
+   "Expat-advertising",
+   "GPL-2+",
+   "other"
+  ],
+  "libvdpau1": [
+   "Expat",
+   "other"
+  ],
+  "libvidstab1.2": [
+   "GPL-2.0+"
+  ],
+  "libvorbis0a": [
+   "BSD-3-Clause",
+   "RFC-special"
+  ],
+  "libvorbisenc2": [
+   "BSD-3-Clause",
+   "RFC-special"
+  ],
+  "libvorbisfile3": [
+   "BSD-3-Clause",
+   "RFC-special"
+  ],
+  "libvpx12": [
+   "BSD-3-Clause",
+   "Expat",
+   "ISC",
+   "public-domain"
+  ],
+  "libvulkan1": [
+   "Apache-2.0",
+   "MIT",
+   "MIT or Apache-2.0"
+  ],
+  "libwacom-common": [
+   "MIT",
+   "permissive"
+  ],
+  "libwacom9": [
+   "MIT",
+   "permissive"
+  ],
+  "libwavpack1": [
+   "BSD-2-clause",
+   "BSD-3-clause",
+   "public-domain"
+  ],
+  "libwayland-client0": [
+   "Expat"
+  ],
+  "libwayland-cursor0": [
+   "Expat"
+  ],
+  "libwayland-egl1": [
+   "Expat"
+  ],
+  "libwebp7": [
+   "Apache-2.0",
+   "BSD-3-Clause"
+  ],
+  "libwebpdemux2": [
+   "Apache-2.0",
+   "BSD-3-Clause"
+  ],
+  "libwebpmux3": [
+   "Apache-2.0",
+   "BSD-3-Clause"
+  ],
+  "libx11-6": [
+   "(see its copyright file)"
+  ],
+  "libx11-data": [
+   "(see its copyright file)"
+  ],
+  "libx11-xcb1": [
+   "(see its copyright file)"
+  ],
+  "libx264-165": [
+   "BSD-3-clause",
+   "Expat",
+   "GPL-2+",
+   "GPL-2+ with other exception",
+   "ISC",
+   "LGPL-2.1+",
+   "public-domain"
+  ],
+  "libx265-216": [
+   "Expat",
+   "GPL-2+",
+   "ISC",
+   "LGPL-2.1+"
+  ],
+  "libxau6": [
+   "(see its copyright file)"
+  ],
+  "libxaw7": [
+   "(see its copyright file)"
+  ],
+  "libxcb-cursor0": [
+   "MIT/X"
+  ],
+  "libxcb-dri3-0": [
+   "(see its copyright file)"
+  ],
+  "libxcb-glx0": [
+   "(see its copyright file)"
+  ],
+  "libxcb-icccm4": [
+   "GPL-2+",
+   "MIT/X Consortium License"
+  ],
+  "libxcb-image0": [
+   "GPL-2+",
+   "MIT/X11"
+  ],
+  "libxcb-keysyms1": [
+   "GPL-2+",
+   "MIT/X11"
+  ],
+  "libxcb-present0": [
+   "(see its copyright file)"
+  ],
+  "libxcb-randr0": [
+   "(see its copyright file)"
+  ],
+  "libxcb-render-util0": [
+   "Expat",
+   "GPL-2+"
+  ],
+  "libxcb-render0": [
+   "(see its copyright file)"
+  ],
+  "libxcb-shape0": [
+   "(see its copyright file)"
+  ],
+  "libxcb-shm0": [
+   "(see its copyright file)"
+  ],
+  "libxcb-sync1": [
+   "(see its copyright file)"
+  ],
+  "libxcb-util1": [
+   "GPL-2+",
+   "MIT"
+  ],
+  "libxcb-xfixes0": [
+   "(see its copyright file)"
+  ],
+  "libxcb-xinerama0": [
+   "(see its copyright file)"
+  ],
+  "libxcb-xinput0": [
+   "(see its copyright file)"
+  ],
+  "libxcb-xkb1": [
+   "(see its copyright file)"
+  ],
+  "libxcb1": [
+   "(see its copyright file)"
+  ],
+  "libxcursor1": [
+   "(see its copyright file)"
+  ],
+  "libxdmcp6": [
+   "OpenGroup-MIT"
+  ],
+  "libxerces-c3.2t64": [
+   "Apache-2.0",
+   "GPL-2+ with Autoconf exception",
+   "GPL-2+ with Libtool exception",
+   "GPL-3+ with Autoconf exception",
+   "X11-install-sh",
+   "permissive-configure",
+   "permissive-fsf",
+   "xerces-Apache-2.0"
+  ],
+  "libxext6": [
+   "(see its copyright file)"
+  ],
+  "libxfixes3": [
+   "(see its copyright file)"
+  ],
+  "libxfont2": [
+   "(see its copyright file)"
+  ],
+  "libxi6": [
+   "(see its copyright file)"
+  ],
+  "libxkbcommon-x11-0": [
+   "(see its copyright file)"
+  ],
+  "libxkbcommon0": [
+   "(see its copyright file)"
+  ],
+  "libxkbfile1": [
+   "(see its copyright file)"
+  ],
+  "libxml2-16": [
+   "ISC",
+   "MIT-1"
+  ],
+  "libxmu6": [
+   "(see its copyright file)"
+  ],
+  "libxmuu1": [
+   "(see its copyright file)"
+  ],
+  "libxpm4": [
+   "(see its copyright file)"
+  ],
+  "libxrandr2": [
+   "(see its copyright file)"
+  ],
+  "libxrender1": [
+   "(see its copyright file)"
+  ],
+  "libxshmfence1": [
+   "(see its copyright file)"
+  ],
+  "libxss1": [
+   "(see its copyright file)"
+  ],
+  "libxt6t64": [
+   "(see its copyright file)"
+  ],
+  "libxtst6": [
+   "(see its copyright file)"
+  ],
+  "libxv1": [
+   "MIT"
+  ],
+  "libxvidcore4": [
+   "GPL-2+",
+   "LGPL-2+"
+  ],
+  "libxxf86vm1": [
+   "Expat"
+  ],
+  "libyuv0": [
+   "BSD-3-Clause",
+   "BSD-3-Clause or public-domain",
+   "public-domain"
+  ],
+  "libz3-4": [
+   "Expat",
+   "GPL-2+"
+  ],
+  "libzimg2": [
+   "GPL-3+ with AutoConf exception",
+   "WTFPL-2"
+  ],
+  "libzix-0-0": [
+   "0BSD",
+   "0BSD or ISC",
+   "ISC"
+  ],
+  "libzmq5": [
+   "LGPL-2.0+",
+   "MIT",
+   "MPL-2.0"
+  ],
+  "libzvbi-common": [
+   "BSD-2-Clause",
+   "BSD-3-Clause",
+   "GPL-2",
+   "GPL-2+",
+   "GPL-2+ or BSD-3-Clause",
+   "LGPL-2+",
+   "LGPL-2.1+",
+   "MIT"
+  ],
+  "libzvbi0t64": [
+   "BSD-2-Clause",
+   "BSD-3-Clause",
+   "GPL-2",
+   "GPL-2+",
+   "GPL-2+ or BSD-3-Clause",
+   "LGPL-2+",
+   "LGPL-2.1+",
+   "MIT"
+  ],
+  "lsp-plugins-ladspa": [
+   "ISC",
+   "LGPL-2.1+",
+   "LGPL-3+"
+  ],
+  "lsp-plugins-r3d-glx": [
+   "ISC",
+   "LGPL-2.1+",
+   "LGPL-3+"
+  ],
+  "lsp-plugins-vst": [
+   "ISC",
+   "LGPL-2.1+",
+   "LGPL-3+"
+  ],
+  "mariadb-common": [
+   "Artistic",
+   "BSD-2-Clause",
+   "BSD-2-clause",
+   "BSD-3-Clause",
+   "BSD-3-clause",
+   "GPL-2",
+   "GPL-2 or Artistic",
+   "GPL-2+",
+   "GPL-2+-with-bison-exception",
+   "GPL-3+-with-bison-exception",
+   "LGPL-2",
+   "LGPL-2+",
+   "LGPL-2.1+",
+   "SWsoft",
+   "public-domain",
+   "zlib/libpng"
+  ],
+  "mcp-plugins": [
+   "GPL-2+",
+   "LGPL-2.1+"
+  ],
+  "melt": [
+   "BSD-3-clause",
+   "BSL",
+   "Expat",
+   "GPL-2+",
+   "GPL-3+",
+   "LGPL-2.1+"
+  ],
+  "mesa-libgallium": [
+   "Apache-2.0",
+   "BSD-2-clause",
+   "BSD-3-google",
+   "BSL",
+   "GPL",
+   "GPL-1+",
+   "GPL-2",
+   "GPL-2 or MIT",
+   "Khronos",
+   "MIT",
+   "MLAA",
+   "SGI"
+  ],
+  "mysql-common": [
+   "GPL-2+"
+  ],
+  "ocl-icd-libopencl1": [
+   "Apache-2.0",
+   "BSD-2-Clause"
+  ],
+  "omins": [
+   "FSFUL",
+   "FSFULLR",
+   "FSFULLRWD",
+   "GPL-2+",
+   "GPL-2+ with Autoconf-data exception",
+   "X11"
+  ],
+  "pinentry-curses": [
+   "FSFULL",
+   "FSFULLR",
+   "FSFULLRWD",
+   "GPL-2",
+   "GPL-2 or QPL",
+   "GPL-2+",
+   "GPL-2+ or LGPL-2+",
+   "GPL-2+ or LGPL-3+",
+   "GPL-2+ or QPL",
+   "GPL-2+ with Autoconf-data exception",
+   "GPL-3+",
+   "GPL-3+ with Autoconf-data exception",
+   "LGPL-2+",
+   "LGPL-3+",
+   "QPL",
+   "X11"
+  ],
+  "proj-data": [
+   "Apache-2.0",
+   "Apache-2.0 and BSD-3-Clause",
+   "BSD-3-Clause",
+   "Expat",
+   "GPL-2+",
+   "GPL-3+ with Bison exception",
+   "LRUCache11",
+   "public-domain"
+  ],
+  "projectm-data": [
+   "Expat",
+   "GPL-2+",
+   "LGPL-2.1+",
+   "bitstream-vera"
+  ],
+  "qt6-image-formats-plugins": [
+   "BSD-3-clause",
+   "BSD-libtiff",
+   "GFDL-NIV-1.3",
+   "GPL-2",
+   "GPL-3 with Qt-1.0 exception",
+   "LGPL-3",
+   "LGPL-3 or GPL-2"
+  ],
+  "readline-common": [
+   "GFDL-NIV-1.3+",
+   "GPL-2+",
+   "GPL-3",
+   "GPL-3+",
+   "ISC-no-attribution"
+  ],
+  "rev-plugins": [
+   "GPL-2+",
+   "GPL-3+",
+   "LGPL-2.1+"
+  ],
+  "shared-mime-info": [
+   "(see its copyright file)"
+  ],
+  "ste-plugins": [
+   "GPL-2+",
+   "LGPL-2.1+"
+  ],
+  "swh-plugins": [
+   "GPL-2+",
+   "LGPL-2.1"
+  ],
+  "tap-plugins": [
+   "GPL-2+",
+   "LGPL-2.1+"
+  ],
+  "ttf-bitstream-vera": [
+   "Bitstream"
+  ],
+  "unixodbc-common": [
+   "GPL-2+",
+   "LGPL-2+",
+   "LGPL-2.1+",
+   "ppowell"
+  ],
+  "vco-plugins": [
+   "GPL-2+",
+   "LGPL-2.1+"
+  ],
+  "wah-plugins": [
+   "GPL-2+",
+   "LGPL-2.1+"
+  ],
+  "x11-common": [
+   "(see its copyright file)"
+  ],
+  "x11-xkb-utils": [
+   "(see its copyright file)"
+  ],
+  "xauth": [
+   "(see its copyright file)"
+  ],
+  "xkb-data": [
+   "Expat",
+   "Expat-Open-Group",
+   "Expat-open-group",
+   "HPND-sell-variant"
+  ],
+  "xserver-common": [
+   "(see its copyright file)"
+  ],
+  "xvfb": [
+   "(see its copyright file)"
+  ]
+ }
+}

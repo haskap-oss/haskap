@@ -1,0 +1,15 @@
+# adapters/gptr_mcp_adapter/overrides.txt (a copy of the GPT Researcher entry's)
+# Purpose: Dependencies published only as source, kept out of the wheel lock: docopt (declared,
+#   imported nowhere), sgmllib3k (feedparser's, for the arXiv retriever) and langdetect
+#   (unstructured's language detection, imported by every unstructured partition) are built
+#   from their archives at install time instead, in a jail with no network on the pinned Zig
+#   (source-builds.txt, install.source_builds).
+# Used by: requirements.in's compile command.
+docopt ; sys_platform == "never"
+langdetect ; sys_platform == "never"
+sgmllib3k ; sys_platform == "never"
+# PyMuPDF 2.0 (and its empty pymupdf4llm and pymupdf-layout 2.0), the release whose AGPL-3.0
+# source Haskap mirrors (scripts/build_mirror.py), as for GPT Researcher: 2.1 is not mirrored.
+pymupdf==2.0
+pymupdf4llm==2.0
+pymupdf-layout==2.0

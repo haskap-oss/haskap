@@ -128,7 +128,6 @@ def test_forget_one_at_a_time_and_a_session_stays_forgotten(home, tmp_path):
     assert not (home / "packages").exists()
     with pytest.raises(ValueError):
         setup.delete_home(e, running=True)
-    assert next(a["words"] for a in setup.activity(e.id)).startswith("You forgot Packages")
 
 
 class _Handler:

@@ -1,8 +1,8 @@
 # adapters/pdf_math_translate_adapter/requirements.in
 # Purpose: PDFMathTranslate's dependencies as its pinned pyproject.toml declares them
-#   ([project].dependencies at v1.9.11), but for its web interface (gradio, gradio_pdf:
-#   imported only by pdf2zh/gui.py, for --interactive, which the adapter never passes),
-#   compiled with overrides.txt into requirements.lock:
+#   ([project].dependencies at v1.9.11), its web interface's too (gradio, gradio_pdf: its
+#   pdf2zh/gui.py, for --interactive, the app entry point), compiled with overrides.txt into
+#   requirements.lock:
 #   uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 \
 #     --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-10-30 \
 #     --exclude-newer-package tencentcloud-sdk-python-tmt=2025-07-12 \
@@ -35,3 +35,13 @@ peewee>=3.17.8
 fontTools
 babeldoc>=0.1.22, <0.3.0
 rich
+# Its web interface (pdf2zh -i: the app entry point).
+gradio<5.36
+gradio_pdf>=0.0.21
+# Its own extras (pyproject.toml [project.optional-dependencies]): backend (pdf2zh --flask and
+# --celery: its HTTP API and the Celery worker behind it, the api entry point) and mcp
+# (pdf2zh --mcp: its MCP server, the pdf-math-translate-mcp skill pack's).
+flask
+celery
+redis
+mcp>=1.6.0

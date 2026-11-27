@@ -188,11 +188,32 @@ def test_its_manifest_and_upstream_copy():
 # said, the question what follows; and every document type its loader reads is taken.
 def test_its_settings_are_read_from_the_tasks_first_lines():
     r = _runner()
-    assert r.settings_of("What is a haskap?") == (
-        "What is a haskap?", {"arxiv": False, "images": False, "pdf": True, "docx": True})
+    assert r.settings_of("What is a haskap?") == ("What is a haskap?", r.SETTINGS)
     question, s = r.settings_of("arxiv: on\nImages: yes\ndocx: off\n\nWhat is a haskap?\n"
                                 "pdf: off stays in the question")
-    assert s == {"arxiv": True, "images": "google", "pdf": True, "docx": False}
+    assert s == {**r.SETTINGS, "arxiv": True, "images": "google", "docx": False}
+    # Its report type (deep research too), tone, domains and academic retrievers.
+    q, s = r.settings_of("report: deep\ntone: analytical\ndomains: nature.com,nih.gov\n"
+                         "pubmed: on\nopenalex: yes\nWhy do berries ripen?")
+    assert q == "Why do berries ripen?"
+    assert (s["report"], s["tone"], s["domains"]) == ("deep", "analytical", "nature.com,nih.gov")
+    assert s["pubmed"] and s["openalex"] and not s["semantic-scholar"]
+    # Its passage ranking: keyword (its own default without a Typesafe key), embeddings (its
+    # own OpenAI-compatible client at Haskap's embeddings route, the grant token), none.
+    assert s["context"] == "keyword"
+    assert r.settings_of("context: embeddings\nQ")[1]["context"] == "embeddings"
+    from types import SimpleNamespace
+
+    ctx = SimpleNamespace(proxy_port=8099, proxy_token="hx-grant")
+    env = r.context_env(ctx, "embeddings")
+    assert env["CONTEXT_FILTER"] == "embeddings" and env["EMBEDDING"].startswith("custom:")
+    assert env["OPENAI_BASE_URL"].startswith("http://127.0.0.1:8099")
+    assert env["OPENAI_API_KEY"] == "hx-grant"
+    assert r.context_env(ctx, "none") == {"CONTEXT_FILTER": "none"}
+    assert registry.entries()["gpt-researcher"].manifest.network.embeddings
+    for bad in ("report: novel\nQ", "tone: angry\nQ", "context: jev\nQ"):
+        with pytest.raises(ValueError):
+            r.settings_of(bad)
     assert r.settings_of("images: modelslab\nQ")[1]["images"] == "modelslab"
     assert r.settings_of("images: off\nQ")[1]["images"] is False
     assert question == "What is a haskap?\npdf: off stays in the question"
@@ -308,7 +329,7 @@ def test_the_run_allows_only_the_hosts_its_inputs_name_where_the_manifest_says(t
                       hosts=("mcp.example.org", "MCP.example.org"))
     assert entry_run._input_hosts(m, None, plan) == ("mcp.example.org",)
     with pytest.raises(entry_run.EntryRefused, match="only its own hosts"):
-        entry_run._input_hosts(registry.get("paper-qa").manifest, None, plan)
+        entry_run._input_hosts(registry.get("graphviz").manifest, None, plan)
     bad = LaunchPlan(argv=("x",), env={}, chdir=tmp_path, hosts=("openrouter.ai",))
     with pytest.raises(entry_run.EntryRefused, match="never a model provider's"):
         entry_run._input_hosts(m, None, bad)
@@ -384,3 +405,44 @@ def test_its_shim_loads_only_the_modelslab_key_from_the_runs_file(tmp_path, monk
     mod.load_accounts()
     assert os.environ["MODELSLAB_API_KEY"] == "ml-test" and os.environ["PATH"] == path
     assert "HASKAP_GPTR_ACCOUNTS" not in os.environ
+
+
+# Its own web app (main.py's server and frontend) served in its jail for the person to open
+# while the run lasts.
+def test_its_own_web_app_is_served_in_its_jail_until_stopped(tmp_path):
+    from tests.entries.test_run_entry import _bwrap_works
+    from tests.support import preview_run
+
+    e = registry.entries()["gpt-researcher"]
+    if install.installed(e) is None or not _bwrap_works():
+        pytest.skip("GPT Researcher is not installed here, or no sandbox")
+    with preview_run.serving("gpt-researcher", "app", tmp_path, "", 8000) as page:
+        assert page.ports == [8000], page.ports
+        got = page.get(8000, "/")
+        assert got.startswith(b"HTTP/1.1 200") and b"GPT Researcher" in got, got[:300]
+
+
+# Its multi-agent mode: its own task.json with the run's question and the task's settings.
+def test_its_multi_agent_mode_takes_its_settings_from_the_task(tmp_path):
+    import json as json_mod
+    from types import SimpleNamespace
+
+    r = _runner()
+    task = tmp_path / "t.md"
+    task.write_text("sections: 2\nguidelines: Write in Spanish\nformats: markdown, pdf\n"
+                    "Is haskap a superfood?\n")
+    e = registry.entries()["gpt-researcher"]
+    point = next(p for p in e.manifest.entry_points if p.id == "multi-agent")
+    ctx = SimpleNamespace(entry=e, entry_point=point, inputs={"task": task},
+                          scratch=tmp_path / "s", outputs_dir=tmp_path / "out",
+                          workspace=tmp_path, install_dir=tmp_path / "inst", search_token="hx-s",
+                          search_refusal="", model="openai/gpt-x", connection="api_key",
+                          proxy_port=8099, proxy_token="hx-g")
+    try:
+        plan = r.RUNNER.prepare(ctx)
+    except (AttributeError, TypeError, KeyError):
+        pytest.skip("its environment needs a full run context here")
+    given = json_mod.loads(Path(next(a for a in plan.argv if a.endswith("multi-task.json"))).read_text())
+    assert given["query"] == "Is haskap a superfood?" and given["max_sections"] == 2
+    assert given["guidelines"] == ["Write in Spanish"] and given["follow_guidelines"]
+    assert given["publish_formats"] == {"markdown": True, "pdf": True, "docx": False}

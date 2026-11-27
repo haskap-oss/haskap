@@ -35,7 +35,7 @@
 from __future__ import annotations
 
 # The endings an account's or sign-in's name already has; any other is "<name> account".
-_THING_ENDINGS = (" account", " bot", " app", " licence", " license")
+_THING_ENDINGS = (" account", " bot", " app", " licence", " license", " folder")
 
 
 # Names that start with a vowel letter but not a vowel sound ("a Unity account").
@@ -176,7 +176,11 @@ def feature_needs_of(m, accounts=(), *, installed: bool = False, on: dict | None
                      "nobody is allowed to use it yet; it starts once you choose who may.")
         else:
             state = ""
-        out.append({"kind": "feature", "text": f"{does} needs {_a(_or(names))}",
+        # (Past four, the first three and how many more: "a Telegram bot, Discord bot, Slack
+        # app or one of 23 more".)
+        listed = (_or(names) if len(names) <= 4
+                  else f"{', '.join(names[:3])} or one of {len(names) - 3} more")
+        out.append({"kind": "feature", "text": f"{does} needs {_a(listed)}",
                     "without": f"{short} works without it", "accounts": ids,
                     "met": bool(connected), "state": state,
                     "setup": ("turn_on" if off else "") if connected

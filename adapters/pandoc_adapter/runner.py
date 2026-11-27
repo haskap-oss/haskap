@@ -1,70 +1,161 @@
 # adapters/pandoc_adapter/runner.py
 # Purpose: How Haskap starts pandoc as a catalog entry (its project's own pinned release
 #   build, unmodified) and reads how it ended. Everything is set through its documented
-#   options: GitHub-flavoured Markdown in; a Word document, a standalone HTML page with its
-#   styles embedded (--embed-resources, math as MathML) or an EPUB 3 book out; and --sandbox,
-#   which limits its reading to the files named on its command line, so nothing is fetched (a
-#   remote or local image is left out with a warning), no include or data file is read, and
-#   no Lua filter runs (the runner passes none; a filter, reference document, defaults file or
-#   data directory in the working copy is never named, and HOME is an empty folder in the
-#   scratch). Its own JSON log of warnings is written to the outputs folder. The input is the
-#   Markdown file the task names ("file: docs/guide.md"), else every Markdown file of the
-#   working copy, README.md first.
+#   options, as the task's lines give them:
+#   * "file: docs/guide.md" (any file pandoc reads, of the working copy or the documents
+#     given; without it, every Markdown file of the working copy, README.md first), or
+#     "url: https://..." (a page or document pandoc fetches itself);
+#   * "from: <reader>" (any of pandoc's readers, with its extensions: "markdown+smart",
+#     "docx", "latex", "rst"; without it, pandoc's own choice by the file's extension);
+#   * "to: <writer or extension>" for the convert entry point (any of pandoc's writers:
+#     "pptx", "odt", "latex", "beamer", "revealjs", "typst", "man", "jats"..., or "pdf",
+#     made as pandoc makes it: through LaTeX with pdflatex unless a pandoc: line names
+#     another --pdf-engine, xelatex, lualatex, latexmk (TinyTeX, pinned beside it) or typst
+#     (Typst, pinned beside it)); docx, html and epub as their own entry points;
+#   * "title: My report", and "pandoc: <its options>" lines for every other option of its
+#     command line (--toc, --number-sections, --citeproc --bibliography refs.bib, --csl,
+#     --template, --reference-doc, --css, --lua-filter, --filter, --defaults, -V, -M,
+#     --slide-level, --track-changes, --highlight-style...), each as pandoc takes it, the files
+#     they name read from the working copy; its output and log are the run's (refused).
+#   It reads the documents' own images and resources (--resource-path: the document's folder
+#   and the working copy) and fetches remote ones (its way out reaches public web pages); every
+#   program it starts (a JSON filter, a Lua filter's os.execute, its PDF engine and what that
+#   starts, rsvg-convert for an SVG picture in a LaTeX PDF) is checked at the kernel first. Its
+#   own JSON log of warnings is written to the outputs folder. HOME is an empty folder in the
+#   scratch, so no data directory of the person's is read; what TeX makes as it runs (its font
+#   caches, fonts drawn at a size) goes there too, never the read-only installation.
 # Used by: harness.entries.run (loaded from this file as RUNNER).
 
 from __future__ import annotations
 
 import json
 import re
+import shlex
 from pathlib import Path
 
 from adapters._shared import scanner
 from harness.entries.contract import Outcome
 
 LOG = "pandoc-log.json"
+CONVERTED = "converted"
 # The output format and extension of each entry point, and what each adds.
 FORMATS = {"docx": ("docx", "docx", ()),
            "html": ("html5", "html", ("--standalone", "--embed-resources",
                                       "--math-method=mathml")),
            "epub": ("epub3", "epub", ())}
-# GitHub-flavoured Markdown with footnotes and a YAML title block.
+# The writers' file extensions where they differ from the writer's name (pandoc's own
+# defaults by output extension, reversed), for the convert entry point.
+EXTENSIONS = {"html5": "html", "html4": "html", "html": "html", "epub3": "epub",
+              "epub2": "epub", "epub": "epub", "markdown": "md", "gfm": "md",
+              "commonmark": "md", "commonmark_x": "md", "markdown_strict": "md",
+              "markdown_mmd": "md", "markdown_phpextra": "md", "latex": "tex", "beamer": "tex",
+              "context": "tex", "plain": "txt", "asciidoc": "adoc", "asciidoctor": "adoc",
+              "revealjs": "html", "slidy": "html", "slideous": "html", "dzslides": "html",
+              "s5": "html", "chunkedhtml": "zip", "native": "native", "json": "json",
+              "man": "1", "ms": "ms", "texinfo": "texi", "jats": "xml",
+              "jats_archiving": "xml", "jats_articleauthoring": "xml",
+              "jats_publishing": "xml", "docbook": "xml", "docbook4": "xml",
+              "docbook5": "xml", "tei": "xml", "opml": "opml", "icml": "icml",
+              "mediawiki": "wiki", "dokuwiki": "txt", "zimwiki": "txt", "jira": "txt",
+              "xwiki": "txt", "haddock": "txt", "org": "org", "rst": "rst", "rtf": "rtf",
+              "typst": "typ", "fb2": "fb2", "ipynb": "ipynb", "bibtex": "bib",
+              "biblatex": "bib", "csljson": "json", "ansi": "txt", "djot": "dj",
+              "markua": "md", "textile": "textile", "muse": "muse", "vimdoc": "txt",
+              "xml": "xml", "pptx": "pptx", "odt": "odt", "docx": "docx", "pdf": "pdf",
+              "bbcode": "txt"}
+# Its readers' names (pandoc --list-input-formats, 3.14), and its writers' (pandoc
+# --list-output-formats), each optionally followed by +/- extensions.
+READERS = frozenset({
+    "asciidoc", "bibtex", "biblatex", "bits", "commonmark", "commonmark_x", "creole",
+    "csljson", "csv", "djot", "docbook", "docx", "dokuwiki", "endnotexml", "epub", "fb2",
+    "gfm", "haddock", "html", "ipynb", "jats", "jira", "json", "latex", "markdown",
+    "markdown_github", "markdown_mmd", "markdown_phpextra", "markdown_strict", "mdoc",
+    "mediawiki", "man", "muse", "native", "odt", "opml", "org", "pod", "pptx", "ris", "rtf",
+    "rst", "t2t", "textile", "tikiwiki", "tsv", "twiki", "typst", "vimwiki", "xlsx", "xml"})
+WRITERS = frozenset(EXTENSIONS) - {"pdf"}
+# Pandoc's options a "pandoc:" line may not give: the run's output and log.
+REFUSED = frozenset({"-o", "--output", "--log", "--version", "-v", "--help", "-h",
+                     "--list-input-formats", "--list-output-formats", "--list-extensions",
+                     "--list-highlight-languages", "--list-highlight-styles",
+                     "--print-default-template", "-D", "--print-default-data-file",
+                     "--print-highlight-style", "--bash-completion"})
+# GitHub-flavoured Markdown with footnotes and a YAML title block: the reader for the
+# working copy's Markdown files when the task names no file and no reader.
 READER = "gfm+footnotes+yaml_metadata_block"
 MARKDOWN = frozenset({".md", ".markdown"})
 # Folders whose Markdown is not the working copy's own.
 SKIP = frozenset({"node_modules", "vendor", "site-packages"})
+# Its PDF engines' folders in its installation (install.extra), first on its PATH, so
+# pandoc finds each by its name as it would without Haskap: TinyTeX's programs (pdflatex,
+# xelatex, lualatex, latexmk and the helpers they start), rsvg-convert (Ubuntu's librsvg2-bin,
+# for the SVG pictures of a LaTeX PDF) and Typst. TinyTeX's folder is named for its platform
+# (x86_64-linux, aarch64-linux, universal-darwin).
+TEX_BIN = Path("tex") / "bin"
+RSVG = Path("rsvg") / "usr" / "bin"
+TYPST = Path("typst")
+# The packages pandoc's default LaTeX template uses that TinyTeX lacks, and a document's babel
+# languages (install.extra), in a TeX tree of their own beside TinyTeX's (TEXMFHOME).
+TEXMF_EXTRA = "texmf-extra"
 # Pandoc's documented exit codes (its manual, "Exit codes"), for those worth naming.
 FAILED = {1: "an input could not be read or the output could not be written",
+          3: "its PDF engine failed", 4: "an option was not one it takes",
+          5: "its options could not be read", 6: "its options name no output format",
+          21: "its input format is not one it reads", 22: "its output format is not one it "
+          "writes", 23: "its PDF engine is not one it knows", 24: "its options do not fit "
+          "together", 43: "its PDF engine failed", 47: "its PDF engine is not installed",
           63: "the output could not be produced", 64: "its input could not be parsed",
-          65: "its input could not be parsed", 92: "its input is not UTF-8 text",
-          97: "a data file it needs was not found", 99: "a resource it needs was not found"}
+          65: "its input could not be parsed", 83: "a filter failed",
+          92: "its input is not UTF-8 text", 97: "a data file it needs was not found",
+          99: "a resource it needs was not found"}
 
 
-# Returns: The task's ``file:`` and ``title:`` lines as {"file": ..., "title": ...} (each only
-#   when given).
-def read_task(ctx) -> dict[str, str]:
+# Returns: The task's lines: {"file", "url", "title", "from", "to"} (each only when given) and
+#   "options" (the "pandoc:" lines' arguments, in order).
+# Errors: ValueError for a pandoc: line it cannot read, or one that gives a refused option.
+def read_task(ctx) -> dict:
     task = ctx.inputs.get("task")
     text = Path(task).read_text(encoding="utf-8") if task is not None else ""
-    found: dict[str, str] = {}
-    for key in ("file", "title"):
-        m = re.search(rf"^\s*{key}:[ \t]*(.+?)[ \t]*$", text, re.MULTILINE)
+    found: dict = {}
+    for key in ("file", "url", "title", "from", "to"):
+        m = re.search(rf"^\s*{key}:[ \t]*(.+?)[ \t]*$", text, re.MULTILINE | re.IGNORECASE)
         if m:
             found[key] = m.group(1).strip().strip("\"'")
+    options: list[str] = []
+    for m in re.finditer(r"^\s*pandoc:[ \t]*(.+?)[ \t]*$", text, re.MULTILINE | re.IGNORECASE):
+        try:
+            args = shlex.split(m.group(1))
+        except ValueError as exc:
+            raise ValueError(f"the task's pandoc: line cannot be read: {exc}") from None
+        for a in args:
+            flag = a.split("=", 1)[0]
+            if flag in REFUSED or (flag.startswith("-o") and not flag.startswith("--")):
+                raise ValueError(f"the task's pandoc: line gives {flag}: its output and log "
+                                 "are the run's")
+        options += args
+    found["options"] = options
     return found
 
 
-# Returns: The Markdown files of ``workspace`` the task asks for, as absolute paths: the one
-#   ``named`` (inside the working copy), else every Markdown file outside hidden and
-#   dependency folders, README.md first, then by path.
-# Errors: ValueError when the named file is not a Markdown file inside the working copy, or
-#   the working copy holds no Markdown.
+# Returns: ``name`` (a reader or writer with its +/- extensions) when its base is in ``names``.
+# Errors: ValueError naming what it is not.
+def _format(name: str, names: frozenset, what: str) -> str:
+    base = re.split(r"[+-]", name, maxsplit=1)[0].lower()
+    if base not in names:
+        raise ValueError(f"{name!r} is not one of pandoc's {what}")
+    return name
+
+
+# Returns: The files of ``workspace`` the task asks for, as absolute paths: the one ``named``
+#   (inside the working copy), else every Markdown file outside hidden and dependency folders,
+#   README.md first, then by path.
+# Errors: ValueError when the named file is not a file inside the working copy, or the working
+#   copy holds no Markdown when none is named.
 def sources(workspace: Path, named: str | None) -> list[Path]:
     root = Path(workspace).resolve()
     if named:
         path = (root / named).resolve()
         if not path.is_relative_to(root) or not path.is_file():
-            raise ValueError(f"{named!r} is not a file of the working copy")
-        if path.suffix.lower() not in MARKDOWN:
-            raise ValueError(f"{named!r} is not a Markdown file (.md or .markdown)")
+            raise ValueError(f"{named!r} is not a file of its documents")
         return [path]
     found = []
     for p in root.rglob("*"):
@@ -75,7 +166,8 @@ def sources(workspace: Path, named: str | None) -> list[Path]:
             continue
         found.append(p)
     if not found:
-        raise ValueError("the working copy holds no Markdown file (.md or .markdown)")
+        raise ValueError("its documents hold no Markdown file (.md or .markdown); name one "
+                         "with a file: line")
     return sorted(found, key=lambda p: (p.relative_to(root).as_posix().lower() != "readme.md",
                                         p.relative_to(root).as_posix()))
 
@@ -105,28 +197,112 @@ def warnings_of(path: Path) -> tuple[int, tuple[str, ...]]:
     return len(items), tuple(str(m.get("pretty") or m.get("type") or "") for m in items[:3])
 
 
+# Returns: (pandoc's writer, the output's extension, what it adds) for ``ctx``'s entry point
+#   and the task's "to:" line.
+# Errors: ValueError for the convert entry point without one, or a writer it does not have.
+def writer(ctx, task: dict) -> tuple[str, str, tuple[str, ...]]:
+    point = ctx.entry_point.id
+    if point in FORMATS:
+        return FORMATS[point]
+    to = task.get("to")
+    if not to:
+        raise ValueError("the convert entry point needs a to: line (a pandoc writer, or pdf)")
+    if to.lower() == "pdf":
+        return "pdf", "pdf", ()
+    # An extension given for a writer (to: md, to: tex) names the writer pandoc picks for it.
+    by_ext = {"md": "markdown", "tex": "latex", "txt": "plain", "typ": "typst",
+              "adoc": "asciidoc", "htm": "html5", "wiki": "mediawiki", "xml": "docbook5"}
+    to = by_ext.get(to.lower(), to)
+    _format(to, WRITERS, "writers")
+    base = re.split(r"[+-]", to, maxsplit=1)[0].lower()
+    return to, EXTENSIONS.get(base, base), ()
+
+
+# Returns: The --pdf-engine the task's pandoc: options give (the last, as pandoc takes it),
+#   or None.
+def pdf_engine(options: list[str]) -> str | None:
+    engine = None
+    for i, a in enumerate(options):
+        if a == "--pdf-engine" and i + 1 < len(options):
+            engine = options[i + 1]
+        elif a.startswith("--pdf-engine="):
+            engine = a.split("=", 1)[1]
+    return engine
+
+
+# Returns: The folders of ``install_dir`` that hold its PDF engines, those it has, in the order
+#   they go first on its PATH.
+def engine_dirs(install_dir: Path) -> list[Path]:
+    tex = sorted(p for p in (install_dir / TEX_BIN).glob("*") if p.is_dir())
+    return [*tex[:1], *(d for d in (install_dir / RSVG, install_dir / TYPST) if d.is_dir())]
+
+
+# Returns: The environment pandoc runs with (scanner.env: its home, cache and temporary folder
+#   in its scratch), its PDF engines first on its PATH, and TeX's own folders: the added
+#   packages' tree (TEXMFHOME), and what TeX writes as it runs in its home (TEXMFVAR,
+#   TEXMFCONFIG: TinyTeX's own configuration names its read-only installation for them).
+def environment(ctx) -> dict[str, str]:
+    env = scanner.env(ctx)
+    env["PATH"] = ":".join([*map(str, engine_dirs(ctx.install_dir)), env["PATH"]])
+    if (ctx.install_dir / TEX_BIN).is_dir():
+        home = Path(env["HOME"])
+        env.update({"TEXMFHOME": str(ctx.install_dir / TEXMF_EXTRA),
+                    "TEXMFVAR": str(home / ".texlive2026" / "texmf-var"),
+                    "TEXMFCONFIG": str(home / ".texlive2026" / "texmf-config")})
+    return env
+
+
 class _Runner:
 
     def prepare(self, ctx):
-        to, ext, extra = FORMATS[ctx.entry_point.id]
         task = read_task(ctx)
-        files = sources(ctx.workspace, task.get("file"))
-        name = stem(task.get("file"))
-        first = files[0].read_text(encoding="utf-8", errors="replace")
+        to, ext, extra = writer(ctx, task)
+        if task.get("from"):
+            _format(task["from"], READERS, "readers")
+        # A folder of documents given (its "documents" input, or the person's Library files as
+        # them: harness.entries.run), else the working copy.
+        documents = ctx.inputs.get("documents")
+        root = Path(documents) if documents is not None else ctx.workspace
+        url = task.get("url")
+        files = [] if url and not task.get("file") else sources(root, task.get("file"))
+        name = stem(task.get("file") or (url.rstrip("/").rsplit("/", 1)[-1] if url else None))
+        reader = task.get("from")
+        if reader:
+            _format(reader, READERS, "readers")
+        elif not task.get("file") and not url:
+            reader = READER
         title = task.get("title")
         meta: list[str] = []
+        first = files[0].read_text(encoding="utf-8", errors="replace") if files and \
+            files[0].suffix.lower() in MARKDOWN else ""
         if title:
             meta += ["--metadata", f"title={title}"]
-        elif not has_title(first):
+        elif files and files[0].suffix.lower() in MARKDOWN and not has_title(first):
             # EPUB needs a title, and a standalone page's <title> is its pagetitle.
             meta += ["--metadata", f"{'title' if to == 'epub3' else 'pagetitle'}={name}"]
-        argv = [scanner.program(ctx), "--sandbox", "--from", READER, "--to", to,
-                "--wrap=none", *extra, *meta,
+        resources = list(dict.fromkeys([*(str(f.parent) for f in files), str(root)]))
+        pdf = to == "pdf"
+        # The convert entry point's document in a folder of its own (any extension).
+        out = ctx.outputs_dir / CONVERTED if ctx.entry_point.id not in FORMATS else ctx.outputs_dir
+        out.mkdir(parents=True, exist_ok=True)
+        argv = [scanner.program(ctx), *(("--from", reader) if reader else ()),
+                # A PDF as pandoc makes one (its default, pdflatex, or the --pdf-engine a
+                # pandoc: line names, found on its PATH). Typst reads the pictures pandoc
+                # extracts by their absolute paths: its root is the jail's /.
+                "--to", to,
+                *(("--pdf-engine-opt=--root=/",) if pdf and Path(
+                    pdf_engine(task["options"]) or "").name == "typst" else ()),
+                "--wrap=none", *extra, *meta, "--resource-path", ":".join(resources),
+                *task["options"],
                 "--log", str(ctx.outputs_dir / LOG),
-                "--output", str(ctx.outputs_dir / f"{name}.{ext}"), *map(str, files)]
+                "--output", str(out / f"{name}.{ext}"),
+                *(map(str, files) if files else (url,))]
         # A home and data folder of its own, empty: no user data directory, templates or
         # defaults of the person's are read.
-        return scanner.plan(ctx, argv, scanner.env(ctx), chdir=ctx.scratch)
+        # Started in the working copy (the files its options name are the working copy's);
+        # a PDF in its scratch, where pandoc writes its PDF engine's intermediate file.
+        return scanner.plan(ctx, argv, environment(ctx), chdir=ctx.scratch if pdf else root,
+                            ro=(Path(documents),) if documents is not None else ())
 
     def interpret(self, ctx, returncode, outputs, problems):
         if returncode != 0:

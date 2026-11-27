@@ -2,8 +2,10 @@
 # Purpose: Runs the real, pinned mini-swe-agent through its adapter in its own bubblewrap
 #   jail, against a scripted model reached only through Haskap's relay with the run's grant
 #   token: it makes a change in its workspace, Haskap's safety check refuses "rm -rf /" (and
-#   mini-swe-agent is told why, as the command's output), and it submits. Also checks its
-#   manifest and that its upstream copy is the pinned commit unchanged.
+#   mini-swe-agent is told why, as the command's output), and it submits; its SWE-bench
+#   benchmark runs an instance in its own container on Haskap's container daemon, each command
+#   checked; its inspector is served as a real terminal (ttyd) in the run's preview. Also checks
+#   its manifest and that its upstream copy is the pinned commit unchanged.
 # Used by: pytest (scripts/run_tests.py collects it); scripts/verify_entry.py runs the same
 #   scenario outside test mode. The jailed run is skipped where the entry is not installed
 #   (test mode hides the toolchains folder) or bubblewrap cannot start a sandbox.
@@ -12,6 +14,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import sys
 import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -105,8 +108,30 @@ def _ready() -> bool:
     return e is not None and install.installed(e) is not None and _bwrap_works()
 
 
+# Its configuration (its own, or a file of the working copy) and its options ("set:", its -c),
+# never the run's model, address or environment class.
+def test_its_configuration_and_options_come_from_the_task(tmp_path):
+    from adapters.mini_swe_agent_adapter import runner
+
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "my.yaml").write_text("agent:\n  step_limit: 9\n")
+    assert runner.task_settings("Fix it.", ws) == ("Fix it.", "mini.yaml", [])
+    assert runner.task_settings("config: mini_textbased\nset: agent.step_limit=40\nFix it.",
+                                ws) == ("Fix it.", "mini_textbased.yaml", ["agent.step_limit=40"])
+    assert runner.task_settings("config: my.yaml\nFix it.", ws)[1] == str((ws / "my.yaml").resolve())
+    for bad in ("config: nowhere.yaml\nx", "config: ../x.yaml\nx",
+                "set: model.model_kwargs.api_base=http://evil\nx", "set: environment.cwd=/\nx",
+                "set: model.model_name=other\nx", "set: nothing\nx"):
+        with pytest.raises(ValueError):
+            runner.task_settings(bad, ws)
+
+
 @pytest.mark.skipif(not _ready(), reason="mini-swe-agent is not installed here, or no sandbox")
-def test_it_runs_jailed_makes_a_change_and_is_refused_a_risky_command(tmp_path):
+def test_it_runs_jailed_makes_a_change_and_is_refused_a_risky_command(tmp_path, monkeypatch):
+    from harness.entries import homes
+
+    monkeypatch.setattr(homes, "home", lambda entry_id: tmp_path / "home" / entry_id)
     (tmp_path / "ws").mkdir()
     outcome, seen = scenario(tmp_path)
     assert outcome.status == "completed", outcome
@@ -114,6 +139,9 @@ def test_it_runs_jailed_makes_a_change_and_is_refused_a_risky_command(tmp_path):
     assert all(s["auth"].startswith("Bearer hx-") for s in seen)
     told = json.dumps(seen[2]["body"]["messages"])
     assert "did not allow this command" in told
+    # Its trajectory kept in its home, for its inspector.
+    kept = list((tmp_path / "home" / "mini-swe-agent" / "trajectories").rglob("*.traj.json"))
+    assert [p.name for p in kept] == ["trajectory.traj.json"]
 
 
 # It exits 0 however it ended: only a run its own trajectory says was submitted is said to be (a
@@ -133,3 +161,250 @@ def test_a_run_that_submitted_nothing_is_not_reported_as_submitted(tmp_path):
     assert said["Submitted"] == ("completed", "mini-swe-agent finished and submitted its work.")
     for how in ("RepeatedFormatError", "LimitsExceeded"):
         assert said[how][0] == "completed" and "without submitting" in said[how][1], said
+
+
+# Its benchmark and inspector entry points: the container daemon where this computer gives it,
+# the hosts its benchmarks reach, its trajectories kept in its home, its inspector previewed.
+def test_its_benchmarks_and_inspector_are_entry_points():
+    m = registry.entries()["mini-swe-agent"].manifest
+    assert [p.id for p in m.entry_points] == ["solve", "swebench", "inspect"]
+    assert m.sandbox.optional_needs == ("container-daemon",) and m.sandbox.needs == ()
+    assert m.sandbox.home and m.sandbox.preview
+    assert {"huggingface.co", "registry-1.docker.io", "auth.docker.io"} <= set(m.network.hosts)
+    assert m.network.web == "none"
+    assert {d.to for d in m.install.extra["linux-x64"]} == {"bin/ttyd", "bin"}
+
+
+# Its benchmark's options come from the task's swebench: lines, never the run's model, output,
+# environment or configuration; a dataset of the working copy is given by its path.
+def test_its_benchmark_options_come_from_the_task(tmp_path):
+    from adapters.mini_swe_agent_adapter import runner
+
+    ws = tmp_path / "ws"
+    (ws / "data").mkdir(parents=True)
+    got = runner.bench_options("swebench: --subset verified --split test --slice 0:3 -w 2\n"
+                               "swebench: --shuffle --filter 'django.*'\n", ws)
+    assert got == ["--subset", "verified", "--split", "test", "--slice", "0:3", "-w", "2",
+                   "--shuffle", "--filter", "django.*"]
+    assert runner.bench_options("swebench: --subset data", ws) == [
+        "--subset", str((ws / "data").resolve())]
+    assert runner.bench_options("swebench: --subset=./data -i 0", ws)[0] == \
+        f"--subset={(ws / 'data').resolve()}"
+    assert runner._single(["-i", "0"]) and not runner._single(["-w", "2"])
+    for bad in ("swebench: -m gpt-x", "swebench: --output /tmp/x", "swebench: -c x.yaml",
+                "swebench: --environment-class local", "swebench: --subset ../../etc",
+                "swebench: --cost-limit 9"):
+        with pytest.raises(ValueError):
+            runner.bench_options(bad, ws)
+    assert runner.task_settings("config: swebench_xml\nswebench: -w 2", ws,
+                                runner.BENCH_CONFIGS, "swebench.yaml")[1] == "swebench_xml.yaml"
+    with pytest.raises(ValueError):
+        runner.task_settings("config: swebench_modal\nx", ws, runner.BENCH_CONFIGS,
+                             "swebench.yaml")
+
+
+def _daemon_ready() -> bool:
+    from harness.entries import needs
+
+    return _ready() and not needs.problem("container-daemon") and \
+        Path("/usr/bin/busybox").is_file()
+
+
+# A SWE-bench image stand-in (busybox, its /testbed), built into the entry's own image store,
+# where its run's container daemon finds it (no pull).
+def _tiny_instance_image(tmp_path: Path, ref: str) -> None:
+    import subprocess
+
+    from harness import paths
+    from harness.runtime import podman_engine, toolchains
+
+    ctx = tmp_path / "img"
+    ctx.mkdir()
+    shutil.copy2("/usr/bin/busybox", ctx / "busybox")
+    (ctx / "Dockerfile").write_text(
+        "FROM scratch\nCOPY busybox /bin/busybox\n"
+        'RUN ["/bin/busybox", "--install", "-s", "/bin"]\n'
+        'RUN ["/bin/busybox", "mkdir", "-p", "/testbed", "/tmp"]\n'
+        'RUN ["/bin/busybox", "sh", "-c", "echo original > /testbed/app.txt"]\n')
+    eng = podman_engine.PodmanEngine(
+        tmp_path / "img-work", paths.data_dir() / "container-storage" / "mini-swe-agent",
+        way_out=None, writable=[ctx], socket_dir=Path("/tmp"))
+    try:
+        b = subprocess.run([str(toolchains.pinned_tool("docker_cli")), "build", "-q", "-t", ref,
+                            str(ctx)], env={"PATH": "/usr/bin:/bin",
+                                            "HOME": str(tmp_path / "img-work" / "home"),
+                                            "DOCKER_HOST": f"unix://{eng.path}",
+                                            "DOCKER_BUILDKIT": "0"},
+                           capture_output=True, text=True, timeout=300, check=False)
+        assert b.returncode == 0, (b.stdout[-2000:], b.stderr[-2000:], eng.tail())
+    finally:
+        eng.close()
+
+
+BENCH_SCRIPT = [
+    ("bash", {"command": "cat app.txt && echo fixed > app.txt && cat app.txt"}),
+    ("bash", {"command": "rm -rf /"}),
+    ("bash", {"command": "echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT && echo 'the patch'"}),
+]
+
+
+# Its SWE-bench batch run, jailed: the instance (a dataset of the working copy) in its own
+# container on Haskap's container daemon, each command checked before `docker exec` runs it (the
+# refused one never runs), its predictions and trajectory the run's outputs, the trajectory kept
+# in its home for its inspector.
+@pytest.mark.skipif(not _daemon_ready(), reason="mini-swe-agent, the container daemon or a "
+                                                "static busybox is not here")
+def test_its_swebench_runs_each_instance_on_the_container_daemon(tmp_path, monkeypatch):
+    from harness.entries import homes
+
+    monkeypatch.setattr(homes, "home", lambda entry_id: tmp_path / "home" / entry_id)
+    ref = "localhost/haskap/swebench-tiny:1"
+    _tiny_instance_image(tmp_path, ref)
+    ws = tmp_path / "ws"
+    (ws / "data").mkdir(parents=True)
+    (ws / "data" / "test.jsonl").write_text(json.dumps({
+        "instance_id": "haskap__tiny-1", "image_name": ref, "repo": "haskap/tiny",
+        "problem_statement": "app.txt should say fixed."}) + "\n")
+    monkeypatch.setattr(sys.modules[__name__], "SCRIPT", BENCH_SCRIPT)
+    ScriptedModel.seen = []
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), ScriptedModel)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    ptmp = Path(tempfile.mkdtemp(prefix="hxm-", dir="/tmp"))
+    b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
+    task = tmp_path / "task.md"
+    # Its benchmark config, its interpreter the image's sh (busybox has no bash).
+    task.write_text("config: swebench\nset: environment.interpreter=[\"sh\", \"-c\"]\n"
+                    "swebench: --subset data --split test -w 1\n")
+    try:
+        outcome = entry_run.run_entry(
+            "mini-swe-agent", "swebench", proxy_state=proxy.ProxyState({}, generations={}),
+            proxy_port=srv.server_address[1], provider="openai", workspace=ws,
+            outputs_dir=tmp_path / "out", scratch=tmp_path / "scratch",
+            inputs={"task": task}, connection="api_key", model="openai/gpt-4.1-mini",
+            checker=Checker(), broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp)
+    finally:
+        b.stop()
+        srv.shutdown()
+        shutil.rmtree(ptmp, ignore_errors=True)
+    log = tmp_path / "out" / "minisweagent.log"
+    assert outcome.status == "completed", (outcome, log.read_text()[-3000:]
+                                           if log.exists() else "")
+    preds = json.loads((tmp_path / "out" / "preds.json").read_text())
+    assert preds["haskap__tiny-1"]["model_patch"].strip() == "the patch", preds
+    assert "gave a patch for 1" in outcome.detail
+    traj = json.loads((tmp_path / "out" / "haskap__tiny-1" / "haskap__tiny-1.traj.json")
+                      .read_text())
+    told = json.dumps(traj["messages"])
+    # Its first command ran in the instance's container (the image's /testbed), the refused
+    # one did not, and it was told why.
+    assert "original" in told and "fixed" in told
+    assert "did not allow this command" in told
+    assert all(s["auth"].startswith("Bearer hx-") for s in ScriptedModel.seen)
+    kept = list((tmp_path / "home" / "mini-swe-agent" / "trajectories").rglob("*.traj.json"))
+    assert [p.name for p in kept] == ["haskap__tiny-1.traj.json"]
+
+
+# ttyd's terminal over the preview's bridge (its WebSocket protocol, "tty"): a session whose
+# output is returned (what the program in it drew in ``seconds``), ``keys`` typed into it at
+# their times ([(seconds after it starts, bytes)]).
+def terminal_session(served, port: int, seconds: float = 8.0,
+                     keys: tuple[tuple[float, bytes], ...] = ()) -> bytes:
+    import base64
+    import os
+    import socket
+    import struct
+    import time
+
+    def frame(payload: bytes, opcode: int = 2) -> bytes:
+        mask = os.urandom(4)
+        n = len(payload)
+        head = bytes([0x80 | opcode]) + (bytes([0x80 | n]) if n < 126 else
+                                         bytes([0x80 | 126]) + struct.pack(">H", n))
+        return head + mask + bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
+
+    s = socket.socket(socket.AF_UNIX)
+    here = Path.cwd()
+    os.chdir(served.where)
+    try:
+        s.connect("bridge.sock")
+    finally:
+        os.chdir(here)
+    key = base64.b64encode(os.urandom(16)).decode()
+    s.sendall(f"{port}\nGET /ws HTTP/1.1\r\nHost: localhost:{port}\r\nUpgrade: websocket\r\n"
+              f"Connection: Upgrade\r\nSec-WebSocket-Key: {key}\r\n"
+              "Sec-WebSocket-Version: 13\r\nSec-WebSocket-Protocol: tty\r\n\r\n".encode())
+    s.settimeout(1.0)
+    buf = b""
+    end = time.monotonic() + 20
+    while b"\r\n\r\n" not in buf and time.monotonic() < end:
+        try:
+            buf += s.recv(65536)
+        except TimeoutError:
+            pass
+    head, _, buf = buf.partition(b"\r\n\r\n")
+    assert b" 101 " in head.split(b"\r\n", 1)[0], head
+    s.sendall(frame(json.dumps({"AuthToken": "", "columns": 120, "rows": 40}).encode()))
+    out = b""
+    start = time.monotonic()
+    end = start + seconds
+    pending = sorted(keys)
+    while time.monotonic() < end:
+        while pending and time.monotonic() - start >= pending[0][0]:
+            s.sendall(frame(b"0" + pending.pop(0)[1]))
+        try:
+            got = s.recv(65536)
+            if not got:
+                break
+            buf += got
+        except TimeoutError:
+            pass
+        while len(buf) >= 2:
+            n, at = buf[1] & 0x7F, 2
+            if n == 126:
+                if len(buf) < 4:
+                    break
+                n, at = struct.unpack(">H", buf[2:4])[0], 4
+            elif n == 127:
+                if len(buf) < 10:
+                    break
+                n, at = struct.unpack(">Q", buf[2:10])[0], 10
+            if len(buf) < at + n:
+                break
+            opcode = buf[0] & 0x0F
+            payload, buf = buf[at:at + n], buf[at + n:]
+            if opcode == 9:
+                # Its pings (every 5 s), answered as a browser does, or it closes the session.
+                s.sendall(frame(payload, opcode=10))
+            elif payload[:1] == b"0":
+                out += payload[1:]
+    s.close()
+    return out
+
+
+# Its inspector (mini-extra inspector, its Textual terminal UI), jailed: the pinned ttyd serves
+# a real terminal on the jail's loopback, and over the preview's bridge its page answers and a
+# session shows the trajectory its run kept.
+@pytest.mark.skipif(not _ready(), reason="mini-swe-agent is not installed here, or no sandbox")
+def test_its_inspector_is_a_terminal_in_the_preview(tmp_path, monkeypatch):
+    from adapters.mini_swe_agent_adapter import runner
+    from harness.entries import homes
+    from tests.support import preview_run
+
+    monkeypatch.setattr(homes, "home", lambda entry_id: tmp_path / "home" / entry_id)
+    kept = tmp_path / "home" / "mini-swe-agent" / "trajectories" / "20261126-000000-solve"
+    kept.mkdir(parents=True)
+    (kept / "trajectory.traj.json").write_text(json.dumps({
+        "info": {"exit_status": "Submitted", "submission": ""}, "trajectory_format":
+            "mini-swe-agent-1.1",
+        "messages": [{"role": "system", "content": "You are a helpful assistant."},
+                     {"role": "user", "content": "Write haskapinspected.txt please."},
+                     {"role": "assistant", "content": "Writing haskapinspected.txt now."}]}))
+    with preview_run.serving("mini-swe-agent", "inspect", tmp_path, "",
+                             runner.INSPECT_PORT) as page:
+        assert page.ports == [runner.INSPECT_PORT], page.ports
+        got = page.get(runner.INSPECT_PORT, "/")
+        assert b" 200 " in got.split(b"\r\n", 1)[0] and b"ttyd" in got.lower(), got[:300]
+        drawn = terminal_session(page, runner.INSPECT_PORT)
+        assert b"haskapinspected" in drawn, drawn[-3000:]
+    # Stopped as the person stops it.
+    assert page.outcome is not None and page.outcome.status == "stopped", page.outcome

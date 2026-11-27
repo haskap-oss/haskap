@@ -1,0 +1,40 @@
+# adapters/godogen_adapter/envs/assets-mesh.in
+# Purpose: godogen_assets' mesh part (gen3d: TRELLIS.2 @75fbf018), its mesh/setup.sh's environment
+#   (mesh/.conda, Python 3.10): torch 2.6.0 and torchvision 0.21.0 (PyTorch's CUDA 12.4 builds),
+#   then mesh/requirements.txt's tested set with its flash-attn 2.7.3 wheel (CUDA 12, torch 2.6,
+#   Python 3.10, from the project's GitHub release); utils3d from git at its pinned commit and the
+#   five CUDA extensions (nvdiffrast, nvdiffrec, CuMesh, FlexGEMM, o-voxel) are published only as
+#   source, so kept out of this lock (assets-mesh-overrides.txt) and built in the install's jail
+#   on the pinned CUDA 12.4 toolchain (assets-mesh.builds), their own requirements listed below.
+#   Installed only on a computer with an NVIDIA GPU (gpu: nvidia) once godogen_assets is here.
+#   The nvidia-* wheels are under NVIDIA's own licence.
+#   Compiled: uv pip compile --python-version 3.10 --python-platform x86_64-manylinux_2_28 --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-06 --override assets-mesh-overrides.txt assets-mesh.in -o assets-mesh.lock
+# Used by: maintainers, when a pin moves.
+torch @ https://download-r2.pytorch.org/whl/cu124/torch-2.6.0%2Bcu124-cp310-cp310-linux_x86_64.whl
+torchvision @ https://download-r2.pytorch.org/whl/cu124/torchvision-0.21.0%2Bcu124-cp310-cp310-linux_x86_64.whl
+transformers==4.57.6
+opencv-python-headless==4.14.0.94
+imageio==2.37.4
+imageio-ffmpeg==0.6.0
+easydict==1.13
+trimesh==5.1.0
+kornia==0.8.2
+timm==1.0.30
+huggingface_hub==0.36.2
+tqdm==4.70.1
+ninja==1.13.2
+zstandard==0.25.0
+pandas==2.3.3
+lpips==0.1.4
+tensorboard==2.21.0
+gradio==6.0.1
+flash-attn @ https://github.com/Dao-AILab/flash-attention/releases/download/v2.7.3/flash_attn-2.7.3+cu12torch2.6cxx11abiFALSE-cp310-cp310-linux_x86_64.whl
+# The source builds' own requirements (utils3d's pyproject; nvdiffrast's, FlexGEMM's, o-voxel's)
+# and setuptools and wheel, which build them.
+moderngl
+numpy
+plyfile
+scipy
+filelock
+setuptools
+wheel

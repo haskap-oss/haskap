@@ -86,9 +86,9 @@ def test_no_bot_starts_nothing_and_says_what_to_connect(hermes):
     assert services.tick(_State()) == []
     st = services.status(_State(), e, p)
     assert st["state"] == "needs_bot" and not runs.started
-    assert st["line"] == ("Message Hermes from Telegram, Discord or Slack. Connect one to "
-                          "start.")
-    assert [a["state"] for a in st["accounts"]] == ["none", "none", "none"]
+    assert st["line"] == ("Message Hermes from Telegram, Discord, Slack or one of 23 more. "
+                          "Connect one below to start.")
+    assert {a["state"] for a in st["accounts"]} == {"none"}
 
 
 def test_a_bot_with_nobody_allowed_stays_off_and_says_so(hermes):
@@ -249,7 +249,11 @@ def test_its_service_scheduled_and_setup_points_are_never_a_plans_steps(hermes):
     from harness.haskap_agents import catalog_view
 
     e, _p, _runs = hermes
-    assert [x["id"] for x in catalog_view._entry_points(e.manifest)] == ["solve"]
+    # (Its interactive points, its editor's ACP server, its dashboard and its web app, opened
+    # from a run's preview, are steps a plan may run; its service, scheduled and setup points
+    # are not.)
+    assert [x["id"] for x in catalog_view._entry_points(e.manifest)] == [
+        "solve", "acp", "dashboard", "webapp"]
     for point in ("gateway", "cron", "extras"):
         assert "not a step a plan can run" in catalog_view.step_refusal(e.id, point)
     assert catalog_view.step_refusal(e.id, "solve") == ""

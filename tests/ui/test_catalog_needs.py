@@ -181,8 +181,10 @@ def test_a_feature_need_is_an_optional_line_not_a_need(world):
     c = entries_routes.card(hermes)
     assert c["needs"] == []
     assert c["feature_needs"] == [{
-        "kind": "feature", "accounts": ["telegram", "discord", "slack"], "met": False, "done": "",
-        "text": "Messaging from your phone needs a Telegram bot, Discord bot or Slack app",
+        "kind": "feature", "accounts": list(hermes.manifest.entry_points[1].service_accounts),
+        "met": False, "done": "",
+        "text": "Messaging from your phone needs a Telegram bot, Discord bot, Slack app or one "
+                "of 23 more",
         "without": "Hermes works without it", "state": "", "setup": "connect"}, {
         "kind": "feature", "accounts": [], "met": False, "done": "", "state": "", "setup": "plan",
         "bills": False,
@@ -279,8 +281,11 @@ def test_the_catalog_orders_each_group(world, monkeypatch):
         cat = entries_routes.catalog()
         games = next(g for s in cat["shelves"] if s["id"] == "games" for g in s["groups"]
                      if g["id"] == "games")
+        # (SteamCMD, the Unity CLI and Unreal Engine, each needing its vendor's terms or the
+        # person's own install, after every entry that needs nothing.)
         assert games["entries"] == ["gamedev-skills", "godogen", "godot-ai",
-                                    "claude-code-game-studios", vs.ID, "android-skills"], signed
+                                    "claude-code-game-studios", vs.ID, "android-skills",
+                                    "steamcmd", "unity-cli", "unreal-engine"], signed
         cards = {c["id"]: c for c in cat["entries"]}
         for s in cat["shelves"]:
             for g in s["groups"]:

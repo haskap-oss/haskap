@@ -92,7 +92,8 @@ def test_linux_gives_the_network_as_before(monkeypatch):
     ("lychee", "public web pages itself through Haskap's checks, which on a Mac runs in"),
     ("hermes-agent", "needs a virtual display, which on a Mac runs in this Mac's Linux VM"),
     ("trail-of-bits-skills", "Linux containers, which on a Mac runs in this Mac's Linux VM"),
-    ("graphviz", "runs only on Linux x86-64, and this computer is macOS on Apple silicon"),
+    # The project's own Darwin build (Homebrew's libraries, named by its runner when missing).
+    ("graphviz", ""),
     ("zaproxy", "runs only on Linux, which on a Mac runs in this Mac's Linux VM"),
 ])
 def test_what_runs_on_a_mac_and_why_not(on_a_mac, entry_id, expected):

@@ -122,17 +122,17 @@ install:
         strip: 2
         only: [opt/libreoffice26.8]
         debs: true
-      - url: https://archive.ubuntu.com/ubuntu/pool/main/p/poppler/poppler-utils_26.01.0-2ubuntu0.3_amd64.deb
+      - url: https://launchpadlibrarian.net/881307966/poppler-utils_26.01.0-2ubuntu0.3_amd64.deb
         sha256: 139e8b66d030d8ec9a558092ad9edeec7bd7102d3657075d44ebdc8da0f31d02
         size: 231296
         unpack: deb
         to: poppler
-      - url: https://archive.ubuntu.com/ubuntu/pool/universe/q/qpdf/qpdf_12.3.2-1_amd64.deb
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/universe/q/qpdf/qpdf_12.3.2-1_amd64.deb
         sha256: 6d3b6c6f5afbd8057749915e1a059ebc4ef3b837118a7b3472383eae8bd40f7a
         size: 88370
         unpack: deb
         to: qpdf
-      - url: https://archive.ubuntu.com/ubuntu/pool/universe/t/tesseract/tesseract-ocr_5.5.0-1build1_amd64.deb
+      - url: https://launchpadlibrarian.net/835080542/tesseract-ocr_5.5.0-1build1_amd64.deb
         sha256: b3c3dc68fdc96ddad655f523194bc2a84c243648cffb9dc6a734877acc31ede8
         size: 331084
         unpack: deb

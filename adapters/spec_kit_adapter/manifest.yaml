@@ -1,9 +1,12 @@
 # adapters/spec_kit_adapter/manifest.yaml
 # spec-kit: GitHub's toolkit for spec-driven development. Its specify command sets up a
 # project for it (its templates, scripts and constitution, and its /speckit commands or
-# skills for a coding agent), run as itself on the working copy, offline. It calls no model:
-# the spec, plan, tasks and implementation are written afterwards by a coding agent using
-# what it set up.
+# skills for a coding agent), run as itself on the working copy. Its init calls no model: the
+# spec, plan, tasks and implementation are written afterwards by a coding agent using what it
+# set up. Its workflow engine (`specify workflow run`) is an orchestrator: its prompt and
+# command steps start that coding agent's CLI, here Haskap's hosted agents with their own
+# adapters' controls (adapters/_shared/host_agents.py), and its review gates are asked of the
+# person.
 #
 # Why an own-client entry and not a skill pack: spec-kit's skills are not folders of its
 # source; its specify command makes them for one coding agent at a time, with its templates
@@ -17,7 +20,9 @@ summary: >-
   for it, adding spec-kit's templates, scripts and project constitution (.specify/) and its
   nine /speckit commands (constitution, specify, clarify, plan, tasks, analyze, checklist,
   converge, implement), as skills for Claude Code or Codex or as commands for OpenCode.
-  The spec, plan and tasks are then written by that agent with them.
+  The spec, plan and tasks are then written by that agent with them, or by its own workflow
+  engine: its workflow (specify, plan, tasks, implement) runs each step on your agent and
+  asks you at each of its review gates.
 outcome: Set up my project for spec-driven development
 kind: own-client
 shelf: software
@@ -51,29 +56,80 @@ entry_points:
     # --non-interactive --force --ignore-agent-tools.
     argv: [venv/bin/python, -I, shim/haskap_specify.py, init, --here]
     inputs:
-      # Optional: a line "integration: claude" (the default), "codex" or "opencode" names
-      # the coding agent its commands are made for.
+      # Optional: a line "integration: claude" (the default) names the coding agent its
+      # commands are made for, any of spec-kit's own (copilot, gemini, qwen, cursor-agent,
+      # ...); "integration-options:", "preset:", "extension:" (one a line),
+      # "trust-extension-urls: yes" and "trust-integration: yes" lines are init's options of
+      # those names; "specify: <command>" lines run its further commands after it (extension,
+      # preset, integration, bundle, artifact, event, check), in order.
       - {name: task, kind: task, required: false}
     outputs:
       # What it added to the working copy (.specify/ and the agent's skills or commands).
       - {name: change, kind: files}
     timeout_s: 600
+    # A program that sets the project up: it calls no model.
+    model: false
+  - id: workflow
+    summary: >-
+      Runs one of spec-kit's workflows (its full cycle, speckit, by default: specify, plan,
+      tasks and implement) on your agent, each step one call of it, and asks you at each of
+      its review gates whether to go on.
+    # specify workflow run <workflow> --input name=value ... (or workflow resume <run id>),
+    # its steps' agent CLIs Haskap's hosted agents, its gates on a terminal of the shim's
+    # whose choices are asked of the person (runner.py, shim/haskap_specify.py --workflow).
+    argv: [venv/bin/python, -I, shim/haskap_specify.py, --workflow]
+    inputs:
+      # What to build (the workflow's first required input the lines do not give: speckit's
+      # spec). Lines: "workflow: <id, or a .yml file in the working copy>" (speckit, bugfix,
+      # assess, or one added by `specify workflow add`), "input: name=value" (one a line),
+      # "integration: <key>" (the agent its steps run: claude, codex, opencode, pi, gemini,
+      # qwen, copilot, kimi or goose; else the project's own, else the one your connection
+      # uses), "resume: <run id>" (a run paused at a gate); for a project not yet set up,
+      # init's own lines, which it runs first.
+      - {name: task, kind: task}
+    outputs:
+      # What its steps' agents changed in the working copy, and its run's record: its
+      # state and each gate asked of you.
+      - {name: change, kind: files}
+      - {name: run, kind: data, glob: workflow-run.json}
+    timeout_s: 14400
+# The agents its workflow steps start, by spec-kit's own integration key (each step's
+# integration, else the project's): Haskap's hosted agent for it, with its own adapter's
+# controls; on a plan, the plan's own client unless the task or the project names another.
+agents: [claude-code, codex, opencode, pi, gemini-cli, qwen-code, copilot-cli, kimi-cli, goose]
 models:
-  protocol: none
+  # Its agents' protocols: Claude Code's Messages, or Codex's Responses API on a connection
+  # that serves them (adapters/_shared/host_agents.py).
+  protocol: anthropic-messages
+  env: {base_url: ANTHROPIC_BASE_URL, key: ANTHROPIC_API_KEY}
   connections:
-    api_key: unsupported
-    openrouter: unsupported
-    local: unsupported
-    claude_sub: unsupported
-    chatgpt_sub: unsupported
-    kimi_sub: unsupported
-    glm_sub: unsupported
-    copilot_sub: unsupported
+    api_key: proxy
+    openrouter: rehost
+    # A local model's server speaks Chat Completions: its requests are translated.
+    local: rehost
+    # Claude Code on its own sign-in, through the allow-list gate.
+    claude_sub: native
+    # Codex relayed with the plan's token by Haskap's proxy.
+    chatgpt_sub: native
+    kimi_sub: rehost
+    glm_sub: rehost
+    copilot_sub: rehost
 network:
   models: proxy-only
   search: none
+  # Its catalogs of extensions, presets and integrations (GitHub's raw files) and their
+  # downloads (GitHub archives and release assets), for an extension, preset or integration
+  # the task adds that it does not bundle.
+  hosts: [raw.githubusercontent.com, github.com, codeload.github.com, api.github.com,
+          objects.githubusercontent.com, release-assets.githubusercontent.com]
+  # A hosted Claude Code's project MCP servers by https off this computer (the working copy's
+  # .mcp.json): exactly their hosts, port 443, through its one way out, recorded with the run
+  # (host_agents.Hosted.hosts).
+  input_hosts: true
 sandbox:
   workspace: rw
+  # Claude Code's own sign-in, for its workflow's agents on the Claude plan.
+  signin: claude-code
 compute:
   local: true
   machine: true
@@ -81,13 +137,14 @@ compute:
   # silicon only.
   platforms: [linux-x64, linux-arm64, darwin-arm64]
   gpu: none
-  memory_mb: 1024
+  memory_mb: 4096
 controls:
   pause: proxy-hold-and-stop
   resume: restart
   search: blocked
-  # Any program it starts (it can run a project's own hook scripts) is checked at the
-  # kernel before it runs.
+  # Any program it starts (it can run a project's own hook scripts, its workflow's shell
+  # steps, its agents and every command they run, which their own hooks check too) is checked
+  # at the kernel before it runs.
   risky_commands: execve-audit
   result_checks: by-output-kind
   approval: settings-mode
@@ -95,7 +152,8 @@ controls:
 risk:
   tier: R1
   reasons:
-    - Writes spec-kit's files into the working copy (merging into what is there, as its --force does), which is then checked and approved like any code change; calls no model and reaches no network. Every program it starts is checked at the kernel first.
+    - Writes spec-kit's files into the working copy (merging into what is there, as its --force does), which is then checked and approved like any code change; calls no model, and reaches only GitHub, for an extension, preset or integration the task adds from its catalogs. Every program it starts is checked at the kernel first.
+    - Its workflow's steps run your coding agent on the working copy, with that agent's own controls in Haskap (each of its commands checked first), and its review gates wait for your choice; a workflow's own shell steps run as spec-kit runs them, each program checked at the kernel first.
 tests:
   offline: [tests/entries/test_spec_kit_adapter.py]
 # Its own steps, from spec-kit's init command (src/specify_cli/command_init.py: its step
@@ -146,3 +204,66 @@ graph:
     - {from: skills, to: infra}
     - {from: infra, to: constitution}
     - {from: constitution, to: workflow}
+  # Its bundled full cycle (workflows/speckit/workflow.yml), as its engine runs it
+  # (src/specify_cli/workflows/engine.py; step/command, step/gate), its gates asked of you.
+  entry_points:
+    workflow:
+      rows:
+        - id: specify
+          label: Specify
+          steps:
+            - id: specify
+              kind: agent
+              label: Specify
+              note: /speckit.specify
+              does: Your agent writes the feature's spec from what you asked for.
+            - id: review-spec
+              kind: check
+              label: Review the spec
+              note: Asked of you
+              does: Spec-kit's gate asks you to approve the spec before planning, or reject it.
+        - id: plan
+          label: Plan
+          steps:
+            - id: plan
+              kind: agent
+              label: Plan
+              note: /speckit.plan
+              does: Your agent writes the technical plan for the spec.
+            - id: review-plan
+              kind: check
+              label: Review the plan
+              note: Asked of you
+              does: Spec-kit's gate asks you to approve the plan before tasks, or reject it.
+        - id: build
+          label: Tasks and build
+          steps:
+            - id: tasks
+              kind: agent
+              label: Tasks
+              note: /speckit.tasks
+              does: Your agent breaks the plan into ordered tasks.
+            - id: implement
+              kind: agent
+              label: Implement
+              note: /speckit.implement
+              does: Your agent carries out the tasks in the working copy.
+      edges:
+        - {from: specify, to: review-spec}
+        - {from: review-spec, to: plan, label: Approved}
+        - {from: plan, to: review-plan}
+        - {from: review-plan, to: tasks, label: Approved}
+        - {from: tasks, to: implement}
+# A note while its workflow runs, on the Claude plan, where its Claude Code agents use their
+# own sign-in, not Haskap's proxy (harness.entries.injection): it reaches them with the answer
+# of their next command's check (their PreToolUse hook gives it to the model,
+# adapters/_shared/host_agents.py HASKAP_HOOK_NOTES).
+injection:
+  inside:
+    - id: before-command
+      at: hook
+      event: PreToolUse
+      tools: [Bash]
+      step: specify
+      label: Before its agent's next command
+      carries: [note]

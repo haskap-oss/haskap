@@ -65,6 +65,7 @@ medium:
   - codex-security
   # research
   - promptfoo
+  - ai-scientist-v3     # an exploratory study and its paper, from a task with an evaluator
   # content
   - typst
   - d2

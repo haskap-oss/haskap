@@ -135,9 +135,12 @@ cache:
 compute:
   local: true
   machine: true
-  # Linux x86-64 only: its optional histolab environment is built from source in the
-  # install's jail, which is Linux's, and PyTorch's CPU-only build is that platform's.
-  platforms: [linux-x64]
+  # Linux, x86-64 and arm64 (the PyTorch project's CPU-only builds for each, and histolab's
+  # environment the same wheels on both). Not macOS: histolab 0.7.0 needs openslide-python
+  # 1.3.1 exactly, which is published only as source, so its environment builds it as it
+  # installs, and Haskap builds nothing from source on a Mac (bubblewrap's jail is Linux's);
+  # on a Mac it runs in the Mac's Linux VM, as arm64 Linux (harness.machines.local_vm).
+  platforms: [linux-x64, linux-arm64]
   # PyTorch on the CPU, which its SKILL.md supports.
   gpu: none
   # Its 5.4 GB of weights loaded on the CPU, with a batch of tiles.

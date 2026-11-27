@@ -1,0 +1,6 @@
+# adapters/godogen_adapter/envs/assets-voice.builds
+# Purpose: qwen-tts 0.1.1 at the commit godogen_assets' voice/requirements.txt names
+#   (QwenLM/Qwen3-TTS 022e286b), its GitHub archive by sha256, built into a wheel in the
+#   install's jail with no network (pure Python, setuptools).
+# Used by: adapters/godogen_adapter/manifest.yaml (install.environments assets-voice).
+https://github.com/QwenLM/Qwen3-TTS/archive/022e286b98fbec7e1e916cb940cdf532cd9f488e.tar.gz#qwen_tts-0.1.1.tar.gz --hash=sha256:c7129dc1399dac840ccd99ef62ebef82849378b9a5486f553b1264e59e1012e1

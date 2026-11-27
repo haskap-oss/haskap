@@ -95,7 +95,7 @@ def test_cards_turn_install_off_without_listing_where_they_run(journey, tmp_path
             return {gpu: g ? g.textContent : '', dev: d ? d.textContent : ''}""")
         assert got["gpu"] == "Works best with: Uses a GPU when there is one; slower without.", got
         assert got["dev"] == ("Optional: android export needs Android Skills, installed with the "
-                              "Android SDK licence accepted."), got
+                              "Android SDK License accepted."), got
         if SHOTS.name:
             page.shot(SHOTS / "cards-works-best-1280-light.png")
         page.js("""location.hash = '#catalog/gamedev-skills';
@@ -285,6 +285,22 @@ def test_settings_counts_only_needed_accounts_and_an_optional_sign_in(journey, t
                     text: s.innerText}""")
         assert got["state"] == "Optional" and got["adds"] == "Signing in keeps your critiques and audits.", got
         assert "Not signed in" not in got["text"] and "/" not in got["text"].replace("and/or", ""), got
+        # One Setup, its sign-in one row like an account's (a small Sign in, no steps until it
+        # starts), its Images a row too; each section one chevron, nothing drawn twice.
+        got = page.js("""const sh = document.querySelector('[data-part=entry-workflow-sheet]');
+            const row = sh.querySelector('[data-part=catalog-account]');
+            const b = row.querySelector('[data-part=entry-signin-button]');
+            const marks = [...sh.querySelectorAll('details.es-fold > summary')].map(s =>
+              [s, ...s.querySelectorAll('*')].filter(n => !['none', 'normal', ''].includes(getComputedStyle(n, '::before').content)).length);
+            return {setups: [...sh.querySelectorAll('h4')].filter(h => h.textContent === 'Setup').length,
+                    button: b.textContent, primary: b.classList.contains('primary'),
+                    steps: row.querySelectorAll('[data-part=entry-signin-steps] li').length,
+                    group: row.closest('[data-part=entry-setup-accounts]') ? 'accounts' : '',
+                    images: !!sh.querySelector('[data-part=entry-setup-billing] [data-part=catalog-images]'),
+                    marks}""")
+        assert got["setups"] == 1 and got["button"] == "Sign in" and not got["primary"], got
+        assert got["steps"] == 0 and got["group"] == "accounts" and got["images"], got
+        assert got["marks"] and set(got["marks"]) == {1}, got
         for scheme in ("light", "dark"):
             _scheme(page, scheme)
             for width, height in SIZES:

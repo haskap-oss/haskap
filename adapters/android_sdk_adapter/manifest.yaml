@@ -8,8 +8,9 @@
 #   (requirement), harness.entries.install, harness.entries.broker (_companions),
 #   tests/entries/test_android_sdk.py.
 #
-# It was an entry of its own until 2026-11 ("Android SDK"); its id, pins, installation and the
-# record of the licence the person accepted are unchanged, so a computer that has them keeps them.
+# It was an entry of its own until 2026-11 ("Android SDK"); its id and the record of the licence
+# the person accepted are unchanged, so a computer that has accepted it keeps that (its pin, and so
+# its installation's folder, moved once more when its Linux arm64 parts were pinned).
 #
 # Non-free: Google publishes the SDK only as downloads under its Android Software Development Kit
 # License Agreement (no repository licenses it), which allows it only for making apps for
@@ -26,8 +27,15 @@
 # metadata named when they were pinned (each equal to the sha1 in Google's repository2-3.xml where
 # Google still lists it), laid out as sdkmanager lays them out; Temurin JDK 17 (GPL-2.0 with the
 # Classpath exception, the JDK Godot's Android export asks for) by GitHub's sha256 of its release
-# asset. Google publishes the SDK's Linux tools for x86-64 only, so it is installed on Linux
-# x86-64; its macOS downloads are not pinned yet, so a Mac is refused as not installed.
+# asset. Google publishes the SDK's Linux tools for x86-64 only (repository2-3.xml lists no
+# linux aarch64 archive of any part, and Google's Maven repository publishes aapt2 for linux,
+# osx and windows alone). On Linux arm64 the same x86-64 files run unmodified under QEMU's
+# user-mode emulator (Debian 13's arm64 qemu-x86_64 10.0.13, with Debian's amd64 glibc, libgcc,
+# libstdc++ and zlib as their x86-64 root), which the jail registers for every x86-64 program
+# in a binfmt_misc of its own user namespace (install.emulators, harness.runtime.binfmt_jail;
+# Linux 6.7 or later), so whatever starts one runs it, the aapt2 the Android Gradle plugin
+# downloads from Maven into Gradle's cache among them; the JDK is Temurin's own arm64 build.
+# Its macOS downloads are not pinned yet, so a Mac is refused as not installed.
 # A debug keystore (androiddebugkey, the password "android", as Android Studio makes one) is
 # generated with the JDK's keytool when it is installed (install.builds, in a sandbox with no
 # network), so debug builds are signed from the first run; release builds use the project's own
@@ -64,45 +72,53 @@ install:
     sha256: 1f8729233617b193fd619213792ae16a41b95d2bbbf525dfe66998252ba68b16
   release:
     # The command-line tools (sdkmanager, avdmanager, apkanalyzer, lint) as cmdline-tools/latest.
-    linux-x64:
+    linux-x64: &cmdline
       url: https://dl.google.com/android/repository/commandlinetools-linux-15641748_latest.zip
       sha256: a66d5ef0238fc0162e9c1446602ce0dd41702d4dd7a94d2ce42d12b7f80baf7e
       size: 174244366
       unpack: zip
       to: sdk/cmdline-tools/latest
       strip: 1
+    # The same (Java programs and their scripts), on the arm64 JDK.
+    linux-arm64: *cmdline
   program: sdk/cmdline-tools/latest/bin/sdkmanager
   extra:
     linux-x64:
-      - url: https://dl.google.com/android/repository/platform-tools_r37.0.1-linux.zip
+      - &platform-tools
+        url: https://dl.google.com/android/repository/platform-tools_r37.0.1-linux.zip
         sha256: d230f13842f60f782a8645f9c813f8f845bf36089ea7289f28c48f17979313f1
         size: 9054187
         unpack: zip
         to: sdk
-      - url: https://dl.google.com/android/repository/build-tools_r36_linux.zip
+      - &build-tools
+        url: https://dl.google.com/android/repository/build-tools_r36_linux.zip
         sha256: 5d9ac77fb6ff43d9da518a337b4fcf8f9097113df531d99ccefe80ef7ce8250b
         size: 63737259
         unpack: zip
         to: sdk/build-tools/36.0.0
         strip: 1
-      - url: https://dl.google.com/android/repository/platform-36_r02.zip
+      - &platform-36
+        url: https://dl.google.com/android/repository/platform-36_r02.zip
         sha256: 37607369a28c5b640b3a7998868d45898ebcb777565a0e85f9acf36f29631d2e
         size: 65878410
         unpack: zip
         to: sdk/platforms
-      - url: https://dl.google.com/android/repository/platform-37.0_r02.zip
+      - &platform-37
+        url: https://dl.google.com/android/repository/platform-37.0_r02.zip
         sha256: 840b23e827f96e64aea4c89a1194aac3dc5f6bad37edb231c5c795d890330e8d
         size: 67281901
         unpack: zip
         to: sdk/platforms
       # NDK r27c is 27.2.12479018, where sdkmanager puts it.
-      - url: https://dl.google.com/android/repository/android-ndk-r27c-linux.zip
+      - &ndk
+        url: https://dl.google.com/android/repository/android-ndk-r27c-linux.zip
         sha256: 59c2f6dc96743b5daf5d1626684640b20a6bd2b1d85b13156b90333741bad5cc
         size: 663987688
         unpack: zip
         to: sdk/ndk/27.2.12479018
         strip: 1
-      - url: https://dl.google.com/android/repository/cmake-3.22.1-linux.zip
+      - &cmake
+        url: https://dl.google.com/android/repository/cmake-3.22.1-linux.zip
         sha256: 9196644852a978012caf7a4067ba1898debf6cc204c3341562771e31080d6869
         size: 22308647
         unpack: zip
@@ -114,8 +130,79 @@ install:
         unpack: tar.gz
         to: jdk
         strip: 1
+    # Linux on ARM: Google publishes these for Linux x86-64 alone, so the same files, run
+    # unmodified through QEMU's user-mode emulator (install.emulators), with the arm64 JDK.
+    # QEMU is Debian 13's qemu-user 1:10.0.13+ds-0+deb13u1 for arm64 (GPL-2.0), its
+    # qemu-x86_64 program alone (a static build) and its licence; the x86-64 libraries
+    # Google's programs load are Debian 13's amd64 builds of glibc 2.41 (LGPL-2.1), GCC 14's
+    # libgcc and libstdc++ (GPL-3.0 with the GCC Runtime Library Exception) and zlib (Zlib),
+    # their libraries alone and their licences, as the x86-64 root QEMU_LD_PREFIX names; each
+    # package by the sha256 Debian's trixie Packages index gives it.
+    linux-arm64:
+      - *platform-tools
+      - *build-tools
+      - *platform-36
+      - *platform-37
+      - *ndk
+      - *cmake
+      # Eclipse Temurin JDK 17.0.21.1+2 for aarch64, by GitHub's sha256 of the release asset.
+      - url: https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.21.1%2B2/OpenJDK17U-jdk_aarch64_linux_hotspot_17.0.21.1_2.tar.gz
+        sha256: 1d808f4b558e9de63d8ba3ead21ffc8b9de204894eff3c19d52c1480aa17cc58
+        size: 192348076
+        unpack: tar.gz
+        to: jdk
+        strip: 1
+      - url: https://deb.debian.org/debian/pool/main/q/qemu/qemu-user_10.0.13+ds-0+deb13u1_arm64.deb
+        sha256: c73711af02b97cd5e2667e735d9c06890c57165517110ca4e646c95a7083158d
+        size: 64178608
+        unpack: deb
+        to: x86-64
+        strip: 2
+        only: [usr/bin/qemu-x86_64, usr/share/doc/qemu-user/copyright]
+      - url: https://deb.debian.org/debian/pool/main/g/glibc/libc6_2.41-12+deb13u5_amd64.deb
+        sha256: b59b0625cd1a791375d40dab23a4d5d3d0641e3d0a773501becdc3725b7f99cf
+        size: 2850108
+        unpack: deb
+        to: x86-64/root
+        strip: 1
+        only: [usr/lib/x86_64-linux-gnu, usr/lib64, usr/share/doc/libc6/copyright]
+      - url: https://deb.debian.org/debian/pool/main/g/gcc-14/libgcc-s1_14.2.0-19_amd64.deb
+        sha256: 3c71917b490d1a17aed43196a2787a256ecf060526cdb20216a74bedc061b150
+        size: 72772
+        unpack: deb
+        to: x86-64/root
+        strip: 1
+        only: [usr/lib/x86_64-linux-gnu]
+      - url: https://deb.debian.org/debian/pool/main/g/gcc-14/libstdc++6_14.2.0-19_amd64.deb
+        sha256: ab1fa05837aa7a92aae748fd07a18a35f7d18bb4a71c4724fe2bbf0e32089de0
+        size: 713628
+        unpack: deb
+        to: x86-64/root
+        strip: 1
+        only: [usr/lib/x86_64-linux-gnu]
+      # (libgcc's and libstdc++'s licence, which their packages name by a link to it.)
+      - url: https://deb.debian.org/debian/pool/main/g/gcc-14/gcc-14-base_14.2.0-19_amd64.deb
+        sha256: 5b6825de4263824b78c4c51f6476414f3b4e89c2ab63e81dc8b9b5501e867cf6
+        size: 49432
+        unpack: deb
+        to: x86-64/root
+        strip: 1
+        only: [usr/share/doc/gcc-14-base/copyright]
+      - url: https://deb.debian.org/debian/pool/main/z/zlib/zlib1g_1.3.dfsg+really1.3.1-1+deb13u1_amd64.deb
+        sha256: 8c27c342230503b73dfde629642c3b352e87b554e06d60cf58772f236a305ceb
+        size: 88720
+        unpack: deb
+        to: x86-64/root
+        strip: 1
+        only: [usr/lib/x86_64-linux-gnu, usr/share/doc/zlib1g/copyright]
+  # On Linux arm64, the jail its tools run in runs x86-64 programs through the pinned QEMU above
+  # (registered in that jail's own binfmt_misc: harness.runtime.binfmt_jail), so every one of
+  # Google's programs runs as it is, by whatever starts it: the Android Gradle plugin's own aapt2
+  # from Google's Maven repository, in Gradle's cache, among them.
+  emulators:
+    linux-arm64: {x86_64: x86-64/qemu-x86_64}
   builds:
-    linux-x64:
+    linux-x64: &keystore
       # The debug keystore Android debug builds are signed with, made by the JDK's own keytool.
       - name: Android debug keystore
         source: jdk
@@ -126,6 +213,7 @@ install:
              -keysize, "2048", -validity, "10000", -dname, "CN=Android Debug,O=Android,C=US",
              -noprompt]
         makes: [debug.keystore]
+    linux-arm64: *keystore
 pack:
   # Claude Code first: it is the Claude plan's own client; Codex is the ChatGPT plan's.
   hosts: [claude-code, codex, opencode]
@@ -155,6 +243,9 @@ pack:
     GODOT_ANDROID_KEYSTORE_DEBUG_PATH: "{install}/debug.keystore"
     GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
     GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
+    # QEMU's own setting: the x86-64 root Google's programs find their libraries in, on Linux
+    # arm64 (set only where the installation has it).
+    QEMU_LD_PREFIX: "{install}/x86-64/root"
 entry_points:
   - id: build
     summary: >-
@@ -181,7 +272,9 @@ sandbox:
 compute:
   local: true
   machine: true
-  platforms: [linux-x64]
+  # On Linux arm64 through QEMU (install.emulators), on this computer only: a machine's jail is
+  # not given the emulator yet.
+  platforms: [linux-x64, linux-arm64]
   gpu: none
   # A Gradle build's daemon and the NDK's compilers beside its host.
   memory_mb: 8192

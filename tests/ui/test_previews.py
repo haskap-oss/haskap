@@ -79,6 +79,47 @@ def test_the_bridge_lists_ports_and_joins_a_connection_to_the_one_named(tmp_path
         proc.wait(timeout=10)
 
 
+# A server listening on [::1] alone (a "localhost" that resolved to IPv6 only, as DuckDB's UI
+# does) is listed and reached too.
+def test_the_bridge_reaches_a_server_on_ipv6_loopback(tmp_path):
+    try:
+        probe = socket.socket(socket.AF_INET6)
+        probe.bind(("::1", 0))
+    except OSError:
+        pytest.skip("no IPv6 loopback here")
+    port = probe.getsockname()[1]
+    probe.close()
+    site = tmp_path / "site"
+    site.mkdir()
+    (site / "index.html").write_text("hello over ipv6\n")
+    where = tmp_path / "preview"
+    where.mkdir()
+    proc = subprocess.Popen(
+        [sys.executable, "-I", str(BRIDGE), str(where), "--", sys.executable, "-m",
+         "http.server", str(port), "--bind", "::1", "--directory", str(site)],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        _until(lambda: port in previews.ports_in(where))
+        c = previews.connect(where)
+        c.sendall(f"{port}\nGET /index.html HTTP/1.0\r\nHost: x\r\n\r\n".encode())
+        got = b""
+        while chunk := c.recv(65536):
+            got += chunk
+        assert b"200" in got.split(b"\r\n", 1)[0] and b"hello over ipv6" in got
+    finally:
+        proc.terminate()
+        proc.wait(timeout=10)
+
+
+# Returns: Where the bridge's command starts in the jail's command line ``cmd`` (after its own
+#   read-only mount, which it must have whatever the entry binds).
+def _bridge_at(cmd: list[str]) -> int:
+    at = [k for k, c in enumerate(cmd) if c == str(BRIDGE.resolve())]
+    assert cmd[at[0] - 1:at[0] + 2] == ["--ro-bind", str(BRIDGE.resolve()),
+                                        str(BRIDGE.resolve())], cmd
+    return at[-1]
+
+
 def test_the_broker_starts_the_bridge_before_an_entrys_command(tmp_path, monkeypatch):
     from tests.entries.test_impeccable_pack import _standin_install
 
@@ -96,10 +137,24 @@ def test_the_broker_starts_the_bridge_before_an_entrys_command(tmp_path, monkeyp
            "plan": {"argv": ["/bin/true"], "env": {}, "chdir": str(ws), "ro": [],
                     "rw": [str(ws)]}}
     cmd, _env, _tok = b.command(req)
-    i = cmd.index(str(BRIDGE.resolve()))
-    assert cmd[i + 1] == str(where.resolve()) and cmd[i + 2:i + 4] == [
-        "--exclude", str(broker.PROXY_PORT)]
-    assert cmd[i + 4:i + 6] == ["--", "/bin/true"]
+    i = _bridge_at(cmd)
+    # Haskap's own ports in the jail: its proxy's and its web forwarder's and DNS answerer's.
+    from harness.runtime import jail
+
+    assert cmd[i + 1] == str(where.resolve()) and cmd[i + 2:i + 8] == [
+        "--exclude", str(broker.PROXY_PORT), "--exclude", str(jail.WEB_TCP_PORT),
+        "--exclude", str(jail.WEB_DNS_PORT)]
+    assert cmd[i + 8:i + 10] == ["--", "/bin/true"]
+    # Its own plumbing's ports (LaunchPlan.preview_exclude) too; a port that is not one, refused.
+    req["plan"]["preview_exclude"] = [8880, 8000]
+    cmd, _env, _tok = b.command(req)
+    i = _bridge_at(cmd)
+    assert cmd[i + 8:i + 14] == ["--exclude", "8880", "--exclude", "8000", "--", "/bin/true"]
+    for bad in (80, "8880", True):
+        req["plan"]["preview_exclude"] = [bad]
+        with pytest.raises(broker.Refused, match="not a port"):
+            b.command(req)
+    del req["plan"]["preview_exclude"]
     j = cmd.index(str(where.resolve()))
     assert cmd[j - 1] == "--bind" and where.is_dir()
     # A preview folder it may not write is refused.
@@ -204,3 +259,198 @@ def test_an_old_list_of_ports_is_a_run_that_is_gone(tmp_path):
     (where / "bridge.sock").write_text("")
     (where / "ports.json").write_text(json.dumps({"ports": [5173], "at": time.time() - 60}))
     assert previews.ports_in(where) == []
+
+
+# The ports a run exposes to this computer (harness.entries.inbound serve_exposed's exposed.json
+# in a step's preview folder, said again every few seconds while it serves) are the run's while
+# it is said, an address on this computer's loopback only; an old one, or another address, is
+# none.
+def test_a_runs_exposed_ports_are_read_while_they_are_served(tmp_path):
+    from harness.entries import inbound
+
+    run = tmp_path / "run"
+    d = run / "host" / "nodes" / "zap-1" / "scratch" / previews.DIR
+    d.mkdir(parents=True)
+    doc = {"host": "127.0.0.1", "port": 8091, "inside": 8090, "what": "OWASP ZAP's proxy",
+           "at": time.time()}
+    (d / inbound.EXPOSED).write_text(json.dumps(doc))
+    assert previews.exposed_of(run) == [{"step": "zap-1", "what": "OWASP ZAP's proxy",
+                                         "address": "127.0.0.1:8091", "port": 8091,
+                                         "inside": 8090}]
+    assert previews.exposed_of(run, now=time.time() + 60) == []
+    (d / inbound.EXPOSED).write_text(json.dumps({**doc, "host": "0.0.0.0"}))
+    assert previews.exposed_of(run) == []
+
+
+# serve_exposed names its address in its preview folder while it serves (said again every few
+# seconds), and takes it away when it ends.
+def test_an_exposed_port_is_named_in_its_preview_folder_while_served(tmp_path, monkeypatch):
+    from harness.entries import inbound
+
+    monkeypatch.setattr(inbound, "SAID_EVERY", 0.2)
+    srv = inbound.exposed(_free_port())
+    host, port = srv.getsockname()[:2]
+    with inbound.serve_exposed(srv, 8090, tmp_path, lambda e: None, "OWASP ZAP's proxy"):
+        _until(lambda: (tmp_path / inbound.EXPOSED).exists())
+        doc = json.loads((tmp_path / inbound.EXPOSED).read_text())
+        first = doc.pop("at")
+        assert doc == {"host": host, "port": port, "inside": 8090, "what": "OWASP ZAP's proxy"}
+        _until(lambda: json.loads((tmp_path / inbound.EXPOSED).read_text())["at"] > first)
+    assert not (tmp_path / inbound.EXPOSED).exists()
+
+
+# On a machine: each connection here is carried through the run's bridge here
+# (inbound.serve_machine_bridge), joined to one of the connections the jail's bridge keeps open
+# home (preview_bridge.py --dial, here outside a jail, against a local server), its first line
+# the port; the ports listening there are said in the preview folder here.
+def test_an_exposed_port_reaches_a_jail_on_a_machine_through_the_bridges_dials(tmp_path):
+    import shutil
+    import tempfile
+
+    from harness.entries import inbound
+
+    port = _free_port()
+    site = tmp_path / "site"
+    site.mkdir()
+    (site / "index.html").write_text("hello from the machine\n")
+    short = Path(tempfile.mkdtemp(prefix="hxd-", dir="/tmp"))
+    where = tmp_path / "preview"
+    where.mkdir()
+    here = tmp_path / "here"
+    events: list = []
+    try:
+        dial = inbound.dial_socket(short / "d.sock")
+        srv = inbound.exposed(_free_port())
+        host, at = srv.getsockname()[:2]
+        with inbound.serve_machine_bridge(dial, here), \
+                inbound.serve_exposed(srv, port, here, events.append, "A server", machine=True):
+            proc = subprocess.Popen(
+                [sys.executable, "-I", str(BRIDGE), str(where), "--dial", str(short / "d.sock"),
+                 "--", sys.executable, "-m", "http.server", str(port), "--bind", "127.0.0.1",
+                 "--directory", str(site)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            try:
+                _until(lambda: port in previews.ports_in(here))
+                for _ in range(12):
+                    c = socket.create_connection((host, at), timeout=20)
+                    c.sendall(b"GET /index.html HTTP/1.0\r\nHost: x\r\n\r\n")
+                    got = b""
+                    while chunk := c.recv(65536):
+                        got += chunk
+                    c.close()
+                    assert b" 200 " in got.split(b"\r\n", 1)[0] and b"hello from the machine" in got
+            finally:
+                proc.terminate()
+                proc.wait(timeout=10)
+        assert events[0]["control"] == "exposed_port" and "on the machine" in events[0]["reason"]
+        assert sum(e["control"] == "exposed_connection" for e in events) == 12
+        # (Its stand-in and list here are taken away when it ends.)
+        assert not (here / "bridge.sock").exists() and not (here / "ports.json").exists()
+    finally:
+        shutil.rmtree(short, ignore_errors=True)
+
+
+# A page on a port and a server on another (one the bridge excludes), in the jail's network.
+SERVE_TWO = r'''
+import functools, socket, sys, threading
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+
+other = socket.socket()
+other.bind(("127.0.0.1", int(sys.argv[2])))
+other.listen(4)
+h = functools.partial(SimpleHTTPRequestHandler, directory=sys.argv[3])
+ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), h).serve_forever()
+'''
+
+
+# A run's live preview on a machine: its step's preview folder here lists the ports listening
+# in the jail there and, opened, serves the browser holding its cookie the page there, through
+# the bridge's connections home; without the cookie it is refused, and a port the bridge there
+# excludes is neither listed nor reached. A list said again keeps the run's preview there.
+def test_a_preview_of_a_run_on_a_machine_is_served_here(tmp_path, monkeypatch):
+    import shutil
+    import tempfile
+
+    from harness.entries import inbound
+
+    if not shutil.which("bwrap"):
+        pytest.skip("needs bubblewrap for a network of the jail's own")
+    port, hidden = _free_port(), _free_port()
+    site = tmp_path / "site"
+    site.mkdir()
+    (site / "index.html").write_text("a page on the machine\n")
+    short = Path(tempfile.mkdtemp(prefix="hxd-", dir="/tmp"))
+    where = tmp_path / "there"
+    where.mkdir()
+    run = tmp_path / "run"
+    here = run / "host" / "nodes" / "zap-1" / "scratch" / previews.DIR
+    try:
+        dial = inbound.dial_socket(short / "d.sock")
+        with inbound.serve_machine_bridge(dial, here):
+            assert oct((here / "bridge.sock").stat().st_mode & 0o777) == "0o600"
+            # (In a network of its own, as a jail on a machine is: the same port here serves
+            # the preview.)
+            proc = subprocess.Popen(
+                ["bwrap", "--unshare-net", "--unshare-pid", "--dev-bind", "/", "/",
+                 "--die-with-parent",
+                 sys.executable, "-I", str(BRIDGE), str(where), "--dial", str(short / "d.sock"),
+                 "--exclude", str(hidden), "--", sys.executable, "-c", SERVE_TWO,
+                 str(port), str(hidden), str(site)],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            try:
+                _until(lambda: port in previews.ports_in(here))
+                assert hidden not in previews.ports_in(here)
+                assert previews.open_preview(run, "zap-1", hidden)[0] == 404
+                status, got = previews.open_preview(run, "zap-1", port)
+                assert status == 200
+                token = got["url"].split(previews.QUERY + "=", 1)[1]
+
+                def ask(path, cookie=""):
+                    c = http.client.HTTPConnection("127.0.0.1", port, timeout=20)
+                    c.request("GET", path, headers={"Cookie": cookie} if cookie else {})
+                    r = c.getresponse()
+                    return r.status, dict(r.getheaders()), r.read()
+
+                assert ask("/index.html")[0] == 403
+                status, headers, _ = ask(f"/index.html?{previews.QUERY}={token}")
+                assert status == 302
+                cookie = headers["Set-Cookie"].split(";", 1)[0]
+                for _ in range(10):
+                    status, _, body = ask("/index.html", cookie)
+                    assert status == 200 and body == b"a page on the machine\n"
+                # (Its list is said again while it stays the same: still listed later.)
+                first = json.loads((here / "ports.json").read_text())["at"]
+                _until(lambda: json.loads((here / "ports.json").read_text())["at"] > first)
+                # The bridge there refuses a port it excludes, asked for through this one.
+                s = previews.connect(here)
+                s.settimeout(20)
+                s.sendall(f"{hidden}\nGET / HTTP/1.0\r\n\r\n".encode())
+                assert s.recv(100) == b""
+                s.close()
+            finally:
+                previews.close_preview(port)
+                proc.terminate()
+                proc.wait(timeout=10)
+        assert previews.of_run(run) == []
+    finally:
+        shutil.rmtree(short, ignore_errors=True)
+
+
+# The bridge says its list of ports again every few seconds while they stay the same, so a
+# preview open a while is not taken for a run that is gone.
+def test_the_bridge_says_its_ports_again_while_they_stay_the_same(tmp_path):
+    port = _free_port()
+    where = tmp_path / "p"
+    where.mkdir()
+    srv = socket.socket()
+    srv.bind(("127.0.0.1", port))
+    srv.listen(1)
+    proc = subprocess.Popen([sys.executable, "-I", str(BRIDGE), str(where), "--",
+                             sys.executable, "-c", "import time; time.sleep(60)"])
+    try:
+        _until(lambda: port in previews.ports_in(where))
+        first = json.loads((where / "ports.json").read_text())["at"]
+        _until(lambda: json.loads((where / "ports.json").read_text())["at"] > first)
+    finally:
+        proc.terminate()
+        proc.wait(timeout=10)
+        srv.close()

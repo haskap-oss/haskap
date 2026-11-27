@@ -1,0 +1,27 @@
+# adapters/godogen_adapter/envs/assets-motion.builds
+# Purpose: Kimodo's packages published only as their commits' source, each GitHub's archive by
+#   sha256, built in the install's jail with no network, in motion/setup.sh's order:
+#   * kimodo-viser @7c82ad8f (viser 1.0.16, Apache-2.0; hatchling), and SOMA-X @d6aa640f
+#     (py-soma-x 0.3.3, Apache-2.0; setuptools), Kimodo's [all] extras from git (no commit named:
+#     their heads at godogen_assets' pinned commit's date). viser's web client is not in its
+#     git tree (only its sources, src/viser/client): from git, viser builds it as its server
+#     first starts (_client_autobuild: Node 20.19 fetched by nodeenv, npm install
+#     --legacy-peer-deps, vite build --base ./ --outDir build). Here it is built before the
+#     wheel, as that does (--npm): its own package-lock.json's 630 packages (pinned with the
+#     archive; each checked against the lock's integrity hash) installed by npm ci on the pinned
+#     Node, then `vite build --base ./ --outDir build` run in the build's jail with no network,
+#     so the wheel holds src/viser/client/build and kimodo.viz's server starts offline;
+#   * Kimodo 1.0.0 @6bb58488 (Apache-2.0), with its MotionCorrection extension, which its setup.py
+#     builds with CMake (the pinned CMake and Ninja, and GCC 11.4, the pinned CUDA 12.4
+#     toolchain's: its Compiler.h defines FORCE_INLINE for GCC and MSVC only): its
+#     CMakeLists.txt finds pybind11 and Eigen 3 or fetches them from git (pybind11 v2.11.1,
+#     Eigen 3.4.0); here each is given as the same release's package, unpacked into the source
+#     and named to CMake by CMAKE_PREFIX_PATH: pybind11 2.11.1's wheel (BSD-3-Clause; its
+#     pybind11/share/cmake) and cmeel-eigen 3.4.0.2's (Eigen 3.4.0, MPL-2.0; its
+#     cmeel.prefix/share/eigen3/cmake), so nothing is fetched.
+# Used by: adapters/godogen_adapter/manifest.yaml (install.environments assets-motion).
+https://codeload.github.com/nv-tlabs/kimodo-viser/tar.gz/7c82ad8f8640bad9dff8ded5c5eee908eeb08f11#viser-1.0.16.tar.gz --hash=sha256:b7513ad34d264252c62401a22c63151ef5daead500fad9ba41c15d840aac6362 --npm src/viser/client --legacy-peer-deps --npx vite build --base ./ --outDir build
+https://codeload.github.com/NVlabs/SOMA-X/tar.gz/d6aa640f7787498009c4e3d57fcc14a243905d10#py_soma_x-0.3.3.tar.gz --hash=sha256:845855d8fc4bd3f67457c86fd2e6212fd287b2da6702ccac066400cf8d6247e9
+https://codeload.github.com/nv-tlabs/kimodo/tar.gz/6bb58488037dd65360ff0c5d1692b403a23309f7#kimodo-1.0.0.tar.gz --hash=sha256:a0cbd62077c4623136d31510caa07c38032dc200a989b2afcd2277fea612e739 --env CMAKE_PREFIX_PATH={source}/pybind11:{source}/cmeel.prefix
++ https://files.pythonhosted.org/packages/06/55/9f73c32dda93fa4f539fafa268f9504e83c489f460c380371d94296126cd/pybind11-2.11.1-py3-none-any.whl#pybind11-2.11.1.zip --hash=sha256:33cdd02a6453380dd71cc70357ce388ad1ee8d32bd0e38fc22b273d050aa29b3
++ https://files.pythonhosted.org/packages/d1/c8/bf03f1684bdcc61f2c2cce2f8ab7d13289c67f0f6bb58288d30c318df183/cmeel_eigen-3.4.0.2-0-py3-none-any.whl#cmeel_eigen-3.4.0.2.zip --hash=sha256:2c3efe70560aca10b9d5b9bac6c883057d30aa08fc7b8cb43f4837e935b214e4

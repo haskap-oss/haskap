@@ -1,0 +1,6 @@
+# adapters/godogen_adapter/envs/assets-image.builds
+# Purpose: diffusers at the commit godogen_assets' image/requirements.txt names (8b3c707e, from
+#   git: QwenImage21Pipeline is in no PyPI release yet), its GitHub archive by sha256, built
+#   into a wheel in the install's jail with no network (pure Python, setuptools).
+# Used by: adapters/godogen_adapter/manifest.yaml (install.environments assets-image).
+https://github.com/huggingface/diffusers/archive/8b3c707ebd3ec4881f4190cf42931da07eaf3b65.tar.gz#diffusers-0.41.0.dev0.tar.gz --hash=sha256:e5ea6e7061625cad04fb11687991de2dc834fd79360febf70e6666668a3e1439

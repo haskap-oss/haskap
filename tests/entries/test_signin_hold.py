@@ -161,8 +161,8 @@ def test_the_service_holds_the_sign_in_for_each_start(tmp_path, monkeypatch):
 # The broker holds the start of the plan's own client, serves the orchestrator's jail the
 # socket (never the lock file), and neither without the sign-in.
 @pytest.mark.parametrize("entry_id,asked,want", [("claude-code", True, "start"),
-                                                 ("gastown", True, "service"),
-                                                 ("gastown", False, None)])
+                                                 ("gascity", True, "service"),
+                                                 ("gascity", False, None)])
 def test_the_broker_holds_the_sign_in_for_a_jail_that_gets_it(tmp_path, monkeypatch, entry_id,
                                                               asked, want):
     from harness.entries import install

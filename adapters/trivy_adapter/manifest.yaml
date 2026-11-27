@@ -1,8 +1,11 @@
-# Trivy: finds misconfigurations in a working copy's infrastructure files (Dockerfiles,
-# Kubernetes manifests, Helm charts, Terraform, CloudFormation, Azure ARM), run as itself from
-# its own pinned release build (aquasecurity/trivy, Apache-2.0), unmodified, offline, with its
-# built-in checks only. Misconfiguration scan only: no vulnerability database, no secret
-# scan, no image or registry. It calls no model.
+# Trivy: a security scanner, run as itself from its own pinned release build
+# (aquasecurity/trivy, Apache-2.0), unmodified. It finds misconfigurations in a working copy's
+# infrastructure files (Dockerfiles, Kubernetes manifests, Helm charts, Terraform,
+# CloudFormation, Azure ARM) with its built-in checks; known vulnerabilities and secrets in the
+# working copy, a remote git repository, an SBOM or a container image (an archive from the
+# Library, or pulled from its registry), with its vulnerability database; and writes, beside
+# its SARIF findings, any of its other reports (its JSON, table, CycloneDX, SPDX, GitHub and
+# cosign formats, and its bundled HTML, JUnit, GitLab and ASFF templates). It calls no model.
 #
 # SUPPLY-CHAIN NOTE: Trivy had a supply-chain compromise in March 2026 (a malicious release
 # around v0.69.4, and compromised trivy-action tags). This pin, v0.76.2, postdates that
@@ -11,22 +14,26 @@
 # agree for all four); the install checks it again before it unpacks anything. The GitHub
 # Action (trivy-action) is not used: only the release binary is, never run on download.
 #
-# Offline: `trivy config` with --skip-check-update (the checks bundle embedded in the binary is
-# used, none is downloaded from a registry), no database (a misconfiguration scan needs none),
-# no version check, no telemetry, and the cache in the run's scratch. Its jail has no network,
-# so a Terraform remote module cannot be fetched either (it is reported by Trivy as a warning).
-# The working copy cannot loosen the scan: the runner turns off Trivy's configuration file and
-# its ignore file (--config "" and --ignorefile ""), so a trivy.yaml, .trivyignore or
-# .trivyignore.yaml is never read. Known limit: an inline ignore comment in a scanned file
-# itself (# trivy:ignore:<id>) is part of Trivy's own file format and has no switch.
+# Its network: its vulnerability databases from GitHub's registry (network.hosts), and the
+# public web for a repository it clones or an image it pulls (network.web: public: public
+# addresses on ports 80 and 443, each connection checked, counted and recorded), always with no
+# version check and no telemetry; or, with the person's own Trivy server connected (its client
+# mode, network.account_ports), that server for its vulnerability database. Its config scan
+# uses the checks bundle embedded in the binary (--skip-check-update). As a check of a result
+# or the working copy, the runner turns off Trivy's configuration file and its ignore file
+# (--config "" and --ignorefile ""), so a trivy.yaml, .trivyignore or .trivyignore.yaml there
+# is never read. Known limit: an inline ignore comment in a scanned file itself
+# (# trivy:ignore:<id>) is part of Trivy's own file format and has no switch.
 schema: 1
 id: trivy
 name: Trivy
 summary: >-
-  A misconfiguration scanner: it reads the working copy's Dockerfiles, Kubernetes manifests,
-  Helm charts, Terraform and CloudFormation files and reports each insecure setting (a
-  container running as root, a privileged pod) from the checks built into the pinned release.
-  Offline and read-only; it does not look up vulnerabilities in dependencies. No model.
+  A security scanner: it reads the working copy's Dockerfiles, Kubernetes manifests, Helm
+  charts, Terraform and CloudFormation files and reports each insecure setting (from the
+  checks built into the pinned release); and it finds known vulnerabilities and secrets in the
+  working copy, a git repository on the web, an SBOM or a container image (from your Library
+  or its registry), with its vulnerability database, as SARIF findings and any of its other
+  reports (HTML, JUnit, GitLab, CycloneDX, SPDX...). Read-only. No model.
 outcome: Check my Dockerfiles and cloud config for insecure settings
 kind: own-client
 shelf: secure
@@ -44,51 +51,137 @@ source:
 install:
   method: release
   # The project's own builds. Each archive holds the program beside its LICENSE, README and
-  # contrib/ report templates, with no folder of its own; only the program is kept.
+  # contrib/ report templates (html.tpl, junit.tpl, gitlab.tpl, gitlab-codequality.tpl,
+  # asff.tpl), with no folder of its own; the program and its templates are kept.
   release:
     linux-x64:
       url: https://github.com/aquasecurity/trivy/releases/download/v0.76.2/trivy_0.76.2_Linux-64bit.tar.gz
       sha256: bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf
       unpack: tar.gz
-      only: [trivy]
+      only: [trivy, contrib]
       size: 52714130
     linux-arm64:
       url: https://github.com/aquasecurity/trivy/releases/download/v0.76.2/trivy_0.76.2_Linux-ARM64.tar.gz
       sha256: ab9d51f86e6a5fb936f605faff6b593ac51bc378fff4d3e8b9d58358b9c367c3
       unpack: tar.gz
-      only: [trivy]
+      only: [trivy, contrib]
       size: 47437311
     darwin-x64:
       url: https://github.com/aquasecurity/trivy/releases/download/v0.76.2/trivy_0.76.2_macOS-64bit.tar.gz
       sha256: e08bb9ea449ecf66c6bfb03cbb8697c503ff33d35fc585c9747e3eaeb7ed4c7b
       unpack: tar.gz
-      only: [trivy]
+      only: [trivy, contrib]
       size: 53795834
     darwin-arm64:
       url: https://github.com/aquasecurity/trivy/releases/download/v0.76.2/trivy_0.76.2_macOS-ARM64.tar.gz
       sha256: ae7ea358326960406b703c77b2ac490190797d80b306b5b50c2a27221da0a5b8
       unpack: tar.gz
-      only: [trivy]
+      only: [trivy, contrib]
       size: 49840394
     # Windows: the project's own zips of the same release, its sha256 equal to its trivy_0.76.2_checksums.txt line.
     windows-x64:
       url: https://github.com/aquasecurity/trivy/releases/download/v0.76.2/trivy_0.76.2_windows-64bit.zip
       sha256: 691f737a7e5566a673c3a74dab9160552ec32101e953b659e5c77443d16dddb6
       unpack: zip
-      only: [trivy.exe]
+      only: [trivy.exe, contrib]
       size: 53905616
   program: trivy
   programs:
     windows-x64: trivy.exe
 entry_points:
   - id: scan
-    summary: Scans the working copy's infrastructure files for misconfigurations with Trivy's built-in checks, offline.
+    summary: Scans the working copy's infrastructure files for misconfigurations with Trivy's built-in checks.
     argv: [trivy, config]
+    inputs:
+      # Optional: "trivy: <its options>" lines (--severity HIGH,CRITICAL, --skip-dirs,
+      # --helm-values, --tf-vars, --compliance docker-cis-1.6.0...), and "formats:" and
+      # "template:" lines for its other reports.
+      - {name: task, kind: task, required: false}
+      # Files from your Library, read-only, scanned too, in a run of their own
+      # (adapters/_shared/injail/each_target.py).
+      - {name: library, kind: files, required: false}
     outputs:
       # SARIF 2.1.0, written by Trivy itself (checked by the runner).
       - {name: findings, kind: scan-findings, glob: findings.sarif.json}
+      # Its other reports, as the task's formats: line asks (json, table, cyclonedx, spdx,
+      # spdx-json, github, cosign-vuln, html, junit, gitlab, gitlab-codequality, asff) and a
+      # template: line's own template, each made from its JSON report by trivy convert.
+      - {name: reports, kind: document, glob: "reports/*", required: false}
     timeout_s: 1800
     # It can act as a check of a result or the working copy; its findings decide it.
+    check: {findings: findings}
+  - id: fs
+    summary: >-
+      Scans the working copy's dependencies for known vulnerabilities and its files for
+      secrets (and, as the task asks, misconfigurations and licences), with Trivy's
+      vulnerability database.
+    argv: [trivy, fs]
+    inputs:
+      # Optional: "trivy: <its options>" lines (--scanners vuln,secret,misconfig,license,
+      # --severity HIGH,CRITICAL, --ignore-unfixed, --pkg-types library...); "formats:"
+      # cyclonedx, spdx-json for the working copy's SBOM.
+      - {name: task, kind: task, required: false}
+    outputs:
+      - {name: findings, kind: scan-findings, glob: findings.sarif.json}
+      # Its other reports, as the task's formats: line asks (json, table, cyclonedx, spdx,
+      # spdx-json, github, cosign-vuln, html, junit, gitlab, gitlab-codequality, asff) and a
+      # template: line's own template, each made from its JSON report by trivy convert.
+      - {name: reports, kind: document, glob: "reports/*", required: false}
+    timeout_s: 1800
+    check: {findings: findings}
+  - id: repo
+    summary: >-
+      Clones a git repository from the web (the task's url: line) and scans it for known
+      vulnerabilities and secrets, with Trivy's vulnerability database.
+    argv: [trivy, repo]
+    inputs:
+      # "url: https://github.com/<owner>/<repo>" (any git host's https:// address), and
+      # optional "trivy:" lines (--branch, --tag, --commit, --scanners...). A private GitHub
+      # repository is cloned on your GitHub account.
+      - {name: task, kind: task, required: true}
+    outputs:
+      - {name: findings, kind: scan-findings, glob: findings.sarif.json}
+      # Its other reports, as the task's formats: line asks (json, table, cyclonedx, spdx,
+      # spdx-json, github, cosign-vuln, html, junit, gitlab, gitlab-codequality, asff) and a
+      # template: line's own template, each made from its JSON report by trivy convert.
+      - {name: reports, kind: document, glob: "reports/*", required: false}
+    timeout_s: 3600
+    check: {findings: findings}
+  - id: sbom
+    summary: Scans an SBOM from your Library (CycloneDX or SPDX) for its packages' known vulnerabilities.
+    argv: [trivy, sbom]
+    inputs:
+      - {name: task, kind: task, required: false}
+      # The SBOM, from your Library.
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: findings, kind: scan-findings, glob: findings.sarif.json}
+      # Its other reports, as the task's formats: line asks (json, table, cyclonedx, spdx,
+      # spdx-json, github, cosign-vuln, html, junit, gitlab, gitlab-codequality, asff) and a
+      # template: line's own template, each made from its JSON report by trivy convert.
+      - {name: reports, kind: document, glob: "reports/*", required: false}
+    timeout_s: 1800
+    check: {findings: findings}
+  - id: image
+    summary: >-
+      Scans a container image for its packages' known vulnerabilities and its secrets: an
+      archive from your Library (docker save, an OCI layout), or the image the task's image:
+      line names, pulled from its registry.
+    argv: [trivy, image]
+    inputs:
+      # Optional: "image: <name>" (alpine:3.19, ghcr.io/<owner>/<image>:<tag>, any registry's
+      # image; a private one on your container-registry login), and "trivy:" lines
+      # (--platform linux/arm64, --scanners vuln,secret,misconfig, --pkg-types os...).
+      - {name: task, kind: task, required: false}
+      # The image archive, from your Library, when no image: line names one.
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: findings, kind: scan-findings, glob: findings.sarif.json}
+      # Its other reports, as the task's formats: line asks (json, table, cyclonedx, spdx,
+      # spdx-json, github, cosign-vuln, html, junit, gitlab, gitlab-codequality, asff) and a
+      # template: line's own template, each made from its JSON report by trivy convert.
+      - {name: reports, kind: document, glob: "reports/*", required: false}
+    timeout_s: 3600
     check: {findings: findings}
 models:
   protocol: none
@@ -104,8 +197,39 @@ models:
 network:
   models: proxy-only
   search: none
+  # Its vulnerability databases and checks bundle, from GitHub's registry (its fs, repo,
+  # sbom and image scans).
+  hosts: [ghcr.io, pkg-containers.githubusercontent.com]
+  # A git repository it clones (its repo scan) and an image it pulls (its image scan), from
+  # wherever they are on the web, as Trivy reaches them itself (a registry's own storage hosts
+  # it redirects to included), through Haskap's public-web way out: public addresses on ports
+  # 80 and 443, each connection checked, counted against the run's web limit and recorded.
+  web: public
+  # Its client mode: the person's own Trivy server, by the URL its account gives (its host on
+  # the URL's own port, Trivy's default 4954 being the one its server listens on unless told
+  # otherwise; on this computer's loopback, listened for in the jail), through the same way
+  # out, each connection recorded.
+  # And the person's own container registry, by the registry its container-registry account
+  # names (its authority: a host, registry.lan:5000 or https://registry.lan/), on that
+  # authority's own port, else HTTPS's, a registry's default 5000 and HTTP's: reached even on a
+  # private address of their own network (their account names it), each connection recorded.
+  account_ports:
+    TRIVY_SERVER_URL: [4954]
+    SYFT_REGISTRY_AUTH_AUTHORITY: [443, 5000, 80]
+# The person's own accounts, optional: GitHub (its token as GITHUB_TOKEN, for a private
+# github.com repository and ghcr.io images), a container registry's login (written as a
+# Docker config.json of the run's own for that registry alone), and their own Trivy server
+# (its client mode: TRIVY_SERVER, TRIVY_TOKEN, TRIVY_TOKEN_HEADER, TRIVY_CUSTOM_HEADERS).
+accounts: [github, container-registry, trivy-server]
+account_use:
+  github: {why: "Scan your private GitHub repositories and ghcr.io images, on your token."}
+  container-registry: {why: "Pull and scan your private container images from your registry, on your login."}
+  trivy-server: {why: "Scan in client mode against your own Trivy server: its vulnerability database, not one downloaded for the run."}
 sandbox:
   workspace: ro
+  # Its vulnerability databases, kept across runs as its own cache keeps them
+  # (harness.entries.homes).
+  home: true
 compute:
   local: true
   machine: true
@@ -122,11 +246,13 @@ controls:
 risk:
   tier: R0
   reasons:
-    - Reads the working copy read-only and writes only its findings; calls no model, reaches no network and runs no command of its own.
-    - "Misconfiguration checks only, from the pinned release's embedded bundle: no database, check or version update is fetched, telemetry is off, and the working copy's trivy.yaml and .trivyignore are not read."
+    - Reads the working copy read-only and writes only its findings and reports; calls no model and runs no command of its own. Its scans reach GitHub's registry for its vulnerability databases, and the public web only for a repository it clones or an image it pulls (each connection checked, counted and recorded).
+    - "Its config scan uses the pinned release's embedded checks bundle; no version update is fetched and telemetry is off. As a check, the working copy's trivy.yaml and .trivyignore are not read."
+    - "A private repository or image is read on the person's own GitHub token or registry login, given to that run alone (the login only for its registry, in a file removed when the run ends)."
+    - "With the person's own Trivy server connected, its fs, repo, sbom and image scans send what Trivy's analysis finds (the packages, and any misconfiguration, secret and licence findings; not the files themselves) to that server alone, on the person's own token, as Trivy's client mode does, for the server's vulnerability database to match."
     - The pinned release postdates Trivy's March 2026 supply-chain compromise (v0.69.4 and the trivy-action tags); its sha256 matches upstream's checksums file and the one computed at pinning.
 tests:
-  offline: [tests/entries/test_sbom_config_doc_entries.py]
+  offline: [tests/entries/test_sbom_config_doc_entries.py, tests/entries/test_trivy_adapter.py]
 # Its own steps, from Trivy's config command (pkg/commands/app.go: NewConfigCommand;
 # pkg/commands/artifact/run.go; pkg/misconf/scanner.go: the file types it detects; pkg/iac/
 # scanners: the parsers for Dockerfile, Kubernetes, Helm, Terraform, CloudFormation and ARM;

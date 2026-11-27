@@ -144,8 +144,13 @@ def test_its_manifest_upstream_copy_and_lockfile():
         assert support.refusal(m, connection) == "", connection
     lock = (Path(e.adapter_dir) / "requirements.lock").read_text()
     assert "plotly==5.24.1" in lock and "kaleido==0.2.1" in lock and "--hash=sha256:" in lock
-    for absent in ("flask==", "google-genai==", "groq=="):
-        assert absent not in lock, absent
+    # Its whole declared environment: its web app, readers, integrations, every provider's
+    # client, its "analysis" extra.
+    for present in ("flask==", "gunicorn==", "google-genai==", "groq==", "newspaper3k==",
+                    "pdfplumber==", "geopandas==", "yfinance=="):
+        assert present in lock, present
+    builds = (Path(e.adapter_dir) / "source-builds.txt").read_text()
+    assert all(f"{n}-" in builds for n in ("tinysegmenter", "feedfinder2", "jieba3k"))
     # Its own Anthropic client, pinned and hash-locked, for an Anthropic model on an API key.
     assert "anthropic==2.8.0" in lock
 
@@ -177,7 +182,8 @@ def test_its_own_gemini_search_is_a_setting(tmp_path):
     from harness.entries.contract import RunContext
 
     got = runner.settings_of("search: gemini\nmode: deep\nWhy?")
-    assert got == {"question": "Why?", "mode": "deep", "search": "gemini"}
+    assert got == {"question": "Why?", "mode": "deep", "search": "gemini",
+                   "prompts": ""}
     with pytest.raises(ValueError, match="haskap .* or gemini"):
         runner.settings_of("search: bing\nWhy?")
     cfg = runner.llm_config("gpt-x", "openai", gemini_search=True)
@@ -353,3 +359,96 @@ def test_its_infographic_is_written_as_svg(tmp_path):
     assert shim.write_infographic([], tmp_path / "none") == ""
     outs = {o.name: o for o in registry.entries()["bambooai"].manifest.entry_points[0].outputs}
     assert outs["infographic"].glob == "infographic.svg"
+
+
+# Its web app (the app entry point): `bambooai serve` on loopback, its kernel local, its
+# working folder in the home Haskap keeps for it, every seat of every tier (and each user's
+# copy already there, their other settings kept) on the run's model through the proxy.
+def test_its_web_app_runs_on_the_runs_model_in_its_kept_home(tmp_path, monkeypatch):
+    from adapters.bambooai_adapter import runner
+    from harness.entries import homes
+    from harness.entries.contract import RunContext
+
+    monkeypatch.setattr(homes, "home", lambda entry_id: tmp_path / "home" / entry_id)
+    e = registry.entries()["bambooai"]
+    point = next(p for p in e.manifest.entry_points if p.id == "app")
+    assert e.manifest.sandbox.preview and e.manifest.sandbox.home
+    home = tmp_path / "home" / "bambooai" / "bambooai"
+    (home / "config" / "u1").mkdir(parents=True)
+    (home / "config" / "u1" / "LLM_CONFIG.json").write_text(json.dumps({"agent_configs": [
+        {"agent": "Analyst", "details": {"model": "gpt-old", "provider": "groq",
+                                         "temperature": 0.4}}], "model_properties": {}}))
+    for d in ("ws", "out", "scratch"):
+        (tmp_path / d).mkdir()
+    plan = runner.RUNNER.prepare(RunContext(
+        entry=e, entry_point=point, install_dir=tmp_path / "inst", workspace=tmp_path / "ws",
+        outputs_dir=tmp_path / "out", scratch=tmp_path / "scratch", inputs={},
+        connection="openrouter", model="openrouter/qwen/qwen3-coder",
+        proxy_port=broker.PROXY_PORT, proxy_token="hx-grant"))
+    argv = list(plan.argv)
+    i = argv.index("bambooai.cli")
+    assert argv[i + 1] == "serve"
+    assert argv[argv.index("--home") + 1] == str(home)
+    assert argv[argv.index("--host") + 1] == "127.0.0.1" and "--no-browser" in argv
+    assert argv[argv.index("--compute") + 1] == "local"
+    assert home.parent in plan.rw
+    assert plan.env["OPENAI_API_KEY"] == "hx-grant"
+    template = json.loads((home / "LLM_CONFIG_template.json").read_text())
+    seats = [s["details"] for k, v in template.items() if k.endswith("agent_configs") for s in v]
+    assert seats and {(s["model"], s["provider"]) for s in seats} == {
+        ("qwen/qwen3-coder", "openai")}
+    assert "qwen/qwen3-coder" in template["model_properties"]
+    own = json.loads((home / "config" / "u1" / "LLM_CONFIG.json").read_text())
+    assert own["agent_configs"][0]["details"] == {"model": "qwen/qwen3-coder",
+                                                   "provider": "openai", "temperature": 0.4}
+    done = runner.RUNNER.interpret(RunContext(
+        entry=e, entry_point=point, install_dir=tmp_path / "inst", workspace=tmp_path / "ws",
+        outputs_dir=tmp_path / "out", scratch=tmp_path / "scratch", inputs={},
+        connection="openrouter", model="openrouter/qwen/qwen3-coder",
+        proxy_port=broker.PROXY_PORT, proxy_token="hx-grant"), -15, {}, [])
+    assert done.status == "completed"
+
+
+# Its own options in a headless run: its other data files as its auxiliary datasets (three),
+# the Library's documents attached to its thread, its custom prompts file from the working
+# copy (prompts:), and the memory its web app builds, kept in its home and recalled here.
+def test_its_auxiliary_datasets_documents_prompts_and_memory(tmp_path, monkeypatch):
+    from adapters.bambooai_adapter import runner
+    from harness.entries import homes
+    from harness.entries.contract import RunContext
+
+    monkeypatch.setattr(homes, "home", lambda entry_id: tmp_path / "home" / entry_id)
+    assert runner.settings_of("prompts: p.yaml\nmode: deep\nWhy?") == {
+        "question": "Why?", "mode": "deep", "search": "haskap", "prompts": "p.yaml"}
+    e = registry.entries()["bambooai"]
+    ws, lib = tmp_path / "ws", tmp_path / "lib"
+    ws.mkdir()
+    lib.mkdir()
+    for n in ("a.csv", "b.csv", "c.parquet", "d.json", "e.csv"):
+        (ws / n).write_text("x,y\na,1\n")
+    (ws / "p.yaml").write_text("{}\n")
+    (lib / "notes.md").write_text("# Notes\n")
+    (lib / "photo.png").write_bytes(b"\x89PNG")
+    task = tmp_path / "task.md"
+
+    def plan(text):
+        task.write_text(text)
+        return runner.RUNNER.prepare(RunContext(
+            entry=e, entry_point=e.manifest.entry_points[0], install_dir=tmp_path / "inst",
+            workspace=ws, outputs_dir=tmp_path / "out", scratch=tmp_path / "scratch",
+            inputs={"task": task, "library": lib}, connection="openrouter",
+            model="openrouter/qwen/qwen3-coder", proxy_port=broker.PROXY_PORT,
+            proxy_token="hx-grant"))
+
+    argv = list(plan("prompts: p.yaml\nMean of y?").argv)
+    assert argv[argv.index("--data") + 1] == str(ws / "a.csv")
+    aux = [argv[i + 1] for i, a in enumerate(argv) if a == "--auxiliary"]
+    assert aux == [str(ws / n) for n in ("b.csv", "c.parquet", "d.json")]
+    assert [argv[i + 1] for i, a in enumerate(argv) if a == "--document"] == [
+        str(lib / "notes.md")]
+    assert argv[argv.index("--prompts") + 1] == str(ws / "p.yaml")
+    memory = Path(argv[argv.index("--memory") + 1])
+    assert memory == tmp_path / "home" / "bambooai" / "bambooai" / "memory" / "local" / \
+        "memory_pack.yaml"
+    with pytest.raises(ValueError, match="not a file of the working copy"):
+        plan("prompts: ../task.md\nMean of y?")

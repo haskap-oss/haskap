@@ -1,7 +1,8 @@
 <!-- adapters/claude_seo_adapter/brief.md
 Purpose: What claude-seo's host is told before the task: a page through Haskap's fetch tool
   and its checks on the saved page, or a site audit whose scripts crawl through Haskap's
-  public-web way out; its own Python; what is skipped; and where the report goes. {source} and {outputs} are filled in per run; this comment is left out.
+  public-web way out; its own Python and browser; its services on the person's accounts; and
+  where the report goes. {source} and {outputs} are filled in per run; this comment is left out.
 Used by: harness.entries.packs.brief (manifest pack.brief). -->
 # How claude-seo runs here
 
@@ -21,14 +22,26 @@ would set itself up from the network). Run its scripts as `python3 {source}/scri
   robots and sitemap checks): use them, not the `fetch` tool, for an audit. Every
   connection goes through Haskap's way out, which
   admits public addresses on ports 80 and 443 only and counts each against this run's web
-  limit, so keep the crawl small (at most 20 pages unless the task says otherwise). Run its
-  specialists inline, one after another: there are no sub-agents here. Run its scripts
+  limit, so keep the crawl small (at most 20 pages unless the task says otherwise). Its
+  specialist agents are here (seo-technical, seo-content, seo-visual...): hand each its part
+  as the skill says. Run its scripts
   with `env -u HTTPS_PROXY -u https_proxy -u HTTP_PROXY -u http_proxy python3 ...`: they
   refuse a proxy at a loopback address, and need none here.
 
-Either way, **skip what needs another service or a browser**: Google (PageSpeed, CrUX, Search
-Console, Analytics), DataForSEO, Moz, Bing, maps, image generation, screenshots and
-rendering. Say in the report what was not checked and why.
+Every one of its skills is offered (`seo` routes to them). Its browser works: Playwright and
+the pinned Chrome Headless Shell are installed (screenshots, rendering, visual checks with
+`capture_screenshot.py` and the like). Its services work on the person's own accounts,
+connected on claude-seo's page, their keys already in your environment under the variables
+its scripts read: DataForSEO (`DATAFORSEO_USERNAME`, `DATAFORSEO_PASSWORD`), Moz
+(`MOZ_API_KEY`), Bing Webmaster (`BING_WEBMASTER_API_KEY`), Keywords Everywhere
+(`KEYWORDSEVERYWHERE_API_KEY`), Matomo (`MATOMO_URL`, `MATOMO_TOKEN`), IndexNow
+(`INDEXNOW_KEY`), Google's API key (`GOOGLE_API_KEY`: PageSpeed, CrUX) and a Google service
+account (`GOOGLE_APPLICATION_CREDENTIALS` names its file; `GA4_PROPERTY_ID`, `GSC_PROPERTY`).
+Two MCP servers are here too: `dataforseo` (DataForSEO's own, when the person connected
+DataForSEO: what seo-dataforseo and seo-maps' Tier 1 look for) and `banana` (seo-image-gen's
+extension, installed: its Gemini images go through Haskap's Gemini route, paid by the person's
+Gemini API key). Where one is not connected, do what its skill's free tier does and say in the
+report which account would add what. Never print or copy a key.
 
 Write the report to `{outputs}/report.md` (an audit's own files may also go in its audit
 folder in the working copy): every finding with its evidence (quote the page's own words where

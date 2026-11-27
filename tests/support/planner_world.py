@@ -129,7 +129,7 @@ PLANNER_TASK = {
     "done_when": ["total_pages([1, 2, 3], 2) == 2 in a regression test", "The suite passes."],
     "kill_criteria": ["the fix needs a change outside src/paginate.py"],
     "assumptions": ["an empty list has no pages", "per_page below 1 raises ValueError"],
-    "plan": [{"entry": "mini-swe-agent",
+    "plan": [{"entry": "mini-swe-agent", "entry_point": "solve",
               "does": "fix total_pages with ceiling division and add a regression test"}]}
 
 

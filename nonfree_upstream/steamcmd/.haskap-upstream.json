@@ -1,0 +1,18 @@
+{
+  "kind": "vendor-terms",
+  "repo": "https://raw.githubusercontent.com/OpenTermsArchive/contrib-versions/70b40b5ea16f152a30f852587da7a5057a2fd2ab/Steam/Terms%20of%20Service.md",
+  "commit": "",
+  "tag": "2026-09-10",
+  "licence": "LicenseRef-Steam-Subscriber-Agreement",
+  "imported": "2026-11-26",
+  "terms": {
+    "url": "https://raw.githubusercontent.com/OpenTermsArchive/contrib-versions/70b40b5ea16f152a30f852587da7a5057a2fd2ab/Steam/Terms%20of%20Service.md",
+    "extract": {
+      "whole": true
+    },
+    "file": "TERMS.txt",
+    "sha256": "c6608fe707e0d7fe8db0b7875091a3be928bbed296342181f97898afbe5a7c1f",
+    "date": "2026-09-10"
+  },
+  "tree_sha256": "870ebbb321f7c1742a486901af0c53d16ed317c3652925178c39299b5715a33a"
+}

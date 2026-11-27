@@ -4,15 +4,24 @@
 #   Hugging Face Hub 1.33.0 (the versions its SKILL.md was checked with), with matplotlib for its
 #   whole-slide maps. Its "wsi" extra's other package, pyvips, is not here: it is published only as
 #   source, and neither the skill nor deepspotm imports it (the skill tiles slides with histolab,
-#   envs/histolab.in). Compiled into requirements.lock:
-#     uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 \
+#   envs/histolab.in). PyTorch and torchvision are the PyTorch project's own CPU-only builds,
+#   named by their download address (no CUDA libraries), for x86-64 and for arm64. Compiled
+#   for each platform it runs on, PLATFORM x86_64-manylinux_2_28 and aarch64-manylinux_2_28 in
+#   turn:
+#     uv pip compile --python-version 3.12 --python-platform PLATFORM \
 #       --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-06 \
-#       requirements.in -o requirements.lock
+#       requirements.in -o PLATFORM.lock
+#   then merged into requirements.lock (Linux x86-64's lock exactly, the rest each with its
+#   platform's marker):
+#     python scripts/merge_locks.py -o requirements.lock \
+#       linux-x64=x86_64-manylinux_2_28.lock linux-arm64=aarch64-manylinux_2_28.lock
 #   Each other package the newest release two weeks before it was pinned, within its bounds;
 #   wheels only. Its weights are not here: they are gated (see the manifest).
 # Used by: maintainers, when a pin moves.
-torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.7.1%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl
-torchvision @ https://download-r2.pytorch.org/whl/cpu/torchvision-0.22.1%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl
+torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.7.1%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl ; sys_platform == "linux" and platform_machine == "x86_64"
+torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.7.1%2Bcpu-cp312-cp312-manylinux_2_28_aarch64.whl ; sys_platform == "linux" and platform_machine == "aarch64"
+torchvision @ https://download-r2.pytorch.org/whl/cpu/torchvision-0.22.1%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl ; sys_platform == "linux" and platform_machine == "x86_64"
+torchvision @ https://download-r2.pytorch.org/whl/cpu/torchvision-0.22.1-cp312-cp312-manylinux_2_28_aarch64.whl ; sys_platform == "linux" and platform_machine == "aarch64"
 deepspotm==1.0.0
 transformers==5.18.0
 peft==0.21.1

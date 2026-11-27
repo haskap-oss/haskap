@@ -6,25 +6,128 @@
 #   mutmut settings (its pyproject.toml or setup.cfg: which code to mutate, which tests).
 #   The project's tests run on mutmut's pinned pytest, in the entry's jail: no network, only
 #   the copy and the scratch writable, every program they start checked at the kernel, and
-#   the entry's memory and time limits. A project's own environment (.venv, Python 3.12) is
-#   added after mutmut's packages, read-only, for its tests' dependencies.
+#   the entry's memory and time limits. The project's own dependencies (what it declares, or
+#   its lockfile's pins) are installed for mutmut's Python first (adapters/_shared/
+#   project_deps.py: confined, registries only, kept in its home); a project's own environment
+#   (.venv, Python 3.12) is added after mutmut's packages too, read-only. A task's "mutants:"
+#   lines choose the mutants to run (their names, or patterns as mutmut's own run takes
+#   them), "workers: N" its test workers. Its own results (its mutants/ folder) are kept in
+#   its home for each working copy and given back to it at the next run, so it re-tests only
+#   what changed, as it does on the person's computer. Its badge (shields.io JSON) is written,
+#   and each surviving mutant's covering tests (its tests-for-mutant) are in the report.
+#   The "apply" entry point applies a mutant ("mutant: <name>", from the results kept) to the
+#   working copy, as mutmut apply does: a code change, checked like any other. The "browse"
+#   entry point runs `mutmut browse` (its Textual terminal UI) over the results kept, in a real
+#   terminal the pinned ttyd serves on the jail's loopback, opened from the run's page (Haskap's
+#   preview): its retests run there as they do in a terminal, their results kept again, and
+#   the mutants it applies are copied into the working copy when it ends.
 # Used by: harness.entries.run (loaded from this file as RUNNER).
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
+import re
 from pathlib import Path
 
-from adapters._shared import source_metadata
+from adapters._shared import project_deps, source_metadata
 from adapters._shared.project_copy import copy_project
 from harness.entries.contract import LaunchPlan, Outcome
 
 SHIM = Path(__file__).resolve().parent / "shim"
+APPLY = "apply"
+BROWSE = "browse"
+# Its browse terminal's port, on the jail's loopback.
+BROWSE_PORT = 7682
+# A mutant's name or pattern (src.calc.x_add__mutmut_1, calc.*).
+_MUTANT = re.compile(r"^[\w.*?\[\]-]{1,200}$")
+
+
+# Returns: {"mutants": [names or patterns], "workers": N or None, "mutant": a name or ""} from
+#   the task's "mutants:", "workers:" and "mutant:" lines.
+# Errors: ValueError for a name that is not one, or workers out of 1..64.
+def task_settings(ctx) -> dict:
+    task = (getattr(ctx, "inputs", None) or {}).get("task")
+    text = Path(task).read_text(encoding="utf-8") if task is not None else ""
+    out = {"mutants": [], "workers": None, "mutant": "", "show_killed": False}
+    for line in text.splitlines():
+        m = re.match(r"^\s*(mutants|workers|mutant|show-killed)\s*:\s*(.+?)\s*$", line,
+                     re.IGNORECASE)
+        if not m:
+            continue
+        key, value = m.group(1).lower(), m.group(2)
+        if key == "show-killed":
+            out["show_killed"] = value.lower() in ("on", "yes", "true")
+            continue
+        if key == "workers":
+            if not value.isdigit() or not 1 <= int(value) <= 64:
+                raise ValueError("workers: is a whole number from 1 to 64")
+            out["workers"] = int(value)
+            continue
+        names = value.replace(",", " ").split()
+        bad = [n for n in names if not _MUTANT.match(n)]
+        if bad:
+            raise ValueError(f"not a mutant's name or pattern: {bad[0]!r}")
+        if key == "mutant":
+            if len(names) != 1 or any(c in names[0] for c in "*?["):
+                raise ValueError("mutant: names one mutant (as its results list it)")
+            out["mutant"] = names[0]
+        else:
+            out["mutants"] += names
+    return out
+
+
+# Returns: The folder its results (mutants/) are kept in for ``ctx``'s working copy, in its home.
+def cache_dir(ctx) -> Path:
+    from harness.entries import homes
+
+    key = hashlib.sha256(os.path.realpath(ctx.workspace).encode()).hexdigest()[:16]
+    return homes.home(ctx.entry.id) / "results" / key
+
+
+# Returns: The pinned ttyd (its installation's bin/ttyd, kept read-only as a downloaded file
+#   is) as a program the jail can run: a copy in the run's scratch, executable.
+# Errors: ValueError where it is not installed (it is pinned for Linux, where a live preview
+#   runs).
+def runnable_ttyd(ctx) -> Path:
+    import shutil
+
+    pinned = ctx.install_dir / "bin" / "ttyd"
+    if not pinned.is_file():
+        raise ValueError("mutmut browse's terminal (ttyd) is pinned for Linux only, where a live "
+                         "preview runs")
+    ttyd = ctx.scratch / "bin" / "ttyd"
+    ttyd.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(pinned, ttyd)
+    ttyd.chmod(0o755)
+    return ttyd
+
+
 class _Runner:
 
     def prepare(self, ctx):
+        point = getattr(getattr(ctx, "entry_point", None), "id", "score")
+        settings = task_settings(ctx)
+        if point == APPLY and not settings["mutant"]:
+            raise ValueError("name the mutant to apply (a task line \"mutant: <name>\", as "
+                             "its results list it)")
+        cache = cache_dir(ctx)
+        if point in (APPLY, BROWSE) and not (cache / "mutants").is_dir():
+            raise ValueError("mutmut has no results for this working copy yet: run its score "
+                             "first, then " + ("apply one of its mutants" if point == APPLY
+                                               else "browse them"))
+        browse = {}
+        if point == BROWSE:
+            browse = {"ttyd": str(runnable_ttyd(ctx)), "port": BROWSE_PORT}
+        cache.mkdir(parents=True, exist_ok=True)
         project = copy_project(ctx.workspace, ctx.scratch / "project")
         python = ctx.install_dir / "venv" / "bin" / "python"
+        # The project's own dependencies, for mutmut's Python and the tests it runs.
+        deps = project_deps.install(ctx, python, project)
+        if deps.note:
+            (ctx.outputs_dir / "project-deps.txt").write_text(deps.note + "\n",
+                                                               encoding="utf-8")
         # It reads its own version from its package metadata, made here (it is not installed).
         meta = source_metadata.dist_info(ctx.scratch, "mutmut", ctx.entry.manifest.upstream.tag)
         paths = [str(SHIM), str(ctx.entry.source_dir / "src"), str(meta)]
@@ -36,17 +139,41 @@ class _Runner:
         home.mkdir(parents=True, exist_ok=True)
         env = {"HOME": str(home), "TMPDIR": str(ctx.scratch), "LANG": "C.UTF-8",
                "NO_COLOR": "1", "TERM": "dumb", "PYTHONPATH": ":".join(paths),
-               "PYTHONDONTWRITEBYTECODE": "1", "PATH": f"{python.parent}:/usr/bin:/bin"}
+               "PYTHONDONTWRITEBYTECODE": "1", "PATH": f"{python.parent}:/usr/bin:/bin",
+               "HASKAP_MUTMUT": json.dumps({**settings, "cache": str(cache),
+                                            "apply_to": str(ctx.workspace)
+                                            if point in (APPLY, BROWSE) else "",
+                                            "browse": browse})}
+        if point == BROWSE:
+            # A real terminal (ttyd gives its program TERM=xterm-256color as well).
+            env.update({"TERM": "xterm-256color", "COLORTERM": "truecolor"})
+            env.pop("NO_COLOR", None)
+        env.update(project_deps.env(deps, env["PYTHONPATH"]))
         from harness.entries import install
 
         root = install.interpreter_root(ctx.install_dir)
         argv = [str(python), "-m", "haskap_mutmut", str(project), str(ctx.outputs_dir)]
+        writes = (ctx.workspace,) if point in (APPLY, BROWSE) else ()
         return LaunchPlan(argv=tuple(argv), env=env, chdir=project,
-                          ro=(ctx.install_dir, ctx.workspace, ctx.entry.source_dir, SHIM,
-                              *((root,) if root else ())),
-                          rw=(ctx.outputs_dir, ctx.scratch))
+                          ro=(ctx.install_dir, *(() if writes else (ctx.workspace,)),
+                              ctx.entry.source_dir, SHIM, *((root,) if root else ()),
+                              *project_deps.ro(deps)),
+                          rw=(ctx.outputs_dir, ctx.scratch, cache, *writes))
 
     def interpret(self, ctx, returncode, outputs, problems):
+        if getattr(getattr(ctx, "entry_point", None), "id", "") == BROWSE:
+            if not problems and returncode in (0, -15, 143):
+                return Outcome(status="completed", outputs=outputs,
+                               detail="mutmut browse was closed; its results are kept, and any "
+                                      "mutant it applied is the change.")
+            return Outcome(status="failed", outputs=outputs, problems=problems,
+                           detail=f"mutmut browse exited with status {returncode}.")
+        if getattr(getattr(ctx, "entry_point", None), "id", "") == APPLY:
+            if returncode == 0 and not problems:
+                return Outcome(status="completed", outputs=outputs,
+                               detail="mutmut applied the mutant to the working copy.")
+            return Outcome(status="failed", outputs=outputs, problems=problems,
+                           detail=f"mutmut could not apply the mutant (status {returncode}).")
         if returncode != 0 or problems:
             # mutmut stops when the project's tests fail before any mutant is tried; what it
             # printed is in the run's log.

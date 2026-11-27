@@ -1,0 +1,12 @@
+# adapters/kimi_cli_adapter/requirements.in
+# Purpose: Kimi CLI 1.51.0: the project's own release wheel (the test suite checks it is
+#   catalog_upstream/kimi-cli byte for byte, with the web and visualiser pages its build adds),
+#   with its workspace packages' release wheels it pins (kosong 0.56.0, pykaos 0.9.0, each
+#   checked against packages/ of the pinned source too) and the dependency versions its own
+#   lockfile pins (constraints.txt). 1.51.0 is the last release that runs: 1.52.0, its
+#   archived package's final release, only prints a notice that it has moved to Kimi Code.
+#   uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 \
+#     --only-binary :all: --generate-hashes --no-header -c constraints.txt \
+#     --overrides overrides.txt requirements.in -o requirements.lock
+# Used by: maintainers, when the pin moves.
+kimi-cli==1.51.0

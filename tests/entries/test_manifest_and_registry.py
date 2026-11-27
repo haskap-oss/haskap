@@ -210,15 +210,13 @@ def test_a_listed_entry_without_a_shelf_is_refused(tmp_path):
     assert registry.load_one("echo-agent", tmp_path).manifest.shelf is None
 
 
-# Finance is not Haskap's: its four adapters are kept, unlisted, and still load by id.
-def test_the_finance_adapters_are_kept_but_not_listed():
-    from tests.support.unlisted import UNLISTED
-
-    listed = registry.listed()
-    for i in UNLISTED:
-        assert i not in listed
-        assert registry.get(i) is None
-        assert registry.load_one(i).manifest.id == i
+# No adapter is kept outside the catalog: every adapters/<id>_adapter folder is a listed entry
+# or a vendor program one needs (index.yaml requirements), and each loads with its shelf.
+def test_every_adapter_folder_is_in_the_catalog():
+    listed, needed = registry.listed(), registry.required()
+    folders = {d.name[:-len("_adapter")].replace("_", "-")
+               for d in (registry.root() / "adapters").glob("*_adapter") if d.is_dir()}
+    assert folders == set(listed) | set(needed), sorted(folders ^ (set(listed) | set(needed)))
     assert all(registry.get(i).manifest.shelf for i in listed)
 
 
@@ -281,3 +279,34 @@ def test_the_checkout_index_loads():
     # unchanged (the tree hash of each catalog_upstream/<id>).
     for e in registry.entries(registry.root()).values():
         assert e.source_refusal() == "", e.id
+
+
+# A release's Python environment holds its lockfile's packages; its pinned source is read where
+# it is, never installed as a package (godogen's first install of its asset-gen environment
+# failed so before this rule caught it at load time).
+def test_a_release_with_a_lockfile_reads_its_source_where_it_is():
+    release = {"method": "release", "program": "x/y", "lockfile": "requirements.lock",
+               "python": "3.12", "release": {"linux-x64": {
+                   "url": "https://a.example/x.zip", "sha256": "0" * 64, "unpack": "zip",
+                   "to": "x"}}}
+    with pytest.raises(ValueError, match="source_use: path"):
+        manifest.Install.model_validate(release)
+    assert manifest.Install.model_validate({**release, "source_use": "path"}).source_use == "path"
+
+
+# install.node_builds: a folder of the pinned source, built into the installation from the
+# adapter's own lockfile; only for a pip-venv entry, and naming what it makes.
+def test_a_node_build_is_inside_its_source_and_installation_and_names_what_it_makes():
+    from pydantic import ValidationError
+
+    from harness.entries.manifest import Install, NodeBuild
+
+    ok = {"source": "apps/ui", "to": "ui", "lockfile": "ui/package-lock.json",
+          "run": ["build"], "makes": ["dist/index.html"]}
+    assert NodeBuild(**ok).to == "ui"
+    for bad in ({"source": "../elsewhere"}, {"to": "/abs"}, {"lockfile": "ui/yarn.lock"},
+                {"run": []}, {"makes": []}, {"makes": ["../out"]}):
+        with pytest.raises(ValidationError):
+            NodeBuild(**{**ok, **bad})
+    with pytest.raises(ValidationError, match="pip-venv only"):
+        Install(method="npm-ci", lockfile="package-lock.json", node_builds=[ok])

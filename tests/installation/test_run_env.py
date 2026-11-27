@@ -379,6 +379,10 @@ REVIEWED = {
     # as a local launch's (harness.entries.broker: subprocess_env of the checked launch plus the
     # grant tokens); nothing of the machine's own environment is passed.
     ("harness/entries/remote_agent.py", "run"),
+    # The same agent's container daemon there: a fixed PATH and, when its run has a limit, only
+    # the user's bus variables (XDG_RUNTIME_DIR, DBUS_SESSION_BUS_ADDRESS) that systemd-run
+    # needs to make its scope; nothing else of the machine's environment.
+    ("harness/entries/remote_agent.py", "_start_daemon"),
     # The extracted agents' executors (standard library only: harness.host.extracted stages
     # them into the entry's jail, where nothing of Haskap's run_env can be imported). They run
     # the agent's commands, Codex's code-mode host, its apply_patch and its hooks as the

@@ -19,6 +19,10 @@
 #   process: each ``docker exec`` runs one checked command in a fresh bubblewrap jail on that
 #   overlay, so writes persist across execs and the entry can exec into a "running" container
 #   as it would a real one.
+#   On a machine (harness.entries.remote) the same engine runs there, started by the machine's
+#   agent (harness.entries.remote_agent) before the run's jail: its pinned images pulled there
+#   by digest into the entry's own image store (kept between its runs), its containers' way
+#   out and every exec's check the run's tunnels home, each exec in a systemd user scope there.
 # Used by: harness.entries.run / broker for an entry whose manifest declares the engine
 #   (sandbox.needs "container-engine"), and for a skill pack whose programs run on pinned
 #   images (pack.container_tools: its host asks through adapters/_shared/injail/
@@ -97,7 +101,8 @@ class Engine:
     def __init__(self, images: dict[str, str], work_root: Path, *,
                  way_out: tuple[Path, int] | None = None, risk=None, memory_mb: int = 2048,
                  emit=None, socket_dir: Path | None = None, binds=(), image_binds=None,
-                 covers=()) -> None:
+                 covers=(), socket_path: Path | None = None, forwarder: Path | None = None,
+                 scope_argv=None, env=None) -> None:
         import tempfile
 
         self.images = dict(images)
@@ -112,15 +117,31 @@ class Engine:
         self.image_binds = {str(k): [(Path(s), str(t), bool(r)) for s, t, r in v]
                             for k, v in (image_binds or {}).items()}
         self.covers = [tuple(str(a) for a in g) for g in covers]
+        # Settings every container is given after its image's (on a machine whose run holds
+        # placeholders for account keys: its TLS clients pointed at the run's authority, bound
+        # in by ``binds``: harness.entries.intercept), an exec's own over them.
+        self.env = {str(k): str(v) for k, v in (env or {}).items()}
         self.work_root = Path(work_root)
         self.work_root.mkdir(parents=True, exist_ok=True)
         self.way_out, self.risk = way_out, risk
         self.memory_mb, self.emit = memory_mb, (emit or (lambda _e: None))
+        # On a machine (harness.entries.remote_agent): the in-jail forwarder's copy there, and
+        # the command prefix that holds an exec to its memory limit in a systemd user scope
+        # there ((memory_mb, unit) -> argv); a ``memory_mb`` of 0 sets no scope (the limit is
+        # held by the Incus instance the run is in). None here: broker.FORWARDER and
+        # harness.runtime.memory_limit.argv.
+        self.forwarder, self.scope_argv = forwarder, scope_argv
         # The socket goes in a short-pathed folder of its own (an AF_UNIX path must be under
-        # ~108 characters), apart from the overlays, which can be anywhere.
-        self._dir = Path(tempfile.mkdtemp(prefix="hce-", dir=socket_dir))
+        # ~108 characters), apart from the overlays, which can be anywhere; on a machine at
+        # the path its run's jail binds (``socket_path``, its folder the engine's own).
+        if socket_path is not None:
+            self._dir = Path(socket_path).parent
+            self._dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+            self.path = Path(socket_path)
+        else:
+            self._dir = Path(tempfile.mkdtemp(prefix="hce-", dir=socket_dir))
+            self.path = self._dir / "d.sock"
         os.chmod(self._dir, 0o700)
-        self.path = self._dir / "d.sock"
         self._srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self._srv.bind(str(self.path))
         os.chmod(self.path, 0o600)
@@ -387,7 +408,7 @@ class Engine:
     # its own and reaches only the run's single way out.
 
     def _start(self, c: _Container) -> None:
-        if memory_limit.problem():
+        if self.memory_mb and self.scope_argv is None and memory_limit.problem():
             raise EngineError(500, f"a container needs a memory limit: {memory_limit.problem()}")
         if container.problem():
             raise EngineError(500, f"containers cannot run here: {container.problem()}")
@@ -427,6 +448,8 @@ class Engine:
                 *jail.tmpfs(Path(os.path.expanduser("~"))), *jail.setenv("HOME", "/root")]
         for k, v in container.image_env(c.image_env).items():
             base += [*jail.setenv(k, v)]
+        for k, v in self.env.items():
+            base += [*jail.setenv(k, v)]
         for k, v in env.items():
             base += [*jail.setenv(k, v)]
         # Its /tmp is kept from one exec to the next, as a container's is (Strix puts a program
@@ -443,8 +466,9 @@ class Engine:
         # that same image binary.
         if self.way_out is not None:
             sock, port = self.way_out
-            fwd = jail.Forward(socket=sock, forwarder=container_forwarder(), port=port,
-                              python=_host_python(), inside="/run/haskap-proxy.sock")
+            fwd = jail.Forward(socket=sock, forwarder=self.forwarder or container_forwarder(),
+                               port=port, python=_host_python(),
+                               inside="/run/haskap-proxy.sock")
             base += [*fwd.mounts()]
             run = root.through_host(fwd.wrap(list(argv)))
         else:
@@ -499,9 +523,11 @@ class Engine:
             _write_frame(conn, _STDERR, (exc.message + "\n").encode())
             return 126
         unit = memory_limit.unit_name(f"exec-{c.cid[:6]}")
-        watch = memory_limit.Watch(unit, self.memory_mb)
+        watch = memory_limit.Watch(unit, self.memory_mb) if self.memory_mb else None
+        scope = ((self.scope_argv or memory_limit.argv)(self.memory_mb, unit)
+                 if self.memory_mb else [])
         try:
-            p = subprocess.Popen([*memory_limit.argv(self.memory_mb, unit), *argv],
+            p = subprocess.Popen([*scope, *argv],
                                  # Nothing of this process's environment: the jail's own pid
                                  # 1 keeps what it was started with, where a command in the
                                  # container could read it.
@@ -515,7 +541,9 @@ class Engine:
         c.exec_procs.append(p)
 
         def pump(pipe, stream: int) -> None:
-            for chunk in iter(lambda: pipe.read(1 << 15), b""):
+            # (What is there now, at most 32 KiB, so an interactive program's output is sent on
+            # as it comes, not held until a block fills.)
+            for chunk in iter(lambda: pipe.read1(1 << 15), b""):
                 _write_frame(conn, stream, chunk)
 
         threads = [threading.Thread(target=pump, args=(p.stdout, _STDOUT), daemon=True),
@@ -525,7 +553,7 @@ class Engine:
         code = p.wait()
         for t in threads:
             t.join(timeout=5)
-        info = watch.ended()
+        info = watch.ended() if watch is not None else {}
         if info.get("oom"):
             self.emit({"event": "adapter_control", "control": "container_oom", "id": c.cid,
                        "limit_mb": self.memory_mb})

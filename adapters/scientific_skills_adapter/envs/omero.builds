@@ -1,0 +1,7 @@
+# adapters/scientific_skills_adapter/envs/omero.builds
+# Purpose: omero-integration's ZeroC IcePy 3.6.5 (the Ice 3.6 OMERO 5.6 supports; 3.7 is
+#   unsupported), which PyPI publishes only as source: Glencoe Software's prebuilt wheel for
+#   CPython 3.12 on Linux x86-64 (glencoesoftware/zeroc-ice-py-linux-x86_64, release 20261109),
+#   by GitHub's sha256 of the release asset, installed as it is (nothing is built).
+# Used by: adapters/scientific_skills_adapter/manifest.yaml (install.environments omero).
+https://github.com/glencoesoftware/zeroc-ice-py-linux-x86_64/releases/download/20261109/zeroc_ice-3.6.5-cp312-cp312-manylinux_2_28_x86_64.whl --hash=sha256:f8f0ff791b838ee6ea467d45db7ee38bc86b3952c04f840fe2d39e22e19ccade

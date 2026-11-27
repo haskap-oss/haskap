@@ -1,0 +1,13 @@
+# adapters/bambooai_adapter/source-builds.txt
+# Purpose: Its dependencies published only as source (overrides.txt keeps them out of the
+#   wheel lock), each PyPI's archive by its sha256, built into a wheel in the install's jail
+#   with no network and installed into its environment (install.source_builds,
+#   harness.entries.py_source_build); their build requirements are in build-requirements.lock.
+#   All three are newspaper3k's, which its web reader (bambooai's newspaper3k articles) uses:
+#   * tinysegmenter 0.3 (New BSD): its Japanese word segmenter, pinned by newspaper3k;
+#   * feedfinder2 0.0.4 (MIT): its feed discovery;
+#   * jieba3k 0.35.1 (MIT): its Chinese word segmenter.
+# Used by: adapters/bambooai_adapter/manifest.yaml (install.source_builds).
+https://files.pythonhosted.org/packages/17/82/86982e4b6d16e4febc79c2a1d68ee3b707e8a020c5d2bc4af8052d0f136a/tinysegmenter-0.3.tar.gz --hash=sha256:ed1f6d2e806a4758a73be589754384cbadadc7e1a414c81a166fc9adf2d40c6d
+https://files.pythonhosted.org/packages/35/82/1251fefec3bb4b03fd966c7e7f7a41c9fc2bb00d823a34c13f847fd61406/feedfinder2-0.0.4.tar.gz --hash=sha256:3701ee01a6c85f8b865a049c30ba0b4608858c803fe8e30d1d289fdbe89d0efe
+https://files.pythonhosted.org/packages/a9/cb/2c8332bcdc14d33b0bedd18ae0a4981a069c3513e445120da3c3f23a8aaa/jieba3k-0.35.1.zip --hash=sha256:980a4f2636b778d312518066be90c7697d410dd5a472385f5afced71a2db1c10

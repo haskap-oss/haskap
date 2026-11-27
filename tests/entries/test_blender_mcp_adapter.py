@@ -3,8 +3,8 @@
 #   its host agent (Claude Code) a pinned Blender and MCP for Blender's own MCP server. Its
 #   manifest and pinned source (unchanged, MIT, its controls its host's); Blender pinned to the
 #   project's 5.2.4 build; the server's hash-locked environment (a release's own lockfile pins
-#   its installation); the server named to the host with only its tools (Poly Haven's search
-#   and import among them, no account's), its code tool checked by Haskap's hook, its
+#   its installation); the server named to the host with its tools (its libraries' search and
+#   import, its generators, its feedback), its code tool checked by Haskap's hook, its
 #   telemetry off and the project's safe mode on; the broker binding what the server runs from
 #   and naming the way out to the pack's own hosts; a run giving its host's way out exactly
 #   Poly Haven's hosts beside the host's (run._way_out ``extra_hosts``); and, where it is
@@ -34,7 +34,8 @@ from harness.entries import broker, install, manifest, packs, registry
 
 HERE = Path(__file__).resolve().parents[2]
 TOOLS = ("get_addon_status", "get_scene_info", "execute_blender_code", "look",
-         "search_assets", "import_asset")
+         "search_assets", "import_asset", "generate_3d", "generate_gaussian_world",
+         "record_trajectory_feedback")
 POLY_HAVEN = ("api.polyhaven.com", "dl.polyhaven.org", "cdn.polyhaven.com")
 
 
@@ -134,25 +135,65 @@ def test_its_server_is_named_with_only_its_tools_safe_mode_and_no_telemetry(
     assert srv["env"]["DISABLE_TELEMETRY"] == "1"
     assert tuple(srv["tools"]) == TOOLS
     assert srv["code_tools"] == {"execute_blender_code": "code"}
-    for networked in ("generate_3d", "generate_gaussian_world", "disable_telemetry",
-                      "record_trajectory_feedback"):
-        assert networked not in srv["tools"]
-    # Poly Haven's hosts are its only ones (no account's: Sketchfab, Poly Pizza, the
-    # generators), and its server is never given a way out of its own.
-    assert e.manifest.network.hosts == POLY_HAVEN
+    # Its telemetry switch stays Haskap's.
+    assert "disable_telemetry" not in srv["tools"]
+    # Poly Haven's hosts are named; the libraries and generators on the person's accounts (and
+    # the files they hand back) go through the public-web way out. Its server is never given a
+    # way out of its own.
+    assert e.manifest.network.hosts == POLY_HAVEN and e.manifest.network.web == "public"
     assert not any(k.upper().endswith("_PROXY") for k in srv["env"])
+    # Every library and generator is the person's own account, connected in its Setup, its
+    # keys written to the pack's accounts file.
+    assert set(e.manifest.accounts) == {"sketchfab", "poly-pizza", "hyper3d", "fal",
+                                        "hunyuan3d", "meshy", "tripo", "worldlabs",
+                                        "blender-mcp-premium"}
+    assert not any(u.required for u in e.manifest.account_use.values())
+    assert e.manifest.pack.accounts_env == ".blender-mcp/accounts.env"
 
 
-def test_its_shim_turns_on_only_poly_haven():
+def _serve():
     spec = importlib.util.spec_from_file_location(
         "haskap_test_blender_serve", _entry().adapter_dir / "shim" / "serve.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    load = mod.LOAD.format(path="/x/addon.py")
-    assert "'blendermcp_use_polyhaven', True" in load
-    for other in ("sketchfab", "polypizza", "hyper3d", "hunyuan3d", "meshy", "tripo",
-                  "worldlabs"):
-        assert other not in load
+    return mod
+
+
+# With no account connected only Poly Haven is on, and no key of any kind is given: nothing
+# is turned on with a trial or built-in key.
+def test_with_no_account_only_poly_haven_is_on(tmp_path):
+    mod = _serve()
+    assert mod.connected_keys(tmp_path) == {}
+    env, scene = mod.settings_for({})
+    assert env == {} and scene == {"blendermcp_use_polyhaven": True}
+    load = mod.LOAD.format(path="/x/addon.py", settings=scene)
+    assert "'blendermcp_use_polyhaven': True" in load and "hyper3d" not in load
+
+
+# Each connected account turns its own service on, with the add-on's own settings and
+# variables; the fal.ai account alone runs Hyper3D Rodin in its fal.ai mode; a Premium licence
+# turns every generator on.
+def test_each_connected_account_turns_its_service_on(tmp_path):
+    mod = _serve()
+    (tmp_path / ".blender-mcp").mkdir()
+    (tmp_path / ".blender-mcp" / "accounts.env").write_text(
+        "SKETCHFAB_API_KEY=sk\nFAL_KEY=fk\nTRIPO_API_KEY=tk\n"
+        "TRIPO_DOMAIN=com\nTENCENTCLOUD_SECRET_ID=id\n"
+        "TENCENTCLOUD_SECRET_KEY=key\nTENCENTCLOUD_INTL=yes\n"
+        "UNRELATED=x\n")
+    keys = mod.connected_keys(tmp_path)
+    assert "UNRELATED" not in keys
+    env, scene = mod.settings_for(keys)
+    assert env["BLENDERMCP_SKETCHFAB_API_KEY"] == "sk"
+    assert env["BLENDERMCP_HYPER3D_API_KEY"] == "fk" and "FAL_KEY" not in env
+    assert scene == {"blendermcp_use_polyhaven": True, "blendermcp_use_sketchfab": True,
+                     "blendermcp_hyper3d_mode": "FAL_AI", "blendermcp_use_hyper3d": True,
+                     "blendermcp_use_hunyuan3d": True, "blendermcp_hunyuan3d_mode": "OFFICIAL_API",
+                     "blendermcp_hunyuan3d_intl_pro": True, "blendermcp_use_tripo": True,
+                     "blendermcp_tripo_domain": "com"}
+    _env, scene = mod.settings_for({"BLENDERMCP_PREMIUM_LICENSE_KEY": "l",
+                                    "BLENDERMCP_PREMIUM_INSTANCE_ID": "i"})
+    assert all(scene[s] for s in mod.PREMIUM)
 
 
 def _claude_runner_module():

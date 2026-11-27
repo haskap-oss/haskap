@@ -1,0 +1,7 @@
+# adapters/scientific_skills_adapter/envs/pufferlib-build.in
+# Purpose: The build requirements of pufferlib.builds (PufferLib's pyproject: setuptools, wheel, Cython, NumPy and PyTorch, the last two from pufferlib.lock), installed only into the copy of the environment its builds run in.
+#   Compiled: uv pip compile ... -c pufferlib.lock pufferlib-build.in -o pufferlib-build.lock
+# Used by: maintainers, when a pin moves.
+setuptools
+wheel
+cython

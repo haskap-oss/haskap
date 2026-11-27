@@ -49,7 +49,7 @@ def due(now: float | None = None) -> list[tuple]:
         if point is None or not e.manifest.sandbox.home:
             continue
         s = setup.setup_of(e)
-        if s is None:
+        if s is None or not s.get("installed"):
             continue
         jobs = [j for j in s["schedules"] if j.get("enabled")
                 and (_when(j.get("next")) or float("inf")) <= now]

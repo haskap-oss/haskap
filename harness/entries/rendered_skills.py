@@ -2,16 +2,22 @@
 # Purpose: The skills an orchestrator writes for its own agents as it runs, checked and
 #   offered by Haskap (AI-Scientist-v3 renders its pinned skills, with the run's paths and
 #   data, into each agent call's folder as .claude/skills/<name>/SKILL.md). Before each Claude
-#   Code call the orchestrator makes, the wrapper Haskap wrote for it
+#   Code, Codex or OpenCode call the orchestrator makes (.codex/skills, .opencode/skills for
+#   those), the wrapper Haskap wrote for it
 #   (adapters/_shared/host_agents.py, ``rendered_skills``) sends the call folder's skills here
 #   (adapters/_shared/injail/skills_client.py, over a socket bound into the jail). Haskap
 #   checks every skill, records each file with its sha256 (offered-skills.jsonl in the run's
-#   folder), and only then are they offered to that call, through --plugin-dir:
+#   folder), and only then are they offered to that call: Claude Code's by --plugin-dir,
+#   Codex's as the call's home ($HOME/.agents/skills), OpenCode's by a configuration of the
+#   call's own naming them and allowing only them:
 #   * on this computer Haskap writes the checked copy itself into a folder its jail sees
 #     read-only (the LaunchPlan's sealed ``offered_skills``), so the agent can change none;
 #   * on a machine, where Haskap cannot write into the jail, the client writes exactly
 #     the checked bytes into a folder of the call's own, made read-only, after Haskap checked
-#     and recorded them.
+#     and recorded them;
+#   * from a container the orchestrator started on Haskap's container daemon (its call
+#     folder is the container's /workspace, no path here), the client sends the skills' files
+#     and Haskap checks, records and writes its copy from those, as on this computer.
 #   A skill that would change a control stops the call (the wrapper exits without starting
 #   the agent): front matter naming hooks, tools (allowed-tools), a model, an agent or a
 #   forked context; inline shell (`!`command``) in its text; a link, a special file, or more
@@ -47,7 +53,10 @@ MAX_FILE = 4 * 1024 * 1024
 MAX_REQUEST = 64 * 1024 * 1024
 # The front matter a skill may have: words for the agent, never a control.
 ALLOWED_KEYS = frozenset({"name", "description", "license", "metadata", "version",
-                          "compatibility", "argument-hint", "when_to_use", "when-to-use"})
+                          "compatibility", "argument-hint", "when_to_use", "when-to-use",
+                          # (Who may invoke it: the person alone, or the model too; spec-kit's
+                          # skills set them. Neither changes a control.)
+                          "user-invocable", "disable-model-invocation"})
 _NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$")
 # Claude Code's inline shell in a skill's text: `!`command`` (and its fenced form, ```!).
 _INLINE_SHELL = re.compile(r"!`[^`\n]+`|^```!", re.MULTILINE)
@@ -152,12 +161,32 @@ def write_plugin(dest: Path, skills: dict[str, dict[str, bytes]], *,
             fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
             with os.fdopen(fd, "wb") as f:
                 f.write(data)
+    # The same skills where Codex reads a home's skills ($HOME/.agents/skills), in a home of
+    # their own beside this folder (<dest>.codex): its wrapper gives the call that folder as its
+    # home (adapters/_shared/host_agents.py). Not inside this one: Codex names each skill under
+    # a plugin manifest above its folder ("rendered:<name>"), and finds a skill a message names
+    # ($speckit-constitution) only by its own name.
+    home = codex_home(dest)
+    for name, files in skills.items():
+        for rel, data in files.items():
+            target = home / ".agents" / "skills" / name / Path(*PurePosixPath(rel).parts)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+            with os.fdopen(fd, "wb") as f:
+                f.write(data)
+    (home / ".agents" / "skills").mkdir(parents=True, exist_ok=True)
     if read_only:
-        for here, _dirs, names in os.walk(dest, topdown=False):
-            for n in names:
-                os.chmod(Path(here) / n, 0o444)
-            os.chmod(here, 0o555)
+        for top in (dest, home):
+            for here, _dirs, names in os.walk(top, topdown=False):
+                for n in names:
+                    os.chmod(Path(here) / n, 0o444)
+                os.chmod(here, 0o555)
     return dest
+
+
+# Returns: The home Codex is given for the checked copy at ``dest`` (write_plugin).
+def codex_home(dest: Path) -> Path:
+    return Path(f"{Path(dest)}.codex")
 
 
 # The service for one entry run (see the module header). ``roots`` are the folders a call's
@@ -180,12 +209,10 @@ class SkillService:
         self._closed = threading.Event()
 
     def start(self) -> SkillService:
+        from harness.runtime.sock_compat import bind_private
+
         srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        old = os.umask(0o177)
-        try:
-            srv.bind(str(self.path))
-        finally:
-            os.umask(old)
+        bind_private(srv, str(self.path))
         srv.listen(16)
         self._srv = srv
         threading.Thread(target=self._accept, daemon=True, name="skill-service").start()
@@ -232,9 +259,11 @@ class SkillService:
             req = json.loads(raw or b"{}")
             cwd = str(req.get("cwd") or "") if isinstance(req, dict) else ""
             folder = str(req.get("folder") or ".claude/skills")
-            if self.offered is not None:
+            if self.offered is not None and "skills" not in req:
                 skills = read_skills(self._inside(cwd) / folder)
             else:
+                # Sent by the client: from a machine, or from a container of the run's own
+                # whose call folder (its /workspace) is not a path here. Checked the same.
                 skills = {str(n): {str(p): base64.b64decode(str(b)) for p, b in fs.items()}
                           for n, fs in (req.get("skills") or {}).items()}
             for name, files in skills.items():
@@ -248,7 +277,8 @@ class SkillService:
                                                        for p, b in fs.items()}
                                                 for name, fs in skills.items()}}
             dest = write_plugin(self.offered / f"call-{n}", skills)
-            return {"call": n, "plugin": str(dest), "skills": sorted(skills)}
+            return {"call": n, "plugin": str(dest), "codex_home": str(codex_home(dest)),
+                    "skills": sorted(skills)}
         except Refused as exc:
             self.refusals.append(str(exc))
             self._record(0, "", {}, refused=str(exc))

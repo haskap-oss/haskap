@@ -12,21 +12,31 @@
 # pinned source, pack.workdir), in a folder git ignores, so none of it is in the change; a
 # project's own files are never replaced. project.yaml, the brief, the game and its documents are
 # the project's and are kept.
-# Its settings.json is left out, as Haskap gives a run no project settings: its permission rules
-# are Haskap's checks' to make, and its 15 hooks (warnings on commits, writes and reads, session
-# notes, an agent log) are off on every host. They only warn, but for two: whole reads of very long
-# design documents and commits of unreadable data files, which the brief states instead.
+# Its settings.json's permission rules are left out, as Haskap gives a run no project settings
+# (they are Haskap's checks' to make); its 15 hooks (warnings on commits, writes and reads, session
+# notes, an agent log, its two refusals: whole reads of very long design documents and commits of
+# unreadable data files) run on Claude Code as a plugin's hooks (pack.plugin hooks_settings: its
+# shipped .claude/hooks scripts, each command checked first).
 # Its 49 agents are given on every host (pack.plugin everywhere): Claude Code's as a plugin's
 # sub-agents, Codex's as agent roles and OpenCode's as sub-agents, each on the run's model
 # whatever it names, with only fewer tools than the run.
-# 73 of its 78 skills are offered. Not offered: changelog, help and settings (old names that only point
-# to their new ones), and skill-test and skill-improve (they test and rewrite the template
-# itself). Five are started by a person (disable-model-invocation): the brief names their files.
+# 75 of its 78 skills are offered (skill-test and skill-improve test and improve the skills of
+# the working copy's .claude/, a copy of this template the person keeps). Not offered:
+# changelog, help and settings (old names that only point to their new ones). Five are started by a person (disable-model-invocation): the brief names their files.
 # Its browser is the pinned Chrome Headless Shell 156 (its page-shot.sh finds it on the PATH), its
 # Node 24.21.0 Haskap's pin, for its one-shot checks, three.js bundling and web projects, whose
 # packages come from npm's registry at exact versions its own scripts and lockfiles name
 # (network.hosts), checked as any change's dependencies are. Its update check is off (CI).
-# Godot projects use Game Dev Skills' Godot where the person installed it (pack.companions).
+# Godot projects use Game Dev Skills' Godot where the person installed it (pack.companions), and
+# its Steam deploy step (`steamcmd +run_app_build`, which its hooks and release skills name) uses
+# the catalog's SteamCMD entry's steamcmd where the person installed it and accepted Valve's
+# Steam Subscriber Agreement (non-free; pack.companions), with the Steam folder that entry keeps
+# the person's Steam sign-in in, reaching Steam's servers through the public-web way out
+# (network.web). Its Unity projects are compiled, tested and built through the catalog's Unity
+# CLI entry with the person's own Unity editors (Unity's terms let an agent use Unity only
+# through the Unity CLI), and its Unreal projects with the person's own Unreal Engine through
+# the catalog's Unreal Engine entry (Epic's EULA), each where the person installed it, accepted
+# its terms and named its folder (non-free; pack.companions, pack.own_programs).
 schema: 1
 id: claude-code-game-studios
 name: Claude Code Game Studios
@@ -77,7 +87,10 @@ install:
       to: node
       strip: 1
   program: node/bin/node
-  # Chrome Headless Shell 156.0.8078.4 (the other entries' pin), which plays and pictures games.
+  # Chrome Headless Shell 156.0.8078.4 (the other entries' pin), which plays and pictures games;
+  # and butler 15.32.0 (MIT, itchio/butler v15.32.0), itch.io's upload tool its share-link
+  # doc uses to put a build on the person's itch.io page, from itch.io's own builds
+  # (broth.itch.zone, each archive by its sha256).
   extra:
     linux-x64:
       - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/linux64/chrome-headless-shell-linux64.zip
@@ -85,24 +98,36 @@ install:
         unpack: zip
         to: browser
         strip: 1
+      - {url: https://broth.itch.zone/butler/linux-amd64/15.32.0/archive/default,
+         sha256: 2335971394ef6596f95ded0833e85ee28755e13761716ef4c91d6b11f69162f5,
+         size: 10734695, unpack: zip, to: butler}
     linux-arm64:
       - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/linux-arm64/chrome-headless-shell-linux-arm64.zip
         sha256: 81ab9d4d3c301dc5fdfb6c541b9e6632b16fc819a6a854460f40a76fe2b2c476
         unpack: zip
         to: browser
         strip: 1
+      - {url: https://broth.itch.zone/butler/linux-arm64/15.32.0/archive/default,
+         sha256: 4f2da37785fd9cbc15052427490e4e4f5cd735a019f21554d6273fa9a3490152,
+         size: 9894472, unpack: zip, to: butler}
     darwin-x64:
       - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/mac-x64/chrome-headless-shell-mac-x64.zip
         sha256: 8a9e4a32ba5b1a796f8b16d01896e355cf6662544d9743296394fd999d782331
         unpack: zip
         to: browser
         strip: 1
+      - {url: https://broth.itch.zone/butler/darwin-amd64/15.32.0/archive/default,
+         sha256: a92947c9556c9bfb0cc9bdc3814f342b30e0ee7269efc418658894a916ca9584,
+         size: 10981715, unpack: zip, to: butler}
     darwin-arm64:
       - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/mac-arm64/chrome-headless-shell-mac-arm64.zip
         sha256: 94e4337b70cbc5638f0935fbc46b9f242bc7416f657e3fbe924baf348404b53d
         unpack: zip
         to: browser
         strip: 1
+      - {url: https://broth.itch.zone/butler/darwin-arm64/15.32.0/archive/default,
+         sha256: f1c460f08c02686b49f8da74344e5578ece9ea1a8bae1779445b5d98e0a794b3,
+         size: 10041882, unpack: zip, to: butler}
 pack:
   # Claude Code first: it is the Claude plan's own client; Codex is the ChatGPT plan's.
   hosts: [claude-code, codex, opencode]
@@ -113,6 +138,7 @@ pack:
     npm: node/bin/npm
     npx: node/bin/npx
     chrome-headless-shell: browser/chrome-headless-shell
+    butler: butler/butler
   # Its own documented switches: the browser its checks use is the pinned one (open.sh's
   # .claude/haskap-browser, which starts it without a sandbox inside the run's); no
   # update check (it is off when CI is set), no npm notices.
@@ -130,9 +156,14 @@ pack:
   plugin:
     agents: .claude/agents
     everywhere: true
-  companions: [gamedev-skills]
+    hooks: .claude/hooks
+    hooks_settings: .claude/settings.json
+  companions: [gamedev-skills, steamcmd, unity-cli, unreal-engine]
   companion_uses:
     gamedev-skills: Godot games
+    steamcmd: Steam uploads
+    unity-cli: Unity work
+    unreal-engine: Unreal Engine work
   skills:
     - {name: adopt, path: .claude/skills/adopt, risk: R1}
     - {name: architecture-decision, path: .claude/skills/architecture-decision, risk: R1}
@@ -160,10 +191,7 @@ pack:
     - {name: gate-check, path: .claude/skills/gate-check, risk: R1}
     - {name: hotfix, path: .claude/skills/hotfix, risk: R1}
     - {name: launch-checklist, path: .claude/skills/launch-checklist, risk: R1}
-    - name: localize
-      path: .claude/skills/localize
-      risk: R1
-      note: "Its recording and translation services need your own accounts, which a run does not have: it prepares the files."
+    - {name: localize, path: .claude/skills/localize, risk: R1}
     - {name: map-systems, path: .claude/skills/map-systems, risk: R0}
     - {name: milestone-review, path: .claude/skills/milestone-review, risk: R0}
     - {name: next-step, path: .claude/skills/next-step, risk: R1}
@@ -172,6 +200,10 @@ pack:
     - {name: perf-profile, path: .claude/skills/perf-profile, risk: R1}
     - {name: playtest-report, path: .claude/skills/playtest-report, risk: R0}
     - {name: project-settings, path: .claude/skills/project-settings, risk: R1}
+    # Its own maintenance skills: they test and improve the skills and agents of the working
+    # copy's .claude/ (a copy or fork of this studio template the person keeps).
+    - {name: skill-test, path: .claude/skills/skill-test, risk: R1}
+    - {name: skill-improve, path: .claude/skills/skill-improve, risk: R1}
     - {name: project-stage-detect, path: .claude/skills/project-stage-detect, risk: R1}
     - {name: propagate-design-change, path: .claude/skills/propagate-design-change, risk: R1}
     - {name: prototype, path: .claude/skills/prototype, risk: R1}
@@ -187,7 +219,7 @@ pack:
     - name: setup-engine
       path: .claude/skills/setup-engine
       risk: R1
-      note: "The web needs nothing more. Godot runs here when Game Dev Skills is installed; Unity and Unreal projects are written but not built here."
+      note: "The web needs nothing more. Godot runs here when Game Dev Skills is installed; Unity projects build through the Unity CLI entry with your own Unity editors, and Unreal projects with your own Unreal Engine through the Unreal Engine entry, once you install it and name its folder."
     - {name: smoke-check, path: .claude/skills/smoke-check, risk: R1}
     - {name: soak-test, path: .claude/skills/soak-test, risk: R1}
     - {name: sprint-plan, path: .claude/skills/sprint-plan, risk: R1}
@@ -265,7 +297,17 @@ network:
   search: none
   # three.js, esbuild and a web project's packages, at the exact versions its scripts and
   # lockfiles name.
-  hosts: [registry.npmjs.org]
+  # itch.io's API and its build storage, for butler's uploads to the person's own page (on
+  # their itch.io account, after they say yes).
+  hosts: [registry.npmjs.org, itch.io, api.itch.io, storage.googleapis.com]
+  # SteamCMD's own update downloads and Steam's servers (its connection managers and content
+  # servers, more hosts than a manifest names), where the SteamCMD entry is installed: through
+  # the public-web way out (public addresses on ports 80 and 443), each connection checked,
+  # recorded and counted.
+  web: public
+accounts: [itch-io]
+account_use:
+  itch-io: {why: "Upload your game's build to your own itch.io page with butler, after you say yes to each upload."}
 sandbox:
   workspace: rw
 compute:
@@ -276,12 +318,14 @@ compute:
   memory_mb: 4096
 notices:
   - >-
-    Its Claude Code hooks (warnings on commits, writes and reads, session notes) are off: they
-    are settings of a project opened in Claude Code, which Haskap gives no run. Its 49 agents and
-    its skills work on every host.
+    Its hooks (warnings on commits, writes and reads, session notes, an agent log) run on
+    Claude Code, each checked first; Codex and OpenCode have no hooks of this kind. Its 49 agents
+    and its skills work on every host.
   - >-
-    Unity and Unreal projects are designed and written but not built or run here. Publishing a
-    game (itch.io, Steam) is your own step.
+    Unity and Unreal projects are designed and written but not built or run here. With your
+    itch.io account connected, it can upload a build to your own itch.io page with butler,
+    after you say yes. With the SteamCMD entry installed, its steamcmd is given for its Steam
+    deploy step; uploading is done from that entry, where you sign in to Steam.
 # Delivered by its host's adapter, exactly as the host delivers them (checked by
 # tests/entries/test_skill_packs.py).
 controls:
@@ -298,6 +342,7 @@ risk:
     - Its skills run the scripts it bundles, a headless browser and the game it makes, in the sandbox; each command is checked first.
     - "A 3D or grown game installs packages from npm's registry, each connection recorded and each package checked as a change's dependencies are."
     - Its agents only ever have fewer tools than the run, on the run's model.
+    - "Where the SteamCMD entry is installed, its steamcmd runs Valve's own program (the Steam Subscriber Agreement), which updates itself from Valve's servers through the public-web way out; each connection is recorded and each command checked first."
 tests:
   offline: [tests/entries/test_skill_packs.py, tests/entries/test_game_studios_pack.py]
 # Its own steps, from its /prototype skill (catalog_upstream/claude-code-game-studios/.claude/skills/

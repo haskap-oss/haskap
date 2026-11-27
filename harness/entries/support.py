@@ -45,7 +45,7 @@ REHOST_PLANS = frozenset({"claude_sub", "chatgpt_sub", "kimi_sub", "glm_sub", "c
 # path. OpenRouter and a local model's server both speak only Chat Completions.
 TRANSLATED = frozenset({"openrouter", "local"})
 REHOST_PROTOCOLS = frozenset({"openai-chat", "litellm", "openai-responses",
-                              "anthropic-messages"})
+                              "anthropic-messages", "gemini"})
 # The plans an entry may use "natively", and the pinned toolchain that is the plan's own
 # official client: only an entry that IS that client may use the plan that way (its requests
 # relayed by Haskap's proxy with the plan's token, which never enters its jail:
@@ -57,13 +57,29 @@ NATIVE_CLIENTS = {"chatgpt_sub": "codex", "claude_sub": "claude-code"}
 # alone (harness.subscription.zai_gate: CONNECT on port 443, the TLS session the client's
 # own), with the client's own sign-in in its sandbox (manifest Sandbox.signin), because the
 # plan's rules let only that client hold or send its credential (docs/providers-policy.md,
-# Claude subscription through Claude Code: Haskap never reads, copies or sends it).
+# Claude subscription through Claude Code). On a machine the gated plan's own client is relayed
+# instead (MACHINE_RELAY), its sign-in kept on this computer.
 NATIVE_WAY = {"chatgpt_sub": "relay", "claude_sub": "gate"}
 # The hosts a gate admits, by plan: Anthropic's API and the sign-in's renewal.
 NATIVE_HOSTS = {"claude_sub": ("api.anthropic.com", "platform.claude.com",
                                "console.anthropic.com")}
 # The provider route whose switch admits a gate's connections, by plan.
 NATIVE_ROUTE = {"chatgpt_sub": "chatgpt", "claude_sub": "claude-code"}
+# The gated plans whose own client, run on a machine, is relayed there instead: its requests go
+# through Haskap's model proxy (through the machine's tunnel), which sends them with the plan's
+# sign-in on this computer (harness.runtime.proxy.PLAN_RELAY, harness.subscription
+# .claude_relay); the sign-in never leaves this computer, and the jail there holds only the
+# run's grant.
+MACHINE_RELAY = frozenset({"claude_sub"})
+
+
+# Returns: Whether ``m`` on ``connection`` is the gated plan's own client itself, which a machine
+#   runs relayed (MACHINE_RELAY), not through a gate with the sign-in in its jail.
+def relayed_on_machine(m, connection: str) -> bool:
+    return (connection in MACHINE_RELAY
+            and getattr(getattr(m, "install", None), "toolchain", "") == NATIVE_CLIENTS.get(connection)
+            and (getattr(m, "models", None) is not None
+                 and m.models.connections.get(connection) == "native"))
 # "machine": a whole entry on a machine, in an Incus instance there (harness.machines
 # .placement, harness.entries.remote inside it), supported where a machine is ready (this
 # PC's own Incus, or a machine added in Settings, Machines that passed its last check); each
@@ -77,9 +93,16 @@ AVAILABLE_NEEDS: frozenset[str] = frozenset({"display", "container", "gpu", "con
 # The sandbox needs Haskap gives on a machine too: a display is an Xvfb of its own
 # there (harness.entries.remote_agent), the GPU the machine's own; a browser stays on this
 # computer with its relay, and the jail there reaches it through the tunnel home
-# (harness.entries.broker). A container root, a container engine and a service stack are
-# given only on this computer so far.
-REMOTE_NEEDS: frozenset[str] = frozenset({"display", "gpu", "browser"})
+# (harness.entries.broker); a container daemon is the pinned Podman in a sandbox of its own
+# there, started by the machine's agent before the jail, its way out and the run's services
+# the jail's own tunnels home (harness.entries.remote); a container engine (an entry's own, or
+# a skill pack's for its container tools) and a skill pack's service stack are Haskap's own
+# there, started by the machine's agent before the jail, their pinned images pulled there by
+# digest through the run's pull gate home into the entry's own image store, every container
+# command checked by the run's risk service through the tunnel home. A container root is given
+# only on this computer so far.
+REMOTE_NEEDS: frozenset[str] = frozenset({"display", "gpu", "browser", "container-daemon",
+                                          "container-engine", "service-stack"})
 # The connection kinds Haskap has: every kind there is (manifest.CONNECTIONS).
 AVAILABLE_CONNECTIONS = frozenset({"api_key", "openrouter", "local", "claude_sub",
                                    "chatgpt_sub", "kimi_sub", "glm_sub", "copilot_sub"})
@@ -493,8 +516,8 @@ def _exec_check_here() -> bool:
 
 
 # Returns: What Haskap does not give ``m`` on a machine on ``connection`` ("" when it
-#   does): a sandbox need given only on this computer (a container root, a container
-#   engine), or the plan's own sign-in (which never leaves this computer). Whether a
+#   does): a sandbox need given only on this computer (a container root), or the plan's
+#   own sign-in (which never leaves this computer). Whether a
 #   machine can be used now is here_refusal's; a GPU, a display's X server and the exec
 #   check are checked on the machine when a run is placed there.
 def _machine_gap(m: EntryManifest, connection: str) -> str:
@@ -502,16 +525,24 @@ def _machine_gap(m: EntryManifest, connection: str) -> str:
         if need not in REMOTE_NEEDS:
             return (f"{m.name} {_MISSING[need].split(', which')[0]}, which Haskap gives only "
                     "on this computer so far")
+    # (An orchestrator that can run OpenCode reaches the plan through it there, re-hosted, as
+    # OpenCode itself does on every connection: adapters/_shared/host_agents.choose. The plan's
+    # own client itself, the pinned Claude Code, is relayed there: real Claude Code on the
+    # machine, its requests through Haskap's proxy here, which adds the plan's sign-in that
+    # stays on this computer: relayed_on_machine.)
     if (m.kind != "skill-pack" and getattr(m.models, "protocol", "") != "none"
             and m.models.connections.get(connection) == "native"
-            and NATIVE_WAY.get(connection) == "gate"):
+            and NATIVE_WAY.get(connection) == "gate"
+            and not relayed_on_machine(m, connection)
+            and "opencode" not in (getattr(m, "agents", ()) or ())):
         return (f"{m.name} on {connection_name(connection)} uses the plan's own sign-in, "
                 "which never leaves this computer")
     # On the ChatGPT plan its agent is the plan's own client, Codex; driven in its terminal,
     # it needs Haskap's checked shell as its login shell (harness.entries.broker), which
     # Haskap gives only on this computer so far.
     if (connection == "chatgpt_sub" and "codex" in getattr(m.sandbox, "terminal_agents", ())
-            and m.models.connections.get(connection) == "native"):
+            and m.models.connections.get(connection) == "native"
+            and "opencode" not in (getattr(m, "agents", ()) or ())):
         return (f"{m.name} on {connection_name(connection)} runs Codex's terminal, whose "
                 "commands Haskap checks through a login shell of its own, given only on this "
                 "computer so far")

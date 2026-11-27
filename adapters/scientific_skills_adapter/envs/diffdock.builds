@@ -1,0 +1,13 @@
+# adapters/scientific_skills_adapter/envs/diffdock.builds
+# Purpose: diffdock's requirements PyPI publishes only as source at the versions DiffDock
+#   v1.1.3 pins (diffdock-overrides.txt keeps them out of the wheel lock), each PyPI's archive
+#   by its sha256, built into a wheel in the install's jail with no network on the pinned Zig,
+#   CMake and Ninja (harness.entries.py_source_build), their build requirements in
+#   diffdock-build.lock:
+#   * torch-geometric 2.2.0: PyG's Python layer, which it imports (pure Python; PyPI has no
+#     wheel of this release);
+#   * ProDy 2.2.0: its receptor reader (C extensions; PyPI's wheels of this release are
+#     Windows only).
+# Used by: adapters/scientific_skills_adapter/manifest.yaml (install.environments diffdock).
+https://files.pythonhosted.org/packages/de/29/dbefbb2b1349638bc9ec5a632d770e8e7fefc2455b8911d675b2ca82d9e1/torch_geometric-2.2.0.tar.gz --hash=sha256:fdb282451fc33270e8e0b81d9aec7b70590363227dab0b1a7cb50a91d7b98e1d
+https://files.pythonhosted.org/packages/80/6a/89c76b94c32bebd63a0af686a430c26a88bf705a3b4e3b7640d2307704d1/ProDy-2.2.0.tar.gz --hash=sha256:558d78d30c279482a40e1a2dadd5c78a95299d652c58d29292b2641b262f6b9a

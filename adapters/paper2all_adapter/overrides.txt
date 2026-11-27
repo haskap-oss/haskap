@@ -1,0 +1,37 @@
+# adapters/paper2all_adapter/overrides.txt
+# Purpose: What the compile of requirements.in overrides (requirements.in says why each):
+#   * asknews, never installed: it needs httpx below 0.28, against the freeze's httpx 0.28.1;
+#     only camel's AskNews toolkit imports it, which Paper2All does not use;
+#   * vLLM, xFormers and Triton, never installed on the CPU (no code of Paper2All imports vllm;
+#     Triton is a CUDA builds' requirement);
+#   * the packages published only as source, built at install instead (source-builds.txt);
+#   * four of the freeze's own pins held where another pinned package asks otherwise.
+# Used by: requirements.in's compile command (--overrides overrides.txt).
+asknews ; sys_platform == 'never'
+vllm ; sys_platform == 'never'
+xformers ; sys_platform == 'never'
+triton ; sys_platform == 'never'
+antlr4-python3-runtime ; sys_platform == 'never'
+bibtexparser ; sys_platform == 'never'
+cbor ; sys_platform == 'never'
+docx2txt ; sys_platform == 'never'
+feedfinder2 ; sys_platform == 'never'
+FlagEmbedding ; sys_platform == 'never'
+free_proxy ; sys_platform == 'never'
+googlemaps ; sys_platform == 'never'
+iopath ; sys_platform == 'never'
+jieba3k ; sys_platform == 'never'
+langdetect ; sys_platform == 'never'
+pandoc ; sys_platform == 'never'
+peewee ; sys_platform == 'never'
+pyperclip ; sys_platform == 'never'
+sgmllib3k ; sys_platform == 'never'
+stem ; sys_platform == 'never'
+tinysegmenter ; sys_platform == 'never'
+warc3-wet-clueweb09 ; sys_platform == 'never'
+wikipedia ; sys_platform == 'never'
+python-pptx ; sys_platform == 'never'
+google-ai-generativelanguage==0.8.0
+langsmith==0.4.35
+httpx==0.28.1
+pydantic==2.11.7

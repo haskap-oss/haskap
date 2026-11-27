@@ -52,10 +52,31 @@ GUARDS: dict[str, tuple[str, str]] = {
     "codex": ("confined-shell", ("its login shell is Haskap's confined shell; its shell "
               "environment policy excludes HASKAP_CODEX_GRANT")),
     "claude-code": ("confined-shell", ("CLAUDE_CODE_SHELL_PREFIX is Haskap's tool shell "
-                    "(HASKAP_CLIENT_ONLY: ANTHROPIC_AUTH_TOKEN)")),
+                    "(HASKAP_CLIENT_ONLY: ANTHROPIC_AUTH_TOKEN, and on the Claude plan on a "
+                    "machine CLAUDE_CODE_OAUTH_TOKEN)")),
     "opencode": ("confined-shell", ("Haskap's plugin starts every shell as Haskap's confined "
                  "shell, without HASKAP_GRANT")),
     "goose": ("confined-shell", "GOOSE_SHELL is Haskap's tool shell"),
+    "pi": ("confined-shell", ("Haskap's extension runs every command (its bash tool's and its "
+           "terminal's) in Haskap's confined shell, without HASKAP_GRANT")),
+    "gemini-cli": ("confined-shell", ("the bash on its PATH, which runs every command and hook "
+                   "it starts, is Haskap's confined shell, without GEMINI_API_KEY; its MCP "
+                   "servers start with the grant's variable emptied and redacted")),
+    "qwen-code": ("confined-shell", ("the bash on its PATH, which runs every command and hook "
+                  "it starts, is Haskap's confined shell, without OPENAI_API_KEY; its MCP "
+                  "servers (Haskap's alone) start with the grant's variable emptied")),
+    "copilot-cli": ("confined-shell", ("COPILOT_BASH_PATH, which runs every command and hook "
+                    "it starts, is Haskap's confined shell (in an orchestrator's terminal, "
+                    "Haskap's checked shell, which confines each line too, as does its SHELL), "
+                    "without COPILOT_PROVIDER_API_KEY (also its own --secret-env-vars); its MCP "
+                    "servers (Haskap's alone) start with the grant's variable emptied")),
+    "roo-cli": ("confined-shell", ("its terminal shell (--terminal-shell), which runs every "
+                "command it starts, is Haskap's checked shell, and the git it runs itself is "
+                "Haskap's tool shell first on its PATH: each confined, without ROO_API_KEY; its "
+                "MCP servers start with their own environment only, a project's each by Haskap's "
+                "checked shell (confined, without ROO_API_KEY); a project's custom tools, checked "
+                "before it starts, run in its process; its state "
+                "and secrets files are read-only, so the key it is given stays in its memory")),
     # Orchestrators: their agents are Haskap's hosted Claude Code and Codex (host_agents), each
     # with its own confined shell; the token reaches the wrappers from HASKAP_HOST_GRANT.
     # What an orchestrator runs itself on its agents' work goes through Haskap's tool shell
@@ -63,13 +84,21 @@ GUARDS: dict[str, tuple[str, str]] = {
     "bernstein": ("confined-shell", ("its Codex and Claude Code agents are Haskap's hosted "
                   "agents; the person's test command, git and its task server, which it "
                   "starts itself, run through Haskap's tool shell")),
-    "gastown": ("confined-shell", ("its agents are Haskap's hosted agents; its merge queue's "
-                "test command runs through Haskap's tool shell")),
     "gascity": ("confined-shell", ("its agents are Haskap's hosted agents, which run the rig's "
                 "test command themselves")),
     "ralph-orchestrator": ("confined-shell", ("its agents are Haskap's hosted agents; it runs "
                            "no command of theirs itself (its hooks and preflight are off)")),
     "ai-scientist-v3": ("confined-shell", "its agent is Haskap's hosted Claude Code"),
+    "spec-kit": ("confined-shell", ("its workflow's agents are Haskap's hosted agents; every "
+                 "other program it starts (its workflow's shell steps, a project's hooks) starts "
+                 "without the grant and in a Landlock domain of its own (its shim)")),
+    "aider": ("grant-guard", ("started by GRANT_RUN; the shell commands, git, linter and tests "
+              "it runs are programs it starts, each without the grant")),
+    "kimi-cli": ("grant-guard", ("started by GRANT_RUN; its shell commands, background tasks, "
+                 "hooks and MCP servers are programs it starts, each without the grant (in an "
+                 "orchestrator's terminal, its shell mode's lines through Haskap's checked "
+                 "shell: GRANT_RUN --checked-shell); its web server's session workers started by "
+                 "GRANT_RUN under the same guard (--hand-on)")),
     "mini-swe-agent": ("grant-guard", ("its environment class installs the guard in its "
                        "process")),
     "openhands": ("grant-guard", "its shim installs the guard before OpenHands starts"),
@@ -89,6 +118,8 @@ GUARDS: dict[str, tuple[str, str]] = {
     "promptfoo": ("no-model-code", "its graders run no command; a person's own config may"),
     "pr-agent": ("no-model-code", "runs no command"),
     "paper-qa": ("no-model-code", "runs no command"),
+    "docling": ("no-model-code", ("its describe entry point started by GRANT_RUN; it runs no "
+                "command but its pinned Tesseract, which never holds the grant")),
     "crewai": ("same-process", ("started by GRANT_RUN; a person's own project's Python (its tools, "
                "callbacks and flow steps) runs in the process of its model client, the programs it "
                "starts without the grant")),
@@ -96,7 +127,6 @@ GUARDS: dict[str, tuple[str, str]] = {
                        "its shell environment policy excludes OPENAI_API_KEY (shim/codex)")),
     "strix": ("container", ("its model's commands run only in its containers, each checked by "
               "the engine Haskap gives it")),
-    "tradingagents": ("no-model-code", "runs no command"),
     "pdf-math-translate": ("no-model-code", "runs no command"),
     "hermes-agent": ("confined-shell", ("the bash its terminal runs is Haskap's confined shell "
                      "(first on its PATH, and its SHELL); every program its processes holding "

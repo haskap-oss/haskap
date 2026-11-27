@@ -13,8 +13,9 @@
 # Used by: harness.runtime.proxy (``_Handler._rehost`` for a grant minted with ``rehost``),
 #   tests/entries/test_rehost.py.
 #
-# Three client protocols are read and answered, whole or streamed: Chat Completions,
-# Anthropic Messages and the Responses API (``PATHS``). Each request is read into one
+# Four client protocols are read and answered, whole or streamed: Chat Completions,
+# Anthropic Messages, the Responses API (``PATHS``) and Google's Gemini API (generateContent
+# and streamGenerateContent at /v1beta/models/<model>:<method>, GEMINI_PATH: Gemini CLI). Each request is read into one
 # neutral form (``Request``: instructions, messages, tools). A grant keeps one conversation
 # per distinct instructions and tools (a client's side requests, such as a title, have their
 # own), each continued, never re-sent: a request whose messages begin with what the
@@ -30,6 +31,7 @@ import contextlib
 import hashlib
 import json
 import queue
+import re
 import secrets
 import threading
 import time
@@ -37,8 +39,20 @@ from dataclasses import dataclass, field
 from typing import Any
 
 CHAT, MESSAGES, RESPONSES = "openai_chat", "anthropic_messages", "openai_responses"
+GEMINI = "gemini_generate"
 # The proxy paths a re-hosted entry may send, and the protocol each speaks.
 PATHS = {"/chat/completions": CHAT, "/v1/messages": MESSAGES, "/responses": RESPONSES}
+# Gemini's own paths: its model in the path, its method generateContent, or
+# streamGenerateContent (answered as server-sent events, as its ?alt=sse asks).
+GEMINI_PATH = re.compile(r"^/(v1beta|v1|v1alpha)/models/([A-Za-z0-9._-]{1,120}):"
+                         r"(generateContent|streamGenerateContent)$")
+
+
+# Returns: The client protocol a request to proxy path ``path`` speaks (PATHS, or GEMINI for a
+#   Gemini generate path), or "".
+def protocol_of(path: str) -> str:
+    route = path.split("?", 1)[0]
+    return PATHS.get(route) or (GEMINI if GEMINI_PATH.match(route) else "")
 # The plans re-hosting serves: the plan's connection kind, its provider route and the
 # session provider the broker runs it with.
 # Kimi Code runs through the Kimi Code CLI signed in with Kimi; the GLM Coding Plan through
@@ -305,16 +319,126 @@ def _from_responses(doc: dict) -> tuple[str, list[Msg], list[Tool]]:
     return "\n\n".join(system), msgs, tools
 
 
-_READERS = {CHAT: _from_chat, MESSAGES: _from_messages, RESPONSES: _from_responses}
+# Returns: ``schema`` (a Gemini function's parameters, whose types may be its OpenAPI names in
+#   capitals: "OBJECT", "STRING") as JSON Schema, with lower-case types.
+def _json_schema(schema: Any) -> Any:
+    if isinstance(schema, dict):
+        out = {k: _json_schema(v) for k, v in schema.items()}
+        if isinstance(out.get("type"), str):
+            out["type"] = out["type"].lower()
+        return out
+    if isinstance(schema, list):
+        return [_json_schema(v) for v in schema]
+    return schema
 
 
-# Returns: ``doc``, a request in ``protocol``, in the neutral form.
-# Errors: RehostError (400) for a protocol re-hosting does not read.
-def parse(protocol: str, doc: dict) -> Request:
+# The text a Gemini function result is given back as: its "output" (or "content") when it is
+# text, else the whole result as JSON.
+def _gemini_result(response: Any) -> str:
+    if isinstance(response, dict):
+        for k in ("output", "content", "result"):
+            if isinstance(response.get(k), str) and len(response) == 1:
+                return response[k]
+        if isinstance(response.get("error"), str):
+            return "[error] " + response["error"]
+    return json.dumps(response, sort_keys=True)
+
+
+# Its tools Haskap cannot give a model on another provider: Gemini's own search grounding,
+# its URL context and its code execution (served only by Gemini itself).
+GEMINI_NATIVE_TOOLS = ("googleSearch", "google_search", "googleSearchRetrieval",
+                       "google_search_retrieval", "urlContext", "url_context", "codeExecution",
+                       "code_execution")
+
+
+def _from_gemini(doc: dict) -> tuple[str, list[Msg], list[Tool]]:
+    sys_doc = doc.get("systemInstruction") or doc.get("system_instruction") or {}
+    system = "\n".join(str(p.get("text") or "") for p in (sys_doc.get("parts") or [])
+                       if isinstance(p, dict)) if isinstance(sys_doc, dict) else _text(sys_doc)
+    msgs: list[Msg] = []
+    # Its calls in order, with the ids Gemini gave (or one made from where each is), so a
+    # result without an id answers the earliest unanswered call of its name.
+    n = 0
+    open_calls: list[tuple[str, str]] = []
+    for c in doc.get("contents") or []:
+        if not isinstance(c, dict):
+            continue
+        parts = [p for p in c.get("parts") or [] if isinstance(p, dict)]
+        if c.get("role") == "model":
+            msg = Msg("assistant")
+            for p in parts:
+                if p.get("thought") is True:
+                    continue
+                if "text" in p:
+                    msg.text += str(p.get("text") or "")
+                fc = p.get("functionCall") or p.get("function_call")
+                if isinstance(fc, dict):
+                    n += 1
+                    cid = str(fc.get("id") or f"gemini-call-{n}")
+                    name = str(fc.get("name"))
+                    msg.calls.append((cid, name, json.dumps(fc.get("args") or {},
+                                                            sort_keys=True)))
+                    open_calls.append((cid, name))
+            msgs.append(msg)
+            continue
+        text: list[str] = []
+        pics: list = []
+        for p in parts:
+            fr = p.get("functionResponse") or p.get("function_response")
+            if isinstance(fr, dict):
+                cid = str(fr.get("id") or "")
+                name = str(fr.get("name"))
+                if not cid or not any(i == cid for i, _ in open_calls):
+                    cid = next((i for i, nm in open_calls if nm == name), cid or name)
+                open_calls = [(i, nm) for i, nm in open_calls if i != cid]
+                msgs.append(Msg("tool", _gemini_result(fr.get("response")), call_id=cid))
+            elif "text" in p:
+                text.append(str(p.get("text") or ""))
+            elif isinstance(p.get("inlineData") or p.get("inline_data"), dict):
+                d = p.get("inlineData") or p.get("inline_data")
+                text.append(_text([{"type": "image", "source": {
+                    "type": "base64", "media_type": str(d.get("mimeType") or d.get("mime_type")
+                                                        or ""),
+                    "data": d.get("data")}}], pics))
+        joined = "\n".join(t for t in text if t)
+        if joined:
+            msgs.append(Msg("user", joined, images=pics))
+    tools: list[Tool] = []
+    for t in doc.get("tools") or []:
+        if not isinstance(t, dict):
+            continue
+        for f in t.get("functionDeclarations") or t.get("function_declarations") or []:
+            if isinstance(f, dict):
+                schema = f.get("parametersJsonSchema") or f.get("parameters")
+                tools.append(Tool(str(f.get("name")), str(f.get("description") or ""),
+                                  _json_schema(schema) if isinstance(schema, dict) else None))
+    return system, msgs, tools
+
+
+_READERS = {CHAT: _from_chat, MESSAGES: _from_messages, RESPONSES: _from_responses,
+            GEMINI: _from_gemini}
+
+
+# Returns: ``doc``, a request in ``protocol``, in the neutral form (a Gemini request's model and
+#   whether it streams from its ``path``).
+# Errors: RehostError (400) for a protocol re-hosting does not read, or a Gemini request that
+#   asks for a tool only Gemini serves (its search grounding, URL context, code execution).
+def parse(protocol: str, doc: dict, path: str = "") -> Request:
     reader = _READERS.get(protocol)
     if reader is None:
         raise RehostError(f"re-hosting does not read {protocol} requests", 400)
+    if protocol == GEMINI:
+        native = [k for t in doc.get("tools") or [] if isinstance(t, dict) for k in t
+                  if k in GEMINI_NATIVE_TOOLS]
+        if native:
+            raise RehostError(f"{native[0]} is Gemini's own tool, served only by the Gemini "
+                              "API: connect a Gemini API key to use it", 400)
     system, msgs, tools = reader(doc)
+    if protocol == GEMINI:
+        m = GEMINI_PATH.match(path.split("?", 1)[0])
+        return Request(protocol=protocol, model=m.group(2) if m else "", system=system,
+                       messages=msgs, tools=tools,
+                       stream=bool(m and m.group(3) == "streamGenerateContent"))
     return Request(protocol=protocol, model=str(doc.get("model") or ""), system=system,
                    messages=msgs, tools=tools, stream=doc.get("stream") is True)
 
@@ -725,8 +849,25 @@ def _responses_stream(answer: dict) -> bytes:
     return _sse(ev)
 
 
+def _gemini(req: Request, t: Turn) -> dict:
+    parts: list[dict] = [{"text": t.content}] if t.content else []
+    parts += [{"functionCall": {"id": i, "name": n, "args": _args_object(a)}}
+              for i, n, a in t.calls]
+    return {"candidates": [{"content": {"role": "model", "parts": parts},
+                            "finishReason": "STOP", "index": 0}],
+            "usageMetadata": {"promptTokenCount": t.prompt,
+                              "candidatesTokenCount": t.output,
+                              "totalTokenCount": t.prompt + t.output},
+            "modelVersion": req.model, "responseId": "resp-" + secrets.token_hex(8)}
+
+
+# Gemini's stream (?alt=sse): one event holding the whole answer.
+def _gemini_stream(answer: dict) -> bytes:
+    return _sse([("", answer)])
+
+
 _WRITERS = {CHAT: (_chat, _chat_stream), MESSAGES: (_messages, _messages_stream),
-            RESPONSES: (_responses, _responses_stream)}
+            RESPONSES: (_responses, _responses_stream), GEMINI: (_gemini, _gemini_stream)}
 
 
 # Returns: (the answer to ``req`` from turn ``t`` in its protocol, as a document; the bytes
@@ -775,7 +916,9 @@ def to_chat(req: Request, doc: dict) -> dict:
             "parameters": _freeform_parameters(t) if t.freeform
             else (t.schema if isinstance(t.schema, dict) and t.schema else {"type": "object"})}}
             for t in req.tools]
-    limit = doc.get("max_tokens") or doc.get("max_output_tokens")
+    limit = doc.get("max_tokens") or doc.get("max_output_tokens") or (
+        (doc.get("generationConfig") or {}).get("maxOutputTokens")
+        if isinstance(doc.get("generationConfig"), dict) else None)
     if isinstance(limit, int) and limit > 0:
         body["max_tokens"] = limit
     return body

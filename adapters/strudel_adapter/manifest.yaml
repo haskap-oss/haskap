@@ -87,7 +87,7 @@ install:
         strip: 1
         only: [node-v24.21.0-darwin-arm64/bin/node, node-v24.21.0-darwin-arm64/LICENSE]
 pack:
-  hosts: [claude-code, codex]
+  hosts: [claude-code, codex, opencode]
   skills: []
   tools:
     node: node/bin/node

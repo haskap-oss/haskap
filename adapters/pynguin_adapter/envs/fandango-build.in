@@ -1,0 +1,13 @@
+# adapters/pynguin_adapter/envs/fandango-build.in
+# Purpose: The build requirements of the fandango layer's packages built from source
+#   (fandango.builds: setuptools for all three; cffi and Cython for accumulation-tree, as its
+#   pyproject.toml declares), installed only into the copy of the environment the build runs
+#   in (install.environments' build_requirements), compiled into fandango-build.lock:
+#     uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 \
+#       --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-10-16 \
+#       fandango-build.in -o fandango-build.lock
+# Used by: maintainers, when a pin moves.
+setuptools
+wheel
+cffi
+cython

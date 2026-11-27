@@ -12,7 +12,10 @@
 # environment variables Claude Code documents. Claude Code signs in, renews and signs
 # out itself and keeps its credential in Haskap's own directory for it
 # (``CLAUDE_CONFIG_DIR`` under the profile's home, 0700, hidden from run sandboxes);
-# Haskap never reads, copies or sends that credential. ``jail_argv`` gives it a
+# Haskap never copies it, and reads only one part of it in one case: the access token (never
+# the refresh token), which Haskap's model proxy sends with the pinned Claude Code's own requests
+# when that Claude Code runs as a catalog entry on a machine (harness.subscription.claude_relay);
+# it never leaves this computer, and is renewed by Claude Code itself. ``jail_argv`` gives it a
 # sandbox of its own: an empty home, host system files read-only, its binary
 # read-only, read-write only its own directory and its session's tool sockets. On the
 # Claude subscription it shares the network (it calls Anthropic itself); the GLM

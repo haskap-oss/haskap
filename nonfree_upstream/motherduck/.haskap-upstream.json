@@ -1,0 +1,20 @@
+{
+  "kind": "vendor-terms",
+  "repo": "https://motherduck.com/terms-of-service/",
+  "commit": "",
+  "tag": "2026-10-05",
+  "licence": "LicenseRef-MotherDuck-Terms",
+  "imported": "2026-11-26",
+  "terms": {
+    "url": "https://motherduck.com/terms-of-service/",
+    "extract": {
+      "xml_element": "main",
+      "id": "main-content",
+      "lines": true
+    },
+    "file": "TERMS.txt",
+    "sha256": "c468eda6a058a95b020f205acbd01fc0adefa7a0ca47a4ea26c6326845280470",
+    "date": "2026-10-05"
+  },
+  "tree_sha256": "ab475ff108a74f48f37ad837310f6e8ac7556a54514f72ce032ab333e7a213fe"
+}

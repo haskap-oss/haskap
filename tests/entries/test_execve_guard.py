@@ -237,6 +237,34 @@ def test_audit_mode_records_and_refuses_nothing(tmp_path):
     assert row["decision"] == "allow" and row["would"] == "ask" and row["mode"] == "audit"
 
 
+# Audit mode with marked: the tree's own execs are only recorded, but a process marked for the
+# check (a seccomp filter of its own, as Haskap's checked server marks a project's MCP server:
+# adapters/_shared/injail/checked_server.py) and everything it starts is checked, its refused
+# exec failing; no process can take the mark off.
+def test_audit_mode_enforces_for_marked_processes(tmp_path):
+    marker = tmp_path / "pip-ran"
+    pip = _fake_pip(tmp_path / "bin", marker)
+    marked_marker = tmp_path / "marked-pip-ran"
+    marked_pip = _fake_pip(tmp_path / "bin2", marked_marker)
+    injail = Path(__file__).resolve().parents[2] / "adapters" / "_shared" / "injail"
+    mark = tmp_path / "mark.py"
+    mark.write_text(f"import sys; sys.path.insert(0, {str(injail)!r}); import os, checked_server\n"
+                    "assert checked_server.mark()\n"
+                    "os.execve('/bin/sh', ['/bin/sh', '-c', '$P $W ./y; echo marked-rc=$?'], "
+                    f"{{'P': {marked_pip.as_posix()!r}, 'W': 'ins' + 'tall'}})\n")
+    policy = _Policy()
+    record = tmp_path / "r.jsonl"
+    code, out = _run(eg.ExecGuard(decide=policy, record=record, enforce=False, marked=True),
+                     ["/bin/sh", "-c", f"{pip} install ./x; {sys.executable} -I {mark}"])
+    assert code == 0, out
+    assert marker.exists() and not marked_marker.exists()
+    assert "marked-rc=126" in out and "the test policy refuses it" in out
+    assert policy.asked == ["pip install ./y"]
+    rows = eg.read_record(record)
+    assert any(r["command"] == "pip install ./x" and r.get("mode") == "audit" for r in rows)
+    assert any(r["command"] == "pip install ./y" and r["decision"] == "deny" for r in rows)
+
+
 def test_no_service_refuses_what_needs_one(tmp_path):
     marker = tmp_path / "pip-ran"
     pip = _fake_pip(tmp_path / "bin", marker)

@@ -52,7 +52,7 @@ def link_plugin_parts(pack_id: str, plugin: Path, shared: Path) -> tuple[Path, .
         if place.is_symlink():
             place.unlink()
         if name == "hooks":
-            checked_hooks_folder(target, place, shared)
+            checked_hooks_folder(target, place, shared, doc=packs.hooks_doc(pack))
         else:
             os.symlink(target, place, target_is_directory=True)
     return tuple(target for _name, target in parts)
@@ -63,7 +63,8 @@ def link_plugin_parts(pack_id: str, plugin: Path, shared: Path) -> tuple[Path, .
 #   ${CLAUDE_PLUGIN_ROOT}/hooks/... names them), and Haskap's hooks.json, its own with every
 #   command hook run through Haskap's check first (harness.entries.packs.checked_hooks_of:
 #   adapters/_shared/injail/hook_check.py in ``shared``).
-def checked_hooks_folder(hooks: Path, place: Path, shared: Path) -> None:
+def checked_hooks_folder(hooks: Path, place: Path, shared: Path,
+                         doc: dict | None = None) -> None:
     import json
 
     from harness.entries import packs
@@ -75,7 +76,7 @@ def checked_hooks_folder(hooks: Path, place: Path, shared: Path) -> None:
         if (place / entry.name).is_symlink():
             (place / entry.name).unlink()
         os.symlink(entry.resolve(), place / entry.name, target_is_directory=entry.is_dir())
-    (place / "hooks.json").write_text(json.dumps(packs.checked_hooks_of(hooks, shared),
+    (place / "hooks.json").write_text(json.dumps(packs.checked_hooks_of(hooks, shared, doc),
                                                  indent=2), encoding="utf-8")
 
 

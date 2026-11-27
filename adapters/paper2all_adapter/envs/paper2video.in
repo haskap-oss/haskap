@@ -1,0 +1,49 @@
+# adapters/paper2all_adapter/envs/paper2video.in
+# Purpose: Paper2Video's own environment (Python 3.10, as its README's `conda create -n p2v
+#   python=3.10` makes it): its src/requirements.txt at Paper2All's pinned commit, each pin
+#   kept, with what its code imports that the file leaves out (python-dotenv, elevenlabs,
+#   openai, transformers and PyYAML), everything else as PyPI held it the day Paper2All was
+#   published (2025-10-18), wheels only, compiled into paper2video.lock:
+#     uv pip compile --python-version 3.10 --python-platform x86_64-manylinux_2_28 \
+#       --only-binary :all: --generate-hashes --no-header --exclude-newer 2025-10-18 \
+#       --overrides paper2video-overrides.txt paper2video.in -o paper2video.lock
+#   PyTorch 2.7.0 and torchvision 0.22.0 are PyPI's builds, for CUDA 12.6, with NVIDIA's
+#   libraries: its cursor step loads WhisperX on device "cuda" (cursor_gen.py), so the
+#   environment is for an NVIDIA GPU only (install.environments "paper2video", gpu: nvidia).
+#   Its `whisper==1.1.10` is Graphite's whisper (a time-series database), not the speech model
+#   its subtitle_render.py loads (whisper.load_model("base")): openai-whisper 20250625 is built
+#   from its source at install instead (paper2video.builds), and Graphite's is left out
+#   (paper2video-overrides.txt).
+# Used by: maintainers, when a pin moves.
+ui_tars==0.1.4
+numpy==2.2.6
+torch==2.7.0
+moviepy==1.0.3
+asyncio==3.4.3
+Pillow==10.3.0
+playwright==1.51.0
+mcp==1.10.1
+pydantic==2.10.6
+camel-ai>=0.2.0
+torchvision==0.22.0
+PyMuPDF
+whisperx==3.4.3
+pdf2image
+opencv_python
+# Imported by its code, not in its requirements.txt.
+python-dotenv
+elevenlabs
+openai
+transformers
+PyYAML
+# openai-whisper's own requirements (it is built at install with no dependencies).
+more-itertools
+numba
+tiktoken
+tqdm
+# moviepy 1.0.3's own requirements (it is built at install with no dependencies).
+decorator>=4.0.2,<5.0
+imageio>=2.5,<3.0
+imageio_ffmpeg>=0.2.0
+requests>=2.8.1,<3.0
+proglog<=1.0.0

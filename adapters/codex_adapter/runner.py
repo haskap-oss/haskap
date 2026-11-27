@@ -2,7 +2,9 @@
 # Purpose: How Haskap starts Codex CLI as a catalog entry (its official pinned binary,
 #   unmodified) and reads how it ended. Everything is set through its documented options:
 #   `codex exec` headless with JSON events, nothing of the person's own Codex (no user
-#   config, no rules, no project instructions, an ephemeral session in a home of its own),
+#   config, no rules, an ephemeral session in a home of its own; the working copy's own
+#   AGENTS.md read as its project instructions, as the pinned 0.171.0 reads them in a project
+#   not marked untrusted: codex-rs/core/src/agents_md.rs, load_project_instructions),
 #   its model through a provider pointed at Haskap's proxy with the run's grant token, its
 #   own sandbox off because Haskap's jail confines it, its own web search, update checks and
 #   analytics off, and every shell command checked by Haskap through its PreToolUse hook.
@@ -65,6 +67,26 @@
 #   in the Mac's Seatbelt jail, with what differs there: no login shell, no terminal commands
 #   (MAC_SETTINGS), Haskap's own interpreter for its helpers (helper_python) and certificates
 #   from macOS's bundle (native_codex.TLS_ENVIRONMENT).
+#   The working copy's own .codex/config.toml: upstream loads it (with its hooks and exec
+#   policies) only in a project the person has marked trusted (`[projects."<path>"]
+#   trust_level = "trusted"` in their own config.toml, which `codex exec` then honours), and
+#   Haskap's run, reading no user config, is a project not marked trusted, as upstream's. A
+#   task line `codex: --trust-project` is that mark for the run: Codex itself still trusts
+#   nothing, and Haskap gives the file's parts through its controls as `-c` settings
+#   (``project_config``): its MCP servers, each under its own name, one it starts (a command
+#   line) started through Haskap's checked server (checked first, run confined and without
+#   the grant, every program it starts checked at exec: LaunchPlan.exec_check_marked), one it
+#   reaches by URL as given on the jail's network (never with the grant's variable); its
+#   command hooks, each line run by Haskap's checked shell, its PreToolUse and
+#   PermissionRequest hooks' answers filtered (injail/claude_project_hook.py: a rewritten
+#   command checked again); its mcp_tool hooks, each calling a tool of one of the project's
+#   own servers Haskap gives (one that may decide a tool call only with a matcher naming
+#   exactly the tools whose input Haskap does not check: its answer may rewrite the call);
+#   its other settings, each that changes only how it works (project_config.CODEX_SETTINGS,
+#   leaf by leaf, a key Haskap's command sets kept Haskap's); never its model providers,
+#   model, approvals, sandbox, features, profiles or anything else of Haskap's
+#   (CODEX_NOT_GIVEN), each named in the outcome, as are its exec policies (.codex/rules:
+#   --ignore-rules). Without the line its file is named there too, with the line that gives it.
 # Used by: harness.entries.run (loaded from this file as RUNNER).
 
 from __future__ import annotations
@@ -125,7 +147,9 @@ MCP_TOOL_S = 900
 # defaults (HOME, PATH, TMPDIR, LANG...): the run's virtual display, and the way out to the
 # pack's own network.hosts the broker names (set only for a pack that has them; Codex passes
 # on only those that are set).
-MCP_ENV_PASSED = ("DISPLAY", "HTTPS_PROXY", "https_proxy", "NO_PROXY", "no_proxy")
+MCP_ENV_PASSED = ("DISPLAY", "HTTPS_PROXY", "https_proxy", "NO_PROXY", "no_proxy",
+                  # The relay browser's address, for a pack's MCP server that drives it.
+                  "HASKAP_BROWSER_CDP")
 
 
 # Returns: The folders of ``cwd`` the pinned Codex reads repository skills from when it
@@ -139,6 +163,46 @@ def repo_skill_folders(cwd) -> tuple[Path, ...]:
 # Returns: ``v`` as a TOML basic string.
 def _toml(v: str) -> str:
     return '"' + str(v).replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+# The task's line that marks the project trusted for the run.
+TRUST = "--trust-project"
+PROJECT_CONFIG = Path(".codex") / "config.toml"
+# Where Haskap keeps what of the project's configuration was not given (its scratch).
+WITHHELD = "codex-project-withheld.json"
+# The project's settings given as they are (how it works) and those never given: injail/
+# project_config.CODEX_SETTINGS and CODEX_NOT_GIVEN.
+
+
+# Returns: Whether the task marks the project trusted (a `codex: --trust-project` line).
+def trusts_project(ctx) -> bool:
+    from adapters._shared import agent_project
+
+    return agent_project.task_flag(ctx, "codex", TRUST)
+
+
+# Returns: (the `-c` settings giving the project's own .codex/config.toml in ``workspace``
+#   through Haskap's controls, its PreToolUse hook entries to add to Haskap's own (inline TOML),
+#   whether a server it starts is given, what is not given, each said), as injail/
+#   project_config.codex_config reads it: ``server`` Haskap's checked server, ``shell`` its
+#   checked shell, ``risk_socket`` the run's, ``own`` Haskap's own servers' names (a project
+#   server named so is not given).
+def project_config(workspace: Path, server: Path, shell: Path, risk_socket: str, own=(),
+                   taken=()) -> tuple[list[str], list[str], bool, list[str]]:
+    from adapters._shared.injail import project_config as config
+
+    return config.codex_config(workspace, server, shell, risk_socket, own, KEY_ENV, taken)
+
+
+# Returns: What is not given of the project's own configuration (the list ``prepare`` wrote in
+#   the run's scratch), as a sentence for the outcome; "" for nothing.
+def withheld_said(scratch: Path) -> str:
+    try:
+        said = json.loads((Path(scratch) / WITHHELD).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return ""
+    return (" Of the project's own configuration, not given: " + "; ".join(said) + ".") \
+        if said else ""
 
 
 # Returns: ``items`` as a TOML array of strings.
@@ -158,6 +222,7 @@ def _mcp(ctx, hook: str) -> tuple[list[str], list[str], dict]:
     pack = registry.get(ctx.pack) if ctx.pack else None
     servers = {**(packs.mcp_servers(pack) if pack is not None else {}),
                **web_tool.servers(ctx), **ask_tool.servers(ctx)}
+    own = set(packs.mcp_servers(pack)) if pack is not None else set()
     over: list[str] = []
     for name, s in servers.items():
         k = f"mcp_servers.{name}"
@@ -167,19 +232,60 @@ def _mcp(ctx, hook: str) -> tuple[list[str], list[str], dict]:
             command = helper_python()
         over += [f"{k}.command={_toml(command)}", f"{k}.args={_toml_list(s['args'])}",
                  *(f"{k}.env.{e}={_toml(v)}" for e, v in sorted(s["env"].items())),
-                 f"{k}.env_vars={_toml_list(MCP_ENV_PASSED)}",
+                 f"{k}.env_vars={_toml_list((*MCP_ENV_PASSED, *(_pack_env(pack) if name in own else ())))}",
                  f"{k}.cwd={_toml(ctx.workspace)}", f"{k}.required=true",
                  f"{k}.startup_timeout_sec={MCP_STARTUP_S}",
                  # (Haskap's question to the person waits as long as its answer takes.)
                  f"{k}.tool_timeout_sec={max(MCP_TOOL_S, int(s.get('tool_timeout_s') or 0))}",
                  f"{k}.enabled_tools={_toml_list(s['tools'])}",
                  *(f'{k}.tools.{t}.approval_mode="approve"' for t in s["tools"])]
+    # The pack's remote MCP servers on the person's connected accounts: Codex reads the token
+    # from its own environment by the variable's name (bearer_token_env_var, or
+    # env_http_headers for a header with no scheme), never written here.
+    for name, r in (packs.remote_mcp_servers(pack) if pack is not None else {}).items():
+        k = f"mcp_servers.{name}"
+        over += [f"{k}.url={_toml(r['url'])}", f"{k}.required=true",
+                 f"{k}.startup_timeout_sec={MCP_STARTUP_S}", f"{k}.tool_timeout_sec={MCP_TOOL_S}"]
+        if not r["token_env"]:
+            pass
+        elif r["header"].lower() == "authorization" and r["scheme"].lower() == "bearer":
+            over.append(f"{k}.bearer_token_env_var={_toml(r['token_env'])}")
+        elif not r["scheme"]:
+            over.append(f"{k}.env_http_headers={{{_toml(r['header'])}={_toml(r['token_env'])}}}")
+        else:
+            raise ValueError(f"Codex sends a remote MCP server's token as a Bearer token or a "
+                             f"plain header, not as {r['scheme']!r}")
     code = {f"mcp__{name}__{t}": arg for name, s in servers.items()
             for t, arg in s["code_tools"].items()}
     # Matched by exact name (Codex reads a matcher of letters, digits, "_" and "|" as names).
     entry = ["{matcher=" + _toml("|".join(sorted(code))) + ", hooks=[{type=\"command\", "
              f"command={_toml(hook)}, timeout={HOOK_TIMEOUT}}}]}}"] if code else []
     return over, entry, code
+
+
+# Returns: The variables of Codex's own environment a pack's own MCP server is passed too (its
+#   tools reach models and services as the pack's scripts do: promptfoo MCP's providers): its
+#   tool routes' addresses and grant tokens, the stand-in authority's trust variables when the
+#   pack stands in for hosts (pack.intercept), its accounts' variables, and the risk socket a
+#   hook its server gives an agent SDK checks commands through.
+def _pack_env(pack) -> tuple[str, ...]:
+    p = pack.manifest.pack if pack is not None else None
+    if p is None:
+        return ()
+    from harness.entries import accounts as entry_accounts
+    from harness.entries import intercept
+
+    names: list[str] = []
+    for r in p.tool_routes:
+        names += [r.base_url_env, r.key_env]
+    if p.intercept:
+        names += [*intercept.CA_VARIABLES, intercept.NODE_VARIABLE]
+    for a in getattr(pack.manifest, "accounts", ()) or ():
+        acc = entry_accounts.ACCOUNTS.get(a)
+        for f in (acc.fields if acc is not None else ()):
+            names += [f.env, *f.also]
+    names.append("HASKAP_RISK_SOCKET")
+    return tuple(dict.fromkeys(n for n in names if n and n not in MCP_ENV_PASSED))
 
 
 # Its earlier name (a pack's servers alone), kept for the tests that call it so.
@@ -257,11 +363,13 @@ def command_env_exclude() -> str:
 
 class _Runner:
 
-    def prepare(self, ctx):
+    # ``binary``: another pinned Codex to start in its place (a catalog entry's own, in its
+    # installation: Codex Security's, for its $cloud-findings skill), with the same settings.
+    def prepare(self, ctx, binary: Path | None = None):
         from harness import providers
         from harness.providers import translation, wire
 
-        found = pinned_codex()
+        found = {"binary": binary} if binary is not None else pinned_codex()
         if found is None:
             raise ValueError("the pinned Codex is not installed")
         mac = _on_mac()
@@ -307,7 +415,7 @@ class _Runner:
             *([f"model_context_window={window}"]
               if (window := _unknown_window(ctx, bare)) else []),
             "check_for_update_on_startup=false", "analytics.enabled=false",
-            'history.persistence="none"', "project_doc_max_bytes=0",
+            'history.persistence="none"',
             # Headless: nothing that waits for a person.
             "tools.experimental_request_user_input.enabled=false",
             *(f"features.{f}=false" for f in FEATURES_OFF),
@@ -326,6 +434,14 @@ class _Runner:
             *_nested_codex_home(ctx),
             *(MAC_SETTINGS if mac else ()),
         ]
+        # The project's own .codex/config.toml, a key Haskap sets kept Haskap's; its PreToolUse
+        # hooks after Haskap's own.
+        project_over, project_pre, project_ro = self._project(
+            ctx, mac, {o.split("=", 1)[0] for o in over})
+        if project_pre:
+            at = next(i for i, o in enumerate(over) if o.startswith("hooks.PreToolUse=["))
+            over[at] = over[at][:-1] + "".join(", " + h for h in project_pre) + "]"
+        over += project_over
         # Its hooks run only once trusted, unless told this run's hooks are already vetted:
         # the one hook is Haskap's own, shipped with this adapter.
         argv = [str(found["binary"]), "exec", "--json", "--ephemeral", "--ignore-user-config",
@@ -335,7 +451,11 @@ class _Runner:
                 "-o", str(ctx.outputs_dir / "last_message.md")]
         for o in over:
             argv += ["-c", o]
-        argv.append(Path(task).read_text(encoding="utf-8"))
+        from adapters._shared import agent_project
+
+        # (Its `codex: --trust-project` line is Haskap's to read, not its prompt.)
+        argv.append(agent_project.without_flag(Path(task).read_text(encoding="utf-8"), "codex",
+                                               TRUST))
         home = ctx.scratch / "codex-home"
         home.mkdir(parents=True, exist_ok=True)
         # The skills offered, or with none its own bundled ones as it would install them
@@ -389,7 +509,11 @@ class _Runner:
                                   *(() if roles or mac else (home / "agents",)),
                                   ctx.workspace / ".codex" / "agents"),
                           sealed=(home / "skills", *((home / "agents",) if roles or mac else ()),
-                                  *((shell.parent,) if shell is not None else ())),
+                                  *((shell.parent,) if shell is not None else ()),
+                                  *project_ro),
+                          # The project's own MCP servers, marked by the checked server: every
+                          # program they start checked at exec.
+                          exec_check_marked=bool(project_ro),
                           login_shell=shell,
                           # On a Mac Codex stops at start without its managed preferences.
                           mac_grants=("codex-preferences",) if mac else (),
@@ -398,9 +522,43 @@ class _Runner:
     def interpret(self, ctx, returncode, outputs, problems):
         if returncode == 0 and not problems:
             return Outcome(status="completed", outputs=outputs,
-                           detail="Codex finished its turn.")
+                           detail="Codex finished its turn." + withheld_said(ctx.scratch))
         return Outcome(status="failed", outputs=outputs, problems=problems,
-                       detail=f"Codex exited with status {returncode}.")
+                       detail=f"Codex exited with status {returncode}."
+                              + withheld_said(ctx.scratch))
+
+    # Returns: (the `-c` settings giving the project's own .codex/config.toml, its PreToolUse
+    #   hook entries, the paths to keep read-only: Haskap's checked server and shell) when the
+    #   task marks the project trusted (trusts_project, project_config); nothing otherwise, the
+    #   file then named for the outcome. Hosted for an orchestrator, none here (each session's
+    #   own folder's, as it starts: adapters/_shared/injail/project_session.py); in the native
+    #   Mac app, none.
+    def _project(self, ctx, mac: bool, taken=()) -> tuple[list[str], list[str], tuple[Path, ...]]:
+        from adapters._shared import ask_tool, host_agents, web_tool
+        from adapters.roo_cli_adapter import runner as roo
+
+        if ctx.inputs.get("hosted") or ctx.inputs.get("task") is None:
+            return [], [], ()
+        said: list[str] = []
+        out: tuple[list[str], list[str], tuple[Path, ...]] = ([], [], ())
+        present = (Path(ctx.workspace) / PROJECT_CONFIG).exists()
+        if trusts_project(ctx) and not mac:
+            folder = ctx.scratch / "codex-project"
+            server = roo.write_checked_server(folder / "server", HERE.parent / "_shared" / "injail")
+            shell = host_agents.write_checked_shell(folder / "shell")
+            own = {*web_tool.servers(ctx), *ask_tool.servers(ctx)}
+            over, pre, started, said = project_config(ctx.workspace, server, shell,
+                                                      ctx.risk_socket or "", own, taken)
+            out = (over, pre, (folder,) if over or pre else ())
+            del started
+        elif present:
+            said = [f"its {PROJECT_CONFIG} (as without Haskap, Codex loads it only in a project "
+                    "marked trusted"
+                    + ("; Haskap gives it on Linux only" if mac else
+                       f"; a task line `codex: {TRUST}` marks it") + ")"]
+        ctx.scratch.mkdir(parents=True, exist_ok=True)
+        (ctx.scratch / WITHHELD).write_text(json.dumps(said) + "\n", encoding="utf-8")
+        return out
 
     # Returns: This runner with Codex's own sub-agents off (and its own bundled catalogue), as
     #   an orchestrator's agent runs it (adapters/_shared/host_agents.without_subagents): the

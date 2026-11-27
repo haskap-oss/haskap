@@ -4,8 +4,20 @@
 #   options: offline (only links to the working copy's own files are checked; nothing is
 #   fetched), or for its check-web entry point its web links too, through the run's
 #   public-web way out (its proxy variables; at most 8 at a time); links to headings
-#   checked too, no cache, its JSON summary written to the outputs folder. It starts in its scratch, so a lychee.toml or .lycheeignore the
-#   repository holds (which can exclude links) is not read. Its broken links are also
+#   checked too, no cache, its JSON summary written to the outputs folder. In a person's own
+#   run it starts in the working copy, so its lychee.toml and .lycheeignore are read as lychee
+#   reads them; the task's "url:" lines name sites or pages it checks instead (check-web: a
+#   site, a sitemap, a page), and "lychee:" lines give its other options (--base-url,
+#   --root-dir, --exclude, --include, --accept, --remap, --header, --fallback-extensions,
+#   --index-files, --max-redirects, --timeout, --user-agent, --suggest...); with the person's
+#   GitHub account connected, its token is lychee's (GITHUB_TOKEN), so github.com links are
+#   checked on it. Its mail checks (check-web: lychee: --include-mail, or include_mail in its
+#   lychee.toml) ask each address's mail server as lychee does (its mailify-lib: the domain's
+#   MX look-up, then EHLO, MAIL FROM and RCPT TO on port 25, no message sent), through the way
+#   out (manifest network.mail: the MX look-up by its resolver, port 25 to the mail servers it
+#   named only, or a domain literal's own public address, user@[address], each recorded); refused while the way out cannot carry them. Acting as a
+#   check (RunContext.as_check) it starts in its scratch, so a lychee.toml or .lycheeignore
+#   the repository holds (which can exclude links) is not read. Its broken links are also
 #   written as SARIF 2.1.0 (each an error, by the file it is in), so it can act as a check
 #   (harness.checks.findings).
 # Used by: harness.entries.run (loaded from this file as RUNNER).
@@ -23,18 +35,48 @@ REPORT = "links.json"
 # 1 an unexpected error, 3 its configuration could not be read.
 RAN = frozenset({0, 2})
 FAILED = {1: "an unexpected error", 3: "its configuration could not be read"}
+# Its options the task may not give: the run's report; and, acting as a check, what would read
+# a configuration or leave links out.
+REFUSED = ("--output", "-o", "--format", "-f", "--mode", "--cache", "--github-token")
+CHECK_REFUSED = ("--config", "-c", "--exclude", "--exclude-path", "--exclude-all-private",
+                 "--exclude-private", "--exclude-link-local", "--exclude-loopback",
+                 "--include", "--accept", "--remap", "--offline", "--scheme", "-s")
 
 
 class _Runner:
 
     def prepare(self, ctx):
+        import re
+        from pathlib import Path
+
         # Its web links too (check-web), through the run's public-web way out (the broker
         # sets its proxy variables); else offline.
         web = ctx.entry_point.id == "check-web"
+        own = scanner.honours_project(ctx)
+        options = scanner.task_options(ctx, "lychee", REFUSED + (() if own else CHECK_REFUSED))
+        task = ctx.inputs.get("task")
+        text = Path(task).read_text(encoding="utf-8") if task is not None else ""
+        urls = re.findall(r"^\s*url:\s*(https?://\S+)\s*$", text, re.MULTILINE | re.IGNORECASE)
+        if urls and not web:
+            raise ValueError("a url: line names a page on the web: its check-web entry point "
+                             "checks it")
+        if web and any(o.lower() in ("--include-mail", "--include-mail=true")
+                       for o in options) and not mail_ready(ctx.entry.manifest):
+            raise ValueError("lychee's mail checks (--include-mail) need its way out to carry "
+                             "them (MX look-ups and port 25 to those mail servers: manifest "
+                             "network.mail), which this Haskap does not have yet")
+        targets = urls or scanner.targets(ctx, str(ctx.workspace))
         argv = [scanner.program(ctx), *(() if web else ("--offline",)), "--include-fragments",
-                "--no-progress", "--cache=false", "--max-concurrency", "8", "--format", "json",
-                "--output", str(ctx.outputs_dir / REPORT), str(ctx.workspace)]
-        return scanner.plan(ctx, argv, scanner.env(ctx), chdir=ctx.scratch)
+                "--no-progress", "--cache=false", "--max-concurrency", "8", *options,
+                "--format", "json", "--output", str(ctx.outputs_dir / REPORT), *targets]
+        env = scanner.env(ctx)
+        if web:
+            from harness.entries import accounts
+
+            token = accounts.env_for(ctx.entry.manifest).get("GH_TOKEN", "")
+            if token:
+                env["GITHUB_TOKEN"] = token
+        return scanner.plan(ctx, argv, env, chdir=ctx.workspace if own else ctx.scratch)
 
     def interpret(self, ctx, returncode, outputs, problems):
         if returncode not in RAN:
@@ -62,6 +104,12 @@ class _Runner:
                            detail="lychee ran but its findings could not be written.")
         return Outcome(status="completed", outputs=outputs,
                        detail=f"lychee checked {total} links: {broken} broken.")
+
+
+# Returns: Whether manifest ``m``'s way out carries lychee's mail checks (network.mail: its MX
+#   look-ups, and port 25 to the mail servers they name).
+def mail_ready(m) -> bool:
+    return bool(getattr(getattr(m, "network", None), "mail", False))
 
 
 # Returns: lychee's JSON summary ``data`` as a SARIF 2.1.0 log: each broken link of its

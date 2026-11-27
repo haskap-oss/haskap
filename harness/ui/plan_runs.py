@@ -49,6 +49,7 @@ import re
 import threading
 import time
 
+from harness.entries import manifest as manifest_mod
 from harness.record import library_inputs
 from harness.ui import host_runs
 
@@ -259,7 +260,7 @@ def plan_form(state, cid: str, version: int | None = None) -> tuple[int, dict]:
                       "code": bool(p is not None and host_runs._code(p))
                       and (not mine or _saved_agent_edits(mine)),
                       "documents": host_runs._documents_input(p) if p is not None else "",
-                      "workspace": m.sandbox.workspace,
+                      "workspace": manifest_mod.workspace_of(m, p),
                       # Where the plan places it, and what Haskap inferred it needs (shown as
                       # Haskap's inference; the person asks Haskap to change it).
                       "machine": s.get("machine") or "",

@@ -137,6 +137,52 @@ def test_deepspot_m_installs_its_package_and_pytorch_by_hash_and_its_tiler():
     assert i.data == () and i.extra == {}
 
 
+# Returns: The URL requirement lines of lockfile text ``lock`` for package ``name``, by the
+#   environment marker each carries ("" for one with none).
+def _url_pins(lock: str, name: str) -> dict[str, str]:
+    return {marker: url for url, marker in re.findall(
+        rf"^{name} @ (\S+)(?: ; ([^\\\n]+?))? \\$", lock, re.MULTILINE)}
+
+
+def test_deepspot_m_pins_pytorchs_cpu_builds_for_each_linux_it_runs_on():
+    e = _entry("deepspot-m")
+    m = e.manifest
+    # Linux x86-64 and arm64; not a Mac, where histolab's openslide-python would be built.
+    assert m.compute.platforms == ("linux-x64", "linux-arm64")
+    assert "openslide-python" in (e.adapter_dir / m.install.environments["histolab"].builds
+                                  ).read_text()
+    lock = (e.adapter_dir / m.install.lockfile).read_text()
+    base = "https://download-r2.pytorch.org/whl/cpu/"
+    for name, version, arm in (("torch", "2.7.1", "2.7.1%2Bcpu"),
+                               ("torchvision", "0.22.1", "0.22.1")):
+        assert _url_pins(lock, name) == {
+            "platform_machine == 'x86_64' and sys_platform == 'linux'":
+                f"{base}{name}-{version}%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl",
+            "platform_machine == 'aarch64' and sys_platform == 'linux'":
+                f"{base}{name}-{arm}-cp312-cp312-manylinux_2_28_aarch64.whl"}
+        # Each by the one sha256 the PyTorch project's index gives for it.
+        for url in _url_pins(lock, name).values():
+            assert re.search(rf"^{name} @ {re.escape(url)} ;[^\n]*\\\n"
+                             r"    --hash=sha256:[0-9a-f]{64}\n    # via", lock, re.MULTILINE)
+
+# On a Mac it runs in the Mac's Linux VM, as arm64 Linux (harness.machines.local_vm): until
+# that VM is set up, it says so.
+def test_on_a_mac_deepspot_m_runs_in_the_macs_linux_vm(monkeypatch):
+    from harness.entries import install, support
+    from harness.machines import local_vm
+
+    monkeypatch.setattr(support.sys, "platform", "darwin")
+    monkeypatch.setattr(install, "platform_key", lambda: "darwin-arm64")
+    monkeypatch.setattr(local_vm, "state", lambda: {})
+    monkeypatch.setattr(local_vm, "unavailable", lambda: "")
+    m = registry.get("deepspot-m").manifest
+    assert local_vm.reason(m) == "runs only on Linux"
+    assert "runs in this Mac's Linux VM" in local_vm.refusal(m.name, local_vm.reason(m))
+    monkeypatch.setattr(local_vm, "state", lambda: {"ready": True})
+    assert local_vm.refusal(m.name, local_vm.reason(m)) == ""
+
+
+
 def test_deepspot_m_asks_for_the_persons_hugging_face_token_for_its_gated_weights():
     m = _entry("deepspot-m").manifest
     assert m.accounts == ("huggingface",)

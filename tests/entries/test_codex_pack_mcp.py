@@ -29,10 +29,22 @@ from harness.entries.contract import RunContext
 from tests.support.standin_responses import Responses, call, text
 
 TOOLS = ("get_addon_status", "get_scene_info", "execute_blender_code", "look",
-         "search_assets", "import_asset")
-# What Codex passes on to a pack's server from its own environment: the display, and the
-# way out to the pack's own hosts (Poly Haven's), each only when it is set.
-PASSED = ["DISPLAY", "HTTPS_PROXY", "https_proxy", "NO_PROXY", "no_proxy"]
+         "search_assets", "import_asset", "generate_3d", "generate_gaussian_world",
+         "record_trajectory_feedback")
+# What Codex passes on to a pack's server from its own environment: the display, the way out
+# to the pack's own hosts (Poly Haven's) and the relay browser's address (for a pack whose
+# server drives it), each only when it is set.
+PASSED = ["DISPLAY", "HTTPS_PROXY", "https_proxy", "NO_PROXY", "no_proxy", "HASKAP_BROWSER_CDP"]
+
+
+# Returns: What Codex passes on to Blender MCP's server: the above, then its pack's own (its
+#   accounts' variables, the risk socket).
+def _passed() -> list[str]:
+    from adapters.codex_adapter import runner as codex
+
+    extra = list(codex._pack_env(registry.get("blender-mcp")))
+    assert "HASKAP_RISK_SOCKET" in extra
+    return PASSED + extra
 
 
 def _installed(tmp_path: Path, monkeypatch) -> Path:
@@ -77,7 +89,7 @@ def _plan(tmp_path, monkeypatch, pack="blender-mcp"):
 
 def test_blender_mcp_runs_on_claude_code_or_codex():
     e = registry.get("blender-mcp")
-    assert e.manifest.pack.hosts == ("claude-code", "codex")
+    assert e.manifest.pack.hosts == ("claude-code", "codex", "opencode")
     assert packs.problems(e) == []
     assert packs.choose_host(e, "chatgpt_sub", "chatgpt/gpt-6-luna").id == "codex"
     assert packs.choose_host(e, "api_key", "openai/gpt-5.5").id == "codex"
@@ -95,7 +107,7 @@ def test_codex_is_given_the_server_and_only_its_tools(tmp_path, monkeypatch):
             f'"{src.source_dir}"]') in got
     assert f'{k}.env.BLENDER_MCP_SAFE_MODE="1"' in got
     assert f'{k}.env.DISABLE_TELEMETRY="1"' in got
-    assert f'{k}.env_vars={json.dumps(PASSED)}' in got
+    assert f'{k}.env_vars={json.dumps(_passed())}' in got
     assert f'{k}.cwd="{ctx.workspace}"' in got and f"{k}.required=true" in got
     assert f"{k}.enabled_tools=[{', '.join(json.dumps(t) for t in TOOLS)}]" in got
     for t in TOOLS:
@@ -144,7 +156,7 @@ def test_the_pinned_codex_reads_the_servers_settings_as_given(tmp_path, monkeypa
     (server,) = json.loads(proc.stdout)
     assert server["name"] == "blender" and server["enabled"] is True
     t = server["transport"]
-    assert t["type"] == "stdio" and t["env_vars"] == PASSED
+    assert t["type"] == "stdio" and t["env_vars"] == _passed()
     assert t["cwd"] == str(ctx.workspace) and t["env"]["BLENDER_MCP_SAFE_MODE"] == "1"
     assert server["startup_timeout_sec"] == 150.0
 

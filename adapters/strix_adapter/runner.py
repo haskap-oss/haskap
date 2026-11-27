@@ -1,10 +1,25 @@
 # adapters/strix_adapter/runner.py
 # Purpose: How Haskap starts Strix (unmodified, from its pinned installation) and reads how
 #   it ended. Everything is set through its documented options and environment: headless
-#   (-n), the target from the run's input, its model through LiteLLM at Haskap's proxy with
-#   the run's grant token, its Docker socket from the container engine
-#   (DOCKER_HOST=unix:///run/haskap-docker.sock), telemetry off, its SARIF findings
-#   collected from strix_runs/.
+#   (-n), its model through LiteLLM at Haskap's proxy with the run's grant token, its Docker
+#   socket from the container engine (DOCKER_HOST=unix:///run/haskap-docker.sock), telemetry
+#   off, and every file of its run (strix_runs/: its report, each vulnerability's report, its
+#   CSV and JSON, its coverage, its SARIF) kept with the run's outputs. The task's "target:"
+#   lines name its targets (a URL, a repository, a domain, or "." for the working copy), the
+#   rest of its words its instruction, "mode: quick" (standard, deep) its scan mode, and
+#   "strix:" lines its other options (--scope-mode, --diff-base, --max-turns, --fail-on,
+#   --mcp-server...); a task with no target: line is its target as before. The person's
+#   Library files are its workspace files (--workspace-file: wordlists, API specs). Its web
+#   search is its own (Perplexity or Exa, on the person's account, when connected). Its runs
+#   are kept in its home (its ./strix_runs/), so "strix: --resume <run name>" picks one up
+#   where it left off, as Strix's own --resume does; "strix: --config <file>" reads its
+#   settings from a JSON file of the working copy or the Library (a private copy, which Strix
+#   writes back to, so the person's file is never changed; the run's model, runtime and
+#   telemetry stay Haskap's, set in its environment, which Strix reads first). Its
+#   "interactive" entry point is Strix's interactive mode (its Bubble Tea terminal interface,
+#   what the same command starts without -n) on the same task, in a real terminal the pinned
+#   ttyd serves on the jail's loopback, opened from the run's page (Haskap's preview;
+#   shim/haskap_strix_tui.py): its live view of the agents, its chat with them, its findings.
 # Used by: harness.entries.run (loaded from this file as RUNNER).
 
 from __future__ import annotations
@@ -18,6 +33,137 @@ from adapters._shared import outputs as collect_outputs
 from harness.entries.contract import LaunchPlan
 
 HERE = Path(__file__).resolve().parent
+SHIM = HERE / "shim"
+# Its interactive mode's entry point, and its terminal's port on the jail's loopback.
+INTERACTIVE = "interactive"
+TUI_PORT = 7683
+# Where its installation keeps its terminal interface's program (install.extra: the project's
+# own build of it, from its release wheel), and the run's folder Strix finds it in (as its
+# frozen builds do: sys._MEIPASS/strix/bin/strix-tui).
+TUI_PROGRAM = Path("tui") / "strix" / "bin" / "strix-tui"
+TUI_HOME = "strix-tui"
+# Its options the task may not give: what Haskap sets for the run.
+REFUSED = ("-n", "--non-interactive", "-t", "--target")
+MODES = ("quick", "standard", "deep")
+# Where its runs are kept across runs (its ./strix_runs/, in the entry's home), so a later run
+# resumes one by its name (--resume), and the file naming those there before this run began.
+RUNS = "runs"
+BEFORE = "strix-runs-before.json"
+# The settings a config file (--config) may not route elsewhere, given their Haskap values in
+# its environment, which Strix's settings read before the file (config/loader.py): its
+# deduplication model's key and address (its main model's are already set), and its runtime.
+CONFIG_PINNED = ("DEDUPE_LLM_API_KEY", "DEDUPE_LLM_API_BASE", "STRIX_RUNTIME_BACKEND")
+
+
+# Returns: (its targets, its instruction, its mode) from the task's text: its "target:" lines
+#   (the working copy for "."), the words of its other lines, its "mode:" line.
+def read_task(text: str, workspace) -> tuple[list[str], str, str]:
+    import re
+
+    targets, words, mode = [], [], ""
+    for line in text.splitlines():
+        m = re.match(r"^\s*(target|mode|strix)\s*:\s*(.*?)\s*$", line, re.IGNORECASE)
+        if not m:
+            words.append(line)
+            continue
+        key, value = m.group(1).lower(), m.group(2)
+        if key == "target":
+            targets.append(str(workspace) if value in (".", "./") else value)
+        elif key == "mode":
+            if value not in MODES:
+                raise ValueError(f"Strix's scan modes are {', '.join(MODES)}")
+            mode = value
+    return targets, "\n".join(words).strip(), mode
+
+
+# Returns: Its options ``options`` with a --config file (a JSON file of the working copy, by its
+#   path there, or of the person's Library, by its name) given as a private copy in the run's
+#   scratch, which Strix reads and writes its settings back to (config/loader.py
+#   persist_current), so the person's own file is never written; and that copy (None without
+#   --config).
+# Errors: ValueError for a config file it cannot find there, or one that is not .json.
+def config_option(ctx, options: list[str]) -> tuple[list[str], Path | None]:
+    import os
+
+    out, copy = [], None
+    it = iter(options)
+    for a in it:
+        if a != "--config" and not a.startswith("--config="):
+            out.append(a)
+            continue
+        value = a.split("=", 1)[1] if "=" in a else next(it, "")
+        library = (ctx.inputs or {}).get("library")
+        roots = [Path(ctx.workspace), *((Path(library),) if library is not None else ())]
+        found = None
+        for root in roots:
+            got = (root / value).resolve() if not Path(value).is_absolute() else Path(value)
+            if got.is_file() and any(got.is_relative_to(r.resolve()) for r in roots):
+                found = got
+                break
+        if found is None or found.suffix != ".json":
+            raise ValueError(f"its --config file is a .json file of the working copy or of "
+                             f"your Library: {value!r} is not one")
+        copy = ctx.scratch / "strix-config" / found.name
+        copy.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(copy, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(found.read_bytes())
+        out += ["--config", str(copy)]
+    return out, copy
+
+
+# Returns: The run of its runs folder ``runs`` this run made or resumed: the one it resumed
+#   (``resumed``), else the one that was not there before it began (``before``), else the
+#   one written last; None when there is none.
+def this_run(runs: Path, before: set[str], resumed: str) -> Path | None:
+    if not runs.is_dir():
+        return None
+    made = [d for d in runs.iterdir() if d.is_dir()]
+    if resumed and (runs / resumed).is_dir():
+        return runs / resumed
+    new = [d for d in made if d.name not in before]
+    pick = new or made
+    return max(pick, key=lambda d: d.stat().st_mtime) if pick else None
+
+
+# Returns: The pinned ttyd (its installation's bin/ttyd, kept read-only as a downloaded file
+#   is) as a program the jail can run: a copy in the run's scratch, executable.
+# Errors: ValueError where it is not installed (it is pinned for Linux, where a live preview
+#   runs).
+def runnable_ttyd(ctx) -> Path:
+    pinned = ctx.install_dir / "bin" / "ttyd"
+    if not pinned.is_file():
+        raise ValueError("Strix's interactive terminal (ttyd) is pinned for Linux only, where "
+                         "a live preview runs")
+    ttyd = ctx.scratch / "bin" / "ttyd"
+    ttyd.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(pinned, ttyd)
+    ttyd.chmod(0o755)
+    return ttyd
+
+
+# Returns: The folder (in the run's scratch) Strix is told is its frozen build's (sys._MEIPASS),
+#   holding strix/: each file and folder of its pinned source's package, linked, and bin/
+#   strix-tui, its terminal interface's program (the pinned build, an executable copy), which
+#   its pinned source alone does not hold (its build compiles it with Go).
+# Errors: ValueError where that program is not installed (pinned for Linux).
+def tui_home(ctx) -> Path:
+    import os
+
+    program = ctx.install_dir / TUI_PROGRAM
+    if not program.is_file():
+        raise ValueError("Strix's terminal interface is pinned for Linux only, where a live "
+                         "preview runs")
+    home = ctx.scratch / TUI_HOME
+    package = home / "strix"
+    shutil.rmtree(home, ignore_errors=True)
+    (package / "bin").mkdir(parents=True)
+    for child in sorted((ctx.entry.source_dir / "strix").iterdir()):
+        if child.name not in ("bin", "__pycache__"):
+            os.symlink(child, package / child.name)
+    shutil.copyfile(program, package / "bin" / "strix-tui")
+    (package / "bin" / "strix-tui").chmod(0o755)
+    return home
 
 
 class _Runner:
@@ -28,19 +174,53 @@ class _Runner:
             raise ValueError("Strix needs a target")
         python = ctx.install_dir / "venv" / "bin" / "python"
         source = ctx.entry.source_dir
-        target_text = Path(target).read_text(encoding="utf-8").strip()
+        text = Path(target).read_text(encoding="utf-8").strip()
+        targets, instruction, mode = read_task(text, ctx.workspace)
+        options, config = config_option(ctx, scanner.task_options(ctx, "strix", REFUSED))
         base = model_env.base_url(ctx)
         strix_model = model_env.litellm_model(ctx, "openai-chat")
-        strix_runs = ctx.scratch / "strix_runs"
+        # Its runs folder, kept in its home (Strix keeps ./strix_runs/ where it starts), and
+        # the runs there before this one began.
+        from harness.entries import homes
+
+        work = homes.home(ctx.entry.id) / RUNS
+        strix_runs = work / "strix_runs"
         strix_runs.mkdir(parents=True, exist_ok=True)
+        import json
+
+        ctx.scratch.mkdir(parents=True, exist_ok=True)
+        (ctx.scratch / BEFORE).write_text(json.dumps(sorted(
+            d.name for d in strix_runs.iterdir() if d.is_dir())), encoding="utf-8")
+        resuming = any(a in ("--resume", "-r") or a.startswith(("--resume=", "-r="))
+                       for a in options)
 
         # Strix takes its model from STRIX_LLM (settings.py), not a CLI flag: its own
         # `-m`/`--scan-mode` chooses quick/standard/deep (default deep), and
         # `--max-budget`/`--max-budget-usd` must be > 0, so neither is passed here. The
         # scan mode is left at its default; Haskap's own spending limits apply at the proxy.
-        argv = (str(python), "-m", "strix.interface.main",
-                "-t", target_text, "-n",
-                "--fail-on", "medium")
+        if resuming:
+            # Its resumed run keeps its own targets (--resume picks up where it left off); the
+            # task's words, when it has any, are its new instruction.
+            words = instruction if targets else "\n".join(
+                line for line in text.splitlines()
+                if not line.lstrip().lower().startswith(("strix:", "mode:"))).strip()
+            asked = ["--instruction", words] if words else []
+        elif targets:
+            asked = [x for t in targets for x in ("-t", t)]
+            asked += ["--instruction", instruction] if instruction else []
+        else:
+            asked = ["-t", text]
+        library = (ctx.inputs or {}).get("library")
+        files = sorted(p for p in Path(library).rglob("*") if p.is_file())[:50] \
+            if library is not None else []
+        interactive = getattr(getattr(ctx, "entry_point", None), "id", "") == INTERACTIVE
+        # (Its --fail-on gates a headless run's exit status only.)
+        gate = [] if interactive or any(a.split("=", 1)[0] == "--fail-on" for a in options) \
+            else ["--fail-on", "medium"]
+        args = (*asked, *(() if interactive else ("-n",)), *gate,
+                *(["-m", mode] if mode else []),
+                *[x for f in files for x in ("--workspace-file", str(f))], *options)
+        argv = (str(python), "-m", "strix.interface.main", *args)
         env = {
             "HOME": str(ctx.scratch), "TMPDIR": str(ctx.scratch),
             "LANG": "C.UTF-8", "TERM": "dumb", "NO_COLOR": "1",
@@ -55,30 +235,95 @@ class _Runner:
             "DO_NOT_TRACK": "1",
             "STRIX_TELEMETRY": "off",
             "STRIX_IMAGE": "ghcr.io/usestrix/strix-sandbox:1.4.1",
+            # LiteLLM's own model catalogue from its package, never fetched (its prices are
+            # Haskap's proxy's to meter).
+            "LITELLM_LOCAL_MODEL_COST_MAP": "True",
+            # Its web search, on the person's account (Perplexity or Exa), when connected.
+            **{k: v for k, v in _accounts(ctx).items()
+               if k in ("PERPLEXITY_API_KEY", "EXA_API_KEY")},
+            # With a config file, what it may not route elsewhere (CONFIG_PINNED).
+            **({"DEDUPE_LLM_API_KEY": ctx.proxy_token, "DEDUPE_LLM_API_BASE": base,
+                "STRIX_RUNTIME_BACKEND": "docker"} if config is not None else {}),
         }
+        if interactive:
+            # Its terminal interface, in the pinned ttyd's real terminal (which gives it
+            # TERM=xterm-256color as well); no update prompt (its installation is pinned).
+            env.update({"TERM": "xterm-256color", "COLORTERM": "truecolor",
+                        "STRIX_NO_UPDATE_CHECK": "1",
+                        "HASKAP_STRIX_TUI": json.dumps({
+                            "ttyd": str(runnable_ttyd(ctx)), "port": TUI_PORT,
+                            "meipass": str(tui_home(ctx)), "args": list(args)})})
+            env.pop("NO_COLOR", None)
+            argv = (str(python), str(SHIM / "haskap_strix_tui.py"))
         from harness.entries import install
 
         interpreter = install.interpreter_root(ctx.install_dir)
-        return LaunchPlan(argv=argv, env=env, chdir=ctx.scratch,
+        return LaunchPlan(argv=argv, env=env, chdir=work,
                           ro=(ctx.install_dir, source, HERE,
-                              *((interpreter,) if interpreter else ())),
-                          rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch))
+                              *((interpreter,) if interpreter else ()),
+                              *((Path(library),) if library is not None else ())),
+                          rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch, work))
 
     def interpret(self, ctx, returncode, outputs, problems):
-        sarif_files = sorted(glob.glob(
-            str(ctx.scratch / "strix_runs" / "*" / "findings.sarif")))
-        if sarif_files:
-            dst = ctx.outputs_dir / scanner.FINDINGS
-            shutil.copy2(sarif_files[-1], dst)
-        md_files = sorted(glob.glob(
-            str(ctx.scratch / "strix_runs" / "*" / "*.md")))
-        if md_files:
-            shutil.copy2(md_files[-1], ctx.outputs_dir / "report.md")
+        import json
+
+        from harness.entries import homes
+
+        try:
+            before = set(json.loads((ctx.scratch / BEFORE).read_text(encoding="utf-8")))
+        except (OSError, ValueError):
+            before = set()
+        task = (ctx.inputs or {}).get("target")
+        resumed = ""
+        if task is not None:
+            got = scanner.task_options(ctx, "strix")
+            for i, a in enumerate(got):
+                if a in ("--resume", "-r") and i + 1 < len(got):
+                    resumed = got[i + 1]
+                elif a.startswith(("--resume=", "-r=")):
+                    resumed = a.split("=", 1)[1]
+        run = this_run(homes.home(ctx.entry.id) / RUNS / "strix_runs", before, resumed)
+        if run is not None:
+            # Every file of its run, as it wrote them.
+            shutil.copytree(run, ctx.outputs_dir / "strix" / run.name, dirs_exist_ok=True)
+            sarif_files = sorted(glob.glob(str(run / "findings.sarif")))
+            if sarif_files:
+                shutil.copy2(sarif_files[-1], ctx.outputs_dir / scanner.FINDINGS)
+            md_files = sorted(glob.glob(str(run / "*.md")))
+            if md_files:
+                shutil.copy2(md_files[-1], ctx.outputs_dir / "report.md")
         outputs, problems = collect_outputs.collect(ctx)
+        if getattr(getattr(ctx, "entry_point", None), "id", "") == INTERACTIVE:
+            return _interactive_outcome(ctx, returncode, outputs, problems, run)
         return scanner.interpret(ctx, returncode, outputs, problems,
                                  name="Strix", noun="vulnerabilities",
                                  ran=frozenset({0, 2}),
                                  failed_why={1: "Strix could not start or reach the target"})
 
 
+# Returns: How its interactive mode ended: closed (Strix quit, or the run stopped) with its run
+#   kept, its findings counted when it wrote them; failed when it could not start.
+def _interactive_outcome(ctx, returncode, outputs, problems, run):
+    from harness.entries.contract import Outcome
+
+    if returncode not in (0, -15, 143) or problems:
+        return Outcome(status="failed", outputs=outputs, problems=problems,
+                       detail=f"Strix's interactive mode exited with status {returncode}.")
+    if any(o.path.name == scanner.FINDINGS for o in outputs):
+        found = scanner.interpret(ctx, 0, outputs, problems, name="Strix",
+                                  noun="vulnerabilities")
+        if found.status == "completed":
+            return found
+    kept = (f" its run {run.name} is kept (\"strix: --resume {run.name}\" picks it up)"
+            if run is not None else " it started no scan")
+    return Outcome(status="completed", outputs=outputs,
+                   detail=f"Strix's interactive mode was closed;{kept}.")
+
+
 RUNNER = _Runner()
+
+
+def _accounts(ctx) -> dict[str, str]:
+    from harness.entries import accounts
+
+    return accounts.env_for(ctx.entry.manifest)

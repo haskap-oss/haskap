@@ -5,30 +5,38 @@ an adapter written and tested ahead of time. The project does the work; Haskap g
 same controls as every other entry: a sandbox, your connections and limits, a check before
 every command, checks on what it produced, your approval, and credit to the project.
 
-`harness entries list` lists the 94 catalog entries in `adapters/index.yaml`; the table below
-also names four of the six adapters kept but not listed. The other two are gastown, replaced on
-the teams shelf by its successor Gas City (its polecats would be Codex's interactive terminal on
-the ChatGPT plan), and ai-scientist-v3, which is not in `adapters/index.yaml`. The catalog puts each listed one on the shelf (and group) its
-manifest names; within a group the cards are ordered by their GitHub stars, most first
+`harness entries list` lists the 111 catalog entries in `adapters/index.yaml`; every
+adapter folder is one of them, or a vendor program one needs (`tests/entries/
+test_manifest_and_registry.py` checks no other is kept). The catalog puts each one on the shelf
+(and group) its manifest names; within a group the cards are ordered by their GitHub stars, most first
 (`config/entry-stars.json`), `adapters/index.yaml`'s order only where stars are not known.
 
 
 | Entry | What it does | Licence | Listed |
 |---|---|---|---|
-| [mini-swe-agent](https://github.com/SWE-agent/mini-swe-agent) v2.4.6 | A small coding agent: makes the change a task asks for | MIT | Yes |
+| [mini-swe-agent](https://github.com/SWE-agent/mini-swe-agent) v2.4.6 | A small coding agent: makes the change a task asks for, runs SWE-bench on Haskap's container daemon, and shows its trajectories in its inspector | MIT (ttyd MIT, jless MIT, run unmodified) | Yes |
 | [OpenHands](https://github.com/OpenHands/software-agent-sdk) SDK v1.62.0 | OpenHands' coding agent (its SDK's default agent: terminal, file editor, task tracker): makes the change a task asks for; each command checked by its own PreToolUse hook | MIT | Yes |
 | [goose](https://github.com/aaif-goose/goose) v1.59.1 | Block's open-source coding agent, headless with its developer tools: makes the change a task asks for; every program it starts checked at the kernel | Apache-2.0 | Yes (Linux x86-64 and arm64) |
-| [pr-agent](https://github.com/The-PR-Agent/pr-agent) v0.50.0 | Review this change, describe it, suggest improvements to it, or answer a question about it: PR-Agent's review or description of the working copy's change (or a diff you give), written as files, never posted | MIT | Yes |
-| [Codex CLI](https://github.com/openai/codex) 0.171.0 | OpenAI's coding agent, run as itself | Apache-2.0 | Yes |
-| [Claude Code](https://github.com/anthropics/claude-code) 2.1.328 | Anthropic's coding agent, run as itself | Proprietary: pinned by its binary's hash, never copied | Yes |
-| [OpenCode](https://github.com/anomalyco/opencode) v2.2.7 | An open-source coding agent for any provider, run as itself; also a host for skill packs | MIT | Yes |
+| [pr-agent](https://github.com/The-PR-Agent/pr-agent) v0.50.0 | Review this change, describe it, suggest improvements to it, or answer a question about it: PR-Agent's review or description of the working copy's change (or a diff you give), written as files; or on your GitHub pull request or issue, posting only what you say yes to; a GitHub Enterprise Server on your organisation's own certificate authority (its certificate pasted in the account, trusted beside the usual ones) | MIT | Yes |
+| [Codex CLI](https://github.com/openai/codex) 0.171.0 | OpenAI's coding agent, run as itself; reads your project's AGENTS.md, and with a task's `codex: --trust-project` line (your project marked trusted) its .codex/config.toml's MCP servers, hooks (command and MCP tool hooks) and how-it-works settings through Haskap's controls | Apache-2.0 | Yes |
+| [Claude Code](https://github.com/anthropics/claude-code) 2.1.328 | Anthropic's coding agent, run as itself; your project's own Claude Code settings, hooks, MCP servers (one by https off this computer through the run's way out at its host alone), CLAUDE.md and CLAUDE.local.md, agents, commands and skills (their own hooks too) given through Haskap's controls (commands and skills as /project:<name>) | Proprietary: pinned by its binary's hash, never copied | Yes |
+| [OpenCode](https://github.com/anomalyco/opencode) v2.2.7 | An open-source coding agent for any provider, run as itself; also a host for skill packs; reads your project's AGENTS.md, its .opencode agents and commands (their shell blocks through Haskap's checked shell), its opencode.json's MCP servers through Haskap's checked server and its how-it-works settings, and loads its plugins, each file checked by Haskap as it loads | MIT | Yes |
+| [pi](https://github.com/earendil-works/pi) v0.85.1 | A minimal coding agent for any provider, run as itself; with a task's `pi: --approve` line your project's skills, prompt templates, system prompt files, extensions (each file checked by Haskap as it loads) and .pi/settings.json packages (installed from npm with no install script); also an agent of Bernstein, Ralph and AI-Scientist-v3 (a task's `agent: pi` line) | MIT | Yes |
+| [Gemini CLI](https://github.com/google-gemini/gemini-cli) v0.68.0 | Google's terminal coding agent, run as itself: on a Gemini API key through Gemini's own API, on every other connection its requests translated by Haskap's proxy; its web search and page reading are Haskap's, on every connection; your project's own MCP servers start through Haskap's checked server and its hooks and tool discovery and call commands run through Haskap's checked shell | Apache-2.0 | Yes |
+| [Qwen Code](https://github.com/QwenLM/qwen-code) v0.27.2 | The Qwen team's terminal coding agent, run as itself through its OpenAI-compatible sign-in: forwarded on a provider that speaks Chat Completions, translated by Haskap's proxy on every other connection; its web search and page reading are Haskap's, on every connection; your project's own MCP servers (.qwen/settings.json, .mcp.json) start through Haskap's checked server; its tools.discoveryCommand and tools.callCommand run through Haskap's checked shell | Apache-2.0 | Yes |
+| [GitHub Copilot CLI](https://github.com/github/copilot-cli) v1.0.112 | GitHub's terminal coding agent, run as itself (Haskap's pinned binary of it) through its own custom-provider mode at Haskap's proxy: forwarded on a provider that speaks Chat Completions, translated on every other connection, re-hosted on the Copilot plan; offline (no sign-in, telemetry or GitHub server), every command checked by its own PreToolUse hook; with a task's `copilot: --trust-folder` line your project's own MCP servers, started through Haskap's checked server, its hooks, run through Haskap's checked shell, its repository settings, its project language servers (each started through Haskap's checked server; off without the line) and its plugins from a marketplace (each marketplace pinned to the commit it had on first use, each plugin's hooks and servers run through Haskap's checks); also an agent of Bernstein and Ralph (a task's `agent: copilot` line), and of Gas City in its terminal | Non-free: GitHub Copilot CLI License, run as published, never copied | Yes (Linux) |
+| [Kimi CLI](https://github.com/MoonshotAI/kimi-cli) 1.51.0 | Moonshot AI's terminal coding agent, run as itself from its own release wheel through its OpenAI-compatible provider at Haskap's proxy: forwarded on a provider that speaks Chat Completions, translated on every other connection, re-hosted on plans; telemetry and updates off, every command checked by its own PreToolUse hook, its grant kept in its own process; also an agent of Bernstein and of Gas City in its terminal (a task's `agent: kimi` line); its web interface (`kimi web`) and tracing visualizer (`kimi vis`) open from the run's page, each session's worker holding the grant under Haskap's guard | Apache-2.0 | Yes (Linux) |
+| [Roo Code CLI](https://github.com/RooCodeInc/Roo-Code) cli-v0.1.17 | Roo Code's agent in the terminal (its extension run headless), run as itself from its release through its Roo Code Router provider at Haskap's proxy: forwarded on a provider that speaks Chat Completions, translated on every other connection, re-hosted on plans; telemetry off, every command checked by Haskap's checked shell (its terminal shell), its grant kept in its own process; a project's own MCP servers start through Haskap's checked server (each program a server starts checked at exec on Linux), and its custom tools are checked by Haskap before it starts and loaded from Haskap's read-only copy, every file they load (their node_modules imports, a .ts tool's bundle) checked as it loads; also an agent of Ralph (a task's `agent: roo` line; with two connections, one per connection: `agent: roo, codex`) | Apache-2.0 | Yes (Linux, macOS Apple silicon) |
+| [Aider](https://github.com/Aider-AI/aider) v0.86.2 | AI pair programming in the terminal, run as itself headless on the task (its own options from `aider:` lines, its /help answering from its documentation, the pages a task names read in a pinned Chromium) or in its browser GUI; every program it starts checked at the kernel | Apache-2.0 (PyTorch BSD-3-Clause, Chrome Headless Shell BSD-3-Clause, pandoc GPL-2.0-or-later, run unmodified) | Yes |
 | [Playwright Test](https://github.com/microsoft/playwright) v1.64.1 (tools pack) | Test my app in a browser: tests written and run headless against the app, with a report and screenshots | Apache-2.0 | Yes (Linux x86-64 and arm64) |
 | [GPT Researcher](https://github.com/assafelovic/gpt-researcher) v3.7.0 | Researches a question on the web (through Haskap's search, each search recorded) and in the documents you give it, and writes a cited report; or answers it in a short paragraph with numbered citations (its `quick` way of working, which the Researcher agent uses) | Apache-2.0 | Yes |
+| [GPT Researcher MCP](https://github.com/assafelovic/gptr-mcp) v0.0.1 (skill pack) | Research the web with my coding agent: GPT Researcher's own MCP server (conduct_research, write_report and its sources and context) on GPT Researcher 0.17.0, its searches on your Tavily account, its models OpenAI's through Haskap's proxy | MIT (GPT Researcher Apache-2.0) | Yes (Linux) |
 | [PaperQA](https://github.com/Future-House/paper-qa) v2026.08.12 | Answers a question from your papers and the web pages one search finds (through Haskap, within your run's limits), citing the passages it used | Apache-2.0 | Yes |
 | [gitleaks](https://github.com/gitleaks/gitleaks) v8.30.1 | Finds leaked secrets in the working copy; secrets redacted | MIT | Yes |
-| [opengrep](https://github.com/opengrep/opengrep) v1.33.1 | Matches the code against a pinned set of security rules | LGPL-2.1-only, run unmodified | Yes |
+| [opengrep](https://github.com/opengrep/opengrep) v1.33.1 | Matches the code against a pinned set of security rules (Python, JavaScript, TypeScript), and opengrep-rules' for the other languages where it is installed | LGPL-2.1-only, run unmodified | Yes |
+| [opengrep-rules](https://github.com/opengrep/opengrep-rules) f1d2b56 (with opengrep v1.33.1) | Check my code with opengrep's community rules: about 2,000 rules for 30 languages and formats, findings as SARIF, can act as a check; once installed, the opengrep entry's runs use its rules for the languages its bundled set lacks | LGPL 2.1 with the Commons Clause · non-free (accepted before its rules are fetched) | Yes |
 | [OSV-Scanner](https://github.com/google/osv-scanner) v2.7.0 | Known vulnerabilities in dependencies, from osv.dev's live database | Apache-2.0 | Yes |
-| [Syft](https://github.com/anchore/syft) v1.57.2 | The working copy's packages as a software bill of materials (SPDX JSON and CycloneDX JSON), read from its lockfiles and manifests; offline, update check off, no vulnerability lookup | Apache-2.0 | Yes |
+| [Syft](https://github.com/anchore/syft) v1.57.2 | The working copy's packages as a software bill of materials (SPDX JSON and CycloneDX JSON), read from its lockfiles and manifests, or a container image's; converts an SBOM from your Library between formats (`convert`); attaches a signed SBOM to your registry image with your own cosign key or your key in AWS KMS, Google Cloud KMS, Azure Key Vault or HashiCorp Vault, after you say yes (`attest`); update check off, no vulnerability lookup | Apache-2.0 | Yes |
 | [Trivy](https://github.com/aquasecurity/trivy) v0.76.2 | Insecure settings in Dockerfiles, Kubernetes manifests, Helm, Terraform and CloudFormation: its built-in misconfiguration checks only, offline (no database or check update); a pin well after its March 2026 supply-chain compromise; can act as a check | Apache-2.0 | Yes |
 | [lychee](https://github.com/lycheeverse/lychee) v0.24.2 | Broken links in the working copy's documents: between its own files, offline, or its web links too (public pages, within the run's web limit) | Apache-2.0 OR MIT | Yes |
 | [ruff](https://github.com/astral-sh/ruff) 0.17.6 | Lint my Python: syntax errors, undefined names, unused imports and likely bugs (Ruff's defaults plus flake8-bugbear and Pylint's errors); can act as a check | MIT | Yes |
@@ -40,51 +48,53 @@ manifest names; within a group the cards are ordered by their GitHub stars, most
 | [Pynguin](https://github.com/se2p/pynguin) 0.48.0 | Write unit tests for my Python, without a model or with the run's model assisting its search: pytest files for each module, added under tests/pynguin/ | MIT | Yes |
 | [markdownlint-cli2](https://github.com/DavidAnson/markdownlint-cli2) v0.24.1 | Check my Markdown against markdownlint's rules; can act as a check | MIT (Node run unmodified) | Yes (Linux x86-64) |
 | [Vale](https://github.com/vale-cli/vale) v3.27.0 | Check the writing in my docs: Vale's rules and the Microsoft style (or Google, write-good, proselint, Readability, alex); can act as a check | MIT (Microsoft style MIT) | Yes |
-| [Docling](https://github.com/docling-project/docling) v2.150.1 | Reads your documents (PDF with its layout, tables and scanned pages, Word, PowerPoint, Excel, HTML, Markdown, CSV, AsciiDoc) and writes each as Markdown and structured JSON | MIT (its layout model Apache-2.0, TableFormer CDLA-Permissive-2.0, Tesseract Apache-2.0) | Yes |
-| [PDFMathTranslate](https://github.com/PDFMathTranslate/PDFMathTranslate) v1.9.11 | Translates a PDF into another language, keeping its layout, formulas and figures | AGPL-3.0 (copyleft; run unmodified, source kept beside it) | Yes |
+| [Docling](https://github.com/docling-project/docling) v2.150.1 | Reads your documents (PDF with its layout, tables and scanned pages, Word, PowerPoint, Excel, HTML, Markdown, CSV, AsciiDoc…), web pages by URL, and audio and video, and writes each as Markdown, structured JSON or RAG chunks | MIT (its layout model Apache-2.0, TableFormer and CodeFormulaV2 CDLA-Permissive-2.0, Tesseract, RapidOCR and EasyOCR Apache-2.0, Whisper and Distil-Whisper MIT, Granite Speech Apache-2.0, Nemotron NVIDIA Open Model License / OpenMDW-1.1, Parakeet CC-BY-4.0, FFmpeg GPL-3.0-or-later) | Yes (Linux x86-64 and arm64) |
+| [PDFMathTranslate](https://github.com/PDFMathTranslate/PDFMathTranslate) v1.9.11 | Translates a PDF into another language, keeping its layout, formulas and figures; its own HTTP API (entry point api: pdf2zh --flask with its Celery worker) | AGPL-3.0 (copyleft; run unmodified, source kept beside it) | Yes |
+| [PDFMathTranslate MCP](https://github.com/PDFMathTranslate/PDFMathTranslate) v1.9.11 (skill pack, part) | Translate a PDF with my coding agent: PDFMathTranslate's own MCP server (translate_pdf, with Google's translator), a translated and a bilingual copy of each PDF | AGPL-3.0 (run unmodified, source kept beside it) | Yes |
 | [D2](https://github.com/d2lang/d2) v0.9.0 | Draws diagrams written in D2 as SVG and PNG, with D2's icon library | MPL-2.0 | Yes |
 | [Mermaid](https://github.com/mermaid-js/mermaid-cli) (mermaid-cli 12.2.0) | Draws diagrams written in Mermaid as SVG, PNG and PDF | MIT (Chrome Headless Shell and Node run unmodified) | Yes (Linux x86-64 and arm64) |
-| [Graphviz](https://gitlab.com/graphviz/graphviz) 16.1.1 | Draws graphs written in DOT as SVG, PNG and PDF, with every Graphviz layout | EPL-2.0 (GTS LGPL-2.0-or-later) | Yes (Linux x86-64; built for Ubuntu 26.04) |
-| [Spec Kit](https://github.com/github/spec-kit) v1.4.0 | Sets up your project for spec-driven development: templates, scripts and /speckit commands for Claude Code, Codex or OpenCode | MIT | Yes |
-| [TradingAgents](https://github.com/TauricResearch/TradingAgents) v0.7.1 | Analyses a stock with a team of analyst agents and rates it (research and testing, not financial advice; places no orders) | Apache-2.0 | No: kept, not listed (finance is not Haskap's) |
-| [zipline-reloaded](https://github.com/stefan-jansen/zipline-reloaded) 3.2.1 | Backtest my trading strategy on my price data: your zipline algorithm on your daily CSV files, offline, with its return, Sharpe and Sortino ratios, drawdown, every trade and a chart (research and testing, not financial advice; places no orders) | Apache-2.0 (its dependencies BSD, MIT, Apache-2.0 and PSF) | No: kept, not listed (finance is not Haskap's) |
+| [Graphviz](https://gitlab.com/graphviz/graphviz) 16.1.1 | Draws graphs written in DOT as SVG, PNG and PDF, with every Graphviz layout | EPL-2.0 (GTS LGPL-2.0-or-later) | Yes (Linux x86-64 and arm64; macOS on Apple silicon with Homebrew's libraries: `brew install libtool gts glib gettext pango cairo harfbuzz`) |
+| [Spec Kit](https://github.com/github/spec-kit) v1.4.0 | Sets up your project for spec-driven development: templates, scripts and /speckit commands for any of its 43 coding-agent integrations, with its presets and extensions, and its own workflow engine run on your coding agent, its review gates asked of you | MIT | Yes |
 | [Bernstein](https://github.com/sipyourdrink-ltd/bernstein) v3.24.1 | Builders compete: several agents attempt the task in separate worktrees; the best attempt on the tests, then a review, is kept | Apache-2.0 | Yes |
-| [Gas City](https://github.com/gastownhall/gascity) v1.5.1 | Builders collaborate, Gas Town's successor: its Mayor files the task as beads, polecats work on them at once in their own worktrees, and its Refinery merges each into one change | MIT (beads MIT; Dolt Apache-2.0; tmux, jq and lsof Ubuntu packages, unmodified) | Yes |
+| [Gas City](https://github.com/gastownhall/gascity) v1.5.1 | Builders collaborate, Gas Town's successor: its Mayor files the task as beads, polecats work on them at once in their own worktrees, and its Refinery merges each into one change | MIT (beads MIT; Dolt Apache-2.0; tmux, jq and lsof Debian 13 packages, unmodified) | Yes |
 | [crewAI](https://github.com/crewAIInc/crewAI) 1.15.45 | Put a crew of agents on my task: a researcher, a reporting analyst and an editor who hand their work to each other (in order, or under crewAI's own manager, with its planner and memory on request) write a sourced text from the web through Haskap and your documents; or your own crewAI crew or flow runs from a copy of the working copy | MIT | Yes (Linux x86-64 and arm64, macOS on Apple silicon) |
 | [godogen](https://github.com/htdt/godogen) 40542b6 (2026-10-16) | Turns a game idea into a playable game on Claude Code or Codex: Godot 4.7.2 (GDScript, exported for the web, or C#), Bevy, three.js or Babylon.js, each on a pinned toolchain | MIT (Godot, .NET, Node.js MIT; Rust MIT or Apache-2.0) | Yes |
 | [Blender MCP](https://github.com/ahujasid/mcp-for-blender) 8f40787 (2.2.9) | Makes 3D models and scenes in a real Blender 5.2.4 on a virtual display; .glb, .blend and a preview | MIT (Blender GPL-2.0-or-later, run unmodified) | Yes |
 | [Kokoro TTS](https://github.com/thewh1teagle/kokoro-onnx) (kokoro-onnx 0.6.1) | Read this aloud; give my characters voices | MIT; Kokoro-82M weights Apache-2.0 | Yes |
-| [VideoLingo](https://github.com/Huanshere/VideoLingo) v3.2.0 | Subtitle, translate and dub a video: its speech recognised on this computer (Qwen3-ASR 0.6B), translated by the run's model in several steps, cut into timed subtitles burned into the video, and dubbed by Kokoro TTS on this computer | Apache-2.0 (Qwen3-ASR Apache-2.0; spaCy's pipelines MIT, GPL-3.0, LGPL-LR and CC BY-SA; its FFmpeg build GPL-3.0) | Yes (Linux x86-64) |
+| [VideoLingo](https://github.com/Huanshere/VideoLingo) v3.2.0 | Subtitle, translate and dub a video: its speech recognised on this computer (Qwen3-ASR 0.6B), on your ElevenLabs account, or with MAI-Transcribe on your Azure Speech account or through OpenRouter on your OpenRouter API key (`recognition: mai`, `mai: openrouter`: through Haskap's proxy, within the run's spending limit at $0.10 an hour of audio); translated by the run's model in several steps, cut into timed subtitles burned into the video, and dubbed by Kokoro TTS on this computer, Microsoft Edge's voices, OpenAI's or your accounts' cloud voices, or your own GPT-SoVITS server on this computer (`tts: gpt_sovits`); its recognition on your own audio.cpp server too (`engine: audiocpp`); a video can be named by its address (yt-dlp); its own Streamlit page can be opened in your browser (entry point app) | Apache-2.0 (Qwen3-ASR Apache-2.0; spaCy's pipelines MIT, GPL-3.0, LGPL-LR and CC BY-SA; its FFmpeg build GPL-3.0) | Yes (Linux x86-64 and arm64) |
 | [Ralph Orchestrator](https://github.com/mikeyobrien/ralph-orchestrator) v2.12.0 | Review this change: two reviewers review it independently (correctness; safety), then a coordinator weighs their verdicts into a report and a verdict (accept, revise or reject, with findings). Build in milestones: its own code-assist hats plan a task queue, build each milestone test-first, review each with a fresh-eyes critic and check the whole request | MIT | Yes |
 | [Godot AI](https://github.com/hi-godot/godot-ai) v4.4.1 (skill pack) | Build Godot scenes in a live Godot 4.7.2 editor: scenes, nodes, scripts, materials, UI, animation, screenshots | MIT (Godot MIT) | Yes |
 | [text-to-cad](https://github.com/earthtojake/text-to-cad) v0.11.10 (skill pack) | Design a part: a parametric build123d model built in its own CAD server, checked for machining, sheet metal, molding or printing when asked, exported as STEP, GLB and STL with a rendered view | MIT (build123d and OCP Apache-2.0, OpenCASCADE LGPL-2.1 with its exception) | Yes |
 | [ppt-master](https://github.com/hugohe3/ppt-master) v6.9.0 (skill pack) | Make a slide deck: a native, editable PowerPoint deck designed slide by slide as SVG and turned into PowerPoint shapes, text, charts and tables by its own scripts; each slide shown on the run page | MIT | Yes |
 | [claude-seo](https://github.com/AgriciDaniel/claude-seo) v2.6.1 (skill pack, 10 skills) | Review a page's SEO: the page read through Haskap's fetch, claude-seo's own 47 on-page checks and HTML parser run on it, a report with evidence and what was not checked | MIT | Yes |
 | [auto-editor](https://github.com/WyattBlue/auto-editor) 31.9.0 | Cut the silence out of a video: cuts the parts quieter than a threshold (or without motion), keeping some padding, and writes the edited MP4; no model | Unlicense (its builds link FFmpeg with x264 and x265, GPL, run unmodified) | Yes (Linux x86-64 and arm64) |
-| [AIDE](https://github.com/WecoAI/aideml) v0.2.2 | Build a model for my data: drafts, runs, debugs and improves solution scripts, keeps the best with its journal and report | MIT | Yes |
-| [browser-use](https://github.com/browser-use/browser-use) 1.0.5 | Do this on a website for me: its model does the task in a real, headless browser by writing Python against the browser's DevTools Protocol, and answers with what it found or did; every page it opens is checked, counted and recorded, and a login, payment or purchase waits for your approval | MIT (Chrome Headless Shell run unmodified) | Yes (Linux x86-64) |
+| [AIDE](https://github.com/WecoAI/aideml) v0.2.2 | Build a model for my data: drafts, runs, debugs and improves solution scripts, keeps the best with its journal and report; or its own web UI | MIT | Yes (Linux x86-64 and arm64) |
+| [AI-Scientist-v3](https://github.com/SakanaAI/AI-Scientist-v3) (commit df831388) | Run an exploratory study: from your task folder (its brief, evaluator and seed program), its circpack example, or just your words (its task drafting writes the task), its agents (Claude Code, Codex, OpenCode or pi) propose and test ideas, run baselines, ablations, the sealed final evaluation and post-hoc analyses, and write the paper with its references and concept figures, every agent in its own container on Haskap's container daemon, as it runs by default; its run inspector opens in your browser on earlier runs' results | Apache-2.0 (needs Claude Code, Codex, OpenCode or pi) | Yes |
+| [browser-use](https://github.com/browser-use/browser-use) 1.0.5 | Do this on a website for me: its model does the task in a real, headless browser by writing Python against the browser's DevTools Protocol, and answers with what it found or did; every page it opens is checked, counted and recorded, and a login, payment or purchase waits for your approval; its own CLI runs your Python in the same browser; a task's profile: <name> keeps its browser's logins and storage across runs | MIT (Chrome Headless Shell run unmodified) | Yes (Linux x86-64) |
+| [Browser Use MCP](https://github.com/browser-use/browser-use) 1.0.5 (skill pack, part) | Use a website with my coding agent: browser-use's own MCP server (browser_exec, its Python checked by Haskap first, browser_screenshot, and browser_feedback, sent to the Browser Use team only on your yes to exactly what is sent) on Haskap's relay browser, every page checked, counted and recorded, a login, payment or purchase waiting for your approval | MIT (Chrome Headless Shell run unmodified) | Yes (Linux x86-64) |
 | [BambooAI](https://github.com/pgalko/BambooAI) v2.7.4 | Make figures from my data: answers a question about your data in a report whose numbers its own replay reproduces, with the figures the answer needs (PNG and the Plotly figure); searches through Haskap within your run's limits | MIT | Yes |
 | [ShinkaEvolve](https://github.com/SakanaAI/ShinkaEvolve) v0.0.8 | Improve a measured result: evolves your program against your evaluator, keeps the best and its score (which Haskap measures again with your evaluator) | Apache-2.0 | Yes |
-| [promptfoo](https://github.com/promptfoo/promptfoo) 0.125.1 | Refine against a rubric: grades results against your rubric with the run's model, or runs your promptfooconfig.yaml; can act as a check | MIT | Yes (Linux x86-64) |
-| [axe-core](https://github.com/dequelabs/axe-core) v4.14.0 | Check how my pages work for everyone: accessibility violations of each page, offline; can act as a check | MPL-2.0 (Chrome Headless Shell and Node run unmodified) | Yes (Linux x86-64) |
-| [Lighthouse CI](https://github.com/GoogleChrome/lighthouse-ci) v0.16.1 | Check how my site performs and looks: Lighthouse's scores for each page, asserted against its recommended preset, offline; can act as a check | Apache-2.0 (Lighthouse 13.6.0 Apache-2.0) | Yes (Linux x86-64) |
+| [promptfoo](https://github.com/promptfoo/promptfoo) 0.125.1 | Refine against a rubric: grades results against your rubric with the run's model, or runs your promptfooconfig.yaml (its evals, red team and dataset generation; each provider it names on your own connection to it, its `ollama:` providers on your local model; its local Transformers.js models, its browser provider on your app, and its Claude Agent SDK, OpenAI Agents and Codex SDK agents, each agent's shell commands checked by Haskap first), on your Claude or ChatGPT plan through the plan's own client; its tests from Google Sheets (a private one on your Google service account), CSV files on your SharePoint site (your Entra app's certificate), Azure Blob Storage (az://: a SAS, your storage account's connection string or your Entra app) and Hugging Face datasets, and its results also to a Google Sheet its outputPath names (your service account); its viewer's and MCP server's evals read sheets, SharePoint files and Azure blobs (by a SAS in the address, your connection string or your Entra app) when the task says "remote tests: on"; scans model files and Hugging Face models for unsafe code (its scan-model, ModelAudit); its other commands on the evals it keeps (list, show, export, import, delete (delete eval all asks you first), validate, retry, share on your promptfoo Cloud account); can act as a check; its own web viewer opens in your browser, on every eval it has run | MIT | Yes (Linux x86-64) |
+| [promptfoo MCP](https://github.com/promptfoo/promptfoo) 0.125.1 (skill pack, part) | Test my prompts with my coding agent: promptfoo's own MCP server (13 of its tools: validate, evaluate, assert, test and compare providers, generate datasets, tests and red-team probes, its evals and logs), its providers through Haskap's proxy on your own keys | MIT | Yes (Linux x86-64) |
+| [axe-core](https://github.com/dequelabs/axe-core) v4.14.0 | Check how my pages work for everyone: accessibility violations of each page (its WCAG tags, rules, selectors and locale as the task's lines give them), and what needs a person's review; can act as a check | MPL-2.0 (Chrome Headless Shell and Node run unmodified) | Yes (Linux x86-64) |
+| [Lighthouse CI](https://github.com/GoogleChrome/lighthouse-ci) v0.16.1 | Check how my site performs and looks: Lighthouse's scores and full report for each page, asserted against its recommended preset or the site's own lighthouserc; uploads to your LHCI server, temporary-public-storage or a folder when asked (`lhci-upload:`); its own server (lhci server, entry point `server`) to open while it runs; can act as a check | Apache-2.0 (Lighthouse 13.6.0 Apache-2.0) | Yes (Linux x86-64) |
 | [DuckDB](https://github.com/duckdb/duckdb) v2.0.0 | Ask my data with SQL: your SQL over the CSV, Parquet, JSON, Excel, SQLite, Avro, Delta, Iceberg, Lance, Vortex and spatial files you give it, the answer as result.csv; no model, offline | MIT | Yes (Linux x86-64 and arm64) |
-| [OCRmyPDF](https://github.com/ocrmypdf/OCRmyPDF) v17.14.1 | Make a scanned PDF searchable: a text layer added with Tesseract 5.5.0 (English by default, 16 more languages on request), and the text on its own; no model, offline | MPL-2.0 (Tesseract Apache-2.0, Leptonica BSD-2-Clause, fpdf2 and img2pdf LGPL-3.0) | Yes (Linux x86-64) |
-| [Pandoc](https://github.com/jgm/pandoc) 3.14 | Turn my Markdown into a Word, web or e-book document: the working copy's Markdown (or a file the task names) as .docx, one standalone .html page or .epub; in pandoc's own sandbox mode (nothing fetched, no filter run), no PDF, no model | GPL-2.0-or-later, run unmodified | Yes |
+| [MotherDuck](https://motherduck.com) (DuckDB v1.5.6 with MotherDuck's extension) | Ask my MotherDuck databases with SQL: your SQL on your MotherDuck databases and your data files together, on your MotherDuck account, the answer as result.csv; no model | MotherDuck Terms (non-free; accepted before it is installed) | Yes (Linux x86-64 and arm64) |
+| [OCRmyPDF](https://github.com/ocrmypdf/OCRmyPDF) v17.14.1 | Make a scanned PDF searchable: a text layer added with Tesseract 5.5.0 (English by default, 16 more languages installed, every other Tesseract language fetched on request) or RapidOCR, and the text on its own; no model service, offline | MPL-2.0 (Tesseract Apache-2.0, Leptonica BSD-2-Clause, fpdf2 and img2pdf LGPL-3.0; its helper programs unpaper GPL-2.0, pngquant GPL-3.0, Ghostscript AGPL-3.0, run unmodified) | Yes (Linux x86-64) |
+| [Pandoc](https://github.com/jgm/pandoc) 3.14 | Convert my documents to Word, PDF, web, slides or e-book: any format it reads to any it writes (.docx, .html, .epub, pptx, odt, LaTeX, beamer, reveal.js, Typst...), or a PDF through LaTeX (pdflatex, xelatex, lualatex or latexmk: TinyTeX, pinned) or Typst; its pictures, citations, templates and filters; no model | GPL-2.0-or-later, run unmodified | Yes |
 | [Excalidraw](https://github.com/excalidraw/cli) d1e716f (Excalidraw CLI 0.3.0, skill pack) | Draw an editable diagram: written as Mermaid, turned into an editable .excalidraw scene by Excalidraw's own CLI and rendered as SVG and PNG, offline | MIT (Chrome Headless Shell and Node run unmodified) | Yes (Linux x86-64) |
-| [MLT](https://github.com/mltframework/mlt) v7.42.0 (skill pack) | Edit my footage on a timeline: the edit written as an MLT XML project (tracks, cuts, transitions, filters, titles, audio mixing) and rendered to MP4 by MLT's `melt` on the MLT project's own image (by digest), offline | LGPL-2.1 (its image: FFmpeg, frei0r, Rubber Band and its audio plugins GPL, Qt 6 LGPL-3.0, run unmodified) | Yes (Linux x86-64, on this computer) |
-| [Penpot](https://github.com/penpot/penpot) 2.19.2 (skill pack) | Design a screen, post or flyer: each design built on a board in a real Penpot of its own, through Penpot's own MCP server, then every board exported by Penpot as PNG, SVG and PDF, with a .penpot file to keep editing; Penpot runs from its official images (by digest) on a private network for the run, offline | MPL-2.0, run unmodified (its images: PostgreSQL License, Valkey BSD-3-Clause, Node, nginx, OpenJDK and Chromium under their own free licences) | Yes (Linux x86-64, on this computer) |
+| [MLT](https://github.com/mltframework/mlt) v7.42.0 (skill pack) | Edit my footage on a timeline: the edit written as an MLT XML project (tracks, cuts, transitions, filters, titles, audio mixing) and rendered to MP4 by MLT's `melt` on the MLT project's own image (by digest), offline | LGPL-2.1 (its image: FFmpeg, frei0r, Rubber Band and its audio plugins GPL, Qt 6 LGPL-3.0, run unmodified; on Linux arm64 an image Haskap assembles from Debian's own packages of the same release, each under its Debian licence) | Yes (Linux x86-64 and arm64) |
+| [Penpot](https://github.com/penpot/penpot) 2.19.2 (skill pack) | Design a screen, post or flyer: each design built on a board in a real Penpot of its own, through Penpot's own MCP server, then every board exported by Penpot as PNG, SVG and PDF, with a .penpot file to keep editing; Penpot runs from its official images (by digest) on a private network for the run, offline | MPL-2.0, run unmodified (its images: PostgreSQL License, Valkey BSD-3-Clause, Node, nginx, OpenJDK and Chromium under their own free licences) | Yes (Linux x86-64 and arm64) |
 | [Motion Canvas](https://github.com/motion-canvas/motion-canvas) v3.17.2 (skill pack) | Animate a video in code: the animation written as a Motion Canvas project in TypeScript (shapes, text, code, LaTeX, media, tweens) and rendered to MP4 by Motion Canvas's own editor in the pinned Chrome | MIT (its FFmpeg build GPL-3.0; Chrome Headless Shell and Node run unmodified) | Yes (Linux x86-64) |
-| [HyperFrames](https://github.com/heygen-com/hyperframes) v0.9.85 (skill pack) | Make a video from HTML: the video written as an HTML composition (scenes, text, media and sound on a timeline, animated with CSS and GSAP), checked and rendered to MP4 by HyperFrames's own CLI in the pinned Chrome and FFmpeg | Apache-2.0 (Chrome Headless Shell and Node run unmodified; FFmpeg GPL-3.0-or-later) | Yes (Linux x86-64) |
-| [VHS](https://github.com/charmbracelet/vhs) v0.12.1 (skill pack) | Record a terminal demo: a tape written for the demo (what to type, the waits, the terminal's size, font and theme) and recorded by VHS in a real terminal as a GIF and an MP4, with stills, offline | MIT (ttyd MIT; its FFmpeg build GPL-3.0; Chrome Headless Shell run unmodified) | Yes (Linux x86-64) |
+| [HyperFrames](https://github.com/heygen-com/hyperframes) v0.9.85 (skill pack) | Make a video from HTML: the video written as an HTML composition (scenes, text, media and sound on a timeline, animated with CSS and GSAP), checked and rendered to MP4 by HyperFrames's own CLI in the pinned Chrome and FFmpeg | Apache-2.0 (Chrome Headless Shell and Node run unmodified; sharp Apache-2.0 with libvips LGPL-3.0-or-later; FFmpeg GPL-3.0-or-later) | Yes (Linux x86-64 and arm64, macOS on Apple silicon) |
+| [VHS](https://github.com/charmbracelet/vhs) v0.12.1 (skill pack) | Record a terminal demo: a tape written for the demo (what to type, the waits, the terminal's size, font and theme) and recorded by VHS in a real terminal as a GIF and an MP4, with stills, offline | MIT (ttyd MIT; its FFmpeg build GPL-3.0; Chrome Headless Shell run unmodified) | Yes (Linux x86-64 and arm64) |
 | [UI/UX Pro Max](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill) v2.15.0 (skill pack, part) | Make my app look professional: its design rules and its offline search of styles, palettes, font pairings and UX guidelines | MIT | Yes |
 | [Impeccable](https://github.com/pbakaus/impeccable) skill-v4.10.0 (skill pack, part) | Design or polish my app's interface: its design director's playbooks (shape, critique, audit, polish, bolder, quieter, typography, layout, colour, motion, UX copy, responsive, hardening) and its craft floor, with its whole engine (installed from its release, pinned by sha256): live mode, variants, its detector, screenshots, saved reports, direction roll, image generation and the comp-led build. Risk: High (it reaches Impeccable's service, Google Fonts and public pages) | Apache-2.0 (its engine Apache-2.0; Chrome Headless Shell BSD-3-Clause) | Yes |
 | [Marketing Skills](https://github.com/coreyhaines31/marketingskills) v2.14.12 (skill pack) | Write marketing copy; fix my landing page; research competitors and growth (53 skills, web research through Haskap) | MIT | Yes |
 | [Scientific Skills](https://github.com/K-Dense-AI/scientific-agent-skills) 2d2065f (skill pack, its account-free part) | 155 scientific skills: writing and review, public databases, and scientific Python (single-cell, chemistry, materials, astronomy, quantum, statistics, machine learning on the CPU) | MIT | Yes (Linux x86-64) |
-| [Scientific Writer](https://github.com/K-Dense-AI/claude-scientific-writer) v2.9.1 (skill pack, its account-free part) | Write a paper, a grant proposal or a literature review, with LaTeX posters and slides, citation lookups, document conversion and clinical writing (18 skills) | MIT (TinyTeX: TeX Live's free licences) | Yes (Linux x86-64) |
+| [Scientific Writer](https://github.com/K-Dense-AI/claude-scientific-writer) v2.9.1 (skill pack, its account-free part) | Write a paper, a grant proposal or a literature review, with LaTeX posters and slides, citation lookups, document conversion and clinical writing (19 skills, with paper-2-web where Paper2All is installed) | MIT (TinyTeX: TeX Live's free licences) | Yes (Linux x86-64) |
+| [Paper2All](https://github.com/YuhangChen1/Paper2All) 0639654 (skill pack) | Turn a paper into a website or a poster: Scientific Writer's paper-2-web with Paper2All itself, fetched at install from its own repository once you accept that it has no licence: Paper2Web's project website from the paper's PDF (and its refiner), Paper2Poster's poster as PowerPoint and PNG at any size, AutoPR's posts for X and Xiaohongshu; docling, EasyOCR and Chromium pinned and offline; its models on your OpenRouter or OpenAI connection through Haskap. on an NVIDIA GPU also Paper2Video's narrated presentation video from the paper's LaTeX (its own environment and speech models, ElevenLabs on your account; not yet its talking head) | No licence · non-free (fetched, never carried; Paper2Poster's utils MIT) | Yes (Linux x86-64) |
 | [Academic Research Skills](https://github.com/Imbad0202/academic-research-skills) v3.24.3 (skill pack) | Research, write and review an academic paper: its research team, paper team and five-reviewer panel, the whole pipeline with a checkpoint at each stage and integrity checks before and after review, and screening for a systematic review (5 skills; on Claude Code also its plugin agents and hooks) | CC BY-NC 4.0 · non-free (free for non-commercial use only; kept in `nonfree_upstream/`) | Yes |
-| [Legal (Knowledge Work)](https://github.com/anthropics/knowledge-work-plugins) e91a134 (skill pack, part) | Review a contract or an NDA: playbook review, NDA triage, legal risk, compliance checks, legal responses and briefs, vendor checks (7 skills; not legal advice) | Apache-2.0 | No: kept, not listed (finance is not Haskap's) |
-| [Finance (Knowledge Work)](https://github.com/anthropics/knowledge-work-plugins) e91a134 (skill pack, part) | Close the books: journal entries, reconciliations, variance analysis, financial statements, close management, audit support, SOX testing (8 skills) | Apache-2.0 | No: kept, not listed (finance is not Haskap's) |
 | [Plan Critique](https://github.com/mohitagw15856/pm-claude-skills) v84.0.0 (skill pack, part) | Red-team my plan: hostile expert personas and a ranked list of risks and fixes, and an audit of its assumptions; also Critics in Haskap's group chat | MIT | Yes |
 | [Explain Simply](https://github.com/mohitagw15856/pm-claude-skills) v84.0.0 (skill pack, part) | Explain this in plain words: the gist in one sentence, a plain version with an everyday comparison, why it matters to you, and where the simple version cuts a corner; also the Explainer in Haskap's group chat and a run's "Explain this" | MIT | Yes |
 | [Game Dev Skills](https://github.com/gamedev-skills/awesome-gamedev-agent-skills) c6ca6c4 (skill pack) | Design my game: genres, game docs, game jams, Phaser, three.js | Apache-2.0 | Yes |
@@ -100,18 +110,22 @@ manifest names; within a group the cards are ordered by their GitHub stars, most
 | [Cloud and DevOps Skills](https://github.com/wshobson/agents) 4220308 (skill pack) | Write my Kubernetes, Terraform or CI setup: all 185 skills of its plugins (cloud, Kubernetes, CI/CD, observability and incident response, and its other plugins' guides), written in your project, never applied to a cloud or cluster | MIT | Yes |
 | [Trail of Bits Skills](https://github.com/trailofbits/skills) 149d7b2 (skill pack) | Review my code's security: all 97 of its skills (differential review, false-positive check, sharp edges, variant analysis, property-based testing, CVSS, triage and the rest), with the tools they run | CC BY-SA 4.0 (free, copyleft; run unmodified) | Yes |
 | [Hermes Agent](https://github.com/NousResearch/hermes-agent) v0.23.3 | Nous Research's general agent: works in its terminal, files, a browser and the web, delegates to sub-agents, and keeps memories and skills from run to run | MIT | Yes |
-| [Codex Security](https://github.com/openai/codex-security) npm-v0.8.3 | Scan my code for vulnerabilities: each finding validated with a model, reported as SARIF with severity and evidence | Apache-2.0 | Yes |
-| [OWASP ZAP](https://github.com/zaproxy/zaproxy) v2.17.0 | Check my web app for vulnerabilities: ZAP's passive baseline scan (missing security headers, insecure cookies, information leaks), no active attacks | Apache-2.0 | Yes |
-| [Strix](https://github.com/usestrix/strix) v1.7.1 | Test my app for security vulnerabilities: an AI penetration tester that runs tools against the target and reports each finding with evidence | Apache-2.0 | Yes |
+| [Codex Security](https://github.com/openai/codex-security) npm-v0.8.3 | Scan my code for vulnerabilities: each finding validated with a model, reported as SARIF with severity and evidence; its other commands, its GitHub alert import, its SonarQube Cloud issue import and its Linear publication on your own accounts, and its Codex Security Cloud publication on your ChatGPT plan (each upload shown to you and sent only on your yes); and its $cloud-findings skill, reading your Codex Security Cloud findings, reports and scan status in Codex on your ChatGPT plan (reads only) | Apache-2.0 | Yes |
+| [OWASP ZAP](https://github.com/zaproxy/zaproxy) v2.17.0 | Check my web app for vulnerabilities: ZAP's passive baseline scan (missing security headers, insecure cookies, information leaks), its full active scan, API scans and Automation Framework plans when you ask; or ZAP itself as a daemon (its API in your browser) or with its full desktop interface in your browser, reaching only your app; Proxy: point your own browser's HTTP and HTTPS proxy at the address the run's page shows (Copy address; also in zap-api.json; this computer's loopback, while the run lasts, also when the run is on a machine), trust zap-root-ca.pem from its outputs once (ZAP keeps the same root certificate for its later proxy runs here) (in a browser profile you keep for ZAP, removed afterwards), and the pages you open are reached on the public web, each connection recorded; `view: gui` shows ZAP's desktop in the preview | Apache-2.0 | Yes |
+| [Strix](https://github.com/usestrix/strix) v1.7.1 | Test my app for security vulnerabilities: an AI penetration tester that runs tools against the target and reports each finding with evidence; its runs kept, so `strix: --resume <run name>` picks one up, and `strix: --config <file>` reads its config file | Apache-2.0 | Yes (Linux x86-64 and arm64) |
 | [REA](https://github.com/morluto/rea) rea-agents-6.9.0 (skill pack) | Reverse-engineer this binary or app: REA's analysis tools over MCP for native binaries, .NET assemblies, Android APKs, Electron apps, firmware and packet captures, in the sandbox only | MIT | Yes |
+| [OSV-Scanner MCP](https://github.com/google/osv-scanner) v2.7.0 (skill pack, part) | Prioritise my dependencies' known vulnerabilities: your coding agent uses OSV-Scanner's own MCP server (`experimental-mcp`, its three tools: scan, advisory details, ignore instructions) on the working copy, against osv.dev's live database through the same hosts as OSV-Scanner, and writes which to fix first | Apache-2.0 | Yes (Linux, macOS) |
 | [Strudel](https://codeberg.org/uzu/strudel.git) @strudel/repl@1.3.0 (skill pack) | Make music with code: a Strudel pattern rendered to an audio file | AGPL-3.0-or-later (run unmodified) | Yes |
 | [Slidev](https://github.com/slidevjs/slidev) v53.1.0 (skill pack) | Make developer slides: a Slidev Markdown deck exported to PDF and PowerPoint and built as a web app | MIT | Yes |
 | [Marp](https://github.com/marp-team/marp-cli) v4.5.1 (skill pack) | Make slides from Markdown: an HTML deck, a PDF and a PowerPoint file from Marp's Markdown | MIT | Yes |
 | [Typst](https://github.com/typst/typst) v0.15.1 (skill pack) | Typeset a poster, report or CV: Typst markup compiled to PDF (or PNG or SVG pages) | Apache-2.0 | Yes |
 | [CodeQL](https://github.com/github/codeql-cli-binaries) v2.27.5 (skill pack) | Find security bugs with CodeQL: a CodeQL database of the working copy, its security queries, each finding traced from source to sink | GitHub CodeQL Terms · non-free | Yes |
-| [Android Skills](https://github.com/android/skills) v1.0.24 (skill pack) | Build apps for Android: Google's own agent skills (41 of 42), run by Claude Code, Codex or OpenCode; needs Google's Android SDK (below) and your acceptance of its licence | Apache-2.0 · needs Android SDK | Yes |
-| [Android SDK](https://dl.google.com/android/repository/repository2-3.xml) 2019-01-16 (vendor program) | Google's command-line tools, platform-tools, build-tools, platforms, NDK and CMake, with JDK 17: what Android Skills needs (and Game Dev Skills' Android export uses); no card of its own since 2026-11 | Android SDK License · non-free | No (a requirement) || [What-If Oracle](https://github.com/K-Dense-AI/scientific-agent-skills) 2d2065f (skill pack, part) | Stress-test a research plan with scenarios | CC BY-NC-SA 4.0 · non-free | Yes |
-| [DeepSpot-M](https://github.com/K-Dense-AI/scientific-agent-skills) 2d2065f (skill pack, part) | Predict spatial gene expression from H&E slides | PolyForm Noncommercial 1.0.0 · non-free | Yes |
+| [Android Skills](https://github.com/android/skills) v1.0.24 (skill pack) | Build apps for Android: Google's own agent skills (41 of 42), run by Claude Code, Codex or OpenCode; needs Google's Android SDK (below) and your acceptance of its licence | Apache-2.0 · needs Android SDK | Yes (Linux x86-64 and arm64) |
+| [Android SDK](https://dl.google.com/android/repository/repository2-3.xml) 2019-01-16 (vendor program) | Google's command-line tools, platform-tools, build-tools, platforms, NDK and CMake, with JDK 17: what Android Skills needs (and Game Dev Skills' Android export uses); no card of its own since 2026-11 | Android SDK License · non-free | No (a requirement) |
+| [Unity CLI](https://unity.com/legal/terms-of-service) 2026-11-16 (skill pack) | Build a Unity game: Game Dev Skills' 9 unity-* skills, compiled, tested and built through Unity's own `unity` (1.1.0) with your own Unity editors and licence; an agent drives Unity only through the Unity CLI, as Unity's terms require | Unity Terms of Service · non-free | Yes (Linux x86-64 and arm64) |
+| [Unreal Engine](https://web.archive.org/web/20260301073606id_/https://www.unrealengine.com/en-US/eula/unreal) 2026-03-01 (skill pack) | Build an Unreal Engine game: Game Dev Skills' 6 unreal-* skills with your own Unreal Engine (UnrealEditor-Cmd, RunUAT.sh), read-only where you installed it | Unreal Engine EULA · non-free | Yes (Linux x86-64) |
+| [What-If Oracle](https://github.com/K-Dense-AI/scientific-agent-skills) 2d2065f (skill pack, part) | Stress-test a research plan with scenarios | CC BY-NC-SA 4.0 · non-free | Yes |
+| [DeepSpot-M](https://github.com/K-Dense-AI/scientific-agent-skills) 2d2065f (skill pack, part) | Predict spatial gene expression from H&E slides | PolyForm Noncommercial 1.0.0 · non-free | Yes (Linux x86-64 and arm64) |
 | [Rowan](https://github.com/K-Dense-AI/scientific-agent-skills) 2d2065f (skill pack, part) | Run computational chemistry on Rowan | Rowan Terms · non-free | Yes |
 
 ## What every entry gets
@@ -123,14 +137,15 @@ missing.
 | Control | How it is delivered today |
 |---|---|
 | Sandbox | Its own bubblewrap jail with no network of its own: it reads only its installation, its pinned source, its adapter and the run's places, and writes only the run's places. Your home folder is empty inside. No process in it, and nothing else Haskap starts for it (its X server, its browser, the agent on a machine), can write a core dump, which would hold its memory and tokens. |
-| A container, a display, a GPU (when its manifest needs them) | A container entry runs on its pinned image (by sha256 digest, every layer checked; zstd layers decoded by Haskap's own pinned library, never the system's `zstd`) as the root of the same jail, thrown away after the run, and held to a memory limit (going over it ends the entry). A display is an Xvfb of its own, in a jail with no network, reachable only from the entry's jail, stopped when it ends. The GPU's device nodes are passed in when it is asked for; a required GPU that is missing refuses the entry. An entry that starts containers of its own reaches a Haskap-served Docker-compatible socket: each container it starts is itself one of these sandboxes (a pinned image only, no network but the run's one way out, every command checked, a memory limit, torn down after the run). A skill pack's programs that run on its pinned images (MLT's `melt`) go through the same engine, each container with no network at all and seeing only its host's own writable places in the run, behind the host's own hidden and read-only folders. A skill pack whose host drives a server of its own (Penpot) gets a service stack: each of the server's programs in a container of its own pinned image, all on a private network of loopback alone that reaches nowhere, held together to one memory limit and torn down after the run; its host reaches only the server's MCP endpoint, through Haskap's gate outside the host's sandbox. |
+| A container, a display, a GPU (when its manifest needs them) | A container entry runs on its pinned image (by sha256 digest, every layer checked; zstd layers decoded by Haskap's own pinned library, never the system's `zstd`) as the root of the same jail, thrown away after the run, and held to a memory limit (going over it ends the entry). A display is an Xvfb of its own, in a jail with no network, reachable only from the entry's jail, stopped when it ends. The GPU's device nodes are passed in when it is asked for (on an NVIDIA GPU, every /dev/nvidia* node, the GPU's own folder in /sys (read-only) and the driver's libraries from the system's /usr, with /dev/nvidia-uvm made first by the driver's nvidia-modprobe: CUDA does this itself on first use, which a sandbox cannot; a GPU layer, CUDA builds and NVIDIA's libraries, is downloaded only on a computer with an NVIDIA graphics card: with the entry, or on the first run given the card; one that compiles CUDA code (DiffDock's OpenFold) is built there by a pinned CUDA build toolchain (conda-forge's GCC 11.4 and NVIDIA's nvcc, each package by sha256) in the build sandbox; a skill pack's large models are downloaded the first time a run can use them, after you say yes on the run's page, and a model under a licence that is not free asks you to accept it then); a required GPU that is missing refuses the entry. An entry that starts containers of its own reaches a Haskap-served Docker-compatible socket: each container it starts is itself one of these sandboxes (a pinned image only, no network but the run's one way out, every command checked, a memory limit, torn down after the run). A skill pack's programs that run on its pinned images (MLT's `melt`) go through the same engine, each container with no network at all and seeing only its host's own writable places in the run, behind the host's own hidden and read-only folders. A skill pack whose host drives a server of its own (Penpot) gets a service stack: each of the server's programs in a container of its own pinned image, all on a private network of loopback alone that reaches nowhere, held together to one memory limit and torn down after the run; its host reaches only the server's MCP endpoint, through Haskap's gate outside the host's sandbox. |
 | A browser (when its manifest needs one) | The pinned Chrome Headless Shell in a jail of its own (held to 3 GB of memory and 512 processes), which the entry reaches only through Haskap's browser relay on the browser's control channel. Every page the browser opens is checked against the same public-address rules as Haskap's fetch, counted against the run's page-visit limit (`harness host run` with `--max-pages N`, 20 by default; the run stops at the next one) and recorded with its URL, time and status, shown on the run page. A login, a payment or a purchase stops the run for your approval, every time, whatever your approval mode. The browser's network is only its own way out (public addresses, ports 80 and 443), and its downloads land only in the run's folder, recorded with their sha256. |
 | Hosts of its own | An entry that must reach a service (a vulnerability database, a package registry) names those hosts. It reaches exactly them, on port 443, through the same single way out as the model proxy; every other target is refused and recorded on the run. Model providers' hosts can never be named. |
 | Your connections and limits | Its only way out is one Haskap opens for the run. Usually that is Haskap's model proxy: the entry holds a grant token, never a provider key or plan token, and every request is admitted and charged against the run's limits like any agent's. For a plan's own client on its own sign-in, it is an allow-list gate to that plan's hosts, with the run's request bound as its turn limit and its usage taken from what it reports. Grants expire unless kept alive and are revoked when the entry ends. Each revocation is in the run's records, with what the grant was for, how many requests it carried and why it ended. Tools a provider would run itself (its web search, code execution) are refused unless the entry is allowed them. |
 | Web search | None, unless its manifest says it needs it (the host agents do: Claude Code, Codex and OpenCode are given Haskap's search and page reading as their web tools; `harness host run --no-search` turns both off for a run). Then every search goes through Haskap, on a grant of its own through the same single way out. There is no search limit: some workflows need search, and a per-run cap does not fit them (only a run started with `harness host run` and `--max-searches N` has one). Haskap's search service runs each search as one short turn of a connected plan's own client with its web search (the run's own plan, else a saved fallback, else a connected plan that can search). When no plan can, and Paid web search is on, it sends the search with one of your API keys, held to the run's spending limit ([research.md](research.md#paid-search)). No entry is given a search key. An entry whose manifest allows it may instead ask the provider to search (OpenAI's and Anthropic's `web_search` tools, on an API key): each request may start at most 5 searches, so its cost can be reserved under the run's spending limit, and they are counted from the answer. Each search is recorded in the run's `searches.jsonl` with its query and every result's link, and shown on the run page. It can also have Haskap open a result's page, within the run's fetch limit and never at a private or local address; each page's text is saved with the run. |
+| Embeddings (when its manifest needs them) | Its embeddings requests (an OpenAI-compatible client's `/embeddings`) go to Haskap's proxy on its grant. One of OpenAI's own embedding models (text-embedding-3-small, -3-large, ada-002) goes to OpenAI on your OpenAI API key, reserved at its worst case and charged inside the run's spending limit. Anything else, on every connection (the plans, OpenRouter, a local model, other keys), is answered by Haskap's own embedding model (Qwen3-Embedding-0.6B, the one tool search uses, installed with the entry and checked by sha256) on this computer, free, with nothing sent anywhere; its vectors have 1024 values (fewer when asked), and the answer names it as the model. Each request is recorded with the run's requests. |
 | A check before every command | Haskap's safety check sees every shell command before it runs, through the entry's own hooks or the command layer it is configured to use. An entry with neither is checked at the kernel: every program it starts is checked before it runs, and a refused one fails with "Operation not permitted". A download fed straight to a shell or interpreter (`curl … | sh`, `bash <(curl …)`) is always refused, with no model asked and no approval offered: download the file, then run it as its own command, which is checked on its own. Any other risky form (running a file downloaded this run, an install from a path or URL, a host not seen before) is decided by a small model on the run's own connection, asked through Haskap's proxy, on the run's budget, and recorded with the run's requests. If no model can answer, or its answer cannot be read, the command is refused. A refused command never runs, and the entry is told why. Every decision is in the run's `risk-checks.jsonl`, with the model that made it, and every program any entry starts is recorded in its `execve-audit.jsonl`. |
 | Checks on results | The same small set of general checks for every entry. A code change is a candidate like a builder's (tests, regression check, secrets and dependencies, a review by another model family, the final decision). Every other result: the file is what it says it is; a reviewer from another model family reads it (the text, a PDF's text, pictures where its model takes them, otherwise each file's facts) with the task and the kill criteria, and gives an evidence-backed verdict, or the result fails; each quotation in a report must be in the source it cites; a result that claims a number is measured again with your own evaluator. If no model of another family is connected, the result (a code change too) is marked not reviewed and your approval says so; an unreviewed code change is applied only when you approve it yourself. Anything specialist (links, secrets, security, dependencies) is a catalog entry run as a check. |
-| Pause, resume and stop | Stop ends the whole jail. A run pauses between steps, and inside a running entry too: the way out is held first (its grant at the proxy and every gate stop admitting new requests, which wait unsent rather than being refused), then the whole jail's process tree is stopped, so nothing new reaches a model while it is paused; resuming lets both go on. For an orchestrator (Gas Town, a two-connection reviewer), every child (each polecat, tmux, the Dolt server, each agent's own jail) stops and continues together. A pause is capped (one hour by default) and its length is recorded; past the cap the entry is stopped. A resumed run takes a finished entry run up from its records instead of running it again. |
+| Pause, resume and stop | Stop ends the whole jail. A run pauses between steps, and inside a running entry too: the way out is held first (its grant at the proxy and every gate stop admitting new requests, which wait unsent rather than being refused), then the whole jail's process tree is stopped, so nothing new reaches a model while it is paused; resuming lets both go on. For an orchestrator (Gas City, a two-connection reviewer), every child (each polecat, tmux, the Dolt server, each agent's own jail) stops and continues together. A pause is capped (one hour by default) and its length is recorded; past the cap the entry is stopped. A resumed run takes a finished entry run up from its records instead of running it again. |
 | Approval | Your approval mode, chosen from the chip by the send button, decides: ask every time (the default), approve when Haskap's checks pass, or full auto. Real-world actions (Very high risk) always ask. A project with a GitHub origin is never approved or published for you: publishing to GitHub (push, pull request, ready for review, merge) is each time your own step on the run page. |
 | Credit | The run's graph shows the project, a link to its repository, the exact pinned version and its licence, with its area when it is not main ("CC BY-NC 4.0 · non-free", "MIT · needs Claude Code"). |
 
@@ -168,12 +183,11 @@ Guidelines](https://www.debian.org/social_contract)):
   and it runs without anything non-free. *contrib*: its licence is free, but every way it can
   run needs a non-free entry (a skill pack whose only host is Claude Code, an orchestrator
   whose only agent is). *non-free*: its licence is not on the list. A manifest cannot set its
-  own area. Today eight listed entries are non-free: Claude Code (proprietary), Academic
+  own area. Today thirteen listed entries are non-free: Claude Code (proprietary), Academic
   Research Skills (CC BY-NC 4.0), What-If Oracle (CC BY-NC-SA 4.0), DeepSpot-M (PolyForm
-  Noncommercial 1.0.0), and Rowan and CodeQL (each under its vendor's own
-  terms). Unity was removed on 2026-11-24: Unity's Terms of Service (16 November 2026, 17.2 (ff))
-  allow AI agents to use the editor only through Unity's own CLI or a tool Unity has authorised,
-  so Haskap has no Unity entry; what was saved with it says it is not in the catalog. One is in contrib: Android Skills (Apache-2.0), every run of which needs
+  Noncommercial 1.0.0), opengrep-rules (the Commons Clause on the LGPL 2.1), Paper2All (no
+  licence), and Rowan, CodeQL, GitHub Copilot CLI, MotherDuck, SteamCMD, the Unity CLI and
+  Unreal Engine (each under its vendor's own terms). One is in contrib: Android Skills (Apache-2.0), every run of which needs
   Google's Android SDK. Every other listed entry is main.
 * **A vendor's program an entry needs is no card of its own.** `adapters/index.yaml`'s
   `requirements` names them (the Android SDK), each with its own manifest, pins, licence and
@@ -248,7 +262,9 @@ project does not do something on its own, its adapter makes it work. Today:
 | Codex CLI | Yes (OpenAI); translated on an Anthropic key and on a Chat Completions key (GLM, Kimi Platform, Qwen), not yet run live | Translated; not yet run live | Yes, re-hosted | Yes, as the plan's own client | Re-hosted; not yet run live | Translated; not yet run live |
 | Claude Code | Yes (Anthropic); translated on an OpenAI key and on a Chat Completions key (GLM, Kimi Platform, Qwen), not yet run live | Translated; not yet run live | Yes, as the plan's own client | Yes, re-hosted | Re-hosted; not yet run live | Translated; not yet run live |
 | OpenCode | Not yet run live | Not yet run live | Yes, re-hosted | Yes, re-hosted | Re-hosted; not yet run live | Not yet run live |
+| pi | Not yet run live | Not yet run live | Re-hosted; not yet run live | Re-hosted; not yet run live | Re-hosted; not yet run live | Not yet run live |
 | AIDE | Not yet run live (OpenAI models given a Haskap name) | Not yet run live | Yes, re-hosted | Yes, re-hosted (its OpenAI models under a Haskap name) | Re-hosted; not yet run live | Not yet run live |
+| AI-Scientist-v3 | Claude Code (Anthropic key) or Codex (OpenAI key) agents, through the proxy; not yet run live | OpenCode, re-hosted; not yet run live | Yes, as Claude Code's own client (OpenCode re-hosted on a machine); not yet run live | Codex, relayed on the plan's token; not yet run live | OpenCode, re-hosted; not yet run live | OpenCode, re-hosted; not yet run live |
 | GPT Researcher | Not yet run live (Anthropic key tested offline) | Not yet run live | Yes, re-hosted | Yes, re-hosted | Re-hosted; not yet run live | Not yet run live |
 | PaperQA | Not yet run live | Not yet run live | Yes, re-hosted | Yes, re-hosted, on GPT-6.1 Sol (see below) | Re-hosted; not yet run live | Not yet run live |
 
@@ -261,7 +277,7 @@ proxy to that route's stand-in (a provider, OpenRouter, a local server, or a pla
 runtime faked for re-hosting), on a grant minted as a run mints it.
 
 **On both plans, live.** On 2026-11-15 every entry that calls a model was run once on the
-ChatGPT plan (GPT-6 Luna) with `scripts/live_entry.py`, but Gas Town (its exception), and every
+ChatGPT plan (GPT-6 Luna) with `scripts/live_entry.py`, and every
 one passed every check; each one's requests are in its manifest's `usage` and the plan is in its
 `tests.live`. The five skill packs that had never run live (Frontend Slides, Game Dev Skills,
 Marketing Skills, Scientific Skills, Superpowers) were run on the Claude plan (Claude Haiku
@@ -285,11 +301,12 @@ in its manifest under `exceptions:` with a plain reason, which its page shows un
 does not work, on purpose". `tests/entries/test_contract.py` holds every listed entry to every
 other cell, and fails on an exception the adapter would in fact support. Today:
 
-* **Claude Code on the Claude plan, on a machine** (and Bernstein and Ralph Orchestrator,
-  whose Claude Code agents use the plan the same way): Claude Code's own sign-in
-  never leaves this computer. The plan's rules let only that program on this computer hold
-  it. Use the Claude plan here, or another connection on a machine. A skill pack on
-  the Claude plan on a machine runs on Codex, re-hosted.
+* None. Claude Code on the Claude plan runs on a machine too: Claude Code there holds only
+  the run's grant, and Haskap's proxy here sends each of its own Messages API requests with
+  your Claude sign-in, which never leaves this computer (requests in any other shape are
+  refused unsent). A skill pack on the Claude plan on a machine runs on Claude Code the same
+  way. Bernstein, Ralph Orchestrator, AI-Scientist-v3 and Gas City run their agents there
+  through OpenCode, re-hosted on the plan.
 
 Some refusals are not a cell, and each is declared and shown on the entry page too:
 
@@ -352,14 +369,40 @@ run on every connection, the plans re-hosted:
 * **OpenHands:** its software-agent SDK's default agent, run as the SDK's own standalone
   example runs it. Its main repository is now a desktop app, and its CLI is no longer
   maintained. Each terminal command is checked first by the SDK's PreToolUse hook (Haskap's
-  shared hook, told its shell tool is `terminal`). Its browser tool is not offered.
-* **goose:** its own release build, headless (`goose run`), with only its developer tools.
+  shared hook, told its shell tool is `terminal`). Its browser tool is offered, on the run's relay browser. It reads the project's own skills and AGENTS.md, and its sub-agents are offered with a `subagents: on` line. A `preset:` line picks another of its presets: `gemini`, `gpt5` (apply_patch for its edits) or `planning` (its read-only planning agent, whose PLAN.md is the run's report). A `tools:` line adds its other tools: `glob`, `grep`, `apply_patch`, `gemini` (its four file tools), `planning_file_editor`, `ask_oracle` (a second opinion from the run's model) and `tom` (its Tom agent's tom_consult and sleeptime_compute, on the run's model). Its `workflow` tool is not offered (its scripts are the model's own Python, run in the process that holds the run's grant), nor `start_child_conversation` (it needs OpenHands' agent server) or the deprecated `delegate`.
+* **goose:** its own release build, headless (`goose run`), with its default platform tools.
   It runs commands with no hook of its own, so every program it starts is checked at the
   kernel (execve-audit). It is started as itself, so a task that names a command is never
-  checked as one.
+  checked as one. Its sessions are kept in the home Haskap keeps for it: a `session: <name>`
+  line names a run's session, and a `resume: last` line (or `resume: <session name or id>`)
+  continues one headless, as `goose run --resume` does. Before a resume, the session's saved
+  extensions are checked: one Haskap did not give it this run is refused. `goose session` (its
+  interactive terminal chat) is not offered.
+* **mini-swe-agent:** its own agent on the task, every command checked first by its
+  environment class. Its `swebench` entry point runs mini-extra's SWE-bench (`swebench:` lines
+  give its options: `--subset verified --split test --slice 0:5 -w 2`, or `-i <instance>` for
+  one instance), each instance in its own container on Haskap's container daemon, every
+  command checked before it runs there; its datasets come from the Hugging Face Hub or a
+  dataset folder of the working copy, its images from Docker Hub, and its predictions
+  (preds.json) and trajectories are the run's outputs. Each run's trajectories are kept in the
+  entry's home, and its `inspect` entry point opens its inspector, its terminal UI, in a
+  terminal in your browser (Linux).
 * **pr-agent:** its plain-diff mode on the working copy's change (read with git settings that
   run nothing of the repository's own) or on a diff you give. It runs no command and posts
   nothing: its review or description is written as files, and Haskap publishes when you ask.
+  Its `changelog`, `docs` and `labels` entry points run its update_changelog, add_docs and
+  generate_labels tools on its local git provider: the working copy's committed branch against
+  its base (`base:`, else main or master), from a clone that runs nothing of the repository's
+  own; a working copy with uncommitted changes is refused, as pr-agent's own local mode does.
+  Its `github` entry point runs its own CLI on your GitHub pull request or issue
+  (`command: --pr_url=<url> review`, describe, improve, ask, update_changelog, add_docs,
+  generate_labels; `--issue_url=<url> similar_issue`) on your GitHub account, reaching
+  api.github.com alone (and your Jira Cloud site, for its Jira ticket context, with your Jira
+  account). Each write it would make (a comment, the title and description, labels, a review
+  and its suggestions, a changelog commit) is shown to you first and goes out only on your
+  "Post it"; `post: no` is a dry run, and what it would have posted is in its outputs.
+  similar_issue keeps its LanceDB index in the entry's home and makes its embeddings through
+  Haskap's proxy.
 
 ## A local model
 
@@ -407,20 +450,42 @@ What only some entries need is given there too:
 * **A virtual display:** an Xvfb of its own in the instance, in a jail with no network,
   reachable only through its socket bound into the entry's jail, stopped when it ends. Blender
   MCP, godogen, Godot AI and text-to-cad use it.
-* **A memory and process limit** (Gas Town's 8 GB and 512 tasks, a container entry's): the
+* **A memory and process limit** (Gas City's 8 GB and 512 tasks, a container entry's): the
   instance's own limits.
 * **The GPU:** an Incus GPU device, when the machine has one.
 * **A browser** (browser-use): it stays on this computer with its relay and its way out, and
   the entry's jail there reaches the relay through the tunnel home, so every page is checked,
   counted and recorded here.
+* **A container daemon** (AI-Scientist-v3's containers, Trail of Bits Skills' Docker and kind
+  steps): the pinned rootless Podman shipped like any tree and started there, in a sandbox of
+  its own, before the jail (the same settings as on this computer); its image store is the
+  machine's own for the entry, its way out and the run's service sockets are the jail's own
+  tunnels home, and what its containers write in the run's places comes back with the rest.
+* **The container engine** (Strix's and ZAP's containers, MLT's `melt`): Haskap's own engine,
+  started there by the machine's agent before the jail, with the same settings as on this
+  computer. Its pinned images are pulled there by digest into the entry's own image store,
+  kept between its runs. The pull goes through a pull gate home, since the instance has no
+  network: the gate fetches only manifests and blobs of the pinned repositories by digest,
+  plus an anonymous token from the realm their registry named, and the machine checks every
+  byte against its digest. Each container is a sandbox on its pinned image. Strix's and ZAP's
+  reach out only through the run's own way out, and MLT's have no network at all, seeing only
+  the machine's copies of the run's places behind the host's own covers. Every command is
+  checked by the run's safety check here, through the tunnel home, before it runs. Each one is
+  held to its memory limit in a scope there, or by the instance's own limits.
+* **A service stack** (Penpot): the same stack, started there before the jail. Its images are
+  pulled as the engine's are, into the pack's own store. Its MCP gate runs there beside it,
+  bound into the host's jail, and every code call is checked by the run's safety check here.
+  Its egress stays here: the gate for the hosts its manifest names, reached through the tunnel
+  home and recorded with the stack's events. Its end jobs export into the machine's copy of
+  the outputs folder before it is torn down, and that copy comes home with the rest.
 
-Not given on a machine yet: a container root, a container engine and a service stack (Strix,
-ZAP, MLT and Penpot, which run only on this computer), and Claude Code's own
-Claude-plan sign-in, which never leaves this computer (see the exceptions above). Tested
+Not given on a machine yet: a container root. Claude Code on the Claude plan runs there
+relayed (its sign-in stays here; see above). Tested
 against this computer as the machine (`tests/entries/test_remote_entry.py`, which also runs
 the whole Incus path through a stand-in Incus client, and `tests/entries/test_remote_entries.py`,
 which runs the real gitleaks, opengrep, lychee, D2, Graphviz, Mermaid, Docling, Spec Kit,
-zipline-reloaded, axe-core and Lighthouse CI there).
+axe-core and Lighthouse CI there; MLT's and Penpot's own tests run their real images there
+too).
 
 ## Research entries and web search
 
@@ -433,8 +498,11 @@ zipline-reloaded, axe-core and Lighthouse CI there).
   that fails gives it no results, and it writes the report from what it has. With documents
   given too it researches both (`hybrid`); with no search connection it reads only your
   documents, through the plugin that searches nothing. It ranks passages by keyword instead
-  of embeddings. It reads PDF, text and HTML; its other formats need a library published
-  only as source. It asks MCP servers you give it too (the `mcp` input, or an ```` ```mcp ````
+  of embeddings. It reads PDF, text, HTML, Markdown, Word, PowerPoint, CSV, Excel and EPUB.
+  The task's first lines set its report (`report: detailed_report`, `deep` for its deep
+  research, `outline_report`, `resource_report`...), its tone (`tone: analytical`), its
+  query domains (`domains: nature.com,nih.gov`) and its keyless academic retrievers
+  (`pubmed: on`, `semantic-scholar: on`, `openalex: on`, beside `arxiv: on`). It asks MCP servers you give it too (the `mcp` input, or an ```` ```mcp ````
   block of the task: GPT Researcher's own server configs, or `{"mcpServers": ...}`): its
   command line takes none, so its adapter's shim hands them to its `GPTResearcher`
   (`mcp_configs`). A local server's command is checked by Haskap's safety check before its MCP
@@ -450,10 +518,33 @@ zipline-reloaded, axe-core and Lighthouse CI there).
   each page, so long pages do not overflow a small model's context. Run live on the Claude plan
   on 2026-11-24: five answers, two model requests each, one of them on a live search (2
   searches, 5 pages, 23 seconds).
-* **PaperQA** uses its local sparse keyword embedding and looks up no paper details online.
+* **PaperQA**'s local, Zotero and Qdrant extras: `embedding: st-all-MiniLM-L6-v2` (or
+  `hybrid-st-…`) embeds on the CPU with its local extra (sentence-transformers, its pinned model
+  fetched the first time; nothing is sent). A `zotero:` line (`zotero: q="protein folding"
+  limit=20`, `collection="My thesis"`, or `on` for the first 25) adds the papers of your Zotero
+  library with your Zotero account, each PDF downloaded once and kept. A `qdrant:` line keeps
+  its passages' vectors in Qdrant: `qdrant: local` (kept in its home across runs) or `qdrant:
+  https://<cluster>.cloud.qdrant.io [collection]` with your Qdrant account's key. With either
+  line it answers through its Docs API, as its README shows, rather than its agent. It also
+  embeds with `embedding: st-all-MiniLM-L12-v2`, st-all-mpnet-base-v2, st-all-distilroberta-v1,
+  st-paraphrase-multilingual-MiniLM-L12-v2 or -mpnet-base-v2; and uses `qdrant: server` (your
+  Qdrant server), `zotero: desktop` (Zotero desktop on this computer), and its nemotron reader
+  on your own nemotron-parse server, each on its account.
+* **PaperQA** uses its preset's own embeddings (dense text-embedding-3-small by default; a
+  first task line `embedding: sparse`, `embedding: hybrid-text-embedding-3-large` or another
+  model's name chooses), through Haskap's embeddings route: OpenAI's own models on your
+  OpenAI API key, and on every other connection Haskap's own embedding model on this computer
+  (free, nothing sent). It looks up no paper details online unless asked (`details: on`).
   On the ChatGPT plan, use a model that follows its agent's steps: GPT-6.1 Sol answered from
   the given document; GPT-6 Luna answered from the web pages and marked it unsure.
-  It reads PDF, text, Markdown and HTML. It runs as its project's own release wheels of the
+  It reads PDF, text, Markdown and HTML, and Word, PowerPoint and Excel files. A first task
+  line `reader: pypdf` (the default), `pypdf-enhanced`, `pymupdf`, `docling` or `nemotron`
+  picks one of its own PDF readers, and `paperqa: parsing.reader_config...` passes that
+  reader's own options. Docling runs on the CPU from a layer of its own, its pinned models
+  fetched the first time it is used. nemotron-parse uses your NVIDIA API key on NVIDIA's API,
+  another https server or DGX Cloud Lepton, or your AWS credentials for your own SageMaker
+  endpoint (NVIDIA ended its hosted nemotron-parse on 2026-11-16).
+  It runs as its project's own release wheels of the
   pinned commit; the test suite checks those wheels match that commit's source byte for
   byte. Its report is written by a small program that calls its documented Python API,
   because its command line only prints the answer. With web search, that program first
@@ -529,8 +620,8 @@ installation, its pinned source and its pinned container images, a file shared b
 counted once. It is measured from the copies installed on a computer, with the date measured,
 by `scripts/entry_sizes.py`; an entry not installed there is measured from an earlier pin of
 it when one is, else its size is unknown and the file says why (a lockfile pins hashes, not
-sizes, and an image's size is known only once it is pulled). On 20 November 2026, 80 of the
-91 entries were measured (about 84 GB in all). Run the script again after installing the
+sizes, and an image's size is known only once it is pulled). On 26 November 2026, all 105
+(the 104 entries and the Android SDK) were measured (about 148 GB in all). Run the script again after installing the
 others, or after a pin changes.
 
 ## Using an entry
@@ -553,72 +644,166 @@ harness entries install <entry>    # install one exactly as pinned
 ./setup.sh install entries:all     # every entry not installed yet
 ```
 
-**Docling calls no hosted model.** It reads PDFs through its standard pipeline with its
-own small task models, pinned and run offline on the CPU: its layout model
-(docling-layout-heron, Apache-2.0) for reading order and regions, TableFormer (accurate;
-CDLA-Permissive-2.0) for tables, and the command-line Tesseract 5.5.0 for scanned pages and
-pictures of text. The models come from Hugging Face at the revisions Docling names, each
-file by its sha256; Tesseract and its language data are the pins OCRmyPDF uses. OCR is in
-English unless the task says `language: deu` (or `deu+eng`), one of the 17 installed. PyTorch
-is the CPU-only build. Its other formats keep their headings, lists and tables. Its
-enrichment models (code, formulas, picture classes and descriptions) and vision-language
-models are not installed.
+**Docling's convert calls no hosted model.** It reads PDFs through its standard pipeline with its
+own small task models, pinned and run offline on the CPU: its layout model (docling-layout-heron,
+Apache-2.0), TableFormer (accurate, or fast with `tables: fast`; CDLA-Permissive-2.0), and for
+scanned pages and pictures of text the command-line Tesseract 5.5.0 (the pins OCRmyPDF uses), or
+the engine an `ocr-engine:` line names: tesserocr, RapidOCR (ONNX Runtime, PP-OCRv6), EasyOCR
+or `auto`, each on the models Docling fetches by default, pinned by sha256; `ocr-option:
+psm=6` passes an engine option as its CLI's --ocr-option does. `ocr-engine: kserve_v2_ocr`
+reads scanned pages with the OCR model on your own KServe v2 inference server (Triton or
+KServe), over gRPC or HTTP, from your KServe OCR server account (its address, protocol, model
+and token); only that server's host and port are reached, through the run's way out.
+RapidOCR's and EasyOCR's other
+models (RapidOCR's Korean, Latin, East Slavic, Thai, Greek, Arabic, Cyrillic, Devanagari, Tamil,
+Telugu and Kannada recognizers and its tiny and medium sizes, `ocr-option: model_size=tiny`;
+EasyOCR's 17 other recognition models, `ocr-option: recog_network=latin_g1`) are fetched the
+first time a task's language or option needs one. OCR is in English unless the task
+says `language: deu` (or `deu+eng`; another engine's own codes, or `iso:de`). `enrich: code,
+formula, picture-classes` runs its enrichment models: CodeFormulaV2 (about 640 MB, fetched the
+first time it is asked for) reads code blocks and formulas as text and LaTeX, and its picture
+classifier names each picture's kind. Audio and video go through its ASR pipeline with the model
+an `asr-model:` line names, by its CLI's names (native Whisper tiny by default; `whisper_small`,
+Distil-Whisper `whisper_distil_small_en_native`, WhisperS2T `whisper_tiny_s2t`, its Transformers
+models `whisper_tiny_transformers`, `granite_speech_5_0_2b`, `nemotron_3_5_asr_streaming`,
+`parakeet_ctc_1_1b`...; each fetched the first time; `asr-language:`, `asr-timestamps:`,
+`asr-speakers:` as its CLI's) and the pinned FFmpeg; a video's frames are kept too
+(`video-sampling-mode: scene`, `video-frame-interval: 5`), and `video-diarization: on` labels
+each phrase with its speaker (Resemblyzer). `url: https://…` lines have Docling fetch web pages and documents
+itself, on the public web through the run's way out. `outputs: md, chunks` also writes each
+document's chunks as JSON lines (its HybridChunker on the all-MiniLM-L6-v2 tokenizer, or the one
+a `chunks-tokenizer:` line names: eleven pinned, any other fetched from huggingface.co through
+the run's way out; or `chunks-type: hierarchical`). PyTorch is the CPU-only build. Its `describe` entry point describes
+each picture in words with the run's model: Docling's own API picture description, sent to
+Haskap's proxy with the run's grant token (re-hosted on the plans), each picture one request
+within the run's limits; the descriptions are in its Markdown and JSON. Its `vlm` entry point
+converts with its VLM pipeline instead: each page of a PDF or image read by the run's model (a
+vision model), through Docling's own OpenAI-compatible API options at Haskap's proxy. With an NVIDIA graphics card Docling runs on the GPU: PyTorch's CUDA 12.8 builds, installed beside it on Linux, are used only when the run is given an NVIDIA GPU on this computer; otherwise the CPU, as before. On a machine it runs on the CPU.
 
 **PDFMathTranslate** translates the PDFs of a documents folder, else those in its
 workspace, into the language the task names ("into French", "to: fr"; from English unless
 it says "from …"). It writes the translated PDF and a bilingual version (`-mono.pdf`,
 `-dual.pdf`) as its results, checked as PDFs. Its layout model and fonts are pinned by
-sha256 and used offline.
+sha256 and used offline. A `service:` line picks another of its translators: google, bing,
+deepl, azure, tencent (on your accounts), or argos, Argos Translate offline: its package for the
+language pair (Argos's codes: zh, zt for Traditional Chinese, pb for Brazilian Portuguese) is
+pinned by sha256 and fetched into Haskap's data store the first time a run asks for it, then
+used with no network, its sentences split by MiniSBD. On its own page (the app entry point) an
+`argos: en-de, de-en` line has those pairs ready.
 
 **D2** draws the `.d2` files it is given, or the d2 code blocks in the task, as SVG and
-PNG, with its own layout engines and fonts. It reaches only D2's own icon library
-(icons.terrastruct.com), through the run's way out: a diagram that names an image anywhere
-else on the web is not drawn. To draw a diagram from a description, use an agent step that
-writes the D2 source, followed by D2.
+PNG (a `formats:` line adds PDF, PowerPoint, GIF and its ASCII art as `txt`), with its own
+layout engines and fonts; `d2:` lines give its options (`--layout elk`, `--theme 200`,
+`--sketch`, `--pad`...). It fetches the images its diagrams name (its own icon library or any
+public page) through the run's way out, each recorded. Its `fmt` entry point formats the
+working copy's `.d2` files with D2's own formatter (the change is its result), and `validate`
+checks that each one compiles, naming each that does not in D2's words. To draw a diagram
+from a description, use an agent step that writes the D2 source, followed by D2.
 
 **Mermaid and Graphviz** draw the `.mmd`/`.mermaid` or `.dot`/`.gv` files they are given,
-or the mermaid or dot code blocks in the task, as SVG, PNG and PDF, with no network.
-Mermaid draws in the pinned Chrome Headless Shell, without Chrome's own sandbox (which
-cannot start inside Haskap's); Haskap's sandbox confines it. A diagram that names an image
-on the web is not drawn. Graphviz runs the project's own Ubuntu 26.04 build and uses this
-computer's cairo and pango; each dot is held to a memory and time limit.
+or the mermaid or dot code blocks in the task, as SVG, PNG and PDF (a `formats:` line picks
+others: Graphviz's json, xdot, eps, jpg, cmapx and the rest of its `-T`). `mermaid:` lines
+give mmdc's options (`-t dark`, `-b transparent`, `-s 2`, `-c` and `-C` files of the working
+copy; its securityLevel stays strict) and `graphviz:` lines dot's (`-Kneato`,
+`-Grankdir=LR`). Graphviz's own graph tools from its pinned build can come first: each
+`pipe:` line (`pipe: unflatten -l 3`, `pipe: tred`, `pipe: gvpr -c -f prog.gvpr`, a gvpr
+program of the working copy) runs on every source in turn, and dot draws what they made (kept
+as `<name>.piped.gv`). With a `markdown: on` line Mermaid uses its own Markdown mode: each Markdown
+file of the working copy that holds mermaid blocks is written again with every block drawn as
+a picture beside it (SVG, or PNG when `formats:` asks for it). Mermaid draws in the pinned Chrome Headless Shell, without Chrome's own
+sandbox (which cannot start inside Haskap's); Haskap's sandbox confines it. Graphviz runs the
+project's own Ubuntu 26.04 build and uses this computer's cairo and pango; each dot is held
+to a memory and time limit.
 
 **DuckDB** runs the SQL the task holds against the data folder you give it (CSV, Parquet,
-JSON), in memory, and writes the last statement's answer as `result.csv`. Its project's own
+JSON), in memory (or in a database kept across runs, named by a `database:` line), and writes
+the last statement's answer as `result.csv`; the files its SQL writes where it runs (`COPY ...
+TO 'out.parquet'`, `EXPORT DATABASE`) are kept as `files/`. Its httpfs, aws and azure
+extensions read remote files (https, S3, Azure, Hugging Face) and its postgres and mysql
+scanners reach servers, through the run's way out. It attaches Iceberg REST catalogs (`ATTACH
+'warehouse' AS cat (TYPE iceberg, ENDPOINT 'https://…')`: Polaris, Lakekeeper, R2 Data Catalog,
+S3 Tables, Glue) and Unity Catalog ones (`CREATE SECRET (TYPE uc, TOKEN …, ENDPOINT …)` then
+`ATTACH 'cat' (TYPE uc_catalog)`) on the hosts your SQL names, on port 443. Its project's own
 command-line build runs offline with its settings fixed before your SQL, and SQL that changes
 those settings fails. It reads the data folder only. Its extensions that work on local files
-with no account are pinned in its installation, each by sha256 for each platform: avro,
-delta, ducklake, encodings, excel, fts, iceberg, inet, lance, spatial, sqlite_scanner, tpcds,
-tpch, vortex and vss. A known one loads when a query needs it (reading an `.xlsx` file), or
+with no account are pinned in its installation, each by sha256 for each platform: httpfs,
+aws, azure, the postgres and mysql scanners, unity_catalog and ui, and avro, delta, ducklake,
+encodings, excel, fts, iceberg, inet, lance, spatial, sqlite_scanner, tpcds, tpch, vortex and
+vss. A known one loads when a query needs it (reading an `.xlsx` file), or
 with `LOAD spatial;` in the SQL; nothing is ever installed or downloaded, and DuckDB checks
-each one's signature as it loads it. Those that reach a server or a cloud (httpfs, aws,
-azure, motherduck, the Postgres, MySQL and ODBC scanners) are not pinned: there is no network
-here.
+each one's signature as it loads it. Its `ui` entry point opens DuckDB's own local web UI
+(its ui extension's notebooks, its pages from ui.duckdb.org through the run's way out) while it
+runs, from the run's page, over the same data folder and, with a `database:` line, the database
+kept across runs; its notebooks are kept across runs too. Your own PostgreSQL and MySQL
+servers are accounts on its page (postgres: host, port, database, user, password, SSL mode, as
+libpq reads them; mysql: host, port, database, user, password): `ATTACH '' AS pg (TYPE
+postgres)` or `ATTACH '' AS my (TYPE mysql)` then connects with them, and the run's way out
+reaches exactly that host on its port (127.0.0.1 for one on this computer). MotherDuck is an
+entry of its own (below). The ODBC scanner is not pinned.
 
-**OCRmyPDF** makes the PDFs it is given searchable: each page's picture is read by Tesseract
-and a text layer added beneath it (`searchable.pdf`), with the text on its own (`text.txt`).
-English is the default. Sixteen more languages are installed too (German, French, Spanish,
-Italian, Portuguese, Dutch, Polish, Russian, Ukrainian, Turkish, Japanese, Simplified and
-Traditional Chinese, Korean, Arabic, Hindi). A task line `language: deu` (or `deu+eng`) picks
-them; any other is refused before it starts. A PDF that already has text is
-said so. Tesseract is Ubuntu's own build, pinned by its package's sha256, with its language
-data from a pinned tessdata_fast commit. Ghostscript is not used. A task line `output: pdfa`
-(or `pdfa-1`, `pdfa-2`, `pdfa-3`) asks for PDF/A: OCRmyPDF's own internal backend (pikepdf)
-repairs the file, declares PDF/A and validates what it wrote. Ghostscript (AGPL-3.0) is not
-installed, so a PDF that only Ghostscript's colour conversion or font embedding could make
-PDF/A fails plainly instead of being converted.
+**MotherDuck** runs your SQL as DuckDB does (above), from DuckDB v1.5.6, the newest DuckDB
+MotherDuck supports, with MotherDuck's DuckDB extension: `ATTACH 'md:'` attaches your MotherDuck
+databases on your token (its MotherDuck account), and your SQL can join them with your files.
+Its extension is not open source: MotherDuck's terms of service license it to its customers,
+so it is installed only once you read and accept those terms in its Setup. The extension and
+the build of MotherDuck's code it loads are pinned in its installation and loaded offline;
+none is downloaded. Its `ui` entry point is DuckDB's local web UI, as above. Without a token,
+MotherDuck offers its own web sign-in link; a token is the way for runs. MotherDuck's use is
+billed to your account, outside your spending limit.
 
-**Pandoc** converts the Markdown of the working copy (a `file: docs/guide.md` task line names one file; `title:` sets the title) into `.docx`, a standalone `.html` page with its styles built in, or `.epub`. It runs with its own `--sandbox`, which limits it to reading the files it is given: nothing is fetched, no include or data file is read and no Lua filter runs (the adapter passes none, and a filter or reference document in the working copy is never named). Images the Markdown refers to, local or remote, are therefore left out with a warning, written to `pandoc-log.json`. PDF is not offered: it needs a LaTeX or other PDF engine, which is not installed.
+**OCRmyPDF** makes the PDFs and images it is given searchable: each page's picture is read by
+Tesseract and a text layer added beneath it (`searchable.pdf`), with the text on its own
+(`text.txt`). English is the default. Sixteen more languages are installed (German, French,
+Spanish, Italian, Portuguese, Dutch, Polish, Russian, Ukrainian, Turkish, Japanese, Simplified
+and Traditional Chinese, Korean, Arabic, Hindi); every other language and script of the pinned
+tessdata_fast commit is fetched the first time a task line `language: afr` (or `deu+eng`,
+`script/Latin`) asks for it. `engine: rapidocr` reads with RapidOCR instead (its PP-OCR models,
+the others it needs fetched once). A task line `output: pdfa` (or `pdfa-1`, `pdfa-2`, `pdfa-3`,
+`auto`) asks for PDF/A, made by OCRmyPDF's own internal backend unless an `ocrmypdf:` line names
+`--pdfa-backend` or a Ghostscript-only option; `output: none` writes the text alone. Its optional
+steps work as upstream: `ocrmypdf: --clean` (unpaper), `--optimize 3` (jbig2 and pngquant),
+`--rasterizer ghostscript`. Tesseract, unpaper, jbig2enc, pngquant and Ghostscript are Ubuntu
+26.04's own builds, pinned by their packages' sha256 and run unmodified as separate programs
+(Ghostscript is AGPL-3.0); unpaper uses the computer's FFmpeg libraries. A PDF that already has
+text is said so (`mode: skip`, `redo` or `force` says what to do with it).
 
-**Syft** lists the working copy's packages from its lockfiles and manifests as `sbom.spdx.json` and `sbom.cdx.json`, offline. Its update check is off (`SYFT_CHECK_FOR_APP_UPDATE=false`) and it is given a configuration file of its own, so a `.syft.yaml` in the working copy is not read. It does not look up vulnerabilities.
+**Pandoc** converts documents between its formats. Its `docx`, `html` and `epub` entry points turn the working copy's Markdown (or the file a `file:` line names, in any format it reads) into a Word document, a standalone HTML page or an EPUB book; its `convert` entry point writes any format it has (`to: pptx`, `odt`, `latex`, `beamer`, `revealjs`, `typst`, `man`, `jats`...), or a PDF as pandoc makes one: through LaTeX with pdflatex, its default, or the `--pdf-engine` a `pandoc:` line names (`xelatex`, `lualatex`, `latexmk`: TinyTeX v2026.11, pinned, with the packages pandoc's default template uses and every babel language; Latin Modern fonts; SVG pictures made PDF by rsvg-convert), or `typst` (Typst, pinned beside it). `from:` names its reader, `url:` a page it fetches itself, and `pandoc:` lines give any other of its options (`--toc`, `--citeproc --bibliography refs.bib`, `--template`, `--reference-doc`, `--lua-filter`...); its output and log are the run's. It puts a document's own pictures in and fetches remote ones; every program it starts (a filter, its PDF engine) is checked first. Its JSON log of warnings is kept as `pandoc-log.json`.
 
-**Trivy** runs only its misconfiguration scan (`trivy config`) with the checks built into the pinned release: no vulnerability database, check bundle or version information is fetched, and telemetry is off. The pin (v0.76.2) postdates the March 2026 compromise of Trivy's v0.69.4 release and `trivy-action` tags; its sha256 is upstream's checksums file's and was also computed here. The working copy's `trivy.yaml` and `.trivyignore` are not read; an inline `# trivy:ignore:<id>` comment in a scanned file is part of Trivy's own file format and is still honoured.
+**Syft** lists the working copy's packages from its lockfiles and manifests as `sbom.spdx.json` and `sbom.cdx.json`; its `image` entry point lists a container image archive's from your Library. A `formats:` line adds its other formats (`syft-json`, `table`, `spdx-tag-value`, `cyclonedx-xml`, `purls`...), and `syft:` lines its other options (`--select-catalogers`, `--exclude`, `--enrich all`, whose licence look-ups reach Go's proxy, Maven Central, npm and PyPI). Its update check is off. In a person's own run its `.syft.yaml` is read; as a check it is given a configuration file of its own.
+
+**Trivy** has four scans. `scan` is its misconfiguration scan (`trivy config`) with the checks built into the pinned release, offline. `fs` finds known vulnerabilities in the working copy's dependencies and secrets in its files (and misconfigurations and licences when a `trivy: --scanners ...` line asks), `sbom` an SBOM's from your Library, `image` a container image's, an archive from your Library or one an `image:` line names, pulled from its registry (private ones on your container registry login, given to that run and that registry only; a registry on your own network, even at a private address, reached on its own port; ghcr.io on your GitHub account), and `repo` a git repository's on the web (a `url:` line): their vulnerability databases come from GitHub's registry and are kept across runs in its home. With your own Trivy server connected (a `trivy server` on this computer, your network or the web: its address and token), its fs, repo, sbom and image scans run in Trivy's client mode against it: the server's database matches the vulnerabilities and none is downloaded, while its misconfiguration and secret scans stay in the run, as Trivy's client mode does; it reaches that server's host on its port alone, and a `server: off` line scans without it.
+Also: sbom scan bug fixed (--checks-bundle-repository not passed to sbom). `trivy:` lines give its other options (`--severity`, `--skip-dirs`, `--compliance`...). A `formats:` line adds its other reports to `reports/` (HTML, JUnit, GitLab, ASFF, a table, JSON, or a CycloneDX/SPDX SBOM of what it scanned), and a `template:` line uses your own template. Telemetry is off. In a person's own run the working copy's `trivy.yaml` and `.trivyignore` are read; as a check they are not, though an inline `# trivy:ignore:<id>` comment in a scanned file is part of Trivy's own file format and is still honoured. The pin (v0.76.2) postdates the March 2026 compromise of Trivy's v0.69.4 release and `trivy-action` tags; its sha256 is upstream's checksums file's and was also computed here.
 
 **Spec Kit** runs `specify init` on the working copy: `.specify/` (templates, scripts,
-constitution) and its nine /speckit commands for the agent the task names
-(`integration: claude`, the default, `codex` or `opencode`). Its result is a code change,
-checked and approved like any other. It calls no model; every program it starts is
-checked first.
+constitution) and its /speckit commands for the agent the task names (`integration: claude`,
+the default, or any other of its own integrations: `copilot`, `gemini`, `qwen`,
+`cursor-agent`, `generic` with `integration-options: --commands-dir ...`, and the rest).
+Task lines give init's other options (`preset:`, `extension:`, one a line,
+`integration-options:`, `trust-extension-urls: yes`, `trust-integration: yes`), and
+`specify:` lines run its further commands after it, in order (`specify: extension add jira`,
+`specify: preset search`, its integration, bundle, artifact and event commands). Its
+catalogs and downloads are reached on GitHub alone. Its result is a code change, checked and
+approved like any other. Its init calls no model; every program it starts is checked first.
+
+**Spec Kit's workflows.** Its `workflow` entry point runs spec-kit's own workflow engine
+(`specify workflow run`). The default is its bundled full cycle, `speckit`: specify, a review
+gate, plan, a review gate, tasks, implement. A `workflow:` line names another: `bugfix`,
+`assess`, one added with `specify workflow add`, or a `.yml` file in the working copy. The
+task's text is the workflow's first required input (speckit's spec). `input: name=value`
+lines give its other inputs, and `resume: <run id>` resumes a run paused at a gate. Each
+prompt and command step runs your coding agent as Haskap hosts it, with that agent's own
+controls, on the run's connection and model. The agent is the one the step's integration
+names, else the project's, else the one your connection uses: Claude Code, Codex, OpenCode,
+pi, Gemini CLI, Qwen Code, GitHub Copilot CLI, Kimi CLI or goose. Claude Code and Codex are offered
+spec-kit's skills from the working copy after Haskap checks and records them; Gemini CLI, Qwen
+Code and Copilot CLI read spec-kit's commands or skills as they would without Haskap; pi, Kimi
+CLI, OpenCode and goose are given spec-kit's commands as their own (OpenCode's command filled
+in as OpenCode fills one, each shell interpolation in it checked first; goose's recipe checked
+first). Each review gate
+appears as a question on the run page, with the gate's options as the choices. Your choice is
+typed into the gate; if no answer comes, the gate takes its own reject. Every other program it
+starts, such as its shell steps, runs without the run's grant, and each is checked first. A
+working copy not yet set up is set up by init first.
 
 **Using Spec Kit's commands in a later step.** A host workflow's agent step can be offered
 the skills Spec Kit (or any earlier step) wrote into the working copy, by naming them:
@@ -679,6 +864,37 @@ own adapter gives it:
 A command the orchestrator itself runs for the person (Bernstein's test command) passes
 the same check first.
 
+Each agent session an orchestrator starts is given its own folder's project configuration,
+read as the session starts: a worktree's own, or a change a session made there in the next
+session there. It goes through the same controls the agent's own entry gives a working copy's.
+Its MCP servers start through Haskap's checked server, its hooks run through Haskap's checked
+shell, and its settings are given under the orchestrator's. Gemini CLI, Qwen Code and OpenCode
+load a folder's configuration as their headless runs do. GitHub Copilot CLI, pi and Codex load
+it only with the task's own trust line (`copilot: --trust-folder`, `pi: --approve`,
+`codex: --trust-project`), as without Haskap they load it only in a folder they trust. A project's OpenCode plugin packages
+(npm or git entries in its opencode.json "plugins") are installed by Haskap before the run,
+with the pinned npm and no install scripts, git only over https at the commit the entry names,
+through the run's way out, each checked as it loads; a trusted project's pi git packages are
+cloned the same way. In an orchestrator's sessions each session gets its own folder's plugins
+and packages, checked as they load, on this computer. With Codex or GitHub Copilot CLI as Gas
+City's terminal agent, the working copy's own Codex or Copilot configuration is no longer
+refused or lost: it stays covered in each folder and is never checked out there, and each
+session in a worktree is given it through Haskap's controls, read from the working copy as the
+city's rig commits it. A Copilot CLI session gets a Copilot
+home of its own with its folder's hooks and repository settings; its plugins and project
+language servers are not given there. For
+Claude Code, a setting both Gas City's city and the project set keeps the city's, as Claude
+Code keeps its own flag settings'. What a session is not given is named in the run's outcome. A task's trust lines are Haskap's to read: the orchestrator is given its task
+without them, so no agent finds them in its prompt. Claude Code's sessions also read their
+folder's CLAUDE.local.md, and reach the working copy's MCP servers by https at their hosts
+alone, through the run's way out (port 443, each connection recorded). A change a session makes
+to its folder's settings reaches the next session there, not the running one: Claude Code
+reloads a changed settings file, but Haskap gives a project's settings as Claude Code's flag
+settings, which it never reloads. Your Library's folder is given to Claude Code as a folder it
+may work in, not as an added project folder, so a CLAUDE.md there is not read as your project's
+instructions.
+Gas City's Codex and Copilot CLI terminals are given none of it.
+
 An orchestrator cannot loosen these controls. Any option it passes that would replace a
 control the agent's adapter set (settings sources, permission mode, tool lists, MCP
 servers, Codex config overrides) is dropped before the agent starts.
@@ -712,7 +928,7 @@ ChatGPT plan through Codex.
   connection for a step whose entry takes two. Two connections that the same agent would serve are
   refused.
 
-An orchestrator can also drive its agents interactively, as Gas Town does in tmux. Each
+An orchestrator can also drive its agents interactively, as Gas City does in tmux. Each
 interactive session then gets the same controls as a headless one:
 
 * **Hooks:** the hooks its workflow needs come from its adapter, merged after Haskap's
@@ -720,19 +936,31 @@ interactive session then gets the same controls as a headless one:
 * **Worktrees:** each worktree is trusted by a session that sends no prompt.
 * **Requests:** each agent's requests are counted from its own transcript and held to the
   run's bound.
-* **Every role:** Gas Town's Mayor, Witness and Refinery are such sessions too, each on the
-  run's model (pinned, whatever Gas Town asks for). The Mayor is given the task the way Gas
-  Town does (`gt nudge`) and files and slings the beads; the Refinery merges the polecats'
-  work through Gas Town's merge queue.
-* **Limits:** the whole town runs in a scope of its own held to its memory and to 512
+* **Limits:** the whole city runs in a scope of its own held to its memory and to 512
   processes and threads.
-* **Gas City**, Gas Town's successor, runs the same way with Gas City's own Gastown pack: its
+* **Every role:** Gas City runs with its own Gastown pack, each role on the run's model: its
   Mayor is given the task as a bead (`gc sling`) and told how to file it (`gc session nudge`);
   it files the beads and slings them to the rig's polecats, each polecat hands its branch to
   the Refinery, and the Refinery merges it into main. Its supervisor runs in the jail, its
   Deacon, Boot and dogs are suspended, and its Claude hooks come from its pinned source, each
-  run by the pinned gc's own path. On the ChatGPT plan its agents are Codex's terminal with
-  Haskap's checked shell (below), so that plan is given only on this computer so far.
+  run by the pinned gc's own path. Its agents are Claude Code, or a task's named one: Codex's
+  terminal (the ChatGPT plan), OpenCode, pi, Gemini CLI, GitHub Copilot CLI or Kimi CLI, each
+  in its terminal in a tmux pane, Kimi CLI as Gas City's ACP server, its default for it
+  (OpenCode kept off that transport, since `opencode acp` is not what Haskap offers it). Each session's PATH has Gas City's own gc and beads
+  after the agent's own. On the ChatGPT plan its agents are Codex's terminal with Haskap's checked shell (below); on a
+machine, on either plan, they are OpenCode's terminal, re-hosted on the plan.
+* **GitHub Copilot CLI's and Kimi CLI's terminals:** Copilot CLI runs only in the city's work
+  folders, each trusted in advance (so it asks nothing). What a trusted folder would load that
+  starts programs outside the check (workspace MCP and language servers, repository settings
+  and plugins) is covered there and above it, and a working copy that has any of it is
+  refused. Its bash and its `SHELL` are Haskap's checked shell: every command line it runs (its
+  tool's, a project's hooks', its `!` lines) is checked when it runs, but its own user hooks'
+  (Haskap's check, Gas City's from its pinned source), and a lone `$` is refused. Kimi CLI runs as
+  Gas City's ACP server (`kimi acp`): Haskap's launcher starts it inside its grant guard with its
+  terminal's controls as every session's defaults. The city's own `.claude/settings.json`, which Gas City merges into its Claude Code agents'
+  settings, is read-only in the jail; its hooks run through Haskap's checked shell and its deny
+  and ask rules are kept. Gas City's hooks for both
+  come from its pinned source, run by the pinned gc.
 * **Codex's terminal, only with a checked shell:** Codex's interactive terminal has a
   `!command` shell escape with no hook, which cannot be turned off. It runs that command, and
   every other, through the user's login shell from `/etc/passwd`. So an orchestrator's
@@ -749,7 +977,15 @@ interactive session then gets the same controls as a headless one:
 **Media entries run on this computer.**
 
 * **Kokoro TTS** runs its pinned int8 weights on the CPU, with no model connection and no
-  network. A text written as `Name: line` gets one voice per character.
+  network; with an NVIDIA graphics card it runs on the GPU (onnxruntime-gpu, installed beside
+  it on Linux, used only when the run is given an NVIDIA GPU on this computer; on a machine,
+  the CPU). A text written as `Name: line` gets one voice per character. On Linux it also reads
+  Mandarin Chinese and Japanese (`language: zh` / `language: ja`) through misaki's G2P, as
+  kokoro-onnx's own examples do; Japanese needs the UniDic dictionary (526 MB), which Haskap
+  fetches, checked by its sha256, the first time a Japanese text is read. `model: fp32` (or
+  `fp16`) reads with kokoro-onnx's full- (or half-) precision export instead, fetched the
+  first time it is asked for. It reads Hebrew (`language: he`) through renikud's G2P and the
+  kokoro-hebrew-nc model, as its examples/hebrew.py does, only for non-commercial work.
 
 **browser-use** does a task on websites in a real, headless browser: its model writes Python in
 a persistent REPL against the browser's DevTools Protocol (browser-harness's helpers and raw
@@ -771,6 +1007,28 @@ CDP), and answers with what it found or did (`result.md`, with its own record in
   answer on the run page (Approve or Decline) or with `harness host approve-action <run>
   --decision approve|decline`, whatever your approval mode. Approved, the action is done as
   it was asked; declined, nothing is sent and the page says so.
+* **Its CLI** (entry point `cli`): browser-use's own `browser-use` runs the Python your task
+  gives (the whole task, or its ```python block) as `browser-use <<'PY'` does, in its
+  persistent session with browser-harness's helpers (new_tab, page_info, js, cdp,
+  capture_screenshot...), on the same browser behind the relay; no model. What it printed is
+  `output.txt`, and the files its Python wrote (screenshots among them) are kept. A first
+  line `command: <its arguments>` runs one of its own commands instead (`--doctor`,
+  `--version`, `--help`, `skill show`); those that reach Browser Use Cloud (`login`,
+  `feedback`, `install`, `--update`) are refused. 1.0.5 has no `-p` task mode (its agent runs
+  are the library's: the browse entry point) and no terminal UI.
+* **Profiles:** a task line `profile: <name>` (on either entry point) keeps its browser's
+  profile, its user_data_dir with its cookies, logins, storage and history, across runs
+  under that name, in the home Haskap keeps for it. Only the browser's own jail is given it,
+  never the entry's; one run at a time uses a profile.
+* **Browser Use Cloud:** its CLI signs in to Browser Use Cloud with your Browser Use Cloud
+  account (connect its API key on browser-use's page; `command: login` checks it, `command:
+  auth status` shows it, `command: logout` signs out). `command: feedback "what happened"`
+  sends your feedback to the Browser Use team only after you say yes to exactly what it will
+  send; your answer is kept in feedback.json. A task line `browser: cloud` runs a Browser Use Cloud browser on
+  that account (with `cloud-profile:`, `cloud-proxy:`, `cloud-timeout:`, `captcha-solver: off`),
+  as does `start_remote_daemon()` in its CLI's Python (stopped when the run ends); it is reached
+  only at the address Browser Use gives it, each connection recorded, and its pages run on
+  Browser Use's servers, outside the relay's checks and login/payment holds.
 * **What else holds:**
   * the Python its model writes runs inside its jail, and every program it starts is checked
     at the kernel;
@@ -795,9 +1053,19 @@ declaring `sandbox.needs: [browser]` and its pinned `sandbox.browser`. On a mach
 browser and the relay stay on this computer, and the jail there reaches them through the tunnel
 home.
 
-**BambooAI** answers a question about one data file (CSV, TSV, JSON, Parquet or Excel; the
-first of its `data` folder, else of its working copy) in a report, with the figures the answer
-needs.
+**BambooAI** answers a question about your data (CSV, TSV, JSON, Parquet or Excel; the first
+file of its `data` folder, else of its working copy, with the next three as its auxiliary
+datasets) in a report, with the figures the answer needs. It has two entry points:
+
+* **analyse** (headless): the PDF, Word, Markdown and text files of your Library are attached
+  to its thread as documents its analyst reads and quotes; a task line `prompts: <file>` gives
+  its own custom prompts file from the working copy; and its analyst recalls the memory its
+  web app builds (kept in the home Haskap keeps for it).
+* **app**: its own web app (`bambooai serve`), opened from the run's page while it runs, where
+  you chat with its analyst, ask follow-up questions and keep threads, datasets, documents and
+  memory across runs in that home. Every seat of every tier, and each user's own seats already
+  there (their other settings kept), runs on the run's model through Haskap's proxy, its
+  kernel on this computer inside the sandbox.
 
 * **How it runs:** its own library, headless (`pd_agent_converse`), every seat (Analyst,
   Figures, Rewriter, Reviewer and the rest) on the run's model through Haskap's proxy,
@@ -865,31 +1133,26 @@ points:
   100).
 
 **AIDE** runs the Python its model writes inside its own process, so a script is not
-checked before it runs.
+checked before it runs. With an NVIDIA graphics card AIDE runs on the GPU: PyTorch's CUDA 12.8 builds, installed beside it on Linux, are used only when the run is given an NVIDIA GPU on this computer; otherwise the CPU, as before. On a machine it runs on the CPU.
 
 * **What still holds:** every program a script starts is checked at the kernel, the
   sandbox has no network, and the model is reached only through Haskap's proxy.
-* **Its environment:** CPU-only: scikit-learn, LightGBM, XGBoost, statsmodels, and
-  PyTorch 2.9.0 with torchvision 0.24.0 as the PyTorch project's own CPU-only builds, each
-  hash-locked by its download address. Pretrained weights are not available (no network).
+* **Its environment:** its agent requirements, CPU-only: scikit-learn, LightGBM, XGBoost,
+  statsmodels, PyTorch 2.9.0 with torchvision and torchaudio as the PyTorch project's own
+  CPU-only builds, transformers, timm, fastai, lightning, optuna and the rest its prompt names,
+  each hash-locked; bayespy and gym, published only as source, built from their sdists at
+  install (bayespy 0.6.2: its own pin, 0.5.1, cannot be imported beside its scipy pin).
+  Pretrained weights are not available (no network).
+* **Its web UI:** the `webui` entry point opens its own Streamlit app from the run's page:
+  upload data (or load its example), give the goal, metric and steps, and watch its tree,
+  best solution, journal and validation plot. Its models are the run's, through Haskap's
+  proxy; its sidebar's key fields are not needed (they show the run's grant, masked). Each
+  experiment's logs are kept in the run's outputs.
 * **What it writes:** `best_solution.py` into the workspace, with its journal and report.
 * **Models:** AIDE sends OpenAI and Gemini models straight to their own APIs, so it runs
   only on Claude and other OpenAI-compatible models. On an OpenAI-compatible model it
   writes no report (an upstream bug in v0.2.2).
 * **The task:** may start with `steps:`, `drafts:` and `timeout:` lines.
-
-**Trading entries never trade.** Each one's page says: "Research and testing, not financial
-advice. Haskap never places trades; you place any trade yourself."
-
-* **TradingAgents** has no broker connection.
-  * In live mode it reaches only data hosts (Yahoo Finance, SEC EDGAR, StockTwits, Reddit,
-    Polymarket), through Haskap's allow-list.
-  * In offline mode it reads a pinned SEC EDGAR snapshot, which is public domain, plus
-    your own daily price file if you give one. Nothing else is available to it there.
-* **zipline-reloaded** only backtests your own strategy on your own price data, with no
-  network, no broker and no account. No market data comes with it or is downloaded: the
-  quandl bundle, which needs an account, is not offered, and its Yahoo Finance and
-  pandas-datareader downloaders are not installed.
 
 **Pinned data.** An entry's weights, models and fonts are part of its pin (`install.data`:
 URL at a pinned revision, size, sha256). They are fetched and checked when it is
@@ -899,6 +1162,12 @@ as installed until all of its data is there.
 **OSV-Scanner is the exception to "no network".** It asks osv.dev (and deps.dev and Maven
 Central, to resolve manifests) through its allow-list. Its findings are therefore
 osv.dev's at the time of the run, and your dependency names and versions are sent there.
+Its call analysis also reaches Go's module proxy and checksum database (proxy.golang.org,
+sum.golang.org) for a go.mod's modules, and on request crates.io (index.crates.io,
+static.crates.io) and Maven Central's repo1.maven.org. Go's call analysis is on by default,
+with a Go 1.27.4 pinned with it. Rust's (`osv-scanner: --call-analysis=rust`) builds a copy of
+your project in the run's scratch with a pinned Rust 1.100.0, fetched the first time you ask,
+and is never run as a check because it runs the project's build scripts.
 
 **Tools that call no model run the same way:**
 
@@ -953,37 +1222,89 @@ It is not given to a container entry yet.
 
 **Code-quality tools** run with no model, each in its own jail with no network:
 
-* **Bandit** checks every Python file with all its plugins, its findings as SARIF.
-* **markdownlint-cli2** checks every Markdown file with markdownlint's default rules.
-* **ruff** checks every Python file with `--isolated` and a rule set of Haskap's own: its
-  defaults (E4, E7, E9 and F) plus flake8-bugbear (B, without B008 and B905) and Pylint's
-  errors (PLE).
-* **ShellCheck** checks every shell script (a `.sh`, `.bash` or `.ksh` file, or a file whose
-  first line is a sh, bash, dash, ksh or ash shebang) with `--norc`, every severity.
-* **typos** checks the words and file names of the working copy with `--isolated` and its
-  own dictionary.
-* **Vale** checks every Markdown and text file with its own rules and the pinned Microsoft
-  style, every alert reported (suggestions as notes). A task line `styles: Google,
+* **Bandit** checks every Python file with all its plugins, its findings as SARIF. A `-b`
+  baseline (a JSON report of an earlier run, in the working copy, or the one its `.bandit`
+  names) leaves out the issues it already lists. Its `baseline` entry point is Bandit's own
+  bandit-baseline: it reports only the issues the working copy's last commit adds to its
+  parent's, run on a clone of the working copy so its resets touch nothing, with its json, txt
+  or html report in `reports/`.
+* **markdownlint-cli2** checks every Markdown file with markdownlint's default rules, or in a
+  person's own run in the working copy itself by the project's configuration as it reads it:
+  its `.markdownlint-cli2.*` and `.markdownlint.*` files in every folder (`.cjs` and `.mjs`
+  ones too), with the custom rules, markdown-it plugins and output formatters they name (a
+  formatter's report goes into the run's outputs, `reports/`): its own files, packages from
+  its node_modules, and packages it has not installed (those a `.cjs` or `.mjs` file needs are learnt by running it
+  in the jail first), which its pinned npm installs from
+  npm's registry (no install script runs) into the run's scratch. Acting as a check it lints
+  a copy of the Markdown by Haskap's configuration alone, loads none and reaches no network.
+* **ruff** checks every Python file by the project's own ruff settings, or, with none, a rule
+  set of Haskap's own: its defaults (E4, E7, E9 and F) plus flake8-bugbear (B, without B008
+  and B905) and Pylint's errors (PLE). Its `fix` and `format` entry points apply its fixes
+  and its formatter to a copy of the working copy, the change their result. Its `graph` entry
+  point maps the working copy's imports (`ruff analyze graph`, as graph.json; `ruff:
+  --direction dependents` for the files that import each file).
+* **ShellCheck** checks every shell script as ShellCheck itself tells one (a `.sh`, `.bash`,
+  `.bats`, `.dash` or `.ksh` file, or a file whose first line is a sh, bash, bats, dash, ash,
+  ksh or busybox sh shebang: Bats test files among them), every severity; its `fix` entry
+  point applies its own fixes (its `--format=diff`).
+* **typos** checks the words and file names of the working copy with its own dictionary;
+  its `fix` entry point corrects them (`--write-changes`).
+* **gitleaks** scans every file for secrets (`scan`), or every commit of the git history
+  (`history`), each secret redacted.
+
+Each tool's own options come from the task's lines named after it (`ruff: --select E,F,UP
+--line-length 100`, `typos: --locale en-gb`, `shellcheck: -x --enable=all`, `gitleaks:
+--max-archive-depth 3`); the run's report and its format are Haskap's. A `formats:` line adds
+a tool's other reports to `reports/` beside its SARIF findings: ruff's (json, json-lines, junit,
+gitlab, github, pylint, rdjson, azure, grouped, concise, full), gitleaks' (json, csv, junit, its
+basic, leet, myspace, w98 and wxp HTML templates, and `template` with a `template:` line naming
+your own), Bandit's (csv, custom with `bandit: --msg-template`, html, json, screen, txt, xml,
+yaml) and Opengrep's (json, text, gitlab-sast, gitlab-secrets, junit-xml, emacs, vim).
+* **Vale** checks every file of a format it reads with its own rules and the pinned Microsoft
+  style, every alert reported (suggestions as notes): Markdown, MDX, MyST, Quarto,
+  reStructuredText, AsciiDoc, DITA, Org, HTML, Typst, notebooks, text, and the comments of
+  source code. The programs it reads them through are pinned beside it: Docutils' rst2html,
+  Asciidoctor on Ruby, the DITA Open Toolkit on Java, xsltproc, typst2vast, and its own
+  tree-sitter grammars. XML is read through the transform a project's own .vale.ini names
+  (Transform), so Haskap's own configuration leaves it out. A task line `styles: Google,
   write-good` picks others it has pinned: Google, write-good, proselint, Readability and
-  alex.
+  alex. A project whose .vale.ini names packages (Packages) has them fetched first by Vale's
+  own `vale sync` (its package library on GitHub, or the URL each names) into a copy of the
+  project in the run's scratch, never as a check. Its `fix` entry point applies each alert's
+  one unambiguous fix (`vale fix --apply`) to the working copy; its `metrics` entry point
+  lists each file's word, sentence and markup counts (`vale ls-metrics`).
 * **GuardDog** runs both of its modes:
   * its `verify` of each dependency file it reads (requirements.txt, package.json, go.mod,
     Cargo.lock, Gemfile.lock, GitHub workflows): each dependency is downloaded from its
     registry and checked with its source-code and metadata rules. It reaches only the
-    registries its manifest names, through the run's way out. Its WHOIS lookups (the
-    domain-age rules) use port 43 to whichever WHOIS server each domain's registry refers
-    it to, a set of hosts no manifest can list and a protocol the way out does not carry,
-    so those rules record an error (see "Full functionality");
+    registries its manifest names, through the run's way out. Its WHOIS look-ups (its domain
+    rules: a maintainer's email domain registered recently or expired) reach WHOIS servers
+    on port 43 through the same way out: only names of WHOIS servers are looked up for it,
+    and port 43 reaches only their addresses, each look-up and connection recorded. Its lists of
+    popular packages are kept between runs and refreshed by GuardDog itself once 30 days old;
   * its scan of each package the working copy holds (node_modules, an environment's
     site-packages, package archives), under its own kernel-level sandbox, with threat rules
-    as errors and capability rules as notes.
+    as errors and capability rules as notes;
+  * its scan of a registry package or archive a `package:` line names (`package: crates serde
+    1.0.0`, `package: rubygems rake`, `package: pypi https://.../x.whl`; an archive's http URL too, or an S3 path, `package: npm
+    s3://bucket/dist/x.tgz`, on your AWS account, a bucket in any region, or on your S3-compatible server (MinIO, R2)
+    whose address the account gives), each by its own
+    `guarddog <ecosystem> scan`.
+  `guarddog:` lines give its rule choice (`--rules`, `--exclude-rules`), its npm verify's
+  `--include-dev-dependencies`, `--zip-password` (an encrypted archive) and `--metadata <file>`
+  (one package's metadata, for its metadata rules), and its documented settings as `NAME=value`
+  (`GUARDDOG_VERIFY_EXHAUSTIVE_DEPENDENCIES=true`, `GUARDDOG_PARALLELISM=4`,
+  `GUARDDOG_MAX_FILE_COUNT=...`).
 
   Lockfiles its verify does not read (package-lock.json, poetry.lock, uv.lock and others) are
   listed in its report as not checked.
 * **mutmut** runs the project's own tests against small deliberate bugs in its code, in a
   copy of the working copy, with the project's own mutmut settings. Its result is the
   mutation score its badge command computes, and a report with each mutant the tests missed
-  as a diff. It stops if the project's tests fail before any mutant is tried.
+  as a diff. It stops if the project's tests fail before any mutant is tried. Its `browse`
+  entry point opens `mutmut browse`, its terminal UI over its last results, in a terminal in
+  your browser (Linux): retest a mutant, its function or its module, see the tests that run
+  one, or apply one, which becomes the run's change to the working copy.
 * **Pynguin** writes pytest files for each module the task names (`module: calc`, and
   `seconds: N` for its search), else the project's own modules (at most 10, 60 seconds
   each). It imports the code it tests from a copy, and its tests are added under
@@ -992,8 +1313,10 @@ It is not given to a container entry yet.
   run's grant, for tests of the targets still uncovered before the search and each time it
   stalls, at most four times a module. The module's source goes to the model.
 
-The linters and scanners can act as checks. As with the other scanners, the checked
-project's own settings and inline "ignore" comments are not honoured: Bandit's `# nosec`
+In a person's own run, ruff, typos, ShellCheck and gitleaks read the project's own settings
+and inline "ignore" comments as they would without Haskap. The linters and scanners can act
+as checks, and then the checked project's own settings and inline "ignore" comments are not
+honoured, so what is checked cannot loosen the check: Bandit's `# nosec`
 and `.bandit`, ruff's configuration files and `# noqa` comments, typos' `_typos.toml`,
 ShellCheck's `.shellcheckrc` (its own `# shellcheck disable=` comments have no option to
 ignore them, so they are honoured), markdownlint's configuration files and disable comments, and Vale's
@@ -1061,13 +1384,52 @@ its installation:
   a frame from its offscreen capture.
 * **three.js and Babylon.js** (`make-game-threejs`, `make-game-babylon`): Node.js 24.21.0 and
   the Chrome Headless Shell for captures (WebGL in software); each delivers a playable web
-  build made by Vite with relative paths. Babylon.js's Havok physics is not used: its engine
-  is a binary without its source; the brief points to its open-source physics plugins.
+  build made by Vite with relative paths. Babylon.js's Havok physics works as godogen's guide
+  uses it (`@babylonjs/havok` from npm, MIT, its engine a WebAssembly binary).
 
 The game's own libraries (Bevy's crates, three.js or Babylon.js and Vite, Godot's C#
 packages) install at build time from the package registries the pack declares as its hosts
 (index.crates.io, static.crates.io, registry.npmjs.org, api.nuget.org: the owner's decision),
 through its host's one way out, each connection recorded and every install command checked.
+
+**godogen's local generators.** godogen_assets, godogen's author's own local generators, has
+no licence, so it is not part of Godogen's installation: Godogen installs and runs without it,
+its asset-gen on the paid APIs. Godogen's Setup offers it under Optional downloads: it says that godogen_assets has no licence
+(its author has given no one permission to use, change or share it, so you use it at your own
+discretion), and Haskap downloads it only once you turn it on, then keeps it. The first Godogen
+run asks about it once on its page and does not wait: that run goes on with the paid APIs, a
+yes is downloaded by the next run, and "Not now" is not asked again (Setup can turn it on any
+time).
+After that Haskap keeps a writable copy of godogen_assets (pinned at d637eba8) for the pack, as
+its setup makes one, each part's environment where its launcher looks, its tools on the agent's
+PATH, and records it for godogen's publish.sh. On any computer, `mia-rig` (rigging a humanoid
+model with Make-It-Animatable, on the CPU), `lipsync` (a speaking mouth and a lip-synced clip,
+with Rhubarb and MediaPipe) and `asset-blender` (its checks in Blender 4.5) work; their
+environments are installed and Blender and Rhubarb downloaded on the first run after you say
+yes, and Make-It-Animatable's weights (2.4 GB) after you say yes to them. On a computer with an
+NVIDIA graphics card, `qwen-image` (Qwen-Image-2.1, under the Qwen Research License: research
+use only, asked when it is downloaded) and `qwen-tts` (Qwen3-TTS 1.7B) work too: their CUDA
+environments only on such a computer, their weights (33 GB, 9 GB) downloaded the first time a
+run there can use them, after you say yes; qwen-image quantizes its model once into that copy.
+Its other tools work too once you have said yes: `add-moves` and `grip-prop` (moves and held
+props for a rigged character) and `stable-audio` (sound effects and ambience loops with Stable
+Audio 3, whose model is downloaded with your own Hugging Face account once that account accepts
+its licence on the model's page; connect it in Godogen's Setup) on any computer; `gen3d`
+(textured 3D models from an image, TRELLIS.2) and `gen-moves` (new moves from text, Kimodo with
+Meta's Llama 3 as its text encoder, under the Meta Llama 3 Community License, asked when it is
+downloaded) on a computer with an NVIDIA graphics card, their weights (about 17 GB and 18 GB)
+downloaded after you say yes.
+Kimodo's own viewer (its web page and SOMA characters) works offline too: its page is built
+when the motion part is installed, and SOMA-X's body model (0.87 GB) is downloaded with
+godogen_assets' other files.
+
+**Optional downloads.** An entry's large downloads, and those under terms of their own
+(Qwen-Image-2.1's research-only licence, godogen_assets' having no licence, Paper2All's marker
+models), are listed in its Setup under Optional downloads, each with what it adds, its size and
+its terms, and a Turn on or Turn off. Your answer is kept (who answered, when, and where), so a
+run asks about one at most once, on its page, and never waits for the answer: it goes on
+without it, and a yes is downloaded by the next run that can use it. Terms that change are
+asked about again.
 
 **Marketing Skills** offers all 53 of its skills. Those that research the web (competitor
 profiles, SEO and AI-search audits, prospecting, app-store listings) use their host's web
@@ -1083,16 +1445,22 @@ names need your own account with each, which Haskap cannot connect yet.
 
 **Scientific Writer** offers 18 skills: its writing skills, and since its re-import at the
 same pin, LaTeX posters and slides on its pinned TinyTeX (TeX Live 2026, with tikzposter,
-beamerposter, a0poster, pgfplots, qrcode and the rest from TeX Live 2025's frozen archive, in
-a TeX tree of its own; fonts it draws go to its host's home), pdftoppm for slide pictures,
+beamerposter, a0poster, pgfplots, qrcode and the rest from TeX Live 2025's frozen archive, and
+baposter from its project's archived repository, in a TeX tree of its own; fonts it draws go to its host's home), pdftoppm for slide pictures,
 citation lookups (CrossRef, DataCite, doi.org, PubMed, arXiv, its declared hosts), markitdown,
 and clinical decision support, reports and treatment plans. Its scripts' Python is a
 hash-locked environment first on its host's PATH. research-lookup, generate-image and
 scientific-schematics call OpenRouter through Haskap's proxy on the run's OpenRouter connection,
 within its spending limit; no key enters the jail. scholar-evaluation has no front matter of its
-own, so Haskap derives its name and description from its first heading and paragraph. Not
-offered: paper-2-web (the project it installs at run time has no licence) and document-skills
-(a proprietary licence).
+own, so Haskap derives its name and description from its first heading and paragraph. paper-2-web runs Paper2All where the
+Paper2All entry is installed (it has no licence, which you accept in its Setup; it is fetched
+from its own repository, never carried): websites, posters and posts, its programs given to
+this pack's runs as a companion's. Not offered: K-Dense's copy of document-skills (Anthropic's
+proprietary licence forbids copying it). In its place it offers the same four
+skills as Anthropic now publishes them under Apache-2.0, docx, pdf, pptx and xlsx, read from
+Anthropic Skills' own pinned source wherever Anthropic Skills is installed, with its programs
+(LibreOffice, pandoc, Node with docx and pptxgenjs, qpdf, Poppler, Tesseract) and their Python
+modules in this pack's own environment.
 
 **Academic Research Skills** (non-free: CC BY-NC 4.0, kept in `nonfree_upstream/`, and
 Haskap asks before a plan uses it) offers its five skills, unmodified at v3.24.3: Deep
@@ -1116,22 +1484,28 @@ verification (`ARS_CROSS_MODEL` stays unset: a pack's run holds one connection, 
 transports need keys of their own), DOCX (no Pandoc is pinned) and PDF (Haskap's tectonic is
 its writing tools' own, offline, without ARS's `apa7` class and fonts): it writes Markdown.
 
-**Scientific Skills** offers 155 of its 177 skills: every one that needs no account and whose
-packages install from wheels. Their scripts run on one hash-locked scientific Python
-environment (451 wheels: RDKit, scanpy,
-Biopython, Astropy, pymatgen, Qiskit, PennyLane, QuTiP, PyMC, Cantera, OpenMM, pyOpenMS,
-PyTorch and PyTorch Geometric on the CPU, and the rest), its LaTeX skills on the
-same TinyTeX as Scientific Writer's. Its public databases and services (some 100 hosts:
-UniProt, NCBI, Ensembl, ChEMBL, PubChem, KEGG, Reactome, OpenAlex, arXiv, bioRxiv and the
-rest) are more than a manifest can name, so they are read through the public-web way out,
-each connection recorded and counted. Left out, each named in its manifest with its reason:
-30 that need an account or key, 5 that need a hosted or generative model's weights, 3 whose
-licence is not open source (what-if-oracle, deepspot-m, MATLAB), 8 that need a tool outside
-Python or a GPU (Nextflow for two, QIIME 2, MAGeCK, RELION, CellProfiler, git-annex), and 17 whose
-packages cannot be installed from wheels or conflict with the rest (mfapy, PyTDC, scvelo,
-scvi-tools, histolab, pathml, ete3, vaex, deeptools, TileDB-VCF, pufferlib, torchdrug,
-pyhealth, flowkit, ete4's etetoolkit, opentrons, and Tellurium, whose library needs
-libpython on the system's library path).
+**Scientific Skills** offers all 174 skills it imports (three more, whose licences are
+not free, are entries of their own). Their scripts run on one hash-locked scientific Python
+environment (451 wheels, PyTorch on the CPU), on 42 more environments of its own where a skill
+needs another stack or a service's SDK (built from source in the install's jail on the pinned
+Zig where it must be), and its LaTeX skills on the same TinyTeX as Scientific Writer's. Its
+programs are pinned by sha256: Temurin JDK 17 (pathml's Bio-Formats, Nextflow, OMERO's
+importer), Nextflow 26.04.6 with nf-core tools and nf-test, bcftools 1.24 and RELION 5.0.1 with
+MPICH (built from source), pz, and Pi on Node 24. QIIME 2, CellProfiler, TileDB-VCF and
+Nextflow's `-profile docker` run their projects' own images on Haskap's container daemon
+(rootless Podman, Linux). Its public databases are read through the public-web way out. Its
+services (Benchling, DNAnexus, Latch, OMERO, TileDB Cloud, Open Notebook, Paperzilla, Zotero
+and 15 more) use the person's own accounts, connected in its Setup; an OMERO server is reached
+on its Ice port (4064, or the one its account names) and an Open Notebook at a `localhost`
+address too. autoskill reads the person's own Screenpipe (port 3030) and drafts on their LM
+Studio (port 1234) on this computer, each reached from its host's sandbox through Haskap's
+way out on that port alone, or on the run's model; its environment and embedding model are
+pinned. fictiv and ginkgo-cloud-lab
+quote and order in the person's own Fictiv and Ginkgo Cloud Lab accounts in Haskap's browser:
+the person signs in, or types a new card, themselves in its live view, opened from the run's
+page; their sign-in is kept for later runs, and every sign-in, payment and order waits for
+their Allow.
+DiffDock's sequence-only path (ESMFold) runs on an NVIDIA graphics card, as upstream's code does: its environment.yml's CUDA 11.7 stack (PyTorch 1.13.1+cu117, OpenFold built with NVIDIA's nvcc on Haskap's pinned CUDA build toolchain) is installed only on a computer with one, and the ESMFold and ESM-2 3B weights (8.4 GB) are downloaded the first time a run there can use them, after you say yes on the run's page.
 
 **Its three skills whose own licences are not free** are entries of their own in the
 non-free area, at the same commit, each asked about before a plan uses it. **What-If Oracle**
@@ -1164,6 +1538,44 @@ server started inside the jail.
 * **No MCP tool runs code:** none of the ten tools its server lists (its viewer tabs and the
   viewer page's own) takes code, as its jailed test checks; a model's code runs only through
   `cad run`, each call checked. So nothing of it was left out here.
+
+**Browser Use MCP** and **promptfoo MCP** give a host agent the MCP servers of browser-use and
+promptfoo, the same pins and environments as those entries, each with its own part of the
+commit's source. Browser Use MCP's server drives the run's relay browser (its host's run is
+given the browser); with your Browser Use Cloud account connected, its browser_login and cloud browsers
+(start_remote_daemon) are offered too; its browser_feedback asks you first, with exactly what
+would be sent, and on your yes Haskap sends it with browser-use's own feedback command from a
+jail of its own that reaches only the Browser Use team's PostHog. promptfoo MCP offers every tool but share_evaluation,
+which it offers with your promptfoo Cloud account connected; its telemetry and update check are
+off, and its sharing and remote generation too unless that account is connected; its providers reach their models through the
+run's tool routes and interception, as promptfoo's do; its evals are kept in the run's own
+HOME, since a skill pack has no home of its own.
+
+**GPT Researcher MCP** gives its host gptr-mcp's server as `mcp run server.py` starts it, on
+GPT Researcher 0.17.0 (what its requirements.txt installs), with GPT Researcher's own defaults:
+Tavily (your account, required), OpenAI's models through its tool route, the pages read from
+the public web. Its stdout carries only the protocol (GPT Researcher's own prints go to
+stderr). **PDFMathTranslate MCP** gives pdf2zh's `--mcp` server, the entry's environment,
+layout model and fonts; its host copies each PDF into the outputs folder and translates it
+there.
+
+**OSV-Scanner MCP** gives its host OSV-Scanner 2.7.0's own MCP server
+(`osv-scanner experimental-mcp`, over stdio), from the same pinned release binaries as the
+OSV-Scanner entry, by the same sha256. Its source is its own part of the same commit (the MCP
+server's folder and the licence, imported with `--keep`), since every entry keeps its source
+in a folder of its own.
+
+* **Its tools, all offered:** `scan_vulnerable_dependencies`, `get_vulnerability_details`
+  and `ignore_vulnerability`. None takes code. Its host writes `vulnerabilities.md`, and
+  changes the working copy only when the task asks.
+* **Its hosts:** exactly OSV-Scanner's (api.osv.dev, api.deps.dev, repo.maven.apache.org),
+  on 443 through its host's one way out, each connection recorded.
+* **As upstream has it:** its scan reads `ignore_glob_patterns` but does not apply them. It
+  asks for Go call analysis, which it runs with the pinned Go 1.27.4 its host is given on
+  Linux (its hosts then include proxy.golang.org and sum.golang.org); its report lists the
+  vulnerabilities whose code the project calls and counts the rest. When osv.dev cannot be
+  reached, its scan says "No issues found" (the failure is only in its log). Its brief has the
+  host check with `get_vulnerability_details` before it reports nothing found.
 
 **ppt-master** gives its host its presentation skill and its own Python (hash-locked
 wheels: python-pptx, skia-pathops, uharfbuzz, edge-tts, flask and the rest).
@@ -1215,8 +1627,8 @@ command is checked by Haskap's command check before it runs, as the host's own c
 it is held to the pack's memory limit and removed after. MLT's host writes the edit of the
 footage in the working copy as an
 MLT XML project and renders it with `melt`, under the image's own Xvfb for its Qt titles;
-Movit's GPU filters are not given (no GPU). Both run only on this computer: the container
-engine is not given on a machine yet.
+Movit's GPU filters are not given (no GPU). Both run on a machine too, where the same
+engine runs there (see Machines above).
 
 **Penpot** gives its host a real Penpot 2.19.2 of its own for the run, and Penpot's own MCP
 server. Penpot is a self-hosted server, so it runs as a service stack (`sandbox.stack`,
@@ -1796,54 +2208,33 @@ was left out comes back in one of these ways:
   and fetch, and their own sub-agents run under their parent's controls (the host agents'
   web search and sub-agents, above).
 
-These are the only features that stay out, because restoring them would break a rule:
+These are the only features that stay out, or are offered only under a condition, because
+offering them freely would break a rule:
 
 * **Local models beyond a tool's own small built-in ones** (the owner allows those, such as
   PDFMathTranslate's and Docling's layout models):
-  * goose's local inference;
-  * godogen's GPU asset generation.
-  * VideoLingo's vocal separation (Demucs), so a dubbed video carries the new voice without
-    the original background sound.
-* **Software that is not open source:**
-  * Game Dev Skills' Unity, Unreal, Roblox and Defold skills, and its steam-publish (SteamCMD
-    is Valve's own program, not in the catalog).
+  * goose's own local inference is offered: on the Local connection, an `inference: goose` line has goose run your picked
+    GGUF model in its own process.
+* **Software that is not open source, under terms that keep it out:**
+  * Game Dev Skills' Unity and Unreal skills are offered, on the person's own installs: the
+    Unity CLI entry (Unity's terms, accepted in its Setup; agents only through the Unity CLI)
+    with their editors folder, and the Unreal Engine entry (Epic's EULA, accepted in its Setup)
+    with their engine folder, each bound read-only at its own path (pack.own_programs). SteamCMD
+    (Valve's Steam Subscriber Agreement) gives steam-publish, and its Steam sign-in is given to
+    Game Dev Skills' and Claude Code Game Studios' runs too. Its Roblox and Defold skills are
+    offered. Unity's sign-in, in its Setup: in your browser (on any
+    device), then Unity Personal if you accept its terms, or a service account or a licence
+    serial.
 * **Real-world actions nobody can confirm one by one:**
-  * live trading (an algorithm placing orders). Haskap is for research, backtests and
-    recommendations; you place any trade yourself. Live trading would need a broker
-    account, and an algorithm's orders cannot be confirmed one by one.
-* **Services used against their terms:**
-  * VideoLingo's video-site downloads (yt-dlp): it works on the video you give it;
-* **Needs a third-party service account: out of Haskap's scope (AI subscriptions plus
-  free, open software).**
-  * Blender MCP's Sketchfab, Poly Pizza, Hyper3D, Meshy, Tripo and World Labs.
-  * ppt-master's ElevenLabs narration and its picture backends other than OpenAI's; Game Dev
-    Skills' and godogen's asset generation.
-  * Claude Code Game Studios' translation and recording services, and publishing a game.
-  * Knowledge Work's connectors (DocuSign, Gmail, Calendar, Slack, Box, data warehouses),
-    and so Legal's signature-request and meeting-briefing.
-  * Marketing Skills' AI video and avatar services (its image and video skills themselves
-    run: pictures through Haskap's image route, video in code), its skills' optional
-    connectors (ads platforms, analytics, SEO data providers, Firecrawl), and Scientific
-    Skills' 30 skills that need an account or key (each named with its reason in its
-    manifest), with its Materials Project, IBM Quantum and Google Scholar clients.
-  * claude-seo's Google, DataForSEO, Moz, Bing, maps and image-generation skills.
-  * Scientific Writer's Perplexity research, OpenRouter pictures and AI conversion, and its
-    Google Scholar search (a scraper of a service against its terms).
-  * Excalidraw+, promptfoo sharing (browser-use's own search runs on Haskap's search).
-  * VideoLingo's cloud dubbing voices.
-* **Fetched from the internet by a server that runs offline here:**
-  * Penpot's Google Fonts catalogue and its dashboard's templates: its stack's network
-    reaches nowhere, so its designs use Penpot's own Source Sans Pro and the pictures the
-    task gives.
-* **Outside what the way out can carry cleanly:**
-  * GuardDog's WHOIS lookups (its domain-age rules): port 43, to whichever WHOIS server each
-    domain's registry refers it to. The way out admits named hosts on 443 and the public
-    web on 80 and 443; WHOIS would need a new port and a host list no manifest can name.
-* **Not open source:**
-  * spaCy's Italian and Greek pipelines (CC BY-NC-SA), so VideoLingo splits sentences in those
-    languages by their punctuation, its own way for a language without a pipeline.
-  * Babylon.js's Havok physics (`@babylonjs/havok`): its engine is a binary without its
-    source, so godogen's Babylon.js brief points to its open-source physics plugins.
+  * live trading (an algorithm placing orders): it would need a broker account, and an
+    algorithm's orders cannot be confirmed one by one.
+* **Non-commercial only, on the person's word:**
+  * spaCy's Italian and Greek pipelines (CC BY-NC-SA 3.0): VideoLingo uses them when the task
+    says `non-commercial: yes` (each fetched once, by sha256); otherwise it splits sentences in
+    those languages by their punctuation, its own way for a language without a pipeline.
+  * Kokoro TTS's Hebrew model (kokoro-hebrew-nc, trained on SASPEECH, whose terms allow
+    non-commercial use only): Kokoro reads Hebrew only when the task says
+    `non-commercial: yes` (fetched once, by sha256); otherwise it refuses, quoting those terms.
 * **What cannot be controlled:**
   * Godot AI's `client_manage`, which writes other AI clients' settings outside the sandbox.
   * self-updates (Godot AI, text-to-cad's install script, Typst's `typst update`), which

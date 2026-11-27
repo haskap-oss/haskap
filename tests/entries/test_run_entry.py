@@ -283,7 +283,7 @@ def test_an_unsupported_connection_is_refused_before_anything_starts(world, monk
     assert _Model.seen == []
 
 
-# An entry that declares a process limit (compute.max_tasks, as Gas Town's town does) runs in
+# An entry that declares a process limit (compute.max_tasks, as Gas City's city does) runs in
 # a scope of its own held to it and to its memory, with the kernel-level exec check recording
 # every program it starts (its run names a record), and the limit is on the run's records.
 class _RecordingChecker(_Checker):

@@ -1,0 +1,21 @@
+# adapters/aide_adapter/source-builds.txt
+# Purpose: The packages of its agent requirements (the libraries its prompt tells its model
+#   are installed) that their projects publish only as source, each PyPI's sdist by its
+#   sha256, built into a wheel in the install's jail with no network and installed into its
+#   environment in this order (install.source_builds, harness.entries.py_source_build); all
+#   pure Python, built by setuptools (build-requirements.lock). Their other dependencies are
+#   wheels of requirements.lock (numpy, scipy, h5py; cloudpickle, gym_notices).
+#   * truncnorm 0.0.2 (MIT, Jaakko Luttinen): bayespy's truncated-normal moments, its
+#     dependency since 0.6.0;
+#   * bayespy 0.6.2 (MIT, Jaakko Luttinen and the BayesPy developers): variational Bayesian
+#     inference, the release PyPI held on AIDE's release day. Not AIDE's own pin, 0.5.1:
+#     that release cannot be imported beside AIDE's own scipy pin (scipy==1.11.4; bayespy
+#     0.5.1 reads scipy.optimize.optimize._epsilon, gone since scipy 1.8), in AIDE's own
+#     install too;
+#   * gym 0.26.2 (MIT, OpenAI): reinforcement-learning environments, its last release (AIDE
+#     names it without a pin); its core, as AIDE names it (its Atari, Box2D, MuJoCo and
+#     pygame environments are extras AIDE does not name).
+# Used by: adapters/aide_adapter/manifest.yaml (install.source_builds).
+https://files.pythonhosted.org/packages/36/8f/fcce97da63b7b00d35812362c3fae912bc36526444f4b9cb21d36de44a6f/truncnorm-0.0.2.tar.gz --hash=sha256:0fab29ccb2df76651a136f89f80e956bb099cde6fda6b26bde76f948d01698e8
+https://files.pythonhosted.org/packages/f0/fe/a3f0a3ae2f561672dc2f92be9233ca97532f8faafc930e48641751466f17/bayespy-0.6.2.tar.gz --hash=sha256:593f94ffd7dea5856c9836fec30c0b43f2245a1e5d6b6662d1a6c2a567489a2d
+https://files.pythonhosted.org/packages/ab/b1/eb05a423eb801ab7d0715d6a3b28d92589e30b437052553df19ca2087240/gym-0.26.2.tar.gz --hash=sha256:e0d882f4b54f0c65f203104c24ab8a38b039f1289986803c7d02cdbe214fbcc4

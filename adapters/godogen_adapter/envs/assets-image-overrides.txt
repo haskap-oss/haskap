@@ -1,0 +1,4 @@
+# adapters/godogen_adapter/envs/assets-image-overrides.txt
+# Purpose: diffusers, published here only as its git commit's source, kept out of the wheel lock and built from its archive instead (assets-image.builds).
+# Used by: maintainers, when a pin moves.
+diffusers ; sys_platform == "never"

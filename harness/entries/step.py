@@ -52,15 +52,20 @@ def run_state(engine: Any, name: str, st: Any, oid: str) -> dict:
     base = run_dir / ENTRIES_DIR / oid[:16]
     found = registry.get(st.entry)
     m = found.manifest if found is not None else None
-    if m is not None and m.sandbox.workspace == "ro" and getattr(engine, "repo", None):
+    from harness.entries.manifest import workspace_of
+
+    if m is not None and workspace_of(m, st.entry_point) == "ro" \
+            and getattr(engine, "repo", None):
         # An entry that only reads (a scanner, a research entry reading documents) is given
         # the run's working copy, which its adapter binds read-only.
         workspace = Path(engine.repo)
     else:
         workspace = base / "workspace"
         workspace.mkdir(parents=True, exist_ok=True)
-    if m is not None and m.models.protocol == "none":
-        # It calls no model, so it needs no model chain.
+    from harness.entries.manifest import calls_model
+
+    if m is not None and not calls_model(m, st.entry_point):
+        # It calls no model (its entry, or this entry point of it), so it needs no model chain.
         route, model = "", ""
     else:
         try:
@@ -180,7 +185,7 @@ def run_in(*, run_dir: Path, folder: Path, entry: str, entry_point: str, workspa
            runner=None, machine: str = "", second_model: str = "",
            workspace_skills: tuple = (), notes: str = "", timeout_s: int | None = None,
            cap: dict | None = None, stops: tuple[str, ...] = (),
-           capabilities: frozenset[str] | None = None) -> dict:
+           capabilities: frozenset[str] | None = None, as_check: bool = False) -> dict:
     from harness.record import events
     from harness.runtime import proxy as proxy_mod
 
@@ -284,6 +289,7 @@ def run_in(*, run_dir: Path, folder: Path, entry: str, entry_point: str, workspa
                if second_model else {}),
             **({"workspace_skills": tuple(workspace_skills)} if workspace_skills else {}),
             **({"capabilities": frozenset(capabilities)} if capabilities is not None else {}),
+            **({"as_check": True} if as_check else {}),
             steering=mailbox, timeout_s=timeout_s, cap=cap, stops=tuple(stops))
     except entry_run.EntryRefused as exc:
         return _refused(str(exc), "environment")

@@ -11,6 +11,12 @@
 #                                          only those entry <id> declares
 # POST /api/entry-accounts/<id> {values: {env: value}}   saves what is given; answers its status
 # POST /api/entry-accounts/<id>/disconnect               removes it; answers its status
+# POST /api/entry-accounts/<id>/oauth                    starts its OAuth sign-in
+#                                                         (harness.entries.mcp_oauth): {url}
+#                                                         of the service's sign-in page
+# GET  /api/entry-accounts/oauth/callback?code&state     where the service sends the person
+#                                                         back: finishes the sign-in, answers a
+#                                                         short page to close
 #
 # A skill pack’s own account with its vendor (harness.entries.vendor_signins: Impeccable),
 # signed in by the vendor’s own command in a sandbox of its own# (harness.entries.vendor_signin_session):
@@ -25,7 +31,17 @@ from __future__ import annotations
 
 import re
 
-_ONE = re.compile(r"^/api/entry-accounts/([a-z0-9][a-z0-9-]{0,40})(/disconnect)?$")
+_ONE = re.compile(r"^/api/entry-accounts/([a-z0-9][a-z0-9-]{0,40})(/disconnect|/oauth)?$")
+CALLBACK = "/api/entry-accounts/oauth/callback"
+
+
+# Returns: This page's own origin as the person's browser reaches it (the same-site rule has
+#   checked an Origin sent with a write; else the Host the server accepted).
+def _origin(handler) -> str:
+    origin = (handler.headers.get("Origin") or "").rstrip("/")
+    if origin.startswith(("http://", "https://")):
+        return origin
+    return "http://" + (handler.headers.get("Host") or "127.0.0.1")
 _SIGNIN = re.compile(r"^/api/entry-signin/([a-z0-9][a-z0-9-]{1,62})(?:/(signout|answer|cancel))?$")
 
 
@@ -80,6 +96,9 @@ def _one(account_id: str) -> dict:
 def get(handler, path: str, query: dict) -> bool:
     if signin(handler, path, None):
         return True
+    if path == CALLBACK:
+        _callback(handler, query)
+        return True
     if path != "/api/entry-accounts":
         return False
     from harness.entries import accounts, registry
@@ -109,6 +128,16 @@ def post(handler, path: str, body: dict) -> bool:
     if account_id not in accounts.ACCOUNTS:
         handler._json(404, {"error": "no such account"})
         return True
+    if m.group(2) == "/oauth":
+        from harness.entries import mcp_oauth
+
+        try:
+            url = mcp_oauth.start(account_id, _origin(handler) + CALLBACK)
+        except (mcp_oauth.OAuthError, OSError) as exc:
+            handler._json(400, {"error": f"Could not start the sign-in: {exc}"})
+            return True
+        handler._json(200, {"url": url})
+        return True
     if m.group(2):
         accounts.disconnect(account_id)
         handler._json(200, {"account": _one(account_id)})
@@ -124,3 +153,26 @@ def post(handler, path: str, body: dict) -> bool:
         return True
     handler._json(200, {"account": _one(account_id)})
     return True
+
+
+# Finishes an OAuth sign-in the service sent the person back from, and answers a short page.
+def _callback(handler, query: dict) -> None:
+    import html
+
+    from harness.entries import accounts, mcp_oauth
+
+    state = (query.get("state") or [""])[0]
+    code = (query.get("code") or [""])[0]
+    said = (query.get("error_description") or query.get("error") or [""])[0]
+    try:
+        if not code:
+            raise mcp_oauth.OAuthError(said or "the service sent no sign-in code")
+        account_id = mcp_oauth.finish(state, code)
+        words = f"Signed in to {accounts.ACCOUNTS[account_id].name}. You can close this tab."
+        status = 200
+    except (mcp_oauth.OAuthError, OSError) as exc:
+        words, status = f"The sign-in did not finish: {exc}", 400
+    page = ("<!doctype html><meta charset=utf-8><title>Haskap</title>"
+            "<body style=\"font:16px system-ui;margin:3em\"><p>" + html.escape(words) + "</p>")
+    handler._send(status, page.encode("utf-8"), "text/html; charset=utf-8",
+                  policy="default-src 'none'; style-src 'unsafe-inline'")

@@ -6,7 +6,7 @@
 #   the template's own files beside a project's without replacing any and in a folder git ignores;
 #   its brief's files; its update check off; and, where it is installed, in the real jail on the
 #   real Codex: the studio opened, a game made from its starter, played and pictured in the pinned
-#   headless browser and shared, with no way to the web but npm's registry.
+#   headless browser and shared, its packages from npm's registry.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ from harness.entries import areas, install, packs, registry
 from tests.entries.test_skill_packs import _claude_plan, _codex_ready, _ctx, _flag
 
 ID = "claude-code-game-studios"
-NOT_OFFERED = {"changelog", "help", "settings", "skill-test", "skill-improve"}
+NOT_OFFERED = {"changelog", "help", "settings"}
 
 
 def _made(folder: Path) -> Path:
@@ -59,7 +59,17 @@ def test_its_pin_licence_shelf_and_skills():
     text = (e.adapter_dir / "manifest.yaml").read_text()
     for name in NOT_OFFERED:
         assert name in text, name
-    assert m.network.hosts == ("registry.npmjs.org",) and m.network.web == "none"
+    # npm's registry, and itch.io's API and build storage for butler's uploads (on the
+    # person's own itch.io account, after their yes); and the public-web way out for SteamCMD's
+    # updates and Steam's servers, where the SteamCMD entry (a companion) is installed.
+    assert m.network.hosts == ("registry.npmjs.org", "itch.io", "api.itch.io",
+                               "storage.googleapis.com") and m.network.web == "public"
+    assert m.pack.companions == ("gamedev-skills", "steamcmd", "unity-cli", "unreal-engine")
+    assert m.pack.tools["butler"] == "butler/butler" and m.accounts == ("itch-io",)
+    assert {k: [d.url for d in v if "butler" in d.url] for k, v in m.install.extra.items()} == {
+        p: [f"https://broth.itch.zone/butler/{b}/15.32.0/archive/default"]
+        for p, b in (("linux-x64", "linux-amd64"), ("linux-arm64", "linux-arm64"),
+                     ("darwin-x64", "darwin-amd64"), ("darwin-arm64", "darwin-arm64"))}
     assert [p.id for p in m.entry_points] == ["make-game", "change-game", "studio"]
 
 
@@ -80,8 +90,14 @@ def test_its_agents_are_on_every_host_and_only_narrowed(tmp_path, monkeypatch):
     for k in ("HAIKU", "SONNET", "OPUS"):
         assert plan.env[f"ANTHROPIC_DEFAULT_{k}_MODEL"] == bare
     assert "AskUserQuestion" in _flag(plan.argv, "--disallowedTools").split(",")
-    # No hooks and no settings of its own.
-    assert not (plugin / "hooks").exists() and _flag(plan.argv, "--setting-sources") == ""
+    # No settings of its own; its 15 hooks are its plugin's (its .claude/settings.json's, its
+    # shipped .claude/hooks scripts), each command run through Haskap's check first.
+    assert _flag(plan.argv, "--setting-sources") == ""
+    mine = json.loads((plugin / "hooks" / "hooks.json").read_text())["hooks"]
+    commands = [h["command"] for groups in mine.values() for g in groups for h in g["hooks"]]
+    assert len(commands) == 15 and all("hook_check.py" in c for c in commands)
+    assert any("${CLAUDE_PLUGIN_ROOT}/hooks/session-start.sh" in c for c in commands)
+    assert (plugin / "hooks" / "session-start.sh").exists()
     hooks = json.loads(_flag(plan.argv, "--settings"))["hooks"]
     assert "session-start.sh" not in json.dumps(hooks)
     binary = tmp_path / "codex"

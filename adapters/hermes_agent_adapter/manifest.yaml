@@ -20,7 +20,13 @@
 # (runner.py says how each control is delivered). The catalog has no group for a general
 # assistant, so it is shelved with the coding agents, the work it is most often given here.
 # The import leaves out what never runs (--keep): its tests, its desktop app (apps/), its
-# website and its contributors' list; every file kept is the release's own.
+# website and its contributors' list; every file kept is the release's own. Its browser
+# surfaces need two of its apps/ workspace packages (apps/shared, and apps/desktop for its
+# Webapp), pinned below from the same commit (install.data).
+# Its editor and browser surfaces are entry points served while the person uses them: its ACP
+# server for editors (acp), its dashboard (dashboard) and its Webapp (webapp), the browser
+# ones opened through Haskap's preview (sandbox.preview), the editor one connected through it
+# by acp_connect.py (runner.py and surfaces.py say how).
 # It needs Python 3.14 (its pyproject.toml supports nothing older): its environment is built
 # from the Python 3.14 config/toolchains.yaml pins for entries (entry_python_3_14,
 # python-build-standalone, hash-checked), installed with it, so it never depends on the
@@ -96,6 +102,18 @@ install:
       sha256: 05562412163a3037b94497385fb7f9204c637bc605af7a48199e41cf2272f437
       unpack: file
       to: build-wheels/tomlkit-0.15.2-py3-none-any.whl
+    # Its apps/ workspace packages its browser surfaces build from (apps/shared: the dashboard
+    # and its TUI; apps/desktop: the Webapp's renderer), from GitHub's archive of the pinned
+    # commit (its sha256; every other file of it is byte for byte the imported source), only
+    # those two folders unpacked.
+    - url: https://codeload.github.com/NousResearch/hermes-agent/tar.gz/caafe5389ae585ef77387a962aee05b1bcf17029
+      sha256: 3dffc702249874db2e6f60d93370a8d3c11e57e3ab5ee321447969e170a51aef
+      size: 96414693
+      unpack: tar.gz
+      strip: 1
+      only: [hermes-agent-caafe5389ae585ef77387a962aee05b1bcf17029/apps/shared,
+             hermes-agent-caafe5389ae585ef77387a962aee05b1bcf17029/apps/desktop]
+      to: upstream-apps
   extra:
     linux-x64:
       - url: https://files.pythonhosted.org/packages/e9/02/4e7d553a7ac4b4238b38b3c1b80d486e9d4436f8d2acbf87a0997fe3f402/cffi-2.1.1-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
@@ -142,7 +160,12 @@ entry_points:
     service: true
     # It runs with the bots connected (each with who may message it), restarted when that set
     # changes (harness.entries.services).
-    service_accounts: [telegram, discord, slack]
+    # Any one of its messaging platforms connected starts it (its platform plugins: Telegram,
+    # Discord, Slack and the rest, each the person's own account).
+    service_accounts: [telegram, discord, slack, hermes-a2a, hermes-bluebubbles, hermes-buzz, hermes-dingtalk, hermes-email,
+                       hermes-feishu, hermes-google-chat, hermes-irc, hermes-line, hermes-matrix, hermes-mattermost,
+                       hermes-ntfy, hermes-photon, hermes-qqbot, hermes-raft, hermes-signal, hermes-simplex,
+                       hermes-sms, hermes-teams, hermes-wecom, hermes-weixin, hermes-whatsapp, hermes-whatsapp-cloud]
     service_name: messaging gateway
     # What it lets the person do, for the catalog's line of what it needs (its bots).
     service_does: Messaging from your phone
@@ -164,23 +187,103 @@ entry_points:
     argv: [python, extras.py, pip, install]
     inputs:
       - {name: task, kind: task}
+      # Files from your Library, read-only (harness.entries.run).
+      - {name: library, kind: files, required: false}
     outputs:
       - {name: report, kind: report, required: false}
     timeout_s: 3600
+  - id: acp
+    summary: >-
+      Its ACP server for your editor (Zed, VS Code, JetBrains): while the run is open, your
+      editor talks to Hermes Agent through the run's preview, which says how to add it.
+    argv: [hermes, acp]
+    inputs:
+      # Files from your Library, read-only (harness.entries.run).
+      - {name: library, kind: files, required: false}
+    outputs:
+      # What its sessions changed in the working copy.
+      - {name: change, kind: files, required: false}
+    # Served as long as you use it, up to a working day.
+    timeout_s: 28800
+  - id: dashboard
+    summary: >-
+      Opens its dashboard (its web UI: sessions, chat, skills, memory, scheduled jobs, logs,
+      settings) in your browser while it runs.
+    argv: [hermes, dashboard]
+    inputs:
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: change, kind: files, required: false}
+    timeout_s: 28800
+  - id: webapp
+    summary: >-
+      Opens its Webapp, the Hermes Desktop workspace in your browser, served by its gateway
+      while it runs.
+    argv: [hermes, gateway, run]
+    inputs:
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: change, kind: files, required: false}
+    timeout_s: 28800
 # Its own accounts (harness.entries.accounts), connected on its page's Setup and handed to its
 # run only in its sealed .env: its messaging gateways' bots, Nous Portal's tool gateway and fal.ai
 # for its image generation.
-accounts: [telegram, discord, slack, nous-portal, fal]
+accounts: [telegram, discord, slack, nous-portal, fal,
+           elevenlabs, xai, krea, firecrawl, exa, tavily, parallel, perplexity, brave-search,
+           keenable, browserbase, browser-use-cloud, daytona, modal, github-api, tenor,
+           hermes-a2a, hermes-bluebubbles, hermes-buzz, hermes-dingtalk, hermes-email, hermes-feishu,
+           hermes-google-chat, hermes-irc, hermes-line, hermes-matrix, hermes-mattermost, hermes-ntfy,
+           hermes-photon, hermes-qqbot, hermes-raft, hermes-signal, hermes-simplex, hermes-sms,
+           hermes-teams, hermes-wecom, hermes-weixin, hermes-whatsapp, hermes-whatsapp-cloud]
 # Its bots are needed by its messaging gateway only (its service runs once any one of them is
 # connected: service_accounts), never by a run Haskap plans, so none is "required" for its main
 # work and none blocks a plan's Start; Nous Portal and fal.ai are optional extras, each billed to
 # the person's own account outside the spending limit (harness.entries.accounts).
 account_use:
-  telegram: {why: "Required for its messaging gateway: connect any one of Telegram, Discord or Slack."}
-  discord: {why: "Required for its messaging gateway: connect any one of Telegram, Discord or Slack."}
-  slack: {why: "Required for its messaging gateway: connect any one of Telegram, Discord or Slack."}
+  telegram: {why: "Required for its messaging gateway: connect any one of its messaging platforms."}
+  discord: {why: "Required for its messaging gateway: connect any one of its messaging platforms."}
+  slack: {why: "Required for its messaging gateway: connect any one of its messaging platforms."}
+  hermes-a2a: {why: "One of its messaging gateway's platforms: any one connected starts it."}
+  hermes-bluebubbles: {why: "One of its messaging gateway's platforms: any one connected starts it."}
+  hermes-buzz: {why: "One of its messaging gateway's platforms: any one connected starts it."}
+  hermes-dingtalk: {why: "One of its messaging gateway's platforms: any one connected starts it."}
+  hermes-email: {why: "One of its messaging gateway's platforms: any one connected starts it."}
+  hermes-feishu: {why: "One of its messaging gateway's platforms: any one connected starts it."}
+  hermes-google-chat: {why: "One of its messaging gateway's platforms: any one connected starts it."}
+  hermes-irc: {why: "One of its messaging gateway's platforms: any one connected starts it."}
+  hermes-line: {why: "One of its messaging gateway's platforms: any one connected starts it."}
+  hermes-matrix: {why: "One of its messaging gateway's platforms: any one connected starts it."}
+  hermes-mattermost: {why: "One of its messaging gateway's platforms: any one connected starts it."}
+  hermes-ntfy: {why: "One of its messaging gateway's platforms: any one connected starts it."}
+  hermes-photon: {why: "One of its messaging gateway's platforms: any one connected starts it."}
+  hermes-qqbot: {why: "One of its messaging gateway's platforms: any one connected starts it."}
+  hermes-raft: {why: "One of its messaging gateway's platforms: any one connected starts it."}
+  hermes-signal: {why: "One of its messaging gateway's platforms: any one connected starts it."}
+  hermes-simplex: {why: "One of its messaging gateway's platforms: any one connected starts it."}
+  hermes-sms: {why: "One of its messaging gateway's platforms: any one connected starts it."}
+  hermes-teams: {why: "One of its messaging gateway's platforms: any one connected starts it."}
+  hermes-wecom: {why: "One of its messaging gateway's platforms: any one connected starts it."}
+  hermes-weixin: {why: "One of its messaging gateway's platforms: any one connected starts it."}
+  hermes-whatsapp: {why: "One of its messaging gateway's platforms: any one connected starts it."}
+  hermes-whatsapp-cloud: {why: "One of its messaging gateway's platforms: any one connected starts it."}
   nous-portal: {why: "Its tools (web, images, speech, cloud browser) through your Nous Portal subscription."}
   fal: {why: "Pictures made with your fal.ai account."}
+  elevenlabs: {why: "Its speech with ElevenLabs' voices."}
+  xai: {why: "Its pictures, video and transcription with xAI's Grok."}
+  krea: {why: "Its pictures with Krea."}
+  firecrawl: {why: "Its web search and page extraction with Firecrawl."}
+  exa: {why: "Its web search and page extraction with Exa."}
+  tavily: {why: "Its web search and page extraction with Tavily."}
+  parallel: {why: "Its web search and page extraction with Parallel."}
+  perplexity: {why: "Its web search with Perplexity."}
+  brave-search: {why: "Its web search with Brave's Search API."}
+  keenable: {why: "Its web search with Keenable."}
+  browserbase: {why: "Its browser as a Browserbase cloud browser."}
+  browser-use-cloud: {why: "Its browser as a Browser Use cloud browser."}
+  daytona: {why: "Its terminal in a Daytona sandbox."}
+  modal: {why: "Its terminal in a Modal sandbox."}
+  github-api: {why: "Its GitHub tools and skills, on your token."}
+  tenor: {why: "GIFs its skills find with Tenor."}
 models:
   # A custom endpoint at Haskap's proxy on every connection: Chat Completions on all but an
   # Anthropic key, where it speaks Anthropic Messages (runner.py, api_mode). Its vision,
@@ -206,6 +309,39 @@ network:
   # address, ports 80 and 443, through the jail's one way out, each connection recorded and
   # counted against the run's web limit (harness.entries.way_out).
   web: public
+  # Its email and IRC platforms (a gateway run's): the person's own mail server and IRC
+  # network, by the hosts their accounts name, on their protocols' ports (SMTP 587 or 465,
+  # IMAP 993; IRC 6697 with TLS or 6667; or the port the account names), through the same way
+  # out, each connection recorded.
+  account_ports:
+    EMAIL_SMTP_HOST: [587, 465]
+    EMAIL_IMAP_HOST: [993]
+    IRC_SERVER: [6697, 6667]
+    # Signal (signal-cli's REST API) and SimpleX (its chat client's WebSocket): the person's
+    # own servers, by the URL their accounts give (its host and port; on this computer's
+    # loopback, listened for in the jail).
+    SIGNAL_HTTP_URL: [8080]
+    SIMPLEX_WS_URL: [5225]
+    # BlueBubbles' server (its REST API, where it registers its webhook): the person's own Mac.
+    BLUEBUBBLES_SERVER_URL: [1234]
+  # Its servers the person's own services call into, each where its account is connected:
+  # listened for on this computer at the port the account names (upstream's default when it
+  # names none), on loopback or at the address its host variable names, and carried into the
+  # jail to its server there (harness.entries.inbound). BlueBubbles posts each iMessage to its
+  # webhook (on the same Mac, localhost); LINE, Teams, WhatsApp Cloud and Twilio reach theirs
+  # through the person's own public HTTPS address (a tunnel or reverse proxy to that port);
+  # A2A peers call its A2A server.
+  inbound:
+    - {account: hermes-bluebubbles, port_env: BLUEBUBBLES_WEBHOOK_PORT, port: 8645}
+    - {account: hermes-line, port_env: LINE_PORT, port: 8646}
+    - {account: hermes-teams, port_env: TEAMS_PORT, port: 3978}
+    - {account: hermes-whatsapp-cloud, port_env: WHATSAPP_CLOUD_WEBHOOK_PORT, port: 8090}
+    - {account: hermes-sms, port_env: SMS_WEBHOOK_PORT, port: 8080}
+    - {account: hermes-a2a, port_env: A2A_PORT, port: 9900}
+  # Its package manager's pinned Node and pnpm (nodejs.org, the npm registry, its own mirror
+  # of the pinned files), and the npm packages its pnpm-lock.yaml pins, which its browser
+  # surfaces' builds fetch the first time (each checked against its sha256 or integrity).
+  hosts: [nodejs.org, registry.npmjs.org, hermes-assets.nousresearch.com]
   # Its image generation: OpenAI's Images API through Haskap's proxy on the run's grant
   # (harness.runtime.images), paid by the connection that makes images; or fal.ai, connected.
   images: true
@@ -214,6 +350,9 @@ sandbox:
   # Its browser, in a jail of its own behind Haskap's relay (harness.runtime.browser_relay), the
   # relay's pinned browser; a virtual display of its own for computer use.
   needs: [browser, display]
+  # Its ACP listener, its dashboard and its Webapp (the acp, dashboard and webapp entry
+  # points), each opened by the person from the run's page (Haskap's preview).
+  preview: true
   # Its memory, skills, scheduled jobs, session history and packages, kept across runs
   # (harness.entries.homes).
   home: true
@@ -246,6 +385,7 @@ risk:
     - Its computer use clicks and types in a virtual desktop of its own.
     - It can add Python packages to its home while it runs, but only those its own lock pins, each checked against the sha256 there; anything else is refused and listed in Setup.
     - It builds some extras from source, those its lock pins only that way, running their build code inside its sandbox.
+    - Its dashboard, Webapp and ACP server for your editor run it as a long-lived session you drive; the first one builds its web pages from the npm packages its lockfile pins, inside its sandbox.
     - "Its terminal commands, its code and its browser code run without its model grant, each in a Landlock domain of its own, so none can read the grant from its processes; on a computer whose kernel lacks Landlock they are not confined, and the run's record says so."
 tests:
   offline: [tests/entries/test_hermes_agent_adapter.py]

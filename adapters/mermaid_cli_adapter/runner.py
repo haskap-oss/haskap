@@ -27,6 +27,36 @@ SHIM = HERE / "shim" / "haskap_mermaid_render.py"
 PYTHON = "/usr/bin/python3"
 SUMMARY = "render.json"
 FORMATS = ("svg", "png", "pdf")
+# Its options a "mermaid:" line may not give: its input, output and browser; and the files its
+# options name are the working copy's.
+REFUSED = ("-i", "--input", "-o", "--output", "-p", "--puppeteerConfigFile", "-e",
+           "--outputFormat", "-h", "--help", "-V", "--version")
+FILE_OPTIONS = ("-c", "--configFile", "-C", "--cssFile")
+
+
+# Returns: Its options from the task's "mermaid:" lines, each file one names made the working
+#   copy's own (by its absolute path).
+# Errors: ValueError for a refused option, a file outside the working copy, or a configuration
+#   that would loosen its securityLevel (Haskap keeps it strict: no script of a diagram runs).
+def task_options(ctx) -> list[str]:
+    options = scanner.task_options(ctx, "mermaid", REFUSED)
+    root = Path(ctx.workspace).resolve()
+    out = []
+    for i, a in enumerate(options):
+        if i and options[i - 1] in FILE_OPTIONS:
+            path = (root / a).resolve()
+            if not path.is_relative_to(root) or not path.is_file():
+                raise ValueError(f"{a!r} is not a file of the working copy")
+            if options[i - 1] in ("-c", "--configFile"):
+                try:
+                    level = json.loads(path.read_text(encoding="utf-8")).get("securityLevel")
+                except (OSError, ValueError, AttributeError):
+                    raise ValueError(f"{a} is not Mermaid's JSON configuration") from None
+                if level not in (None, "strict"):
+                    raise ValueError("its configuration's securityLevel stays strict here")
+            a = str(path)
+        out.append(a)
+    return out
 SUFFIXES = (".mmd", ".mermaid")
 # The pinned Node and Chrome Headless Shell, in the installation (manifest install.extra
 # and install.release).
@@ -77,11 +107,35 @@ def what_to_draw(ctx) -> tuple[str, ...]:
                      f"{folder}, and no ```mermaid block in the task")
 
 
+# Returns: Whether the task asks for its Markdown mode (a line "markdown: on": each Markdown
+#   file with ```mermaid blocks drawn in place, as mmdc -i file.md -o file.md draws it).
+def markdown_mode(ctx) -> bool:
+    task = (getattr(ctx, "inputs", None) or {}).get("task")
+    text = Path(task).read_text(encoding="utf-8") if task is not None else ""
+    return bool(re.search(r"^\s*markdown:\s*(on|yes|true)\s*$", text,
+                          re.MULTILINE | re.IGNORECASE))
+
+
+# Returns: The shim's arguments for its Markdown mode: ("--sources", folder), the ``sources``
+#   input or the workspace, when it holds a Markdown file with a ```mermaid block.
+# Errors: ValueError when it holds none.
+def markdown_sources(ctx) -> tuple[str, ...]:
+    given = ctx.inputs.get("sources")
+    folder = Path(given) if given is not None else ctx.workspace
+    found = [p for p in folder.rglob("*.md") if p.is_file() and not p.is_symlink()
+             and FENCE.search(p.read_text(encoding="utf-8", errors="replace"))] \
+        if folder.is_dir() else []
+    if not found:
+        raise ValueError(f"there is no Markdown file with a ```mermaid block in {folder}")
+    return ("--sources", str(folder))
+
+
 # Returns: Puppeteer's launch options for the run: the pinned browser of ``install_dir``
 #   (not a browser Puppeteer would download), driven over a pipe rather than a debugging
 #   port, and without Chrome's own sandbox. Chrome's sandbox needs a user namespace of its
 #   own, which cannot be made inside Haskap's jail ("No usable sandbox!"); the jail confines
-#   every Chrome process instead (no network, the installation and sources read-only, only
+#   every Chrome process instead (no network but its public-web way out for the pictures a
+#   diagram names, the installation and sources read-only, only
 #   the outputs and scratch writable), as for the playwright-test entry (Playwright's
 #   default) and Haskap's own Mermaid renderer.
 def puppeteer_options(install_dir: Path) -> dict:
@@ -106,7 +160,8 @@ class _Runner:
     # Errors: ValueError when there is nothing to draw or something pinned is not in the
     #   installation.
     def prepare(self, ctx):
-        what = what_to_draw(ctx)
+        markdown = markdown_mode(ctx)
+        what = markdown_sources(ctx) if markdown else what_to_draw(ctx)
         cli = scanner.program(ctx)
         node, browser = ctx.install_dir / NODE, ctx.install_dir / BROWSER
         for p, what_it_is in ((node, "Node"), (browser, "Chrome Headless Shell")):
@@ -115,11 +170,22 @@ class _Runner:
         config = ctx.scratch / PUPPETEER
         config.write_text(json.dumps(puppeteer_options(ctx.install_dir), indent=2) + "\n",
                           encoding="utf-8")
+        import re
+
+        task = ctx.inputs.get("task")
+        text = Path(task).read_text(encoding="utf-8") if task is not None else ""
+        m = re.search(r"^\s*formats?:\s*(.+?)\s*$", text, re.MULTILINE | re.IGNORECASE)
+        formats = [f.strip().lower() for f in m.group(1).split(",") if f.strip()] if m \
+            else list(FORMATS)
+        if any(f not in FORMATS for f in formats):
+            raise ValueError(f"Mermaid draws {', '.join(FORMATS)}")
         argv = [PYTHON, "-I", str(SHIM), "--node", str(node), "--mmdc", str(cli),
                 "--puppeteer", str(config), "--out", str(ctx.outputs_dir), *what,
-                "--formats", ",".join(FORMATS), "--timeout", str(PICTURE_TIMEOUT)]
+                "--formats", ",".join(formats), "--timeout", str(PICTURE_TIMEOUT),
+                *(f"--opt={o}" for o in task_options(ctx)),
+                *(("--markdown",) if markdown else ())]
         given = Path(what[1])
-        ro = [SHIM.parent, *((given,) if given != ctx.workspace else ())]
+        ro = [SHIM.parent, ctx.workspace, *((given,) if given != ctx.workspace else ())]
         return scanner.plan(ctx, argv, scanner.env(ctx), ro=ro, chdir=ctx.scratch)
 
     # Returns: Completed when every source was drawn (or some, the rest named as problems

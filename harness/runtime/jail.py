@@ -80,6 +80,12 @@ class Forward:
     # read-only at ``intercept_inside`` and given to the forwarder; None for none.
     intercept: Path | None = None
     intercept_inside: str = "/run/haskap-intercept"
+    # A transparent way out that carries the entry's WHOIS look-ups too (port 43: manifest
+    # network.whois).
+    whois: bool = False
+    # A transparent way out that carries these TCP ports too, for the person's own service
+    # hosts its accounts name (manifest network.account_ports): a mail server's, IRC's.
+    extra_ports: tuple[int, ...] = ()
 
     # Returns: The bwrap arguments for the way out (in the order the forwarder needs).
     def mounts(self) -> tuple[str, ...]:
@@ -88,8 +94,13 @@ class Forward:
             # user back to itself.
             # The host's resolver service is hidden, so every name is looked up through the
             # in-jail resolver, and so through the gate.
+            # A resolver configuration naming the in-jail resolver stands where the host's
+            # was, for a client that reads it rather than the C library's defaults (hickory's
+            # MX look-ups: lychee's --include-mail); every DNS query is redirected there anyway.
             out = ("--unshare-user", "--uid", str(os.getuid()), "--gid", str(os.getgid()),
                    "--tmpfs", "/run/systemd/resolve",
+                   *(a for name in RESOLV_NAMES
+                     for a in ("--ro-bind", str(RESOLV_CONF), f"/run/systemd/resolve/{name}")),
                    "--bind", str(self.socket), self.inside,
                    "--ro-bind", str(self.forwarder), self.script_inside)
         else:
@@ -120,12 +131,18 @@ class Forward:
         from harness.runtime import netjail
 
         return [self.python, "-I", netjail.__file__, str(WEB_TCP_PORT), str(WEB_DNS_PORT),
-                "--", *bwrap_argv]
+                *(("--whois",) if self.whois else ()),
+                *(("--ports", ",".join(str(p) for p in self.extra_ports))
+                  if self.extra_ports else ()), "--", *bwrap_argv]
 
 
 # The in-jail ports a transparent way out's redirections go to (harness.runtime.netjail).
 WEB_TCP_PORT = 18443
 WEB_DNS_PORT = 18053
+# The resolver configuration a transparent jail is given at systemd-resolved's places (which
+# the host's /etc/resolv.conf links to), naming the in-jail resolver.
+RESOLV_CONF = Path(__file__).with_name("netjail_resolv.conf")
+RESOLV_NAMES = ("stub-resolv.conf", "resolv.conf")
 
 
 # A container's root filesystem as the jail's root, in place of the host's system places
@@ -205,6 +222,12 @@ class JailSpec:
     env_exec: str = ""
     # macOS only: named extra Seatbelt grants (macos_seatbelt.NAMED_GRANTS); bubblewrap has none.
     mac_grants: tuple[str, ...] = ()
+    # Linux only: another machine's programs it runs through an emulator, as (machine,
+    # emulator program) pairs ("x86_64", a pinned qemu-x86_64): registered in a binfmt_misc of
+    # the jail's own user namespace before bubblewrap starts (harness.runtime.binfmt_jail);
+    # () for none. ``emulate_python`` is the system Python that launcher is run by.
+    emulate: tuple[tuple[str, str], ...] = ()
+    emulate_python: str = "/usr/bin/python3"
 
 
 # Where env_exec is bound in a jail without a way out (JailSpec.env_fd).
@@ -280,5 +303,17 @@ def argv(layout: JailSpec, inner: Sequence[str], *, missing: Exception) -> list[
     if layout.forward is not None and layout.forward.transparent:
         if layout.root is not None:
             raise ValueError("a transparent way out is not given to a container entry")
-        return jailed(layout.forward.launcher(full))
-    return jailed(full)
+        full = layout.forward.launcher(full)
+    return jailed(emulated(layout, full))
+
+
+# Returns: ``full`` (a jail's command) started by harness.runtime.binfmt_jail, which first
+#   registers ``layout``'s emulators in a binfmt_misc of the jail's own user namespace; ``full``
+#   itself for a jail with none.
+def emulated(layout: JailSpec, full: list[str]) -> list[str]:
+    if not layout.emulate:
+        return full
+    from harness.runtime import binfmt_jail
+
+    return [layout.emulate_python, "-I", binfmt_jail.__file__,
+            *(f"{machine}={program}" for machine, program in layout.emulate), "--", *full]

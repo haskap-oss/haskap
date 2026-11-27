@@ -1,0 +1,13 @@
+# adapters/paper2all_adapter/envs/paper2video-overrides.txt
+# Purpose: Graphite's whisper (its requirements.txt's whisper==1.1.10, a different project from
+#   the speech model its code loads) and openai-whisper (published only as source, built at
+#   install: paper2video.builds) kept out of the wheel lock, with the four other packages its
+#   pins need that are published only as source (moviepy 1.0.3, julius 0.2.7, docopt 0.6.2,
+#   antlr4-python3-runtime 4.9.3), built there too.
+# Used by: paper2video.in's compile command.
+whisper ; sys_platform == 'never'
+openai-whisper ; sys_platform == 'never'
+antlr4-python3-runtime ; sys_platform == 'never'
+docopt ; sys_platform == 'never'
+julius ; sys_platform == 'never'
+moviepy ; sys_platform == 'never'

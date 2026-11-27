@@ -9,7 +9,12 @@
 #   checked here, by the same check every agent's tool commands go through (the run's risk
 #   service, harness.entries.risk_service, through risk_client.py), before it runs.
 #   Fails closed: no risk socket (no scope), no answer, a refusal, or a use of the shell that
-#   gives no command line to check (an interactive shell, a script file) runs nothing.
+#   gives no command line to check (an interactive shell, a script file) runs nothing; an
+#   interactive shell asked for in a terminal (GitHub Copilot CLI's lone "$") says so there
+#   and waits for Enter, so the person sees why.
+#   Also an interactive GitHub Copilot CLI's SHELL and (through host_agents'
+#   copilot_terminal_shell) its bash, and the shell an interactive Kimi CLI's grant guard runs
+#   its shell mode's lines through (grant_run.py --checked-shell).
 #   An allowed line runs in the real bash with --noprofile --norc and no BASH_ENV or ENV, so
 #   nothing but the checked line runs: no profile or rc file an agent wrote is read first;
 #   and in a Landlock domain of its own, without the agent's grant (confine.py), so it cannot
@@ -74,6 +79,16 @@ def main(args: list[str]) -> int:
     if at is None:
         sys.stderr.write("Haskap's checked shell runs only a command line given with -c; "
                          "nothing was run.\n")
+        if not args and sys.stdin.isatty() and sys.stderr.isatty():
+            # An interactive shell a person asked for in a terminal (GitHub Copilot CLI's lone
+            # "$"), whose lines no check would see: said where they look, until they go back.
+            sys.stderr.write("Type each command in the agent's own shell mode instead (a line "
+                             "starting with !), where it is checked. Press Enter to go back.\n")
+            sys.stderr.flush()
+            try:
+                sys.stdin.readline()
+            except (OSError, KeyboardInterrupt):
+                pass
         return REFUSED
     line = args[at]
     allowed, reason = risk_client.ask(line, os.getcwd())

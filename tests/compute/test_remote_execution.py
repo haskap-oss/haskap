@@ -97,11 +97,14 @@ def test_a_measurement_on_a_machine_gets_an_instance_of_its_own(tmp_path, monkey
 
     def call(args, input=None):
         asked.append(args)
-        return subprocess.CompletedProcess(args, 0, "", "")
+        # The machine's prepared image, made by its current setup (its pin).
+        pin = placement.PREPARE_PIN if args[:2] == ["image", "get-property"] else ""
+        return subprocess.CompletedProcess(args, 0, pin, "")
 
     with remote.on_machine("VM1", Limits.from_envelope(
             {"mem_mb": 1024, "cpu_s": 60, "timeout_s": 60}), call=call) as shell:
         assert shell.instance.ref.startswith("m-vm1:hx-")
+    assert asked.pop(0)[:2] == ["image", "get-property"]
     create = asked[0]
     assert create[0] == "create" and "limits.memory=1280MiB" in create
     assert asked[-1][0] == "delete" and asked[-1][1] == shell.instance.ref

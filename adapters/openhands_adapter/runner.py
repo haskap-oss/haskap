@@ -5,7 +5,13 @@
 #   its model through LiteLLM at Haskap's proxy with the run's grant token, its terminal's
 #   commands checked first by the shared PreToolUse hook (adapters/_shared/injail), its
 #   iterations bounded, its state and every home folder in the run's scratch, its and its
-#   browser library's telemetry off.
+#   browser library's telemetry off. A task's "preset:" line picks another of its presets
+#   (gemini: its Gemini-style file tools; gpt5: its apply_patch; planning: its read-only
+#   planning agent, its PLAN.md the run's report), and a "tools:" line adds its other tools
+#   (glob, grep, apply_patch, its Gemini file tools, planning_file_editor, ask_oracle: the
+#   run's model as its "oracle" profile, held in its process; tom_consult and
+#   sleeptime_compute: its Tom agent, its user model kept in its home); workflow,
+#   start_child_conversation and delegate are refused (REFUSED_TOOLS says why).
 # Used by: harness.entries.run (loaded from this file as RUNNER).
 
 from __future__ import annotations
@@ -18,6 +24,54 @@ from harness.entries.contract import LaunchPlan, Outcome, request_bound
 from harness.runtime import request_limit
 
 HERE = Path(__file__).resolve().parent
+# Its plan, as its planning preset writes it (kept as the run's report).
+PLAN = "PLAN.md"
+# Its presets (openhands-tools/openhands/tools/preset: get_default_agent, get_gemini_agent,
+# get_gpt5_agent, get_planning_agent).
+PRESETS = ("default", "gemini", "gpt5", "planning")
+# The tools a "tools:" line may add to its preset's (by their registered names), and the
+# names that stand for several: its Gemini file tools, its Tom agent's two.
+TOOLS = ("terminal", "file_editor", "task_tracker", "glob", "grep", "apply_patch",
+         "read_file", "write_file", "edit", "list_directory", "planning_file_editor",
+         "ask_oracle", "tom_consult", "sleeptime_compute")
+GROUPS = {"gemini": ("read_file", "write_file", "edit", "list_directory"),
+          "tom": ("tom_consult", "sleeptime_compute")}
+# Its tools not offered, and why.
+REFUSED_TOOLS = {
+    "workflow": "its scripts are the model's own Python, run inside the process that holds the "
+                "run's grant (behind a name deny-list its own docstring says an alias passes), "
+                "so a script could read the grant; its sub-agents are offered by "
+                "\"subagents: on\" instead",
+    "start_child_conversation": "it asks OpenHands' agent server (its hosted backend, not "
+                                "part of the SDK) to start the child; its sub-agents are "
+                                "offered by \"subagents: on\" instead",
+    "delegate": "it is deprecated upstream (kept only to read stored events); its sub-agents "
+                "(its task tool) are offered by \"subagents: on\"",
+}
+REFUSED_TOOLS["workflow_tool_set"] = REFUSED_TOOLS["workflow"]
+REFUSED_TOOLS["child_conversation"] = REFUSED_TOOLS["start_child_conversation"]
+
+
+# Returns: (its preset, the tools the task adds) from the task's "preset:" and "tools:" lines.
+# Errors: ValueError for a preset it has not, a tool it has not, or one refused (REFUSED_TOOLS).
+def tools_of(text: str) -> tuple[str, list[str]]:
+    import re
+
+    presets = re.findall(r"^\s*preset\s*:\s*(\S+)\s*$", text, re.MULTILINE | re.IGNORECASE)
+    preset = presets[-1].lower() if presets else "default"
+    if preset not in PRESETS:
+        raise ValueError(f"OpenHands has no preset {preset!r} ({', '.join(PRESETS)})")
+    tools: list[str] = []
+    for line in re.findall(r"^\s*tools\s*:\s*(.+?)\s*$", text, re.MULTILINE | re.IGNORECASE):
+        for name in (n.strip().lower() for n in re.split(r"[,\s]+", line) if n.strip()):
+            if name in REFUSED_TOOLS:
+                raise ValueError(f"OpenHands' {name} tool is not offered: "
+                                 f"{REFUSED_TOOLS[name]}")
+            if name not in TOOLS and name not in GROUPS:
+                raise ValueError(f"OpenHands has no tool {name!r} "
+                                 f"({', '.join((*TOOLS, *GROUPS))})")
+            tools += GROUPS.get(name, (name,))
+    return preset, list(dict.fromkeys(tools))
 
 
 def _protocol(model: str) -> str:
@@ -62,6 +116,61 @@ class _Runner:
             # Its browser library's telemetry, and any observability exporter, off.
             "ANONYMIZED_TELEMETRY": "false", "OTEL_SDK_DISABLED": "true",
         }
+        import json
+        import re
+
+        from adapters._shared import ask_tool, web_tool
+
+        text = Path(task).read_text(encoding="utf-8")
+        if re.search(r"^\s*sub-?agents:\s*(on|yes|true)\s*$", text, re.MULTILINE | re.IGNORECASE):
+            env["HASKAP_OH_SUBAGENTS"] = "1"
+        # Its public skills (its SDK's load_public_skills), from the pinned copy of
+        # OpenHands/extensions in its installation (its own EXTENSIONS_PATH: nothing cloned),
+        # with a "marketplace:" line naming one of its marketplaces (or "all").
+        if re.search(r"^\s*public[- ]skills:\s*(on|yes|true)\s*$", text, re.MULTILINE | re.IGNORECASE):
+            env["HASKAP_OH_PUBLIC_SKILLS"] = "1"
+            env["EXTENSIONS_PATH"] = str(ctx.install_dir / "extensions")
+            m = re.search(r"^\s*marketplace:\s*([A-Za-z0-9_-]{1,64})\s*$", text, re.MULTILINE)
+            if m:
+                if m.group(1) != "all" and not (ctx.install_dir / "extensions" / "marketplaces"
+                                                / f"{m.group(1)}.json").is_file():
+                    raise ValueError(f"OpenHands' public skills have no marketplace "
+                                     f"{m.group(1)!r}")
+                env["HASKAP_OH_MARKETPLACE"] = m.group(1)
+        # Its other presets ("preset: gemini|gpt5|planning") and its tools beyond its preset's
+        # ("tools: glob, grep, ask_oracle..."), as its SDK wires them (tools_of).
+        preset, tools = tools_of(text)
+        env["HASKAP_OH_PRESET"] = preset
+        if tools:
+            env["HASKAP_OH_TOOLS"] = json.dumps(tools)
+        if preset == "planning" or "planning_file_editor" in tools:
+            # Its plan (PLAN.md, its planning file editor's plan_path): the run's report.
+            env["HASKAP_OH_PLAN"] = str(ctx.outputs_dir / PLAN)
+        rw = [ctx.workspace, ctx.outputs_dir, s]
+        if "tom_consult" in tools or "sleeptime_compute" in tools:
+            # Its Tom agent (tom-swe, in its lock) on the run's model at the proxy, by its own
+            # variables, its key the grant (read in its process only, as its model client's);
+            # its user model and the conversations it indexes in OpenHands' own user folder
+            # (OH_PERSISTENCE_DIR, ~/.openhands upstream), kept in its home across runs, this
+            # run's conversation among them.
+            from harness.entries import homes
+
+            user = homes.home(ctx.entry.id) / "openhands"
+            (user / "conversations").mkdir(parents=True, exist_ok=True)
+            env.update({"LITELLM_API_KEY": ctx.proxy_token,
+                        "LITELLM_BASE_URL": env["HASKAP_OH_BASE_URL"],
+                        "DEFAULT_LLM_MODEL": env["HASKAP_OH_MODEL"],
+                        "OH_PERSISTENCE_DIR": str(user),
+                        "HASKAP_OH_STATE": str(user / "conversations"),
+                        "HASKAP_CLIENT_ONLY": "HASKAP_OH_TOKEN,LITELLM_API_KEY"})
+            rw.append(user)
+        servers = {name: {"command": x["command"], "args": list(x["args"]),
+                          "env": {**dict(x["env"]), "HASKAP_OH_TOKEN": "",
+                                  **({"LITELLM_API_KEY": ""} if "LITELLM_API_KEY" in env
+                                     else {})}}
+                   for name, x in {**web_tool.servers(ctx), **ask_tool.servers(ctx)}.items()}
+        if servers:
+            env["HASKAP_OH_MCP"] = json.dumps(servers)
         argv = (str(python), str(HERE / "shim" / "haskap_openhands.py"), str(task))
         from harness.entries import install
 
@@ -69,7 +178,7 @@ class _Runner:
         return LaunchPlan(argv=argv, env=env, chdir=ctx.workspace,
                           ro=(ctx.install_dir, src, HERE / "shim", shared, Path(task),
                               *((interpreter,) if interpreter else ())),
-                          rw=(ctx.workspace, ctx.outputs_dir, s))
+                          rw=tuple(rw))
 
     def interpret(self, ctx, returncode, outputs, problems):
         if returncode == 0 and not problems:

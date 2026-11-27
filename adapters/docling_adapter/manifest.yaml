@@ -1,10 +1,13 @@
 # adapters/docling_adapter/manifest.yaml
-# Docling: reads documents (PDF, Word, PowerPoint, Excel, HTML, Markdown, CSV, AsciiDoc) and
-# writes each as Markdown and as its own structured JSON. It calls no hosted model: PDFs go
-# through its standard pipeline with its own small built-in task models, pinned and run
-# offline on the CPU (the owner allows a tool's own small models): its layout model
-# (docling-layout-heron), its table model (TableFormer) and the command-line Tesseract for
-# OCR.
+# Docling: reads documents (PDF, Word, PowerPoint, Excel, HTML, Markdown, CSV, AsciiDoc...),
+# web pages and documents at a URL, and audio and video, and writes each as Markdown and as
+# its own structured JSON (and HTML, DocTags, text, YAML or RAG chunks). Its convert entry
+# point calls no hosted model: PDFs go through its standard pipeline with its own small
+# built-in task models, pinned and run offline on the CPU (the owner allows a tool's own small
+# models): its layout model (docling-layout-heron), its table model (TableFormer), an OCR
+# engine (the command-line Tesseract by default; tesserocr, RapidOCR or EasyOCR), its
+# enrichment models (CodeFormulaV2, its picture classifier) when asked, and Whisper (or
+# Distil-Whisper, or its Transformers ASR models) for speech.
 schema: 1
 id: docling
 name: Docling
@@ -12,9 +15,12 @@ summary: >-
   IBM Research's document converter, now a Linux Foundation AI & Data project: it reads
   Word, PowerPoint, Excel, HTML, Markdown, CSV and AsciiDoc files with their headings,
   lists and tables, and the text of PDFs, and writes each as Markdown and as a structured
-  JSON document. PDFs are read with its own layout and table models and Tesseract OCR, run
-  offline on the CPU, so reading order, tables and scanned pages are recovered. No hosted
-  model.
+  JSON document, or as chunks ready for retrieval. PDFs are read with its own layout and
+  table models and OCR (Tesseract, RapidOCR or EasyOCR), run offline on the CPU (or on an
+  NVIDIA GPU when this computer has one), so reading
+  order, tables and scanned pages are recovered; code and formulas and the kinds of pictures
+  too when asked. It also reads web pages and documents at a URL, and transcribes audio and
+  video with Whisper. No hosted model.
 outcome: Read my documents
 kind: own-client
 shelf: docs
@@ -36,8 +42,29 @@ install:
   python: "3.12"
   # Built from catalog_upstream/docling with hatchling (in the lockfile): docling-slim, the project's
   # own package without default dependencies, with its format-pdf, format-office, format-web
-  # and models-local extras' dependencies (PyTorch and torchvision as the CPU-only builds).
+  # and models-local extras' dependencies (PyTorch and torchvision as the CPU-only builds);
+  # its feat-chunking, feat-ocr-tesserocr, feat-ocr-rapidocr-onnx, feat-ocr-easyocr,
+  # format-audio, feat-asr-transformers (torchaudio, the CPU-only build), format-video
+  # (speaker diarization) and models-remote (tritonclient's gRPC client, for KServe v2 OCR)
+  # extras' too; openai-whisper (its ASR engine) and webrtcvad
+  # (Resemblyzer's voice detector), published only as source, built into wheels at install
+  # with no network (source-builds.txt); and its WhisperS2T backend (whisper-s2t-reborn on
+  # CTranslate2, whose wheel for x86-64 carries Intel's oneMKL, as PDFMathTranslate's does).
   source_use: package
+  source_builds: source-builds.txt
+  source_build_requirements: build-requirements.lock
+  environments:
+    # Its NVIDIA GPU (Docling runs its models on CUDA when PyTorch is a CUDA build): PyTorch 2.9.0,
+    # torchvision 0.24.0 and torchaudio 2.9.0 as the PyTorch project's CUDA 12.8 builds
+    # (download.pytorch.org, cu128: the CUDA PyPI's torch 2.9.0 is built for), with the NVIDIA
+    # CUDA libraries and Triton they require from PyPI, every wheel hash-pinned (envs/cuda.in
+    # says what and why): a layer over the main environment, installed only on a computer with
+    # an NVIDIA GPU (gpu: nvidia; when one comes later, on the first run given it) and put
+    # before the main one only when the run is given it (runner.nvidia_gpu), its models then on
+    # Docling's own device choice (auto). x86-64 Linux only (no arm64 CUDA builds of torchvision and torchaudio at
+    # these releases). NVIDIA's libraries are under NVIDIA's own licence, not a free one; the
+    # CPU path never loads them.
+    cuda: {lockfile: envs/cuda.lock, layered: true, gpu: nvidia, platforms: [linux-x64]}
   data:
     # Its layout model: docling-layout-heron (Apache-2.0, IBM Research) at its commit 8f39ad3c,
     # the revision Docling's default ("main") named on 2026-02-09, each file by the sha256
@@ -80,24 +107,9 @@ install:
       unpack: file
       to: models/docling-project--docling-models/model_artifacts/tableformer/fast/tableformer_fast.safetensors
       size: 145453276
-    # Its OCR engine: the command-line Tesseract 5.5.0 and its libraries, Ubuntu 26.04's own
-    # packages (the pins OCRmyPDF uses), unpacked, no script run; and the language data at the
-    # same tessdata_fast commit: English, orientation and script, and 16 more languages.
-    - url: https://archive.ubuntu.com/ubuntu/pool/universe/t/tesseract/tesseract-ocr_5.5.0-1build1_amd64.deb
-      sha256: b3c3dc68fdc96ddad655f523194bc2a84c243648cffb9dc6a734877acc31ede8
-      unpack: deb
-      to: tesseract
-      size: 331084
-    - url: https://archive.ubuntu.com/ubuntu/pool/universe/t/tesseract/libtesseract5_5.5.0-1build1_amd64.deb
-      sha256: 67a4c0589b2178ea82db69cb83d0fdcee21f3e509b52819fcc359d8461555d6d
-      unpack: deb
-      to: tesseract
-      size: 1382526
-    - url: https://archive.ubuntu.com/ubuntu/pool/universe/l/leptonlib/libleptonica6_1.86.0-1_amd64.deb
-      sha256: 02cf6d56ec1b2b906a4039e93119ba04a56098efb775ca7c5791528a41ec43f0
-      unpack: deb
-      to: tesseract
-      size: 1158536
+    # Its OCR engine's language data (its command-line Tesseract and libraries are each
+    # platform's, install.extra), at the tessdata_fast commit OCRmyPDF pins: English,
+    # orientation and script, and 16 more languages.
     - url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/eng.traineddata
       sha256: 7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2
       unpack: file
@@ -188,46 +200,1219 @@ install:
       unpack: file
       to: tesseract/usr/share/tesseract-ocr/5/tessdata/hin.traineddata
       size: 1122751
+    # Its picture classification (--enrich-picture-classes): DocumentFigureClassifier v2.5
+    # (MIT, IBM Research), the "document_figure_classifier_v2" preset Docling names (its
+    # "main", at commit f859dfbf), the files its Transformers image classifier reads.
+    - url: https://huggingface.co/docling-project/DocumentFigureClassifier-v2.5/resolve/f859dfbff5c9916cd996942d4b0db7fa25808220/config.json
+      sha256: dbed0349fb8b12fad95d8ff7f43b062c40971e06d9d957b25e90d91dfd3bd77e
+      unpack: file
+      to: models/docling-project--DocumentFigureClassifier-v2.5/config.json
+      size: 2522
+    - url: https://huggingface.co/docling-project/DocumentFigureClassifier-v2.5/resolve/f859dfbff5c9916cd996942d4b0db7fa25808220/preprocessor_config.json
+      sha256: 118dc069572036346fbacc3e15586089d3f8a9aaf9036c0c54b4666236a28032
+      unpack: file
+      to: models/docling-project--DocumentFigureClassifier-v2.5/preprocessor_config.json
+      size: 377
+    - url: https://huggingface.co/docling-project/DocumentFigureClassifier-v2.5/resolve/f859dfbff5c9916cd996942d4b0db7fa25808220/model.safetensors
+      sha256: 6bf1e44d6bce316dcade6eb9929d8f8d23b6e8d9d29062b3b4011cff87c7c3cd
+      unpack: file
+      to: models/docling-project--DocumentFigureClassifier-v2.5/model.safetensors
+      size: 16378200
+    # Its HybridChunker's tokenizer (--chunks-tokenizer's default,
+    # sentence-transformers/all-MiniLM-L6-v2, Apache-2.0, at commit 1110a243): its tokenizer
+    # files and sentence_bert_config.json (its max_seq_length, the chunk size by default); not
+    # its embedding model, which chunking never runs.
+    - url: https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/resolve/1110a243fdf4706b3f48f1d95db1a4f5529b4d41/config.json
+      sha256: 953f9c0d463486b10a6871cc2fd59f223b2c70184f49815e7efbcab5d8908b41
+      unpack: file
+      to: models/sentence-transformers--all-MiniLM-L6-v2/config.json
+      size: 612
+    - url: https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/resolve/1110a243fdf4706b3f48f1d95db1a4f5529b4d41/tokenizer.json
+      sha256: be50c3628f2bf5bb5e3a7f17b1f74611b2561a3a27eeab05e5aa30f411572037
+      unpack: file
+      to: models/sentence-transformers--all-MiniLM-L6-v2/tokenizer.json
+      size: 466247
+    - url: https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/resolve/1110a243fdf4706b3f48f1d95db1a4f5529b4d41/tokenizer_config.json
+      sha256: acb92769e8195aabd29b7b2137a9e6d6e25c476a4f15aa4355c233426c61576b
+      unpack: file
+      to: models/sentence-transformers--all-MiniLM-L6-v2/tokenizer_config.json
+      size: 350
+    - url: https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/resolve/1110a243fdf4706b3f48f1d95db1a4f5529b4d41/vocab.txt
+      sha256: 07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3
+      unpack: file
+      to: models/sentence-transformers--all-MiniLM-L6-v2/vocab.txt
+      size: 231508
+    - url: https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/resolve/1110a243fdf4706b3f48f1d95db1a4f5529b4d41/special_tokens_map.json
+      sha256: 303df45a03609e4ead04bc3dc1536d0ab19b5358db685b6f3da123d05ec200e3
+      unpack: file
+      to: models/sentence-transformers--all-MiniLM-L6-v2/special_tokens_map.json
+      size: 112
+    - url: https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/resolve/1110a243fdf4706b3f48f1d95db1a4f5529b4d41/sentence_bert_config.json
+      sha256: fc1993fde0a95c24ec6c022539d41cf6e2f7c9721e5415d6fb6897472a9cd4b7
+      unpack: file
+      to: models/sentence-transformers--all-MiniLM-L6-v2/sentence_bert_config.json
+      size: 53
+    # Its RapidOCR engine (--ocr-engine rapidocr, and auto's choice on Linux): the ONNX models
+    # Docling resolves for its default backend (onnxruntime), size (small) and language
+    # (ch: PP-OCRv6, which reads some 50 languages, Latin-script ones among them), from
+    # RapidOCR's own model hub at the v3.10.0 tag its package names (Apache-2.0), each by the
+    # sha256 its default_models.yaml records, where Docling reads them (RapidOcr/).
+    - url: https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv6/det/PP-OCRv6_det_small.onnx
+      sha256: 090f04abcd9d9a7498bc4ebf677e4cb9bdce1fe4197ddb7e529f1ef44e1ff94f
+      unpack: file
+      to: models/RapidOcr/PP-OCRv6_det_small.onnx
+      size: 9929594
+    - url: https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv4/cls/ch_ppocr_mobile_v2.0_cls_mobile.onnx
+      sha256: e47acedf663230f8863ff1ab0e64dd2d82b838fceb5957146dab185a89d6215c
+      unpack: file
+      to: models/RapidOcr/ch_ppocr_mobile_v2.0_cls_mobile.onnx
+      size: 585532
+    - url: https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv6/rec/PP-OCRv6_rec_small.onnx
+      sha256: 6f327246b50388f3c176ae304bd95767ea6dc0c9ae92153ef8cbe210b3c14884
+      unpack: file
+      to: models/RapidOcr/PP-OCRv6_rec_small.onnx
+      size: 21234383
+    # Its EasyOCR engine (--ocr-engine easyocr): the models Docling fetches for it by default
+    # (its detector, CRAFT, and the English and Latin recognisers its default languages, en,
+    # es, fr and de, use), EasyOCR's own release archives (Apache-2.0), unpacked where Docling
+    # points it (EasyOcr/).
+    - url: https://github.com/JaidedAI/EasyOCR/releases/download/pre-v1.1.6/craft_mlt_25k.zip
+      sha256: 8dc6a1c703a89ed56308ef742d26ebd45c656248cbbbda6e7fe60e569f873e65
+      unpack: zip
+      to: models/EasyOcr
+      size: 77251756
+    - url: https://github.com/JaidedAI/EasyOCR/releases/download/v1.3/english_g2.zip
+      sha256: 1b5eaebf1c062de6205560c97ffcfa8dc0e6f413c340e8adc5cfc57e159f61ff
+      unpack: zip
+      to: models/EasyOcr
+      size: 14040947
+    - url: https://github.com/JaidedAI/EasyOCR/releases/download/v1.3/latin_g2.zip
+      sha256: 29f1920c493378da65a59793fb70e7e190504662b6bed57ab26f4067eb5f3769
+      unpack: zip
+      to: models/EasyOcr
+      size: 14284936
+  # Each platform's own programs: its OCR engine, the command-line Tesseract 5.5.0 and its
+  # libraries, Ubuntu 26.04's own packages for that processor (x86-64's the pins OCRmyPDF uses,
+  # from archive.ubuntu.com; arm64's from ports.ubuntu.com, each by the size and sha256 of the
+  # signed resolute universe binary-arm64 index), unpacked, no script run; and FFmpeg and
+  # FFprobe 9.0.2 (GPL-3.0-or-later, run unmodified as separate programs), which its ASR and
+  # video pipelines start to read audio and video: the PyPI wheel portable-ffmpeg-full 0.5.0
+  # Haskap pins for its own FFmpeg (config/toolchains.yaml ffmpeg, the same wheel and sha256
+  # for each processor, as VideoLingo does for x86-64), its build archive's two programs,
+  # licence and SOURCE.txt only.
+  extra:
+    linux-x64:
+      - url: https://launchpadlibrarian.net/835080542/tesseract-ocr_5.5.0-1build1_amd64.deb
+        sha256: b3c3dc68fdc96ddad655f523194bc2a84c243648cffb9dc6a734877acc31ede8
+        unpack: deb
+        to: tesseract
+        size: 331084
+      - url: https://launchpadlibrarian.net/835080540/libtesseract5_5.5.0-1build1_amd64.deb
+        sha256: 67a4c0589b2178ea82db69cb83d0fdcee21f3e509b52819fcc359d8461555d6d
+        unpack: deb
+        to: tesseract
+        size: 1382526
+      - url: https://launchpadlibrarian.net/834744044/libleptonica6_1.86.0-1_amd64.deb
+        sha256: 02cf6d56ec1b2b906a4039e93119ba04a56098efb775ca7c5791528a41ec43f0
+        unpack: deb
+        to: tesseract
+        size: 1158536
+      - url: https://files.pythonhosted.org/packages/83/a6/791a4c00de84ecfe09c1361894d766750948c098551535c70c430ed7f188/portable_ffmpeg_full-0.5.0-py3-none-manylinux_2_28_x86_64.whl
+        sha256: 8c5372652d49153687dd3276d8750527cf10dc5088c17122ab755db96c1c728a
+        size: 66335849
+        unpack: zip
+        member: portable_ffmpeg_full/ffmpeg.tar.xz
+        to: ffmpeg/bin
+        only: [ffmpeg, ffprobe, FFmpeg-GPL-3.0.txt, SOURCE.txt]
+    linux-arm64:
+      - url: https://launchpadlibrarian.net/835087048/tesseract-ocr_5.5.0-1build1_arm64.deb
+        sha256: da0385ae21197adefd321827d52263f0bae5f782e7034983ed274713a5d49dfd
+        unpack: deb
+        to: tesseract
+        size: 307340
+      - url: https://launchpadlibrarian.net/835087047/libtesseract5_5.5.0-1build1_arm64.deb
+        sha256: 9a473b63377449305533599397a1a2748790294a9d3c5968fa30130d3dbfaaf9
+        unpack: deb
+        to: tesseract
+        size: 1290630
+      - url: https://launchpadlibrarian.net/834852047/libleptonica6_1.86.0-1_arm64.deb
+        sha256: 9e7a38ce5269f0cea97e2d85aeeb7f38fd9c842f0e75af5e1ed1b52ddce91fad
+        unpack: deb
+        to: tesseract
+        size: 1141458
+      - url: https://files.pythonhosted.org/packages/f2/22/19c9cc6cb788cf0af23d31a62e47b899ebe340d58d9c1c6a0a1f093407af/portable_ffmpeg_full-0.5.0-py3-none-manylinux_2_28_aarch64.whl
+        sha256: 52b3eb145eb259a9a5115860c478a8149cd889dd92e659cb4f0def673c53e7dd
+        size: 58327661
+        unpack: zip
+        member: portable_ffmpeg_full/ffmpeg.tar.xz
+        to: ffmpeg/bin
+        only: [ffmpeg, ffprobe, FFmpeg-GPL-3.0.txt, SOURCE.txt]
+  # Its code and formula enrichment model (--enrich-code, --enrich-formula): CodeFormulaV2
+  # (CDLA-Permissive-2.0, IBM Research), the "codeformulav2" preset Docling names (its "main",
+  # at commit ecedbe11), about 640 MB: fetched into Haskap's data store the first time a task
+  # asks for code or formula enrichment, each file checked against its sha256, never at
+  # install. And its ASR pipeline's Whisper checkpoints (MIT), the files openai-whisper itself
+  # names (each URL carries its sha256), fetched the first time a task with audio or video
+  # asks for that model ("asr-model: whisper_tiny", Docling's default). The same way, each
+  # the first time a task needs it:
+  # - RapidOCR's other models (Apache-2.0; RapidAI/RapidOCR on ModelScope at the v3.10.0 tag
+  #   its package names, each by the sha256 its default_models.yaml records): the recognizer
+  #   (and detector) Docling resolves for a language PP-OCRv6 does not read (Korean, Latin,
+  #   East Slavic, Thai, Greek, Arabic, Cyrillic, Devanagari, Tamil, Telugu, Kannada), and
+  #   PP-OCRv6's tiny and medium sizes ("ocr-option: model_size=tiny"), in models/RapidOcr/;
+  # - EasyOCR's other recognition models (Apache-2.0), its own release archives (each by the
+  #   sha256 of the archive EasyOCR's config.py names), for the language its Reader picks one
+  #   for ("language: ja", "ru, en") or the recog_network an ocr-option: line names;
+  # - other tokenizers for its HybridChunker ("chunks-tokenizer: BAAI/bge-m3"): each its
+  #   tokenizer files at a commit of its Hugging Face repository (Apache-2.0 or MIT), not its
+  #   weights; any other is fetched by Hugging Face's own client through the run's way out;
+  # - Distil-Whisper's OpenAI-format checkpoints (MIT; at the commits Docling's
+  #   asr_model_specs.py names), laid out as Hugging Face's cache, where its native Whisper
+  #   reads them; and its Transformers ASR models at a commit (Docling's own where it names
+  #   one): Whisper (Apache-2.0, large-v3-turbo MIT), Granite Speech and Granite 4.0 Speech
+  #   (Apache-2.0, IBM), Nemotron Speech Streaming English 0.6B (NVIDIA Open Model License),
+  #   Nemotron 3.5 ASR Streaming 0.6B (OpenMDW-1.1, NVIDIA), Parakeet CTC 1.1B (CC-BY-4.0,
+  #   NVIDIA): their config, processor, tokenizer and safetensors files; and its WhisperS2T
+  #   backend's CTranslate2 conversions (ctranslate2-4you's float32 ones, the CPU's compute
+  #   type, Apache-2.0, distil-large-v3.5's MIT), each file at a commit.
+  optional_data:
+    codeformula:
+      why: "CodeFormulaV2: Docling's code and formula enrichment (code blocks and LaTeX formulas)."
+      files:
+        - {url: https://huggingface.co/docling-project/CodeFormulaV2/resolve/ecedbe111d15c2dc60bfd4a823cbe80127b58af4/added_tokens.json,
+           sha256: 002686b2efb9535c359458cd1121de8e1b58e67426a46e2bd4425843766a3a5e, size: 975, unpack: file, to: docling-project--CodeFormulaV2/added_tokens.json}
+        - {url: https://huggingface.co/docling-project/CodeFormulaV2/resolve/ecedbe111d15c2dc60bfd4a823cbe80127b58af4/chat_template.json,
+           sha256: c9d21553af689882ac89ad8e8412164662d1605f6595119664e85626df7be421, size: 422, unpack: file, to: docling-project--CodeFormulaV2/chat_template.json}
+        - {url: https://huggingface.co/docling-project/CodeFormulaV2/resolve/ecedbe111d15c2dc60bfd4a823cbe80127b58af4/config.json,
+           sha256: 98f55cfe07dd168f9fab1f1eec35f754b23631ea1a9a7c9759b1b7cb41ab76b1, size: 2638, unpack: file, to: docling-project--CodeFormulaV2/config.json}
+        - {url: https://huggingface.co/docling-project/CodeFormulaV2/resolve/ecedbe111d15c2dc60bfd4a823cbe80127b58af4/generation_config.json,
+           sha256: b17f1890b2b2baf172761c9c4d6eb956482ffa05964f357e67544ec998c9851f, size: 169, unpack: file, to: docling-project--CodeFormulaV2/generation_config.json}
+        - {url: https://huggingface.co/docling-project/CodeFormulaV2/resolve/ecedbe111d15c2dc60bfd4a823cbe80127b58af4/model.safetensors,
+           sha256: 4b04e77af34c4e682a7ab1617628340d658f3c3dcd12456dd2a7fff805cf79d2, size: 630993616, unpack: file, to: docling-project--CodeFormulaV2/model.safetensors}
+        - {url: https://huggingface.co/docling-project/CodeFormulaV2/resolve/ecedbe111d15c2dc60bfd4a823cbe80127b58af4/preprocessor_config.json,
+           sha256: 6cb6e36d6fcb88ca1502c4a26750715dc3e7dedddc9a8f17b27d8d167d1457e7, size: 486, unpack: file, to: docling-project--CodeFormulaV2/preprocessor_config.json}
+        - {url: https://huggingface.co/docling-project/CodeFormulaV2/resolve/ecedbe111d15c2dc60bfd4a823cbe80127b58af4/processor_config.json,
+           sha256: e7bff42da73ae9eec9042ef20e066e11f1ee20f025358ff79131e3c0fb549b46, size: 68, unpack: file, to: docling-project--CodeFormulaV2/processor_config.json}
+        - {url: https://huggingface.co/docling-project/CodeFormulaV2/resolve/ecedbe111d15c2dc60bfd4a823cbe80127b58af4/special_tokens_map.json,
+           sha256: 1b17e900a73384d256db6f1a7591fd0d95c09e6aede680022b047386b97afcba, size: 1071, unpack: file, to: docling-project--CodeFormulaV2/special_tokens_map.json}
+        - {url: https://huggingface.co/docling-project/CodeFormulaV2/resolve/ecedbe111d15c2dc60bfd4a823cbe80127b58af4/tokenizer.json,
+           sha256: 5ec5d3780a2e01b140cf34f023eb600263855a99aacdc3eb0f2600d7b1b4ac96, size: 7160031, unpack: file, to: docling-project--CodeFormulaV2/tokenizer.json}
+        - {url: https://huggingface.co/docling-project/CodeFormulaV2/resolve/ecedbe111d15c2dc60bfd4a823cbe80127b58af4/tokenizer_config.json,
+           sha256: 37a0e94be9c9ab5197b2188e61cf764bbc015f45261013881fe37bd2fe8599e6, size: 24952, unpack: file, to: docling-project--CodeFormulaV2/tokenizer_config.json}
+        - {url: https://huggingface.co/docling-project/CodeFormulaV2/resolve/ecedbe111d15c2dc60bfd4a823cbe80127b58af4/vocab.json,
+           sha256: 8922f7e91084b9862d270c16ce1027071214aa252a1567a4b410f952101005fc, size: 1612747, unpack: file, to: docling-project--CodeFormulaV2/vocab.json}
+    whisper-tiny:
+      why: "Whisper tiny: its ASR pipeline's speech recognition model."
+      files:
+        - {url: https://openaipublic.azureedge.net/main/whisper/models/65147644a518d12f04e32d6f3b26facc3f8dd46e5390956a9424a650c0ce22b9/tiny.pt,
+           sha256: 65147644a518d12f04e32d6f3b26facc3f8dd46e5390956a9424a650c0ce22b9, size: 75572083, unpack: file, to: tiny.pt}
+    whisper-tiny-en:
+      why: "Whisper tiny.en: its ASR pipeline's speech recognition model."
+      files:
+        - {url: https://openaipublic.azureedge.net/main/whisper/models/d3dd57d32accea0b295c96e26691aa14d8822fac7d9d27d5dc00b4ca2826dd03/tiny.en.pt,
+           sha256: d3dd57d32accea0b295c96e26691aa14d8822fac7d9d27d5dc00b4ca2826dd03, size: 75571315, unpack: file, to: tiny.en.pt}
+    whisper-base:
+      why: "Whisper base: its ASR pipeline's speech recognition model."
+      files:
+        - {url: https://openaipublic.azureedge.net/main/whisper/models/ed3a0b6b1c0edf879ad9b11b1af5a0e6ab5db9205f891f668f8b0e6c6326e34e/base.pt,
+           sha256: ed3a0b6b1c0edf879ad9b11b1af5a0e6ab5db9205f891f668f8b0e6c6326e34e, size: 145262807, unpack: file, to: base.pt}
+    whisper-base-en:
+      why: "Whisper base.en: its ASR pipeline's speech recognition model."
+      files:
+        - {url: https://openaipublic.azureedge.net/main/whisper/models/25a8566e1d0c1e2231d1c762132cd20e0f96a85d16145c3a00adf5d1ac670ead/base.en.pt,
+           sha256: 25a8566e1d0c1e2231d1c762132cd20e0f96a85d16145c3a00adf5d1ac670ead, size: 145261783, unpack: file, to: base.en.pt}
+    whisper-small:
+      why: "Whisper small: its ASR pipeline's speech recognition model."
+      files:
+        - {url: https://openaipublic.azureedge.net/main/whisper/models/9ecf779972d90ba49c06d968637d720dd632c55bbf19d441fb42bf17a411e794/small.pt,
+           sha256: 9ecf779972d90ba49c06d968637d720dd632c55bbf19d441fb42bf17a411e794, size: 483617219, unpack: file, to: small.pt}
+    whisper-small-en:
+      why: "Whisper small.en: its ASR pipeline's speech recognition model."
+      files:
+        - {url: https://openaipublic.azureedge.net/main/whisper/models/f953ad0fd29cacd07d5a9eda5624af0f6bcf2258be67c92b79389873d91e0872/small.en.pt,
+           sha256: f953ad0fd29cacd07d5a9eda5624af0f6bcf2258be67c92b79389873d91e0872, size: 483615683, unpack: file, to: small.en.pt}
+    whisper-medium:
+      why: "Whisper medium: its ASR pipeline's speech recognition model."
+      files:
+        - {url: https://openaipublic.azureedge.net/main/whisper/models/345ae4da62f9b3d59415adc60127b97c714f32e89e936602e85993674d08dcb1/medium.pt,
+           sha256: 345ae4da62f9b3d59415adc60127b97c714f32e89e936602e85993674d08dcb1, size: 1528008539, unpack: file, to: medium.pt}
+    whisper-medium-en:
+      why: "Whisper medium.en: its ASR pipeline's speech recognition model."
+      files:
+        - {url: https://openaipublic.azureedge.net/main/whisper/models/d7440d1dc186f76616474e0ff0b3b6b879abc9d1a4926b7adfa41db2d497ab4f/medium.en.pt,
+           sha256: d7440d1dc186f76616474e0ff0b3b6b879abc9d1a4926b7adfa41db2d497ab4f, size: 1528006491, unpack: file, to: medium.en.pt}
+    whisper-large-v3:
+      why: "Whisper large-v3: its ASR pipeline's speech recognition model."
+      files:
+        - {url: https://openaipublic.azureedge.net/main/whisper/models/e5b1a55b89c1367dacf97e3e19bfd829a01529dbfdeefa8caeb59b3f1b81dadb/large-v3.pt,
+           sha256: e5b1a55b89c1367dacf97e3e19bfd829a01529dbfdeefa8caeb59b3f1b81dadb, size: 3087371615, unpack: file, to: large-v3.pt}
+    whisper-large-v3-turbo:
+      why: "Whisper large-v3-turbo: its ASR pipeline's speech recognition model."
+      files:
+        - {url: https://openaipublic.azureedge.net/main/whisper/models/aff26ae408abcba5fbf8813c21e62b0941638c5f6eebfb145be0c9839262a19a/large-v3-turbo.pt,
+           sha256: aff26ae408abcba5fbf8813c21e62b0941638c5f6eebfb145be0c9839262a19a, size: 1617941637, unpack: file, to: large-v3-turbo.pt}
+    rapidocr-korean:
+      why: "RapidOCR's Korean recognition model (korean_PP-OCRv5_rec_mobile) and its PP-OCRv5 detector."
+      files:
+        - {url: https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/det/ch_PP-OCRv5_det_mobile.onnx,
+           sha256: 4d97c44a20d30a81aad087d6a396b08f786c4635742afc391f6621f5c6ae78ae, size: 4819576, unpack: file, to: RapidOcr/ch_PP-OCRv5_det_mobile.onnx}
+        - {url: https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/rec/korean_PP-OCRv5_rec_mobile.onnx,
+           sha256: cd6e2ea50f6943ca7271eb8c56a877a5a90720b7047fe9c41a2e541a25773c9b, size: 13488748, unpack: file, to: RapidOcr/korean_PP-OCRv5_rec_mobile.onnx}
+    rapidocr-latin:
+      why: "RapidOCR's Latin-script recognition model (latin_PP-OCRv5_rec_mobile) and its PP-OCRv5 detector."
+      files:
+        - {url: https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/det/ch_PP-OCRv5_det_mobile.onnx,
+           sha256: 4d97c44a20d30a81aad087d6a396b08f786c4635742afc391f6621f5c6ae78ae, size: 4819576, unpack: file, to: RapidOcr/ch_PP-OCRv5_det_mobile.onnx}
+        - {url: https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/rec/latin_PP-OCRv5_rec_mobile.onnx,
+           sha256: b20bd37c168a570f583afbc8cd7925603890efbcdc000a59e22c269d160b5f5a, size: 7904513, unpack: file, to: RapidOcr/latin_PP-OCRv5_rec_mobile.onnx}
+    rapidocr-eslav:
+      why: "RapidOCR's East Slavic (Russian, Ukrainian, Belarusian) recognition model (eslav_PP-OCRv5_rec_mobile) and its PP-OCRv5 detector."
+      files:
+        - {url: https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/det/ch_PP-OCRv5_det_mobile.onnx,
+           sha256: 4d97c44a20d30a81aad087d6a396b08f786c4635742afc391f6621f5c6ae78ae, size: 4819576, unpack: file, to: RapidOcr/ch_PP-OCRv5_det_mobile.onnx}
+        - {url: https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/rec/eslav_PP-OCRv5_rec_mobile.onnx,
+           sha256: 08705d6721849b1347d26187f15a5e362c431963a2a62bfff4feac578c489aab, size: 7911802, unpack: file, to: RapidOcr/eslav_PP-OCRv5_rec_mobile.onnx}
+    rapidocr-th:
+      why: "RapidOCR's Thai recognition model (th_PP-OCRv5_rec_mobile) and its PP-OCRv5 detector."
+      files:
+        - {url: https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/det/ch_PP-OCRv5_det_mobile.onnx,
+           sha256: 4d97c44a20d30a81aad087d6a396b08f786c4635742afc391f6621f5c6ae78ae, size: 4819576, unpack: file, to: RapidOcr/ch_PP-OCRv5_det_mobile.onnx}
+        - {url: https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/rec/th_PP-OCRv5_rec_mobile.onnx,
+           sha256: de541dd83161c241ff426f7ecfd602a0ba77d686cf3ab9a6c255ea82fd08006e, size: 7915294, unpack: file, to: RapidOcr/th_PP-OCRv5_rec_mobile.onnx}
+    rapidocr-el:
+      why: "RapidOCR's Greek recognition model (el_PP-OCRv5_rec_mobile) and its PP-OCRv5 detector."
+      files:
+        - {url: https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/det/ch_PP-OCRv5_det_mobile.onnx,
+           sha256: 4d97c44a20d30a81aad087d6a396b08f786c4635742afc391f6621f5c6ae78ae, size: 4819576, unpack: file, to: RapidOcr/ch_PP-OCRv5_det_mobile.onnx}
+        - {url: https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/rec/el_PP-OCRv5_rec_mobile.onnx,
+           sha256: b4368bccd557123c702b7549fee6cd1e94b581337d1c9b65310f109131542b7f, size: 7832350, unpack: file, to: RapidOcr/el_PP-OCRv5_rec_mobile.onnx}
+    rapidocr-arabic:
+      why: "RapidOCR's Arabic-script recognition model (arabic_PP-OCRv5_rec_mobile) and its PP-OCRv5 detector."
+      files:
+        - {url: https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/det/ch_PP-OCRv5_det_mobile.onnx,
+           sha256: 4d97c44a20d30a81aad087d6a396b08f786c4635742afc391f6621f5c6ae78ae, size: 4819576, unpack: file, to: RapidOcr/ch_PP-OCRv5_det_mobile.onnx}
+        - {url: https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/rec/arabic_PP-OCRv5_rec_mobile.onnx,
+           sha256: c1192e632d0baa9146ae5b756a0e635e3dc63c1733737ebfd1629e87144e9295, size: 8023828, unpack: file, to: RapidOcr/arabic_PP-OCRv5_rec_mobile.onnx}
+    rapidocr-cyrillic:
+      why: "RapidOCR's Cyrillic-script recognition model (cyrillic_PP-OCRv5_rec_mobile) and its PP-OCRv5 detector."
+      files:
+        - {url: https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/det/ch_PP-OCRv5_det_mobile.onnx,
+           sha256: 4d97c44a20d30a81aad087d6a396b08f786c4635742afc391f6621f5c6ae78ae, size: 4819576, unpack: file, to: RapidOcr/ch_PP-OCRv5_det_mobile.onnx}
+        - {url: https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/rec/cyrillic_PP-OCRv5_rec_mobile.onnx,
+           sha256: 90f761b4bfcce0c8c561c0cb5c887b0971d3ec01c32164bdf7374a35b0982711, size: 8074092, unpack: file, to: RapidOcr/cyrillic_PP-OCRv5_rec_mobile.onnx}
+    rapidocr-devanagari:
+      why: "RapidOCR's Devanagari recognition model (devanagari_PP-OCRv5_rec_mobile) and its PP-OCRv5 detector."
+      files:
+        - {url: https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/det/ch_PP-OCRv5_det_mobile.onnx,
+           sha256: 4d97c44a20d30a81aad087d6a396b08f786c4635742afc391f6621f5c6ae78ae, size: 4819576, unpack: file, to: RapidOcr/ch_PP-OCRv5_det_mobile.onnx}
+        - {url: https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/rec/devanagari_PP-OCRv5_rec_mobile.onnx,
+           sha256: d6f0a906580e3fa6b324a318718f1f31f268b6ea8ef985f91c2012a37f52c91e, size: 7940361, unpack: file, to: RapidOcr/devanagari_PP-OCRv5_rec_mobile.onnx}
+    rapidocr-ta:
+      why: "RapidOCR's Tamil recognition model (ta_PP-OCRv5_rec_mobile) and its PP-OCRv5 detector."
+      files:
+        - {url: https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/det/ch_PP-OCRv5_det_mobile.onnx,
+           sha256: 4d97c44a20d30a81aad087d6a396b08f786c4635742afc391f6621f5c6ae78ae, size: 4819576, unpack: file, to: RapidOcr/ch_PP-OCRv5_det_mobile.onnx}
+        - {url: https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/rec/ta_PP-OCRv5_rec_mobile.onnx,
+           sha256: a42448808b7dea87597336f12438935f40353f1949e8360acd9e06b4da21bfe1, size: 7909926, unpack: file, to: RapidOcr/ta_PP-OCRv5_rec_mobile.onnx}
+    rapidocr-te:
+      why: "RapidOCR's Telugu recognition model (te_PP-OCRv5_rec_mobile) and its PP-OCRv5 detector."
+      files:
+        - {url: https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/det/ch_PP-OCRv5_det_mobile.onnx,
+           sha256: 4d97c44a20d30a81aad087d6a396b08f786c4635742afc391f6621f5c6ae78ae, size: 4819576, unpack: file, to: RapidOcr/ch_PP-OCRv5_det_mobile.onnx}
+        - {url: https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/rec/te_PP-OCRv5_rec_mobile.onnx,
+           sha256: a3690451b50028a09a3316a1274f7c05728151ea3f8fd392696397a7fefcbd92, size: 7923102, unpack: file, to: RapidOcr/te_PP-OCRv5_rec_mobile.onnx}
+    rapidocr-ka:
+      why: "RapidOCR's Kannada recognition model (ka_PP-OCRv4_rec_mobile) and its PP-OCRv4 detector."
+      files:
+        - {url: https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv4/det/ch_PP-OCRv4_det_mobile.onnx,
+           sha256: d2a7720d45a54257208b1e13e36a8479894cb74155a5efe29462512d42f49da9, size: 4745517, unpack: file, to: RapidOcr/ch_PP-OCRv4_det_mobile.onnx}
+        - {url: https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv4/rec/ka_PP-OCRv4_rec_mobile.onnx,
+           sha256: 9c1e186ea1d13cf6c853e57b42d382c3961fdd6acc2409e0d0dc44defc9f152b, size: 7681381, unpack: file, to: RapidOcr/ka_PP-OCRv4_rec_mobile.onnx}
+    rapidocr-tiny:
+      why: "RapidOCR's tiny PP-OCRv6 detection and recognition models (model_size=tiny)."
+      files:
+        - {url: https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv6/det/PP-OCRv6_det_tiny.onnx,
+           sha256: f42c0fbd294d95eac1a550e131b277dac97462c8025fa4b6c3cec1b7894bd3d5, size: 1829618, unpack: file, to: RapidOcr/PP-OCRv6_det_tiny.onnx}
+        - {url: https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv6/rec/PP-OCRv6_rec_tiny.onnx,
+           sha256: e16e242de5937ad92609223f19bc2aff3727ee40b095f996907c24749bad251b, size: 4489813, unpack: file, to: RapidOcr/PP-OCRv6_rec_tiny.onnx}
+    rapidocr-medium:
+      why: "RapidOCR's medium PP-OCRv6 detection and recognition models (model_size=medium)."
+      files:
+        - {url: https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv6/det/PP-OCRv6_det_medium.onnx,
+           sha256: 92078b7355007ccfffcd4c8cd441a3afd4538904d06881b29a155e1e679907c2, size: 62119454, unpack: file, to: RapidOcr/PP-OCRv6_det_medium.onnx}
+        - {url: https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv6/rec/PP-OCRv6_rec_medium.onnx,
+           sha256: eef444829dbbe18d7fea59a3f6eb75647518d2b3a9568d27c92e42940204894b, size: 76629984, unpack: file, to: RapidOcr/PP-OCRv6_rec_medium.onnx}
+    easyocr-zh-sim-g2:
+      why: "EasyOCR's zh_sim_g2 recognition model (chinese_sim; zh_sim_g2.pth)."
+      files:
+        - {url: https://github.com/JaidedAI/EasyOCR/releases/download/v1.3/zh_sim_g2.zip,
+           sha256: eed38bdd9e612bd150f13d2f70fd8e5b24c79c2e2fe621a02603b38d385503e9, size: 20288076, unpack: zip, to: EasyOcr}
+    easyocr-japanese-g2:
+      why: "EasyOCR's japanese_g2 recognition model (japanese; japanese_g2.pth)."
+      files:
+        - {url: https://github.com/JaidedAI/EasyOCR/releases/download/v1.3/japanese_g2.zip,
+           sha256: 7b45d23da9b001e296590ed202a45bc1fcaf06ab661f457c463ed502de766fb5, size: 16065475, unpack: zip, to: EasyOcr}
+    easyocr-korean-g2:
+      why: "EasyOCR's korean_g2 recognition model (korean; korean_g2.pth)."
+      files:
+        - {url: https://github.com/JaidedAI/EasyOCR/releases/download/v1.3/korean_g2.zip,
+           sha256: 3cdaad22676723040ceb5c6fe72089d656b3bc1f630889c373ade86f3ab38c2e, size: 14910151, unpack: zip, to: EasyOcr}
+    easyocr-telugu-g2:
+      why: "EasyOCR's telugu_g2 recognition model (telugu; telugu.pth)."
+      files:
+        - {url: https://github.com/JaidedAI/EasyOCR/releases/download/v1.2/telugu.zip,
+           sha256: cbcb5f570dc3cc36e9187f6d407610dadbc0dc88e214757b9182d45043a11d1f, size: 14108882, unpack: zip, to: EasyOcr}
+    easyocr-kannada-g2:
+      why: "EasyOCR's kannada_g2 recognition model (kannada; kannada.pth)."
+      files:
+        - {url: https://github.com/JaidedAI/EasyOCR/releases/download/v1.2/kannada.zip,
+           sha256: 408ef9d7b68b99366d1dafc9b1275db80ed529252c2e1fa1038d4114cb9ef1d2, size: 14105056, unpack: zip, to: EasyOcr}
+    easyocr-cyrillic-g2:
+      why: "EasyOCR's cyrillic_g2 recognition model (cyrillic; cyrillic_g2.pth)."
+      files:
+        - {url: https://github.com/JaidedAI/EasyOCR/releases/download/v1.6.1/cyrillic_g2.zip,
+           sha256: 34060353accfadd4e429f28d392f88cf70c2fc9d2633710a3b00c21412dc627b, size: 14140353, unpack: zip, to: EasyOcr}
+    easyocr-latin-g1:
+      why: "EasyOCR's latin_g1 recognition model (latin; latin.pth)."
+      files:
+        - {url: https://github.com/JaidedAI/EasyOCR/releases/download/pre-v1.1.6/latin.zip,
+           sha256: 4c0b321b26791f13f772b348ca0fa59c7b57a870c391551ef6fec1358315a90b, size: 199830468, unpack: zip, to: EasyOcr}
+    easyocr-zh-tra-g1:
+      why: "EasyOCR's zh_tra_g1 recognition model (chinese_tra; chinese.pth)."
+      files:
+        - {url: https://github.com/JaidedAI/EasyOCR/releases/download/pre-v1.1.6/chinese.zip,
+           sha256: 71cb95f601ce0c062860224ff3e1d2e807d784f2be92bf53ba500bb1736dabd5, size: 209821039, unpack: zip, to: EasyOcr}
+    easyocr-zh-sim-g1:
+      why: "EasyOCR's zh_sim_g1 recognition model (chinese_sim; chinese_sim.pth)."
+      files:
+        - {url: https://github.com/JaidedAI/EasyOCR/releases/download/pre-v1.1.6/chinese_sim.zip,
+           sha256: ee8455f5e5d63949ce1eb8f28492a3db678545ddc3ab502b93e20c3d959e40e6, size: 212359392, unpack: zip, to: EasyOcr}
+    easyocr-japanese-g1:
+      why: "EasyOCR's japanese_g1 recognition model (japanese; japanese.pth)."
+      files:
+        - {url: https://github.com/JaidedAI/EasyOCR/releases/download/pre-v1.1.6/japanese.zip,
+           sha256: c761c73344acc0dd7680372e5813362b42189ad592f343744a3dabe7b2623197, size: 205496062, unpack: zip, to: EasyOcr}
+    easyocr-korean-g1:
+      why: "EasyOCR's korean_g1 recognition model (korean; korean.pth)."
+      files:
+        - {url: https://github.com/JaidedAI/EasyOCR/releases/download/pre-v1.1.6/korean.zip,
+           sha256: 65d0ce8a40a1a231b2bb02a5e310d5fbc0134bc64c7fb4a955b74ed3b3ac0306, size: 202532023, unpack: zip, to: EasyOcr}
+    easyocr-thai-g1:
+      why: "EasyOCR's thai_g1 recognition model (thai; thai.pth)."
+      files:
+        - {url: https://github.com/JaidedAI/EasyOCR/releases/download/pre-v1.1.6/thai.zip,
+           sha256: 4f26ffd98dd28cca89ff6fe0bc761ab865c2b38fabd76a3ce2143d1d88c0d7f1, size: 199881630, unpack: zip, to: EasyOcr}
+    easyocr-devanagari-g1:
+      why: "EasyOCR's devanagari_g1 recognition model (devanagari; devanagari.pth)."
+      files:
+        - {url: https://github.com/JaidedAI/EasyOCR/releases/download/pre-v1.1.6/devanagari.zip,
+           sha256: 462a75e10de1ed1f34fbdc4761ccee341d59664fc46ecb3463f60be4862e01f9, size: 199886824, unpack: zip, to: EasyOcr}
+    easyocr-cyrillic-g1:
+      why: "EasyOCR's cyrillic_g1 recognition model (cyrillic; cyrillic.pth)."
+      files:
+        - {url: https://github.com/JaidedAI/EasyOCR/releases/download/pre-v1.1.6/cyrillic.zip,
+           sha256: 6816d733bcc2563583a0084cc422c29f1136024944e9d148e1eea00bd0704ed9, size: 199879414, unpack: zip, to: EasyOcr}
+    easyocr-arabic-g1:
+      why: "EasyOCR's arabic_g1 recognition model (arabic; arabic.pth)."
+      files:
+        - {url: https://github.com/JaidedAI/EasyOCR/releases/download/pre-v1.1.6/arabic.zip,
+           sha256: 90b08b8e456d435bcdd96141221db5f116ef03ab3efc2d3239cfb24520ad7756, size: 199916962, unpack: zip, to: EasyOcr}
+    easyocr-tamil-g1:
+      why: "EasyOCR's tamil_g1 recognition model (tamil; tamil.pth)."
+      files:
+        - {url: https://github.com/JaidedAI/EasyOCR/releases/download/v1.1.7/tamil.zip,
+           sha256: a6f372175127ab106c620b1d6af184e7075bd629d1e2aa22a88ac05bae68050d, size: 199783937, unpack: zip, to: EasyOcr}
+    easyocr-bengali-g1:
+      why: "EasyOCR's bengali_g1 recognition model (bengali; bengali.pth)."
+      files:
+        - {url: https://github.com/JaidedAI/EasyOCR/releases/download/v1.1.8/bengali.zip,
+           sha256: b9f88f7beef9aa5480c62e9f84c50be82214e5b209d0115465c30175eca4f944, size: 199852959, unpack: zip, to: EasyOcr}
+    tokenizer-sentence-transformers-all-mpnet-base-v2:
+      why: "sentence-transformers/all-mpnet-base-v2's tokenizer: its HybridChunker's chunks counted in that model's tokens."
+      files:
+        - {url: https://huggingface.co/sentence-transformers/all-mpnet-base-v2/resolve/e8c3b32edf5434bc2275fc9bab85f82640a19130/config.json,
+           sha256: d46a3e04ded82bba22528424480697d394eeda6a27484e08c5bb2bdf5906cfa0, size: 571, unpack: file, to: sentence-transformers--all-mpnet-base-v2/config.json}
+        - {url: https://huggingface.co/sentence-transformers/all-mpnet-base-v2/resolve/e8c3b32edf5434bc2275fc9bab85f82640a19130/sentence_bert_config.json,
+           sha256: cabfacded9272091a06ff595a46ef027a76ddf4ac9e77d0fcf11c605748f1667, size: 53, unpack: file, to: sentence-transformers--all-mpnet-base-v2/sentence_bert_config.json}
+        - {url: https://huggingface.co/sentence-transformers/all-mpnet-base-v2/resolve/e8c3b32edf5434bc2275fc9bab85f82640a19130/special_tokens_map.json,
+           sha256: 9ef40e9c160511bf3f46ceb71f1471dafa1e9473d5120bb816c36b2efa75f8ba, size: 239, unpack: file, to: sentence-transformers--all-mpnet-base-v2/special_tokens_map.json}
+        - {url: https://huggingface.co/sentence-transformers/all-mpnet-base-v2/resolve/e8c3b32edf5434bc2275fc9bab85f82640a19130/tokenizer.json,
+           sha256: b8be2c30ba5dd723a6d5ee26d013da103d5408d92ddcb23747622f9e48f1d842, size: 466021, unpack: file, to: sentence-transformers--all-mpnet-base-v2/tokenizer.json}
+        - {url: https://huggingface.co/sentence-transformers/all-mpnet-base-v2/resolve/e8c3b32edf5434bc2275fc9bab85f82640a19130/tokenizer_config.json,
+           sha256: 67f2ff7e223518e729869bb3a70f0caf8368fe549383fc11cfe2dfb42fffc268, size: 363, unpack: file, to: sentence-transformers--all-mpnet-base-v2/tokenizer_config.json}
+        - {url: https://huggingface.co/sentence-transformers/all-mpnet-base-v2/resolve/e8c3b32edf5434bc2275fc9bab85f82640a19130/vocab.txt,
+           sha256: dbd90cb94e2247bd4d4ccaecbf616d2290e66691d7d5e5bb81f063c2d0649ada, size: 231536, unpack: file, to: sentence-transformers--all-mpnet-base-v2/vocab.txt}
+    tokenizer-sentence-transformers-paraphrase-multilingual-minilm-l12-v2:
+      why: "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2's tokenizer: its HybridChunker's chunks counted in that model's tokens."
+      files:
+        - {url: https://huggingface.co/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2/resolve/e8f8c211226b894fcb81acc59f3b34ba3efd5f42/config.json,
+           sha256: 6300193cb75e01cf80c96decef7187dfb33094d97cc1490b7ead6ff134476e4e, size: 645, unpack: file, to: sentence-transformers--paraphrase-multilingual-MiniLM-L12-v2/config.json}
+        - {url: https://huggingface.co/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2/resolve/e8f8c211226b894fcb81acc59f3b34ba3efd5f42/sentence_bert_config.json,
+           sha256: 70f4448f31320443fe3557cacea5abf2dcc4915dda8c80646bec9f3bb0aa5a1f, size: 53, unpack: file, to: sentence-transformers--paraphrase-multilingual-MiniLM-L12-v2/sentence_bert_config.json}
+        - {url: https://huggingface.co/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2/resolve/e8f8c211226b894fcb81acc59f3b34ba3efd5f42/sentencepiece.bpe.model,
+           sha256: cfc8146abe2a0488e9e2a0c56de7952f7c11ab059eca145a0a727afce0db2865, size: 5069051, unpack: file, to: sentence-transformers--paraphrase-multilingual-MiniLM-L12-v2/sentencepiece.bpe.model}
+        - {url: https://huggingface.co/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2/resolve/e8f8c211226b894fcb81acc59f3b34ba3efd5f42/special_tokens_map.json,
+           sha256: 378eb3bf733eb16e65792d7e3fda5b8a4631387ca04d2015199c4d4f22ae554d, size: 239, unpack: file, to: sentence-transformers--paraphrase-multilingual-MiniLM-L12-v2/special_tokens_map.json}
+        - {url: https://huggingface.co/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2/resolve/e8f8c211226b894fcb81acc59f3b34ba3efd5f42/tokenizer.json,
+           sha256: 2c3387be76557bd40970cec13153b3bbf80407865484b209e655e5e4729076b8, size: 9081518, unpack: file, to: sentence-transformers--paraphrase-multilingual-MiniLM-L12-v2/tokenizer.json}
+        - {url: https://huggingface.co/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2/resolve/e8f8c211226b894fcb81acc59f3b34ba3efd5f42/tokenizer_config.json,
+           sha256: 5036ea374ffedd706e3bef33e2e0d6953cb868ef8a490e76e32ba0faa37a6b9b, size: 526, unpack: file, to: sentence-transformers--paraphrase-multilingual-MiniLM-L12-v2/tokenizer_config.json}
+    tokenizer-baai-bge-small-en-v1.5:
+      why: "BAAI/bge-small-en-v1.5's tokenizer: its HybridChunker's chunks counted in that model's tokens."
+      files:
+        - {url: https://huggingface.co/BAAI/bge-small-en-v1.5/resolve/5c38ec7c405ec4b44b94cc5a9bb96e735b38267a/config.json,
+           sha256: 094f8e891b932f2000c92cfc663bac4c62069f5d8af5b5278c4306aef3084750, size: 743, unpack: file, to: BAAI--bge-small-en-v1.5/config.json}
+        - {url: https://huggingface.co/BAAI/bge-small-en-v1.5/resolve/5c38ec7c405ec4b44b94cc5a9bb96e735b38267a/sentence_bert_config.json,
+           sha256: 84e39fda68ccbff05bfa723ae9c0e70e23e2ec373b76e0f8c6e71af72a693cbf, size: 52, unpack: file, to: BAAI--bge-small-en-v1.5/sentence_bert_config.json}
+        - {url: https://huggingface.co/BAAI/bge-small-en-v1.5/resolve/5c38ec7c405ec4b44b94cc5a9bb96e735b38267a/special_tokens_map.json,
+           sha256: b6d346be366a7d1d48332dbc9fdf3bf8960b5d879522b7799ddba59e76237ee3, size: 125, unpack: file, to: BAAI--bge-small-en-v1.5/special_tokens_map.json}
+        - {url: https://huggingface.co/BAAI/bge-small-en-v1.5/resolve/5c38ec7c405ec4b44b94cc5a9bb96e735b38267a/tokenizer.json,
+           sha256: d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66, size: 711396, unpack: file, to: BAAI--bge-small-en-v1.5/tokenizer.json}
+        - {url: https://huggingface.co/BAAI/bge-small-en-v1.5/resolve/5c38ec7c405ec4b44b94cc5a9bb96e735b38267a/tokenizer_config.json,
+           sha256: 9261e7d79b44c8195c1cada2b453e55b00aeb81e907a6664974b4d7776172ab3, size: 366, unpack: file, to: BAAI--bge-small-en-v1.5/tokenizer_config.json}
+        - {url: https://huggingface.co/BAAI/bge-small-en-v1.5/resolve/5c38ec7c405ec4b44b94cc5a9bb96e735b38267a/vocab.txt,
+           sha256: 07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3, size: 231508, unpack: file, to: BAAI--bge-small-en-v1.5/vocab.txt}
+    tokenizer-baai-bge-base-en-v1.5:
+      why: "BAAI/bge-base-en-v1.5's tokenizer: its HybridChunker's chunks counted in that model's tokens."
+      files:
+        - {url: https://huggingface.co/BAAI/bge-base-en-v1.5/resolve/a5beb1e3e68b9ab74eb54cfd186867f64f240e1a/config.json,
+           sha256: bc00af31a4a31b74040d73370aa83b62da34c90b75eb77bfa7db039d90abd591, size: 777, unpack: file, to: BAAI--bge-base-en-v1.5/config.json}
+        - {url: https://huggingface.co/BAAI/bge-base-en-v1.5/resolve/a5beb1e3e68b9ab74eb54cfd186867f64f240e1a/sentence_bert_config.json,
+           sha256: 84e39fda68ccbff05bfa723ae9c0e70e23e2ec373b76e0f8c6e71af72a693cbf, size: 52, unpack: file, to: BAAI--bge-base-en-v1.5/sentence_bert_config.json}
+        - {url: https://huggingface.co/BAAI/bge-base-en-v1.5/resolve/a5beb1e3e68b9ab74eb54cfd186867f64f240e1a/special_tokens_map.json,
+           sha256: b6d346be366a7d1d48332dbc9fdf3bf8960b5d879522b7799ddba59e76237ee3, size: 125, unpack: file, to: BAAI--bge-base-en-v1.5/special_tokens_map.json}
+        - {url: https://huggingface.co/BAAI/bge-base-en-v1.5/resolve/a5beb1e3e68b9ab74eb54cfd186867f64f240e1a/tokenizer.json,
+           sha256: d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66, size: 711396, unpack: file, to: BAAI--bge-base-en-v1.5/tokenizer.json}
+        - {url: https://huggingface.co/BAAI/bge-base-en-v1.5/resolve/a5beb1e3e68b9ab74eb54cfd186867f64f240e1a/tokenizer_config.json,
+           sha256: 9261e7d79b44c8195c1cada2b453e55b00aeb81e907a6664974b4d7776172ab3, size: 366, unpack: file, to: BAAI--bge-base-en-v1.5/tokenizer_config.json}
+        - {url: https://huggingface.co/BAAI/bge-base-en-v1.5/resolve/a5beb1e3e68b9ab74eb54cfd186867f64f240e1a/vocab.txt,
+           sha256: 07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3, size: 231508, unpack: file, to: BAAI--bge-base-en-v1.5/vocab.txt}
+    tokenizer-baai-bge-m3:
+      why: "BAAI/bge-m3's tokenizer: its HybridChunker's chunks counted in that model's tokens."
+      files:
+        - {url: https://huggingface.co/BAAI/bge-m3/resolve/5617a9f61b028005a4858fdac845db406aefb181/config.json,
+           sha256: 26159e7ad065073448460117eb24b7a4572f6f4e78eadff65dc0a11c052449fa, size: 687, unpack: file, to: BAAI--bge-m3/config.json}
+        - {url: https://huggingface.co/BAAI/bge-m3/resolve/5617a9f61b028005a4858fdac845db406aefb181/sentence_bert_config.json,
+           sha256: eb9b44b13c0f52a3b3685c3b1cbdea1ba8b04bea123b98f61610048940776eb1, size: 54, unpack: file, to: BAAI--bge-m3/sentence_bert_config.json}
+        - {url: https://huggingface.co/BAAI/bge-m3/resolve/5617a9f61b028005a4858fdac845db406aefb181/sentencepiece.bpe.model,
+           sha256: cfc8146abe2a0488e9e2a0c56de7952f7c11ab059eca145a0a727afce0db2865, size: 5069051, unpack: file, to: BAAI--bge-m3/sentencepiece.bpe.model}
+        - {url: https://huggingface.co/BAAI/bge-m3/resolve/5617a9f61b028005a4858fdac845db406aefb181/special_tokens_map.json,
+           sha256: 8c785abebea9ae3257b61681b4e6fd8365ceafde980c21970d001e834cf10835, size: 964, unpack: file, to: BAAI--bge-m3/special_tokens_map.json}
+        - {url: https://huggingface.co/BAAI/bge-m3/resolve/5617a9f61b028005a4858fdac845db406aefb181/tokenizer.json,
+           sha256: 21106b6d7dab2952c1d496fb21d5dc9db75c28ed361a05f5020bbba27810dd08, size: 17098108, unpack: file, to: BAAI--bge-m3/tokenizer.json}
+        - {url: https://huggingface.co/BAAI/bge-m3/resolve/5617a9f61b028005a4858fdac845db406aefb181/tokenizer_config.json,
+           sha256: a62b2b6784f990259fddef5f16388693a8043be4f69179e6a5257eeb3f9abac4, size: 444, unpack: file, to: BAAI--bge-m3/tokenizer_config.json}
+    tokenizer-intfloat-multilingual-e5-base:
+      why: "intfloat/multilingual-e5-base's tokenizer: its HybridChunker's chunks counted in that model's tokens."
+      files:
+        - {url: https://huggingface.co/intfloat/multilingual-e5-base/resolve/d128750597153bb5987e10b1c3493a34e5a4502a/config.json,
+           sha256: 9dab198f24c8c0879e481cf7822005d5ecbceedbacb390ffafa594e28d31bac4, size: 694, unpack: file, to: intfloat--multilingual-e5-base/config.json}
+        - {url: https://huggingface.co/intfloat/multilingual-e5-base/resolve/d128750597153bb5987e10b1c3493a34e5a4502a/sentence_bert_config.json,
+           sha256: 948201d8329907aae938fa62f9ceeed53f5694dacc2b87b9f3b78b37ee986529, size: 57, unpack: file, to: intfloat--multilingual-e5-base/sentence_bert_config.json}
+        - {url: https://huggingface.co/intfloat/multilingual-e5-base/resolve/d128750597153bb5987e10b1c3493a34e5a4502a/sentencepiece.bpe.model,
+           sha256: cfc8146abe2a0488e9e2a0c56de7952f7c11ab059eca145a0a727afce0db2865, size: 5069051, unpack: file, to: intfloat--multilingual-e5-base/sentencepiece.bpe.model}
+        - {url: https://huggingface.co/intfloat/multilingual-e5-base/resolve/d128750597153bb5987e10b1c3493a34e5a4502a/special_tokens_map.json,
+           sha256: 06e405a36dfe4b9604f484f6a1e619af1a7f7d09e34a8555eb0b77b66318067f, size: 280, unpack: file, to: intfloat--multilingual-e5-base/special_tokens_map.json}
+        - {url: https://huggingface.co/intfloat/multilingual-e5-base/resolve/d128750597153bb5987e10b1c3493a34e5a4502a/tokenizer.json,
+           sha256: 62c24cdc13d4c9952d63718d6c9fa4c287974249e16b7ade6d5a85e7bbb75626, size: 17082660, unpack: file, to: intfloat--multilingual-e5-base/tokenizer.json}
+        - {url: https://huggingface.co/intfloat/multilingual-e5-base/resolve/d128750597153bb5987e10b1c3493a34e5a4502a/tokenizer_config.json,
+           sha256: efb5c0d09722e5fe59a462cd2a9976ee216d55b037597d997cd3fe833216da15, size: 418, unpack: file, to: intfloat--multilingual-e5-base/tokenizer_config.json}
+    tokenizer-ibm-granite-granite-embedding-125m-english:
+      why: "ibm-granite/granite-embedding-125m-english's tokenizer: its HybridChunker's chunks counted in that model's tokens."
+      files:
+        - {url: https://huggingface.co/ibm-granite/granite-embedding-125m-english/resolve/4ab61ffd423be45cd932b21a7c696063d82bf45f/config.json,
+           sha256: 03a972cfc5b95a0cc78c353b566adf9f28050012e65f0d963eb87ab5c5febc70, size: 720, unpack: file, to: ibm-granite--granite-embedding-125m-english/config.json}
+        - {url: https://huggingface.co/ibm-granite/granite-embedding-125m-english/resolve/4ab61ffd423be45cd932b21a7c696063d82bf45f/sentence_bert_config.json,
+           sha256: ed20daeb5b882c3e1f116ce7b3d53e6643d11063aa9baaa31f5ae91770cfad8f, size: 54, unpack: file, to: ibm-granite--granite-embedding-125m-english/sentence_bert_config.json}
+        - {url: https://huggingface.co/ibm-granite/granite-embedding-125m-english/resolve/4ab61ffd423be45cd932b21a7c696063d82bf45f/special_tokens_map.json,
+           sha256: 8293ae960b0a0852d4d3813118030a1149a3ed9fe37bc2e1e7b3c2e62eb2d4b7, size: 957, unpack: file, to: ibm-granite--granite-embedding-125m-english/special_tokens_map.json}
+        - {url: https://huggingface.co/ibm-granite/granite-embedding-125m-english/resolve/4ab61ffd423be45cd932b21a7c696063d82bf45f/tokenizer.json,
+           sha256: 8f886f015981a7a64053bf0cadccb44b2bd761c3e90856c6fd32adf30d60f365, size: 2108712, unpack: file, to: ibm-granite--granite-embedding-125m-english/tokenizer.json}
+        - {url: https://huggingface.co/ibm-granite/granite-embedding-125m-english/resolve/4ab61ffd423be45cd932b21a7c696063d82bf45f/tokenizer_config.json,
+           sha256: a0d8f05ceb91e0024dadaa15d7bc8adbba60e405232b112162f85d7115198ced, size: 1322, unpack: file, to: ibm-granite--granite-embedding-125m-english/tokenizer_config.json}
+        - {url: https://huggingface.co/ibm-granite/granite-embedding-125m-english/resolve/4ab61ffd423be45cd932b21a7c696063d82bf45f/vocab.json,
+           sha256: ed19656ea1707df69134c4af35c8ceda2cc9860bf2c3495026153a133670ab5e, size: 798293, unpack: file, to: ibm-granite--granite-embedding-125m-english/vocab.json}
+    tokenizer-ibm-granite-granite-embedding-278m-multilingual:
+      why: "ibm-granite/granite-embedding-278m-multilingual's tokenizer: its HybridChunker's chunks counted in that model's tokens."
+      files:
+        - {url: https://huggingface.co/ibm-granite/granite-embedding-278m-multilingual/resolve/a9cb5338491faf32b73dd17b714a31821c021bbf/config.json,
+           sha256: 1a0e6b783e85be5265ab4fa3a92b79c0d5fd733617fe3d3264411cf3e5d13c8e, size: 698, unpack: file, to: ibm-granite--granite-embedding-278m-multilingual/config.json}
+        - {url: https://huggingface.co/ibm-granite/granite-embedding-278m-multilingual/resolve/a9cb5338491faf32b73dd17b714a31821c021bbf/sentence_bert_config.json,
+           sha256: ed20daeb5b882c3e1f116ce7b3d53e6643d11063aa9baaa31f5ae91770cfad8f, size: 54, unpack: file, to: ibm-granite--granite-embedding-278m-multilingual/sentence_bert_config.json}
+        - {url: https://huggingface.co/ibm-granite/granite-embedding-278m-multilingual/resolve/a9cb5338491faf32b73dd17b714a31821c021bbf/sentencepiece.bpe.model,
+           sha256: cfc8146abe2a0488e9e2a0c56de7952f7c11ab059eca145a0a727afce0db2865, size: 5069051, unpack: file, to: ibm-granite--granite-embedding-278m-multilingual/sentencepiece.bpe.model}
+        - {url: https://huggingface.co/ibm-granite/granite-embedding-278m-multilingual/resolve/a9cb5338491faf32b73dd17b714a31821c021bbf/special_tokens_map.json,
+           sha256: 378eb3bf733eb16e65792d7e3fda5b8a4631387ca04d2015199c4d4f22ae554d, size: 239, unpack: file, to: ibm-granite--granite-embedding-278m-multilingual/special_tokens_map.json}
+        - {url: https://huggingface.co/ibm-granite/granite-embedding-278m-multilingual/resolve/a9cb5338491faf32b73dd17b714a31821c021bbf/tokenizer.json,
+           sha256: 2a0d7366dd7780ea36cc42431dd74cd79289b783ab01acd33013fcc96865a8e9, size: 9081351, unpack: file, to: ibm-granite--granite-embedding-278m-multilingual/tokenizer.json}
+        - {url: https://huggingface.co/ibm-granite/granite-embedding-278m-multilingual/resolve/a9cb5338491faf32b73dd17b714a31821c021bbf/tokenizer_config.json,
+           sha256: 0b3223bec744a0e449daf1ece51510681d25c935aaf16373039e836c3d94559e, size: 418, unpack: file, to: ibm-granite--granite-embedding-278m-multilingual/tokenizer_config.json}
+    tokenizer-nomic-ai-nomic-embed-text-v1.5:
+      why: "nomic-ai/nomic-embed-text-v1.5's tokenizer: its HybridChunker's chunks counted in that model's tokens."
+      files:
+        - {url: https://huggingface.co/nomic-ai/nomic-embed-text-v1.5/resolve/e9b6763023c676ca8431644204f50c2b100d9aab/config.json,
+           sha256: 9ab00bd92cee80a569f708140b7b6c1661a65891ff3765b1519e181ba2f2c92b, size: 2538, unpack: file, to: nomic-ai--nomic-embed-text-v1.5/config.json}
+        - {url: https://huggingface.co/nomic-ai/nomic-embed-text-v1.5/resolve/e9b6763023c676ca8431644204f50c2b100d9aab/sentence_bert_config.json,
+           sha256: 9ee3935137f87c9ce6662ae17fe7afb7c9c64744a41247359fd228dc37e627b3, size: 58, unpack: file, to: nomic-ai--nomic-embed-text-v1.5/sentence_bert_config.json}
+        - {url: https://huggingface.co/nomic-ai/nomic-embed-text-v1.5/resolve/e9b6763023c676ca8431644204f50c2b100d9aab/special_tokens_map.json,
+           sha256: 5d5b662e421ea9fac075174bb0688ee0d9431699900b90662acd44b2a350503a, size: 695, unpack: file, to: nomic-ai--nomic-embed-text-v1.5/special_tokens_map.json}
+        - {url: https://huggingface.co/nomic-ai/nomic-embed-text-v1.5/resolve/e9b6763023c676ca8431644204f50c2b100d9aab/tokenizer.json,
+           sha256: d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66, size: 711396, unpack: file, to: nomic-ai--nomic-embed-text-v1.5/tokenizer.json}
+        - {url: https://huggingface.co/nomic-ai/nomic-embed-text-v1.5/resolve/e9b6763023c676ca8431644204f50c2b100d9aab/tokenizer_config.json,
+           sha256: d7e0000bcc80134debd2222220427e6bf5fa20a669f40a0d0d1409cc18e0a9bc, size: 1191, unpack: file, to: nomic-ai--nomic-embed-text-v1.5/tokenizer_config.json}
+        - {url: https://huggingface.co/nomic-ai/nomic-embed-text-v1.5/resolve/e9b6763023c676ca8431644204f50c2b100d9aab/vocab.txt,
+           sha256: 07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3, size: 231508, unpack: file, to: nomic-ai--nomic-embed-text-v1.5/vocab.txt}
+    tokenizer-qwen-qwen3-embedding-0.6b:
+      why: "Qwen/Qwen3-Embedding-0.6B's tokenizer: its HybridChunker's chunks counted in that model's tokens."
+      files:
+        - {url: https://huggingface.co/Qwen/Qwen3-Embedding-0.6B/resolve/97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3/config.json,
+           sha256: b5bf1f51fc45be473a54718cef92448d90a1be001bf9b9a44b8c7f10a19feaa9, size: 727, unpack: file, to: Qwen--Qwen3-Embedding-0.6B/config.json}
+        - {url: https://huggingface.co/Qwen/Qwen3-Embedding-0.6B/resolve/97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3/merges.txt,
+           sha256: 8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5, size: 1671853, unpack: file, to: Qwen--Qwen3-Embedding-0.6B/merges.txt}
+        - {url: https://huggingface.co/Qwen/Qwen3-Embedding-0.6B/resolve/97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3/tokenizer.json,
+           sha256: def76fb086971c7867b829c23a26261e38d9d74e02139253b38aeb9df8b4b50a, size: 11423705, unpack: file, to: Qwen--Qwen3-Embedding-0.6B/tokenizer.json}
+        - {url: https://huggingface.co/Qwen/Qwen3-Embedding-0.6B/resolve/97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3/tokenizer_config.json,
+           sha256: 253153d0738ceb4c668d2eff957714dd2bea0b56de772a9fdccd96cbf517e6a0, size: 9706, unpack: file, to: Qwen--Qwen3-Embedding-0.6B/tokenizer_config.json}
+        - {url: https://huggingface.co/Qwen/Qwen3-Embedding-0.6B/resolve/97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3/vocab.json,
+           sha256: ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910, size: 2776833, unpack: file, to: Qwen--Qwen3-Embedding-0.6B/vocab.json}
+    tokenizer-mixedbread-ai-mxbai-embed-large-v1:
+      why: "mixedbread-ai/mxbai-embed-large-v1's tokenizer: its HybridChunker's chunks counted in that model's tokens."
+      files:
+        - {url: https://huggingface.co/mixedbread-ai/mxbai-embed-large-v1/resolve/b33106f585b9ce46904ad7443a3b52b7a63e231c/config.json,
+           sha256: ce13f118fc183c005236901d2662ced752de632ebb161e6af800aadda2d176f7, size: 677, unpack: file, to: mixedbread-ai--mxbai-embed-large-v1/config.json}
+        - {url: https://huggingface.co/mixedbread-ai/mxbai-embed-large-v1/resolve/b33106f585b9ce46904ad7443a3b52b7a63e231c/sentence_bert_config.json,
+           sha256: ec8e29d6dcb61b611b7d3fdd2982c4524e6ad985959fa7194eacfb655a8d0d51, size: 53, unpack: file, to: mixedbread-ai--mxbai-embed-large-v1/sentence_bert_config.json}
+        - {url: https://huggingface.co/mixedbread-ai/mxbai-embed-large-v1/resolve/b33106f585b9ce46904ad7443a3b52b7a63e231c/special_tokens_map.json,
+           sha256: 5d5b662e421ea9fac075174bb0688ee0d9431699900b90662acd44b2a350503a, size: 695, unpack: file, to: mixedbread-ai--mxbai-embed-large-v1/special_tokens_map.json}
+        - {url: https://huggingface.co/mixedbread-ai/mxbai-embed-large-v1/resolve/b33106f585b9ce46904ad7443a3b52b7a63e231c/tokenizer.json,
+           sha256: d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66, size: 711396, unpack: file, to: mixedbread-ai--mxbai-embed-large-v1/tokenizer.json}
+        - {url: https://huggingface.co/mixedbread-ai/mxbai-embed-large-v1/resolve/b33106f585b9ce46904ad7443a3b52b7a63e231c/tokenizer_config.json,
+           sha256: 0b29c7bfc889e53b36d9dd3e686dd4300f6525110eaa98c76a5dafceb2029f53, size: 1242, unpack: file, to: mixedbread-ai--mxbai-embed-large-v1/tokenizer_config.json}
+        - {url: https://huggingface.co/mixedbread-ai/mxbai-embed-large-v1/resolve/b33106f585b9ce46904ad7443a3b52b7a63e231c/vocab.txt,
+           sha256: 07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3, size: 231508, unpack: file, to: mixedbread-ai--mxbai-embed-large-v1/vocab.txt}
+    whisper-distil-small-en:
+      why: "Distil-Whisper small.en: faster English speech recognition (its OpenAI-format checkpoint)."
+      files:
+        - {url: https://huggingface.co/distil-whisper/distil-small.en/resolve/9e4a67ca4569c30be43a3fe7fba1621e504f0093/original-model.bin,
+           sha256: 2935bcbfe2eb807e3c8cc1817054d814ca342e7872d4a8e5ad700fcdcdf353de, size: 332355241, unpack: file, to: models--distil-whisper--distil-small.en/snapshots/9e4a67ca4569c30be43a3fe7fba1621e504f0093/original-model.bin}
+    whisper-distil-medium-en:
+      why: "Distil-Whisper medium.en: faster English speech recognition (its OpenAI-format checkpoint)."
+      files:
+        - {url: https://huggingface.co/distil-whisper/distil-medium.en/resolve/6e61418885eaf4d5cc9f64e508e80ac5b4c052b7/original-model.bin,
+           sha256: 01e13e93f66fb9f17e8cd766743fa1dc13f3edd3f81eba351dbb07829619fc94, size: 788886556, unpack: file, to: models--distil-whisper--distil-medium.en/snapshots/6e61418885eaf4d5cc9f64e508e80ac5b4c052b7/original-model.bin}
+    whisper-distil-large-v3:
+      why: "Distil-Whisper large-v3: faster English speech recognition (its OpenAI-format checkpoint)."
+      files:
+        - {url: https://huggingface.co/distil-whisper/distil-large-v3-openai/resolve/81941037893cb90dc82af45bc5dc5146ab0a818f/model.bin,
+           sha256: ff5050591661f0a8869064b420bfb3b20d9ff296da90f8e39e19e20b3ebf1ade, size: 1512981781, unpack: file, to: models--distil-whisper--distil-large-v3-openai/snapshots/81941037893cb90dc82af45bc5dc5146ab0a818f/model.bin}
+    whisper-distil-large-v3-5:
+      why: "Distil-Whisper large-v3.5: faster English speech recognition (its OpenAI-format checkpoint)."
+      files:
+        - {url: https://huggingface.co/distil-whisper/distil-large-v3.5-openai/resolve/24c117e115e74a9979c49f65cff75c5552dc3652/model.bin,
+           sha256: b3fd9399ec70a26c0aa26d543158aef7e8f3afe2b64455361281b63eca2b1979, size: 1513002965, unpack: file, to: models--distil-whisper--distil-large-v3.5-openai/snapshots/24c117e115e74a9979c49f65cff75c5552dc3652/model.bin}
+    whisper-tiny-transformers:
+      why: "Whisper tiny on Transformers (openai/whisper-tiny)."
+      files:
+        - {url: https://huggingface.co/openai/whisper-tiny/resolve/169d4a4341b33bc18d8881c4b69c2e104e1cc0af/added_tokens.json,
+           sha256: 9715fd2243b6f06a5858b5e32950d2853f73dd5bc201aafcf76f5082a2d8acd1, size: 34604, unpack: file, to: openai--whisper-tiny/added_tokens.json}
+        - {url: https://huggingface.co/openai/whisper-tiny/resolve/169d4a4341b33bc18d8881c4b69c2e104e1cc0af/config.json,
+           sha256: ffdccec4f3211f4c63310f2b7098f309fe70f3952cedc5e4d11e43f5b2379b98, size: 1983, unpack: file, to: openai--whisper-tiny/config.json}
+        - {url: https://huggingface.co/openai/whisper-tiny/resolve/169d4a4341b33bc18d8881c4b69c2e104e1cc0af/generation_config.json,
+           sha256: a5d5325911f16e74001a72fa13d6e208eee51548f994646de1f4b4cc8b35b512, size: 3747, unpack: file, to: openai--whisper-tiny/generation_config.json}
+        - {url: https://huggingface.co/openai/whisper-tiny/resolve/169d4a4341b33bc18d8881c4b69c2e104e1cc0af/merges.txt,
+           sha256: 2df2990a395e35e8dfbc7511e08c12d56018d8d04691e0133e5d63b21e154dc6, size: 493869, unpack: file, to: openai--whisper-tiny/merges.txt}
+        - {url: https://huggingface.co/openai/whisper-tiny/resolve/169d4a4341b33bc18d8881c4b69c2e104e1cc0af/model.safetensors,
+           sha256: 7ebd0e69e78190ffe1438491fa05cc1f5c1aa3a4c4db3bc1723adbb551ea2395, size: 151061672, unpack: file, to: openai--whisper-tiny/model.safetensors}
+        - {url: https://huggingface.co/openai/whisper-tiny/resolve/169d4a4341b33bc18d8881c4b69c2e104e1cc0af/normalizer.json,
+           sha256: bf1c507dc8724ca9cf9903640dacfb69dae2f00edee4f21ceba106a7392f26dd, size: 52666, unpack: file, to: openai--whisper-tiny/normalizer.json}
+        - {url: https://huggingface.co/openai/whisper-tiny/resolve/169d4a4341b33bc18d8881c4b69c2e104e1cc0af/preprocessor_config.json,
+           sha256: 9b5cd03a36fbb8a627c64d98a5b5b126ead95a77720723944487311f0110b666, size: 184990, unpack: file, to: openai--whisper-tiny/preprocessor_config.json}
+        - {url: https://huggingface.co/openai/whisper-tiny/resolve/169d4a4341b33bc18d8881c4b69c2e104e1cc0af/special_tokens_map.json,
+           sha256: e67ae3a0aaa99abcd9f187138e12db1f65c16a14761c50ef10eef2c174a7a691, size: 2194, unpack: file, to: openai--whisper-tiny/special_tokens_map.json}
+        - {url: https://huggingface.co/openai/whisper-tiny/resolve/169d4a4341b33bc18d8881c4b69c2e104e1cc0af/tokenizer.json,
+           sha256: 27fc476bfe7f17299480be2273fc0608e4d5a99aba2ab5dec5374b4482d1a566, size: 2480466, unpack: file, to: openai--whisper-tiny/tokenizer.json}
+        - {url: https://huggingface.co/openai/whisper-tiny/resolve/169d4a4341b33bc18d8881c4b69c2e104e1cc0af/tokenizer_config.json,
+           sha256: 2a4c4281cf9f51ac6ccc406fdc711a087afe6530f671fa7b80953edc498275ce, size: 282683, unpack: file, to: openai--whisper-tiny/tokenizer_config.json}
+        - {url: https://huggingface.co/openai/whisper-tiny/resolve/169d4a4341b33bc18d8881c4b69c2e104e1cc0af/vocab.json,
+           sha256: 8f680bba319e01a653d2e8a5dbc17a9157179e0576e6ce74ce0c06356c6e24f9, size: 835550, unpack: file, to: openai--whisper-tiny/vocab.json}
+    whisper-base-transformers:
+      why: "Whisper base on Transformers (openai/whisper-base)."
+      files:
+        - {url: https://huggingface.co/openai/whisper-base/resolve/e37978b90ca9030d5170a5c07aadb050351a65bb/added_tokens.json,
+           sha256: 9715fd2243b6f06a5858b5e32950d2853f73dd5bc201aafcf76f5082a2d8acd1, size: 34604, unpack: file, to: openai--whisper-base/added_tokens.json}
+        - {url: https://huggingface.co/openai/whisper-base/resolve/e37978b90ca9030d5170a5c07aadb050351a65bb/config.json,
+           sha256: a153c53883a6799b6f056b4a8d1a515c9926d03994682ba88a7616618d7da0c1, size: 1983, unpack: file, to: openai--whisper-base/config.json}
+        - {url: https://huggingface.co/openai/whisper-base/resolve/e37978b90ca9030d5170a5c07aadb050351a65bb/generation_config.json,
+           sha256: 444b3f636d2fff89dd9ecf549e2a085b61f7ff0fa0246d4628bac6a3b8cc9ba4, size: 3807, unpack: file, to: openai--whisper-base/generation_config.json}
+        - {url: https://huggingface.co/openai/whisper-base/resolve/e37978b90ca9030d5170a5c07aadb050351a65bb/merges.txt,
+           sha256: 2df2990a395e35e8dfbc7511e08c12d56018d8d04691e0133e5d63b21e154dc6, size: 493869, unpack: file, to: openai--whisper-base/merges.txt}
+        - {url: https://huggingface.co/openai/whisper-base/resolve/e37978b90ca9030d5170a5c07aadb050351a65bb/model.safetensors,
+           sha256: 07cadb9f25677c8d50df603e66a98fbd842cce45047139baeb16e6219a1e807b, size: 290403936, unpack: file, to: openai--whisper-base/model.safetensors}
+        - {url: https://huggingface.co/openai/whisper-base/resolve/e37978b90ca9030d5170a5c07aadb050351a65bb/normalizer.json,
+           sha256: bf1c507dc8724ca9cf9903640dacfb69dae2f00edee4f21ceba106a7392f26dd, size: 52666, unpack: file, to: openai--whisper-base/normalizer.json}
+        - {url: https://huggingface.co/openai/whisper-base/resolve/e37978b90ca9030d5170a5c07aadb050351a65bb/preprocessor_config.json,
+           sha256: 9b5cd03a36fbb8a627c64d98a5b5b126ead95a77720723944487311f0110b666, size: 184990, unpack: file, to: openai--whisper-base/preprocessor_config.json}
+        - {url: https://huggingface.co/openai/whisper-base/resolve/e37978b90ca9030d5170a5c07aadb050351a65bb/special_tokens_map.json,
+           sha256: e67ae3a0aaa99abcd9f187138e12db1f65c16a14761c50ef10eef2c174a7a691, size: 2194, unpack: file, to: openai--whisper-base/special_tokens_map.json}
+        - {url: https://huggingface.co/openai/whisper-base/resolve/e37978b90ca9030d5170a5c07aadb050351a65bb/tokenizer.json,
+           sha256: 27fc476bfe7f17299480be2273fc0608e4d5a99aba2ab5dec5374b4482d1a566, size: 2480466, unpack: file, to: openai--whisper-base/tokenizer.json}
+        - {url: https://huggingface.co/openai/whisper-base/resolve/e37978b90ca9030d5170a5c07aadb050351a65bb/tokenizer_config.json,
+           sha256: 2a4c4281cf9f51ac6ccc406fdc711a087afe6530f671fa7b80953edc498275ce, size: 282683, unpack: file, to: openai--whisper-base/tokenizer_config.json}
+        - {url: https://huggingface.co/openai/whisper-base/resolve/e37978b90ca9030d5170a5c07aadb050351a65bb/vocab.json,
+           sha256: 8f680bba319e01a653d2e8a5dbc17a9157179e0576e6ce74ce0c06356c6e24f9, size: 835550, unpack: file, to: openai--whisper-base/vocab.json}
+    whisper-small-transformers:
+      why: "Whisper small on Transformers (openai/whisper-small)."
+      files:
+        - {url: https://huggingface.co/openai/whisper-small/resolve/973afd24965f72e36ca33b3055d56a652f456b4d/added_tokens.json,
+           sha256: 9715fd2243b6f06a5858b5e32950d2853f73dd5bc201aafcf76f5082a2d8acd1, size: 34604, unpack: file, to: openai--whisper-small/added_tokens.json}
+        - {url: https://huggingface.co/openai/whisper-small/resolve/973afd24965f72e36ca33b3055d56a652f456b4d/config.json,
+           sha256: e6a2b489da1b5aed65a8eb8d1e7466fa867ad5643a8bc138ba708bd56b2875c4, size: 1967, unpack: file, to: openai--whisper-small/config.json}
+        - {url: https://huggingface.co/openai/whisper-small/resolve/973afd24965f72e36ca33b3055d56a652f456b4d/generation_config.json,
+           sha256: 71565b8ef50d0bf7a1193ed4bbed195b94e70c18894d81bba2f1233dcec3ab53, size: 3868, unpack: file, to: openai--whisper-small/generation_config.json}
+        - {url: https://huggingface.co/openai/whisper-small/resolve/973afd24965f72e36ca33b3055d56a652f456b4d/merges.txt,
+           sha256: 2df2990a395e35e8dfbc7511e08c12d56018d8d04691e0133e5d63b21e154dc6, size: 493869, unpack: file, to: openai--whisper-small/merges.txt}
+        - {url: https://huggingface.co/openai/whisper-small/resolve/973afd24965f72e36ca33b3055d56a652f456b4d/model.safetensors,
+           sha256: 1d7734884874f1a1513ed9aa760a4f8e97aaa02fd6d93a3a85d27b2ae9ca596b, size: 966995080, unpack: file, to: openai--whisper-small/model.safetensors}
+        - {url: https://huggingface.co/openai/whisper-small/resolve/973afd24965f72e36ca33b3055d56a652f456b4d/normalizer.json,
+           sha256: bf1c507dc8724ca9cf9903640dacfb69dae2f00edee4f21ceba106a7392f26dd, size: 52666, unpack: file, to: openai--whisper-small/normalizer.json}
+        - {url: https://huggingface.co/openai/whisper-small/resolve/973afd24965f72e36ca33b3055d56a652f456b4d/preprocessor_config.json,
+           sha256: 9b5cd03a36fbb8a627c64d98a5b5b126ead95a77720723944487311f0110b666, size: 184990, unpack: file, to: openai--whisper-small/preprocessor_config.json}
+        - {url: https://huggingface.co/openai/whisper-small/resolve/973afd24965f72e36ca33b3055d56a652f456b4d/special_tokens_map.json,
+           sha256: e67ae3a0aaa99abcd9f187138e12db1f65c16a14761c50ef10eef2c174a7a691, size: 2194, unpack: file, to: openai--whisper-small/special_tokens_map.json}
+        - {url: https://huggingface.co/openai/whisper-small/resolve/973afd24965f72e36ca33b3055d56a652f456b4d/tokenizer.json,
+           sha256: 27fc476bfe7f17299480be2273fc0608e4d5a99aba2ab5dec5374b4482d1a566, size: 2480466, unpack: file, to: openai--whisper-small/tokenizer.json}
+        - {url: https://huggingface.co/openai/whisper-small/resolve/973afd24965f72e36ca33b3055d56a652f456b4d/tokenizer_config.json,
+           sha256: 2a4c4281cf9f51ac6ccc406fdc711a087afe6530f671fa7b80953edc498275ce, size: 282683, unpack: file, to: openai--whisper-small/tokenizer_config.json}
+        - {url: https://huggingface.co/openai/whisper-small/resolve/973afd24965f72e36ca33b3055d56a652f456b4d/vocab.json,
+           sha256: 8f680bba319e01a653d2e8a5dbc17a9157179e0576e6ce74ce0c06356c6e24f9, size: 835550, unpack: file, to: openai--whisper-small/vocab.json}
+    whisper-medium-transformers:
+      why: "Whisper medium on Transformers (openai/whisper-medium)."
+      files:
+        - {url: https://huggingface.co/openai/whisper-medium/resolve/abdf7c39ab9d0397620ccaea8974cc764cd0953e/added_tokens.json,
+           sha256: 9715fd2243b6f06a5858b5e32950d2853f73dd5bc201aafcf76f5082a2d8acd1, size: 34604, unpack: file, to: openai--whisper-medium/added_tokens.json}
+        - {url: https://huggingface.co/openai/whisper-medium/resolve/abdf7c39ab9d0397620ccaea8974cc764cd0953e/config.json,
+           sha256: 18706810eb740d1dc54d1db181358d5f8578600d0f449e51dfd4798c0223a1f5, size: 1991, unpack: file, to: openai--whisper-medium/config.json}
+        - {url: https://huggingface.co/openai/whisper-medium/resolve/abdf7c39ab9d0397620ccaea8974cc764cd0953e/generation_config.json,
+           sha256: 503290bc2da3923915d96a96ab96ddaa76e7ea18fbd4c5c1822a2947c82c86db, size: 3755, unpack: file, to: openai--whisper-medium/generation_config.json}
+        - {url: https://huggingface.co/openai/whisper-medium/resolve/abdf7c39ab9d0397620ccaea8974cc764cd0953e/merges.txt,
+           sha256: 2df2990a395e35e8dfbc7511e08c12d56018d8d04691e0133e5d63b21e154dc6, size: 493869, unpack: file, to: openai--whisper-medium/merges.txt}
+        - {url: https://huggingface.co/openai/whisper-medium/resolve/abdf7c39ab9d0397620ccaea8974cc764cd0953e/model.safetensors,
+           sha256: 62f73550fa6db24b0c6f6c5962bd0dae80fa644e93cde9cd9c3792971b47fd28, size: 3055544304, unpack: file, to: openai--whisper-medium/model.safetensors}
+        - {url: https://huggingface.co/openai/whisper-medium/resolve/abdf7c39ab9d0397620ccaea8974cc764cd0953e/normalizer.json,
+           sha256: bf1c507dc8724ca9cf9903640dacfb69dae2f00edee4f21ceba106a7392f26dd, size: 52666, unpack: file, to: openai--whisper-medium/normalizer.json}
+        - {url: https://huggingface.co/openai/whisper-medium/resolve/abdf7c39ab9d0397620ccaea8974cc764cd0953e/preprocessor_config.json,
+           sha256: 9b5cd03a36fbb8a627c64d98a5b5b126ead95a77720723944487311f0110b666, size: 184990, unpack: file, to: openai--whisper-medium/preprocessor_config.json}
+        - {url: https://huggingface.co/openai/whisper-medium/resolve/abdf7c39ab9d0397620ccaea8974cc764cd0953e/special_tokens_map.json,
+           sha256: e67ae3a0aaa99abcd9f187138e12db1f65c16a14761c50ef10eef2c174a7a691, size: 2194, unpack: file, to: openai--whisper-medium/special_tokens_map.json}
+        - {url: https://huggingface.co/openai/whisper-medium/resolve/abdf7c39ab9d0397620ccaea8974cc764cd0953e/tokenizer.json,
+           sha256: 27fc476bfe7f17299480be2273fc0608e4d5a99aba2ab5dec5374b4482d1a566, size: 2480466, unpack: file, to: openai--whisper-medium/tokenizer.json}
+        - {url: https://huggingface.co/openai/whisper-medium/resolve/abdf7c39ab9d0397620ccaea8974cc764cd0953e/tokenizer_config.json,
+           sha256: 2a4c4281cf9f51ac6ccc406fdc711a087afe6530f671fa7b80953edc498275ce, size: 282683, unpack: file, to: openai--whisper-medium/tokenizer_config.json}
+        - {url: https://huggingface.co/openai/whisper-medium/resolve/abdf7c39ab9d0397620ccaea8974cc764cd0953e/vocab.json,
+           sha256: 8f680bba319e01a653d2e8a5dbc17a9157179e0576e6ce74ce0c06356c6e24f9, size: 835550, unpack: file, to: openai--whisper-medium/vocab.json}
+    whisper-large-transformers:
+      why: "Whisper large on Transformers (openai/whisper-large)."
+      files:
+        - {url: https://huggingface.co/openai/whisper-large/resolve/4ef9b41f0d4fe232daafdb5f76bb1dd8b23e01d7/added_tokens.json,
+           sha256: 9715fd2243b6f06a5858b5e32950d2853f73dd5bc201aafcf76f5082a2d8acd1, size: 34604, unpack: file, to: openai--whisper-large/added_tokens.json}
+        - {url: https://huggingface.co/openai/whisper-large/resolve/4ef9b41f0d4fe232daafdb5f76bb1dd8b23e01d7/config.json,
+           sha256: 7ba51d4053353de552297946df1692c1179a1fffd2ebf40c8a1f608fd2b9e97a, size: 1990, unpack: file, to: openai--whisper-large/config.json}
+        - {url: https://huggingface.co/openai/whisper-large/resolve/4ef9b41f0d4fe232daafdb5f76bb1dd8b23e01d7/generation_config.json,
+           sha256: 98d27db1dd795a89554115cd2ce9df84076b2df04e463d9ae387a9c12b5e4555, size: 3850, unpack: file, to: openai--whisper-large/generation_config.json}
+        - {url: https://huggingface.co/openai/whisper-large/resolve/4ef9b41f0d4fe232daafdb5f76bb1dd8b23e01d7/merges.txt,
+           sha256: 2df2990a395e35e8dfbc7511e08c12d56018d8d04691e0133e5d63b21e154dc6, size: 493869, unpack: file, to: openai--whisper-large/merges.txt}
+        - {url: https://huggingface.co/openai/whisper-large/resolve/4ef9b41f0d4fe232daafdb5f76bb1dd8b23e01d7/model.safetensors,
+           sha256: 27d753181b54178da228555dbc57fe639f6624ca470d83d35e500b22df0ab7e6, size: 6173370152, unpack: file, to: openai--whisper-large/model.safetensors}
+        - {url: https://huggingface.co/openai/whisper-large/resolve/4ef9b41f0d4fe232daafdb5f76bb1dd8b23e01d7/normalizer.json,
+           sha256: bf1c507dc8724ca9cf9903640dacfb69dae2f00edee4f21ceba106a7392f26dd, size: 52666, unpack: file, to: openai--whisper-large/normalizer.json}
+        - {url: https://huggingface.co/openai/whisper-large/resolve/4ef9b41f0d4fe232daafdb5f76bb1dd8b23e01d7/preprocessor_config.json,
+           sha256: 9b5cd03a36fbb8a627c64d98a5b5b126ead95a77720723944487311f0110b666, size: 184990, unpack: file, to: openai--whisper-large/preprocessor_config.json}
+        - {url: https://huggingface.co/openai/whisper-large/resolve/4ef9b41f0d4fe232daafdb5f76bb1dd8b23e01d7/special_tokens_map.json,
+           sha256: e67ae3a0aaa99abcd9f187138e12db1f65c16a14761c50ef10eef2c174a7a691, size: 2194, unpack: file, to: openai--whisper-large/special_tokens_map.json}
+        - {url: https://huggingface.co/openai/whisper-large/resolve/4ef9b41f0d4fe232daafdb5f76bb1dd8b23e01d7/tokenizer.json,
+           sha256: 27fc476bfe7f17299480be2273fc0608e4d5a99aba2ab5dec5374b4482d1a566, size: 2480466, unpack: file, to: openai--whisper-large/tokenizer.json}
+        - {url: https://huggingface.co/openai/whisper-large/resolve/4ef9b41f0d4fe232daafdb5f76bb1dd8b23e01d7/tokenizer_config.json,
+           sha256: 2a4c4281cf9f51ac6ccc406fdc711a087afe6530f671fa7b80953edc498275ce, size: 282683, unpack: file, to: openai--whisper-large/tokenizer_config.json}
+        - {url: https://huggingface.co/openai/whisper-large/resolve/4ef9b41f0d4fe232daafdb5f76bb1dd8b23e01d7/vocab.json,
+           sha256: 8f680bba319e01a653d2e8a5dbc17a9157179e0576e6ce74ce0c06356c6e24f9, size: 835550, unpack: file, to: openai--whisper-large/vocab.json}
+    whisper-turbo-transformers:
+      why: "Whisper large-v3-turbo on Transformers (openai/whisper-large-v3-turbo)."
+      files:
+        - {url: https://huggingface.co/openai/whisper-large-v3-turbo/resolve/41f01f3fe87f28c78e2fbf8b568835947dd65ed9/added_tokens.json,
+           sha256: 3c51f66c4c21f9e126970078f11ae77a78c74aee8df606ee9daba86e467108e0, size: 34648, unpack: file, to: openai--whisper-large-v3-turbo/added_tokens.json}
+        - {url: https://huggingface.co/openai/whisper-large-v3-turbo/resolve/41f01f3fe87f28c78e2fbf8b568835947dd65ed9/config.json,
+           sha256: c5b526b3e3cd64cd8940dabb45e8ba726629e22d8ed389c29b552f9140daf04a, size: 1256, unpack: file, to: openai--whisper-large-v3-turbo/config.json}
+        - {url: https://huggingface.co/openai/whisper-large-v3-turbo/resolve/41f01f3fe87f28c78e2fbf8b568835947dd65ed9/generation_config.json,
+           sha256: cce11bfe3aaa6ae9e072ea2637caaec8795e68d9b67e655a5af16ee509681a4c, size: 3772, unpack: file, to: openai--whisper-large-v3-turbo/generation_config.json}
+        - {url: https://huggingface.co/openai/whisper-large-v3-turbo/resolve/41f01f3fe87f28c78e2fbf8b568835947dd65ed9/merges.txt,
+           sha256: 2df2990a395e35e8dfbc7511e08c12d56018d8d04691e0133e5d63b21e154dc6, size: 493869, unpack: file, to: openai--whisper-large-v3-turbo/merges.txt}
+        - {url: https://huggingface.co/openai/whisper-large-v3-turbo/resolve/41f01f3fe87f28c78e2fbf8b568835947dd65ed9/model.safetensors,
+           sha256: 542566a422ae4f3fd23f1ba11add198fca01bbf82e66e6a2857b3f608b1eb9d1, size: 1617824864, unpack: file, to: openai--whisper-large-v3-turbo/model.safetensors}
+        - {url: https://huggingface.co/openai/whisper-large-v3-turbo/resolve/41f01f3fe87f28c78e2fbf8b568835947dd65ed9/normalizer.json,
+           sha256: bf1c507dc8724ca9cf9903640dacfb69dae2f00edee4f21ceba106a7392f26dd, size: 52666, unpack: file, to: openai--whisper-large-v3-turbo/normalizer.json}
+        - {url: https://huggingface.co/openai/whisper-large-v3-turbo/resolve/41f01f3fe87f28c78e2fbf8b568835947dd65ed9/preprocessor_config.json,
+           sha256: 7ccc62c6f2765af1f3b46c00c9b5894426835a05021c8b9c01eecb6dfb542711, size: 340, unpack: file, to: openai--whisper-large-v3-turbo/preprocessor_config.json}
+        - {url: https://huggingface.co/openai/whisper-large-v3-turbo/resolve/41f01f3fe87f28c78e2fbf8b568835947dd65ed9/special_tokens_map.json,
+           sha256: baea4ea09372eb4fca86b4e4346139fd73cb807d5087e9de0948e971739c3e74, size: 2186, unpack: file, to: openai--whisper-large-v3-turbo/special_tokens_map.json}
+        - {url: https://huggingface.co/openai/whisper-large-v3-turbo/resolve/41f01f3fe87f28c78e2fbf8b568835947dd65ed9/tokenizer.json,
+           sha256: 297b13372ac43916285644fb9687add3cc62ee2a1adb60da3dc25cc94c1871fd, size: 2710337, unpack: file, to: openai--whisper-large-v3-turbo/tokenizer.json}
+        - {url: https://huggingface.co/openai/whisper-large-v3-turbo/resolve/41f01f3fe87f28c78e2fbf8b568835947dd65ed9/tokenizer_config.json,
+           sha256: 844b642c73a91359722f47b35705f7174686df33d252695d8572cf9ac03a6389, size: 282843, unpack: file, to: openai--whisper-large-v3-turbo/tokenizer_config.json}
+        - {url: https://huggingface.co/openai/whisper-large-v3-turbo/resolve/41f01f3fe87f28c78e2fbf8b568835947dd65ed9/vocab.json,
+           sha256: e2aa043ef015641d363d8288e7c241c85e36a5c761fb303598e0710233344387, size: 1036558, unpack: file, to: openai--whisper-large-v3-turbo/vocab.json}
+    granite-4-0-1b-speech:
+      why: "Granite 4.0 1B Speech (IBM): multilingual speech recognition on Transformers."
+      files:
+        - {url: https://huggingface.co/ibm-granite/granite-4.0-1b-speech/resolve/bd87ab862416353633ea431fe49b1614003623c5/added_tokens.json,
+           sha256: b4956ad3505e979f2f25cc2e2be2163d8e23730f854b6c5a14ed106f3dd90549, size: 26, unpack: file, to: ibm-granite--granite-4.0-1b-speech/added_tokens.json}
+        - {url: https://huggingface.co/ibm-granite/granite-4.0-1b-speech/resolve/bd87ab862416353633ea431fe49b1614003623c5/chat_template.jinja,
+           sha256: e3219da52634178f68696475ea4518ade9d1b5c9a71b825f28312b73afc432c0, size: 193, unpack: file, to: ibm-granite--granite-4.0-1b-speech/chat_template.jinja}
+        - {url: https://huggingface.co/ibm-granite/granite-4.0-1b-speech/resolve/bd87ab862416353633ea431fe49b1614003623c5/config.json,
+           sha256: 28f340731fbd08cec8f89586682f73d9df4c23e6a7cfd7edc02ba12ae913261e, size: 2324, unpack: file, to: ibm-granite--granite-4.0-1b-speech/config.json}
+        - {url: https://huggingface.co/ibm-granite/granite-4.0-1b-speech/resolve/bd87ab862416353633ea431fe49b1614003623c5/merges.txt,
+           sha256: b6fe424e334903f7fb84d3a106d9730455f4744b9fe3c21ee136d97a00e72502, size: 916646, unpack: file, to: ibm-granite--granite-4.0-1b-speech/merges.txt}
+        - {url: https://huggingface.co/ibm-granite/granite-4.0-1b-speech/resolve/bd87ab862416353633ea431fe49b1614003623c5/model-00001-of-00003.safetensors,
+           sha256: 2ed1c8a94a3ea0bebc3faa93490cc1b5543ed0d33e345c26f4b0ca878ad12f8e, size: 2143518808, unpack: file, to: ibm-granite--granite-4.0-1b-speech/model-00001-of-00003.safetensors}
+        - {url: https://huggingface.co/ibm-granite/granite-4.0-1b-speech/resolve/bd87ab862416353633ea431fe49b1614003623c5/model-00002-of-00003.safetensors,
+           sha256: cbc16c9712d1174fa77dcfba36b6bfa32961ec6c713d9494fce8d61b657809be, size: 2143963456, unpack: file, to: ibm-granite--granite-4.0-1b-speech/model-00002-of-00003.safetensors}
+        - {url: https://huggingface.co/ibm-granite/granite-4.0-1b-speech/resolve/bd87ab862416353633ea431fe49b1614003623c5/model-00003-of-00003.safetensors,
+           sha256: 1f9ea0edb2847633edcdf257c8d5d3cd8be751cab2cefb039452ec689fe7f6fc, size: 339045512, unpack: file, to: ibm-granite--granite-4.0-1b-speech/model-00003-of-00003.safetensors}
+        - {url: https://huggingface.co/ibm-granite/granite-4.0-1b-speech/resolve/bd87ab862416353633ea431fe49b1614003623c5/model.safetensors.index.json,
+           sha256: dec67acdc06e74d87650a54a4b5fbb07bfcdb4ed9fd1b95edef8651f5d64599b, size: 84396, unpack: file, to: ibm-granite--granite-4.0-1b-speech/model.safetensors.index.json}
+        - {url: https://huggingface.co/ibm-granite/granite-4.0-1b-speech/resolve/bd87ab862416353633ea431fe49b1614003623c5/preprocessor_config.json,
+           sha256: 382a6f26300937721969b01909c96c2e519620b6781f7b45cb8b2e348a932d87, size: 336, unpack: file, to: ibm-granite--granite-4.0-1b-speech/preprocessor_config.json}
+        - {url: https://huggingface.co/ibm-granite/granite-4.0-1b-speech/resolve/bd87ab862416353633ea431fe49b1614003623c5/processor_config.json,
+           sha256: 13edc723022827cc3620ba2e2b4bcf52287b365d77e60a31227f0a4b7dea5f9c, size: 80, unpack: file, to: ibm-granite--granite-4.0-1b-speech/processor_config.json}
+        - {url: https://huggingface.co/ibm-granite/granite-4.0-1b-speech/resolve/bd87ab862416353633ea431fe49b1614003623c5/special_tokens_map.json,
+           sha256: c08676c49fd7969a3130f72be6d4bf34da66aa484a6e21dffe359893a1bd5f2e, size: 579, unpack: file, to: ibm-granite--granite-4.0-1b-speech/special_tokens_map.json}
+        - {url: https://huggingface.co/ibm-granite/granite-4.0-1b-speech/resolve/bd87ab862416353633ea431fe49b1614003623c5/tokenizer.json,
+           sha256: 43ca88fd0519c64ef93fa0a90cbc4e560fe485b5ba60348a86bc3c624f37918e, size: 7153607, unpack: file, to: ibm-granite--granite-4.0-1b-speech/tokenizer.json}
+        - {url: https://huggingface.co/ibm-granite/granite-4.0-1b-speech/resolve/bd87ab862416353633ea431fe49b1614003623c5/tokenizer_config.json,
+           sha256: de233c19cd9efa63738f7481f318fc2048060f751ac9fd7957b131c43226b403, size: 17882, unpack: file, to: ibm-granite--granite-4.0-1b-speech/tokenizer_config.json}
+        - {url: https://huggingface.co/ibm-granite/granite-4.0-1b-speech/resolve/bd87ab862416353633ea431fe49b1614003623c5/vocab.json,
+           sha256: 8af71076de8b0b626eed0f4c984faf0a7c062479164b2a31308a948524d4f69c, size: 1612704, unpack: file, to: ibm-granite--granite-4.0-1b-speech/vocab.json}
+    granite-speech-5-0-2b:
+      why: "Granite Speech 5.0 2B (IBM): multilingual speech recognition and translation on Transformers."
+      files:
+        - {url: https://huggingface.co/ibm-granite/granite-speech-5.0-2b/resolve/f4e68169fa2a5751acc4b5da9957855e5e8fc3f1/added_tokens.json,
+           sha256: b4956ad3505e979f2f25cc2e2be2163d8e23730f854b6c5a14ed106f3dd90549, size: 26, unpack: file, to: ibm-granite--granite-speech-5.0-2b/added_tokens.json}
+        - {url: https://huggingface.co/ibm-granite/granite-speech-5.0-2b/resolve/f4e68169fa2a5751acc4b5da9957855e5e8fc3f1/chat_template.jinja,
+           sha256: e3219da52634178f68696475ea4518ade9d1b5c9a71b825f28312b73afc432c0, size: 193, unpack: file, to: ibm-granite--granite-speech-5.0-2b/chat_template.jinja}
+        - {url: https://huggingface.co/ibm-granite/granite-speech-5.0-2b/resolve/f4e68169fa2a5751acc4b5da9957855e5e8fc3f1/config.json,
+           sha256: fd4e4571b0410a11d6cd2dfcf35c1189051c7bed1ff765d31189e891f579de2f, size: 2331, unpack: file, to: ibm-granite--granite-speech-5.0-2b/config.json}
+        - {url: https://huggingface.co/ibm-granite/granite-speech-5.0-2b/resolve/f4e68169fa2a5751acc4b5da9957855e5e8fc3f1/generation_config.json,
+           sha256: 4a5e80bbcf4116a96b385e0af3ff94b03a7393d424a1201cb1f974e9ffc2e1da, size: 147, unpack: file, to: ibm-granite--granite-speech-5.0-2b/generation_config.json}
+        - {url: https://huggingface.co/ibm-granite/granite-speech-5.0-2b/resolve/f4e68169fa2a5751acc4b5da9957855e5e8fc3f1/merges.txt,
+           sha256: b6fe424e334903f7fb84d3a106d9730455f4744b9fe3c21ee136d97a00e72502, size: 916646, unpack: file, to: ibm-granite--granite-speech-5.0-2b/merges.txt}
+        - {url: https://huggingface.co/ibm-granite/granite-speech-5.0-2b/resolve/f4e68169fa2a5751acc4b5da9957855e5e8fc3f1/model.safetensors,
+           sha256: 4151269881d2dd825d45ca75d6552b2a20e6e39d0934ed84c4db826af8bf6d88, size: 4626528224, unpack: file, to: ibm-granite--granite-speech-5.0-2b/model.safetensors}
+        - {url: https://huggingface.co/ibm-granite/granite-speech-5.0-2b/resolve/f4e68169fa2a5751acc4b5da9957855e5e8fc3f1/out_llm.safetensors,
+           sha256: a6b638a913b2dcf835dfbc621d9780d2557ac635a5c4718d1ffe64d39beb8ada, size: 411447460, unpack: file, to: ibm-granite--granite-speech-5.0-2b/out_llm.safetensors}
+        - {url: https://huggingface.co/ibm-granite/granite-speech-5.0-2b/resolve/f4e68169fa2a5751acc4b5da9957855e5e8fc3f1/preprocessor_config.json,
+           sha256: 382a6f26300937721969b01909c96c2e519620b6781f7b45cb8b2e348a932d87, size: 336, unpack: file, to: ibm-granite--granite-speech-5.0-2b/preprocessor_config.json}
+        - {url: https://huggingface.co/ibm-granite/granite-speech-5.0-2b/resolve/f4e68169fa2a5751acc4b5da9957855e5e8fc3f1/processor_config.json,
+           sha256: 13edc723022827cc3620ba2e2b4bcf52287b365d77e60a31227f0a4b7dea5f9c, size: 80, unpack: file, to: ibm-granite--granite-speech-5.0-2b/processor_config.json}
+        - {url: https://huggingface.co/ibm-granite/granite-speech-5.0-2b/resolve/f4e68169fa2a5751acc4b5da9957855e5e8fc3f1/special_tokens_map.json,
+           sha256: c08676c49fd7969a3130f72be6d4bf34da66aa484a6e21dffe359893a1bd5f2e, size: 579, unpack: file, to: ibm-granite--granite-speech-5.0-2b/special_tokens_map.json}
+        - {url: https://huggingface.co/ibm-granite/granite-speech-5.0-2b/resolve/f4e68169fa2a5751acc4b5da9957855e5e8fc3f1/tokenizer.json,
+           sha256: 43ca88fd0519c64ef93fa0a90cbc4e560fe485b5ba60348a86bc3c624f37918e, size: 7153607, unpack: file, to: ibm-granite--granite-speech-5.0-2b/tokenizer.json}
+        - {url: https://huggingface.co/ibm-granite/granite-speech-5.0-2b/resolve/f4e68169fa2a5751acc4b5da9957855e5e8fc3f1/tokenizer_config.json,
+           sha256: de233c19cd9efa63738f7481f318fc2048060f751ac9fd7957b131c43226b403, size: 17882, unpack: file, to: ibm-granite--granite-speech-5.0-2b/tokenizer_config.json}
+        - {url: https://huggingface.co/ibm-granite/granite-speech-5.0-2b/resolve/f4e68169fa2a5751acc4b5da9957855e5e8fc3f1/vocab.json,
+           sha256: 8af71076de8b0b626eed0f4c984faf0a7c062479164b2a31308a948524d4f69c, size: 1612704, unpack: file, to: ibm-granite--granite-speech-5.0-2b/vocab.json}
+    granite-speech-5-0-470m-turboctc:
+      why: "Granite Speech 5.0 470M TurboCTC (IBM): fast CTC speech recognition on Transformers."
+      files:
+        - {url: https://huggingface.co/ibm-granite/granite-speech-5.0-470m-turboctc/resolve/1dd23f46f6d4e6eae2531982ba2e33220086dd97/config.json,
+           sha256: aabd64a2da736a1a1c21237c896b71628f6dd7364f1f5ec8a77f5e04b3ef1011, size: 921, unpack: file, to: ibm-granite--granite-speech-5.0-470m-turboctc/config.json}
+        - {url: https://huggingface.co/ibm-granite/granite-speech-5.0-470m-turboctc/resolve/1dd23f46f6d4e6eae2531982ba2e33220086dd97/generation_config.json,
+           sha256: ad32e8b87734e621ede4a52e64072a90b42b1599973a7c008efc1268541ea034, size: 153, unpack: file, to: ibm-granite--granite-speech-5.0-470m-turboctc/generation_config.json}
+        - {url: https://huggingface.co/ibm-granite/granite-speech-5.0-470m-turboctc/resolve/1dd23f46f6d4e6eae2531982ba2e33220086dd97/model.safetensors,
+           sha256: 5b569c3744c42a9172ac976881539926b66176d03fbaaa3c51b5d2960067f6fc, size: 946311576, unpack: file, to: ibm-granite--granite-speech-5.0-470m-turboctc/model.safetensors}
+        - {url: https://huggingface.co/ibm-granite/granite-speech-5.0-470m-turboctc/resolve/1dd23f46f6d4e6eae2531982ba2e33220086dd97/processor_config.json,
+           sha256: 3d7c14d3ed7a5218b2fd6797eaa5b3aa615c681938bd1734a510d7a6f8c1b9fb, size: 430, unpack: file, to: ibm-granite--granite-speech-5.0-470m-turboctc/processor_config.json}
+        - {url: https://huggingface.co/ibm-granite/granite-speech-5.0-470m-turboctc/resolve/1dd23f46f6d4e6eae2531982ba2e33220086dd97/tokenizer.json,
+           sha256: a1c3ca763ce0690faf0df3456365358547acfdf766122c9e4a69be8e8708042e, size: 1699784, unpack: file, to: ibm-granite--granite-speech-5.0-470m-turboctc/tokenizer.json}
+        - {url: https://huggingface.co/ibm-granite/granite-speech-5.0-470m-turboctc/resolve/1dd23f46f6d4e6eae2531982ba2e33220086dd97/tokenizer_config.json,
+           sha256: 2f61ece3468bf7ca7a1b6dd3fd5b809814315bea9c298feea035fda4931b9f02, size: 223, unpack: file, to: ibm-granite--granite-speech-5.0-470m-turboctc/tokenizer_config.json}
+    granite-speech-4-1-2b:
+      why: "Granite Speech 4.1 2B (IBM): speech recognition on Transformers."
+      files:
+        - {url: https://huggingface.co/ibm-granite/granite-speech-4.1-2b/resolve/de575db64086f84fdc79da4932d1076e965bc546/added_tokens.json,
+           sha256: b4956ad3505e979f2f25cc2e2be2163d8e23730f854b6c5a14ed106f3dd90549, size: 26, unpack: file, to: ibm-granite--granite-speech-4.1-2b/added_tokens.json}
+        - {url: https://huggingface.co/ibm-granite/granite-speech-4.1-2b/resolve/de575db64086f84fdc79da4932d1076e965bc546/chat_template.jinja,
+           sha256: e3219da52634178f68696475ea4518ade9d1b5c9a71b825f28312b73afc432c0, size: 193, unpack: file, to: ibm-granite--granite-speech-4.1-2b/chat_template.jinja}
+        - {url: https://huggingface.co/ibm-granite/granite-speech-4.1-2b/resolve/de575db64086f84fdc79da4932d1076e965bc546/config.json,
+           sha256: cd1d45c8f93ea1b1c92efd5dbdeb134406cb28c8510a7c71d9b78a854d299691, size: 2276, unpack: file, to: ibm-granite--granite-speech-4.1-2b/config.json}
+        - {url: https://huggingface.co/ibm-granite/granite-speech-4.1-2b/resolve/de575db64086f84fdc79da4932d1076e965bc546/merges.txt,
+           sha256: b6fe424e334903f7fb84d3a106d9730455f4744b9fe3c21ee136d97a00e72502, size: 916646, unpack: file, to: ibm-granite--granite-speech-4.1-2b/merges.txt}
+        - {url: https://huggingface.co/ibm-granite/granite-speech-4.1-2b/resolve/de575db64086f84fdc79da4932d1076e965bc546/model-00001-of-00003.safetensors,
+           sha256: 3c987fdc29940c49d2498ea5925e8d57f88661af3ef30f73e56e2434ded3e42f, size: 2143518808, unpack: file, to: ibm-granite--granite-speech-4.1-2b/model-00001-of-00003.safetensors}
+        - {url: https://huggingface.co/ibm-granite/granite-speech-4.1-2b/resolve/de575db64086f84fdc79da4932d1076e965bc546/model-00002-of-00003.safetensors,
+           sha256: 8e18d6d3fbe009a95a4cf305e31c2aab4a3484eccbce29aa1aa1454fc8c046ee, size: 2143963456, unpack: file, to: ibm-granite--granite-speech-4.1-2b/model-00002-of-00003.safetensors}
+        - {url: https://huggingface.co/ibm-granite/granite-speech-4.1-2b/resolve/de575db64086f84fdc79da4932d1076e965bc546/model-00003-of-00003.safetensors,
+           sha256: 32f823497bc179f6f346efdd46984ab60e44b3d443bf40a18d757ddce626a2d2, size: 339045512, unpack: file, to: ibm-granite--granite-speech-4.1-2b/model-00003-of-00003.safetensors}
+        - {url: https://huggingface.co/ibm-granite/granite-speech-4.1-2b/resolve/de575db64086f84fdc79da4932d1076e965bc546/model.safetensors.index.json,
+           sha256: dec67acdc06e74d87650a54a4b5fbb07bfcdb4ed9fd1b95edef8651f5d64599b, size: 84396, unpack: file, to: ibm-granite--granite-speech-4.1-2b/model.safetensors.index.json}
+        - {url: https://huggingface.co/ibm-granite/granite-speech-4.1-2b/resolve/de575db64086f84fdc79da4932d1076e965bc546/out_llm.safetensors,
+           sha256: 6cc10d68fe05aec359aceffd597617c875b23f27211ee6dcdb7510d9e90fc64e, size: 205723810, unpack: file, to: ibm-granite--granite-speech-4.1-2b/out_llm.safetensors}
+        - {url: https://huggingface.co/ibm-granite/granite-speech-4.1-2b/resolve/de575db64086f84fdc79da4932d1076e965bc546/preprocessor_config.json,
+           sha256: 382a6f26300937721969b01909c96c2e519620b6781f7b45cb8b2e348a932d87, size: 336, unpack: file, to: ibm-granite--granite-speech-4.1-2b/preprocessor_config.json}
+        - {url: https://huggingface.co/ibm-granite/granite-speech-4.1-2b/resolve/de575db64086f84fdc79da4932d1076e965bc546/processor_config.json,
+           sha256: 13edc723022827cc3620ba2e2b4bcf52287b365d77e60a31227f0a4b7dea5f9c, size: 80, unpack: file, to: ibm-granite--granite-speech-4.1-2b/processor_config.json}
+        - {url: https://huggingface.co/ibm-granite/granite-speech-4.1-2b/resolve/de575db64086f84fdc79da4932d1076e965bc546/special_tokens_map.json,
+           sha256: c08676c49fd7969a3130f72be6d4bf34da66aa484a6e21dffe359893a1bd5f2e, size: 579, unpack: file, to: ibm-granite--granite-speech-4.1-2b/special_tokens_map.json}
+        - {url: https://huggingface.co/ibm-granite/granite-speech-4.1-2b/resolve/de575db64086f84fdc79da4932d1076e965bc546/tokenizer.json,
+           sha256: 43ca88fd0519c64ef93fa0a90cbc4e560fe485b5ba60348a86bc3c624f37918e, size: 7153607, unpack: file, to: ibm-granite--granite-speech-4.1-2b/tokenizer.json}
+        - {url: https://huggingface.co/ibm-granite/granite-speech-4.1-2b/resolve/de575db64086f84fdc79da4932d1076e965bc546/tokenizer_config.json,
+           sha256: de233c19cd9efa63738f7481f318fc2048060f751ac9fd7957b131c43226b403, size: 17882, unpack: file, to: ibm-granite--granite-speech-4.1-2b/tokenizer_config.json}
+        - {url: https://huggingface.co/ibm-granite/granite-speech-4.1-2b/resolve/de575db64086f84fdc79da4932d1076e965bc546/vocab.json,
+           sha256: 8af71076de8b0b626eed0f4c984faf0a7c062479164b2a31308a948524d4f69c, size: 1612704, unpack: file, to: ibm-granite--granite-speech-4.1-2b/vocab.json}
+    granite-speech-4-1-2b-plus:
+      why: "Granite Speech 4.1 2B Plus (IBM): speech recognition with word times and speaker labels on Transformers."
+      files:
+        - {url: https://huggingface.co/ibm-granite/granite-speech-4.1-2b-plus/resolve/e69efe37f97b6283c61f5a8dadda2b3eb67765d6/chat_template.jinja,
+           sha256: b72e216f06b94afdc7cce509b718a6314abc47c281cbd90d405a5c58786da32e, size: 6515, unpack: file, to: ibm-granite--granite-speech-4.1-2b-plus/chat_template.jinja}
+        - {url: https://huggingface.co/ibm-granite/granite-speech-4.1-2b-plus/resolve/e69efe37f97b6283c61f5a8dadda2b3eb67765d6/config.json,
+           sha256: 067f17dea1dc207175d3e4c8c1794d3f5dfbb6b99283640799b33530281c62f0, size: 2481, unpack: file, to: ibm-granite--granite-speech-4.1-2b-plus/config.json}
+        - {url: https://huggingface.co/ibm-granite/granite-speech-4.1-2b-plus/resolve/e69efe37f97b6283c61f5a8dadda2b3eb67765d6/generation_config.json,
+           sha256: 6fd4778414c02f6af1b9b02648b2b904f7d441b33f7551a0f5a109e4464d5ba7, size: 231, unpack: file, to: ibm-granite--granite-speech-4.1-2b-plus/generation_config.json}
+        - {url: https://huggingface.co/ibm-granite/granite-speech-4.1-2b-plus/resolve/e69efe37f97b6283c61f5a8dadda2b3eb67765d6/model-00001-of-00003.safetensors,
+           sha256: f1890e4ea823edf4a6cb21882230135fd881dbf50284c778e94c64e65aeec40c, size: 1994213120, unpack: file, to: ibm-granite--granite-speech-4.1-2b-plus/model-00001-of-00003.safetensors}
+        - {url: https://huggingface.co/ibm-granite/granite-speech-4.1-2b-plus/resolve/e69efe37f97b6283c61f5a8dadda2b3eb67765d6/model-00002-of-00003.safetensors,
+           sha256: bdbabd92cbe9847f43cae75796462c80f96b3f4e9d8c4d4ec81be54e8d73a02a, size: 1996752408, unpack: file, to: ibm-granite--granite-speech-4.1-2b-plus/model-00002-of-00003.safetensors}
+        - {url: https://huggingface.co/ibm-granite/granite-speech-4.1-2b-plus/resolve/e69efe37f97b6283c61f5a8dadda2b3eb67765d6/model-00003-of-00003.safetensors,
+           sha256: f6cd72e95bb68b4661f6b1f0ff6914aa1738e0ce691974540e8478c05126a22d, size: 232907080, unpack: file, to: ibm-granite--granite-speech-4.1-2b-plus/model-00003-of-00003.safetensors}
+        - {url: https://huggingface.co/ibm-granite/granite-speech-4.1-2b-plus/resolve/e69efe37f97b6283c61f5a8dadda2b3eb67765d6/model.safetensors.index.json,
+           sha256: 51b08f7158197b140fcb2bfe1e7a0541f937f5da3d338bfac79365dfcf2d7303, size: 86532, unpack: file, to: ibm-granite--granite-speech-4.1-2b-plus/model.safetensors.index.json}
+        - {url: https://huggingface.co/ibm-granite/granite-speech-4.1-2b-plus/resolve/e69efe37f97b6283c61f5a8dadda2b3eb67765d6/processor_config.json,
+           sha256: a34d56a3776b19b6f356d74e943fac333692ec011aef6f5c44bbb177ed23441d, size: 529, unpack: file, to: ibm-granite--granite-speech-4.1-2b-plus/processor_config.json}
+        - {url: https://huggingface.co/ibm-granite/granite-speech-4.1-2b-plus/resolve/e69efe37f97b6283c61f5a8dadda2b3eb67765d6/tokenizer.json,
+           sha256: 98580e86e8e2f683a121d433df1e3e3b2c1e60ef1653b6f298f88a31bf69bd81, size: 7153988, unpack: file, to: ibm-granite--granite-speech-4.1-2b-plus/tokenizer.json}
+        - {url: https://huggingface.co/ibm-granite/granite-speech-4.1-2b-plus/resolve/e69efe37f97b6283c61f5a8dadda2b3eb67765d6/tokenizer_config.json,
+           sha256: b329c253924828a257c670d3bf46ebb9acdccbbb44853950901a5ac32233f51b, size: 542, unpack: file, to: ibm-granite--granite-speech-4.1-2b-plus/tokenizer_config.json}
+    nemotron-speech-streaming-en-0-6b:
+      why: "Nemotron Speech Streaming English 0.6B (NVIDIA): English speech recognition on Transformers."
+      files:
+        - {url: https://huggingface.co/nvidia/nemotron-speech-streaming-en-0.6b/resolve/ebe59e5a817142986528bbbee5dba8db7b38ed50/config.json,
+           sha256: dffe850bc79ad2b0f8117804502b24d2c4a445aafbed4c1e40f8d78e0cb44065, size: 1284, unpack: file, to: nvidia--nemotron-speech-streaming-en-0.6b/config.json}
+        - {url: https://huggingface.co/nvidia/nemotron-speech-streaming-en-0.6b/resolve/ebe59e5a817142986528bbbee5dba8db7b38ed50/generation_config.json,
+           sha256: 6ce531b39df8046cc8dbbe29dc64458b72972011d4717e160e6efb2c1af198d1, size: 192, unpack: file, to: nvidia--nemotron-speech-streaming-en-0.6b/generation_config.json}
+        - {url: https://huggingface.co/nvidia/nemotron-speech-streaming-en-0.6b/resolve/ebe59e5a817142986528bbbee5dba8db7b38ed50/model.safetensors,
+           sha256: bddd8a7300826efd19cf7e01f1c7db8402bed6786fc4c7739632894f69c71473, size: 2472413604, unpack: file, to: nvidia--nemotron-speech-streaming-en-0.6b/model.safetensors}
+        - {url: https://huggingface.co/nvidia/nemotron-speech-streaming-en-0.6b/resolve/ebe59e5a817142986528bbbee5dba8db7b38ed50/processor_config.json,
+           sha256: cf35efc9abdd0963db7e96967f8a91d9c8243803b9f6bbd900aa936ee3ce42f3, size: 525, unpack: file, to: nvidia--nemotron-speech-streaming-en-0.6b/processor_config.json}
+        - {url: https://huggingface.co/nvidia/nemotron-speech-streaming-en-0.6b/resolve/ebe59e5a817142986528bbbee5dba8db7b38ed50/tokenizer.json,
+           sha256: 60dc0361763fa3cd62df60f34fca3e61134676a939967853931db5f3869b2db2, size: 400216, unpack: file, to: nvidia--nemotron-speech-streaming-en-0.6b/tokenizer.json}
+        - {url: https://huggingface.co/nvidia/nemotron-speech-streaming-en-0.6b/resolve/ebe59e5a817142986528bbbee5dba8db7b38ed50/tokenizer_config.json,
+           sha256: 0665bee664daf39a155e5ee013bb1d885c58b4901994abc07b9a6b3904cce132, size: 270, unpack: file, to: nvidia--nemotron-speech-streaming-en-0.6b/tokenizer_config.json}
+    nemotron-3-5-asr-streaming:
+      why: "Nemotron 3.5 ASR Streaming 0.6B (NVIDIA): multilingual speech recognition on Transformers."
+      files:
+        - {url: https://huggingface.co/nvidia/nemotron-3.5-asr-streaming-0.6b/resolve/ea30d66debe3740a08b573244286791d423d6b3e/config.json,
+           sha256: 62d186fd91f518e00e7867500f1f5819225e8ee95ea3e21b546514bf2048e845, size: 1376, unpack: file, to: nvidia--nemotron-3.5-asr-streaming-0.6b/config.json}
+        - {url: https://huggingface.co/nvidia/nemotron-3.5-asr-streaming-0.6b/resolve/ea30d66debe3740a08b573244286791d423d6b3e/generation_config.json,
+           sha256: 993e5d4cb74a6fe9d6e7084a76b3313c1446740679be4676570c23b664fdc07e, size: 193, unpack: file, to: nvidia--nemotron-3.5-asr-streaming-0.6b/generation_config.json}
+        - {url: https://huggingface.co/nvidia/nemotron-3.5-asr-streaming-0.6b/resolve/ea30d66debe3740a08b573244286791d423d6b3e/model.safetensors,
+           sha256: 9eebdd6590289cb3030f310858f3df93256600a800a3e8200c5993d5f967e174, size: 2552062944, unpack: file, to: nvidia--nemotron-3.5-asr-streaming-0.6b/model.safetensors}
+        - {url: https://huggingface.co/nvidia/nemotron-3.5-asr-streaming-0.6b/resolve/ea30d66debe3740a08b573244286791d423d6b3e/processor_config.json,
+           sha256: ec47870f1091ea4f25539208387b45b902c92d0e3f997a30061ef88f73437ab0, size: 2519, unpack: file, to: nvidia--nemotron-3.5-asr-streaming-0.6b/processor_config.json}
+        - {url: https://huggingface.co/nvidia/nemotron-3.5-asr-streaming-0.6b/resolve/ea30d66debe3740a08b573244286791d423d6b3e/tokenizer.json,
+           sha256: 3f3d481deb073b64c2082e8c7860d487a3a62774bf4e9e4faac83007e181f246, size: 752051, unpack: file, to: nvidia--nemotron-3.5-asr-streaming-0.6b/tokenizer.json}
+        - {url: https://huggingface.co/nvidia/nemotron-3.5-asr-streaming-0.6b/resolve/ea30d66debe3740a08b573244286791d423d6b3e/tokenizer_config.json,
+           sha256: 5c641c5b3f50702a60082690d27c1ce7fcb5a92c4a624793bcae0f21eda3d6e0, size: 881, unpack: file, to: nvidia--nemotron-3.5-asr-streaming-0.6b/tokenizer_config.json}
+    parakeet-ctc-1-1b:
+      why: "Parakeet CTC 1.1B (NVIDIA): English speech recognition on Transformers."
+      files:
+        - {url: https://huggingface.co/nvidia/parakeet-ctc-1.1b/resolve/20e63a0fed6aedba145b74b826dbd41df0941730/config.json,
+           sha256: c33a8ddbf447d68d31b2f1d1e4efa061548813b7647913e67560a9b198f06ae1, size: 962, unpack: file, to: nvidia--parakeet-ctc-1.1b/config.json}
+        - {url: https://huggingface.co/nvidia/parakeet-ctc-1.1b/resolve/20e63a0fed6aedba145b74b826dbd41df0941730/model.safetensors,
+           sha256: 57e0bc26772f3360b7ae0c087f184364179906674d08fc8b71d48a54d4f52145, size: 4250698604, unpack: file, to: nvidia--parakeet-ctc-1.1b/model.safetensors}
+        - {url: https://huggingface.co/nvidia/parakeet-ctc-1.1b/resolve/20e63a0fed6aedba145b74b826dbd41df0941730/preprocessor_config.json,
+           sha256: 7f26808482a58d8dd187c4b87364810292b91ed7721e099bdbb05ca50da37a98, size: 314, unpack: file, to: nvidia--parakeet-ctc-1.1b/preprocessor_config.json}
+        - {url: https://huggingface.co/nvidia/parakeet-ctc-1.1b/resolve/20e63a0fed6aedba145b74b826dbd41df0941730/special_tokens_map.json,
+           sha256: af8c98917af6cb493513e5f1f8a35efdc28fa82cac15b2bb5f065d64f8bc904d, size: 279, unpack: file, to: nvidia--parakeet-ctc-1.1b/special_tokens_map.json}
+        - {url: https://huggingface.co/nvidia/parakeet-ctc-1.1b/resolve/20e63a0fed6aedba145b74b826dbd41df0941730/tokenizer.json,
+           sha256: f3f1dd45c3889ed2b5bf67180caf05f51d7d7e4948c20e5f24d8c24df9cc47aa, size: 412363, unpack: file, to: nvidia--parakeet-ctc-1.1b/tokenizer.json}
+        - {url: https://huggingface.co/nvidia/parakeet-ctc-1.1b/resolve/20e63a0fed6aedba145b74b826dbd41df0941730/tokenizer_config.json,
+           sha256: 47bf2c494c913e35cad22b0fc1474721219b643a45a5f61c1456646f94699037, size: 634, unpack: file, to: nvidia--parakeet-ctc-1.1b/tokenizer_config.json}
+        - {url: https://huggingface.co/nvidia/parakeet-ctc-1.1b/resolve/20e63a0fed6aedba145b74b826dbd41df0941730/vocab.json,
+           sha256: 4d2cda042d92cd2e819e9a03d81b67e6635ab118b207de1f2f80a6349b88185c, size: 16509, unpack: file, to: nvidia--parakeet-ctc-1.1b/vocab.json}
+    whisper-tiny-s2t:
+      why: "Whisper tiny for its WhisperS2T backend (CTranslate2, float32 for the CPU)."
+      files:
+        - {url: https://huggingface.co/ctranslate2-4you/whisper-tiny-ct2-float32/resolve/3307fbb47fe95f587522053ac62fc6bcffdbd900/config.json,
+           sha256: a73a28cdfe1c43ccc7202fa333d1f89c202477271407ae9a7f19afa52039cac8, size: 2249, unpack: file, to: ctranslate2-4you--whisper-tiny-ct2-float32/config.json}
+        - {url: https://huggingface.co/ctranslate2-4you/whisper-tiny-ct2-float32/resolve/3307fbb47fe95f587522053ac62fc6bcffdbd900/model.bin,
+           sha256: 2e6edf2bb643d432fe3919e5b6028690d2204c0750c961ce59375aa5d4caf2fc, size: 151068841, unpack: file, to: ctranslate2-4you--whisper-tiny-ct2-float32/model.bin}
+        - {url: https://huggingface.co/ctranslate2-4you/whisper-tiny-ct2-float32/resolve/3307fbb47fe95f587522053ac62fc6bcffdbd900/tokenizer.json,
+           sha256: 27fc476bfe7f17299480be2273fc0608e4d5a99aba2ab5dec5374b4482d1a566, size: 2480466, unpack: file, to: ctranslate2-4you--whisper-tiny-ct2-float32/tokenizer.json}
+        - {url: https://huggingface.co/ctranslate2-4you/whisper-tiny-ct2-float32/resolve/3307fbb47fe95f587522053ac62fc6bcffdbd900/vocabulary.json,
+           sha256: 5ad28279db5e546349708b9a74736e2c018737ac5a600f1048f1f26c99b85b47, size: 1068103, unpack: file, to: ctranslate2-4you--whisper-tiny-ct2-float32/vocabulary.json}
+    whisper-tiny-en-s2t:
+      why: "Whisper tiny.en for its WhisperS2T backend (CTranslate2, float32 for the CPU)."
+      files:
+        - {url: https://huggingface.co/ctranslate2-4you/whisper-tiny.en-ct2-float32/resolve/0e18f73a77a9320e3d150bfd563f4eb06e4fac69/config.json,
+           sha256: 14b1b421a90349bc551b881461426b561a874049cb9e4c4864f2ca384f6a7cc5, size: 2317, unpack: file, to: ctranslate2-4you--whisper-tiny.en-ct2-float32/config.json}
+        - {url: https://huggingface.co/ctranslate2-4you/whisper-tiny.en-ct2-float32/resolve/0e18f73a77a9320e3d150bfd563f4eb06e4fac69/model.bin,
+           sha256: ff8417bb34555fa6c9aafcc34ccba43a64aab18ccccb51d341a86a12569a9a65, size: 151067305, unpack: file, to: ctranslate2-4you--whisper-tiny.en-ct2-float32/model.bin}
+        - {url: https://huggingface.co/ctranslate2-4you/whisper-tiny.en-ct2-float32/resolve/0e18f73a77a9320e3d150bfd563f4eb06e4fac69/tokenizer.json,
+           sha256: 5eb60cec1e77aeeb6869a2bb5a8e01a84c3fe5d072d75369343021fe6f5310d0, size: 2405679, unpack: file, to: ctranslate2-4you--whisper-tiny.en-ct2-float32/tokenizer.json}
+        - {url: https://huggingface.co/ctranslate2-4you/whisper-tiny.en-ct2-float32/resolve/0e18f73a77a9320e3d150bfd563f4eb06e4fac69/vocabulary.json,
+           sha256: 4dadfee7c4a871665f65c06037f5f5ec893fb2d7f5eb4cf11063618e31dbe11a, size: 825480, unpack: file, to: ctranslate2-4you--whisper-tiny.en-ct2-float32/vocabulary.json}
+    whisper-base-s2t:
+      why: "Whisper base for its WhisperS2T backend (CTranslate2, float32 for the CPU)."
+      files:
+        - {url: https://huggingface.co/ctranslate2-4you/whisper-base-ct2-float32/resolve/c16248745193beba33b7811660f6fe65e6a9e6d7/config.json,
+           sha256: 56a6d8110d311f19c8f0471e562832c7527f146b567275bfca59fcf7c184da9a, size: 2309, unpack: file, to: ctranslate2-4you--whisper-base-ct2-float32/config.json}
+        - {url: https://huggingface.co/ctranslate2-4you/whisper-base-ct2-float32/resolve/c16248745193beba33b7811660f6fe65e6a9e6d7/model.bin,
+           sha256: 4e43ced2d3d4a4c65ae511b0ac6a0870b6e75fcb953a695257b25a99a1a6a2b3, size: 290423879, unpack: file, to: ctranslate2-4you--whisper-base-ct2-float32/model.bin}
+        - {url: https://huggingface.co/ctranslate2-4you/whisper-base-ct2-float32/resolve/c16248745193beba33b7811660f6fe65e6a9e6d7/tokenizer.json,
+           sha256: 27fc476bfe7f17299480be2273fc0608e4d5a99aba2ab5dec5374b4482d1a566, size: 2480466, unpack: file, to: ctranslate2-4you--whisper-base-ct2-float32/tokenizer.json}
+        - {url: https://huggingface.co/ctranslate2-4you/whisper-base-ct2-float32/resolve/c16248745193beba33b7811660f6fe65e6a9e6d7/vocabulary.json,
+           sha256: 5ad28279db5e546349708b9a74736e2c018737ac5a600f1048f1f26c99b85b47, size: 1068103, unpack: file, to: ctranslate2-4you--whisper-base-ct2-float32/vocabulary.json}
+    whisper-base-en-s2t:
+      why: "Whisper base.en for its WhisperS2T backend (CTranslate2, float32 for the CPU)."
+      files:
+        - {url: https://huggingface.co/ctranslate2-4you/whisper-base.en-ct2-float32/resolve/5ef049f475a4236d6bc2ec244d29204c902da2c0/config.json,
+           sha256: f3bc3821e9fc76a27bae538e11ae5b677dcdd352b4600429ce7951d398569aeb, size: 2227, unpack: file, to: ctranslate2-4you--whisper-base.en-ct2-float32/config.json}
+        - {url: https://huggingface.co/ctranslate2-4you/whisper-base.en-ct2-float32/resolve/5ef049f475a4236d6bc2ec244d29204c902da2c0/model.bin,
+           sha256: 89dfae00bc188a98b3fd6daff45c354f6fb557132e5d4705c0bdd72c1a64961a, size: 290421831, unpack: file, to: ctranslate2-4you--whisper-base.en-ct2-float32/model.bin}
+        - {url: https://huggingface.co/ctranslate2-4you/whisper-base.en-ct2-float32/resolve/5ef049f475a4236d6bc2ec244d29204c902da2c0/tokenizer.json,
+           sha256: 5eb60cec1e77aeeb6869a2bb5a8e01a84c3fe5d072d75369343021fe6f5310d0, size: 2405679, unpack: file, to: ctranslate2-4you--whisper-base.en-ct2-float32/tokenizer.json}
+        - {url: https://huggingface.co/ctranslate2-4you/whisper-base.en-ct2-float32/resolve/5ef049f475a4236d6bc2ec244d29204c902da2c0/vocabulary.json,
+           sha256: 4dadfee7c4a871665f65c06037f5f5ec893fb2d7f5eb4cf11063618e31dbe11a, size: 825480, unpack: file, to: ctranslate2-4you--whisper-base.en-ct2-float32/vocabulary.json}
+    whisper-small-s2t:
+      why: "Whisper small for its WhisperS2T backend (CTranslate2, float32 for the CPU)."
+      files:
+        - {url: https://huggingface.co/ctranslate2-4you/whisper-small-ct2-float32/resolve/0568bd893b2d40feab0208c3d85281ed4aaa7936/config.json,
+           sha256: b55496ac7940a7ae47d2c01eab40edfd8701feec1229d9cce3b40014383fb828, size: 2370, unpack: file, to: ctranslate2-4you--whisper-small-ct2-float32/config.json}
+        - {url: https://huggingface.co/ctranslate2-4you/whisper-small-ct2-float32/resolve/0568bd893b2d40feab0208c3d85281ed4aaa7936/model.bin,
+           sha256: 10bd9b503ace99a393adab60d4b868695965f05c322d573fd27bf396818efec6, size: 967072097, unpack: file, to: ctranslate2-4you--whisper-small-ct2-float32/model.bin}
+        - {url: https://huggingface.co/ctranslate2-4you/whisper-small-ct2-float32/resolve/0568bd893b2d40feab0208c3d85281ed4aaa7936/tokenizer.json,
+           sha256: 27fc476bfe7f17299480be2273fc0608e4d5a99aba2ab5dec5374b4482d1a566, size: 2480466, unpack: file, to: ctranslate2-4you--whisper-small-ct2-float32/tokenizer.json}
+        - {url: https://huggingface.co/ctranslate2-4you/whisper-small-ct2-float32/resolve/0568bd893b2d40feab0208c3d85281ed4aaa7936/vocabulary.json,
+           sha256: 5ad28279db5e546349708b9a74736e2c018737ac5a600f1048f1f26c99b85b47, size: 1068103, unpack: file, to: ctranslate2-4you--whisper-small-ct2-float32/vocabulary.json}
+    whisper-small-en-s2t:
+      why: "Whisper small.en for its WhisperS2T backend (CTranslate2, float32 for the CPU)."
+      files:
+        - {url: https://huggingface.co/ctranslate2-4you/whisper-small.en-ct2-float32/resolve/1eec94b458a96ff175c0d3072677311e9b5952f0/config.json,
+           sha256: 666a9605530ac1f61fa8177f3702b4dacec9966749e42610839fcc32661d5fae, size: 2657, unpack: file, to: ctranslate2-4you--whisper-small.en-ct2-float32/config.json}
+        - {url: https://huggingface.co/ctranslate2-4you/whisper-small.en-ct2-float32/resolve/1eec94b458a96ff175c0d3072677311e9b5952f0/model.bin,
+           sha256: 8abb281f1b84ed60f2458204acd5da7610face53ab9433dc68cc9d7d6e0b185f, size: 967069025, unpack: file, to: ctranslate2-4you--whisper-small.en-ct2-float32/model.bin}
+        - {url: https://huggingface.co/ctranslate2-4you/whisper-small.en-ct2-float32/resolve/1eec94b458a96ff175c0d3072677311e9b5952f0/tokenizer.json,
+           sha256: 5eb60cec1e77aeeb6869a2bb5a8e01a84c3fe5d072d75369343021fe6f5310d0, size: 2405679, unpack: file, to: ctranslate2-4you--whisper-small.en-ct2-float32/tokenizer.json}
+        - {url: https://huggingface.co/ctranslate2-4you/whisper-small.en-ct2-float32/resolve/1eec94b458a96ff175c0d3072677311e9b5952f0/vocabulary.json,
+           sha256: 4dadfee7c4a871665f65c06037f5f5ec893fb2d7f5eb4cf11063618e31dbe11a, size: 825480, unpack: file, to: ctranslate2-4you--whisper-small.en-ct2-float32/vocabulary.json}
+    whisper-distil-small-en-s2t:
+      why: "Whisper distil-whisper-small.en for its WhisperS2T backend (CTranslate2, float32 for the CPU)."
+      files:
+        - {url: https://huggingface.co/ctranslate2-4you/distil-whisper-small.en-ct2-float32/resolve/a038ab00530472129e0ddfc01254f9ad01e90e27/config.json,
+           sha256: 19104aa7792d33bca76f5ae1008dbfb889c27c9c32fe46babea7747bafb479d6, size: 2945, unpack: file, to: ctranslate2-4you--distil-whisper-small.en-ct2-float32/config.json}
+        - {url: https://huggingface.co/ctranslate2-4you/distil-whisper-small.en-ct2-float32/resolve/a038ab00530472129e0ddfc01254f9ad01e90e27/model.bin,
+           sha256: 003132c500ffe551306a1b51cba35cbad63700a88fa81c310979f467e66c7b69, size: 664603464, unpack: file, to: ctranslate2-4you--distil-whisper-small.en-ct2-float32/model.bin}
+        - {url: https://huggingface.co/ctranslate2-4you/distil-whisper-small.en-ct2-float32/resolve/a038ab00530472129e0ddfc01254f9ad01e90e27/tokenizer.json,
+           sha256: d0db6897ed298113389283625859f2bc77c753d78c55e0c3f64e82975c31fa37, size: 2520317, unpack: file, to: ctranslate2-4you--distil-whisper-small.en-ct2-float32/tokenizer.json}
+        - {url: https://huggingface.co/ctranslate2-4you/distil-whisper-small.en-ct2-float32/resolve/a038ab00530472129e0ddfc01254f9ad01e90e27/vocabulary.json,
+           sha256: 561cc18c4b9a8b41a2ecfc3b5092b62a24d1bb6e79998ca1bb45326353647874, size: 877345, unpack: file, to: ctranslate2-4you--distil-whisper-small.en-ct2-float32/vocabulary.json}
+    whisper-medium-s2t:
+      why: "Whisper medium for its WhisperS2T backend (CTranslate2, float32 for the CPU)."
+      files:
+        - {url: https://huggingface.co/ctranslate2-4you/whisper-medium-ct2-float32/resolve/6c24ec1dce3cb869f4a325e57cf5bc694e03aee1/config.json,
+           sha256: 8c2bab8a9c4491a048e03899fb01efcca85bef1a971eaacc3921b3a0348b10c3, size: 2480, unpack: file, to: ctranslate2-4you--whisper-medium-ct2-float32/config.json}
+        - {url: https://huggingface.co/ctranslate2-4you/whisper-medium-ct2-float32/resolve/6c24ec1dce3cb869f4a325e57cf5bc694e03aee1/model.bin,
+           sha256: 2f6c5caae00c11327d3baccd3f49a1146b1b2e21e4efe6392c03e0b61cefc1bc, size: 3055769749, unpack: file, to: ctranslate2-4you--whisper-medium-ct2-float32/model.bin}
+        - {url: https://huggingface.co/ctranslate2-4you/whisper-medium-ct2-float32/resolve/6c24ec1dce3cb869f4a325e57cf5bc694e03aee1/tokenizer.json,
+           sha256: 27fc476bfe7f17299480be2273fc0608e4d5a99aba2ab5dec5374b4482d1a566, size: 2480466, unpack: file, to: ctranslate2-4you--whisper-medium-ct2-float32/tokenizer.json}
+        - {url: https://huggingface.co/ctranslate2-4you/whisper-medium-ct2-float32/resolve/6c24ec1dce3cb869f4a325e57cf5bc694e03aee1/vocabulary.json,
+           sha256: aa4e6188766a36f6a7f3e44db3f74823c6fee0bf33a9559247e18fedb3bc8d55, size: 1119969, unpack: file, to: ctranslate2-4you--whisper-medium-ct2-float32/vocabulary.json}
+    whisper-medium-en-s2t:
+      why: "Whisper medium.en for its WhisperS2T backend (CTranslate2, float32 for the CPU)."
+      files:
+        - {url: https://huggingface.co/ctranslate2-4you/whisper-medium.en-ct2-float32/resolve/ae0f5203ab9aefa8bf68c4b4971d7fdc73cdae02/config.json,
+           sha256: 4a1848ebabe7938d9797c15a2e8e4ce1d36e6fd4a43d096ae5955257c67c7962, size: 2643, unpack: file, to: ctranslate2-4you--whisper-medium.en-ct2-float32/config.json}
+        - {url: https://huggingface.co/ctranslate2-4you/whisper-medium.en-ct2-float32/resolve/ae0f5203ab9aefa8bf68c4b4971d7fdc73cdae02/model.bin,
+           sha256: 72c974f8441d9f983ab151135fdb45ee926dbcb8b210c45490b679b67f272852, size: 3055765653, unpack: file, to: ctranslate2-4you--whisper-medium.en-ct2-float32/model.bin}
+        - {url: https://huggingface.co/ctranslate2-4you/whisper-medium.en-ct2-float32/resolve/ae0f5203ab9aefa8bf68c4b4971d7fdc73cdae02/tokenizer.json,
+           sha256: 5eb60cec1e77aeeb6869a2bb5a8e01a84c3fe5d072d75369343021fe6f5310d0, size: 2405679, unpack: file, to: ctranslate2-4you--whisper-medium.en-ct2-float32/tokenizer.json}
+        - {url: https://huggingface.co/ctranslate2-4you/whisper-medium.en-ct2-float32/resolve/ae0f5203ab9aefa8bf68c4b4971d7fdc73cdae02/vocabulary.json,
+           sha256: 4dadfee7c4a871665f65c06037f5f5ec893fb2d7f5eb4cf11063618e31dbe11a, size: 825480, unpack: file, to: ctranslate2-4you--whisper-medium.en-ct2-float32/vocabulary.json}
+    whisper-distil-medium-en-s2t:
+      why: "Whisper distil-whisper-medium.en for its WhisperS2T backend (CTranslate2, float32 for the CPU)."
+      files:
+        - {url: https://huggingface.co/ctranslate2-4you/distil-whisper-medium.en-ct2-float32/resolve/32e6578ae10d16c9da4f61d9fdeb6cbcc7f2a5bf/config.json,
+           sha256: 54d5cf68d2a8eed5fc493612b03a0829470ec489798b0881a7bcce0085d34731, size: 2839, unpack: file, to: ctranslate2-4you--distil-whisper-medium.en-ct2-float32/config.json}
+        - {url: https://huggingface.co/ctranslate2-4you/distil-whisper-medium.en-ct2-float32/resolve/32e6578ae10d16c9da4f61d9fdeb6cbcc7f2a5bf/model.bin,
+           sha256: a9126336070a8f78a4329e69bf1056ace60ef0d484ea51c2ee4e39c35243fcc6, size: 1577634274, unpack: file, to: ctranslate2-4you--distil-whisper-medium.en-ct2-float32/model.bin}
+        - {url: https://huggingface.co/ctranslate2-4you/distil-whisper-medium.en-ct2-float32/resolve/32e6578ae10d16c9da4f61d9fdeb6cbcc7f2a5bf/tokenizer.json,
+           sha256: 12a7b76caa2750902e21adb03b44b072edf15db05afeebb23c92014f448830cc, size: 2520529, unpack: file, to: ctranslate2-4you--distil-whisper-medium.en-ct2-float32/tokenizer.json}
+        - {url: https://huggingface.co/ctranslate2-4you/distil-whisper-medium.en-ct2-float32/resolve/32e6578ae10d16c9da4f61d9fdeb6cbcc7f2a5bf/vocabulary.json,
+           sha256: 561cc18c4b9a8b41a2ecfc3b5092b62a24d1bb6e79998ca1bb45326353647874, size: 877345, unpack: file, to: ctranslate2-4you--distil-whisper-medium.en-ct2-float32/vocabulary.json}
+    whisper-large-v3-s2t:
+      why: "Whisper large-v3 for its WhisperS2T backend (CTranslate2, float32 for the CPU)."
+      files:
+        - {url: https://huggingface.co/ctranslate2-4you/whisper-large-v3-ct2-float32/resolve/e1349cb78cecc2281229310b1348912ab8d9fbb2/config.json,
+           sha256: f277d9390e65adc1630b349151eca38aaf7420c41c814271928854edcfd6ffbe, size: 2634, unpack: file, to: ctranslate2-4you--whisper-large-v3-ct2-float32/config.json}
+        - {url: https://huggingface.co/ctranslate2-4you/whisper-large-v3-ct2-float32/resolve/e1349cb78cecc2281229310b1348912ab8d9fbb2/model.bin,
+           sha256: 6d72f62080ab39fe17d54ee8f68101cb2c29e4c6e6e00840857861f88c22309d, size: 6174511156, unpack: file, to: ctranslate2-4you--whisper-large-v3-ct2-float32/model.bin}
+        - {url: https://huggingface.co/ctranslate2-4you/whisper-large-v3-ct2-float32/resolve/e1349cb78cecc2281229310b1348912ab8d9fbb2/tokenizer.json,
+           sha256: 6d8cbd7cd0d8d5815e478dac67b85a26bbe77c1f5e0c6d76d1ce2abc0e5f21ca, size: 2480617, unpack: file, to: ctranslate2-4you--whisper-large-v3-ct2-float32/tokenizer.json}
+        - {url: https://huggingface.co/ctranslate2-4you/whisper-large-v3-ct2-float32/resolve/e1349cb78cecc2281229310b1348912ab8d9fbb2/vocabulary.json,
+           sha256: 697ee5a65726e46b4d294d1a243d98e1878f5d81caba17891b1c5ebab7a912a9, size: 1119981, unpack: file, to: ctranslate2-4you--whisper-large-v3-ct2-float32/vocabulary.json}
+    whisper-distil-large-v3-s2t:
+      why: "Whisper distil-whisper-large-v3 for its WhisperS2T backend (CTranslate2, float32 for the CPU)."
+      files:
+        - {url: https://huggingface.co/ctranslate2-4you/distil-whisper-large-v3-ct2-float32/resolve/ab3851f56be0e0261cf5d4ca0dc68e80d4d07892/config.json,
+           sha256: d4ed25522b2ad93cea6ff3e8931099f54a92d90dfd35d4322b476747c6238e3e, size: 2970, unpack: file, to: ctranslate2-4you--distil-whisper-large-v3-ct2-float32/config.json}
+        - {url: https://huggingface.co/ctranslate2-4you/distil-whisper-large-v3-ct2-float32/resolve/ab3851f56be0e0261cf5d4ca0dc68e80d4d07892/model.bin,
+           sha256: c5d809be9abb08a415f7627dfe505dadacaac8c745f1b44aebf1700fbde5976b, size: 3025831586, unpack: file, to: ctranslate2-4you--distil-whisper-large-v3-ct2-float32/model.bin}
+        - {url: https://huggingface.co/ctranslate2-4you/distil-whisper-large-v3-ct2-float32/resolve/ab3851f56be0e0261cf5d4ca0dc68e80d4d07892/tokenizer.json,
+           sha256: 3ce04d52129189c253756d988f7c03f8769f8a195523ffa269f075b567e9d28e, size: 2595477, unpack: file, to: ctranslate2-4you--distil-whisper-large-v3-ct2-float32/tokenizer.json}
+        - {url: https://huggingface.co/ctranslate2-4you/distil-whisper-large-v3-ct2-float32/resolve/ab3851f56be0e0261cf5d4ca0dc68e80d4d07892/vocabulary.json,
+           sha256: 697ee5a65726e46b4d294d1a243d98e1878f5d81caba17891b1c5ebab7a912a9, size: 1119981, unpack: file, to: ctranslate2-4you--distil-whisper-large-v3-ct2-float32/vocabulary.json}
+    whisper-distil-large-v3-5-s2t:
+      why: "Whisper distil-large-v3.5 for its WhisperS2T backend (CTranslate2, float32 for the CPU)."
+      files:
+        - {url: https://huggingface.co/ctranslate2-4you/whisper-distil-large-v3.5-ct2-float32/resolve/ae5973e1a00b6991c742f33a6a485dfe4d5820c7/config.json,
+           sha256: d4ed25522b2ad93cea6ff3e8931099f54a92d90dfd35d4322b476747c6238e3e, size: 2970, unpack: file, to: ctranslate2-4you--whisper-distil-large-v3.5-ct2-float32/config.json}
+        - {url: https://huggingface.co/ctranslate2-4you/whisper-distil-large-v3.5-ct2-float32/resolve/ae5973e1a00b6991c742f33a6a485dfe4d5820c7/model.bin,
+           sha256: e0323c86f2b57b3072d615afaf08aeac9163d6371f037c2d171179c61047c5ed, size: 3025831547, unpack: file, to: ctranslate2-4you--whisper-distil-large-v3.5-ct2-float32/model.bin}
+        - {url: https://huggingface.co/ctranslate2-4you/whisper-distil-large-v3.5-ct2-float32/resolve/ae5973e1a00b6991c742f33a6a485dfe4d5820c7/tokenizer.json,
+           sha256: b3c8202bbf06d8ee4232c5984baa563784ac4737e2e7fdc42fa180200d3cfcdb, size: 2480645, unpack: file, to: ctranslate2-4you--whisper-distil-large-v3.5-ct2-float32/tokenizer.json}
+        - {url: https://huggingface.co/ctranslate2-4you/whisper-distil-large-v3.5-ct2-float32/resolve/ae5973e1a00b6991c742f33a6a485dfe4d5820c7/vocabulary.json,
+           sha256: 697ee5a65726e46b4d294d1a243d98e1878f5d81caba17891b1c5ebab7a912a9, size: 1119981, unpack: file, to: ctranslate2-4you--whisper-distil-large-v3.5-ct2-float32/vocabulary.json}
+    whisper-large-v3-turbo-s2t:
+      why: "Whisper large-v3-turbo for its WhisperS2T backend (CTranslate2, float32 for the CPU)."
+      files:
+        - {url: https://huggingface.co/ctranslate2-4you/whisper-large-v3-turbo-ct2-float32/resolve/a2af841f54ca73677a36220718031b08ac2d2208/config.json,
+           sha256: 27ec8ecb8ba05f3ac81522a7a035bd5ab19a5b567640bf68ccec90ded4fc1726, size: 2487, unpack: file, to: ctranslate2-4you--whisper-large-v3-turbo-ct2-float32/config.json}
+        - {url: https://huggingface.co/ctranslate2-4you/whisper-large-v3-turbo-ct2-float32/resolve/a2af841f54ca73677a36220718031b08ac2d2208/model.bin,
+           sha256: 5f6f4a037ef8d713d8751f3158fd586e927f69bfbedbff1dcec24619a058e1e5, size: 3235743489, unpack: file, to: ctranslate2-4you--whisper-large-v3-turbo-ct2-float32/model.bin}
+        - {url: https://huggingface.co/ctranslate2-4you/whisper-large-v3-turbo-ct2-float32/resolve/a2af841f54ca73677a36220718031b08ac2d2208/tokenizer.json,
+           sha256: 297b13372ac43916285644fb9687add3cc62ee2a1adb60da3dc25cc94c1871fd, size: 2710337, unpack: file, to: ctranslate2-4you--whisper-large-v3-turbo-ct2-float32/tokenizer.json}
+        - {url: https://huggingface.co/ctranslate2-4you/whisper-large-v3-turbo-ct2-float32/resolve/a2af841f54ca73677a36220718031b08ac2d2208/vocabulary.json,
+           sha256: 697ee5a65726e46b4d294d1a243d98e1878f5d81caba17891b1c5ebab7a912a9, size: 1119981, unpack: file, to: ctranslate2-4you--whisper-large-v3-turbo-ct2-float32/vocabulary.json}
 entry_points:
   - id: convert
     summary: Converts every document in the folder to Markdown and Docling's JSON.
+    # It calls no model (its other entry point does).
+    model: false
     argv: [python, -m, haskap_docling_convert]
     inputs:
       # Optional: "language: deu" (or "deu+eng"), the OCR language for scanned pages, one whose
-      # data is installed; English by default.
+      # data is installed; English by default. Also "ocr-engine: rapidocr" (tesseract_cli,
+      # tesseract, rapidocr, easyocr, auto), "enrich: code, formula, picture-classes",
+      # "outputs: md, json, chunks" with "chunks-type: hierarchical" and "chunks-max-tokens:
+      # 256" and "chunks-tokenizer: BAAI/bge-m3" (any Hugging Face tokenizer), "asr-model:
+      # whisper_small" for audio and video (its CLI's names: whisper_distil_small_en_native,
+      # whisper_tiny_s2t, whisper_tiny_transformers, granite_speech_5_0_2b...) with
+      # "asr-language: fr",
+      # "asr-timestamps: off", "asr-speakers: off", "video-diarization: on",
+      # "video-sampling-mode: scene" ("video-frame-interval: 5", "video-cuts-per-minute: 4",
+      # "video-prominence: 0.01"), "ocr-engine: kserve_v2_ocr" (the OCR model on your own
+      # KServe v2 server, your kserve-ocr account), and "url: https://..." lines. RapidOCR's and EasyOCR's
+      # models for the language asked ("language: korean", "iso:ru", "ja") and RapidOCR's
+      # "ocr-option: model_size=tiny" or medium, and EasyOCR's "ocr-option:
+      # recog_network=latin_g1", are fetched the first time.
       - {name: task, kind: task, required: false}
       # A folder of documents; without it, the files in its workspace.
       - {name: documents, kind: files, required: false}
+      # Files from your Library, read-only (harness.entries.run).
+      - {name: library, kind: files, required: false}
+    library_as: documents
     outputs:
-      - {name: markdown, kind: document, glob: "documents/**/*.md"}
-      - {name: structure, kind: data, glob: "documents/**/*.json"}
+      - {name: markdown, kind: document, glob: "documents/**/*.md", required: false}
+      - {name: structure, kind: data, glob: "documents/**/*.json", required: false}
+      # The other outputs an outputs: line asks for (HTML, DocTags, text, YAML) and the
+      # pictures an images: line makes.
+      - {name: more, kind: data, glob: "documents/**/*.*", required: false}
       # Each document: converted or not, its pages, its outputs, why it failed.
       - {name: summary, kind: data, glob: conversion.json}
     timeout_s: 3600
+  - id: describe
+    summary: >-
+      Converts every document as convert does, with each of its pictures described in words by
+      the run's model (Docling's own picture description through an OpenAI-compatible
+      endpoint: Haskap's proxy).
+    argv: [python, -m, haskap_docling_convert]
+    inputs:
+      - {name: task, kind: task, required: false}
+      - {name: documents, kind: files, required: false}
+      - {name: library, kind: files, required: false}
+    library_as: documents
+    outputs:
+      - {name: markdown, kind: document, glob: "documents/**/*.md", required: false}
+      - {name: structure, kind: data, glob: "documents/**/*.json", required: false}
+      - {name: more, kind: data, glob: "documents/**/*.*", required: false}
+      - {name: summary, kind: data, glob: conversion.json}
+    timeout_s: 7200
+  - id: vlm
+    summary: >-
+      Converts every document with its VLM pipeline instead: each page of a PDF or image read
+      by the run's model (a vision model), through Docling's own OpenAI-compatible API options
+      (Haskap's proxy), into Markdown and its JSON.
+    argv: [python, -m, haskap_docling_convert]
+    inputs:
+      - {name: task, kind: task, required: false}
+      - {name: documents, kind: files, required: false}
+      - {name: library, kind: files, required: false}
+    library_as: documents
+    outputs:
+      - {name: markdown, kind: document, glob: "documents/**/*.md", required: false}
+      - {name: structure, kind: data, glob: "documents/**/*.json", required: false}
+      - {name: more, kind: data, glob: "documents/**/*.*", required: false}
+      - {name: summary, kind: data, glob: conversion.json}
+    timeout_s: 7200
 models:
-  protocol: none
+  # Its picture descriptions (the describe entry point): Chat Completions at OPENAI_BASE_URL,
+  # the proxy, with the grant token as its key; on a plan, re-hosted by the plan's own client.
+  # Its convert entry point calls no model.
+  protocol: openai-chat
+  env: {base_url: OPENAI_BASE_URL, key: OPENAI_API_KEY}
   connections:
-    api_key: unsupported
-    openrouter: unsupported
-    local: unsupported
-    claude_sub: unsupported
-    chatgpt_sub: unsupported
-    kimi_sub: unsupported
-    glm_sub: unsupported
-    copilot_sub: unsupported
+    api_key: proxy
+    openrouter: proxy
+    local: proxy
+    claude_sub: rehost
+    chatgpt_sub: rehost
+    kimi_sub: rehost
+    glm_sub: rehost
+    copilot_sub: rehost
 network:
   models: proxy-only
   search: none
+  # The web pages and documents a task's url: lines name, fetched by Docling itself (on 80
+  # and 443), and a chunks-tokenizer: line's tokenizer when it is not pinned (fetched from
+  # huggingface.co by Hugging Face's own client), through the run's way out, each recorded.
+  web: public
+  # Its KServe v2 OCR (ocr-engine: kserve_v2_ocr): the person's own inference server, by the
+  # URL its account gives (its host on that URL's port: Triton's 8001 for gRPC and 8000 for
+  # HTTP unless the server says otherwise; on this computer's loopback, listened for in the
+  # jail), through the same way out, each connection recorded.
+  account_ports:
+    KSERVE_OCR_URL: [8000, 8001]
+# The person's own KServe v2 inference server, optional: its address, protocol, OCR model and
+# what authenticates to it (harness.entries.accounts kserve-ocr).
+accounts: [kserve-ocr]
+account_use:
+  kserve-ocr: {why: "Read scanned pages with the OCR model on your own KServe v2 inference server (Triton, KServe)."}
 sandbox:
   workspace: ro
 compute:
   local: true
   machine: true
-  # Linux x86-64 only: its OCR engine is Ubuntu's amd64 Tesseract (install.data, with
-  # libtesseract.so), and the PyTorch project's CPU-only wheels are that platform's as well.
-  platforms: [linux-x64]
-  gpu: none
-  # Its layout and table models on the CPU.
+  # Linux, x86-64 and arm64 (Ubuntu's Tesseract, FFmpeg's wheel and the PyTorch project's
+  # CPU-only builds for each). Not macOS: its ASR engine, openai-whisper, is published only
+  # as source and built as it installs (install.source_builds), and Haskap builds nothing
+  # from source on a Mac (bubblewrap's jail is Linux's); on a Mac it runs in the Mac's Linux
+  # VM, as arm64 Linux (harness.machines.local_vm). So its macOS-only parts (ocrmac, Apple's
+  # Vision OCR; its MLX ASR models, on the Mac's GPU) are not offered: in that VM neither
+  # Apple's frameworks nor the GPU are there.
+  platforms: [linux-x64, linux-arm64]
+  # This computer's GPU device nodes when it has any: on an NVIDIA one its models run on the
+  # GPU (its cuda layer's PyTorch, Docling's own device choice "auto"), on any other computer
+  # on the CPU.
+  gpu: optional
   memory_mb: 4096
 controls:
   pause: proxy-hold-and-stop
@@ -239,24 +1424,34 @@ controls:
   approval: settings-mode
   credit: graph-node
 risk:
-  tier: R0
+  tier: R1
   reasons:
-    - Reads the given documents read-only and writes only its outputs; calls no hosted model, reaches no network and runs no command but its pinned Tesseract.
-    - Its layout and table models and Tesseract run offline on the CPU from its pinned, read-only installation.
+    - "Reads the given documents read-only and writes only its outputs; runs no command but its pinned Tesseract and FFmpeg, and reaches only the public web pages and documents a task's url lines name, and the person's own KServe OCR server when a task asks for it."
+    - "Its describe entry point sends each picture of the documents to the run's model, through Haskap's proxy, within the run's limits; its convert entry point calls no model."
+    - Its layout, table, OCR, enrichment, chunking, speech and speaker models and Tesseract run offline on the CPU from its pinned, read-only installation and Haskap's data store; a tokenizer that is not pinned is fetched from huggingface.co when a task names it.
 tests:
   offline: [tests/entries/test_docling_adapter.py]
 # Its own steps, from Docling's PDF pipeline (docling/pipeline/standard_pdf_pipeline.py:
 # _init_models, _create_run_ctx (a thread per stage, joined by queues: preprocess, layout,
-# OCR, layout postprocess, tables, assemble), _assemble_document; models/base_ocr_model.py:
-# get_ocr_rects; models/stages/ocr/tesseract_ocr_cli_model.py; table_structure_model.py) and
-# its simple pipeline for other formats, as this adapter runs it (shim/
-# haskap_docling_convert.py: one document at a time, Tesseract for OCR, TableFormer, no
-# enrichment, Markdown and JSON). No model of a language; no rounds.
+# OCR, layout postprocess, tables, assemble), _assemble_document, its enrichment_pipe
+# (CodeFormulaVlmModel, DocumentPictureClassifier); models/base_ocr_model.py: get_ocr_rects;
+# models/stages/ocr/*; table_structure_model.py), its simple pipeline for other formats, its
+# ASR and video pipelines (pipeline/asr_pipeline.py, video_pipeline.py: FFmpeg, Whisper) and
+# its chunkers (docling_core HybridChunker, HierarchicalChunker), as this adapter runs them
+# (shim/haskap_docling_convert.py: one document at a time, then its outputs). No model of a
+# language in its convert entry point; no rounds.
 graph:
   rows:
     - id: read
       label: Read
       steps:
+        - id: web
+          kind: tool
+          label: Fetch URLs
+          note: Its url lines
+          when: When the task names a web page or document by its URL.
+          when_tag: If a URL is given
+          does: Fetches each page or document itself, then reads it as its format says.
         - id: pages
           kind: tool
           label: PDF pages
@@ -266,9 +1461,19 @@ graph:
           kind: tool
           label: Other formats
           note: Word, HTML and more
-          when: When the document is not a PDF or an image.
+          when: When the document is not a PDF, an image, audio or video.
           when_tag: If not a PDF
           does: Reads the document's own structure directly, with no model.
+        - id: speech
+          kind: tool
+          label: Transcribe
+          note: FFmpeg and Whisper
+          when: When the file is audio or video.
+          when_tag: If audio or video
+          does: >-
+            Reads the sound with FFmpeg and writes what is said, with its times, by Whisper (or
+            the ASR model asked for) on the CPU; a video's frames are kept as pictures too, and
+            its speakers told apart when asked.
     - id: layout
       label: Layout
       steps:
@@ -280,11 +1485,14 @@ graph:
             Finds each page's regions: text, headings, lists, tables, pictures, formulas.
         - id: ocr
           kind: tool
-          label: Tesseract OCR
-          note: Regions with no text
+          label: OCR
+          note: Tesseract by default
           when: When a region is a picture or has no text layer.
           when_tag: If text is missing
-          does: Reads the text of the regions the PDF has no text for.
+          does: >-
+            Reads the text of the regions the PDF has no text for, with the OCR engine asked
+            for: Tesseract, tesserocr, RapidOCR, EasyOCR, or the OCR model on your own KServe
+            v2 server.
     - id: tables
       label: Tables
       steps:
@@ -303,6 +1511,15 @@ graph:
           label: Assembles it
           note: Reading order
           does: Puts the regions in reading order with their headings into one document.
+        - id: enrich
+          kind: tool
+          label: Enrichment
+          note: Code, formulas, pictures
+          when: When the task's enrich line asks for it.
+          when_tag: If enrichment is asked
+          does: >-
+            Reads code blocks and formulas as text and LaTeX with CodeFormulaV2, and names
+            each picture's kind (a chart, a diagram, a photo...) with its picture classifier.
     - id: save
       label: Save
       steps:
@@ -311,13 +1528,28 @@ graph:
           label: Markdown and JSON
           note: And its status
           does: >-
-            Saves each document as Markdown and as Docling's JSON, with whether it converted
-            fully, partly or not at all.
+            Saves each document as Markdown and as Docling's JSON (or the other formats asked
+            for), with whether it converted fully, partly or not at all.
+        - id: chunk
+          kind: tool
+          label: Chunks
+          note: For retrieval
+          when: When the outputs line asks for chunks.
+          when_tag: If chunks are asked
+          does: >-
+            Splits each document into chunks by its headings and a token limit, each with its
+            headings and pages, one JSON line each.
   edges:
+    - {from: web, to: pages}
+    - {from: web, to: other}
     - {from: pages, to: layoutmodel}
     - {from: layoutmodel, to: ocr}
     - {from: layoutmodel, to: tableformer}
     - {from: ocr, to: tableformer}
     - {from: tableformer, to: assembler}
+    - {from: assembler, to: enrich}
+    - {from: enrich, to: export}
     - {from: other, to: export}
+    - {from: speech, to: export}
     - {from: assembler, to: export}
+    - {from: export, to: chunk}

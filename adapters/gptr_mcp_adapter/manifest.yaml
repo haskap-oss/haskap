@@ -1,0 +1,212 @@
+# adapters/gptr_mcp_adapter/manifest.yaml
+# Purpose: GPT Researcher MCP ("Research the web with my coding agent"): GPT Researcher's own MCP
+#   server (assafelovic/gptr-mcp v0.0.1, server.py, stdio, unmodified) on GPT Researcher
+#   0.17.0, given to a host agent (Claude Code, Codex or OpenCode) as a skill pack. The host
+#   calls its tools to research a question on the web (GPT Researcher plans sub-questions,
+#   searches each with Tavily, reads the pages and gathers the context) and to write a report
+#   from it.
+# Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.packs,
+#   harness.entries.run (its tool route), adapters/claude_code_adapter/runner.py,
+#   adapters/codex_adapter/runner.py and adapters/opencode_adapter/runner.py (its MCP server),
+#   tests/entries/test_gptr_mcp_adapter.py.
+#
+# gptr-mcp is a repository of its own (the gpt-researcher entry is GPT Researcher itself):
+# pinned here at its one release, v0.0.1, its whole tree in catalog_upstream/gptr-mcp. Its
+# requirements.txt asks for gpt-researcher>=0.12.16, which its install gets from PyPI: the lock
+# pins the newest release before it (0.17.0, 2026-11-09), with the rest of its requirements,
+# every wheel by hash (requirements.in says how), and GPT Researcher's three dependencies
+# published only as source built at install time, as for the gpt-researcher entry.
+#
+# Its server (shim/haskap_gptr_mcp.py: as its README's `mcp run server.py` starts it) runs with
+# GPT Researcher's own defaults (gpt_researcher/config/variables/default.py), as it has them
+# with no .env of the person's: Tavily its search (RETRIEVER tavily: TAVILY_API_KEY, the
+# person's Tavily account, which its .env.example names as required), each result's page read
+# by its own scraper (bs: the public web, through its host's one way out), OpenAI's models for
+# its three LLMs and its embeddings (its OPENAI_BASE_URL and OPENAI_API_KEY: Haskap's proxy and
+# a grant of the run, pack.tool_routes, paid by the person's OpenAI API key; on the ChatGPT
+# plan, by the plan's own client), its passages ranked by keyword (CONTEXT_FILTER auto without a
+# Typesafe key). Its telemetry and tracing are off by their own settings (pack.mcp env).
+#
+# Its tools (server.py: @mcp.tool):
+# * conduct_research {query}: GPTResearcher(query).conduct_research(); its id, context and
+#   sources (kept in the server for the tools below);
+# * write_report {research_id, custom_prompt}: its write_report on that research;
+# * get_research_sources {research_id} and get_research_context {research_id}.
+# None runs code the agent gives (no code_tools). Its research://{topic} resource and its
+# research_query prompt are served as upstream has them.
+schema: 1
+id: gptr-mcp
+name: GPT Researcher MCP
+summary: >-
+  Your coding agent researches the web with GPT Researcher's own MCP tools: it plans
+  sub-questions, searches each with Tavily on your account, reads the pages it finds and
+  writes a cited report. Its model calls are OpenAI's, through Haskap's proxy on the run's
+  grants.
+outcome: Research the web with my coding agent
+kind: skill-pack
+shelf: research
+group: answer
+upstream:
+  repo: https://github.com/assafelovic/gptr-mcp
+  commit: e8ba77d530c468b62af072e9a631ec83aa83ccd3
+  tag: v0.0.1
+  licence: MIT
+  licence_files: [LICENSE]
+  authors: Assaf Elovic and the GPT Researcher contributors
+# The commit's whole tree, unmodified.
+source:
+  path: catalog_upstream/gptr-mcp
+install:
+  method: pip-venv
+  # Its requirements.txt's packages with gpt-researcher 0.17.0, 198 wheels, every one
+  # hash-pinned.
+  lockfile: requirements.lock
+  python: "3.12"
+  # Run from the read-only pinned copy (its server.py, by the shim); nothing of it is built.
+  source_use: path
+  # sgmllib3k, langdetect and docopt (gpt-researcher's), published only as source
+  # (overrides.txt keeps them out of the wheel lock): built in the install's jail with no
+  # network on the pinned Zig, as the gpt-researcher entry builds them.
+  source_builds: source-builds.txt
+  source_build_requirements: build-requirements.lock
+pack:
+  hosts: [claude-code, codex, opencode]
+  tools: {}
+  mcp:
+    gptr:
+      # Its environment's Python, in its installation.
+      command: venv/bin/python
+      args: ["-I", "{adapter}/shim/haskap_gptr_mcp.py", "{source}"]
+      # Its own switches: no tracing, telemetry or downloads (LangSmith, unstructured's
+      # analytics, Hugging Face, LiteLLM's model map); tiktoken's encodings from LiteLLM's
+      # wheel, as the gpt-researcher entry has them.
+      env:
+        LANGSMITH_TRACING: "false"
+        LANGCHAIN_TRACING_V2: "false"
+        SCARF_NO_ANALYTICS: "true"
+        DO_NOT_TRACK: "true"
+        ANONYMIZED_TELEMETRY: "false"
+        HF_HUB_OFFLINE: "1"
+        HF_HUB_DISABLE_TELEMETRY: "1"
+        TRANSFORMERS_OFFLINE: "1"
+        LITELLM_LOCAL_MODEL_COST_MAP: "True"
+        TIKTOKEN_CACHE_DIR: "{install}/venv/lib/python3.12/site-packages/litellm/litellm_core_utils/tokenizers"
+      tools: [conduct_research, write_report, get_research_sources, get_research_context]
+  # Its three LLMs and its embeddings (GPT Researcher's openai provider: langchain-openai at
+  # OPENAI_BASE_URL with OPENAI_API_KEY), through Haskap's proxy on a grant of the run, paid by
+  # the person's OpenAI API key under the run's spending cap; on the ChatGPT plan answered by
+  # the plan's own client.
+  tool_routes:
+    - {provider: openai, base_url_env: OPENAI_BASE_URL, key_env: OPENAI_API_KEY, plan: true}
+  brief: brief.md
+entry_points:
+  - id: research
+    summary: >-
+      Researches the task's question on the web with GPT Researcher's MCP tools and writes a
+      report that cites the pages it read.
+    uses: change
+    inputs:
+      - {name: task, kind: task}
+      # Files from the person's Library, read-only, outside the working copy
+      # (harness.record.library_inputs; harness.entries.run binds them and names
+      # each in the task).
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: report, kind: report, glob: report.md}
+      - {name: change, kind: files, required: false}
+    timeout_s: 3600
+network:
+  models: proxy-only
+  search: none
+  # Its embeddings, at Haskap's proxy (its route): OpenAI's on an OpenAI API key.
+  embeddings: true
+  # Its search: Tavily's API (its retriever: gpt_researcher/retrievers/tavily), on 443 through
+  # its host's one way out, each connection recorded.
+  hosts: [api.tavily.com]
+  # The pages its searches find, read by its scraper from their public addresses (ports 80 and
+  # 443, each connection checked, counted against the run's web limit and recorded).
+  web: public
+# Its search on the person's own Tavily account (TAVILY_API_KEY, given to its host's jail:
+# harness.entries.broker), which it cannot research without.
+accounts: [tavily]
+account_use:
+  tavily: {required: true, why: "Its web search: GPT Researcher's Tavily retriever, its default."}
+sandbox:
+  workspace: rw
+compute:
+  local: true
+  machine: true
+  # The gpt-researcher entry's: its source builds are made in the install's jail (Linux's).
+  platforms: [linux-x64, linux-arm64]
+  gpu: none
+  memory_mb: 2048
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search: recorded
+  risky_commands: hooks
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R2
+  reasons:
+    - "Its research reads pages on the public web: each at a public address, counted against the run's page-visit limit and recorded; its searches go to Tavily on your account, billed there."
+    - "Its model calls (its three LLMs and its embeddings, OpenAI's by GPT Researcher's defaults) go through Haskap's proxy on the run's grants, paid by your OpenAI API key under the run's spending cap; its tracing and telemetry are off."
+    - "Its host works on a copy of your project; its tools run no code the agent gives, and every command the host runs itself is checked first."
+tests:
+  offline: [tests/entries/test_gptr_mcp_adapter.py]
+# Its own steps, from gptr-mcp's server (server.py: conduct_research, write_report) on GPT
+# Researcher (gpt_researcher/agent.py: conduct_research plans its sub-queries, searches each with
+# its retriever, scrapes the results and gathers the context; write_report writes from it), and
+# this adapter's brief (brief.md: research, report, write report.md), on your coding agent as
+# this pack's host. No fixed number of turns.
+graph:
+  rows:
+    - id: start
+      label: Start
+      steps:
+        - id: server
+          kind: tool
+          label: GPT Researcher's server
+          note: Its four tools
+          does: Starts GPT Researcher's MCP server over stdio.
+    - id: decide
+      label: Decide
+      steps:
+        - id: agent
+          kind: agent
+          label: Your coding agent
+          note: Following its brief
+          does: Decides which of GPT Researcher's tools to call next, from what it has found so far.
+    - id: act
+      label: Research
+      steps:
+        - id: research
+          kind: agent
+          label: Conduct research
+          note: Plans, searches, reads
+          does: >-
+            GPT Researcher plans sub-questions, searches each with Tavily, reads the pages it
+            finds and gathers what bears on the question.
+        - id: report
+          kind: agent
+          label: Write a report
+          note: write_report
+          does: Writes a report from the research's context, citing its sources.
+        - id: sources
+          kind: tool
+          label: Sources and context
+          note: Of a research
+          when: When it needs a research's sources or full context.
+          when_tag: If it needs them
+          does: Gives a research's sources or its whole context.
+  loops:
+    - {id: turns, rows: [decide, act], label: Turns until it is done}
+  edges:
+    - {from: server, to: agent}
+    - {from: agent, to: [research, report, sources]}
+    - {from: research, to: agent, back: true, label: "Its context: its next turn"}
+    - {from: report, to: agent, back: true, label: "The report: its next turn"}
+    - {from: sources, to: agent, back: true, label: "What it asked: its next turn"}
+    - {from: agent, to: end, label: When it writes report.md}

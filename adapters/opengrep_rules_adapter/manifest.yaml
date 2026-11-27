@@ -1,0 +1,235 @@
+# adapters/opengrep_rules_adapter/manifest.yaml
+# Purpose: opengrep-rules ("Check my code with opengrep's community rules"): the opengrep
+#   project's own rule set (opengrep/opengrep-rules, its fork of the Semgrep rules: about 2,000
+#   rules for 30 languages and formats), run by opengrep's own pinned, signed release build
+#   (v1.33.1, LGPL-2.1-only, the opengrep entry's), and given to the opengrep entry's runs for
+#   the languages its bundled set lacks. It calls no model.
+# Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.run,
+#   adapters/opengrep_rules_adapter/runner.py, adapters/opengrep_adapter/runner.py (COMPANION),
+#   tests/entries/test_opengrep_rules.py.
+#
+# Non-free: opengrep-rules is not open source. Its LICENSE is the Commons Clause License
+# Condition v1.0 on the LGPL 2.1 (Semgrep, Inc.'s licence of semgrep-rules when opengrep forked
+# it): the LGPL's rights without the right to sell the rules, nor a product or service, paid for
+# (hosting, consulting or support among them), whose value comes from them; its README says the
+# rules are meant for research, testing and benchmarking. So it is an entry of its own in the
+# non-free area (harness.entries.areas), beside the opengrep entry (LGPL-2.1-only, main), and
+# Haskap fetches and installs its rules only once the person has read and accepted that LICENSE
+# in its Setup (install.accept, harness.entries.licence_accept): who accepted it, when, and the
+# hash of the text are kept in its state, and a changed text is asked again. Its source record
+# (nonfree_upstream/opengrep-rules) keeps only LICENSE and README.md of the pinned commit, so
+# nothing else of the repository is fetched before the person accepts; the rules come with its
+# installation, as the archive GitHub serves of that commit (install.data), checked against its
+# sha256.
+#
+# The repository is archived (read-only since 2025, its last commit f1d2b562, 2025-01-26, with no
+# tag); the opengrep project has published no newer rule set. opengrep is the opengrep entry's
+# build, pinned the same (each signature checked against its Sigstore certificate when pinned),
+# so installing this entry brings its own copy, and its runs need nothing else.
+schema: 1
+id: opengrep-rules
+name: opengrep-rules
+summary: >-
+  A static analyser with opengrep's community rule set: about 2,000 rules for 30 languages
+  and formats (Go, Java, C#, PHP, Ruby, Rust, C, Kotlin, Terraform, Dockerfile, YAML,
+  Python, JavaScript...), matched against the working copy, each match reported. With it
+  installed, opengrep's own runs use its rules for the languages opengrep's bundled set lacks.
+outcome: Check my code with opengrep's community rules
+kind: own-client
+shelf: secure
+group: code
+upstream:
+  repo: https://github.com/opengrep/opengrep-rules
+  commit: f1d2b562b414783763fd02a6ed2736eaed622efa
+  tag: ""
+  licence: LicenseRef-Commons-Clause-LGPL-2.1
+  licence_files: [LICENSE]
+  authors: Semgrep, Inc. and the opengrep contributors (opengrep-rules); Semgrep Inc. and the opengrep contributors (opengrep v1.33.1, LGPL-2.1-only)
+source:
+  path: nonfree_upstream/opengrep-rules
+install:
+  method: release
+  # The licence the person accepts in its Setup before its rules are fetched and installed.
+  accept:
+    title: opengrep-rules licence (Commons Clause License Condition v1.0 on the LGPL 2.1)
+    file: LICENSE
+    sha256: 9600f388f17cb800a7a0ba8b55bc15c5b0ed047de8517f2d5e533becee9d0a18
+  # opengrep v1.33.1, as the opengrep entry pins it: the project's own builds, each signed with
+  # Sigstore by its release workflow (no checksum file), each signature checked against its
+  # certificate when these sha256s were pinned.
+  release:
+    linux-x64:
+      url: https://github.com/opengrep/opengrep/releases/download/v1.33.1/opengrep_manylinux_x86
+      sha256: 46e8133cc490f9f50518061590ce2f6be5a08afaeda034471c0ceda4b3899808
+      unpack: file
+      to: opengrep
+    linux-arm64:
+      url: https://github.com/opengrep/opengrep/releases/download/v1.33.1/opengrep_manylinux_aarch64
+      sha256: d1433f63a90b8bc0b6ad4b498a13b372b856ce9a754a43484ba4920fe2d76dcf
+      unpack: file
+      to: opengrep
+    darwin-x64:
+      url: https://github.com/opengrep/opengrep/releases/download/v1.33.1/opengrep_osx_x86
+      sha256: c3bd18e0d898d44e28419d95dad57c8928bb46ab32889a0ee1f72a87ad9627af
+      unpack: file
+      to: opengrep
+    darwin-arm64:
+      url: https://github.com/opengrep/opengrep/releases/download/v1.33.1/opengrep_osx_arm64
+      sha256: a17c1881bb40e3214266a7a291cf4f2ae3bc56c1715628b5712d2ec816bc3e2d
+      unpack: file
+      to: opengrep
+    # Windows (x64 only; the project publishes no Arm build): its .exe of the same release,
+    # sha256 as computed from the download (no checksums file; see the signature note above).
+    windows-x64:
+      url: https://github.com/opengrep/opengrep/releases/download/v1.33.1/opengrep_windows_x86.exe
+      sha256: 132e606e071bdd3928286fddc893198a6106a90820d46e21197e0ace1a23e0c1
+      unpack: file
+      to: opengrep.exe
+  program: opengrep
+  programs:
+    windows-x64: opengrep.exe
+  # The rule set at the pinned commit: GitHub's archive of it (codeload), by its sha256 and size,
+  # its rule folders and LICENSE unpacked into rules/ (the repository's tools, stats, metadata
+  # and CI files left out).
+  data:
+    - url: https://codeload.github.com/opengrep/opengrep-rules/tar.gz/f1d2b562b414783763fd02a6ed2736eaed622efa
+      sha256: 9a5f1cd5c625418cc1c776120123e2d4371df9bb66e099426b17c3488e13619d
+      size: 1144289
+      unpack: tar.gz
+      to: rules
+      strip: 1
+      only:
+        - opengrep-rules-f1d2b562b414783763fd02a6ed2736eaed622efa/LICENSE
+        - opengrep-rules-f1d2b562b414783763fd02a6ed2736eaed622efa/ai
+        - opengrep-rules-f1d2b562b414783763fd02a6ed2736eaed622efa/apex
+        - opengrep-rules-f1d2b562b414783763fd02a6ed2736eaed622efa/bash
+        - opengrep-rules-f1d2b562b414783763fd02a6ed2736eaed622efa/c
+        - opengrep-rules-f1d2b562b414783763fd02a6ed2736eaed622efa/clojure
+        - opengrep-rules-f1d2b562b414783763fd02a6ed2736eaed622efa/csharp
+        - opengrep-rules-f1d2b562b414783763fd02a6ed2736eaed622efa/dockerfile
+        - opengrep-rules-f1d2b562b414783763fd02a6ed2736eaed622efa/elixir
+        - opengrep-rules-f1d2b562b414783763fd02a6ed2736eaed622efa/generic
+        - opengrep-rules-f1d2b562b414783763fd02a6ed2736eaed622efa/go
+        - opengrep-rules-f1d2b562b414783763fd02a6ed2736eaed622efa/html
+        - opengrep-rules-f1d2b562b414783763fd02a6ed2736eaed622efa/java
+        - opengrep-rules-f1d2b562b414783763fd02a6ed2736eaed622efa/javascript
+        - opengrep-rules-f1d2b562b414783763fd02a6ed2736eaed622efa/json
+        - opengrep-rules-f1d2b562b414783763fd02a6ed2736eaed622efa/kotlin
+        - opengrep-rules-f1d2b562b414783763fd02a6ed2736eaed622efa/ocaml
+        - opengrep-rules-f1d2b562b414783763fd02a6ed2736eaed622efa/php
+        - opengrep-rules-f1d2b562b414783763fd02a6ed2736eaed622efa/problem-based-packs
+        - opengrep-rules-f1d2b562b414783763fd02a6ed2736eaed622efa/python
+        - opengrep-rules-f1d2b562b414783763fd02a6ed2736eaed622efa/ruby
+        - opengrep-rules-f1d2b562b414783763fd02a6ed2736eaed622efa/rust
+        - opengrep-rules-f1d2b562b414783763fd02a6ed2736eaed622efa/scala
+        - opengrep-rules-f1d2b562b414783763fd02a6ed2736eaed622efa/solidity
+        - opengrep-rules-f1d2b562b414783763fd02a6ed2736eaed622efa/swift
+        - opengrep-rules-f1d2b562b414783763fd02a6ed2736eaed622efa/terraform
+        - opengrep-rules-f1d2b562b414783763fd02a6ed2736eaed622efa/typescript
+        - opengrep-rules-f1d2b562b414783763fd02a6ed2736eaed622efa/yaml
+entry_points:
+  - id: scan
+    summary: Matches the working copy against opengrep-rules' whole rule set.
+    argv: [opengrep, scan]
+    inputs:
+      # Optional: "opengrep: <its options>" lines (--severity ERROR, --exclude-rule, --include,
+      # --config rules/ of the working copy, which then replaces its set...).
+      - {name: task, kind: task, required: false}
+      # Files from your Library, read-only (harness.entries.run).
+      - {name: library, kind: files, required: false}
+    outputs:
+      # SARIF 2.1.0 (checked by the runner).
+      - {name: findings, kind: scan-findings, glob: findings.sarif.json}
+      # Its other reports, as the task's formats: line asks (opengrep's own).
+      - {name: reports, kind: document, glob: "reports/*", required: false}
+    timeout_s: 3600
+    # It can act as a check of a result or the working copy; its findings decide it.
+    check: {findings: findings}
+  - id: fix
+    summary: Applies the fixes its rules give to the working copy (opengrep scan --autofix).
+    argv: [opengrep, scan, --autofix]
+    # Its fixes, a change to a copy of the working copy, are its result.
+    workspace: rw
+    inputs:
+      - {name: task, kind: task, required: false}
+    outputs:
+      - {name: change, kind: files}
+      - {name: findings, kind: scan-findings, glob: findings.sarif.json}
+    timeout_s: 1800
+models:
+  protocol: none
+  connections:
+    api_key: unsupported
+    openrouter: unsupported
+    local: unsupported
+    claude_sub: unsupported
+    chatgpt_sub: unsupported
+    kimi_sub: unsupported
+    glm_sub: unsupported
+    copilot_sub: unsupported
+network:
+  models: proxy-only
+  search: none
+sandbox:
+  workspace: ro
+compute:
+  local: true
+  machine: true
+  gpu: none
+  memory_mb: 4096
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search: blocked
+  risky_commands: no-commands
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R0
+  reasons:
+    - "Its rules are not open source: their licence (the Commons Clause on the LGPL 2.1), which you accept before they are fetched, does not allow selling them or a paid service whose value comes from them."
+    - Reads the working copy read-only and writes only its findings; calls no model, reaches no network and runs no command of its own.
+tests:
+  offline: [tests/entries/test_opengrep_rules.py, tests/entries/test_licence_accept.py]
+# Its own steps, from Opengrep's scan (src/osemgrep/cli_scan/Scan_subcommand.ml:
+# run_scan_conf, check_targets_with_rules; src/core_scan/Core_scan.ml: scan_exn; src/
+# core_scan/Parallel_targets.ml: two files at a time; Core_runner.ml: 5 s a rule a file), as
+# this adapter runs it (runner.py: opengrep-rules' 27 rule folders, 2,006 rules, each folder a
+# --config; ignore files and nosemgrep comments off acting as a check; --jobs 2; SARIF). No
+# model; no rounds.
+graph:
+  rows:
+    - id: read
+      label: Read
+      steps:
+        - id: targets
+          kind: tool
+          label: Finds the files
+          note: Up to 1 MB each
+          does: Finds the files its rules have a language for; files over 1 MB are skipped.
+    - id: match
+      label: Match
+      steps:
+        - id: parse
+          kind: tool
+          label: Parses each file
+          note: Two at a time
+          does: Parses each file in its language.
+        - id: rules
+          kind: check
+          label: Its rules
+          note: 2,006 from opengrep-rules
+          does: Matches each rule's code pattern in the parsed file (5 s a rule, a file dropped after 3 timeouts).
+    - id: write
+      label: Write
+      steps:
+        - id: findings
+          kind: tool
+          label: Findings
+          note: SARIF
+          does: Writes each match with its rule, file and line.
+  edges:
+    - {from: targets, to: parse}
+    - {from: parse, to: rules}
+    - {from: rules, to: findings}

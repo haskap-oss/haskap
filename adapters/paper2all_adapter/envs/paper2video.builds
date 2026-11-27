@@ -1,0 +1,19 @@
+# adapters/paper2all_adapter/envs/paper2video.builds
+# Purpose: What Paper2Video's environment needs that is published only as source (kept out of
+#   its wheel lock: paper2video-overrides.txt), each PyPI's archive of exactly that version by
+#   its sha256, built into a wheel in the install's jail with no network and installed into
+#   envs/paper2video (install.environments "paper2video" builds), with setuptools and wheel from
+#   ../build-requirements.lock:
+#   * antlr4-python3-runtime 4.9.3 (BSD-3-Clause) and docopt 0.6.2 (MIT): omegaconf's and
+#     pyannote's requirements (WhisperX's speaker models);
+#   * julius 0.2.7 (MIT): torch-audiomentations', for pyannote.audio;
+#   * moviepy 1.0.3 (MIT): its requirements.txt's pin, its subtitles and video joins;
+#   * openai-whisper 20250625 (MIT), the version Docling's entry builds too: the speech model its
+#     subtitle_render.py loads (whisper.load_model), in place of the Graphite whisper its
+#     requirements.txt names by mistake.
+# Used by: adapters/paper2all_adapter/manifest.yaml (install.environments paper2video).
+https://files.pythonhosted.org/packages/3e/38/7859ff46355f76f8d19459005ca000b6e7012f2f1ca597746cbcd1fbfe5e/antlr4-python3-runtime-4.9.3.tar.gz --hash=sha256:f224469b4168294902bb1efa80a8bf7855f24c99aef99cbefc1bcd3cce77881b
+https://files.pythonhosted.org/packages/a2/55/8f8cab2afd404cf578136ef2cc5dfb50baa1761b68c9da1fb1e4eed343c9/docopt-0.6.2.tar.gz --hash=sha256:49b3a825280bd66b3aa83585ef59c4a8c82f2c8a522dbe754a8bc8d08c85c491
+https://files.pythonhosted.org/packages/a1/19/c9e1596b5572c786b93428d0904280e964c930fae7e6c9368ed9e1b63922/julius-0.2.7.tar.gz --hash=sha256:3c0f5f5306d7d6016fcc95196b274cae6f07e2c9596eed314e4e7641554fbb08
+https://files.pythonhosted.org/packages/18/54/01a8c4e35c75ca9724d19a7e4de9dc23f0ceb8769102c7de056113af61c3/moviepy-1.0.3.tar.gz --hash=sha256:2884e35d1788077db3ff89e763c5ba7bfddbd7ae9108c9bc809e7ba58fa433f5
+https://files.pythonhosted.org/packages/35/8e/d36f8880bcf18ec026a55807d02fe4c7357da9f25aebd92f85178000c0dc/openai_whisper-20250625.tar.gz --hash=sha256:37a91a3921809d9f44748ffc73c0a55c9f366c85a3ef5c2ae0cc09540432eb96

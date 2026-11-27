@@ -1,0 +1,46 @@
+# adapters/godogen_adapter/envs/assets-rig.in
+# Purpose: godogen_assets' rig part (mia-rig: Make-It-Animatable @8fb51382), its rig/setup.sh's
+#   environment (rig/.conda, Python 3.11): Make-It-Animatable's requirements.txt with the gradio
+#   version godogen_assets tested (6.28.0). bin/mia-rig runs it on the CPU whatever the GPU
+#   (CUDA_VISIBLE_DEVICES empty: rig/README.md, "the cu121 torch works whatever the GPU"), so
+#   its PyTorch stack is the CPU build of the same versions: torch 2.1.2 and torchvision 0.16.2
+#   (PyTorch's own CPU wheels), torch-cluster from PyG's index for PyTorch 2.1 (the newest build
+#   its -f page lists, as pip picks it) and pytorch3d 0.7.7 from the index requirements.txt names
+#   (MiroPsota/torch_packages_builder), each its +cpu build. Installed once godogen_assets is
+#   here (install.environments optional), on any computer. pytorch3d's fvcore and iopath are
+#   published only as source: kept out of this lock (assets-rig-overrides.txt) and built in the
+#   install's jail (assets-rig.builds), their own requirements listed below.
+#   Compiled: uv pip compile --python-version 3.11 --python-platform x86_64-manylinux_2_28 --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-06 --override assets-rig-overrides.txt assets-rig.in -o assets-rig.lock
+# Used by: maintainers, when a pin moves.
+torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.1.2%2Bcpu-cp311-cp311-linux_x86_64.whl
+torchvision @ https://download-r2.pytorch.org/whl/cpu/torchvision-0.16.2%2Bcpu-cp311-cp311-linux_x86_64.whl
+einops
+timm
+torch-cluster @ https://data.pyg.org/whl/torch-2.1.0%2Bcpu/torch_cluster-1.6.3%2Bpt21cpu-cp311-cp311-linux_x86_64.whl
+PyMCubes
+bpy==4.3.0
+fake-bpy-module
+gradio==6.28.0
+ipykernel
+ipympl
+matplotlib
+numpy~=1.26.4
+plyfile
+potpourri3d
+shapely
+spaces
+tensorboard~=2.11.2
+tqdm
+trimesh
+pytorch3d @ https://github.com/MiroPsota/torch_packages_builder/releases/download/pytorch3d-0.7.7/pytorch3d-0.7.7%2Bpt2.1.2cpu-cp311-cp311-linux_x86_64.whl
+# fvcore's and iopath's own requirements (their setup.py install_requires), and setuptools and
+# wheel, which build them.
+yacs>=0.1.6
+pyyaml>=5.1
+termcolor>=1.1
+pillow
+tabulate
+typing_extensions
+portalocker
+setuptools
+wheel

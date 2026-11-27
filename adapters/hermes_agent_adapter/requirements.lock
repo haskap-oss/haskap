@@ -1,21 +1,28 @@
 # adapters/hermes_agent_adapter/requirements.lock
 # Purpose: Hermes Agent's dependencies exactly as its own uv.lock pins them at the pinned release
-#   (every wheel by its sha256), with five of its extras, the backends it would otherwise install
+#   (every wheel by its sha256), with six of its extras, the backends it would otherwise install
 #   on first use into its own (here read-only) environment: "mcp" (its MCP client: MCP servers,
 #   Haskap's web tools among them), "anthropic" (the Anthropic SDK of its Anthropic Messages
 #   transport, which it speaks on an Anthropic key), "edge-tts" (its default text-to-speech),
-#   "messaging" (its Telegram, Discord and Slack gateways) and "fal" (its fal.ai image
-#   generation), exported from that lock, unchanged:
+#   "messaging" (its Telegram, Discord and Slack gateways), "fal" (its fal.ai image
+#   generation) and "acp" (agent-client-protocol, its ACP server for editors: the acp entry
+#   point), exported from that lock, unchanged:
 #   uv export --frozen --no-dev --no-emit-project --no-header --extra mcp --extra anthropic \
-#     --extra edge-tts --extra messaging --extra fal --python 3.14 --format requirements-txt
+#     --extra edge-tts --extra messaging --extra fal --extra acp --python 3.14 \
+#     --format requirements-txt
 #   (uv 0.12.5; run in a copy of catalog_upstream/hermes-agent). Hermes Agent supports only
 #   Python 3.14 (its pyproject.toml), so every line is marked for it. One line is left out:
 #   psutil from a git commit, for Android only (no hash; Haskap installs wheels only); every
 #   other platform's psutil 7.2.2 wheel is here. Every package is under an open-source licence
 #   (checked at PyPI; resvg-py and fal-client at their repositories: MIT, Apache-2.0; nemo-relay
-#   is NVIDIA's Apache-2.0 runtime; edge-tts and python-telegram-bot are LGPL-3.0). Hermes Agent
-#   itself runs from the read-only upstream folder (install.source_use: path).
+#   is NVIDIA's Apache-2.0 runtime; agent-client-protocol is Apache-2.0; edge-tts and
+#   python-telegram-bot are LGPL-3.0). Hermes Agent itself runs from the read-only upstream
+#   folder (install.source_use: path).
 # Used by: harness.entries.install (pip-venv, wheels only, --require-hashes, --no-deps).
+agent-client-protocol==0.9.0 ; python_full_version >= '3.14' \
+    --hash=sha256:06911500b51d8cb69112544e2be01fc5e7db39ef88fecbc3848c5c6f194798ee \
+    --hash=sha256:f744c48ab9af0f0b4452e5ab5498d61bcab97c26dbe7d6feec5fd36de49be30b
+    # via hermes-agent
 aiohappyeyeballs==2.7.1 ; python_full_version >= '3.14' \
     --hash=sha256:065665c041c42a5938ed220bdcd7230f22527fbec085e1853d2402c8a3615d9d \
     --hash=sha256:9243213661e29250eb41368e5daa826fc017156c3b8a11440826b2e3ed376472
@@ -1475,6 +1482,7 @@ pydantic==2.14.1 ; python_full_version >= '3.14' \
     --hash=sha256:9195d967ec791692a04438115466764fb8b9a27b31f14a760437694f40d6b454 \
     --hash=sha256:94f478203dd03404682a1ada216965651dd74b1d2d5ffd62e00e0837caab5c26
     # via
+    #   agent-client-protocol
     #   anthropic
     #   fastapi
     #   hermes-agent

@@ -58,6 +58,10 @@ network:
   # Haskap's search and fetch, offered as its web tools when the run's settings allow
   # them (adapters/_shared/web_tool.py); its own web search and fetch stay off.
   search: haskap
+  # The working copy's own MCP servers by https off this computer (its .mcp.json): exactly
+  # their hosts, port 443, through its one way out, recorded with the run (runner
+  # _project_hosts).
+  input_hosts: true
 sandbox:
   workspace: rw
   signin: claude-code
@@ -78,7 +82,7 @@ risk:
   tier: R0
   reasons:
     - "Works in its sandbox on a copy of your project: every command it runs is checked first, and what it changes reaches your project only when you approve it."
-    - "Its web searches and page reads go through Haskap's search and fetch, each recorded; its model requests go through Haskap's proxy (or, on the Claude plan, through its own sign-in to Anthropic alone)."
+    - "Its web searches and page reads go through Haskap's search and fetch, each recorded; its model requests go through Haskap's proxy (or, on the Claude plan, through its own sign-in to Anthropic alone; on a machine, through Haskap's proxy here, which sends only its own Messages API requests with your Claude sign-in, which never leaves this computer)."
     - "Its model grant (valid only for this run, revoked when it ends) never reaches a command it runs: each runs in a Landlock domain of its own, without the grant. On a computer whose kernel cannot do that (Linux older than 5.19, or Landlock off), a command could read the grant from its process; the run records which protection applied."
 # The model requests recommended for one run (harness.runtime.request_limit): the person may
 # choose another number, or no limit. Its own loop's turn limit, and the bound of Haskap's meter on its requests and its sub-agents'
@@ -96,14 +100,10 @@ usage:
      measured: "the proxy's log: 5 live checks, re-hosted (scripts/live_entry.py's sandbox test (write a file, try a refused command)), 2026-11-14; and the proxy's log: 1 live check (scripts/live_entry.py), 2026-11-15"}
   - {entry_point: change, model: claude-code/claude-haiku-5-5, requests: [3, 3], runs: 1,
      measured: "Claude Code's own count of its turns, one model request each: 1 live check (scripts/live_entry.py's sandbox test (write a file, try a refused command)), 2026-11-14"}
-# The one cell it does not support, on purpose (tests/entries/test_contract.py).
-exceptions:
-  - connection: claude_sub
-    compute: [machine]
-    reason: >-
-      Claude Code on the Claude plan uses Claude Code's own sign-in, and the plan's
-      rules let only that program on this computer hold it, so it never goes to a
-      machine. Use the Claude plan here, or another connection on a machine.
+# Every cell is supported (tests/entries/test_contract.py). On the Claude plan on a machine its
+# own sign-in stays on this computer: real Claude Code there holds only the run's grant, and
+# Haskap's proxy here sends each of its requests, checked to be in its own shape, with the
+# plan's sign-in (harness.subscription.claude_relay).
 # Its own steps. Claude Code's source is not published, so this is drawn from how this adapter
 # runs it (runner.py: claude -p, the tools it allows, its built-in sub-agents on and pinned to
 # the run's model, --max-turns 60 and Haskap's bound of 60 model requests in all, sub-agents'

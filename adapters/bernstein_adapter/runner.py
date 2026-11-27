@@ -46,18 +46,36 @@ class _Runner:
             raise ValueError("Bernstein needs a task")
         if not Path(task).read_text(encoding="utf-8").strip():
             raise ValueError("the task is empty")
+        # (Its agents' trust lines, `codex: --trust-project` and the like, are Haskap's to read
+        # for each session's own folder, never their prompt: the task without them.)
+        from adapters._shared import agent_project
+
+        task = agent_project.orchestrator_task(task, ctx.scratch)
         host = host_agents.choose(ctx, ctx.entry.manifest.agents)
         # The person's limit of model requests on the whole run, where its agents' requests pass
         # no proxy: its agents report to Haskap's meter, and its program ends them at it
         # (Bernstein's own turn limit of each stays).
         bound = host_agents.meter_bound(ctx, [(host, ctx.connection)])
+        # goose and Aider run in a jail of their own, where their every command is checked at
+        # exec (their manifests' execve-audit); Bernstein's jail then holds no grant, and its
+        # `goose` or `aider` only asks Haskap to start it there.
+        apart = host in host_agents.OWN_JAIL_HOSTS
         # Each attempt's agent works in its own worktree (and its reviewer after it).
         hosted = host_agents.prepare(
-            ctx, host, ctx.scratch / "bin", **host_agents.metered(host, bound),
+            ctx, host, ctx.scratch / "bin", own_jail=apart, **host_agents.metered(host, bound),
             **({"workdirs": tuple(attempt_dir(ctx, n) for n in range(1, ATTEMPTS + 1))}
                if host == "codex" else {}))
+        inside = () if apart else (hosted,)
         python = ctx.install_dir / "venv" / "bin" / "python"
         bare = ctx.model.split("/", 1)[1] if "/" in ctx.model else ctx.model
+        if host == "opencode":
+            # Bernstein's OpenCode adapter takes a model qualified by its provider (its
+            # opencode.py refuses a bare one it finds in no configuration of its own): the
+            # run's, as Haskap's OpenCode configuration names it (its wrapper gives that model
+            # whatever the orchestrator asks).
+            from adapters.opencode_adapter import runner as opencode
+
+            bare = f"{opencode.PROVIDER}/{bare}"
         argv = [str(python), "-m", "haskap_bernstein_compete", "--task", str(task),
                 "--workspace", str(ctx.workspace), "--work", str(attempt_dir(ctx, 1).parent),
                 "--out", str(ctx.outputs_dir), "--agent", hosted.command, "--model", bare,
@@ -75,7 +93,7 @@ class _Runner:
             # The grant token its agents' wrappers read (never written into them), and kept out
             # of what its program starts through Haskap's tool shell: the person's test
             # command, git, Bernstein's task server (shim: confined).
-            **hosted.orchestrator_env,
+            **(hosted.orchestrator_env if inside else {}),
             **host_agents.orchestrator_commands_env(ctx),
             "HOME": str(ctx.scratch / "home"), "TMPDIR": str(ctx.scratch), "LANG": "C.UTF-8",
             "TERM": "dumb", "NO_COLOR": "1", "PYTHONDONTWRITEBYTECODE": "1",
@@ -92,20 +110,37 @@ class _Runner:
 
         interpreter = install.interpreter_root(ctx.install_dir)
         # The task and test command files, read-only.
-        ro = [Path(task), *((Path(tests),) if tests is not None else ()),
-              ctx.install_dir, HERE / "shim", shared, *hosted.ro,
-              *((interpreter,) if interpreter else ())]
+        shared_ro = (Path(task), *((Path(tests),) if tests is not None else ()))
+        ro = [*shared_ro, ctx.install_dir, HERE / "shim", shared,
+              *(p for h in inside for p in h.ro), *((interpreter,) if interpreter else ())]
         rw = [ctx.workspace, ctx.outputs_dir, ctx.scratch,
-              *(p for p in hosted.rw if p not in (ctx.workspace, ctx.outputs_dir))]
+              *(p for h in inside for p in h.rw if p not in (ctx.workspace, ctx.outputs_dir))]
+        # Its goose's own jail: its adapter's places, the task, and the attempts' worktrees and
+        # the working copy whose repository they share, writable.
+        jails = (host_agents.agent_jail(hosted, ctx.connection, ro=shared_ro,
+                                        rw=(ctx.workspace, attempt_dir(ctx, 1).parent)),) \
+            if apart else ()
         return LaunchPlan(argv=tuple(argv), env=env, chdir=ctx.scratch,
                           ro=tuple(dict.fromkeys(ro)), rw=tuple(dict.fromkeys(rw)),
                           # Its agents' wrappers are read-only to it and to them, so no
                           # session can replace the next one's controls.
-                          hidden=hosted.hidden, sealed=(*hosted.sealed, hosted.bin_dir),
+                          hidden=tuple(p for h in inside for p in h.hidden),
+                          sealed=(*(p for h in inside for p in h.sealed), hosted.bin_dir),
                           # Its Codex agents' login shell: Haskap's confined shell, so no
                           # command an agent runs can read a start environment through /proc.
-                          login_shell=hosted.login_shell, meter_bound=bound,
-                          meter_grace_s=host_agents.METER_GRACE if bound else 0)
+                          login_shell=next((h.login_shell for h in inside), None),
+                          agent_jails=jails, meter_bound=bound,
+                          meter_grace_s=host_agents.METER_GRACE if bound else 0,
+                          # Its agent's names for the run's model, and whether it speaks
+                          # Gemini's API (a hosted Gemini CLI).
+                          model_names=dict(hosted.model_names),
+                          gemini_client=hosted.gemini_client,
+                          plan_rehosted=hosted.rehosted,
+                          # A hosted Claude Code's project MCP servers: their programs
+                          # checked at exec (host_agents, injail/checked_server.py).
+                          exec_check_marked=any(h.exec_check_marked for h in inside),
+                          # A hosted Claude Code's project MCP servers' hosts (Hosted.hosts).
+                          hosts=tuple(dict.fromkeys(x for h in inside for x in h.hosts)))
 
     # Returns: Completed when the winning attempt's change is in the workspace; failed with
     #   Bernstein's own reason otherwise (no attempt changed anything, none passed the tests).
@@ -116,11 +151,14 @@ class _Runner:
             "passed" if c.get("tests_passing") else "failed" for c in cands)
             if record.get("tests") else ""))
         if returncode == 0 and not problems:
+            # (And what of the project's own configuration its agents were not given.)
             return Outcome(status="completed", outputs=outputs,
-                           detail=f"Bernstein chose attempt {record.get('winner')} of {said}.")
+                           detail=f"Bernstein chose attempt {record.get('winner')} of {said}."
+                                  + host_agents.not_given_said(ctx.scratch))
         why = record.get("why") or record.get("error") or f"it exited with status {returncode}"
         return Outcome(status="failed", outputs=outputs, problems=problems,
-                       detail=f"Bernstein ({said}): {why}.")
+                       detail=f"Bernstein ({said}): {why}."
+                              + host_agents.not_given_said(ctx.scratch))
 
 
 # Returns: The compete record at ``path``, or {}.

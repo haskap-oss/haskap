@@ -1,0 +1,354 @@
+# adapters/_shared/claude_project.py
+# Purpose: Gives Claude Code (the claude-code entry, and Claude Code hosted for an orchestrator:
+#   adapters/_shared/host_agents.py) its working copy's own Claude Code project configuration,
+#   as the pinned 2.1.328 reads it with its default setting sources, through Haskap's controls.
+#   Haskap starts it with no setting sources (`--setting-sources ""`, so nothing it reads by
+#   itself can start a program outside Haskap's check), which withholds every project file:
+#   checked with the pinned binary against a stand-in (2026-11-27), it then reads no
+#   .claude/settings.json or settings.local.json, no .mcp.json, no project CLAUDE.md,
+#   CLAUDE.local.md, .claude/rules or @imports, and no .claude/agents, commands or skills. Here
+#   Haskap reads them before the session starts and gives each the way its own controls allow:
+#   * the settings: .claude/settings.json, then .claude/settings.local.json over it, merged as
+#     Claude Code merges its sources (lists joined without repeats, mappings merged, any other
+#     value the later's), then put under Haskap's own --settings (which Claude Code reads as its
+#     flag settings, over both): its hooks of every event, each command hook's line run by
+#     Haskap's checked shell (checked first, confined, without the grant), those that may decide
+#     a tool call (PreToolUse, PermissionRequest) through injail/claude_project_hook.py, which
+#     keeps of their answer only what Haskap's controls allow; prompt and agent hooks as they
+#     are but on the run's model; its permissions as host_agents.with_permissions gives them
+#     (deny and ask rules, allow rules only for a tool Haskap already lets it use:
+#     claude_allow_rules; additionalDirectories, disableBypassPermissionsMode; never
+#     defaultMode); its project MCP approvals (enableAllProjectMcpServers, enabledMcpjsonServers,
+#     disabledMcpjsonServers) for injail/claude_project_mcp.py, which starts each approved
+#     .mcp.json server through Haskap's checked server (a headless session approves every
+#     server not disabled, as Claude Code does in -p: its non_interactive approval); its other
+#     settings as host_agents.with_settings gives them (never its model, plugins, sign-in
+#     helpers, sandbox or disableAllHooks);
+#   * its instructions (CLAUDE.md, .claude/CLAUDE.md, .claude/rules, their @imports), read by
+#     Claude Code itself as it reads a project's: its working folder given by --add-dir with
+#     CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1, which the pinned binary reads with no
+#     setting sources, as "project instructions, checked into the codebase"; its
+#     CLAUDE.local.md, which Claude Code reads only from a local setting source (whose
+#     settings.local.json hooks it would run unchecked), by a folder of Haskap's given by
+#     --add-dir too, whose CLAUDE.md imports it (injail/claude_project_mcp.local_md_stub):
+#     Claude Code reads it there itself, at its own path, its @imports from its own folder,
+#     labelled as project instructions (the "private project instructions" label is the local
+#     source's alone), after the project's CLAUDE.md files and rules, as it reads it;
+#   * its agents (.claude/agents/*.md), as --agents (the fields Claude Code's --agents takes;
+#     never an agent's model, permissionMode, mcpServers, memory or isolation, each named); its
+#     commands and skills (.claude/commands, .claude/skills) as a plugin of links to them,
+#     read-only (Claude Code names a plugin's "project:<name>");
+#   * the hooks of an agent's, a skill's or a command's frontmatter (which Claude Code runs
+#     while that agent, skill or command is active: an --agents agent's, as a flag setting's,
+#     and a plugin skill's, as it runs a project's), given as its settings' hooks are
+#     (checked_hooks: each command hook's line by Haskap's checked shell, those that may decide
+#     a tool call through claude_project_hook.py): an agent's in its --agents definition
+#     (agent_hooks), a skill or command with them as a copy of its file with those hooks, in
+#     a folder of links to the rest of its own (write_plugin).
+#   The files given are bound read-only for the run (``sealed``); what is not given is named.
+# Used by: adapters/claude_code_adapter/runner.py, adapters/_shared/host_agents.py (prepare).
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import yaml
+
+# The project's settings files, in the order Claude Code reads them (later over earlier).
+SETTINGS = (Path(".claude") / "settings.json", Path(".claude") / "settings.local.json")
+MCP_JSON = Path(".mcp.json")
+AGENTS = Path(".claude") / "agents"
+COMMANDS = Path(".claude") / "commands"
+SKILLS = Path(".claude") / "skills"
+# The settings that approve its .mcp.json servers, its permission kinds given, the hook events
+# whose hooks may decide a tool call, what a command hook may carry, Claude Code's merge of its
+# setting sources and how each part of its settings is given (injail/claude_settings.py, which
+# Haskap's session-start step in an orchestrator's jail runs too); and its own instructions
+# Claude Code reads only from a local setting source, and how Haskap gives them
+# (injail/claude_project_mcp.py).
+from adapters._shared.injail.claude_project_mcp import LOCAL_MD, local_md_stub  # noqa: F401
+from adapters._shared.injail.claude_settings import (  # noqa: F401
+    DECIDING,
+    HOOK_KEYS,
+    MCP_KEYS,
+    PERMISSIONS,
+    checked_hooks,
+    merge,
+    split,
+    with_project_settings,
+)
+
+# The fields of an agent file Claude Code's --agents takes as they are (its schema in the
+# pinned binary), and those not given, with why.
+AGENT_KEYS = ("tools", "disallowedTools", "skills", "maxTurns", "background", "effort",
+              "omitClaudeMd", "autoCompactWindow", "initialPrompt")
+AGENT_NOT_GIVEN = {"model": "every agent is on the run's model",
+                   "permissionMode": "the session's permission mode is Haskap's",
+                   "mcpServers": "its own MCP servers would start outside Haskap's check",
+                   "memory": "its memory folder is in .claude, which is read-only for the run",
+                   "isolation": "its own worktree is not offered"}
+# The plugin name Claude Code is given the project's commands and skills under.
+PLUGIN = "project"
+INJAIL = Path(__file__).resolve().parent / "injail"
+HOOK_FILTER = INJAIL / "claude_project_hook.py"
+
+
+@dataclass
+class Project:
+    # Its settings, merged (the hooks, permissions and MCP approvals still in them).
+    settings: dict = field(default_factory=dict)
+    # Its agents for --agents ({name: definition}).
+    agents: dict = field(default_factory=dict)
+    # Its commands and skills ((name, folder) of each skill; the commands folder or None).
+    skills: tuple = ()
+    commands: Path | None = None
+    # The hooks of an agent's frontmatter ({agent name: its hooks}) and of a command's or
+    # skill's ({its file: (its frontmatter, its body)}), as written (agent_hooks, write_plugin
+    # give them through Haskap's controls).
+    agent_hooks: dict = field(default_factory=dict)
+    hooked: dict = field(default_factory=dict)
+    # Whether a command or skill names a model, or Claude Code's question tool.
+    names_model: bool = False
+    asks: bool = False
+    # Its CLAUDE.local.md, or None.
+    local_md: Path | None = None
+    # The project files given, kept read-only for the run.
+    sealed: tuple = ()
+    # What is not given, each said.
+    withheld: list = field(default_factory=list)
+
+    # Returns: Whether there is anything to give.
+    def __bool__(self) -> bool:
+        return bool(self.settings or self.agents or self.skills or self.commands)
+
+
+# Returns: The project's Claude Code configuration in ``folder`` (its working copy), read as
+#   described above; nothing for a folder with none.
+def read(folder: Path) -> Project:
+    folder = Path(folder)
+    p = Project()
+    for rel in SETTINGS:
+        path = folder / rel
+        if path.is_symlink():
+            p.withheld.append(f"{rel} (a link, which Haskap does not follow)")
+            continue
+        if not path.is_file():
+            continue
+        try:
+            doc = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            # (Claude Code skips a settings file it cannot parse, saying so.)
+            p.withheld.append(f"{rel} (not JSON Claude Code would read: {exc})")
+            continue
+        if not isinstance(doc, dict):
+            p.withheld.append(f"{rel} (not a JSON object)")
+            continue
+        p.settings = merge(p.settings, doc)
+        p.sealed += (path,)
+    if (folder / MCP_JSON).is_file() and not (folder / MCP_JSON).is_symlink():
+        p.sealed += (folder / MCP_JSON,)
+    local = folder / LOCAL_MD
+    if local.is_file():
+        p.local_md = local
+        if not local.is_symlink():
+            p.sealed += (local,)
+    _read_agents(folder, p)
+    _read_skills(folder, p)
+    return p
+
+
+# Returns: (``text``'s YAML frontmatter, its body), ({}, text) for text with none.
+# Errors: ValueError for frontmatter that is not a YAML mapping.
+def front_matter(text: str) -> tuple[dict, str]:
+    if not text.startswith("---"):
+        return {}, text
+    head, sep, body = text[3:].partition("\n---")
+    if not sep:
+        return {}, text
+    data = yaml.safe_load(head) or {}
+    if not isinstance(data, dict):
+        raise ValueError("its frontmatter is not a mapping")  # noqa: TRY004 - read as a file problem
+    return data, body.split("\n", 1)[1] if "\n" in body else ""
+
+
+def _tools(value) -> list[str]:
+    if isinstance(value, str):
+        return [t.strip() for t in value.split(",") if t.strip()]
+    return [str(t) for t in value or []]
+
+
+def _read_agents(folder: Path, p: Project) -> None:
+    root = folder / AGENTS
+    if root.is_symlink() or not root.is_dir():
+        return
+    for path in sorted(root.rglob("*.md")):
+        rel = path.relative_to(folder)
+        if path.is_symlink():
+            p.withheld.append(f"its agent {rel} (a link)")
+            continue
+        try:
+            data, body = front_matter(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError, yaml.YAMLError) as exc:
+            p.withheld.append(f"its agent {rel} (Claude Code would not read it: {exc})")
+            continue
+        name, description = data.get("name"), data.get("description")
+        if not isinstance(name, str) or not name or not isinstance(description, str):
+            p.withheld.append(f"its agent {rel} (no name and description)")
+            continue
+        agent = {"description": description, "prompt": body.strip()}
+        for k in AGENT_KEYS:
+            if k in data:
+                agent[k] = _tools(data[k]) if k in ("tools", "disallowedTools", "skills") \
+                    else data[k]
+        p.withheld += [f"its agent {name}'s {k} ({why})" for k, why in AGENT_NOT_GIVEN.items()
+                       if k in data and not (k == "model" and data[k] == "inherit")]
+        if data.get("hooks"):
+            p.agent_hooks[name] = data["hooks"]
+        p.agents[name] = agent
+    if p.agents:
+        p.sealed += (root,)
+
+
+def _read_skills(folder: Path, p: Project) -> None:
+    def check(path: Path, what: str) -> bool:
+        try:
+            data, _body = front_matter(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError, yaml.YAMLError) as exc:
+            p.withheld.append(f"{what} (Claude Code would not read it: {exc})")
+            return False
+        if data.get("hooks"):
+            # (Given through Haskap's controls, in a copy of its file: write_plugin.)
+            p.hooked[path] = (data, _body)
+        p.names_model |= "model" in data
+        p.asks |= "AskUserQuestion" in json.dumps(data.get("allowed-tools") or "")
+        return True
+
+    commands = folder / COMMANDS
+    if commands.is_dir() and not commands.is_symlink():
+        files = sorted(commands.rglob("*.md"))
+        if any(f.is_symlink() for f in files):
+            p.withheld.append("its commands (one is a link, which Haskap does not follow)")
+        elif files and all(check(f, f"its command {f.relative_to(folder)}") for f in files):
+            p.commands = commands
+            p.sealed += (commands,)
+        elif files:
+            p.withheld.append("its other commands (they are given together, as one folder)")
+    skills = folder / SKILLS
+    if skills.is_dir() and not skills.is_symlink():
+        given = []
+        for d in sorted(skills.iterdir()):
+            md = d / "SKILL.md"
+            if d.is_symlink() or not md.is_file() or md.is_symlink():
+                if d.is_dir() or d.is_symlink():
+                    p.withheld.append(f"its skill {d.name} (a link, or no SKILL.md)")
+                continue
+            if check(md, f"its skill {d.name}"):
+                given.append((d.name, d))
+        if given:
+            p.skills = tuple(given)
+            p.sealed += (skills,)
+
+
+# Returns: (Claude Code's control flags ``flags`` with ``project``'s settings given through
+#   Haskap's controls (injail/claude_settings.with_project_settings: its permissions, its other
+#   settings under the flags' own, its hooks after those already there); its MCP approvals;
+#   what is not given, each said). ``env`` is the session's environment, ``shell`` Haskap's
+#   checked shell (host_agents.write_checked_shell).
+def with_project(flags: tuple[str, ...], env: dict, project: Project,
+                 shell: Path) -> tuple[tuple[str, ...], dict, list[str]]:
+    return with_project_settings(flags, env, project.settings, shell)
+
+
+# Returns: (``project``'s agents for --agents, each with its frontmatter's hooks given as its
+#   settings' are (checked_hooks: by Haskap's checked shell ``shell``, those that may decide a
+#   tool call filtered, told the tools Haskap lets the session use, ``allowed``); what of them
+#   is not given, each said).
+def agent_hooks(project: Project, shell: Path, allowed) -> tuple[dict, list[str]]:
+    out, said = {}, []
+    for name, agent in project.agents.items():
+        raw = project.agent_hooks.get(name)
+        if raw is None:
+            out[name] = agent
+            continue
+        hooks, left = checked_hooks(raw, shell, allowed)
+        said += [f"its agent {name}'s {s.removeprefix('its ')}" for s in left]
+        out[name] = {**agent, **({"hooks": hooks} if hooks else {})}
+    return out, said
+
+
+# Returns: The text of a command's or skill's file whose frontmatter ``data`` has hooks, those
+#   given as its settings' are (checked_hooks), its body ``body`` as it is; what is not given.
+def _hooked_text(data: dict, body: str, shell: Path, allowed, what: str
+                 ) -> tuple[str, list[str]]:
+    hooks, left = checked_hooks(data["hooks"], shell, allowed)
+    data = {k: v for k, v in data.items() if k != "hooks"} | ({"hooks": hooks} if hooks else {})
+    head = yaml.safe_dump(data, sort_keys=False, allow_unicode=True, width=1 << 20)
+    return f"---\n{head}---\n{body}", [f"{what}'s {s.removeprefix('its ')}" for s in left]
+
+
+# Makes ``place`` a folder of links to each entry of ``folder`` (a skill's, or the commands
+#   folder, its subfolders made the same way) but the files of ``texts`` ({file: its text}),
+#   each written there instead.
+def _mirror(folder: Path, place: Path, texts: dict) -> None:
+    import os
+
+    place.mkdir(parents=True, exist_ok=True)
+    for entry in sorted(folder.iterdir()):
+        dest = place / entry.name
+        if dest.is_symlink() or dest.is_file():
+            dest.unlink()
+        if entry in texts:
+            dest.write_text(texts[entry], encoding="utf-8")
+        elif entry.is_dir() and not entry.is_symlink() and any(
+                entry in f.parents for f in texts):
+            _mirror(entry, dest, texts)
+        else:
+            os.symlink(entry, dest, target_is_directory=entry.is_dir())
+
+
+# Returns: (the plugin folder ``dest`` naming ``project``'s commands and skills to Claude Code
+#   (PLUGIN; links to them, a command or skill whose frontmatter has hooks a copy of its file
+#   with them given through Haskap's controls, _hooked_text, beside links to the rest of its
+#   folder), or None when it has none; what of their hooks is not given, each said).
+#   ``shell`` is Haskap's checked shell, ``allowed`` the tools Haskap lets the session use.
+def write_plugin(project: Project, dest: Path, shell: Path | None = None,
+                 allowed=()) -> tuple[Path | None, list[str]]:
+    import os
+
+    from adapters._shared import skills
+
+    if not project.skills and project.commands is None:
+        return None, []
+    if project.hooked and shell is None:
+        raise ValueError("a project's skill or command hooks are given only with Haskap's "
+                         "checked shell")
+    said: list[str] = []
+    texts: dict = {}
+    for path, (data, body) in project.hooked.items():
+        what = (f"its skill {path.parent.name}" if path.name == "SKILL.md"
+                else f"its command {path.stem}")
+        texts[path], left = _hooked_text(data, body, shell, allowed, what)
+        said += left
+    (dest / ".claude-plugin").mkdir(parents=True, exist_ok=True)
+    (dest / ".claude-plugin" / "plugin.json").write_text(json.dumps({"name": PLUGIN}),
+                                                         encoding="utf-8")
+    given = []
+    for name, folder in project.skills:
+        if folder / "SKILL.md" in texts:
+            copy = dest / "hooked-skills" / name
+            _mirror(folder, copy, texts)
+            given.append((name, copy))
+        else:
+            given.append((name, folder))
+    skills.link(tuple(given), dest / "skills")
+    link = dest / "commands"
+    if link.is_symlink():
+        link.unlink()
+    if project.commands is not None:
+        if any(project.commands in f.parents for f in texts):
+            _mirror(project.commands, link, texts)
+        else:
+            os.symlink(project.commands, link, target_is_directory=True)
+    return dest, said

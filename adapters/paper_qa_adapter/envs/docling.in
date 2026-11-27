@@ -1,0 +1,23 @@
+# adapters/paper_qa_adapter/envs/docling.in
+# Purpose: PaperQA's Docling reader (paper-qa-docling, its own package at v2026.08.12, the
+#   project's release wheel; its docling extra) and Docling 2.80.0 with what it needs, and its
+#   local extra (sentence-transformers 5.3.0: its "st-" local embedding models, on the same
+#   PyTorch), as a
+#   layer over its main environment (install.environments "docling", layered: each finds the
+#   other's packages, the main one's first), so the main environment holds no PyTorch;
+#   PyTorch and torchvision as the PyTorch project's own CPU-only builds of the versions
+#   PaperQA's lockfile pins (2.10.0, 0.25.0), named by their download address (no CUDA
+#   libraries). Compiled into docling.lock with the main lockfile and PaperQA's own versions
+#   (docling-constraints.txt) as its constraints, then the packages the main lockfile pins
+#   removed:
+#     uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 \
+#       --only-binary :all: --generate-hashes --no-header -c ../requirements.lock \
+#       -c docling-constraints.txt --overrides docling-overrides.txt docling.in -o docling.lock
+#   antlr4-python3-runtime, published only as source (docling-overrides.txt keeps it out), is
+#   built at install (docling.builds); so the layer is installed on Linux only, where Haskap
+#   builds in bubblewrap's sandbox (install.environments' platforms).
+# Used by: maintainers, when a pin moves.
+paper-qa-docling==2026.8.12
+sentence-transformers==5.3.0
+torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.10.0%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl
+torchvision @ https://download-r2.pytorch.org/whl/cpu/torchvision-0.25.0%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl

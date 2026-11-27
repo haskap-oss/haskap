@@ -100,7 +100,23 @@ def estimate(entry_id: str, here: bool = False) -> dict:
            "frees": words(own if own else n)}
     if n is None:
         out["why"] = str(row.get("why") or "Its size has not been measured yet.")
+    # Its GPU environments (install.environments with gpu: nvidia), installed only on a
+    # computer with an NVIDIA GPU: their size beside the size above ("gpu_bytes", "gpu_words"),
+    # and whether this computer would get them ("gpu_here", counted in by ``needed``).
+    gpu = count(row.get("gpu"))
+    if gpu:
+        out.update(gpu_bytes=gpu, gpu_words=words(gpu), gpu_here=_nvidia_here())
     return out
+
+
+# Returns: Whether this computer has an NVIDIA GPU (harness.entries.install.nvidia_here).
+def _nvidia_here() -> bool:
+    from harness.entries import install
+
+    try:
+        return install.nvidia_here()
+    except OSError:
+        return False
 
 
 # Returns: The vendor programs entry ``entry_id`` needs (its manifest's pack.requires).
@@ -162,20 +178,30 @@ def usage(paths) -> int:
 
 
 # Returns: The folders entry ``entry`` takes on this computer, by part: {"install": [...],
-#   "source": [...], "images": [...]}, each only when it is there as pinned (an image not pulled,
+#   "source": [...], "images": [...], "gpu": [...] (its GPU environments, when installed)}, each only when it is there as pinned (an image not pulled,
 #   an installation not made, are left out).
 def parts(entry) -> dict[str, list[Path]]:
     from harness.entries import install, upstream
     from harness.runtime import container
 
     m = entry.manifest
-    out: dict[str, list[Path]] = {"install": [], "source": [], "images": []}
+    out: dict[str, list[Path]] = {"install": [], "source": [], "images": [], "gpu": []}
     try:
         here = install.own_installed(entry)
     except Exception:  # noqa: BLE001 - an installation that cannot be read is not counted
         here = None
     if here is not None and m.install.method != "none":
-        out["install"].append(Path(here))
+        # Its GPU environments (installed only with an NVIDIA GPU) apart, as "gpu", so its size
+        # without them is the one every computer gets.
+        gpu = [g for n in install.gpu_environments(entry)
+               if (g := install.gpu_environment_ready(entry, Path(here), n)) is not None]
+        if gpu:
+            envs = Path(here) / install.ENVS
+            out["install"] += [c for c in sorted(Path(here).iterdir()) if c != envs]
+            out["install"] += [c for c in sorted(envs.iterdir()) if c not in gpu]
+            out["gpu"] = gpu
+        else:
+            out["install"].append(Path(here))
     if entry.source_dir is not None and Path(entry.source_dir).is_dir() \
             and not upstream.missing_source(entry.source_dir):
         out["source"].append(Path(entry.source_dir))
@@ -183,6 +209,14 @@ def parts(entry) -> dict[str, list[Path]]:
         pin = container.pin_of(img)
         if container.installed(pin) is not None:
             out["images"].append(container.image_dir(pin))
+    if "container-daemon" in (*m.sandbox.needs, *getattr(m.sandbox, "optional_needs", ())):
+        # The images it built or pulled on its container daemon, in its own image store
+        # (harness.entries.broker._daemon_for: AI-Scientist-v3's agent image), once it has one.
+        from harness import paths
+
+        store = paths.data_dir() / "container-storage" / entry.id
+        if store.is_dir():
+            out["images"].append(store)
     return out
 
 
@@ -222,7 +256,11 @@ def free_space() -> int:
 def needed(ids) -> int:
     total = 0
     for i in ids:
-        n = estimate(i, here=True)["bytes"]
+        est = estimate(i, here=True)
+        n = est["bytes"]
+        if n is not None and est.get("gpu_here"):
+            # Its GPU environments, which this computer's NVIDIA GPU gets installed too.
+            n += est["gpu_bytes"]
         total += UNKNOWN_NEEDS if n is None else int(n * (1 + WORKING_SHARE))
     return total + MARGIN
 

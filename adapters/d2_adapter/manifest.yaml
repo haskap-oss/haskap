@@ -64,13 +64,37 @@ entry_points:
       - {name: task, kind: task, required: false}
       # A folder of D2 sources (*.d2); without it, the D2 files in its workspace.
       - {name: sources, kind: files, required: false}
+      # Files from your Library, read-only (harness.entries.run).
+      - {name: library, kind: files, required: false}
+    library_as: sources
     outputs:
       # Pictures, checked as every result is (the file is what it says, a reviewer from
       # another model family).
-      - {name: svg, kind: image, glob: "diagrams/**/*.svg"}
-      - {name: png, kind: image, glob: "diagrams/**/*.png"}
+      - {name: svg, kind: image, glob: "diagrams/**/*.svg", required: false}
+      - {name: png, kind: image, glob: "diagrams/**/*.png", required: false}
+      # The other formats a formats: line asks for: PDF, PowerPoint, GIF, ASCII art.
+      - {name: more, kind: data, glob: "diagrams/**/*.*", required: false}
       # Each source: drawn or not, its pictures, and D2's own words when it was not.
       - {name: summary, kind: data, glob: render.json}
+    timeout_s: 900
+  - id: fmt
+    summary: Formats every D2 source of the working copy as D2's own formatter lays it out.
+    argv: [d2, fmt]
+    workspace: rw
+    outputs:
+      - {name: change, kind: files}
+    timeout_s: 600
+  - id: validate
+    summary: Checks that every D2 source compiles, naming each one that does not with D2's words.
+    argv: [python3, -I, shim/haskap_d2_check.py]
+    inputs:
+      # A folder of D2 sources (*.d2); without it, the D2 files in its workspace.
+      - {name: sources, kind: files, required: false}
+      - {name: library, kind: files, required: false}
+    library_as: sources
+    outputs:
+      # Each source: valid or not, with d2's own words.
+      - {name: results, kind: data, glob: validate.json}
     timeout_s: 900
 models:
   protocol: none
@@ -86,11 +110,9 @@ models:
 network:
   models: proxy-only
   search: none
-  # D2's own icon library, which its diagrams name by URL and d2 fetches to bundle them into
-  # the picture, on 443 through Haskap's way out. An image at any other host is refused and
-  # recorded, and its diagram is not drawn.
-  hosts:
-    - icons.terrastruct.com
+  # The images its diagrams name by URL (its own icon library, or any other public page),
+  # which d2 fetches to bundle them into the picture, through Haskap's way out, each recorded.
+  web: public
 sandbox:
   workspace: ro
 compute:

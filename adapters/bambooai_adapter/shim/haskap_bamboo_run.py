@@ -173,19 +173,37 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--web", action="store_true")
     # Its own Gemini search (search: gemini), in place of Haskap's search service.
     ap.add_argument("--gemini-search", action="store_true")
+    # Its own options: its auxiliary datasets, the documents its analyst reads (attached to the
+    # run's thread as its web app's upload attaches them), its custom prompts file, and its
+    # memory pack (recalled by its analyst).
+    ap.add_argument("--auxiliary", action="append", default=[])
+    ap.add_argument("--document", action="append", default=[])
+    ap.add_argument("--prompts")
+    ap.add_argument("--memory")
     args = ap.parse_args(argv)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     from bambooai.bambooai import BambooAI
 
     df = load(Path(args.data))
-    bamboo = BambooAI(df=df, webui=True, execution_mode="local", search_tool=args.web)
+    bamboo = BambooAI(df=df, webui=True, execution_mode="local", search_tool=args.web,
+                      auxiliary_datasets=list(args.auxiliary) or None,
+                      memory_path=args.memory, custom_prompt_file=args.prompts)
+    from bambooai import documents, utils
+
+    thread = utils.next_thread_id()
+    for doc in args.document:
+        try:
+            documents.attach(bamboo._documents_dir(thread), doc, Path(doc).name)
+        except documents.Refused as exc:
+            print(f"BambooAI does not read {Path(doc).name}: {exc}", file=sys.stderr)
+            return 2
     search = None
     if args.web and not args.gemini_search:
         search = HaskapSearch()
         bamboo._search_orchestrator = search
         bamboo._search = bamboo._web_search
-    bamboo.pd_agent_converse(question=args.question.strip(), mode=args.mode)
+    bamboo.pd_agent_converse(question=args.question.strip(), mode=args.mode, thread_id=thread)
     messages = drained(bamboo.output_manager)
     run = bamboo.notebook.runs.get(str(bamboo.chain_id)) if bamboo.notebook else None
     answer = next((str(m.get("data") or "") for m in reversed(messages)

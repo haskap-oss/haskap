@@ -95,7 +95,8 @@ def test_the_start_form_offers_what_the_entry_can_use(ui, ready, monkeypatch):  
     assert [c["startable"] for c in form["compute"]] == [True] + [False] * (len(form["compute"]) - 1)
     status, leaks = form_of(ui, LEAKS)
     assert not leaks["needs_model"] and leaks["connections"] == []
-    assert leaks["entry_points"][0]["task"] == "none"
+    # (Its own options may be given: "gitleaks:" lines.)
+    assert leaks["entry_points"][0]["task"] == "optional"
     assert [o["id"] for o in leaks["entry_points"][0]["works_on"]] == ["project", "nothing"]
     from harness.entries import install
 

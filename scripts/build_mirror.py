@@ -245,6 +245,17 @@ class Item:
 # checked against its sha256. A lockfile that pins another version of a package named here is
 # refused by tests/entries/test_mirror.py until its source is pinned here.
 REGISTRY_SOURCES: dict[tuple[str, str], tuple[str, str, list[tuple[str, str, int, str]]]] = {
+    ("pymupdf", "1.27.2.2"): (
+        "AGPL-3.0 (or Artifex's commercial licence)",
+        ("PyMuPDF 1.27.2.2's source distribution, and MuPDF 1.27.2's source (the MuPDF its "
+         "setup.py builds it from), both mirrored here"),
+        [(("https://files.pythonhosted.org/packages/f1/32/f6b645c51d79a188a4844140c5dabca7b48"
+           "7ad56c4be69c4bc782d0d11a9/pymupdf-1.27.2.2.tar.gz"),
+          "ea8fdc3ab6671ca98f629d5ec3032d662c8cf1796b146996b7ad306ac7ed3335", 85354380,
+          "PyMuPDF 1.27.2.2's source"),
+         ("https://mupdf.com/downloads/archive/mupdf-1.27.2-source.tar.gz",
+          "553867b135303dc4c25ab67c5f234d8e900a0e36e66e8484d99adc05fe1e8737", 66968384,
+          "MuPDF 1.27.2's source")]),
     ("pymupdf", "1.26.7"): (
         "AGPL-3.0 (or Artifex's commercial licence)",
         ("PyMuPDF 1.26.7's source distribution, and MuPDF 1.26.12's source (the MuPDF its "
@@ -277,6 +288,15 @@ REGISTRY_SOURCES: dict[tuple[str, str], tuple[str, str, list[tuple[str, str, int
          ("https://mupdf.com/downloads/archive/mupdf-1.28.2-source.tar.gz",
           "44075a84e329db55b9bef5f342a70fd26d69e48ad1d33cb89d9664581c641156", 68898646,
           "MuPDF 1.28.2's source")]),
+    # AI-Scientist-v3's reviewer (src/aireview.py: pymupdf4llm>=0.2,<1): pymupdf4llm 0.x is its
+    # own code (pure Python), AGPL-3.0 like PyMuPDF.
+    ("pymupdf4llm", "0.3.4"): (
+        "AGPL-3.0 (or Artifex's commercial licence)",
+        "pymupdf4llm 0.3.4's source distribution, mirrored here",
+        [(("https://files.pythonhosted.org/packages/a6/9b/97c4fad642f0147af3e884126d80635a1fae02"
+           "c836fde9c22f0efc053254/pymupdf4llm-0.3.4.tar.gz"),
+          "48d396a5fb3c14351493c7f1dd25b2a843efdbdc4526e489ee100643a2cebec1", 74956,
+          "pymupdf4llm 0.3.4's source")]),
     ("pymupdf", "2.0"): (
         "AGPL-3.0 (or Artifex's commercial licence)",
         ("PyMuPDF 2.0's source distribution, MuPDF 1.28.5's source (the MuPDF its setup.py "

@@ -1,0 +1,5 @@
+# adapters/kimi_cli_adapter/overrides.txt
+# Purpose: Its dependency published only as source, kept out of the wheel lock and built at
+#   install instead (source-builds.txt): ripgrepy.
+# Used by: requirements.in's compile command (--overrides overrides.txt).
+ripgrepy ; sys_platform == 'never'

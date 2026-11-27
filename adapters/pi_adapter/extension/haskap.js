@@ -1,0 +1,138 @@
+// adapters/pi_adapter/extension/haskap.js
+// Purpose: The pi extension Haskap loads into the pinned pi (its documented extension form: a
+//   module whose default export is given pi's ExtensionAPI; loaded with `-e`, every other
+//   extension's discovery off). Before every call of its shell tools (bash, powershell) runs,
+//   it asks Haskap's safety check over the Unix socket bound into the jail (HASKAP_RISK_SOCKET:
+//   one JSON line out, one back, as adapters/_shared/injail/risk_client.py speaks it); a
+//   command the check does not allow is blocked through the tool_call event's documented
+//   result ({block: true, reason}: the call fails and the model is told why); it never runs.
+//   The terminal's `!` and `!!` commands (its user_bash event) are asked about the same way: a
+//   refused one is answered without running, an allowed one runs on pi's own local backend in
+//   Haskap's confined shell without the grant. Anything that cannot be decided (no
+//   socket, no answer in time, an answer it cannot read, a shell call with no command) is
+//   refused too, and an error in a tool_call handler blocks the call (pi's own rule).
+//   Its bash tool is replaced by pi's own (createBashTool) with a spawn hook that leaves the
+//   variables HASKAP_CLIENT_ONLY names (the run's grant token: its provider's alone) out of
+//   every command's environment; the shell it runs commands in is Haskap's confined shell,
+//   named in its settings (shellPath, by adapters/pi_adapter/runner.py).
+// Used by: adapters/pi_adapter/runner.py (`pi -e <this file>`), adapters/_shared/host_agents.py
+//   (its wrapper keeps it), tests/entries/test_pi_adapter.py. Runs inside the entry's jail in
+//   pi's own runtime; imports only Node's standard modules and pi's own package.
+
+import net from "node:net"
+import { createBashTool, createLocalBashOperations } from "@earendil-works/pi-coding-agent"
+
+const SHELL_TOOLS = new Set(["bash", "powershell"])
+const TIMEOUT_MS = 90_000
+const MAX_ANSWER = 64 * 1024
+
+// Returns: {allowed, reason} for `command` run in `cwd`, from Haskap's safety check. Never
+//   rejects: every failure is {allowed: false, reason}.
+export function ask(command, cwd, path = process.env.HASKAP_RISK_SOCKET) {
+  return new Promise((resolve) => {
+    if (!path) {
+      resolve({ allowed: false, reason: "Haskap's safety check is not reachable from this sandbox." })
+      return
+    }
+    let data = ""
+    let done = false
+    const finish = (answer) => {
+      if (done) return
+      done = true
+      clearTimeout(timer)
+      socket.destroy()
+      resolve(answer)
+    }
+    const socket = net.createConnection({ path })
+    const timer = setTimeout(
+      () => finish({ allowed: false, reason: "Haskap's safety check did not answer in time." }),
+      TIMEOUT_MS,
+    )
+    socket.setEncoding("utf8")
+    socket.on("connect", () => socket.write(JSON.stringify({ command, cwd }) + "\n"))
+    socket.on("data", (chunk) => {
+      data += chunk
+      if (!data.includes("\n") && data.length < MAX_ANSWER) return
+      try {
+        const answer = JSON.parse(data.split("\n", 1)[0] || "{}")
+        if (answer === null || typeof answer !== "object" || typeof answer.allowed !== "boolean") {
+          finish({ allowed: false, reason: "Haskap's safety check gave no answer it could read." })
+          return
+        }
+        finish({ allowed: answer.allowed, reason: String(answer.reason || "") })
+      } catch {
+        finish({ allowed: false, reason: "Haskap's safety check gave no answer it could read." })
+      }
+    })
+    socket.on("error", () =>
+      finish({ allowed: false, reason: "Haskap's safety check is not reachable from this sandbox." }),
+    )
+    socket.on("end", () =>
+      finish({ allowed: false, reason: "Haskap's safety check closed without an answer." }),
+    )
+  })
+}
+
+// Returns: The names of the variables no command may see (HASKAP_CLIENT_ONLY, comma-separated).
+export function clientOnly(env = process.env) {
+  return String(env.HASKAP_CLIENT_ONLY || "")
+    .split(",")
+    .map((n) => n.trim())
+    .filter(Boolean)
+}
+
+// Returns: `env` without the client-only variables (a new object).
+export function withoutClientOnly(env, names = clientOnly()) {
+  const out = { ...(env || {}) }
+  for (const name of names) delete out[name]
+  return out
+}
+
+// Returns: The tool_call result for a call of `toolName` with `input` in `cwd`: undefined to let
+//   it run, or {block: true, reason} for a shell call the check did not allow (or whose command
+//   it cannot read).
+export async function decide(toolName, input, cwd, ask_ = ask) {
+  if (!SHELL_TOOLS.has(toolName)) return undefined
+  const command = input && typeof input.command === "string" ? input.command : undefined
+  if (command === undefined) {
+    return { block: true, reason: "Haskap's safety check could not read this shell command; not run." }
+  }
+  const { allowed, reason } = await ask_(command, cwd)
+  if (!allowed) return { block: true, reason: `Haskap's safety check did not allow this command: ${reason}` }
+  return undefined
+}
+
+export default function haskap(pi) {
+  const hidden = clientOnly()
+  const cwd = process.cwd()
+  // Its own bash tool, each command started without the run's grant token.
+  pi.registerTool({
+    ...createBashTool(cwd, {
+      // Haskap's confined shell (its settings' shellPath is the built-in tool's alone).
+      shellPath: process.env.HASKAP_CONFINED_SHELL || undefined,
+      spawnHook: ({ command, cwd: where, env }) => ({ command, cwd: where, env: withoutClientOnly(env, hidden) }),
+    }),
+  })
+  pi.on("tool_call", async (event) => decide(event.toolName, event.input, cwd))
+  pi.on("user_bash", async (event) => {
+    const { allowed, reason } = await ask(String(event.command || ""), event.cwd || cwd)
+    if (allowed) {
+      // Run by pi's own local backend, in Haskap's confined shell, without the grant.
+      const local = createLocalBashOperations({ shellPath: process.env.HASKAP_CONFINED_SHELL })
+      return {
+        operations: {
+          exec: (command, where, options) =>
+            local.exec(command, where, { ...options, env: withoutClientOnly(options?.env || process.env, hidden) }),
+        },
+      }
+    }
+    return {
+      result: {
+        output: `Haskap's safety check did not allow this command: ${reason}\n`,
+        exitCode: 126,
+        cancelled: false,
+        truncated: false,
+      },
+    }
+  })
+}

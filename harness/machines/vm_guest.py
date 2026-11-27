@@ -67,7 +67,10 @@ def plan_from(data: dict):
               offered_skills=Path(data["offered_skills"]) if data.get("offered_skills") else None,
               login_shell=Path(data["login_shell"]) if data.get("login_shell") else None,
               hosts=tuple(data.get("hosts") or ()),
-              mac_grants=tuple(data.get("mac_grants") or ()))
+              mac_grants=tuple(data.get("mac_grants") or ()),
+              preview_exclude=tuple(int(x) for x in data.get("preview_exclude") or ()))
+    # (Any other field that is a tuple in the plan comes as a list: http_hosts, host_patterns.)
+    kw = {k: tuple(v) if isinstance(v, list) else v for k, v in kw.items()}
     return LaunchPlan(**kw)
 
 
@@ -83,6 +86,8 @@ def context_data(ctx) -> dict:
             "more": [[c.connection, c.model, c.proxy_token] for c in ctx.more],
             "search_token": ctx.search_token, "search_refusal": ctx.search_refusal,
             "asks": ctx.asks, "request_limit": ctx.request_limit,
+            "compute": getattr(ctx, "compute", "local"),
+            "as_check": bool(getattr(ctx, "as_check", False)),
             "capabilities": sorted(ctx.capabilities) if ctx.capabilities is not None else None}
 
 
@@ -114,7 +119,8 @@ def context_from(data: dict):
         search_token=data.get("search_token") or "",
         search_refusal=data.get("search_refusal") or "", asks=bool(data.get("asks")),
         capabilities=frozenset(caps) if caps is not None else None,
-        request_limit=data.get("request_limit") or "recommended")
+        request_limit=data.get("request_limit") or "recommended",
+        compute=data.get("compute") or "local", as_check=bool(data.get("as_check")))
 
 
 def _installed(entry_id: str, do_install: bool) -> int:

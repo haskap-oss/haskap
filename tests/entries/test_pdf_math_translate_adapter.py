@@ -6,10 +6,14 @@
 #   translated and bilingual PDFs (kind pdf) into its outputs folder's translated/ folder,
 #   leaving the workspace as it was. Also checks its manifest, that its upstream copy is the
 #   pinned commit unchanged, how the task's languages are read, which PDFs it is given, and
-#   its pinned layout model and fonts (install.data).
+#   its pinned layout model and fonts (install.data). Its Argos Translate translator
+#   (service: argos): its locked layer, its pinned package index and every pair's package
+#   (install.optional_data), where they are laid for argostranslate, and a real offline
+#   English-to-German translation in its jail with the pinned en-de package.
 # Used by: pytest (scripts/run_tests.py collects it). The jailed run is skipped where the
 #   entry is not installed (test mode hides the toolchains folder) or bubblewrap cannot
-#   start a sandbox.
+#   start a sandbox; the Argos one also where its en-de package was never fetched (it is
+#   fetched the first time a run asks for it: install.fetch_optional).
 
 from __future__ import annotations
 
@@ -124,28 +128,37 @@ def test_its_manifest_and_upstream_copy():
     assert m.upstream.licence == "AGPL-3.0-only" and m.upstream.tag == "v1.9.11"
     assert m.network.search == "none" and m.controls["search"] == "blocked"
     assert m.controls["risky_commands"] == "no-commands"
-    assert m.sandbox.workspace == "ro" and not m.network.hosts
+    assert m.sandbox.workspace == "ro" and set(m.network.hosts) == {
+        "translate.google.com", "www.bing.com", "api.deepl.com", "api-free.deepl.com",
+        "api.cognitive.microsofttranslator.com", "api.translator.azure.cn",
+        "tmt.tencentcloudapi.com"}
+    assert {"deepl", "azure-translator", "tencent-tmt"} <= set(m.accounts)
     assert m.models.protocol == "openai-chat"
     assert [(o.name, o.kind, o.glob) for o in m.entry_points[0].outputs] == [
         ("translated", "pdf", "translated/*-mono.pdf"),
         ("bilingual", "pdf", "translated/*-dual.pdf")]
     for connection in ("api_key", "openrouter", "claude_sub", "chatgpt_sub"):
         assert support.refusal(m, connection) == "", connection
-    # Its web interface (gradio) is left out: only its --interactive mode imports it.
+    # Its web interface (gradio, gradio_pdf: its --interactive mode, the app entry point) is
+    # locked too; no torch, no Argos models.
     lock = (e.adapter_dir / m.install.lockfile).read_text()
-    assert "\ngradio" not in lock and "\ntorch" not in lock and "\nargostranslate" not in lock
+    assert "\ngradio==" in lock and "\ngradio-pdf==" in lock
+    assert "\ntorch" not in lock and "\nargostranslate" not in lock
     assert "\nbabeldoc==0.2.33 \\" in lock and "\npymupdf==1.25.2 \\" in lock
-    assert "gradio" in (e.source_dir / "pdf2zh" / "gui.py").read_text()
 
 
 def test_its_assets_are_pinned_data_files_of_its_installation():
     data = registry.entries()["pdf-math-translate"].manifest.install.data
     # Each by an exact revision, its sha256 and size, into assets/ (fetched when installed).
+    index = f"{pmt.ASSETS}/{pmt.ARGOS_INDEX}/index.json"
     for d in data:
+        assert len(d.sha256) == 64 and d.unpack == "file"
+        if d.to == index:
+            continue
         assert "/resolve/main/" not in d.url and d.url.startswith("https://huggingface.co/")
-        assert len(d.sha256) == 64 and d.size > 1_000_000 and d.unpack == "file"
+        assert d.size > 1_000_000
     landed = {d.to for d in data}
-    assert landed == {f"{pmt.ASSETS}/{n}" for n in (pmt.LAYOUT, *pmt.FONTS.values())}
+    assert landed == {f"{pmt.ASSETS}/{n}" for n in (pmt.LAYOUT, *pmt.FONTS.values())} | {index}
     # Its own language table (pdf2zh/high_level.py) picks the same fonts.
     assert pmt.font_for("zh") == "SourceHanSerifCN-Regular.ttf"
     assert pmt.font_for("zh-TW") == "SourceHanSerifTW-Regular.ttf"
@@ -241,3 +254,254 @@ def test_it_runs_jailed_and_writes_the_translated_pdfs(tmp_path):
 def test_a_task_naming_no_language_is_refused_before_anything_starts(tmp_path):
     with pytest.raises(entry_run.EntryRefused, match="language to translate into"):
         scenario(tmp_path, "Translate this paper.\n")
+
+
+# Its other translators (service:) and its own options (pdf2zh:), from the task.
+def test_its_service_and_options_come_from_the_task(tmp_path):
+    import importlib.util
+    from types import SimpleNamespace
+
+    import pytest
+
+    spec = importlib.util.spec_from_file_location(
+        "haskap_test_pdf2zh_runner", registry.get("pdf-math-translate").adapter_dir / "runner.py")
+    r = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(r)
+    task = tmp_path / "task.md"
+    text = "into French\nservice: google\npdf2zh: --pages 1-3 --babeldoc\n"
+    task.write_text(text)
+    ctx = SimpleNamespace(inputs={"task": task})
+    assert r.task_service(ctx, text, "gpt-x") == ("google", ["--pages", "1-3", "--babeldoc"])
+    task.write_text("into French\n")
+    assert r.task_service(ctx, "into French\n", "gpt-x") == ("openai:gpt-x", [])
+    for bad in ("service: yandex\n", "pdf2zh: --service ollama\n"):
+        task.write_text("into French\n" + bad)
+        with pytest.raises(ValueError):
+            r.task_service(ctx, "into French\n" + bad, "gpt-x")
+
+
+# Its own page (pdf2zh -i, its Gradio GUI) served in its jail for the person to open while
+# the run lasts, its pinned fonts in its font cache by their own names.
+@pytest.mark.skipif(_installed() is None, reason="PDFMathTranslate is not installed here")
+def test_its_own_page_is_served_in_its_jail_until_stopped(tmp_path):
+    from tests.entries.test_run_entry import _bwrap_works
+    from tests.support import preview_run
+
+    if not _bwrap_works():
+        pytest.skip("no sandbox here")
+    with preview_run.serving("pdf-math-translate", "app", tmp_path, "", 7860) as page:
+        assert page.ports == [7860], page.ports
+        got = page.get(7860, "/")
+        assert got.startswith(b"HTTP/1.1 200") and b"gradio" in got.lower()
+    fonts = tmp_path / "scratch" / ".cache" / "babeldoc" / "fonts"
+    assert (fonts / "GoNotoKurrent-Regular.ttf").exists()
+    assert (fonts / "SourceHanSerifJP-Regular.ttf").exists()
+
+
+# ------------------------------------------------------------------ Argos Translate
+
+# The languages Argos's pinned index pairs with English, both ways.
+ARGOS_ENGLISH = ("ar", "az", "bg", "bn", "ca", "cs", "da", "de", "el", "eo", "es", "et", "eu",
+                 "fa", "fi", "fr", "ga", "gl", "he", "hi", "hu", "id", "it", "ja", "ko", "ky",
+                 "lt", "lv", "ms", "nb", "nl", "pb", "pl", "pt", "ro", "ru", "sk", "sl", "sq",
+                 "sv", "th", "tl", "tr", "uk", "ur", "vi", "zh", "zt")
+
+
+# Its Argos translator (service: argos): argostranslate locked as a layer (PyTorch's CPU build
+# for Stanza), its package index pinned at a commit, and every pair that index lists a set of
+# its own, fetched only when a run asks for it: the package from Argos's own host and the
+# MiniSBD model for its source language, each by sha256 and size.
+def test_its_argos_translator_is_locked_and_every_pair_pinned():
+    import re
+
+    e = registry.entries()["pdf-math-translate"]
+    m = e.manifest.install
+    layer = m.environments["argos"]
+    assert layer.layered and not layer.platforms
+    lock = (e.adapter_dir / layer.lockfile).read_text()
+    assert lock.startswith("argostranslate==1.11.0 \\")
+    for name in ("stanza", "ctranslate2", "sentencepiece", "minisbd", "spacy", "sacremoses"):
+        assert f"\n{name}==" in lock, name
+    assert "download-r2.pytorch.org/whl/cpu/torch-" in lock and "nvidia" not in lock
+    main = (e.adapter_dir / m.lockfile).read_text()
+    assert "\nnumpy==" in main and "\nnumpy==" not in lock
+    index = next(d for d in m.data if d.to == f"{pmt.ASSETS}/{pmt.ARGOS_INDEX}/index.json")
+    assert re.fullmatch(r"https://raw\.githubusercontent\.com/argosopentech/argospm-index/"
+                        r"[0-9a-f]{40}/index\.json", index.url)
+    sets = {n[len(pmt.ARGOS_SET):]: d for n, d in m.optional_data.items()
+            if n.startswith(pmt.ARGOS_SET)}
+    assert len(sets) == 100
+    for code in ARGOS_ENGLISH:
+        assert f"en_{code}" in sets and f"{code}_en" in sets, code
+    assert {"pt_es", "es_pt", "en_sw", "sw_en"} <= set(sets)
+    for pair, d in sets.items():
+        package, sbd = d.files
+        assert package.url.startswith(f"https://argos-net.com/v1/translate-{pair}-")
+        assert package.to == f"translate-{pair}.argosmodel"
+        assert sbd.url.startswith(
+            "https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/")
+        assert sbd.to == "minisbd/" + sbd.url.rsplit("/", 1)[1]
+        assert all(len(f.sha256) == 64 and f.size > 100_000 for f in d.files)
+    # Its own choice of MiniSBD model for a source language (sbd.py MiniSBDSentencizer).
+    assert sets["zt_en"].files[1].to == "minisbd/zh-hant.onnx"
+    assert sets["az_en"].files[1].to == "minisbd/tr.onnx"
+    assert sets["sw_en"].files[1].to == "minisbd/en.onnx"
+    # Installed, its pinned index lists exactly these pairs, each from the same address.
+    where = _installed()
+    if where is not None:
+        listed = json.loads((where / index.to).read_text())
+        assert {f"{p['from_code']}_{p['to_code']}": p["links"][0] for p in listed} == {
+            pair: d.files[0].url for pair, d in sets.items()}
+
+
+# argostranslate's package index is the pinned one (a file: address); a pair's package and its
+# MiniSBD model are linked where argostranslate looks before downloading; a pair Argos has no
+# package for is refused, naming the pairs it has.
+def test_argos_finds_its_pinned_package_where_it_looks(tmp_path):
+    from types import SimpleNamespace
+
+    e = registry.entries()["pdf-math-translate"]
+    held = tmp_path / "set"
+    (held / "minisbd").mkdir(parents=True)
+    (held / "translate-en_de.argosmodel").write_bytes(b"PK")
+    (held / "minisbd" / "en.onnx").write_bytes(b"onnx")
+    ctx = SimpleNamespace(entry=e, install_dir=tmp_path / "inst")
+    env = pmt.argos_env(ctx, [held], tmp_path / "cache", tmp_path / "data")
+    assert env == {"ARGOS_PACKAGE_INDEX": (tmp_path / "inst" / "assets" / "argos").as_uri() + "/",
+                   "ARGOS_CHUNK_TYPE": "MINISBD", "XDG_DATA_HOME": str(tmp_path / "data")}
+    down = tmp_path / "cache" / "argos-translate" / "downloads" / "translate-en_de.argosmodel"
+    assert down.is_symlink() and down.resolve() == held / "translate-en_de.argosmodel"
+    sbd = tmp_path / "data" / "argos-translate" / "minisbd" / "en.onnx"
+    assert sbd.is_symlink() and sbd.read_bytes() == b"onnx"
+    with pytest.raises(ValueError, match="no package from en to xx.*en to de"):
+        pmt.argos_set(ctx, "en", "xx")
+    task = tmp_path / "task.md"
+    task.write_text("into German\nservice: argos\n")
+    assert pmt.task_service(SimpleNamespace(inputs={"task": task}), task.read_text(),
+                            "m") == ("argos", [])
+
+
+def _argos_ready() -> bool:
+    e = registry.entries().get("pdf-math-translate")
+    return _ready() and install.optional_ready(e, "argos-en_de") is not None
+
+
+# A real offline translation in its jail (no network there): English into German with its
+# pinned Argos package (fetched before: the data store's argos-en_de), MiniSBD splitting the
+# sentences; no model request at all.
+@pytest.mark.skipif(not _argos_ready(), reason="PDFMathTranslate or its Argos en-de package "
+                    "is not here, or no sandbox")
+def test_its_argos_translator_runs_offline_in_its_jail(tmp_path):
+    import subprocess
+
+    outcome, seen = scenario(tmp_path, "Translate this paper into German.\nservice: argos\n")
+    assert outcome.status == "completed", outcome
+    assert seen == []
+    out = tmp_path / "out" / "translated"
+    for name in ("notes-mono.pdf", "notes-dual.pdf"):
+        assert (out / name).read_bytes()[:5] == b"%PDF-", name
+    # argostranslate installed the pinned package into its data folder in the scratch, from
+    # the link in its downloads cache.
+    packages = tmp_path / "scratch" / "data" / "argos-translate" / "packages"
+    assert [p.name for p in packages.iterdir()] == ["translate-en_de-1_3"]
+    # The translated page reads in German.
+    python = _installed() / "venv" / "bin" / "python"
+    read = "import sys, pymupdf; print(pymupdf.open(sys.argv[1])[0].get_text())"
+    text = subprocess.run([str(python), "-I", "-c", read, str(out / "notes-mono.pdf")],
+                          capture_output=True, text=True, check=True).stdout
+    assert "Die Haskap-Beere" in text and "reift" in text, text
+
+
+# ------------------------------------------------------------------ its HTTP API
+
+# Returns: The raw HTTP answer to ``request`` (bytes of a whole request) sent to loopback
+#   ``port`` in the jail through its preview bridge (in ``where``), as Haskap's previews send it.
+def _through_bridge(where: Path, port: int, request: bytes) -> bytes:
+    import os
+    import socket
+
+    s = socket.socket(socket.AF_UNIX)
+    here = Path.cwd()
+    os.chdir(where)
+    try:
+        s.connect("bridge.sock")
+    finally:
+        os.chdir(here)
+    s.settimeout(60)
+    s.sendall(f"{port}\n".encode() + request)
+    got = b""
+    try:
+        while chunk := s.recv(65536):
+            got += chunk
+    except OSError:
+        pass
+    s.close()
+    return got
+
+
+# Its HTTP API's entry point: its Flask app and Celery worker (its backend extra, in the lock),
+# their queue Celery's file-system transport in the run's scratch, its translations kept.
+def test_its_api_serves_its_flask_app_with_its_worker_on_a_queue_of_its_own(tmp_path):
+    from types import SimpleNamespace
+
+    e = registry.get("pdf-math-translate")
+    point = next(p for p in e.manifest.entry_points if p.id == "api")
+    assert point.outputs[0].glob == "translations/*.pdf"
+    lock = (e.adapter_dir / e.manifest.install.lockfile).read_text()
+    for name in ("flask", "celery", "redis", "kombu", "mcp"):
+        assert f"\n{name}==" in lock, name
+    shim = (e.adapter_dir / "shim" / "haskap_pdf2zh_api.py").read_text()
+    assert '"--celery", "worker"' in shim and '"--flask"' in shim
+    assert pmt.API_PORT == 11008
+
+
+# Its HTTP API in its real jail, as its docs use it (docs/APIS.md): a PDF posted to
+# /v1/translate with its languages and translator (Argos Translate, offline, with its pinned
+# en-de package), its worker translating it from the queue, its progress followed until
+# SUCCESS, and its translated and bilingual copies downloaded through the preview bridge; both
+# kept in its outputs when it is stopped.
+@pytest.mark.skipif(not _argos_ready(), reason="PDFMathTranslate or its Argos en-de package "
+                    "is not here, or no sandbox")
+def test_its_api_translates_a_posted_pdf_in_its_jail(tmp_path):
+    import time
+
+    from tests.support import preview_run
+
+    with preview_run.serving("pdf-math-translate", "api", tmp_path, "argos: en-de\n",
+                             pmt.API_PORT) as api:
+        assert api.ports == [pmt.API_PORT], api.ports
+        boundary = "haskapboundary"
+        data = json.dumps({"lang_in": "en", "lang_out": "de", "service": "argos",
+                           "thread": 1})
+        body = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; "
+                f"filename=\"notes.pdf\"\r\nContent-Type: application/pdf\r\n\r\n").encode() \
+            + tiny_pdf() + (f"\r\n--{boundary}\r\nContent-Disposition: form-data; "
+                            f"name=\"data\"\r\n\r\n{data}\r\n--{boundary}--\r\n").encode()
+        got = _through_bridge(api.where, pmt.API_PORT, (
+            f"POST /v1/translate HTTP/1.1\r\nHost: localhost:{pmt.API_PORT}\r\n"
+            f"Content-Type: multipart/form-data; boundary={boundary}\r\n"
+            f"Content-Length: {len(body)}\r\nConnection: close\r\n\r\n").encode() + body)
+        assert got.startswith(b"HTTP/1.1 200"), got[:500]
+        task = json.loads(got.split(b"\r\n\r\n", 1)[1])["id"]
+        state = ""
+        deadline = time.monotonic() + 600
+        while time.monotonic() < deadline:
+            raw = api.get(pmt.API_PORT, f"/v1/translate/{task}")
+            state = json.loads(raw.split(b"\r\n\r\n", 1)[1]).get("state", "")
+            if state in ("SUCCESS", "FAILURE"):
+                break
+            time.sleep(2)
+        assert state == "SUCCESS", state
+        for kind in ("mono", "dual"):
+            raw = api.get(pmt.API_PORT, f"/v1/translate/{task}/{kind}")
+            assert raw.startswith(b"HTTP/1.1 200"), raw[:300]
+            assert raw.split(b"\r\n\r\n", 1)[1][:5] == b"%PDF-", kind
+        # Kept in its outputs as soon as it is done.
+        kept = tmp_path / "out" / "translations"
+        deadline = time.monotonic() + 30
+        while len(list(kept.glob("*.pdf"))) < 2 and time.monotonic() < deadline:
+            time.sleep(0.5)
+    assert api.outcome is not None and api.outcome.status == "stopped", api.outcome
+    assert sorted(p.name for p in kept.iterdir()) == [f"{task}-dual.pdf", f"{task}-mono.pdf"]
+    # Its queue and results were the run's own, in its scratch.
+    assert list((tmp_path / "scratch" / "celery" / "results").glob("celery-task-meta-*"))

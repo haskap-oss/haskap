@@ -26,7 +26,6 @@ from harness.host import modifiers
 from harness.runtime import proxy, request_limit, risk_checker
 from tests.entries.test_run_entry import _bwrap_works
 from tests.entries.test_steering import _Provider
-from tests.support.unlisted import list_for_test
 
 RECOMMENDED = {"claude-code": (60, "run"), "goose": (60, "run"), "openhands": (60, "run"),
                "ralph-orchestrator": (40, "agent"), "browser-use": (25, "run"),
@@ -124,8 +123,6 @@ def test_the_adapters_recommended_numbers_are_in_their_manifests_alone():
     got = {i: (e.manifest.limits.requests, e.manifest.limits.per)
            for i, e in registry.entries().items() if e.manifest.limits is not None}
     assert got == RECOMMENDED
-    town = registry.load_one("gastown").manifest.limits
-    assert (town.requests, town.per) == (80, "run")
     for bad in (0, -1, 2.5, "60"):
         with pytest.raises(ValueError):
             manifest.Limits(requests=bad)
@@ -241,10 +238,9 @@ def test_ralphs_claude_code_turns_are_given_it(tmp_path, limit, want, point):
     assert found and set(found) == {want}, given
 
 
-@pytest.mark.parametrize("town,recommended", [("gascity", 250), ("gastown", 80)])
+@pytest.mark.parametrize("town,recommended", [("gascity", 250)])
 @pytest.mark.parametrize("limit", CHOICES)
 def test_a_towns_program_and_meter_are_given_it(tmp_path, monkeypatch, town, recommended, limit):
-    list_for_test(monkeypatch, "gastown")
     _needs(town, "claude-code")
     plan = entry_run.load_runner(registry.get(town)).prepare(_ctx(tmp_path, town, limit))
     n = {"recommended": recommended, "none": request_limit.NO_LIMIT}.get(limit, limit)

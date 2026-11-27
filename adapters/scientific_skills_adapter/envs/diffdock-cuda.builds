@@ -1,0 +1,20 @@
+# adapters/scientific_skills_adapter/envs/diffdock-cuda.builds
+# Purpose: diffdock-cuda's requirements published only as source (diffdock-cuda-overrides.txt
+#   keeps the PyPI ones out of the wheel lock), each by its sha256, built into a wheel in the
+#   install's jail with no network on the pinned CUDA 11.7 build toolchain (the manifest's
+#   cuda: conda-forge's GCC 11.4 and NVIDIA's nvcc 11.7, harness.entries.cuda_toolchain), with
+#   the pinned CMake and Ninja; their build requirement (wheel) is in diffdock-cuda.lock:
+#   * torch-geometric 2.2.0 and ProDy 2.2.0, as diffdock.builds;
+#   * DeepSpeed 0.5.9, fair-esm's esmfold pin (its ops compiled when first used, as its
+#     setup.py's Linux default: none built here);
+#   * DLLogger 1.1.0 (NVIDIA/dllogger, its default branch's commit 0478734f: environment.yml
+#     installs it from git without a commit);
+#   * OpenFold @4b410596 (environment.yml's commit): its setup.py compiles its CUDA extension
+#     (attn_core_inplace_cuda) with nvcc for compute capabilities 3.7, 5.2, 6.1, 7.0 and 8.0,
+#     its own list where the build finds no GPU (the jail has none).
+# Used by: adapters/scientific_skills_adapter/manifest.yaml (install.environments diffdock-cuda).
+https://files.pythonhosted.org/packages/de/29/dbefbb2b1349638bc9ec5a632d770e8e7fefc2455b8911d675b2ca82d9e1/torch_geometric-2.2.0.tar.gz --hash=sha256:fdb282451fc33270e8e0b81d9aec7b70590363227dab0b1a7cb50a91d7b98e1d
+https://files.pythonhosted.org/packages/80/6a/89c76b94c32bebd63a0af686a430c26a88bf705a3b4e3b7640d2307704d1/ProDy-2.2.0.tar.gz --hash=sha256:558d78d30c279482a40e1a2dadd5c78a95299d652c58d29292b2641b262f6b9a
+https://files.pythonhosted.org/packages/12/ec/3839b145be0a5a5044355bedaf059e1aa00ae284a92a9510ddab70c4bdeb/deepspeed-0.5.9.tar.gz --hash=sha256:7c43d151b51d346a430034e77764097c4af7637217c08503291c48c37ae7d090
+https://github.com/NVIDIA/dllogger/archive/0478734ff7be75adde8d160e04872664d1c62e5f.tar.gz#dllogger-1.1.0.tar.gz --hash=sha256:0d0a5e991b1e599a4c4644d0041074f8ca0f3665d15a54e59a607e8b8cbe2f7a
+https://github.com/aqlaboratory/openfold/archive/4b41059694619831a7db195b7e0988fc4ff3a307.tar.gz#openfold-1.0.0.tar.gz --hash=sha256:b1e30486c18a1b7e515a1ea14dd4b47b5d855366f863e9bf481fa999994a09fb

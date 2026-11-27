@@ -51,7 +51,12 @@ def test_its_manifest_calls_no_model_and_works_on_every_connection(entry_id):
     assert m.compute.machine is True and e.source_refusal() == ""
     assert {c: support.refusal(m, c) for c in CONNECTIONS} == dict.fromkeys(CONNECTIONS, "")
     if entry_id in CHECKS:
-        assert all(p.check is not None for p in m.entry_points)
+        # Every entry point but a fix (a change to the working copy) and Vale's metrics (a
+        # count, not findings) can act as a check.
+        # Bandit's baseline compares two commits, not a check either.
+        assert all(p.check is not None for p in m.entry_points
+                   if p.workspace != "rw" and (entry_id, p.id) not in (
+                       ("vale", "metrics"), ("bandit", "baseline")))
         assert scanner.FINDINGS in [o.glob for o in m.entry_points[0].outputs]
 
 
@@ -105,7 +110,7 @@ def _sample(root: Path, files: dict[str, str]) -> Path:
 def test_bandit_finds_the_security_mistakes_whatever_the_project_says(tmp_path):
     ws = _sample(tmp_path / "ws", BANDIT_SAMPLE)
     before = _tree(ws)
-    outcome, out, _gate = scan("bandit", ws, tmp_path)
+    outcome, out, _gate = scan("bandit", ws, tmp_path, as_check=True)
     assert outcome.status == "completed", outcome
     results = _results(out)
     found = {(r["ruleId"], _where(r)[0]) for r in results}
@@ -166,6 +171,142 @@ def test_bandit_on_clean_code_completes_with_no_findings(tmp_path):
         "name"] == "Bandit"
 
 
+
+# Its other reports, as the task's formats: line asks, in reports/ (each its own run); the
+# findings stay its SARIF; its custom report by the bandit: line's --msg-template.
+@pytest.mark.skipif(not _ready("bandit"), reason="Bandit is not installed here, or no sandbox")
+def test_bandit_writes_the_reports_the_task_asks_for_beside_its_findings(tmp_path):
+    import csv
+    import xml.etree.ElementTree as ET
+
+    import yaml
+
+    ws = _sample(tmp_path / "ws", BANDIT_SAMPLE)
+    task = tmp_path / "task.md"
+    task.write_text("formats: sarif, csv, custom, html, json, screen, txt, xml, yaml\n"
+                    "bandit: --msg-template '{relpath}:{line} {test_id}'\n")
+    outcome, out, _gate = scan("bandit", ws, tmp_path, inputs={"task": task}, as_check=True)
+    assert outcome.status == "completed", outcome
+    found = {(r["ruleId"], _where(r)[0]) for r in _results(out)}
+    assert ("B602", "run.py") in found and ("B301", "store.py") in found, found
+    rep = out / "reports"
+    assert sorted(p.name for p in rep.iterdir()) == sorted(
+        f"bandit.{ext}" for ext in ("csv", "custom.txt", "html", "json", "screen.txt", "txt",
+                                    "xml", "yaml"))
+    ids = {r["test_id"] for r in json.loads((rep / "bandit.json").read_text())["results"]}
+    assert {"B602", "B301"} <= ids
+    assert {r["test_id"] for r in csv.DictReader((rep / "bandit.csv").open())} == ids
+    assert ET.parse(rep / "bandit.xml").getroot().tag == "testsuite"
+    assert {r["test_id"] for r in yaml.safe_load((rep / "bandit.yaml").read_text())[
+        "results"]} == ids
+    assert "<html" in (rep / "bandit.html").read_text()
+    assert "B602" in (rep / "bandit.txt").read_text()
+    assert "B602" in (rep / "bandit.screen.txt").read_text()
+    assert re.search(r"app/run\.py:\d+ B602", (rep / "bandit.custom.txt").read_text())
+    task.write_text("formats: pdf\n")
+    with pytest.raises(ValueError, match="writes no report pdf"):
+        scan("bandit", ws, tmp_path, inputs={"task": task})
+
+
+# Its baseline (-b, a JSON report of an earlier run in the working copy, or the one its
+# .bandit names): the issues it lists are left out of the findings and its reports, as
+# Bandit's own baseline matching does; a report its formatters cannot write with one, and a
+# baseline outside the working copy, are refused; acting as a check, -b is refused.
+@pytest.mark.skipif(not _ready("bandit"), reason="Bandit is not installed here, or no sandbox")
+def test_bandit_leaves_out_what_its_baseline_lists(tmp_path):
+    import shutil
+
+    ws = _sample(tmp_path / "ws", {
+        "app/old.py": "import pickle\n\n\ndef load(blob):\n    return pickle.loads(blob)\n"})
+    task = tmp_path / "task.md"
+    task.write_text("formats: json\n")
+    outcome, out, _gate = scan("bandit", ws, tmp_path, inputs={"task": task})
+    assert outcome.status == "completed", outcome
+    shutil.copyfile(out / "reports" / "bandit.json", ws / "baseline.json")
+    shutil.rmtree(out)
+    (ws / "app" / "new.py").write_text("import subprocess\n\n\ndef run(cmd):\n"
+                                       "    return subprocess.call(cmd, shell=True)\n")
+    task.write_text("bandit: -b baseline.json\nformats: txt, json\n")
+    outcome, out, _gate = scan("bandit", ws, tmp_path, inputs={"task": task})
+    assert outcome.status == "completed", outcome
+    found = {(r["ruleId"], _where(r)[0]) for r in _results(out)}
+    assert found == {("B404", "new.py"), ("B602", "new.py")}, found
+    assert {r["test_id"] for r in json.loads((out / "reports" / "bandit.json").read_text())[
+        "results"]} == {"B404", "B602"}
+    assert "B301" not in (out / "reports" / "bandit.txt").read_text()
+    # The same baseline, named by the project's .bandit.
+    shutil.rmtree(out)
+    (ws / ".bandit").write_text("[bandit]\nbaseline = baseline.json\n")
+    outcome, out, _gate = scan("bandit", ws, tmp_path)
+    assert outcome.status == "completed", outcome
+    assert {r["ruleId"] for r in _results(out)} == {"B404", "B602"}
+    (ws / ".bandit").unlink()
+    for line, why in (("bandit: -b baseline.json\nformats: csv\n", "no csv report with a baseline"),
+                      ("bandit: -b ../outside.json\n", "not a file of the working copy"),
+                      ("bandit: --msg-template '{line}'\n", "custom report")):
+        task.write_text(line)
+        with pytest.raises(ValueError, match=why):
+            scan("bandit", ws, tmp_path, inputs={"task": task})
+    task.write_text("bandit: -b baseline.json\n")
+    with pytest.raises(ValueError, match="Haskap sets"):
+        scan("bandit", ws, tmp_path, inputs={"task": task}, as_check=True)
+
+
+
+# bandit-baseline (its baseline extra, GitPython) on a two-commit repository: only what the
+# last commit adds is reported, in its own reports and the SARIF findings, by the working
+# copy's paths; the working copy is left as it was (the resets happen on a clone); a working
+# copy with uncommitted changes is refused, as upstream refuses it.
+@pytest.mark.skipif(not _ready("bandit"), reason="Bandit is not installed here, or no sandbox")
+def test_bandit_baseline_reports_only_what_the_last_commit_adds(tmp_path):
+    import shutil
+    import subprocess
+
+    ws = _sample(tmp_path / "ws", {
+        "app/old.py": "import pickle\n\n\ndef load(blob):\n    return pickle.loads(blob)\n"})
+    git = ["git", "-C", str(ws), "-c", "user.name=t", "-c", "user.email=t@t",
+           "-c", "commit.gpgsign=false"]
+    subprocess.run([*git, "init", "-q"], check=True)
+    subprocess.run([*git, "add", "."], check=True)
+    subprocess.run([*git, "commit", "-qm", "one"], check=True)
+    (ws / "app" / "new.py").write_text("import subprocess\n\n\ndef run(cmd):\n"
+                                       "    return subprocess.call(cmd, shell=True)\n")
+    subprocess.run([*git, "add", "."], check=True)
+    subprocess.run([*git, "commit", "-qm", "two"], check=True)
+    head = subprocess.run([*git, "rev-parse", "HEAD"], check=True, capture_output=True,
+                          text=True).stdout
+    before = _tree(ws)
+    task = tmp_path / "task.md"
+    task.write_text("formats: txt, html\n")
+    outcome, out, _gate = scan("bandit", ws, tmp_path, point_id="baseline",
+                               inputs={"task": task})
+    assert outcome.status == "completed", outcome
+    found = {(r["ruleId"], _where(r)[0]) for r in _results(out)}
+    assert found == {("B404", "new.py"), ("B602", "new.py")}, found
+    uris = {r["locations"][0]["physicalLocation"]["artifactLocation"]["uri"]
+            for r in _results(out)}
+    assert uris == {(ws / "app" / "new.py").resolve().as_uri()}, uris
+    rep = out / "reports"
+    assert sorted(p.name for p in rep.iterdir()) == [
+        "bandit-baseline.html", "bandit-baseline.json", "bandit-baseline.txt"]
+    assert {r["test_id"] for r in json.loads((rep / "bandit-baseline.json").read_text())[
+        "results"]} == {"B404", "B602"}
+    assert "B301" not in (rep / "bandit-baseline.txt").read_text()
+    assert _tree(ws) == before
+    assert subprocess.run([*git, "rev-parse", "HEAD"], check=True, capture_output=True,
+                          text=True).stdout == head
+    # Uncommitted changes to a tracked file: refused, as bandit-baseline refuses them.
+    shutil.rmtree(out)
+    (ws / "app" / "old.py").write_text("x = 1\n")
+    outcome, out, _gate = scan("bandit", ws, tmp_path, point_id="baseline")
+    assert outcome.status == "failed" and "dirty" in outcome.detail, outcome
+    for line, why in (("formats: csv\n", "writes no report csv"),
+                      ("bandit: -b x.json\n", "makes its own baseline")):
+        task.write_text(line)
+        with pytest.raises(ValueError, match=why):
+            scan("bandit", ws, tmp_path, point_id="baseline", inputs={"task": task})
+
+
 # ------------------------------------------------------------------ markdownlint-cli2
 
 MARKDOWN_SAMPLE = {
@@ -184,7 +325,7 @@ MARKDOWN_SAMPLE = {
 def test_markdownlint_finds_the_mistakes_whatever_the_project_says(tmp_path):
     ws = _sample(tmp_path / "ws", MARKDOWN_SAMPLE)
     before = _tree(ws)
-    outcome, out, _gate = scan("markdownlint-cli2", ws, tmp_path)
+    outcome, out, _gate = scan("markdownlint-cli2", ws, tmp_path, as_check=True)
     assert outcome.status == "completed", outcome
     results = _results(out)
     found = {(r["ruleId"].split("/")[0], _where(r)) for r in results}
@@ -219,7 +360,7 @@ VALE_SAMPLE = {
 def test_vale_reports_the_prose_alerts_whatever_the_project_says(tmp_path):
     ws = _sample(tmp_path / "ws", VALE_SAMPLE)
     before = _tree(ws)
-    outcome, out, _gate = scan("vale", ws, tmp_path)
+    outcome, out, _gate = scan("vale", ws, tmp_path, as_check=True)
     assert outcome.status == "completed", outcome
     results = _results(out)
     found = {(r["ruleId"], _where(r)) for r in results}
@@ -231,6 +372,99 @@ def test_vale_reports_the_prose_alerts_whatever_the_project_says(tmp_path):
             for r in results} == {"docs/setup.md"}
     assert {r["level"] for r in results} <= {"error", "warning", "note"}
     assert _tree(ws) == before
+
+
+# One sentence Vale's Microsoft style flags ("We will", "utilize"), in each format Vale reads.
+_UTILIZE = "We will utilize the tool."
+VALE_FORMATS = {
+    "a.md": f"# Title\n\n{_UTILIZE}\n",
+    "a.mdx": f"---\ntitle: T\n---\n\n{_UTILIZE}\n",
+    "a.qmd": f"---\ntitle: T\n---\n\n{_UTILIZE}\n",
+    "a.org": f"* Title\n\n{_UTILIZE}\n",
+    "a.html": f"<html><body><h1>Title</h1><p>{_UTILIZE}</p></body></html>\n",
+    "a.ipynb": json.dumps({"cells": [{"cell_type": "markdown", "metadata": {},
+                                      "source": [_UTILIZE]}], "metadata": {},
+                           "nbformat": 4, "nbformat_minor": 5}),
+    "a.txt": f"{_UTILIZE}\n",
+    "a.rst": f"Title\n=====\n\n{_UTILIZE}\n",
+    "a.adoc": f"= Title\n\n{_UTILIZE}\n",
+    "a.dita": ('<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE topic PUBLIC '
+               '"-//OASIS//DTD DITA Topic//EN" "topic.dtd">\n<topic id="a"><title>Title'
+               f'</title><body><p>{_UTILIZE}</p></body></topic>\n'),
+    "a.typ": f"= Title\n\n{_UTILIZE}\n",
+    "a.py": f"# {_UTILIZE}\ndef f():\n    pass\n",
+    "a.go": f"package a\n\n// {_UTILIZE}\nfunc F() {{}}\n",
+}
+
+
+# Haskap's own configuration reads every format Vale reads, through the programs pinned in its
+# installation for those it does not parse itself (rst2html, Asciidoctor, the DITA Open
+# Toolkit, typst2vast) and its grammars for code; XML, which needs a project's own transform,
+# and data files are not copied.
+@pytest.mark.skipif(not _ready("vale"), reason="Vale is not installed here, or no sandbox")
+def test_vale_checks_every_format_it_reads(tmp_path):
+    ws = _sample(tmp_path / "ws", {**VALE_FORMATS, "pom.xml": f"<p>{_UTILIZE}</p>\n",
+                                   "conf.yml": f"a: {_UTILIZE}\n"})
+    outcome, out, _gate = scan("vale", ws, tmp_path, as_check=True)
+    assert outcome.status == "completed", outcome
+    flagged = {_where(r)[0] for r in _results(out) if r["ruleId"] == "Microsoft.Wordiness"}
+    assert flagged == set(VALE_FORMATS), set(VALE_FORMATS) ^ flagged
+    assert not (tmp_path / "scratch" / "prose" / "pom.xml").exists()
+
+
+# In a person's own run the project's configuration reads them too: XML by the transform it
+# names (xsltproc), a Sphinx directive's body by Vale's pooled Docutils (which only a rst2html
+# naming its Python reaches), and DITA in a copy of the project (Vale writes its map beside
+# the files); the working copy is left as it is.
+@pytest.mark.skipif(not _ready("vale"), reason="Vale is not installed here, or no sandbox")
+def test_vale_reads_the_projects_formats_by_its_own_configuration(tmp_path):
+    xsl = ('<xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">'
+           '<xsl:template match="/"><html><body><xsl:apply-templates/></body></html>'
+           '</xsl:template><xsl:template match="para"><p><xsl:value-of select="."/></p>'
+           '</xsl:template></xsl:stylesheet>\n')
+    ws = _sample(tmp_path / "ws", {
+        ".vale.ini": ("StylesPath = styles\nMinAlertLevel = suggestion\n\n[*]\n"
+                      "BasedOnStyles = Mine\n\n[*.xml]\nTransform = docs.xsl\n"),
+        "styles/Mine/Utilize.yml": ("extends: existence\nmessage: \"Not '%s'.\"\n"
+                                    "level: error\ntokens: [utilize]\n"),
+        "docs.xsl": xsl,
+        "a.xml": f"<?xml version=\"1.0\"?>\n<doc><para>{_UTILIZE}</para></doc>\n",
+        "a.rst": f"Title\n=====\n\n.. versionadded:: 1.0\n\n   {_UTILIZE}\n",
+        "a.dita": VALE_FORMATS["a.dita"], "b.dita": VALE_FORMATS["a.dita"]})
+    before = _tree(ws)
+    outcome, out, _gate = scan("vale", ws, tmp_path)
+    assert outcome.status == "completed", outcome
+    found = {_where(r) for r in _results(out) if r["ruleId"] == "Mine.Utilize"}
+    assert found == {("a.xml", 2), ("a.rst", 6), ("a.dita", 3), ("b.dita", 3)}, found
+    assert _tree(ws) == before
+
+
+# Which files Haskap's own configuration checks: Vale's own extension patterns, case and all,
+# and only those whose reader the installation holds; each reader's launcher names what its
+# installation pinned (rst2html its Python, which Vale reads to pool Docutils).
+def test_vale_checks_the_files_vale_reads_whose_reader_is_installed(tmp_path):
+    from adapters.vale_adapter import runner as mod
+
+    for name in ("a.md", "a.Rmd", "a.txt", "a.ipynb", "a.py", "a.c++", "a.h", "a.R", "a.rst",
+                 "a.adoc", "a.asc", "a.dita", "a.typ"):
+        assert mod.checked(name), name
+    for name in ("a.xml", "a.xsd", "a.yml", "a.json", "Makefile", "a.MD", "a.dat"):
+        assert not mod.checked(name), name
+    assert mod.checked("a.md", frozenset()) and not mod.checked("a.rst", frozenset())
+    inst = tmp_path / "inst"
+    for f in ("venv/bin/python", "ruby/bin/ruby", "xslt/bin/xsltproc", "typst2vast/typst2vast"):
+        (inst / f).parent.mkdir(parents=True, exist_ok=True)
+        (inst / f).write_text("")
+    read = mod.readers(inst)
+    assert {"rst2html", "xsltproc", "typst2vast"} <= read and "dita" not in read
+    assert "asciidoctor" not in read
+    env, _ro = mod.reading_env(inst, tmp_path / "bin", read)
+    assert env["PATH"].split(":")[:2] == [str(tmp_path / "bin"), str(inst / "typst2vast")]
+    assert env["VALE_GRAMMARS_PATH"] == str(inst / "styles/config/grammars")
+    assert (tmp_path / "bin" / "rst2html").read_text().startswith(
+        f"#!{inst / 'venv/bin/python'}\n")
+    assert "LD_LIBRARY_PATH=" + str(inst / "xslt/lib") in (
+        tmp_path / "bin" / "xsltproc").read_text()
 
 
 # ------------------------------------------------------------------ GuardDog
@@ -286,6 +520,122 @@ def test_guarddog_flags_the_malicious_packages_offline(tmp_path):
                   "dist/evil-helper-0.0.1.tgz"):
         assert where in errors, results
     assert not any("left-pad" in json.dumps(r) and r["level"] == "error" for r in results)
+    assert _tree(ws) == before
+
+
+# Its guarddog: lines give its rule choice, its npm verify's --include-dev-dependencies and
+# its documented GUARDDOG_* settings (each value checked for its kind); its cache location
+# stays the run's own.
+def test_guarddog_lines_give_its_options_and_settings(tmp_path):
+    from adapters.guarddog_adapter import runner as mod
+
+    rules, settings = mod.guarddog_options(
+        ["-r", "threat-npm-preinstall-script", "--include-dev-dependencies",
+         "GUARDDOG_PARALLELISM=2", "GUARDDOG_VERIFY_EXHAUSTIVE_DEPENDENCIES=true",
+         "GUARDDOG_YARA_EXT_EXCLUDE=md,txt", "GUARDDOG_NEW_DEPENDENCY_RISK_THRESHOLD=7.5"])
+    assert rules == {"rules": ["threat-npm-preinstall-script"], "exclude": []}
+    assert settings == {"GUARDDOG_NPM_INCLUDE_DEV_DEPENDENCIES": "true",
+                        "GUARDDOG_PARALLELISM": "2",
+                        "GUARDDOG_VERIFY_EXHAUSTIVE_DEPENDENCIES": "true",
+                        "GUARDDOG_YARA_EXT_EXCLUDE": "md,txt",
+                        "GUARDDOG_NEW_DEPENDENCY_RISK_THRESHOLD": "7.5"}
+    for bad in (["GUARDDOG_TOP_PACKAGES_CACHE_LOCATION=/tmp"], ["GUARDDOG_SUBSCAN_SANDBOX=0"],
+                ["GUARDDOG_PARALLELISM=0"], ["GUARDDOG_MAX_FILE_COUNT=lots"],
+                ["GUARDDOG_VERIFY_EXHAUSTIVE_DEPENDENCIES=yes"], ["--no-sandbox"]):
+        with pytest.raises(ValueError):
+            mod.guarddog_options(bad)
+    e = _entry("guarddog")
+    if install.installed(e) is None:
+        return
+    from harness.entries.contract import RunContext
+    from harness.entries import run as entry_run
+
+    task = tmp_path / "task.md"
+    task.write_text("guarddog: --include-dev-dependencies GUARDDOG_MAX_FILE_COUNT=5\n")
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (tmp_path / "scratch").mkdir()
+    ctx = RunContext(entry=e, entry_point=e.manifest.entry_points[0],
+                     install_dir=install.installed(e), workspace=ws,
+                     outputs_dir=tmp_path / "out", scratch=tmp_path / "scratch",
+                     inputs={"task": task}, connection="api_key", model="", proxy_port=0,
+                     proxy_token="")
+    plan = entry_run.load_runner(e).prepare(ctx)
+    assert plan.env["GUARDDOG_NPM_INCLUDE_DEV_DEPENDENCIES"] == "true"
+    assert plan.env["GUARDDOG_MAX_FILE_COUNT"] == "5"
+    from harness.entries import homes
+
+    assert plan.env["GUARDDOG_TOP_PACKAGES_CACHE_LOCATION"] == str(
+        homes.home("guarddog") / "top-packages")
+
+
+# A GUARDDOG_* setting reaches GuardDog in its jail: with its archive limit at one file, the
+# npm archive (two files) is refused by its own safe_extract, as GuardDog says.
+@pytest.mark.skipif(not _ready("guarddog"), reason="GuardDog is not installed here, or no sandbox")
+def test_guarddog_settings_reach_it_in_its_jail(tmp_path):
+    ws = tmp_path / "ws"
+    _guarddog_sample(ws)
+    task = tmp_path / "task.md"
+    task.write_text("guarddog: GUARDDOG_MAX_FILE_COUNT=1\n")
+    outcome, out, _gate = scan("guarddog", ws, tmp_path, inputs={"task": task})
+    assert outcome.status == "completed", outcome
+    report = json.loads((out / "guarddog.json").read_text())
+    [tgz] = [p for p in report["packages"] if p["uri"] == "dist/evil-helper-0.0.1.tgz"]
+    assert "exceeding maximum allowed count (1)" in json.dumps(tgz["result"]), tgz
+
+
+# A Go module's code, inert (never built or run): a string decoded from base64 and handed to
+# exec.Command, as GuardDog's threat-runtime-obfuscation-base64exec rule describes for Go.
+GO_EVIL = ("package evil\n\nimport (\n\t\"encoding/base64\"\n\t\"os/exec\"\n)\n\n"
+           "func init() {\n\tcmd, _ := base64.StdEncoding.DecodeString(\"aWQ=\")\n"
+           "\t_ = exec.Command(\"sh\", \"-c\", string(cmd)).Run()\n}\n")
+GO_PLAIN = "package main\n\nfunc main() { println(\"berries\") }\n"
+
+
+# Its Go module folders, as `guarddog go scan <folder>` scans one: each folder holding a
+# go.mod, the outermost of a tree once (the working copy's own module covers the modules in
+# it), none inside node_modules or an environment.
+def test_guarddog_scans_each_go_module_folder_once(tmp_path):
+    from adapters.guarddog_adapter import runner as mod
+
+    ws = _sample(tmp_path / "ws", {
+        "go.mod": "module example.com/berries\n\ngo 1.22\n", "main.go": GO_PLAIN,
+        "tools/go.mod": "module example.com/berries/tools\n",
+        "node_modules/x/go.mod": "module x\n", "node_modules/x/package.json": "{}\n"})
+    found, _locks = mod.targets(ws)
+    assert [(t["ecosystem"], t["uri"]) for t in found if t["ecosystem"] == "go"] == [("go", ".")]
+    cache = _sample(tmp_path / "cache", {
+        "pkg/mod/github.com/a/b@v1.0.0/go.mod": "module github.com/a/b\n",
+        "pkg/mod/github.com/a/b@v1.0.0/sub/go.mod": "module github.com/a/b/sub\n",
+        "pkg/mod/golang.org/x/text@v0.14.0/go.mod": "module golang.org/x/text\n"})
+    found, _locks = mod.targets(cache)
+    assert [t["uri"] for t in found] == ["pkg/mod/github.com/a/b@v1.0.0",
+                                         "pkg/mod/golang.org/x/text@v0.14.0"]
+    # Its go.mod is verified too (each module it requires, from Go's module proxy).
+    assert [d["uri"] for d in mod.dependency_files(ws)] == ["go.mod", "tools/go.mod"]
+
+
+# Jailed: the working copy's Go module and one from the person's Library are scanned with
+# its Go rules, offline, the threat located in its file.
+@pytest.mark.skipif(not _ready("guarddog"), reason="GuardDog is not installed here, or no sandbox")
+def test_guarddog_flags_a_go_module_folder_in_its_jail(tmp_path):
+    ws = _sample(tmp_path / "ws", {"go.mod": "module example.com/berries\n\ngo 1.22\n",
+                                   "main.go": GO_PLAIN, "internal/evil/evil.go": GO_EVIL})
+    lib = _sample(tmp_path / "lib" / "helper", {"go.mod": "module example.com/helper\n",
+                                                "helper.go": GO_EVIL.replace("evil", "helper")})
+    before = _tree(ws)
+    outcome, out, _gate = scan("guarddog", ws, tmp_path, inputs={"library": lib.parent},
+                               ro=(lib.parent,))
+    assert outcome.status == "completed", outcome
+    report = json.loads((out / "guarddog.json").read_text())
+    gos = [p for p in report["packages"] if p["ecosystem"] == "go"]
+    assert sorted(p["path"] for p in gos) == sorted([str(ws), str(lib)]), gos
+    assert all(not (p["result"].get("errors") or {}) for p in gos), gos
+    errors = {(r["ruleId"], r["locations"][0]["physicalLocation"]["artifactLocation"]["uri"])
+              for r in _results(out) if r["level"] == "error"}
+    assert ("threat-runtime-obfuscation-base64exec", "internal/evil/evil.go") in errors, errors
+    assert ("threat-runtime-obfuscation-base64exec", "helper/helper.go") in errors, errors
+    assert not any(uri.endswith("main.go") for _r, uri in errors)
     assert _tree(ws) == before
 
 
@@ -372,6 +722,50 @@ def test_mutmut_scores_the_tests_and_shows_the_mutant_they_miss(tmp_path):
                and r["decision"] == "allow" for r in rows), rows
     assert {r["via"] for r in rows} >= {"launch"}, rows
 
+
+
+# Its badge; its results kept in its home, so a second run of a chosen mutant goes on from them;
+# and its apply entry point writing a surviving mutant into the working copy.
+@pytest.mark.skipif(not _ready("mutmut"), reason="mutmut is not installed here, or no sandbox")
+def test_mutmut_keeps_its_results_and_applies_a_mutant(tmp_path, monkeypatch):
+    from adapters.mutmut_adapter import runner as mutmut_runner
+    from harness.entries import homes
+
+    import shutil
+
+    monkeypatch.setattr(homes, "home", lambda entry_id: tmp_path / "home" / entry_id)
+    ws = _sample(tmp_path / "ws", PROJECT)
+
+    def fresh():
+        for d in ("out", "scratch"):
+            shutil.rmtree(tmp_path / d, ignore_errors=True)
+
+    outcome, out, _c = _run_entry("mutmut", "score", ws, tmp_path)
+    assert outcome.status == "completed", outcome
+    badge = json.loads((out / "mutation-badge.json").read_text())
+    assert badge["label"] == "mutation" and badge["message"].endswith("%")
+    data = json.loads((out / "mutation.json").read_text())
+    survivor = next(n for n, s in sorted(data["mutants"].items())
+                    if s == "survived" and "is_adult" in n)
+    assert "The tests that run this code" in (out / "mutation-report.md").read_text()
+    ctx = type("C", (), {"workspace": ws, "entry": type("E", (), {"id": "mutmut"})()})()
+    kept = mutmut_runner.cache_dir(ctx) / "mutants"
+    assert kept.is_dir()
+    # A second run of the chosen mutant, with one worker, from its kept results.
+    task = tmp_path / "again.md"
+    task.write_text(f"mutants: {survivor}\nworkers: 1\n")
+    fresh()
+    again, out2, _c = _run_entry("mutmut", "score", ws, tmp_path, inputs={"task": task})
+    assert again.status == "completed", again
+    assert json.loads((out2 / "mutation.json").read_text())["mutants"][survivor] == "survived"
+    # Applied to the working copy: the boundary moved, as its diff showed.
+    apply = tmp_path / "apply.md"
+    apply.write_text(f"mutant: {survivor}\n")
+    fresh()
+    done, _out3, _c = _run_entry("mutmut", "apply", ws, tmp_path, inputs={"task": apply})
+    assert done.status == "completed", done
+    assert "age > 18" in (ws / "src" / "calc.py").read_text()
+    assert not (ws / "mutants").exists()
 
 
 @pytest.mark.skipif(not _ready("pynguin"), reason="Pynguin is not installed here, or no sandbox")
@@ -509,6 +903,96 @@ def test_vale_uses_the_styles_the_task_picks(tmp_path):
         entry_run.load_runner(e).prepare(ctx)
 
 
+# A project's own style package, as `vale sync` installs one: a zip holding its style folder,
+# its rule a substitution with one fix.
+def _vale_package_project(root: Path) -> Path:
+    import zipfile
+
+    ws = _sample(root, {
+        ".vale.ini": "StylesPath = styles\nPackages = Mine.zip\n\n[*.md]\nBasedOnStyles = Mine\n",
+        "docs/a.md": "# Colours\n\nThe colour is red.\n",
+        "styles/config/vocabularies/Base/accept.txt": "Colours\n"})
+    with zipfile.ZipFile(ws / "Mine.zip", "w") as z:
+        z.writestr("Mine/Swap.yml", "extends: substitution\nmessage: \"Use '%s' instead of "
+                   "'%s'.\"\nlevel: error\nignorecase: true\naction:\n  name: replace\n"
+                   "swap:\n  colour: color\n")
+    return ws
+
+
+# Its sync: the packages the project's .vale.ini names installed by `vale sync` into its
+# StylesPath in the run's copy of the project (here a package file of its own, so nothing is
+# fetched), then its lint there; the working copy is left as it is.
+@pytest.mark.skipif(not _ready("vale"), reason="Vale is not installed here, or no sandbox")
+def test_vale_syncs_the_projects_packages_before_it_lints(tmp_path):
+    ws = _vale_package_project(tmp_path / "ws")
+    before = _tree(ws)
+    outcome, out, _gate = scan("vale", ws, tmp_path)
+    assert outcome.status == "completed", outcome
+    found = {(r["ruleId"], _where(r)) for r in _results(out)}
+    assert found == {("Mine.Swap", ("a.md", 3))}, found
+    assert (tmp_path / "scratch" / "project" / "styles" / "Mine" / "Swap.yml").is_file()
+    assert _tree(ws) == before
+
+
+# Its fix entry point: `vale fix --apply`, by the project's configuration with its packages
+# synced in a copy, the fixed prose written back to the working copy and nothing else (the
+# synced styles stay in the copy).
+@pytest.mark.skipif(not _ready("vale"), reason="Vale is not installed here, or no sandbox")
+def test_vale_fixes_the_working_copy(tmp_path):
+    ws = _vale_package_project(tmp_path / "ws")
+    outcome, out, _gate = scan("vale", ws, tmp_path, point_id="fix")
+    assert outcome.status == "completed", outcome
+    assert (ws / "docs/a.md").read_text() == "# Colours\n\nThe color is red.\n"
+    assert not (ws / "styles" / "Mine").exists()
+    [row] = json.loads((out / "vale-fix.json").read_text())
+    assert row["Applied"] == 1, row
+    # With no configuration of its own: the styles the task picks, on its prose files.
+    plain = _sample(tmp_path / "second" / "plain", {"README.md": "# Setup\n\nWe will utilize the tool.\n",
+                                         ".venv/x.md": "We will utilize it.\n"})
+    task = tmp_path / "task.md"
+    task.write_text("styles: Microsoft\n")
+    outcome, out, _gate = scan("vale", plain, tmp_path / "second", point_id="fix",
+                               inputs={"task": task})
+    assert outcome.status == "completed", outcome
+    assert (plain / "README.md").read_text() == "# Setup\n\nWe will use the tool.\n"
+    assert (plain / ".venv/x.md").read_text() == "We will utilize it.\n"
+
+
+# Its metrics entry point: `vale ls-metrics` on the working copy, its JSON kept.
+@pytest.mark.skipif(not _ready("vale"), reason="Vale is not installed here, or no sandbox")
+def test_vale_lists_the_metrics_of_the_working_copy(tmp_path):
+    ws = _sample(tmp_path / "ws", {"a.md": "# Title\n\nOne sentence here. And two.\n",
+                                   "b.txt": "Plain words.\n"})
+    outcome, out, _gate = scan("vale", ws, tmp_path, point_id="metrics")
+    assert outcome.status == "completed", outcome
+    data = json.loads((out / "vale-metrics.json").read_text())
+    assert {Path(k).name for k in data} == {"a.md", "b.txt"}, data
+    assert data[next(k for k in data if k.endswith("a.md"))]["sentences"] == 2, data
+
+
+# A package named from its library (Google, the library's index on GitHub), fetched by its
+# sync through its manifest's hosts.
+@pytest.mark.skipif("raw.githubusercontent.com" not in os.environ.get("HASKAP_NETWORK_ALLOW", "")
+                    or "github.com" not in os.environ.get("HASKAP_NETWORK_ALLOW", ""),
+                    reason="reaches GitHub (HASKAP_NETWORK_ALLOW)")
+@pytest.mark.skipif(not _ready("vale"), reason="Vale is not installed here, or no sandbox")
+def test_vale_syncs_a_library_package_through_its_hosts(tmp_path, monkeypatch):
+    from harness.entries import way_out
+
+    monkeypatch.setattr("harness.paths.local_only", lambda: False)
+    ws = _sample(tmp_path / "ws", {
+        ".vale.ini": "StylesPath = styles\nPackages = Google\n\n[*.md]\nBasedOnStyles = Google\n",
+        "README.md": "# Setup\n\nWe will click the button!\n"})
+    hosts = _entry("vale").manifest.network.hosts
+    outcome, out, gate = scan("vale", ws, tmp_path,
+                              make_gate=lambda ptmp: way_out.HostsGate(hosts, parent=ptmp))
+    assert outcome.status == "completed", outcome
+    assert (tmp_path / "scratch" / "project" / "styles" / "Google" / "We.yml").is_file()
+    assert any(r["ruleId"].startswith("Google.") for r in _results(out))
+    assert "raw.githubusercontent.com:443" in gate.reached() and gate.refused() == [], (
+        gate.reached(), gate.refused())
+
+
 
 @pytest.mark.skipif(os.environ.get("HASKAP_LIVE_PROVIDER_TESTS") != "1",
                     reason="reaches the real PyPI (HASKAP_LIVE_PROVIDER_TESTS=1)")
@@ -518,11 +1002,162 @@ def test_guarddog_verifies_a_requirements_file_through_exactly_its_hosts(tmp_pat
 
     ws = _sample(tmp_path / "ws", {"requirements.txt": "six==1.17.0\n"})
     hosts = _entry("guarddog").manifest.network.hosts
+    # Its hosts, and its WHOIS look-ups as its manifest has them (network.whois).
     outcome, out, gate = scan("guarddog", ws, tmp_path,
-                              make_gate=lambda ptmp: way_out.HostsGate(hosts, parent=ptmp))
+                              make_gate=lambda ptmp: way_out.HostsGate(hosts, parent=ptmp,
+                                                                       whois=True))
     assert outcome.status == "completed", outcome
     report = json.loads((out / "guarddog.json").read_text())
     [deps] = [f["dependencies"] for f in report["dependency_files"]]
     assert [(d["name"], d["version"]) for d in deps] == [("six", "1.17.0")], deps
     assert "pypi.org:443" in gate.reached() and gate.refused() == [], (gate.reached(),
                                                                        gate.refused())
+
+
+# Its npm verify with --include-dev-dependencies reads a package.json's devDependencies too,
+# each looked up on npm's registry through the way out (registry.npmjs.org only: the suite's
+# allowed host; its other hosts are refused and recorded).
+@pytest.mark.skipif("registry.npmjs.org" not in os.environ.get("HASKAP_NETWORK_ALLOW", ""),
+                    reason="reaches registry.npmjs.org (HASKAP_NETWORK_ALLOW)")
+@pytest.mark.skipif(not _ready("guarddog"), reason="GuardDog is not installed here, or no sandbox")
+def test_guarddog_verifies_npm_dev_dependencies_when_asked(tmp_path, monkeypatch):
+    from harness.entries import way_out
+
+    monkeypatch.setattr("harness.paths.local_only", lambda: False)
+    ws = _sample(tmp_path / "ws", {"package.json": json.dumps(
+        {"name": "x", "version": "1.0.0", "dependencies": {"is-number": "7.0.0"},
+         "devDependencies": {"is-odd": "3.0.1"}})})
+    task = tmp_path / "task.md"
+    task.write_text("guarddog: --include-dev-dependencies -r threat-npm-preinstall-script\n")
+    outcome, out, gate = scan("guarddog", ws, tmp_path, inputs={"task": task},
+                              make_gate=lambda ptmp: way_out.HostsGate(
+                                  ("registry.npmjs.org",), parent=ptmp))
+    assert outcome.status == "completed", outcome
+    report = json.loads((out / "guarddog.json").read_text())
+    [deps] = [f["dependencies"] for f in report["dependency_files"]]
+    assert sorted((d["name"], d["version"]) for d in deps) == [
+        ("is-number", "7.0.0"), ("is-odd", "3.0.1")], deps
+    assert "registry.npmjs.org:443" in gate.reached(), gate.reached()
+
+
+# In a person's own run the project's own settings are read: Bandit's nosec comments,
+# markdownlint's rule configuration, Vale's .vale.ini.
+@pytest.mark.skipif(not all(_ready(e) for e in ("bandit", "markdownlint-cli2")),
+                    reason="Bandit or markdownlint-cli2 is not installed here, or no sandbox")
+def test_a_persons_run_reads_the_projects_own_settings(tmp_path):
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "app.py").write_text("import subprocess\nsubprocess.call('ls', shell=True)  # nosec\n")
+    outcome, out, _gate = scan("bandit", ws, tmp_path)
+    assert outcome.status == "completed", outcome
+    # Its nosec'd shell call is not reported; the import on line 1 still is.
+    assert {r.get("ruleId") for r in _results(out)} == {"B404"}
+    md = tmp_path / "md"
+    md.mkdir()
+    (md / "README.md").write_text("# Title\n\nA line that is long enough to pass the eighty character "
+                                  "limit of the default rules, by quite a lot of words.\n")
+    (md / ".markdownlint.json").write_text('{"MD013": false}\n')
+    outcome, out, _gate = scan("markdownlint-cli2", md, tmp_path)
+    assert outcome.status == "completed", outcome
+    assert not any(r.get("ruleId", "").startswith("MD013") for r in _results(out))
+
+
+# Returns: Whether ``host`` may be reached by the suite (HASKAP_NETWORK_ALLOW) and answers.
+def _online(host: str) -> bool:
+    import socket
+
+    if host not in os.environ.get("HASKAP_NETWORK_ALLOW", "").split(","):
+        return False
+    try:
+        socket.create_connection((host, 443), timeout=5).close()
+        return True
+    except OSError:
+        return False
+
+
+# Its custom rules and plugins: which are npm packages, which of them the project has not
+# installed itself, and at what version (its lockfile's, else its package.json's range).
+def test_markdownlint_installs_only_the_packages_the_project_lacks(tmp_path):
+    from adapters.markdownlint_cli2_adapter import runner as mod
+
+    ws = _sample(tmp_path / "ws", {
+        "package.json": json.dumps({"devDependencies": {
+            "markdownlint-rule-a": "^1.2.0", "markdown-it-b": "git+https://x/y.git"}}),
+        "package-lock.json": json.dumps({"packages": {
+            "node_modules/@s/rule-c": {"version": "2.0.1"}}}),
+        "node_modules/markdownlint-rule-here/package.json": "{}"})
+    ids = mod.module_ids({"customRules": ["markdownlint-rule-a", "./rules/local.js",
+                                          "@s/rule-c/sub.js", "markdownlint-rule-here",
+                                          "markdownlint-rule-d"],
+                          "markdownItPlugins": [["markdown-it-b", {"x": 1}], ["/abs/p.js"]]})
+    assert mod.npm_specs(ws, ids) == ["markdownlint-rule-a@^1.2.0", "@s/rule-c@2.0.1",
+                                      "markdownlint-rule-d", "markdown-it-b"]
+    assert [mod.package_of(i) for i in ("file:///x.js", "~/r.js", "Bad_Name")] == ["", "", ""]
+
+
+# A project's own custom rule (a file of the project, which requires a package the project
+# installed) is loaded as markdownlint-cli2 loads it, offline: nothing to install.
+@pytest.mark.skipif(not _ready("markdownlint-cli2"),
+                    reason="markdownlint-cli2 is not installed here, or no sandbox")
+def test_markdownlint_loads_the_projects_own_custom_rule(tmp_path):
+    rule = ("const words = require('banned-words');\n"
+            "module.exports = {names: ['no-banned'], description: 'No banned words',\n"
+            "  tags: ['words'], parser: 'none', function: (params, onError) => {\n"
+            "    params.lines.forEach((line, i) => { if (words.some((w) => line.includes(w)))"
+            " onError({lineNumber: i + 1}); });\n  }};\n")
+    files = {
+        "README.md": "# Title\n\nThis is frobnicated.\n",
+        "rules/no-banned.js": rule,
+        "node_modules/banned-words/package.json": '{"name": "banned-words", "main": "i.js"}',
+        "node_modules/banned-words/i.js": "module.exports = ['frobnicated'];\n",
+        ".markdownlint-cli2.jsonc": '{"customRules": ["./rules/no-banned.js"]}\n'}
+    ws = _sample(tmp_path / "ws", files)
+    outcome, out, _gate = scan("markdownlint-cli2", ws, tmp_path)
+    assert outcome.status == "completed", outcome
+    assert ("no-banned", ("README.md", 3)) in {(r["ruleId"], _where(r)) for r in _results(out)}
+    # Acting as a check, the project's rules are not loaded.
+    ws = _sample(tmp_path / "check" / "ws", files)
+    outcome, out, _gate = scan("markdownlint-cli2", ws, tmp_path / "check", as_check=True)
+    assert outcome.status == "completed", outcome
+    assert not any(r["ruleId"] == "no-banned" for r in _results(out))
+
+
+# A custom rule named as an npm package the project has not installed: installed from npm's
+# registry by the pinned npm through its way out, then used.
+@pytest.mark.skipif(not _online("registry.npmjs.org"),
+                    reason="reaches registry.npmjs.org (HASKAP_NETWORK_ALLOW)")
+@pytest.mark.skipif(not _ready("markdownlint-cli2"),
+                    reason="markdownlint-cli2 is not installed here, or no sandbox")
+def test_markdownlint_installs_a_custom_rule_from_npm(tmp_path, monkeypatch):
+    from harness.entries import way_out
+
+    monkeypatch.setattr("harness.paths.local_only", lambda: False)
+    ws = _sample(tmp_path / "ws", {
+        "README.md": "# Title\n\nThis says foo.\n",
+        "package.json": json.dumps(
+            {"devDependencies": {"markdownlint-rule-search-replace": "1.2.0"}}),
+        ".markdownlint-cli2.jsonc": json.dumps({
+            "customRules": ["markdownlint-rule-search-replace"],
+            "config": {"search-replace": {"rules": [
+                {"name": "no-foo", "message": "No foo", "search": "foo", "replace": "bar"}]}}})})
+    hosts = _entry("markdownlint-cli2").manifest.network.hosts
+    outcome, out, gate = scan("markdownlint-cli2", ws, tmp_path,
+                              make_gate=lambda ptmp: way_out.HostsGate(hosts, parent=ptmp))
+    assert outcome.status == "completed", outcome
+    found = [(r["ruleId"], _where(r)) for r in _results(out)]
+    assert any("search-replace" in rid and where == ("README.md", 3) for rid, where in found), found
+    assert (tmp_path / "scratch" / "npm" / "node_modules" / "markdownlint-rule-search-replace"
+            / "package.json").is_file()
+    assert "registry.npmjs.org:443" in gate.reached() and gate.refused() == []
+    assert not (ws / "node_modules").exists()
+
+
+@pytest.mark.skipif(not _ready("markdownlint-cli2"),
+                    reason="markdownlint-cli2 is not installed here, or no sandbox")
+def test_markdownlint_fixes_the_working_copy(tmp_path):
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "README.md").write_text("# Title\n\n\n\nText   \n")
+    outcome, _out, _gate = scan("markdownlint-cli2", ws, tmp_path, point_id="fix")
+    assert outcome.status == "completed", outcome
+    assert (ws / "README.md").read_text() == "# Title\n\nText\n"

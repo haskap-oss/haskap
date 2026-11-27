@@ -244,7 +244,9 @@ def test_the_view_names_only_system_places_and_records_a_fallback(monkeypatch):
     dests = [d for _op, _src, d in v.ops]
     assert "/" not in dests
     allowed = ("/usr", "/bin", "/sbin", "/lib", "/lib64", "/lib32", "/libx32", "/etc/",
-               "/run/systemd/resolve", "/opt/google/chrome")
+               "/run/systemd/resolve", "/opt/google/chrome", "/sys/devices/system/cpu")
+    # Of /sys, only the CPUs' count and topology.
+    assert [d for d in dests if d.startswith("/sys")] in ([], ["/sys/devices/system/cpu"])
     assert all(d.startswith(allowed) for d in dests), [d for d in dests if not d.startswith(allowed)]
     assert host_view.seal(v)[-2:] == ["--remount-ro", "/"]
     monkeypatch.setenv(host_view.WHOLE_ROOT_ENV, "testing")

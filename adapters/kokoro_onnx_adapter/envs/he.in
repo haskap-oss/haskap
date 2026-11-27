@@ -1,0 +1,16 @@
+# adapters/kokoro_onnx_adapter/envs/he.in
+# Purpose: Its Hebrew: renikud-onnx (the G2P kokoro-onnx's examples/hebrew.py uses, CC-BY-4.0)
+#   with its declared requirements (huggingface-hub, onnxruntime), as a layer over its main
+#   environment (install.environments "he", layered: each finds the other's packages, the main
+#   one's first), compiled into he.lock with the main lockfile as its constraints, then the
+#   packages the main lockfile pins removed (onnxruntime and what it needs, packaging,
+#   typing-extensions):
+#     uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 \
+#       --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-19 \
+#       -c ../requirements.lock he.in -o he.lock
+#   Every package is a wheel, so the layer is installed on every platform. renikud-onnx is
+#   given its pinned model by path (install.optional_data "hebrew"), so huggingface-hub, which
+#   it imports only to download a model it is not given, is never called (and its jail has no
+#   network).
+# Used by: maintainers, when a pin moves.
+renikud-onnx==0.1.1

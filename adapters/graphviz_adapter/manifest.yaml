@@ -29,25 +29,61 @@ source:
   # are left out.
   path: catalog_upstream/graphviz
 install:
-  # Linux only so far: the project does publish a macOS build for this release (its GitLab
-  # package registry's Darwin_24.6.0_graphviz-16.1.1-arm64.pkg and .zip, each with its own
-  # .sha256), but dot is laid out and finds its plugins and libraries differently there than in
-  # this .deb (usr/bin/dot beside usr/lib through $ORIGIN), so a Mac needs more than a pin.
+  # On Linux x64 and on a Mac (Apple silicon) the Graphviz project's own builds of this release
+  # (its GitLab package registry, graphviz-releases 16.1.1); on Linux arm64, for which the
+  # project publishes no build, Debian's own arm64 packages of this release (16.1.1-1, with no
+  # patch that changes a program). Every build lays itself out the same way once unpacked:
+  # bin/dot and Graphviz's other programs, lib/ with its libraries, lib/graphviz/ with its
+  # plugins (found beside the library that loads them, libgvc).
   method: release
   release:
     # The Graphviz project's own build for Ubuntu 26.04 (amd64), made by its release
     # pipeline from the pinned commit and published in its GitLab package registry; the
     # sha256 is the one GitLab records for the file (package_files' file_sha256). Only its
     # dot program and libraries are unpacked (usr/bin/dot, usr/lib: the Graphviz libraries
-    # and its plugins, found beside dot through its $ORIGIN run path). Its other libraries
-    # (cairo, pango, expat, ltdl, zlib) are this computer's own.
+    # and its plugins, found beside dot through its $ORIGIN run path), and its other programs
+    # (its graph tools: tred, unflatten, gvpr, ccomps... beside dot, for "pipe:" lines). Its
+    # other libraries (cairo, pango, expat, ltdl, zlib) are this computer's own.
     linux-x64:
       url: https://gitlab.com/api/v4/projects/4207231/packages/generic/graphviz-releases/16.1.1/ubuntu_26.04_graphviz-16.1.1-cmake.deb
       sha256: 4e6c0ae10772d90cde73514a3839d4ce981675e89c79536ebf43de12d112131d
       size: 3074904
       unpack: deb
       strip: 1
-      only: [usr/bin/dot, usr/lib]
+      only: [usr/bin, usr/lib]
+    # Debian's own build of this release for arm64 (graphviz 16.1.1-1, from Debian's
+    # experimental suite, kept at snapshot.debian.org so the URL never changes), its sha256
+    # and size the ones Debian's signed package index (dists/experimental, binary-arm64)
+    # gives. This package holds dot (its layout engines' names linked to it), gvpr and nop,
+    # and Debian's copyright notice for Graphviz; its libraries, plugins and other tools are
+    # Debian's packages of the same build (the extras). Debian leaves acyclic, cluster and
+    # dijkstra out of its packages, so on Linux arm64 a "pipe:" line cannot name them. Its
+    # programs carry no run path and its plugins no configuration (Debian's installer runs
+    # dot -c, which writes it), so the adapter's program gives each run both (the shim's
+    # --libs). Its other libraries (cairo, pango, expat, ltdl, zlib) are this computer's own.
+    linux-arm64:
+      url: https://snapshot.debian.org/archive/debian/20261113T203523Z/pool/main/g/graphviz/graphviz_16.1.1-1_arm64.deb
+      sha256: 71eb92ce2b481bc2453d74ccc4a87e62064c10055f07bc3e80aa5263e7728aff
+      size: 64680
+      unpack: deb
+      strip: 1
+      only: [usr/bin, usr/share/doc/graphviz/copyright]
+    # The Graphviz project's own macOS build (arm64, made on macOS 15, Darwin 24.6.0, by its
+    # release pipeline), its sha256 the one GitLab records for the file (and the .sha256
+    # published beside it). It is laid out as the Linux build is (bin/, lib/, lib/graphviz/
+    # with its config8), each program finding its libraries through @executable_path/../lib.
+    # Its other libraries are Homebrew's, loaded from /opt/homebrew/opt (the build links them
+    # there, as Homebrew's own Graphviz would): libtool's libltdl for every program, and gts,
+    # glib, gettext, pango, cairo and harfbuzz for its layouts and its PNG and PDF renderer; a
+    # stock Mac has none of them, so the adapter names any that is missing (brew install ...)
+    # before a run starts.
+    darwin-arm64:
+      url: https://gitlab.com/api/v4/projects/4207231/packages/generic/graphviz-releases/16.1.1/Darwin_24.6.0_Graphviz-16.1.1-Darwin.zip
+      sha256: 901d6f7517d5c46c6855adb2574cc63e86a7e6537254ff82b4aba5adb4c10d8b
+      size: 2641828
+      unpack: zip
+      strip: 1
+      only: [Graphviz-16.1.1-Darwin/bin, Graphviz-16.1.1-Darwin/lib]
   extra:
     linux-x64:
       # GTS 0.7.6 (LGPL-2.0-or-later), which Graphviz's neato, fdp, sfdp, circo, twopi,
@@ -65,6 +101,145 @@ install:
           - usr/lib/x86_64-linux-gnu/libgts-0.7.so.5
           - usr/lib/x86_64-linux-gnu/libgts-0.7.so.5.0.1
           - usr/share/doc/libgts-0.7-5t64/copyright
+    linux-arm64:
+      # Debian's packages of the same build (16.1.1-1, arm64), each from snapshot.debian.org
+      # with the sha256 and size of Debian's signed package index: its other tools (tred,
+      # unflatten, ccomps, bcomps, sccmap, gvpack, gvcolor, edgepaint, prune... into bin/),
+      # then its libraries (cdt, cgraph, pathplan, xdot, gvc with its core and dot layout
+      # plugins, gvpr) and its other plugins (pango: cairo's PNG, PDF and SVG; gd; the neato
+      # family of layouts; rsvg; webp; xlib; vt; devil; gs; poppler), each into lib/ (its
+      # plugins into lib/graphviz/), as the x64 build carries them.
+      - url: https://snapshot.debian.org/archive/debian/20261113T203523Z/pool/main/g/graphviz/graphviz-tools_16.1.1-1_arm64.deb
+        sha256: 62373ad63f34d332ef2ec51a85c5716f5cccdec7b7fcdbd69134136867ff8af2
+        size: 581332
+        unpack: deb
+        strip: 1
+        only: [usr/bin]
+      - url: https://snapshot.debian.org/archive/debian/20261113T203523Z/pool/main/g/graphviz/libcdt6_16.1.1-1_arm64.deb
+        sha256: 61f0ae5dd2f20ae4e2bc65f14f52d25467169084b3198519a5f5a4d7ba832b3e
+        size: 21212
+        unpack: deb
+        to: lib
+        strip: 3
+        only: [usr/lib/aarch64-linux-gnu]
+      - url: https://snapshot.debian.org/archive/debian/20261113T203523Z/pool/main/g/graphviz/libcgraph10_16.1.1-1_arm64.deb
+        sha256: 4256f3c3cdc9b2e46c7c3f2917c1e16407dae3cc0905e9b4f54e789f0d951fb6
+        size: 58132
+        unpack: deb
+        to: lib
+        strip: 3
+        only: [usr/lib/aarch64-linux-gnu]
+      - url: https://snapshot.debian.org/archive/debian/20261113T203523Z/pool/main/g/graphviz/libpathplan4_16.1.1-1_arm64.deb
+        sha256: c564dc2308bd316822521d72e33585063085cd950fa1750418a90c00e84e5057
+        size: 31204
+        unpack: deb
+        to: lib
+        strip: 3
+        only: [usr/lib/aarch64-linux-gnu]
+      - url: https://snapshot.debian.org/archive/debian/20261113T203523Z/pool/main/g/graphviz/libxdot5_16.1.1-1_arm64.deb
+        sha256: bf895fc771519d15d5ebc809d500128312b9ea6ac1d87cf1868c1ea803b38162
+        size: 21776
+        unpack: deb
+        to: lib
+        strip: 3
+        only: [usr/lib/aarch64-linux-gnu]
+      - url: https://snapshot.debian.org/archive/debian/20261113T203523Z/pool/main/g/graphviz/libgvc7_16.1.1-1_arm64.deb
+        sha256: cbfd8b9d3d3c52abcbd26c3cf1f77eac07dd1e48a55a6a6de68cc5fec191a512
+        size: 331384
+        unpack: deb
+        to: lib
+        strip: 3
+        only: [usr/lib/aarch64-linux-gnu]
+      - url: https://snapshot.debian.org/archive/debian/20261113T203523Z/pool/main/g/graphviz/libgvpr2_16.1.1-1_arm64.deb
+        sha256: 991f34ac006cfd1db7a403f531cd5cee86ac7aca4b2565fc3fe0d34b56f7ad3e
+        size: 118748
+        unpack: deb
+        to: lib
+        strip: 3
+        only: [usr/lib/aarch64-linux-gnu]
+      - url: https://snapshot.debian.org/archive/debian/20261113T203523Z/pool/main/g/graphviz/libgvplugin-pango8_16.1.1-1_arm64.deb
+        sha256: 0e16740604dc9cbf310e1717cbaa681977d8f5bf4df4726eb9bf3421baab5fa5
+        size: 32632
+        unpack: deb
+        to: lib
+        strip: 3
+        only: [usr/lib/aarch64-linux-gnu]
+      - url: https://snapshot.debian.org/archive/debian/20261113T203523Z/pool/main/g/graphviz/libgvplugin-gd8_16.1.1-1_arm64.deb
+        sha256: 6cda5b4aa49187eebdf7a19df7259941990dd9088562132dc9baaeaedcdf2dda
+        size: 29672
+        unpack: deb
+        to: lib
+        strip: 3
+        only: [usr/lib/aarch64-linux-gnu]
+      - url: https://snapshot.debian.org/archive/debian/20261113T203523Z/pool/main/g/graphviz/libgvplugin-neato-layout8_16.1.1-1_arm64.deb
+        sha256: 80f6aca6e385f02d4800bc8d22bad70b35d815bceb65ee63aa3bc08bf7e86a5c
+        size: 258668
+        unpack: deb
+        to: lib
+        strip: 3
+        only: [usr/lib/aarch64-linux-gnu]
+      - url: https://snapshot.debian.org/archive/debian/20261113T203523Z/pool/main/g/graphviz/libgvplugin-rsvg8_16.1.1-1_arm64.deb
+        sha256: 73dc13f8a1bfc1aeb380918c57e58a2404ef9898a171007acd54b19d19bd3687
+        size: 14964
+        unpack: deb
+        to: lib
+        strip: 3
+        only: [usr/lib/aarch64-linux-gnu]
+      - url: https://snapshot.debian.org/archive/debian/20261113T203523Z/pool/main/g/graphviz/libgvplugin-webp8_16.1.1-1_arm64.deb
+        sha256: 5451345a36be72082b485a4d2ec19fc10a86467d0d13b9afba5c1a9069f1c3f6
+        size: 16696
+        unpack: deb
+        to: lib
+        strip: 3
+        only: [usr/lib/aarch64-linux-gnu]
+      - url: https://snapshot.debian.org/archive/debian/20261113T203523Z/pool/main/g/graphviz/libgvplugin-xlib8_16.1.1-1_arm64.deb
+        sha256: 5e7b7394867f68a576a7fc08a99e97d9088c4559441ed6c17a11f9a7f67c5d1c
+        size: 19456
+        unpack: deb
+        to: lib
+        strip: 3
+        only: [usr/lib/aarch64-linux-gnu]
+      - url: https://snapshot.debian.org/archive/debian/20261113T203523Z/pool/main/g/graphviz/libgvplugin-vt8_16.1.1-1_arm64.deb
+        sha256: d943ff20b7de4dd5f415fba8f314f3eccb8c0756f92d3afd831d19327d7b9742
+        size: 17404
+        unpack: deb
+        to: lib
+        strip: 3
+        only: [usr/lib/aarch64-linux-gnu]
+      - url: https://snapshot.debian.org/archive/debian/20261113T203523Z/pool/main/g/graphviz/libgvplugin-devil8_16.1.1-1_arm64.deb
+        sha256: e67c746e42277fe603810a9bdb72d42d34e4e2d562c212b0d4946185872fe1fe
+        size: 14760
+        unpack: deb
+        to: lib
+        strip: 3
+        only: [usr/lib/aarch64-linux-gnu]
+      - url: https://snapshot.debian.org/archive/debian/20261113T203523Z/pool/main/g/graphviz/libgvplugin-gs8_16.1.1-1_arm64.deb
+        sha256: f48d022981cd23bbaa567599ae91c007dfdf943916507f69d7f07e88db984cdd
+        size: 17272
+        unpack: deb
+        to: lib
+        strip: 3
+        only: [usr/lib/aarch64-linux-gnu]
+      - url: https://snapshot.debian.org/archive/debian/20261113T203523Z/pool/main/g/graphviz/libgvplugin-poppler8_16.1.1-1_arm64.deb
+        sha256: 94b4050588043445fd690d9f55ae472466aebb65c55b2b4ff9fedb26bbb853eb
+        size: 15176
+        unpack: deb
+        to: lib
+        strip: 3
+        only: [usr/lib/aarch64-linux-gnu]
+      # GTS 0.7.6 for the neato family of layouts, as on x64: Ubuntu 26.04's own arm64 build
+      # of the same version (libgts-0.7-5t64 0.7.6+darcs121130-5.2build2), from Launchpad,
+      # its sha256 the one Launchpad publishes for the file.
+      - url: https://launchpad.net/ubuntu/+archive/primary/+files/libgts-0.7-5t64_0.7.6+darcs121130-5.2build2_arm64.deb
+        sha256: 6f4ab98230f2b6075e3adecd73ec9ca6a89e79a985923a7e50df36245aa85bbd
+        size: 151742
+        unpack: deb
+        to: lib
+        strip: 3
+        only:
+          - usr/lib/aarch64-linux-gnu/libgts-0.7.so.5
+          - usr/lib/aarch64-linux-gnu/libgts-0.7.so.5.0.1
+          - usr/share/doc/libgts-0.7-5t64/copyright
   program: bin/dot
 entry_points:
   - id: render
@@ -77,12 +252,17 @@ entry_points:
       - {name: task, kind: task, required: false}
       # A folder of DOT sources (*.dot, *.gv); without it, the DOT files in its workspace.
       - {name: sources, kind: files, required: false}
+      # Files from your Library, read-only (harness.entries.run).
+      - {name: library, kind: files, required: false}
+    library_as: sources
     outputs:
       # Pictures and PDFs, checked as every result is (the file is what it says, a reviewer
       # from another model family).
-      - {name: svg, kind: image, glob: "graphs/**/*.svg"}
-      - {name: png, kind: image, glob: "graphs/**/*.png"}
-      - {name: pdf, kind: pdf, glob: "graphs/**/*.pdf"}
+      - {name: svg, kind: image, glob: "graphs/**/*.svg", required: false}
+      - {name: png, kind: image, glob: "graphs/**/*.png", required: false}
+      - {name: pdf, kind: pdf, glob: "graphs/**/*.pdf", required: false}
+      # The other formats a formats: line asks for (json, xdot, eps, jpg, cmapx...).
+      - {name: more, kind: data, glob: "graphs/**/*.*", required: false}
       # Each source: drawn or not, its files, and dot's own words when it was not.
       - {name: summary, kind: data, glob: render.json}
     timeout_s: 900

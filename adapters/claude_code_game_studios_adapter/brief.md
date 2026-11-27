@@ -48,13 +48,39 @@ You were started as **{entry_point}**:
 - **The browser** its checks use is the pinned headless Chrome, set for you (run its scripts from
   the project's root); `node`, `npm` and `npx`
   are Node.js 24. Packages come from npm's registry at the exact versions its scripts and
-  lockfiles name; the rest of the network is closed. Use only open-source packages.
+  lockfiles name; other public pages are reached only through Haskap's way out, each connection
+  recorded. Use only open-source packages.
 - **Git**: where git works here, its commits and tags stay in the working copy; where it does
   not, skip them and say so. Never push.
 - **Off here:** its hooks and permission settings. So: read a design document over 40 KB a section
   at a time, and never overwrite a file a skill says is kept. No engine but the web is installed
   (Godot is, as `godot`, when Game Dev Skills is installed): never claim an engine build ran when
-  it did not. Nothing is published.
+  it did not.
+- **Unity:** Unity's Terms of Service let an AI agent use Unity only through the Unity CLI, so
+  never start the Unity editor program yourself (`Unity -batchmode ...`). Where the person
+  installed the catalog's Unity CLI entry, `unity` is on your PATH and their own editors are in
+  `$UNITY_EDITORS_FOLDER` (the editor for version `V` is
+  `$UNITY_EDITORS_FOLDER/V/Editor/Unity`): compile and test with `unity run` and `unity test`,
+  build with `unity build`, each with `--editor-path <editor> --non-interactive` (see `unity
+  skill show`). Without them, write the project and say building needs that entry.
+- **Unreal Engine:** where the person named their own engine in the catalog's Unreal Engine
+  entry, it is at `$UNREAL_ENGINE_FOLDER` with `UnrealEditor-Cmd` and `RunUAT.sh` on your
+  PATH; run the editor only as a commandlet with `-unattended -nullrhi`. Without it, write the
+  project and say building needs that entry.
+- **itch.io:** `butler` (itch.io's upload tool) is on your PATH. Where the person connected their
+  itch.io account, its key is in `BUTLER_API_KEY`, so no `butler login` is needed; follow
+  `.claude/docs/share-link.md`: the dry run first, then ask the person (the question tool above)
+  and run `butler push` only on a clear yes. Without the key, the upload is the person's own
+  step (say so in the handover).
+- **Steam:** `steamcmd` (Valve's SteamCMD) is on your PATH only where the person installed the
+  catalog's SteamCMD entry, with the Steam folder that entry keeps their sign-in in as `~/Steam`.
+  If `~/Steam/config/loginusers.vdf` is there, they signed in from that entry's Setup: sign in
+  with their account name and no password. If it is not, or `steamcmd +login` asks for a
+  password, never ask for, type or write one: write and check the build scripts as the skills
+  say, and say the person needs to sign in from the SteamCMD entry's Setup. Ask the person (the
+  question tool above) before any upload (`steamcmd +run_app_build`), and upload only on a clear
+  yes. If SteamCMD asks for a Steam Guard code, ask the person with the question tool and pass
+  it as `+set_steam_guard_code <code>` before `+login`. Nothing else is published.
 - Nobody plays the game during the run: the handover says "Not yet played by a person".
 
 ## 3. Deliver

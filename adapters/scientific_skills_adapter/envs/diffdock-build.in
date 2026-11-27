@@ -1,0 +1,10 @@
+# adapters/scientific_skills_adapter/envs/diffdock-build.in
+# Purpose: The build requirements of diffdock.builds, installed only into the copy of the
+#   environment its builds run in: a current setuptools, which compiles a C++ extension with
+#   the C++ compiler it is given (ProDy's ccealign; the setuptools 69.5.1 of the environment
+#   itself, which DiffDock pins, compiles it with the C compiler, where Zig's C++ headers are
+#   not found). NumPy, which ProDy's setup.py imports, is the environment's own.
+#   Compiled: uv pip compile --python-version 3.10 --python-platform x86_64-manylinux_2_28 --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-06 diffdock-build.in -o diffdock-build.lock
+# Used by: maintainers, when a pin moves.
+setuptools==80.9.0
+wheel

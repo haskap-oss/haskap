@@ -1,0 +1,15 @@
+# adapters/kokoro_onnx_adapter/envs/ja-build.in
+# Purpose: The build requirements of the packages its ja environment builds from source with
+#   setuptools (ja.builds: unidic, pyopenjtalk), as pyopenjtalk's pyproject.toml names them
+#   (setuptools, setuptools_scm, Cython; its numpy is the main environment's, and its cmake the
+#   pinned CMake the build is given, not the cmake wheel), installed only into the copy of its
+#   environment the build runs in (install.source_build_requirements), compiled into
+#   ja-build.lock:
+#     uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 \
+#       --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-06 \
+#       ja-build.in -o ja-build.lock
+# Used by: maintainers, when a pin moves.
+setuptools>=64
+setuptools-scm>=8
+cython>=0.29.16
+wheel

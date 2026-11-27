@@ -1298,6 +1298,17 @@ def test_claude_is_reached_by_api_key_or_the_unmodified_claude_code_never_by_has
     assert all(u.startswith("self._cred = ") or "self._stat(self._cred)" in u for u in uses), uses
     assert not re.search(r"(open|read_text|read_bytes|json\.load)\(\s*self\._cred", cc_src)
     found = [x for x in found if x != ("harness/subscription/claude_code.py", ".credentials.json")]
+    # And one reader, by the owner's decision: the pinned Claude Code run as an entry on a
+    # machine reaches its plan through Haskap's proxy here, which sends its own requests with
+    # the plan's access token read from that file (harness.subscription.claude_relay). It reads
+    # the access token, its expiry and scopes alone (never the refresh token), writes nothing,
+    # and leaves every renewal to Claude Code itself; the token never leaves this computer.
+    relay = "harness/subscription/claude_relay.py"
+    relay_src = (ROOT / relay).read_text()
+    assert relay_src.count('".credentials.json"') == 1
+    assert '.get("refreshToken")' not in relay_src and '["refreshToken"]' not in relay_src
+    assert not re.search(r"write_text|write_bytes|\.open\(|json\.dump", relay_src)
+    found = [x for x in found if x != (relay, ".credentials.json")]
     assert found == []
     # The long-lived token variable is named only to keep it from every child.
     named = [str(f.relative_to(ROOT)) for f in (ROOT / "harness").rglob("*.py")

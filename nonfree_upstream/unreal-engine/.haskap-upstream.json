@@ -1,0 +1,20 @@
+{
+  "kind": "vendor-terms",
+  "repo": "https://web.archive.org/web/20260301073606id_/https://www.unrealengine.com/en-US/eula/unreal",
+  "commit": "",
+  "tag": "2026-03-01",
+  "licence": "LicenseRef-Unreal-Engine-EULA",
+  "imported": "2026-11-27",
+  "terms": {
+    "url": "https://web.archive.org/web/20260301073606id_/https://www.unrealengine.com/en-US/eula/unreal",
+    "extract": {
+      "html_element": "div",
+      "attr": "class",
+      "value": "eula-key-body"
+    },
+    "file": "TERMS.txt",
+    "sha256": "49b69dd12597d181a38e3980a145c33383959a04a7217a2b1f5ab43f4db102c7",
+    "date": "2026-03-01"
+  },
+  "tree_sha256": "88f4ca468a9c3d5baa26c6e1a4ccde9ff627f1085fe4f1fd0b085712cc3643be"
+}

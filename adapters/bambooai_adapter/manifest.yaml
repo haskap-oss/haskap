@@ -26,11 +26,13 @@ install:
   method: pip-venv
   lockfile: requirements.lock
   python: "3.12"
-  # Run from the read-only upstream copy (its library, by the adapter's shim); nothing is
-  # built. Its declared environment is trimmed to what its analyst imports on this path
-  # (requirements.in says what and why): 81 wheels, every one hash-pinned, its OpenAI and its
-  # Anthropic clients among them.
+  # Run from the read-only upstream copy (its library, its web app, by the adapter's shim).
+  # Its declared environment (requirements.in), with its "analysis" extra: 148 wheels, every
+  # one hash-pinned; newspaper3k's three dependencies published only as source are built
+  # into wheels at install with no network (source-builds.txt).
   source_use: path
+  source_builds: source-builds.txt
+  source_build_requirements: build-requirements.lock
 entry_points:
   - id: analyse
     summary: Answers a question about your data in a report, with the figures the answer needs.
@@ -41,6 +43,9 @@ entry_points:
       # A folder holding the data (CSV, TSV, JSON, Parquet, Excel; the first one is read);
       # without it, the files in its workspace.
       - {name: data, kind: files, required: false}
+      # Files from your Library, read-only (harness.entries.run).
+      - {name: library, kind: files, required: false}
+    library_as: data
     outputs:
       - {name: report, kind: report, glob: report.md}
       # Each figure it drew, through Plotly's own export.
@@ -51,6 +56,17 @@ entry_points:
       # model's outline.
       - {name: infographic, kind: image, glob: infographic.svg, required: false}
     timeout_s: 3600
+  - id: app
+    summary: >-
+      Opens BambooAI's own web app while it runs: you chat with its analyst about your data in
+      your browser, with its threads, datasets, memory and documents kept across runs.
+    argv: [python, -m, bambooai.cli, serve]
+    inputs:
+      - {name: task, kind: task, required: false}
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: files, kind: data, glob: "**/*", required: false}
+    timeout_s: 28800
 models:
   # Every seat is its OpenAI-compatible client (Chat Completions) at OPENAI_BASE_URL, the
   # proxy, or for an Anthropic model on an API key its own Anthropic client at the proxy too
@@ -79,9 +95,16 @@ network:
   gemini: true
 sandbox:
   workspace: ro
+  # Its web app (the app entry point): its working folder kept across runs
+  # (harness.entries.homes), opened by the person from the run's page (Haskap's preview).
+  home: true
+  preview: true
 compute:
   local: true
   machine: true
+  # Linux x86-64: the three dependencies published as source alone (install.source_builds)
+  # are built in the install's jail, which is Linux's, and its lock is compiled for it.
+  platforms: [linux-x64]
   gpu: none
   memory_mb: 4096
 controls:

@@ -38,10 +38,12 @@ PERMISSIVE = {"MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC"}
 # MPL-2.0 named), run as its project's own published images, unchanged.
 # Trail of Bits Skills (CC BY-SA 4.0, free as Debian has it, so in main;
 # chosen in the skill-pack additions of 2026-11-19), offered unmodified from their pinned
-# sources, credited to their authors.
+# sources, credited to their authors. PDFMathTranslate MCP (AGPL-3.0-only, as the
+# pdf-math-translate entry), its MCP server run unmodified, its source kept beside it.
 RUN_UNMODIFIED: dict[str, str] = {"strudel": "AGPL-3.0-or-later", "mlt": "LGPL-2.1",
                                   "penpot": "MPL-2.0",
-                                  "trail-of-bits-skills": "CC-BY-SA-4.0"}
+                                  "trail-of-bits-skills": "CC-BY-SA-4.0",
+                                  "pdf-math-translate-mcp": "AGPL-3.0-only"}
 # A non-free pack (harness.entries.areas), its source kept apart in nonfree_upstream/ and its
 # use asked about before a plan uses it: Academic Research Skills (CC BY-NC 4.0, asked for by
 # the owner on 2026-11-18).
@@ -59,7 +61,19 @@ NON_FREE: dict[str, str] = {"academic-research-skills": "CC-BY-NC-4.0",
                             "codeql": "LicenseRef-GitHub-CodeQL-Terms",
                             # Google's Android SDK, under its licence agreement, accepted in its
                             # Setup before it is installed (2026-11-21).
-                            "android-sdk": "LicenseRef-Android-SDK-License"}# Where a pack's own repository may be.
+                            "android-sdk": "LicenseRef-Android-SDK-License",
+                            # Valve's SteamCMD, under the Steam Subscriber Agreement, accepted in
+                            # its Setup before it is installed (2026-11-26).
+                            "steamcmd": "LicenseRef-Steam-Subscriber-Agreement",
+                            # The Unity CLI under Unity's Terms of Service, and the person's own
+                            # Unreal Engine under Epic's EULA, each accepted in its Setup
+                            # (2026-11-26).
+                            "unity-cli": "LicenseRef-Unity-Terms-of-Service",
+                            "unreal-engine": "LicenseRef-Unreal-Engine-EULA",
+                            # Paper2All, which has no licence: what that means accepted in its
+                            # Setup before it is fetched from its own repository (2026-11-27).
+                            "paper2all": "LicenseRef-No-Licence"}
+# Where a pack's own repository may be.
 FORGES = ("https://github.com/", "https://codeberg.org/")
 
 
@@ -138,17 +152,18 @@ def test_the_host_is_the_plans_own_client_or_the_keys_protocols(monkeypatch):
     assert packs.choose_host(e, "api_key", "anthropic/claude-haiku-5-5").id == "claude-code"
     # On a local model its first host, translated (the pack's support is its hosts').
     assert packs.choose_host(e, "local", "local/qwen3-coder:30b").id == e.manifest.pack.hosts[0]
-    # On a machine on the Claude plan, not Claude Code (its sign-in never leaves this
-    # computer: its manifest's exception) but Codex, re-hosted.
-
+    # On a machine on the Claude plan, Claude Code too: relayed there, its sign-in kept on this
+    # computer (harness.subscription.claude_relay).
     monkeypatch.setattr("harness.machines.placement.any_ready", lambda: "")
     assert packs.choose_host(e, "claude_sub", "claude-code/claude-haiku-5-5",
-                             compute="machine").id == "codex"
+                             compute="machine").id == "claude-code"
     # No host at all: refused, with each host's reason.
     none = e.manifest.model_copy(update={"pack": e.manifest.pack.model_copy(
         update={"hosts": ("claude-code",)})})
     lone = type(e)(manifest=none, adapter_dir=e.adapter_dir, source_dir=e.source_dir)
-    with pytest.raises(ValueError, match="never goes to a machine"):
+    monkeypatch.setattr("harness.machines.placement.any_ready",
+                        lambda: "needs a machine, and none is ready")
+    with pytest.raises(ValueError, match="none is ready"):
         packs.choose_host(lone, "claude_sub", "claude-code/claude-haiku-5-5", compute="machine")
 
 

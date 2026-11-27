@@ -70,10 +70,18 @@ def drop_overrides(host: str, args: list[str]) -> list[str]:
 # Returns: The agent's command for the orchestrator's ``args`` started in ``cwd``, or the
 #   reason it is refused: for Claude Code only a headless run (-p/--print) with its controls,
 #   for Codex only `codex exec` (or `codex e`) with its controls, and only in one of its
-#   workdirs (its last -C/--cd, else ``cwd``); for either a version or help check alone.
+#   workdirs (its last -C/--cd, else ``cwd``); for OpenCode only `opencode run` with its
+#   controls; for pi its controls first, its package commands refused; for each a version or
+#   help check alone.
 def command_for(spec: AgentJail, args: list[str], cwd: str) -> list[str] | str:
     binary = str(spec.binary)
-    name = "claude" if spec.host == "claude-code" else "codex"
+    if spec.host == "roo-cli":
+        # Roo Code CLI's command, as its wrapper gives it (--print only, in its own folders).
+        from adapters._shared.host_agents import agent_jail_command
+
+        return agent_jail_command(spec, args, cwd)
+    name = {"claude-code": "claude", "opencode": "opencode", "pi": "pi",
+            "goose": "goose", "aider": "aider"}.get(spec.host, "codex")
     if args[:1] and args[0] in _VERSION:
         return [binary, args[0]]
     if spec.host == "claude-code":
@@ -103,6 +111,33 @@ def command_for(spec: AgentJail, args: list[str], cwd: str) -> list[str] | str:
             return (f"{name}: Haskap runs Codex here only in {said}, where it sees only the "
                     f"skills Haskap offers; not in {folder}")
         return [binary, "exec", *spec.flags, *rest]
+    if spec.host == "opencode":
+        # `opencode run` only, its adapter's controls, nothing the orchestrator would put in
+        # their place (its --model, --agent, server and permission-skipping options).
+        if args[:1] != ["run"]:
+            return (f"opencode {args[0] if args else '(interactive)'} is not offered in this "
+                    "sandbox: only opencode run")
+        return [binary, "run", *spec.flags, *drop_overrides("opencode", args[1:])]
+    if spec.host == "goose":
+        # `goose run` only, with its controls; every program its tree starts is checked at
+        # exec by its jail's guard (its manifest's execve-audit).
+        if args[:1] != ["run"]:
+            return (f"goose {args[0] if args else '(interactive)'} is not offered in this "
+                    "sandbox: only goose run")
+        return [binary, "run", *spec.flags, *drop_overrides("goose", args[1:])]
+    if spec.host == "aider":
+        # Aider with its controls (its grant guard and program first), headless on the
+        # orchestrator's message; every program its tree starts is checked at exec by its jail's
+        # guard (its manifest's execve-audit). Its GUI is not offered here.
+        if not any(a.split("=", 1)[0] in ("--message", "--msg", "-m", "--message-file", "-f")
+                   for a in args):
+            return "aider is offered in this sandbox only with a message (--message)"
+        return [binary, *spec.flags, *drop_overrides("aider", args)]
+    if spec.host == "pi":
+        # pi with its controls (its program first), its package commands refused.
+        if args[:1] and args[0] in ("install", "remove", "uninstall", "update", "list", "config"):
+            return f"pi {args[0]} is not offered in this sandbox"
+        return [binary, *spec.flags, *drop_overrides("pi", args)]
     return f"no agent {spec.host!r}"
 
 
@@ -207,7 +242,8 @@ class Launcher:
                   "plan": {"argv": argv, "env": dict(spec.env), "chdir": cwd,
                            "ro": [str(p) for p in spec.ro], "rw": [str(p) for p in spec.rw],
                            "hidden": [str(p) for p in spec.hidden],
-                           "sealed": [str(p) for p in spec.sealed]}}
+                           "sealed": [str(p) for p in spec.sealed],
+                           **({"exec_check_marked": True} if spec.exec_check_marked else {})}}
         try:
             b = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
             b.connect(self.broker_path)

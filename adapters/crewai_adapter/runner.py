@@ -12,7 +12,17 @@
 #     configuration, a declarative or a Python flow), in a copy of the working copy in the run's
 #     scratch (the working copy itself stays read-only and unchanged; .env files are left out),
 #     with the inputs the task gives. What the project writes is kept as outputs. The project's
-#     own environment (.venv, Python 3.12) is added after crewAI's packages, read-only.
+#     own dependencies (what it declares, or its lockfile's pins) are installed for crewAI's
+#     Python first (adapters/_shared/project_deps.py), and its own environment (.venv, Python
+#     3.12) is added after crewAI's packages, read-only. Its tools reach the public web and
+#     their services' APIs (manifest network.web: public, recorded), on the person's accounts
+#     for those services (Tavily, Brave, Exa, Firecrawl...: harness.entries.accounts), and its
+#     remote MCP servers the same way. A task line "command: ..." runs one of crewAI's own
+#     commands instead of a kickoff (COMMANDS: train N, test N, replay <task id>, resume
+#     [checkpoint], tasks, plot), as its command line runs them.
+#   Each project's crewAI storage (its memory, its knowledge, its last kickoff's task outputs
+#   that replay reads), its checkpoints and its trained agents are kept in the home Haskap keeps
+#   for it (harness.entries.homes), one folder per project, so a later run goes on from them.
 #   Everything is set through its documented settings and variables: every model is the run's, at
 #   Haskap's proxy on the run's grant (its hosted_vllm provider, an OpenAI-compatible client:
 #   VLLM_BASE_URL, VLLM_API_KEY, on every connection; crewAI's llm_overlay maps every model a
@@ -28,7 +38,7 @@ import json
 import re
 from pathlib import Path
 
-from adapters._shared import grant_env, model_env, search_env
+from adapters._shared import grant_env, model_env, project_deps, search_env
 from adapters._shared.project_copy import SKIPPED, copy_project
 from harness.entries.contract import LaunchPlan, Outcome
 
@@ -37,6 +47,12 @@ CREW = HERE / "crew"
 PROCESSES = ("sequential", "hierarchical")
 _SETTING = re.compile(r"^\s*(process|planning|memory)\s*:\s*([A-Za-z]+)\s*$", re.IGNORECASE)
 _PROJECT = re.compile(r"^\s*project\s*:\s*(\S.*?)\s*$", re.IGNORECASE)
+_COMMAND = re.compile(r"^\s*command\s*:\s*(\S.*?)\s*$", re.IGNORECASE)
+# crewAI's own commands a task may run (its command line's: crewai train -n N, test -n N,
+# replay -t <task id>, checkpoint resume [id], log-tasks-outputs, flow plot), with how many
+# arguments each takes (at least, at most).
+COMMANDS = {"train": (1, 1), "test": (1, 1), "replay": (1, 1), "resume": (0, 1),
+            "tasks": (0, 0), "plot": (0, 0)}
 _FENCE = re.compile(r"```json[ \t]*\n(.*?)\n```", re.DOTALL)
 # The documents crewAI's knowledge reads, by its source type (crewai.knowledge.source).
 KNOWLEDGE = {"pdf": "pdf", "txt": "text_file", "md": "text_file", "csv": "csv", "xlsx": "excel",
@@ -74,9 +90,13 @@ def settings_of(text: str) -> tuple[str, dict]:
 # Errors: ValueError for JSON inputs that are not an object, or that cannot be read.
 def run_task(text: str) -> dict:
     lines = text.strip().splitlines()
-    project = "."
-    if lines and (m := _PROJECT.match(lines[0])):
-        project, lines = m.group(1), lines[1:]
+    project, command = ".", []
+    while lines and (_PROJECT.match(lines[0]) or _COMMAND.match(lines[0])):
+        if m := _PROJECT.match(lines[0]):
+            project = m.group(1)
+        else:
+            command = _command(_COMMAND.match(lines[0]).group(1))
+        lines = lines[1:]
     rest, inputs = "\n".join(lines).strip(), None
     found = _FENCE.search(rest)
     raw = found.group(1) if found else rest if rest.startswith("{") else ""
@@ -88,7 +108,41 @@ def run_task(text: str) -> dict:
         if not isinstance(inputs, dict):
             raise ValueError("its inputs are a JSON object ({\"topic\": \"...\"})")
         rest = (rest[:found.start()] + rest[found.end():]).strip() if found else ""
-    return {"project": project, "inputs": inputs or {}, "words": rest}
+    return {"project": project, "inputs": inputs or {}, "words": rest, "command": command}
+
+
+# Returns: [name, args...] of a "command:" line's ``value``.
+# Errors: ValueError for a command it does not run, or the wrong arguments.
+def _command(value: str) -> list[str]:
+    words = value.split()
+    name, args = words[0].lower(), words[1:]
+    if name not in COMMANDS:
+        raise ValueError(f"command: is one of {', '.join(COMMANDS)}")
+    least, most = COMMANDS[name]
+    if not least <= len(args) <= most:
+        raise ValueError(f"command: {name} takes {'no' if not most else least} "
+                         f"argument{'s' if most != 1 else ''}")
+    if name in ("train", "test") and not (args[0].isdigit() and 1 <= int(args[0]) <= 50):
+        raise ValueError(f"command: {name} N, N from 1 to 50 iterations")
+    if args and not re.fullmatch(r"[\w.:#-]{1,200}", args[0]):
+        raise ValueError(f"not a task or checkpoint id: {args[0]!r}")
+    return [name, *args]
+
+
+# Returns: The folder its storage, checkpoints and trained agents are kept in for this
+#   project (the working copy's folder ``project``, or "report" for the report crew), in its
+#   home.
+def storage_of(ctx, project: str) -> Path:
+    import hashlib
+    import os
+
+    from harness.entries import homes
+
+    key = "report" if project == "report" else hashlib.sha256(
+        f"{os.path.realpath(ctx.workspace)}\0{project}".encode()).hexdigest()[:16]
+    folder = homes.home(ctx.entry.id) / "projects" / key
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
 
 
 # Returns: A JSON file of crew/ (its comment lines left out).
@@ -181,7 +235,7 @@ class _Runner:
         model = f"hosted_vllm/{bare}"
         ctx.scratch.mkdir(parents=True, exist_ok=True)
         project, ro = ctx.scratch / "project", []
-        own_packages = None
+        own_packages, command, deps, storage = None, [], None, None
         if ctx.entry_point.id == "report":
             request, settings = settings_of(text)
             if not request:
@@ -195,9 +249,11 @@ class _Runner:
             inputs = write_report_crew(project, request, settings, model,
                                        web=bool(ctx.search_token), documents=documents, root=root)
             words, result = "", "report.md"
+            storage = storage_of(ctx, "report")
         else:
             asked = run_task(text)
             inputs, words, result = asked["inputs"], asked["words"], "result.md"
+            command = asked["command"]
             copy = copy_project(ctx.workspace, project)
             # A project's keys are its own: no model or service is reached with them here.
             for p in copy.rglob(".env*"):
@@ -212,6 +268,14 @@ class _Runner:
                                  if p.is_dir() and ctx.workspace.resolve() in
                                  p.resolve().parents), None)
             ro.append(ctx.workspace)
+            storage = storage_of(ctx, asked["project"])
+            # The project's own dependencies, for crewAI's Python (its tools and code import
+            # them).
+            deps = project_deps.install(ctx, ctx.install_dir / "venv" / "bin" / "python",
+                                        project)
+            if deps.note:
+                (ctx.outputs_dir / "project-deps.txt").write_text(deps.note + "\n",
+                                                                   encoding="utf-8")
         window = model_env.context_window(ctx)
         settings_file = ctx.scratch / "haskap-crewai.json"
         settings_file.write_text(json.dumps({
@@ -219,14 +283,17 @@ class _Runner:
             "inputs": inputs, "words": words, "context": window,
             # Each answer waited for as long as Haskap's proxy waits for its provider.
             "wait": model_env.answer_timeout(ctx),
-            "embedder": str(ctx.install_dir / EMBEDDER)}, indent=1), encoding="utf-8")
+            "embedder": str(ctx.install_dir / EMBEDDER), "command": command,
+            "storage": str(storage) if storage else ""}, indent=1), encoding="utf-8")
         python = ctx.install_dir / "venv" / "bin" / "python"
         home = ctx.scratch / "home"
         home.mkdir(parents=True, exist_ok=True)
         env = {
             "HOME": str(home), "TMPDIR": str(ctx.scratch), "LANG": "C.UTF-8", "TERM": "dumb",
             "NO_COLOR": "1", "PYTHONDONTWRITEBYTECODE": "1", "PYTHONUNBUFFERED": "1",
-            "XDG_DATA_HOME": str(home / "data"), "XDG_CACHE_HOME": str(home / "cache"),
+            # Its storage (memory, knowledge, task outputs) kept for the project in its home.
+            "XDG_DATA_HOME": str(storage / "data" if storage else home / "data"),
+            "XDG_CACHE_HOME": str(home / "cache"),
             "XDG_CONFIG_HOME": str(home / "config"),
             "PATH": f"{python.parent}:/usr/bin:/bin",
             "PYTHONPATH": ":".join(str(p) for p in (HERE / "shim", own_packages) if p),
@@ -251,6 +318,14 @@ class _Runner:
             # Its questions to the person (human_input, human feedback, flow.ask).
             **_ask_env(ctx),
         }
+        if ctx.entry_point.id != "report":
+            # Its tools' services, on the person's own accounts (what of them is connected).
+            from harness.entries import accounts
+
+            env.update(accounts.env_for(ctx.entry.manifest))
+            if deps is not None:
+                env.update(project_deps.env(deps, env["PYTHONPATH"]))
+                ro += list(project_deps.ro(deps))
         from harness.entries import install
 
         interpreter = install.interpreter_root(ctx.install_dir)
@@ -259,7 +334,8 @@ class _Runner:
         # the grant.
         return grant_env.guard_python(LaunchPlan(
             argv=(str(python), "-m", "haskap_crewai_run", str(settings_file)), env=env,
-            chdir=project, ro=tuple(dict.fromkeys(ro)), rw=(ctx.outputs_dir, ctx.scratch)))
+            chdir=project, ro=tuple(dict.fromkeys(ro)),
+            rw=(ctx.outputs_dir, ctx.scratch, *((storage,) if storage else ()))))
 
     # Returns: Completed when it ended with a result; for a report, only when that cites a
     #   source it was given or found (where it had any).

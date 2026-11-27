@@ -1,0 +1,8 @@
+# adapters/pynguin_adapter/envs/fandango-overrides.txt
+# Purpose: The fandango layer's dependencies published only as source, kept out of its wheel
+#   lock and built at install instead (fandango.builds): fandango-fuzzer's py010parser, and
+#   tdigest's accumulation-tree and pyudorandom.
+# Used by: fandango.in's compile command (--overrides fandango-overrides.txt).
+py010parser ; sys_platform == 'never'
+accumulation-tree ; sys_platform == 'never'
+pyudorandom ; sys_platform == 'never'

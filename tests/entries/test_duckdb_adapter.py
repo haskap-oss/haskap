@@ -8,7 +8,13 @@
 #   spreadsheet written (excel, by LOAD) and read back in another run (loaded by itself when
 #   the query needs it), a spatial
 #   query (spatial, by LOAD), full-text search (fts), a generated TPC-H table (tpch) and a
-#   SQLite file (sqlite_scanner); an extension it does not pin is never installed.
+#   SQLite file (sqlite_scanner); an extension it does not pin is never installed. The person's
+#   own PostgreSQL and MySQL servers (their postgres and mysql accounts, on their own ports):
+#   the way out's hosts and ports from the accounts, and, jailed, DuckDB's postgres and mysql
+#   extensions reaching a stand-in server on this computer's loopback with the account's login.
+#   MotherDuck (its own non-free entry, on its terms' acceptance): DuckDB v1.5.6 and its
+#   extensions pinned per platform, MotherDuck's loader and its pinned build, loaded in the jail
+#   offline; and, live, ATTACH 'md:' answered by MotherDuck's own service on a token it refuses.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -42,7 +48,10 @@ def test_its_manifest_and_pin():
 
 
 # The extensions it pins, each for every platform its build is pinned for.
-EXTENSIONS = ("avro", "delta", "ducklake", "encodings", "excel", "fts", "iceberg", "inet",
+# Its remote-data extensions first (httpfs, aws, azure, its postgres and mysql scanners, Unity
+# Catalog), then those that work on local files.
+EXTENSIONS = ("httpfs", "aws", "azure", "postgres_scanner", "mysql_scanner", "unity_catalog", "ui",
+              "avro", "delta", "ducklake", "encodings", "excel", "fts", "iceberg", "inet",
               "lance", "spatial", "sqlite_scanner", "tpcds", "tpch", "vortex", "vss")
 PLATFORMS = {"linux-x64": "linux_amd64", "linux-arm64": "linux_arm64",
              "darwin-arm64": "osx_arm64"}
@@ -104,7 +113,7 @@ class _Checker:
         raise AssertionError("DuckDB runs no command to check")
 
 
-def _run(tmp_path: Path, sql: str):
+def _run(tmp_path: Path, sql: str, entry_id: str = "duckdb", checker=None):
     from harness.entries import run as entry_run
     from harness.runtime import proxy
 
@@ -121,10 +130,10 @@ def _run(tmp_path: Path, sql: str):
     b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
     try:
         outcome = entry_run.run_entry(
-            "duckdb", "query", proxy_state=proxy.ProxyState({}, generations={}),
+            entry_id, "query", proxy_state=proxy.ProxyState({}, generations={}),
             proxy_port=0, provider="", workspace=ws, outputs_dir=out,
             scratch=tmp_path / "scratch", inputs={"task": task, "data": data},
-            connection="api_key", model="", checker=_Checker(),
+            connection="api_key", model="", checker=checker or _Checker(),
             broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp)
     finally:
         b.stop()
@@ -150,7 +159,7 @@ def test_the_jail_runs_sql_over_csv_and_json(tmp_path):
 
 @pytest.mark.skipif(not _ready(), reason="DuckDB or bubblewrap is missing")
 @pytest.mark.parametrize("sql", ["SET autoinstall_known_extensions = true; SELECT 1;",
-                                 "INSTALL httpfs; SELECT 1;",
+                                 "INSTALL motherduck; SELECT 1;",
                                  "COPY (SELECT 1) TO '/etc/x.csv';"])
 def test_sql_that_would_change_its_settings_or_reach_out_fails(tmp_path, sql):
     outcome, _out = _run(tmp_path, sql)
@@ -192,5 +201,402 @@ SELECT (SELECT sum(total) FROM read_xlsx('{out}/sheet.xlsx')) AS from_sheet,
 
 @pytest.mark.skipif(not _ready(), reason="DuckDB or bubblewrap is missing")
 def test_an_extension_it_does_not_pin_is_never_installed(tmp_path):
-    outcome, _out = _run(tmp_path, "LOAD httpfs; SELECT 1;")
+    outcome, _out = _run(tmp_path, "LOAD motherduck; SELECT 1;")
     assert outcome.status == "failed", outcome
+
+
+# What its SQL writes where it runs is kept (files/); a database: line keeps a database across
+# runs in its home; its remote-data extensions load from its installation.
+@pytest.mark.skipif(not _ready(), reason="DuckDB or bubblewrap is missing")
+def test_the_jail_keeps_what_its_sql_writes_and_a_named_database(tmp_path, monkeypatch):
+    from harness.entries import homes
+
+    monkeypatch.setattr(homes, "home", lambda _i: tmp_path / "home")
+    for d in ("home", "a", "b", "c"):
+        (tmp_path / d).mkdir()
+    outcome, out = _run(tmp_path / "a", "COPY (SELECT region, amount FROM 'sales.csv') "
+                                        "TO 'copy.parquet' (FORMAT parquet);\n"
+                                        "SELECT count(*) AS n FROM 'copy.parquet';")
+    assert outcome.status == "completed", outcome
+    assert (out / "files" / "copy.parquet").read_bytes()[:4] == b"PAR1"
+    outcome, out = _run(tmp_path / "b", "database: berries\nCREATE TABLE t AS SELECT 7 AS n;"
+                                        "\nSELECT n FROM t;")
+    assert outcome.status == "completed", outcome
+    outcome, out = _run(tmp_path / "c", "database: berries\nLOAD httpfs; LOAD aws; "
+                                        "LOAD iceberg; LOAD unity_catalog; SELECT n FROM t;")
+    assert outcome.status == "completed", outcome
+    assert (out / "result.csv").read_text().splitlines() == ["n", "7"]
+
+
+# Returns: Whether ui.duckdb.org (where its UI's pages come from) answers from here.
+def _ui_online() -> bool:
+    import os
+    import socket
+
+    # The suite reaches only the hosts it is allowed to (tests/conftest.py).
+    if "ui.duckdb.org" not in os.environ.get("HASKAP_NETWORK_ALLOW", ""):
+        return False
+    try:
+        socket.create_connection(("ui.duckdb.org", 443), timeout=5).close()
+        return True
+    except OSError:
+        return False
+
+
+# Its ui entry point: its own UI server in the jail, its notebooks' folder in its home, its
+# page reached through Haskap's preview (on [::1], where it listens), and its SQL run there;
+# MotherDuck's entry's too (DuckDB 1.5.6's ui extension).
+@pytest.mark.skipif(not _ready() or not _ui_online(),
+                    reason="DuckDB, bubblewrap or ui.duckdb.org is missing")
+@pytest.mark.parametrize("entry_id", ["duckdb", "motherduck"])
+def test_its_web_ui_is_served_through_the_preview(tmp_path, monkeypatch, entry_id):
+    from harness.entries import homes, licence_accept
+    from tests.support import preview_run
+
+    if entry_id == "motherduck":
+        if not _md_ready():
+            pytest.skip("MotherDuck's entry is not installed")
+        sha = _md().manifest.install.accept.sha256
+        monkeypatch.setattr(licence_accept, "record", lambda e: {"sha256": sha})
+    monkeypatch.setattr(homes, "home", lambda _i: tmp_path / "home")
+    # Its way out reads the public web (the suite's is local-only otherwise; the socket guard
+    # still lets this process reach only ui.duckdb.org, HASKAP_NETWORK_ALLOW).
+    monkeypatch.setattr("harness.paths.local_only", lambda: False)
+    with preview_run.serving(entry_id, "ui", tmp_path, "database: berries\n", 4213) as page:
+        assert page.ports == [4213], page.ports
+        got = page.get(4213, "/")
+        assert got.startswith(b"HTTP/1.1 200") and b"<html" in got.lower(), got[:300]
+    assert page.outcome.status in ("stopped", "completed"), page.outcome.detail
+    assert (tmp_path / "home" / "ui-home" / ".duckdb" / "extension_data" / "ui").is_dir()
+    assert (tmp_path / "home" / "berries.duckdb").is_file()
+
+
+# Returns: Whether Cloudflare's R2 Data Catalog (a public Iceberg REST catalog's host) answers
+#   from here, for a run allowed to reach it.
+def _catalog_online() -> bool:
+    import os
+    import socket
+
+    host = "catalog.cloudflarestorage.com"
+    if host not in os.environ.get("HASKAP_NETWORK_ALLOW", ""):
+        return False
+    try:
+        socket.create_connection((host, 443), timeout=5).close()
+        return True
+    except OSError:
+        return False
+
+
+# An Iceberg REST catalog its SQL attaches, in the jail: its iceberg extension (over httpfs,
+# both from its installation) reaches the catalog's host through the run's way out, which
+# answers it as it answers anyone without the catalog's token (401), so the run fails with
+# the catalog's own words rather than a connection error.
+@pytest.mark.skipif(not _ready() or not _catalog_online(),
+                    reason="DuckDB, bubblewrap or catalog.cloudflarestorage.com is missing")
+def test_an_iceberg_rest_catalog_is_reached_through_the_way_out(tmp_path, monkeypatch):
+    monkeypatch.setattr("harness.paths.local_only", lambda: False)
+    account = "0123456789abcdef0123456789abcdef"
+    outcome, _out = _run(tmp_path, f"ATTACH '{account}_berries' AS cat (TYPE iceberg, "
+                                   f"ENDPOINT 'https://catalog.cloudflarestorage.com/{account}/"
+                                   "berries', AUTHORIZATION_TYPE 'none');\nSELECT 1;")
+    assert outcome.status == "failed", outcome
+    assert "401" in outcome.detail or "Unauthorized" in outcome.detail, outcome.detail
+
+
+# ------------------------------------------------------------- the person's database servers
+
+# Their accounts, as libpq and DuckDB's mysql extension read them; the way out's hosts are the
+# connected accounts', on the default port and the one the account names; one on this
+# computer's loopback is listened for in the jail.
+def test_its_database_accounts_name_the_hosts_and_ports_its_way_out_reaches(monkeypatch):
+    from harness.entries import accounts
+    from harness.entries import run as entry_run
+
+    pg, my = accounts.ACCOUNTS["postgres"], accounts.ACCOUNTS["mysql"]
+    assert [f.env for f in pg.fields] == ["PGHOST", "PGPORT", "PGDATABASE", "PGUSER",
+                                          "PGPASSWORD", "PGSSLMODE"]
+    assert [f.env for f in my.fields] == ["MYSQL_HOST", "MYSQL_TCP_PORT", "MYSQL_DATABASE",
+                                          "MYSQL_USER", "MYSQL_PWD"]
+    for entry_id in ("duckdb", "motherduck"):
+        m = registry.get(entry_id).manifest
+        assert {"postgres", "mysql"} <= set(m.accounts)
+        assert m.network.account_ports == {"PG_HOST": (5432,), "MYSQL_HOST": (3306,)}
+        monkeypatch.setattr(accounts, "_read", dict)
+        assert entry_run.account_services(m) == {}
+        monkeypatch.setattr(accounts, "_read", lambda: {
+            "postgres": {"PGHOST": "db.example.org", "PGPORT": "6432", "PGUSER": "ann",
+                         "PGPASSWORD": "berries"},
+            "mysql": {"MYSQL_HOST": "127.0.0.1", "MYSQL_TCP_PORT": "3307", "MYSQL_USER": "ann"}})
+        env = accounts.env_for(m)
+        assert env["PGHOST"] == "db.example.org" and env["PGPASSWORD"] == "berries"
+        services = entry_run.account_services(m)
+        assert services == {"db.example.org": (5432, 6432), "127.0.0.1": (3306, 3307)}
+        assert entry_run.service_request(services, None) == {
+            "service_ports": [5432, 6432],
+            "target_forward": [["127.0.0.1", 3306], ["127.0.0.1", 3307]]}
+
+
+# Returns: (a listening socket on this computer's loopback, its port).
+def _listener():
+    import socket
+
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    s.bind(("127.0.0.1", 0))
+    s.listen(4)
+    s.settimeout(60)
+    return s, s.getsockname()[1]
+
+
+# A stand-in PostgreSQL server: answers the SSL request "no", reads the start-up message
+# (its user and database recorded in ``seen``) and refuses the login as PostgreSQL does.
+def _postgres_stand_in(sock, seen: dict) -> None:
+    import struct
+
+    def read(c, n):
+        got = b""
+        while len(got) < n:
+            chunk = c.recv(n - len(got))
+            if not chunk:
+                raise OSError("closed")
+            got += chunk
+        return got
+
+    try:
+        while True:
+            c, _ = sock.accept()
+            with c:
+                c.settimeout(30)
+                size, code = struct.unpack("!ii", read(c, 8))
+                # An SSLRequest or a GSSENCRequest first: answered "no".
+                while code in (80877103, 80877104):
+                    c.sendall(b"N")
+                    size, code = struct.unpack("!ii", read(c, 8))
+                parts = read(c, size - 8).split(b"\0")
+                seen.update({parts[i].decode(): parts[i + 1].decode()
+                             for i in range(0, len(parts) - 1, 2) if parts[i]})
+                body = (b"SFATAL\0VFATAL\0C28P01\0Mpassword authentication failed for user \""
+                        + seen.get("user", "").encode() + b"\" (Haskap stand-in)\0\0")
+                c.sendall(b"E" + struct.pack("!i", len(body) + 4) + body)
+    except OSError:
+        return
+
+
+# A stand-in MySQL server: its greeting, the client's reply read (its user recorded in
+# ``seen``), and the login refused as MySQL does.
+def _mysql_stand_in(sock, seen: dict) -> None:
+    import struct
+
+    def packet(c):
+        head = b""
+        while len(head) < 4:
+            chunk = c.recv(4 - len(head))
+            if not chunk:
+                raise OSError("closed")
+            head += chunk
+        n = int.from_bytes(head[:3], "little")
+        body = b""
+        while len(body) < n:
+            chunk = c.recv(n - len(body))
+            if not chunk:
+                raise OSError("closed")
+            body += chunk
+        return head[3], body
+
+    caps = 0x1 | 0x8 | 0x200 | 0x8000 | 0x80000  # long password, with db, 4.1, secure, plugin
+    greeting = (b"\x0a" + b"8.0.40-haskap-stand-in\0" + struct.pack("<I", 7) + b"abcdefgh\0"
+                + struct.pack("<H", caps & 0xFFFF) + b"\x21" + struct.pack("<H", 2)
+                + struct.pack("<H", caps >> 16) + bytes([21]) + b"\0" * 10
+                + b"ijklmnopqrst\0" + b"mysql_native_password\0")
+    try:
+        while True:
+            c, _ = sock.accept()
+            with c:
+                c.settimeout(30)
+                c.sendall(len(greeting).to_bytes(3, "little") + b"\0" + greeting)
+                seq, reply = packet(c)
+                seen["user"] = reply[32:reply.index(b"\0", 32)].decode()
+                err = (b"\xff" + struct.pack("<H", 1045) + b"#28000"
+                       + f"Access denied for user '{seen['user']}' (Haskap stand-in)".encode())
+                c.sendall(len(err).to_bytes(3, "little") + bytes([seq + 1]) + err)
+    except OSError:
+        return
+
+
+# Jailed: DuckDB's postgres and mysql extensions, on the person's accounts (their host and
+# port on this computer's loopback), reach the server through the run's way out with the
+# account's login, and fail with the server's own refusal.
+@pytest.mark.skipif(not _ready(), reason="DuckDB or bubblewrap is missing")
+@pytest.mark.parametrize("kind", ["postgres", "mysql"])
+def test_the_jail_reaches_the_persons_own_database_server(tmp_path, monkeypatch, kind):
+    import threading
+
+    from harness.entries import accounts
+
+    sock, port = _listener()
+    seen: dict = {}
+    serve = _postgres_stand_in if kind == "postgres" else _mysql_stand_in
+    threading.Thread(target=serve, args=(sock, seen), daemon=True).start()
+    saved = ({"postgres": {"PGHOST": "127.0.0.1", "PGPORT": str(port), "PGUSER": "ann",
+                           "PGPASSWORD": "berries", "PGDATABASE": "sales",
+                           "PGSSLMODE": "disable"}}
+             if kind == "postgres" else
+             {"mysql": {"MYSQL_HOST": "127.0.0.1", "MYSQL_TCP_PORT": str(port),
+                        "MYSQL_USER": "ann", "MYSQL_PWD": "berries"}})
+    monkeypatch.setattr(accounts, "_read", lambda: saved)
+    sql = ("ATTACH '' AS pg (TYPE postgres); SELECT 1;" if kind == "postgres"
+           else "ATTACH '' AS my (TYPE mysql); SELECT 1;")
+    try:
+        outcome, _out = _run(tmp_path, sql)
+    finally:
+        sock.close()
+    assert outcome.status == "failed", outcome
+    assert seen.get("user") == "ann", (seen, outcome.detail)
+    if kind == "postgres":
+        assert seen.get("database") == "sales"
+        assert "password authentication failed" in outcome.detail, outcome.detail
+    else:
+        assert "Access denied for user 'ann'" in outcome.detail, outcome.detail
+
+
+# ------------------------------------------------------------------------------- MotherDuck
+
+MD_VERSION = "v1.5.6"
+MD_IMPL = "v1.5.6-2026-11-616"
+
+
+def _md() -> registry.Entry:
+    e = registry.get("motherduck")
+    assert e is not None, "motherduck is not listed in adapters/index.yaml"
+    return e
+
+
+# Its own entry, non-free (MotherDuck's terms, accepted before it is installed), beside the
+# DuckDB entry, which stays MIT and in main.
+def test_motherduck_is_a_non_free_entry_of_its_own_on_its_terms():
+    from harness.entries import areas, licence_accept
+
+    e, d = _md(), _entry()
+    m = e.manifest
+    assert areas.area(m) == areas.NON_FREE and areas.area(d.manifest) == areas.MAIN
+    assert m.upstream.kind == "vendor-terms" and m.upstream.licence == "LicenseRef-MotherDuck-Terms"
+    assert e.source_dir.name == "motherduck" and e.source_dir.parent.name == "nonfree_upstream"
+    assert m.install.accept.file == "TERMS.txt"
+    text = licence_accept.text(e)
+    assert "Last Updated: 2026-10-05" in text and "MotherDuck Plug-In" in text
+    assert m.models.protocol == "none" and m.controls["risky_commands"] == "no-commands"
+    assert set(m.accounts) == {"motherduck", "postgres", "mysql"}
+    from harness.entries import accounts
+
+    md = accounts.ACCOUNTS["motherduck"]
+    assert [(f.env, f.also) for f in md.fields] == [("motherduck_token", ("MOTHERDUCK_TOKEN",))]
+    assert md.billed
+    assert {"api.motherduck.com", "auth.motherduck.com"} <= set(m.network.hosts)
+    assert m.network.web == "public"
+
+
+# DuckDB v1.5.6 (the newest MotherDuck supports), its extensions (the DuckDB entry's set), and
+# MotherDuck's loader and pinned build, each for every platform its build is pinned for.
+def test_motherduck_pins_duckdb_1_5_6_its_extensions_and_motherducks_build():
+    import importlib.util
+
+    m = _md().manifest
+    assert set(m.install.extra) == set(m.install.release) == set(PLATFORMS)
+    assert m.install.release["linux-x64"].sha256 == (
+        "6e89deac1ebbc36eed0291caf8b567b030c7b86ac35998f71854e22b3c5d5e2f")
+    cli = {"linux-x64": "linux-amd64", "linux-arm64": "linux-arm64", "darwin-arm64": "osx-arm64"}
+    for key, plat in PLATFORMS.items():
+        assert m.install.release[key].url == (
+            f"https://github.com/duckdb/duckdb/releases/download/{MD_VERSION}/duckdb_cli-"
+            f"{cli[key]}.zip")
+        got = m.install.extra[key]
+        assert [d.url for d in got] == [
+            *(f"https://extensions.duckdb.org/{MD_VERSION}/{plat}/{e}.duckdb_extension.gz"
+              for e in (*EXTENSIONS, "motherduck")),
+            (f"https://ext.motherduck.com/{MD_VERSION}/{plat}/motherduck_impl.{MD_IMPL}"
+             ".duckdb_extension.gz")]
+        assert all(d.unpack == "gz" and d.size and len(d.sha256) == 64 for d in got)
+        assert got[-1].to == f"extensions/{MD_VERSION}/{plat}/motherduck_impl.{MD_IMPL}.duckdb_extension"
+    spec = importlib.util.spec_from_file_location("haskap_test_md_runner",
+                                                  _md().adapter_dir / "runner.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    assert mod.IMPL_VERSION == MD_IMPL and mod.RUNNER.FLAGS == ()
+
+
+class _RunDir(_Checker):
+    def __init__(self, run_dir: Path) -> None:
+        run_dir.mkdir(parents=True, exist_ok=True)
+        self.run_dir = str(run_dir)
+
+
+def _md_ready() -> bool:
+    from tests.entries.test_run_entry import _bwrap_works
+
+    return install.installed(registry.get("motherduck")) is not None and _bwrap_works()
+
+
+# Its acceptance, as the person's Setup records it, for this test alone.
+@pytest.fixture
+def md_accepted(monkeypatch):
+    from harness.entries import licence_accept
+
+    sha = _md().manifest.install.accept.sha256
+    real = licence_accept.record
+    monkeypatch.setattr(licence_accept, "record", lambda e: (
+        {"sha256": sha} if licence_accept.holder(e).id == "motherduck" else real(e)))
+
+
+# Jailed, offline: MotherDuck's loader loads the pinned build of its code from the
+# installation (never asking MotherDuck which one, never downloading it), with the other
+# extensions as the DuckDB entry's.
+@pytest.mark.skipif(not _md_ready(), reason="MotherDuck's entry or bubblewrap is missing")
+def test_motherduck_loads_in_the_jail_offline_from_its_pinned_files(tmp_path, md_accepted):
+    outcome, out = _run(tmp_path, "LOAD motherduck; LOAD httpfs; LOAD excel;\n"
+                                  "SELECT extension_name, extension_version, "
+                                  "install_path LIKE '%/extensions/v1.5.6/%' AS pinned "
+                                  "FROM duckdb_extensions() WHERE extension_name LIKE "
+                                  "'motherduck%' ORDER BY 1;", entry_id="motherduck")
+    assert outcome.status == "completed", outcome
+    assert (out / "result.csv").read_text().splitlines() == [
+        "extension_name,extension_version,pinned", f"motherduck,{MD_IMPL},true",
+        f"motherduck_impl,{MD_IMPL},true"]
+
+
+# Returns: Whether MotherDuck's service answers from here, for a run allowed to reach it.
+def _motherduck_online() -> bool:
+    import os
+    import socket
+
+    if "api.motherduck.com" not in os.environ.get("HASKAP_NETWORK_ALLOW", ""):
+        return False
+    try:
+        socket.create_connection(("api.motherduck.com", 443), timeout=5).close()
+        return True
+    except OSError:
+        return False
+
+
+# Live, jailed: ATTACH 'md:' on a token MotherDuck refuses (no one's: not a token at all) is
+# answered by MotherDuck's own service, its own words, through the run's way out, which
+# reached MotherDuck's hosts alone.
+@pytest.mark.skipif(not _md_ready() or not _motherduck_online(),
+                    reason="MotherDuck's entry, bubblewrap or api.motherduck.com is missing")
+def test_motherduck_is_reached_through_the_way_out(tmp_path, monkeypatch, md_accepted):
+    import json
+    import socket
+
+    from harness.entries import accounts
+
+    monkeypatch.setattr("harness.paths.local_only", lambda: False)
+    monkeypatch.setattr(accounts, "_read", lambda: {
+        "motherduck": {"motherduck_token": "not-a-token"}})
+    outcome, _out = _run(tmp_path, "ATTACH 'md:';\nSELECT 1;", entry_id="motherduck",
+                         checker=_RunDir(tmp_path / "run"))
+    assert outcome.status == "failed", outcome
+    assert "Please check your MotherDuck token" in outcome.detail, outcome.detail
+    rows = [json.loads(line) for line in (tmp_path / "run" / "hosts.jsonl")
+            .read_text().splitlines()]
+    reached = {r["target"].rpartition(":")[0] for r in rows if r["allowed"]}
+    theirs = {a[4][0] for h in ("api.motherduck.com", "auth.motherduck.com")
+              for a in socket.getaddrinfo(h, 443)}
+    assert reached and all(h.endswith("motherduck.com") or h in theirs for h in reached), rows

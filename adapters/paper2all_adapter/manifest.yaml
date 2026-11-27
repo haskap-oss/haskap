@@ -1,0 +1,701 @@
+# adapters/paper2all_adapter/manifest.yaml
+# Purpose: Paper2All ("Turn a paper into a website or a poster"): YuhangChen1's
+#   Paper2All, the program Scientific Writer's paper-2-web skill runs, given to a host agent
+#   (Claude Code, Codex or OpenCode) with that skill: Paper2Web (an interactive website from a
+#   paper's PDF), Paper2Poster (a conference poster as PowerPoint and PNG) and AutoPR
+#   (promotion posts for X and Xiaohongshu), the three modules its pipeline_all.py runs.
+#   Scientific Writer uses it where it is installed (its pack.companions).
+#   And Paper2Video (paper2all/Paper2Video: a presentation video from a paper's LaTeX, its
+#   pipeline_light.py), on a computer with an NVIDIA GPU: its cursor step loads WhisperX on
+#   device "cuda" (written into cursor_gen.py), so its environment (Python 3.10, PyTorch 2.7,
+#   WhisperX 3.4.3: install.environments paper2video) and its speech models (optional data) are
+#   for an NVIDIA GPU only, with Tectonic and FFmpeg pinned; its narration is ElevenLabs' on the
+#   person's ElevenLabs account. Its requirements.txt names Graphite's whisper==1.1.10, another
+#   project, where subtitle_render.py loads openai-whisper's model: openai-whisper is installed
+#   instead. Not yet: its talking head (pipeline.py with Hallo2), which needs Hallo2's own
+#   environment (PyTorch 2.2.2 for CUDA 11.8) and weights, and a GPU of 48 GB.
+#   Two of its steps run only on an NVIDIA GPU, as published: AutoPR's layout step (device
+#   "cuda:0", the default its pragent/backend/yolo.py gives, which pipeline_all.py does not
+#   change), and the marker parser its website and poster fall back to when docling reads under
+#   500 characters of a paper (create_model_dict(device="cuda")). On a computer with one, its
+#   NVIDIA environment (below) is put first; on the CPU those two say so and stop, and the rest
+#   runs.
+# Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.packs,
+#   harness.entries.broker (_companions), tests/entries/test_paper2all.py.
+#
+# Non-free: Paper2All has no licence. At its only published commit (0639654f, the head of its
+# main branch, checked 2026-11-26) there is no licence file at its root and its README names
+# none (only its bundled hallo2 folder is MIT), so its authors keep every right in it, and no one
+# may copy, change or share it. So it is an entry of its own in the non-free area
+# (harness.entries.areas), beside Scientific Writer (MIT), and nothing of it is carried in this
+# repository, in catalog_upstream/ or nonfree_upstream/: its installation fetches GitHub's
+# archive of that commit from its own repository (codeload.github.com, by its sha256 and size),
+# only once the person has read and accepted what having no licence means in its Setup
+# (install.accept, harness.entries.licence_accept): who accepted it, when, and the hash of the
+# text are kept in its state, and a changed text is asked again. That text is
+# choosealicense.com's own page on software with no licence (github/choosealicense.com,
+# no-permission.md at commit c2a822fb, its last change, 2026-07-10, CC BY 3.0), pinned whole by
+# its sha256 as a vendor terms record (nonfree_upstream/paper2all): a repository with no
+# licence gives no permission to use, change or share it, so the person uses it at their own
+# discretion.
+#
+# Its pinned commit as published cannot run as its README says, for three reasons, each made
+# good by its installation's layout (harness.entries.install), nothing of Paper2All changed:
+# * Its requirements.txt (a 633-package freeze for Python 3.11) cannot be installed: asknews
+#   0.7.58 needs httpx below 0.28 and it pins httpx 0.28.1. asknews is imported only by camel's
+#   AskNews toolkit, which Paper2All never uses, so it is left out; the rest is installed at
+#   exactly the freeze's versions (requirements.in says how, and what else).
+# * Its poster module (paper2all/Paper2Poster, cut from Paper2Poster/Paper2Poster's tree) imports
+#   utils modules (utils.wei_utils, pptx_utils, theme_utils, style_utils, logo_utils,
+#   config_utils and the rest), vendored camel and docling, and reads config/poster.yaml, its
+#   prompt templates under utils/ and logo_store/, all relative to its own folder, none of which
+#   any commit of Paper2All has. Its PosterAgent is Paper2Poster's own at its head (70fc6f7b,
+#   2026-11-11, MIT): the same files but one line (an os.rename that Paper2Poster later made a
+#   shutil.move) and one variable name, and every name it imports is in that commit's utils. So
+#   its installation puts that commit's utils/, camel/, docling/, config/ and logo_store/ (with
+#   its MIT LICENSE) beside it, from GitHub's archive of that commit by its sha256, unmodified,
+#   where Paper2Poster's own tree has them. One difference stays as published: Paper2All's
+#   pipeline_all.py asks its poster for "openrouter_4o", which Paper2Poster's get_agent_config
+#   does not name, so it becomes an OpenAI-compatible model of that name (camel's
+#   OPENAI_COMPATIBILIY_API_BASE_URL and _API_KEY); its poster runs as Paper2Poster's README
+#   says, with its own model names (4o, gpt-4.1, openrouter_qwen_vl_72b and the rest).
+# * Its pipeline_all.py runs AutoPR from <its root>/AutoPR, where AutoPR is at
+#   paper2all/AutoPR: its installation adds a link AutoPR -> paper2all/AutoPR at its root. And
+#   it starts AutoPR as `python pragent/run.py`, whose `from pragent.backend...` imports find
+#   nothing (Python puts the script's folder, pragent/, on its path, not AutoPR's; AutoPR's
+#   own script runs `python -m pragent.run`): its launcher puts AutoPR's folder on PYTHONPATH
+#   for pipeline_all.py.
+# Its DocLayout-YOLO model (DocLayout-YOLO-DocStructBench/doclayout_yolo_docstructbench_
+# imgsz1024.pt, AutoPR's layout model) is in its repository as a Git LFS object, which GitHub's
+# archive gives only as its pointer: its installation fetches the object itself from the same
+# repository's LFS storage (media.githubusercontent.com, the pointer's sha256), in its place.
+#
+# It writes into its own tree as it runs (its logs, its parsed papers, its posters' working
+# folders, the logos it finds), so it never runs from its read-only installation: its launcher
+# (bin/paper2all, written at install, Haskap's own) copies the tree once into ~/Paper2All in the
+# host's jail (writable, the run's own; the two large folders of example data it only reads,
+# Paper2Poster's poster dataset and Paper2Video's demo, linked read-only) and runs
+# pipeline_all.py there; `paper2all --where` makes the copy and says where it is, for its other
+# programs (PosterAgent.new_pipeline, PWAgent/pipeline_v3.py, PWAgent/web_link_v3.py,
+# pragent/run.py).
+#
+# Its models are reached as it reaches them, through Haskap's proxy on the run's grant
+# (pack.tool_routes, pack.intercept): OpenRouter, the only provider pipeline_all.py supports
+# (OPENROUTER_API_KEY, and openrouter.ai written into its scripts), and OpenAI, which its
+# programs default to when run on their own (OPENAI_API_KEY and camel's OPENAI_API_BASE_URL;
+# api.openai.com, AutoPR's default address, stood in for). No key is ever in the jail.
+#
+# What it reads, all pinned in its installation and read-only, found where it looks for them:
+# docling's layout and TableFormer models (docling-project/docling-models at the v2.1.0 its
+# vendored docling asks for, commit 36bebf56, each file by its LFS sha256 or its own, as the
+# Hugging Face Hub caches them: HF_HUB_CACHE, offline), EasyOCR's detector and Latin model (its
+# own release files, which docling's OCR loads: EASYOCR_MODULE_PATH), and Chromium Headless
+# Shell 134.0.6998.35, the build its Playwright 1.51.0 pins (browsers.json: revision 1161,
+# Playwright's own CDN, by sha256), for the screenshots of its website pipeline
+# (PLAYWRIGHT_BROWSERS_PATH).
+schema: 1
+id: paper2all
+name: Paper2All
+summary: >-
+  Turns a research paper into promotional material with Paper2All: an interactive project
+  website (Paper2Web), a conference poster as PowerPoint and PNG at any size (Paper2Poster),
+  posts for X and Xiaohongshu with its figures (AutoPR) and, on an NVIDIA GPU, a narrated
+  presentation video from its LaTeX (Paper2Video), with the paper-2-web skill.
+outcome: Turn a paper into a website or a poster
+kind: skill-pack
+shelf: research
+group: write
+upstream:
+  kind: vendor-terms
+  # choosealicense.com's page on software with no licence (github/choosealicense.com,
+  # no-permission.md at commit c2a822fb, its last change), the text its source record pins
+  # (nonfree_upstream/paper2all): what Paper2All's having no licence means for the person.
+  repo: https://raw.githubusercontent.com/github/choosealicense.com/c2a822fb9f7fdc045b5e5364213a797fe07d4cbd/no-permission.md
+  commit: ""
+  # The date of that text (its commit, 2026-07-10).
+  tag: "2026-07-10"
+  licence: LicenseRef-No-Licence
+  licence_files: [TERMS.txt]
+  authors: Yuhang Chen, Tianpeng Lv, Siyi Zhang, Yixiang Yin, Yao Wan, Philip S. Yu and Dongping Chen (Paper2All, no licence); the Paper2Poster authors (its utils, camel and docling, MIT); K-Dense Inc. (the paper-2-web skill, MIT)
+source:
+  path: nonfree_upstream/paper2all
+install:
+  method: release
+  # What having no licence means, which the person accepts in its Setup before it is fetched.
+  accept:
+    title: Paper2All has no licence (choosealicense.com, "No License")
+    file: TERMS.txt
+    sha256: 27590aa84038ff7b4430e5af950023a77057e4183d77f2194f730a9c9da3d7bb
+  release:
+    # Paper2All at its pinned commit: GitHub's archive of it, from its own repository.
+    linux-x64:
+      url: https://codeload.github.com/YuhangChen1/Paper2All/tar.gz/0639654f6dc023c0372de5e7f0484e03e5b25c25
+      sha256: 0ab9c01ea8d12bb153dabfff6d60b77b176a77e1ea8d956e4252bccb6ce9d530
+      size: 571238623
+      unpack: tar.gz
+      to: paper2all
+      strip: 1
+  program: bin/paper2all
+  # Its Python environment (Python 3.11, as its README makes it): its freeze, every wheel by
+  # its hash, with its packages published only as source built at install (requirements.in
+  # says what and why).
+  lockfile: requirements.lock
+  python: "3.11"
+  source_use: path
+  source_builds: source-builds.txt
+  source_build_requirements: build-requirements.lock
+  environments:
+    # Its NVIDIA GPU: PyTorch 2.5.1 and torchvision 0.20.1 as the CUDA 12.4 builds its freeze
+    # names, with the NVIDIA libraries and Triton they require, every wheel hash-pinned
+    # (envs/cuda.in says what and why): a layer over the main environment, installed only on a
+    # computer with an NVIDIA GPU (gpu: nvidia; when one comes later, on the first run given
+    # it), its PyTorch then the CUDA build, so docling's models and marker's fallback parser
+    # (device="cuda") run on the GPU. NVIDIA's libraries are under NVIDIA's own licence; the
+    # CPU path never loads them.
+    cuda: {lockfile: envs/cuda.lock, layered: true, gpu: nvidia, platforms: [linux-x64]}
+    # Paper2Video's own environment (envs/paper2video.in says what and why): Python 3.10, as
+    # its README makes it, with its requirements.txt's pins (PyTorch 2.7.0 and torchvision
+    # 0.22.0 for CUDA 12.6, WhisperX 3.4.3, moviepy, ui_tars, camel), what its code imports
+    # beside them (elevenlabs, python-dotenv, openai, transformers, PyYAML) and openai-whisper
+    # in place of the Graphite whisper its file names by mistake, built from source at install
+    # with four more packages published only as source (envs/paper2video.builds). Its cursor
+    # step loads WhisperX on device "cuda" (cursor_gen.py), so it is installed only on a
+    # computer with an NVIDIA GPU.
+    paper2video:
+      lockfile: envs/paper2video.lock
+      python: "3.10"
+      builds: envs/paper2video.builds
+      build_requirements: build-requirements.lock
+      gpu: nvidia
+      platforms: [linux-x64]
+  # Models used only on an NVIDIA GPU, fetched the first time a run given one may use them
+  # (each larger set asked first), each file by its Hugging Face commit and LFS sha256 (or its
+  # publisher's sha256), kept for later runs:
+  optional_data:
+    # marker's models, which Paper2Web's and Paper2Poster's parsers fall back to on a paper
+    # docling reads under 500 characters of (create_model_dict(device="cuda")): surya's
+    # detector, recognizer, layout and table models and texify, at the commits their main
+    # named when Paper2All was published, each folder named to marker by its own settings
+    # (pack.env: DETECTOR_MODEL_CHECKPOINT and the rest).
+    marker:
+      why: "marker's models: Paper2Web's and Paper2Poster's fallback parser, on an NVIDIA GPU"
+      first_use: true
+      gpu: nvidia
+      # (Each model card's licence, read 2026-11-27: surya's four CC BY-NC-SA 4.0, texify
+      # CC BY-SA 4.0.)
+      terms: "CC BY-NC-SA 4.0 for surya's detection, recognition, layout and table models (non-commercial use only, share alike) and CC BY-SA 4.0 for texify (their Hugging Face model cards)"
+      files:
+        # vikp/surya_det3 at 467ee9ec33e6e6c5f73e57dbc1415b14032f5b95
+        - {url: https://huggingface.co/vikp/surya_det3/resolve/467ee9ec33e6e6c5f73e57dbc1415b14032f5b95/config.json,
+           sha256: 77c54c7ca3188a3fd5ad0bf9889c4ed26039769b77e7d683ea7575c793d162c4, size: 811, unpack: file, to: surya_det3/config.json}
+        - {url: https://huggingface.co/vikp/surya_det3/resolve/467ee9ec33e6e6c5f73e57dbc1415b14032f5b95/model.safetensors,
+           sha256: 5a2a74e413345541b7ca0db0cb1d41785649eb99fe6a1b5166aa8bd7c0a8881d, size: 153827656, unpack: file, to: surya_det3/model.safetensors}
+        - {url: https://huggingface.co/vikp/surya_det3/resolve/467ee9ec33e6e6c5f73e57dbc1415b14032f5b95/preprocessor_config.json,
+           sha256: aa48ad9f7914ab7b17f5f978401d29267f3293594660c4c0cee2be075d2c2419, size: 675, unpack: file, to: surya_det3/preprocessor_config.json}
+        - {url: https://huggingface.co/vikp/surya_det3/resolve/467ee9ec33e6e6c5f73e57dbc1415b14032f5b95/training_args.bin,
+           sha256: 6d76255a802ec614336406c974998559b5cae01b112b47ec7eab1ed39b5fdb4c, size: 5112, unpack: file, to: surya_det3/training_args.bin}
+        # vikp/surya_rec2 at 6611509b2c3a32c141703ce19adc899d9d0abf41
+        - {url: https://huggingface.co/vikp/surya_rec2/resolve/6611509b2c3a32c141703ce19adc899d9d0abf41/added_tokens.json,
+           sha256: 0004781309423057d33b9edf50d2669253d4347873ea33d4e7755cb866f23883, size: 3018, unpack: file, to: surya_rec2/added_tokens.json}
+        - {url: https://huggingface.co/vikp/surya_rec2/resolve/6611509b2c3a32c141703ce19adc899d9d0abf41/config.json,
+           sha256: 9e0e52a258f7757709cca6ea9f6ae2fa06bf56d05781ef368e1c3e0b2d61a098, size: 8050, unpack: file, to: surya_rec2/config.json}
+        - {url: https://huggingface.co/vikp/surya_rec2/resolve/6611509b2c3a32c141703ce19adc899d9d0abf41/generation_config.json,
+           sha256: cc4f27659eda15ee1ca5a62414d766af49611aa7ab765ee96c1afbd0482cee3e, size: 163, unpack: file, to: surya_rec2/generation_config.json}
+        - {url: https://huggingface.co/vikp/surya_rec2/resolve/6611509b2c3a32c141703ce19adc899d9d0abf41/model.safetensors,
+           sha256: 9a75b64cbeaed06820559bcda4e12c1235de62b5bce787d57cf56a9c3a7123d1, size: 940533088, unpack: file, to: surya_rec2/model.safetensors}
+        - {url: https://huggingface.co/vikp/surya_rec2/resolve/6611509b2c3a32c141703ce19adc899d9d0abf41/preprocessor_config.json,
+           sha256: 4eea30d425097bf4e2403ba94f342b52e64d61a268974762a620f682f39c5a32, size: 556, unpack: file, to: surya_rec2/preprocessor_config.json}
+        - {url: https://huggingface.co/vikp/surya_rec2/resolve/6611509b2c3a32c141703ce19adc899d9d0abf41/special_tokens_map.json,
+           sha256: 0e27e9eb707dae4988375eaea1128b0b05a87e51210a4fdcd325ba62182bde11, size: 3084, unpack: file, to: surya_rec2/special_tokens_map.json}
+        - {url: https://huggingface.co/vikp/surya_rec2/resolve/6611509b2c3a32c141703ce19adc899d9d0abf41/tokenizer_config.json,
+           sha256: cad27f73063c484267efd1acea6ad4587a9dc4550e49db4c2c73a5c6fc8e3a0f, size: 25580, unpack: file, to: surya_rec2/tokenizer_config.json}
+        # datalab-to/surya_layout at 7ac8e390226ee5fa2125dd303d827f79d31d1a1f
+        - {url: https://huggingface.co/datalab-to/surya_layout/resolve/7ac8e390226ee5fa2125dd303d827f79d31d1a1f/config.json,
+           sha256: 8b53548ffd6628dda3e34f87cd8d57f694d7af66277780d70910c7f5ad1681ea, size: 6013, unpack: file, to: surya_layout/config.json}
+        - {url: https://huggingface.co/datalab-to/surya_layout/resolve/7ac8e390226ee5fa2125dd303d827f79d31d1a1f/model.safetensors,
+           sha256: dae53c6e227d20e4241d285dac162c6ff04fa5c63e168a36e667749cb3566936, size: 252815964, unpack: file, to: surya_layout/model.safetensors}
+        - {url: https://huggingface.co/datalab-to/surya_layout/resolve/7ac8e390226ee5fa2125dd303d827f79d31d1a1f/preprocessor_config.json,
+           sha256: a4f4f50e0ebbb5b3279d03006caa58bda69d83255b071b780e7069c9ddfa19ff, size: 502, unpack: file, to: surya_layout/preprocessor_config.json}
+        # vikp/surya_tablerec at 8bca165f81e9cee5fb382413eb23175079917d14
+        - {url: https://huggingface.co/vikp/surya_tablerec/resolve/8bca165f81e9cee5fb382413eb23175079917d14/added_tokens.json,
+           sha256: 0004781309423057d33b9edf50d2669253d4347873ea33d4e7755cb866f23883, size: 3018, unpack: file, to: surya_tablerec/added_tokens.json}
+        - {url: https://huggingface.co/vikp/surya_tablerec/resolve/8bca165f81e9cee5fb382413eb23175079917d14/config.json,
+           sha256: 4a65ee9183bf439b05796d2560b6ff081abc61f79677b40c7917b476687810fe, size: 8232, unpack: file, to: surya_tablerec/config.json}
+        - {url: https://huggingface.co/vikp/surya_tablerec/resolve/8bca165f81e9cee5fb382413eb23175079917d14/generation_config.json,
+           sha256: 1850b5da6e0463031d28a0885a0592e5e0c27ea251212a999e5b7cbb0356e4ee, size: 163, unpack: file, to: surya_tablerec/generation_config.json}
+        - {url: https://huggingface.co/vikp/surya_tablerec/resolve/8bca165f81e9cee5fb382413eb23175079917d14/model.safetensors,
+           sha256: 59a0e54bb3f1ccc8313ed1a75035435e477773ecc62cc1bb0cee0e5dc58889c8, size: 397009152, unpack: file, to: surya_tablerec/model.safetensors}
+        - {url: https://huggingface.co/vikp/surya_tablerec/resolve/8bca165f81e9cee5fb382413eb23175079917d14/preprocessor_config.json,
+           sha256: a28f34b45747aaa96632ed6b6f84f02dd005106f1da43799004947ca53e88a91, size: 891, unpack: file, to: surya_tablerec/preprocessor_config.json}
+        - {url: https://huggingface.co/vikp/surya_tablerec/resolve/8bca165f81e9cee5fb382413eb23175079917d14/special_tokens_map.json,
+           sha256: 0e27e9eb707dae4988375eaea1128b0b05a87e51210a4fdcd325ba62182bde11, size: 3084, unpack: file, to: surya_tablerec/special_tokens_map.json}
+        - {url: https://huggingface.co/vikp/surya_tablerec/resolve/8bca165f81e9cee5fb382413eb23175079917d14/tokenizer_config.json,
+           sha256: 5611ab1ee9bbae7740761b844d6b0929f809760bdf154cd2ec58e0a6f387d62c, size: 25608, unpack: file, to: surya_tablerec/tokenizer_config.json}
+        # vikp/texify at ce49c1fe10842e78b8be61f9e762b85ac952807d
+        - {url: https://huggingface.co/vikp/texify/resolve/ce49c1fe10842e78b8be61f9e762b85ac952807d/added_tokens.json,
+           sha256: ce32c393ff380b5c5d2abcf00cd13daef8dad5048b022c0c0cab991da9d57885, size: 18265, unpack: file, to: texify/added_tokens.json}
+        - {url: https://huggingface.co/vikp/texify/resolve/ce49c1fe10842e78b8be61f9e762b85ac952807d/config.json,
+           sha256: 4852f57ea6ebf5704139f3d3a3bafe348cd2d72249def03abeb8d6d4b5e6247c, size: 4916, unpack: file, to: texify/config.json}
+        - {url: https://huggingface.co/vikp/texify/resolve/ce49c1fe10842e78b8be61f9e762b85ac952807d/generation_config.json,
+           sha256: e459537cc4496eb01f5e3248e993b5382c9463178f7c0afcccff4b7a2060d0b7, size: 191, unpack: file, to: texify/generation_config.json}
+        - {url: https://huggingface.co/vikp/texify/resolve/ce49c1fe10842e78b8be61f9e762b85ac952807d/model.safetensors,
+           sha256: c4eed27b2bbeb493d7fbba31feda6af5c7527246a35a96d49eaa1010f9c7e9af, size: 625067248, unpack: file, to: texify/model.safetensors}
+        - {url: https://huggingface.co/vikp/texify/resolve/ce49c1fe10842e78b8be61f9e762b85ac952807d/preprocessor_config.json,
+           sha256: 95488d77319301bbd7d36471621682b7d715fe788f731ba78f9cc4b4a2ffef21, size: 617, unpack: file, to: texify/preprocessor_config.json}
+        - {url: https://huggingface.co/vikp/texify/resolve/ce49c1fe10842e78b8be61f9e762b85ac952807d/sentencepiece.bpe.model,
+           sha256: cb9e3dce4c326195d08fc3dd0f7e2eee1da8595c847bf4c1a9c78b7a82d47e2d, size: 1296245, unpack: file, to: texify/sentencepiece.bpe.model}
+        - {url: https://huggingface.co/vikp/texify/resolve/ce49c1fe10842e78b8be61f9e762b85ac952807d/special_tokens_map.json,
+           sha256: 358c249e2fb29060c6b73157d428853b0c48710deffc8ee670ab1013880946c9, size: 552, unpack: file, to: texify/special_tokens_map.json}
+        - {url: https://huggingface.co/vikp/texify/resolve/ce49c1fe10842e78b8be61f9e762b85ac952807d/tokenizer.json,
+           sha256: 02c318d9cfa95bf323371762b8f838a82709530274d36dba6eca880f0add6cc4, size: 2140013, unpack: file, to: texify/tokenizer.json}
+        - {url: https://huggingface.co/vikp/texify/resolve/ce49c1fe10842e78b8be61f9e762b85ac952807d/tokenizer_config.json,
+           sha256: fd4d94f8b9dbb7deeb3a3ef084ca0e16c43d45774a180730b7e9cfd6359a074b, size: 4491, unpack: file, to: texify/tokenizer_config.json}
+        - {url: https://huggingface.co/vikp/texify/resolve/ce49c1fe10842e78b8be61f9e762b85ac952807d/training_args.bin,
+           sha256: 1b3717b4b654d773f5f79c93cdc994e18dd9d0ee574ad5f9bb3f8c028b79e7b3, size: 4536, unpack: file, to: texify/training_args.bin}
+    # Paper2Video's models: WhisperX's large-v3 (faster-whisper's CTranslate2 conversion,
+    # Systran/faster-whisper-large-v3) and its English alignment model (torchaudio's
+    # wav2vec2 base 960h, from the address torchaudio downloads it from), for its cursor step,
+    # and openai-whisper's base for its subtitles (the sha256 its address names), laid out
+    # where Haskap's paper2video launcher points each tool (its Hugging Face cache, TORCH_HOME,
+    # whisper's cache).
+    paper2video:
+      why: "Paper2Video's speech models: WhisperX large-v3 and its alignment, whisper base"
+      first_use: true
+      gpu: nvidia
+      files:
+        # Systran/faster-whisper-large-v3 at edaa852ec7e145841d8ffdb056a99866b5f0a478
+        - {url: https://huggingface.co/Systran/faster-whisper-large-v3/resolve/edaa852ec7e145841d8ffdb056a99866b5f0a478/config.json,
+           sha256: a9306624f5ec14270a014b647e5c316b6e03a662c369758d1b90697a7b0655b9, size: 2394, unpack: file, to: faster-whisper-large-v3/config.json}
+        - {url: https://huggingface.co/Systran/faster-whisper-large-v3/resolve/edaa852ec7e145841d8ffdb056a99866b5f0a478/model.bin,
+           sha256: 69f74147e3334731bc3a76048724833325d2ec74642fb52620eda87352e3d4f1, size: 3087284237, unpack: file, to: faster-whisper-large-v3/model.bin}
+        - {url: https://huggingface.co/Systran/faster-whisper-large-v3/resolve/edaa852ec7e145841d8ffdb056a99866b5f0a478/preprocessor_config.json,
+           sha256: 7ccc62c6f2765af1f3b46c00c9b5894426835a05021c8b9c01eecb6dfb542711, size: 340, unpack: file, to: faster-whisper-large-v3/preprocessor_config.json}
+        - {url: https://huggingface.co/Systran/faster-whisper-large-v3/resolve/edaa852ec7e145841d8ffdb056a99866b5f0a478/tokenizer.json,
+           sha256: 6d8cbd7cd0d8d5815e478dac67b85a26bbe77c1f5e0c6d76d1ce2abc0e5f21ca, size: 2480617, unpack: file, to: faster-whisper-large-v3/tokenizer.json}
+        - {url: https://huggingface.co/Systran/faster-whisper-large-v3/resolve/edaa852ec7e145841d8ffdb056a99866b5f0a478/vocabulary.json,
+           sha256: c69260f2ab26d659b7c398f9a2b2b48ed0df16c3b47d7326782fd9cba71690c1, size: 1068114, unpack: file, to: faster-whisper-large-v3/vocabulary.json}
+        - {url: https://download.pytorch.org/torchaudio/models/wav2vec2_fairseq_base_ls960_asr_ls960.pth,
+           sha256: 488fd4f16de84438ffc945334278c1b9fb9b7159a806c1080b16111a958c945d, size: 377664473, unpack: file, to: torch/hub/checkpoints/wav2vec2_fairseq_base_ls960_asr_ls960.pth}
+        - {url: https://openaipublic.azureedge.net/main/whisper/models/ed3a0b6b1c0edf879ad9b11b1af5a0e6ab5db9205f891f668f8b0e6c6326e34e/base.pt,
+           sha256: ed3a0b6b1c0edf879ad9b11b1af5a0e6ab5db9205f891f668f8b0e6c6326e34e, size: 145262807, unpack: file, to: whisper/base.pt}
+  data:
+    # Paper2Poster at its head (Paper2Poster/Paper2Poster 70fc6f7b, MIT): its utils/, vendored
+    # camel/ and docling/, config/ and logo_store/ and its LICENSE, unmodified, into Paper2All's
+    # poster folder, where Paper2Poster's own tree has them (this file's header says why).
+    - url: https://codeload.github.com/Paper2Poster/Paper2Poster/tar.gz/70fc6f7b778bc8c9bfecc22875eff66f4eb65f93
+      sha256: 3f6fa9f3a74c48bfd85f1e75dcb4fc43269fdf01b130d720a7fb3087d78447ae
+      size: 570242076
+      unpack: tar.gz
+      to: paper2all/paper2all/Paper2Poster
+      strip: 1
+      only:
+        - Paper2Poster-70fc6f7b778bc8c9bfecc22875eff66f4eb65f93/LICENSE
+        - Paper2Poster-70fc6f7b778bc8c9bfecc22875eff66f4eb65f93/utils
+        - Paper2Poster-70fc6f7b778bc8c9bfecc22875eff66f4eb65f93/camel
+        - Paper2Poster-70fc6f7b778bc8c9bfecc22875eff66f4eb65f93/docling
+        - Paper2Poster-70fc6f7b778bc8c9bfecc22875eff66f4eb65f93/config
+        - Paper2Poster-70fc6f7b778bc8c9bfecc22875eff66f4eb65f93/logo_store
+    # AutoPR's DocLayout-YOLO model (DocLayout-YOLO-DocStructBench, AGPL-3.0), the Git LFS object
+    # its pointer names (sha256 9a2ee022..., 40,709,302 bytes), from Paper2All's own LFS storage
+    # at the pinned commit, in place of the pointer.
+    - url: https://media.githubusercontent.com/media/YuhangChen1/Paper2All/0639654f6dc023c0372de5e7f0484e03e5b25c25/DocLayout-YOLO-DocStructBench/doclayout_yolo_docstructbench_imgsz1024.pt
+      sha256: 9a2ee0220fe3d9ad31b47e1d9f1282f46959a54e4618fce9cffcc9715b8286e2
+      size: 40709302
+      unpack: file
+      to: paper2all/DocLayout-YOLO-DocStructBench/doclayout_yolo_docstructbench_imgsz1024.pt
+    # docling's layout and table models (CDLA-Permissive-2.0, IBM Research): docling-project/
+    # docling-models (once ds4sd/docling-models, the name its vendored docling asks for) at
+    # v2.1.0, commit 36bebf56, each file by its LFS sha256 or its own, laid out as the Hugging
+    # Face Hub caches that revision (HF_HUB_CACHE; its refs/v2.1.0 written by the build below).
+    - url: https://huggingface.co/docling-project/docling-models/resolve/36bebf56681740529abd09f5473a93a69373fbf0/config.json
+      sha256: 9c34024dc28ff47b75818f415e769809798c29bf9bde6f2ccc63a4acb62396d9
+      size: 41
+      unpack: file
+      to: hf/hub/models--ds4sd--docling-models/snapshots/36bebf56681740529abd09f5473a93a69373fbf0/config.json
+    - url: https://huggingface.co/docling-project/docling-models/resolve/36bebf56681740529abd09f5473a93a69373fbf0/model_artifacts/layout/config.json
+      sha256: 68b24d60b326aaf7daf7a3d87ab9bdc6db0fa5cdeab6e5c04279d81b4374f656
+      size: 2864
+      unpack: file
+      to: hf/hub/models--ds4sd--docling-models/snapshots/36bebf56681740529abd09f5473a93a69373fbf0/model_artifacts/layout/config.json
+    - url: https://huggingface.co/docling-project/docling-models/resolve/36bebf56681740529abd09f5473a93a69373fbf0/model_artifacts/layout/preprocessor_config.json
+      sha256: cd38cd59999e7a95d68e487fbe5132df3d4e5c32a0836add57e6126ba0c4eaf1
+      size: 444
+      unpack: file
+      to: hf/hub/models--ds4sd--docling-models/snapshots/36bebf56681740529abd09f5473a93a69373fbf0/model_artifacts/layout/preprocessor_config.json
+    - url: https://huggingface.co/docling-project/docling-models/resolve/36bebf56681740529abd09f5473a93a69373fbf0/model_artifacts/layout/model.safetensors
+      sha256: 31e60b4709571b613bc8736a9c982fb550d8d7a1809160a68a8282af60c8910b
+      size: 171666216
+      unpack: file
+      to: hf/hub/models--ds4sd--docling-models/snapshots/36bebf56681740529abd09f5473a93a69373fbf0/model_artifacts/layout/model.safetensors
+    - url: https://huggingface.co/docling-project/docling-models/resolve/36bebf56681740529abd09f5473a93a69373fbf0/model_artifacts/tableformer/accurate/tm_config.json
+      sha256: 984e122ceb8ccf84d84c9d2882f6f2302a44b4f1e577babd6289892c36f3cffd
+      size: 7060
+      unpack: file
+      to: hf/hub/models--ds4sd--docling-models/snapshots/36bebf56681740529abd09f5473a93a69373fbf0/model_artifacts/tableformer/accurate/tm_config.json
+    - url: https://huggingface.co/docling-project/docling-models/resolve/36bebf56681740529abd09f5473a93a69373fbf0/model_artifacts/tableformer/accurate/tableformer_accurate.safetensors
+      sha256: 66d8912f290375d3466f91be2048030a16317e84c8f1f69d3dbd7adc6d6cd2a9
+      size: 212758388
+      unpack: file
+      to: hf/hub/models--ds4sd--docling-models/snapshots/36bebf56681740529abd09f5473a93a69373fbf0/model_artifacts/tableformer/accurate/tableformer_accurate.safetensors
+    - url: https://huggingface.co/docling-project/docling-models/resolve/36bebf56681740529abd09f5473a93a69373fbf0/model_artifacts/tableformer/fast/tm_config.json
+      sha256: dca6762508dddfae6d57d6cb4ef822c6000119dff0f3b6489db7413118c2622a
+      size: 7060
+      unpack: file
+      to: hf/hub/models--ds4sd--docling-models/snapshots/36bebf56681740529abd09f5473a93a69373fbf0/model_artifacts/tableformer/fast/tm_config.json
+    - url: https://huggingface.co/docling-project/docling-models/resolve/36bebf56681740529abd09f5473a93a69373fbf0/model_artifacts/tableformer/fast/tableformer_fast.safetensors
+      sha256: 3119563aab5a7c96fda4d621119b63fd8806272b86c30936d15507616422f718
+      size: 145453276
+      unpack: file
+      to: hf/hub/models--ds4sd--docling-models/snapshots/36bebf56681740529abd09f5473a93a69373fbf0/model_artifacts/tableformer/fast/tableformer_fast.safetensors
+    # EasyOCR's CRAFT detector and its Latin (generation 2) model, which docling's default OCR
+    # (EasyOCR, French, German, Spanish and English) loads: EasyOCR's own release files (Apache-
+    # 2.0), each by sha256, unpacked where EasyOCR looks (EASYOCR_MODULE_PATH/model); each .pth
+    # is the md5 EasyOCR 1.7.2 checks it against.
+    - url: https://github.com/JaidedAI/EasyOCR/releases/download/pre-v1.1.6/craft_mlt_25k.zip
+      sha256: 8dc6a1c703a89ed56308ef742d26ebd45c656248cbbbda6e7fe60e569f873e65
+      size: 77251756
+      unpack: zip
+      to: easyocr/model
+    - url: https://github.com/JaidedAI/EasyOCR/releases/download/v1.3/latin_g2.zip
+      sha256: 29f1920c493378da65a59793fb70e7e190504662b6bed57ab26f4067eb5f3769
+      size: 14284936
+      unpack: zip
+      to: easyocr/model
+    # tiktoken's o200k_base and cl100k_base encodings (MIT, OpenAI), which camel counts every
+    # request's tokens with and tiktoken would download on first use: OpenAI's own files, each
+    # by the sha256 tiktoken 0.7.0 checks it against, named as tiktoken caches them (the sha1 of
+    # their address) where TIKTOKEN_CACHE_DIR points.
+    - url: https://openaipublic.blob.core.windows.net/encodings/o200k_base.tiktoken
+      sha256: 446a9538cb6c348e3516120d7c08b09f57c36495e2acfffe59a5bf8b0cfb1a2d
+      size: 3613922
+      unpack: file
+      to: tiktoken/fb374d419588a4632f3f557e76b4b70aebbca790
+    - url: https://openaipublic.blob.core.windows.net/encodings/cl100k_base.tiktoken
+      sha256: 223921b76ee99bde995b7ff738513eef100fb51d18c93597a113bcffe865b2a7
+      size: 1681126
+      unpack: file
+      to: tiktoken/9b5ad71b2ce5302211f9c61530b329a4922fc6a4
+  extra:
+    linux-x64:
+      # LibreOffice 26.8.2 (The Document Foundation's own Linux build, its .deb set's data only,
+      # MPL-2.0), which its README asks for: Paper2Poster renders each poster with `soffice`
+      # (PowerPoint to PDF) before pdf2image draws it; and Ubuntu 26.04's poppler-utils (on the
+      # system's libpoppler), whose pdftoppm and pdfinfo pdf2image runs. The same pins as
+      # Anthropic Skills'.
+      - url: https://downloadarchive.documentfoundation.org/libreoffice/old/26.8.2.2/deb/x86_64/LibreOffice_26.8.2.2_Linux_x86-64_deb.tar.gz
+        sha256: 8290c8f46cb33d6df8f681cb796e0697461ea070f86ec55b63c94d7eb9d9a476
+        size: 221006208
+        unpack: tar.gz
+        to: libreoffice
+        strip: 2
+        only: [opt/libreoffice26.8]
+        debs: true
+      - url: https://launchpadlibrarian.net/881307966/poppler-utils_26.01.0-2ubuntu0.3_amd64.deb
+        sha256: 139e8b66d030d8ec9a558092ad9edeec7bd7102d3657075d44ebdc8da0f31d02
+        size: 231296
+        unpack: deb
+        to: poppler
+      # Tectonic 0.17.0 (MIT; its own release build, the sha256 Academic Research Skills pins),
+      # which Paper2Video compiles its beamer slides with; it fetches the TeX files it needs
+      # from its bundle's hosts (network.hosts) into its cache in the host's home.
+      - url: https://github.com/tectonic-typesetting/tectonic/releases/download/tectonic%400.17.0/tectonic-0.17.0-x86_64-unknown-linux-musl.tar.gz
+        sha256: 8533d07f9ccbd7a65824b9e0459041bca34af1eb33daba48f59215593753a3b7
+        size: 10151914
+        unpack: tar.gz
+        to: tectonic
+      # FFmpeg and FFprobe 9.0.2 (GPL-3.0-or-later): Paper2Video's joins, cursor and subtitles;
+      # the PyPI wheel portable-ffmpeg-full 0.5.0 Haskap pins for its own FFmpeg.
+      - url: https://files.pythonhosted.org/packages/83/a6/791a4c00de84ecfe09c1361894d766750948c098551535c70c430ed7f188/portable_ffmpeg_full-0.5.0-py3-none-manylinux_2_28_x86_64.whl
+        sha256: 8c5372652d49153687dd3276d8750527cf10dc5088c17122ab755db96c1c728a
+        size: 66335849
+        unpack: zip
+        member: portable_ffmpeg_full/ffmpeg.tar.xz
+        to: ffmpeg/bin
+        only: [ffmpeg, ffprobe, FFmpeg-GPL-3.0.txt, SOURCE.txt]
+      # Chromium Headless Shell 134.0.6998.35, the build its Playwright 1.51.0 pins (its
+      # driver's browsers.json: chromium-headless-shell revision 1161), from the address
+      # Playwright downloads it from, by the sha256 it had when pinned (2026-11-26); at
+      # PLAYWRIGHT_BROWSERS_PATH.
+      - url: https://cdn.playwright.dev/dbazure/download/playwright/builds/chromium/1161/chromium-headless-shell-linux.zip
+        sha256: b574307be284c440e77d418cc8ca521ac1d7ce039a5ec5f13f2a5c566d96290c
+        size: 105788305
+        unpack: zip
+        to: browsers/chromium_headless_shell-1161
+  builds:
+    linux-x64:
+      # Haskap's layout and launcher for Paper2All, written into the installation (no network,
+      # nothing of Paper2All changed): the link AutoPR -> paper2all/AutoPR at its root, where
+      # pipeline_all.py runs AutoPR from (and AutoPR's folder on its PYTHONPATH); the Hugging Face Hub's record of the docling models'
+      # revision (refs/v2.1.0, its commit); EasyOCR's user_network folder, which it makes
+      # where its models are; and `paper2all`, which copies the tree into ~/Paper2All once and
+      # runs pipeline_all.py there on its own environment's Python.
+      - name: Paper2All layout and launcher
+        source: paper2all
+        steps:
+          - - sh
+            - -c
+            - |
+              set -e
+              ln -s paper2all/AutoPR '{install}/paper2all/AutoPR'
+              r='{install}/hf/hub/models--ds4sd--docling-models'
+              mkdir -p "$r/refs"
+              printf %s 36bebf56681740529abd09f5473a93a69373fbf0 > "$r/refs/v2.1.0"
+              mkdir -p '{install}/easyocr/user_network' '{install}/bin'
+              cat > '{install}/bin/paper2all' <<'EOF'
+              #!/bin/sh
+              # Haskap's launcher for Paper2All (adapters/paper2all_adapter/manifest.yaml).
+              # Paper2All writes into its own tree as it runs, so it runs from a copy in
+              # ~/Paper2All, made once from the installation (its two large folders of example
+              # data, which it only reads, linked read-only), on its environment's Python.
+              #   paper2all --where      make the copy and print where it is
+              #   paper2all <options>    run pipeline_all.py there with those options
+              set -e
+              inst=$(dirname "$(dirname "$(readlink -f "$0")")")
+              tree="$HOME/Paper2All"
+              if [ ! -f "$tree/pipeline_all.py" ]; then
+                mkdir -p "$tree"
+                (cd "$inst/paper2all" && tar -cf - \
+                  --exclude=./paper2all/Paper2Poster/assets \
+                  --exclude=./paper2all/Paper2Video/assets .) | (cd "$tree" && tar -xf -)
+                chmod -R u+w "$tree"
+                ln -s "$inst/paper2all/paper2all/Paper2Poster/assets" \
+                  "$tree/paper2all/Paper2Poster/assets"
+                ln -s "$inst/paper2all/paper2all/Paper2Video/assets" \
+                  "$tree/paper2all/Paper2Video/assets"
+              fi
+              # Its own environment's Python (the GPU layer's, when its host put that first).
+              case "$(command -v python || true)" in
+                "$inst"/*) ;;
+                *) PATH="$inst/venv/bin:$PATH"; export PATH;;
+              esac
+              case "${1:-}" in
+                ""|--where) echo "$tree"; exit 0;;
+              esac
+              cd "$tree"
+              # pipeline_all.py starts AutoPR as `python pragent/run.py`, whose imports of
+              # pragent.* need AutoPR's folder on the path (AutoPR's own script runs
+              # `python -m pragent.run` from there).
+              PYTHONPATH="$tree/AutoPR${PYTHONPATH:+:$PYTHONPATH}"
+              export PYTHONPATH
+              exec python pipeline_all.py "$@"
+              EOF
+              chmod 755 '{install}/bin/paper2all'
+              cat > '{install}/bin/paper2video' <<'EOF'
+              #!/bin/sh
+              # Haskap's launcher for Paper2Video (adapters/paper2all_adapter/manifest.yaml):
+              # runs its pipeline_light.py (or pipeline.py, named first) in Paper2All's
+              # writable copy, on its own environment's Python (installed for an NVIDIA GPU),
+              # its speech models found where each tool looks for them, from the folder
+              # PAPER2VIDEO_MODELS names (its optional data), through a cache in the home.
+              set -e
+              inst=$(dirname "$(dirname "$(readlink -f "$0")")")
+              py="$inst/envs/paper2video/bin/python"
+              if [ ! -x "$py" ]; then
+                echo "Paper2Video's environment is installed only on a computer with an NVIDIA GPU." >&2
+                exit 3
+              fi
+              tree=$("$inst/bin/paper2all" --where)
+              m="${PAPER2VIDEO_MODELS:-}"
+              c="$HOME/.cache/paper2video"
+              if [ -n "$m" ] && [ -d "$m" ]; then
+                h="$c/hf/models--Systran--faster-whisper-large-v3"
+                mkdir -p "$h/refs" "$h/snapshots" "$c/torch/hub" "$c/xdg"
+                printf %s edaa852ec7e145841d8ffdb056a99866b5f0a478 > "$h/refs/main"
+                ln -sfn "$m/faster-whisper-large-v3" "$h/snapshots/edaa852ec7e145841d8ffdb056a99866b5f0a478"
+                ln -sfn "$m/torch/hub/checkpoints" "$c/torch/hub/checkpoints"
+                ln -sfn "$m/whisper" "$c/xdg/whisper"
+                HF_HUB_CACHE="$c/hf"; TORCH_HOME="$c/torch"; XDG_CACHE_HOME="$c/xdg"
+                export HF_HUB_CACHE TORCH_HOME XDG_CACHE_HOME
+              fi
+              script=pipeline_light.py
+              case "${1:-}" in pipeline.py|pipeline_light.py) script=$1; shift;; esac
+              PATH="$(dirname "$py"):$PATH"
+              export PATH
+              cd "$tree/paper2all/Paper2Video/src"
+              exec "$py" "$script" "$@"
+              EOF
+              chmod 755 '{install}/bin/paper2video'
+        makes: [bin/paper2all, bin/paper2video, paper2all/AutoPR, hf/hub/models--ds4sd--docling-models/refs/v2.1.0,
+                easyocr/user_network]
+pack:
+  # Claude Code first: it is the Claude plan's own client; Codex is the ChatGPT plan's.
+  hosts: [claude-code, codex, opencode]
+  # Scientific Writer's paper-2-web, from that pack's pinned source (MIT).
+  skills_from: scientific-writer
+  skills:
+    # It runs Paper2All's programs, which call models on the run's OpenRouter or OpenAI
+    # connection through Haskap's proxy, and its poster's logo search reads the public web.
+    - name: paper-2-web
+      path: skills/paper-2-web
+      risk: R1
+      note: >-
+        Its video (Paper2Video) runs on an NVIDIA GPU only (its cursor step uses CUDA), with
+        your ElevenLabs account for its narration; its talking head (Hallo2) is not installed.
+  tools:
+    paper2all: bin/paper2all
+    # Its README's system programs: LibreOffice (its poster's rendering) and Poppler (pdf2image).
+    soffice: libreoffice/program/soffice
+    pdftoppm: poppler/usr/bin/pdftoppm
+    pdfinfo: poppler/usr/bin/pdfinfo
+    # Paper2Video's launcher and programs (Tectonic for its slides, FFmpeg for its video).
+    paper2video: bin/paper2video
+    tectonic: tectonic/tectonic
+    ffmpeg: ffmpeg/bin/ffmpeg
+    ffprobe: ffmpeg/bin/ffprobe
+  # Its Python 3.11 environment, first on its host's PATH: `python` is the one its programs
+  # run on (pipeline_all.py starts each module with `python`).
+  python: venv
+  brief: brief.md
+  env:
+    # The docling models, offline, as the Hugging Face Hub caches them in its installation.
+    HF_HUB_CACHE: "{install}/hf/hub"
+    HF_HUB_OFFLINE: "1"
+    # EasyOCR's models, where it looks for them first.
+    EASYOCR_MODULE_PATH: "{install}/easyocr"
+    # The pinned Chromium Headless Shell, for its website pipeline's screenshots.
+    PLAYWRIGHT_BROWSERS_PATH: "{install}/browsers"
+    # tiktoken's encodings (camel counts every request's tokens with them), where tiktoken
+    # reads its cache, so it never downloads them.
+    TIKTOKEN_CACHE_DIR: "{install}/tiktoken"
+    # marker's models (its optional data, on an NVIDIA GPU), each named by marker's, surya's and
+    # texify's own settings.
+    DETECTOR_MODEL_CHECKPOINT: "{optional:marker}/surya_det3"
+    RECOGNITION_MODEL_CHECKPOINT: "{optional:marker}/surya_rec2"
+    LAYOUT_MODEL_CHECKPOINT: "{optional:marker}/surya_layout"
+    TABLE_REC_MODEL_CHECKPOINT: "{optional:marker}/surya_tablerec"
+    TEXIFY_MODEL_NAME: "{optional:marker}/texify"
+    # Paper2Video's speech models (its optional data), for Haskap's paper2video launcher.
+    PAPER2VIDEO_MODELS: "{optional:paper2video}"
+  # Its model requests: OpenRouter, which pipeline_all.py and its website and poster pipelines
+  # call (OPENROUTER_API_KEY; camel's OPENROUTER_API_BASE_URL; openrouter.ai written into its
+  # scripts), and OpenAI, which its programs default to on their own (camel's
+  # OPENAI_API_BASE_URL; api.openai.com, AutoPR's default address): each through Haskap's
+  # proxy on a grant of the run, never with a key in the jail.
+  tool_routes:
+    - {provider: openrouter, base_url_env: OPENROUTER_API_BASE_URL, key_env: OPENROUTER_API_KEY}
+    - {provider: openai, base_url_env: OPENAI_API_BASE_URL, key_env: OPENAI_API_KEY}
+  intercept: [openrouter.ai, api.openai.com]
+accounts: [google-custom-search, elevenlabs]
+account_use:
+  elevenlabs: {why: "Paper2Video's narration (its speech_gen.py), with your ElevenLabs voices."}
+  google-custom-search: {why: "Paper2Poster's logo search with Google's Custom Search (--use_google_search)."}
+entry_points:
+  - id: make
+    summary: >-
+      Turns the paper the task names into a project website, a poster, promotion posts or (on
+      an NVIDIA GPU) a video with Paper2All, following the paper-2-web skill, and puts them in
+      the working copy.
+    uses: change
+    inputs:
+      - {name: task, kind: task}
+      # Files from the person's Library, read-only, outside the working copy
+      # (harness.record.library_inputs; harness.entries.run binds them and names
+      # each in the task).
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: change, kind: files}
+    timeout_s: 7200
+network:
+  models: proxy-only
+  search: none
+  # Paper2Poster's logo search (DuckDuckGo's image search, then the logo's own address, or
+  # Google's Custom Search on the person's key): through the public-web way out, each connection
+  # checked, recorded and counted.
+  web: public
+  # Paper2Video's narration (ElevenLabs' API, on your ElevenLabs account) and Tectonic's TeX
+  # bundle (its relay and the bundle's host).
+  hosts: [api.elevenlabs.io, relay.fullyjustified.net, data1b.fullyjustified.net]
+sandbox:
+  workspace: rw
+notices:
+  - >-
+    Paper2All has no licence: its authors have given no one permission to use, change or share
+    it. You accept that in its Setup before it is fetched from its own repository, and use it at
+    your own discretion.
+compute:
+  local: true
+  machine: true
+  platforms: [linux-x64]
+  # docling, EasyOCR and PyTorch on the CPU; on an NVIDIA GPU when this computer has one.
+  gpu: optional
+  # Its README's 16 GB for a paper's parsing and layout models.
+  memory_mb: 16384
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search: recorded
+  risky_commands: hooks
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R1
+  reasons:
+    - "Paper2All has no licence, so its authors have given no one permission to use it: you accept that before it is installed, and use it at your own discretion."
+    - Its programs send the paper's text and pictures to the models it names, on your OpenRouter or OpenAI connection through Haskap's proxy, inside the run's spending limit; what they send is seen by OpenRouter and the model's provider.
+    - Its host runs Paper2All's programs, which run code its models write for posters and websites, in the sandbox; each command its host runs is checked first.
+tests:
+  offline: [tests/entries/test_skill_packs.py, tests/entries/test_paper2all.py]
+  live: [claude_sub, chatgpt_sub]
+# Its own steps, from Paper2All's pipeline_all.py (Paper2Web, Paper2Poster, AutoPR, in the order
+# --model-choice names them) and the paper-2-web skill it gives, on your coding agent as this
+# pack's host.
+graph:
+  rows:
+    - id: plan
+      label: Plan
+      steps:
+        - id: agent
+          kind: agent
+          label: Your coding agent
+          note: Following paper-2-web
+          does: >-
+            Finds the paper's PDF, picks what to make and runs Paper2All's programs on it.
+    - id: parse
+      label: Read the paper
+      steps:
+        - id: docling
+          kind: tool
+          label: Parses the PDF
+          note: docling, EasyOCR
+          does: Reads the paper's text, figures and tables with docling's layout and table models.
+    - id: make
+      label: Make
+      steps:
+        - id: web
+          kind: agent
+          label: Paper2Web
+          note: Website
+          when: When the task asks for a website.
+          when_tag: If a website
+          does: >-
+            Plans the site's outline, writes it as one HTML page and refines it from screenshots
+            of it.
+        - id: poster
+          kind: agent
+          label: Paper2Poster
+          note: Poster
+          when: When the task asks for a poster.
+          when_tag: If a poster
+          does: >-
+            Filters the figures, plans the panels, fills and styles each, and fixes overflow,
+            as PowerPoint and PNG.
+        - id: pr
+          kind: agent
+          label: AutoPR
+          note: Posts
+          when: When the task asks for promotion posts.
+          when_tag: If posts
+          does: Writes posts for X (English) or Xiaohongshu (Chinese) with the paper's figures.
+        - id: video
+          kind: agent
+          label: Paper2Video
+          note: Video, on a GPU
+          when: When the task asks for a video and the computer has an NVIDIA GPU.
+          when_tag: If a video
+          does: >-
+            Writes beamer slides from the LaTeX, a script with cursor prompts, narration with
+            ElevenLabs, cursor positions with WhisperX, and joins them into a video.
+  edges:
+    - {from: agent, to: [docling, video]}
+    - {from: docling, to: [web, poster, pr]}

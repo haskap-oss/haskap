@@ -1,0 +1,6 @@
+# adapters/paper_qa_adapter/envs/docling-overrides.txt
+# Purpose: The docling layer's dependency published only as source, kept out of its wheel lock
+#   and built at install instead (docling.builds): omegaconf's antlr4-python3-runtime (RapidOCR,
+#   Docling's default OCR engine, reads its settings with omegaconf).
+# Used by: docling.in's compile command (--overrides docling-overrides.txt).
+antlr4-python3-runtime ; sys_platform == 'never'

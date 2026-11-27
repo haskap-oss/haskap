@@ -353,8 +353,86 @@ def _facts(**over):
     base = {"platform": install.platform_key(), "python": [3, 12], "system_python": True,
             "tar_filter": True, "bwrap": "/usr/bin/bwrap", "bwrap_works": True,
             "bwrap_problem": "", "notify": True, "home": "/home/x", "root": "/tmp/x",
-            "scope": True, "xvfb": False}
+            "scope": True, "xvfb": False, "binfmt": True}
     return {**base, **over}
+
+
+EMULATE_CHECK = ECHO + r'''
+import subprocess
+prog = os.path.join(os.getcwd(), "arm-program")
+# An aarch64 ELF program's header (what Debian's qemu-user registration matches).
+open(prog, "wb").write(b"\x7fELF\x02\x01\x01" + b"\0" * 9 + b"\x02\x00\xb7\x00" + b"\0" * 44)
+os.chmod(prog, 0o755)
+r = subprocess.run([prog, "one", "two"], capture_output=True, text=True)
+open(os.path.join(os.environ["OUT"], "emulated.txt"), "w").write(
+    f"{r.returncode}\n{r.stdout}{r.stderr[-300:]}")
+'''
+
+
+# Returns: A static program of this computer's machine that prints its arguments: an
+#   "emulator" for aarch64 programs here (as the pinned qemu-x86_64 is for x86-64 programs on
+#   an arm64 machine), or None without a static C compiler.
+def _fake_emulator(into: Path) -> Path | None:
+    cc = shutil.which("cc") or shutil.which("gcc")
+    if cc is None:
+        return None
+    src = into / "fe.c"
+    src.write_text('#include <stdio.h>\nint main(int c, char **v) { printf("emulated"); '
+                   'for (int i = 0; i < c; i++) printf(" [%s]", v[i]); printf("\\n"); '
+                   'return 0; }\n')
+    out = into / "qemu-aarch64"
+    p = subprocess.run([cc, "-static", "-O2", "-o", str(out), str(src)], capture_output=True,
+                       check=False)
+    return out if p.returncode == 0 else None
+
+
+# Another machine's programs on a machine (install.emulators: Google's x86-64 Android SDK on an
+# arm64 machine, through the installation's pinned qemu-x86_64): the jail's emulator shipped
+# as a pinned tree of its own and registered there, by the kit's binfmt_jail, in a binfmt_misc
+# of the jail's own user namespace before bubblewrap starts, so the program the jail runs is
+# handed to it by the kernel there. (Here, an x86-64 computer, the mirror image: a program of
+# this machine registered for aarch64 programs; registering one for x86-64 programs would take
+# every program here.)
+def test_another_machines_programs_run_through_its_shipped_emulator_there(tmp_path,
+                                                                         monkeypatch):
+    if os.uname().machine != "x86_64":
+        pytest.skip("the mirror check registers an emulator for aarch64 programs")
+    if not remote_agent._binfmt()[0]:
+        pytest.skip("this kernel cannot give a sandbox its own binfmt_misc (Linux 6.7+)")
+    fake = _fake_emulator(tmp_path)
+    if fake is None:
+        pytest.skip("no static C compiler here")
+    monkeypatch.setattr(broker, "_emulators", lambda entry, pack, base: (("aarch64",
+                                                                          str(fake)),))
+    w, close = _world(tmp_path, monkeypatch, script=EMULATE_CHECK)
+    try:
+        outcome = _run(w)
+        sent = b"".join(w["transport"].sent)
+    finally:
+        close()
+    said = (w["run"] / "out" / "emulated.txt").read_text()
+    assert outcome.status == "completed", (outcome, said)
+    code, line = said.split("\n", 1)
+    assert code == "0" and line.startswith("emulated ["), said
+    args = line.split(" ", 1)[1].strip()
+    # The kernel there started the shipped copy (the machine's tree, not this computer's
+    # path), the program's path and its own argv[0] and arguments after it (flags P and O).
+    there = args.split("] [")[0].lstrip("[")
+    assert there.startswith(f"{w['root']}/trees/") and there != str(fake), said
+    assert args.endswith("/arm-program] [one] [two]"), said
+    # The registration was made by the kit's binfmt_jail, before the jail's bubblewrap.
+    assert b"binfmt_jail.py" in sent and b'"emulate": [["aarch64", ' in sent
+
+
+def test_a_machine_that_cannot_register_an_emulator_is_refused_for_one(world, monkeypatch):
+    monkeypatch.setattr(broker, "_emulators", lambda entry, pack, base: (("x86_64",
+                                                                          "/opt/q/qemu"),))
+    monkeypatch.setattr(remote.Machine, "probe", lambda self: _facts(
+        binfmt=False, binfmt_problem="Operation not permitted"))
+    outcome = _run(world)
+    assert outcome.status == "failed" and "binfmt_misc" in outcome.detail, outcome
+    assert "Linux 6.7" in outcome.detail and "Operation not permitted" in outcome.detail
+    assert _Model.seen == []
 
 
 @pytest.mark.parametrize(("facts", "said"), [
@@ -462,6 +540,158 @@ def _scope_here() -> bool:
     return remote_agent._scope_works()[0]
 
 
+DAEMON_CHECK = ECHO + r'''
+import shutil, subprocess
+ctx = os.path.join(os.environ["HOME"], "img")
+os.makedirs(ctx, exist_ok=True)
+shutil.copy2("/usr/bin/busybox", os.path.join(ctx, "busybox"))
+open(os.path.join(ctx, "Dockerfile"), "w").write(
+    "FROM scratch\nCOPY busybox /bin/busybox\n"
+    'RUN ["/bin/busybox","sh","-c","/bin/busybox touch /x && /bin/busybox chown 4242 /x"]\n'
+    'ENTRYPOINT ["/bin/busybox"]\n')
+b = subprocess.run(["docker", "build", "-t", "haskap/rbb:1", ctx], capture_output=True, text=True)
+out = os.environ["OUT"]
+r = subprocess.run(["docker", "run", "--rm", "--user", f"{os.getuid()}:{os.getgid()}",
+                    "-v", f"{out}:{out}", "haskap/rbb:1", "sh", "-c",
+                    f"echo from-a-container > {out}/c.txt"], capture_output=True, text=True)
+open(os.path.join(out, "docker.txt"), "w").write(
+    f"build {b.returncode} {b.stderr[-400:]} {b.stdout[-800:]}\nrun {r.returncode} "
+    f"{r.stderr[-400:]}\n")
+'''
+
+
+def _daemon_here() -> bool:
+    from harness.runtime import podman_engine, toolchains
+
+    return (not podman_engine.problem() and toolchains.pinned_tool("docker_cli") is not None
+            and os.path.isfile("/usr/bin/busybox"))
+
+
+# The container daemon on a machine: its pinned Podman shipped, started there in its own
+# sandbox before the jail, its socket the jail's Docker socket; an image built and a container
+# run as this account there, its writes in the run's place coming home with the rest.
+@pytest.mark.skipif(not _daemon_here(), reason="the pinned Podman or Docker CLI, or a static "
+                                               "busybox, is not here")
+def test_an_entry_that_needs_the_container_daemon_gets_one_of_its_own_there(tmp_path,
+                                                                           monkeypatch):
+    w, close = _world(tmp_path, monkeypatch, script=DAEMON_CHECK,
+                      sandbox={"needs": ["container-daemon"]})
+    try:
+        outcome = _run(w)
+        stores = sorted(p.name for p in (w["root"] / "container-storage").iterdir())
+    finally:
+        close()
+    said = (w["run"] / "out" / "docker.txt").read_text()
+    assert outcome.status == "completed", (outcome, said)
+    assert said.startswith("build 0") and "\nrun 0" in said, said
+    assert (w["run"] / "out" / "c.txt").read_text() == "from-a-container\n"
+    # Its image store is the machine's own for this entry, kept there between its runs.
+    assert stores == ["echo-agent"]
+
+
+PORTS_CHECK = ECHO + r'''
+import shutil, socket, subprocess, time
+ctx = os.path.join(os.environ["HOME"], "img")
+os.makedirs(ctx, exist_ok=True)
+shutil.copy2("/usr/bin/busybox", os.path.join(ctx, "busybox"))
+open(os.path.join(ctx, "Dockerfile"), "w").write(
+    "FROM scratch\nCOPY busybox /bin/busybox\nENTRYPOINT [\"/bin/busybox\"]\n")
+out = os.environ["OUT"]
+b = subprocess.run(["docker", "build", "-t", "haskap/rbp:1", ctx], capture_output=True, text=True)
+r = subprocess.run(["docker", "run", "-d", "--name", "rbp", "-p", "127.0.0.1:18765:8080",
+                    "haskap/rbp:1", "httpd", "-f", "-p", "8080", "-h", "/bin"],
+                   capture_output=True, text=True)
+where, got, why = os.environ.get("HASKAP_DAEMON_PORTS", ""), b"", ""
+for _ in range(20):
+    try:
+        s = socket.socket(socket.AF_UNIX)
+        s.settimeout(5)
+        s.connect(where)
+        s.sendall(b"18765\nGET /busybox HTTP/1.0\r\n\r\n")
+        got = s.recv(64)
+        s.close()
+        if got.startswith(b"HTTP/"):
+            break
+    except OSError as e:
+        why = repr(e)
+    time.sleep(0.5)
+subprocess.run(["docker", "rm", "-f", "rbp"], capture_output=True)
+open(os.path.join(out, "ports.txt"), "w").write(
+    f"build {b.returncode} {b.stderr[-300:]}\nrun {r.returncode} {r.stderr[-300:]}\n"
+    f"socket {where}\nanswer {got[:15]!r}\nwhy {why}\n")
+'''
+
+
+# The container daemon on a machine serves its containers' published ports to the jail there
+# as it does here (kubectl reaching kind's API server: adapters/_shared/injail/daemon_ports.py):
+# the socket its sandbox serves them on, bound into the jail as HASKAP_DAEMON_PORTS; a
+# container's port published on 127.0.0.1 is reached through it. (The machine's agent runs the
+# sandbox with its own Python, whose standard library the sandbox's root may not hold: the
+# ports server connects without getaddrinfo's lazily imported "idna" codec.)
+@pytest.mark.skipif(not _daemon_here(), reason="the pinned Podman or Docker CLI, or a static "
+                                               "busybox, is not here")
+def test_a_machines_daemon_serves_its_published_ports_to_the_jail(tmp_path, monkeypatch):
+    from harness.entries.broker import DAEMON_PORTS_INSIDE
+
+    w, close = _world(tmp_path, monkeypatch, script=PORTS_CHECK,
+                      sandbox={"needs": ["container-daemon"]})
+    try:
+        outcome = _run(w)
+    finally:
+        close()
+    said = (w["run"] / "out" / "ports.txt").read_text()
+    assert outcome.status == "completed", (outcome, said)
+    assert said.startswith("build 0") and "\nrun 0" in said, said
+    assert f"socket {DAEMON_PORTS_INSIDE}\n" in said and "answer b'HTTP/1.1 200" in said, said
+
+
+DAEMON_TRUST_CHECK = ECHO + r'''
+import shutil, subprocess
+ctx = os.path.join(os.environ["HOME"], "img")
+os.makedirs(ctx, exist_ok=True)
+shutil.copy2("/usr/bin/busybox", os.path.join(ctx, "busybox"))
+open(os.path.join(ctx, "Dockerfile"), "w").write(
+    "FROM scratch\nCOPY busybox /bin/busybox\nENTRYPOINT [\"/bin/busybox\"]\n")
+b = subprocess.run(["docker", "build", "-t", "haskap/rbt:1", ctx], capture_output=True, text=True)
+r = subprocess.run(["docker", "run", "--rm", "haskap/rbt:1", "sh", "-c",
+                    "echo $SSL_CERT_FILE $NODE_EXTRA_CA_CERTS; "
+                    "grep -c \"BEGIN CERTIFICATE\" $SSL_CERT_FILE; cat $NODE_EXTRA_CA_CERTS"],
+                   capture_output=True, text=True)
+open(os.path.join(os.environ["OUT"], "trust.txt"), "w").write(
+    f"build {b.returncode} {b.stderr[-300:]}\nrun {r.returncode} {r.stderr[-300:]}\n{r.stdout}")
+'''
+
+
+# The container daemon's containers on a machine, in a run whose jail holds an account's
+# placeholder: they reach the same way out (the run's KeyGate here), so each is given the run's
+# authority (its folder read-only at the same path, the variables pointing TLS clients at it),
+# as the container engine's are.
+@pytest.mark.skipif(not _daemon_here(), reason="the pinned Podman or Docker CLI, or a static "
+                                               "busybox, is not here")
+def test_a_machines_daemons_containers_trust_the_runs_authority(tmp_path, monkeypatch):
+    from harness.entries import intercept
+
+    svc = _key_service(tmp_path, monkeypatch)
+    w, close = _world(tmp_path, monkeypatch, script=DAEMON_TRUST_CHECK, accounts=["rowan"],
+                      network={"models": "proxy-only", "search": "none", "hosts": [SVC]},
+                      sandbox={"needs": ["container-daemon"]})
+    try:
+        outcome = _run(w)
+    finally:
+        close()
+        svc.close()
+    said = (w["run"] / "out" / "trust.txt").read_text()
+    assert outcome.status == "completed", (outcome, said)
+    assert said.startswith("build 0") and "\nrun 0" in said, said
+    lines = said.splitlines()
+    at = lines.index(next(ln for ln in lines if ln.startswith("run 0")))
+    bundle, ca = lines[at + 1].split()
+    assert bundle == f"{intercept.KEYS_CA_INSIDE}/{intercept.BUNDLE}"
+    assert ca == f"{intercept.KEYS_CA_INSIDE}/{intercept.CA_FILE}"
+    assert int(lines[at + 2]) >= 1 and "BEGIN CERTIFICATE" in "\n".join(lines[at + 3:])
+    assert "PRIVATE KEY" not in said
+
+
 @pytest.mark.skipif(not _scope_here(), reason="no systemd user scope can be made here")
 def test_a_memory_and_process_limit_is_set_on_the_machine(tmp_path, monkeypatch):
     w, close = _world(tmp_path, monkeypatch, script=SCOPE_CHECK,
@@ -491,6 +721,339 @@ def test_a_machine_that_cannot_set_a_limit_is_refused_for_an_entry_that_needs_on
         close()
     assert outcome.status == "failed" and "memory and process limit" in outcome.detail
     assert _Model.seen == []
+
+
+ENGINE_CHECK = ECHO + r"""
+import http.client, socket, struct
+class _Docker(http.client.HTTPConnection):
+    def connect(self):
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.connect(os.environ["DOCKER_HOST"][len("unix://"):])
+def call(method, route, obj=None):
+    c = _Docker("docker", timeout=120)
+    c.request(method, "/v1.44" + route, body=None if obj is None else json.dumps(obj),
+              headers={"Content-Type": "application/json"})
+    r = c.getresponse()
+    data = r.read()
+    c.close()
+    if (r.getheader("Content-Type") or "").startswith("application/json") and data:
+        return r.status, json.loads(data)
+    return r.status, data
+def run(cid, cmd):
+    _st, ex = call("POST", f"/containers/{cid}/exec",
+                   {"Cmd": cmd, "AttachStdout": True, "AttachStderr": True})
+    _st, raw = call("POST", f"/exec/{ex['Id']}/start", {"Detach": False, "Tty": False})
+    out, err, i = b"", b"", 0
+    while i + 8 <= len(raw):
+        kind, n = struct.unpack(">BxxxL", raw[i:i + 8])
+        chunk, i = raw[i + 8:i + 8 + n], i + 8 + n
+        out, err = (out + chunk, err) if kind == 1 else (out, err + chunk)
+    _st, info = call("GET", f"/exec/{ex['Id']}/json")
+    return [info["ExitCode"], out.decode(), err.decode()]
+said = {"version": call("GET", "/version")[1]["ApiVersion"]}
+said["unpinned"] = call("POST", "/images/create?fromImage=docker.io/library/other&tag=1")[0]
+said["image"] = call("GET", "/images/docker.io%2Flibrary%2Fhaskap-test/json")[0]
+st, made = call("POST", "/containers/create", {"Image": "docker.io/library/haskap-test",
+                                              "Cmd": ["tail", "-f", "/dev/null"]})
+cid = made["Id"]
+said["start"] = call("POST", f"/containers/{cid}/start")[0]
+said["echo"] = run(cid, ["/usr/bin/bash", "-c", "echo in-a-container $EUID"])
+said["image_file"] = run(cid, ["/usr/bin/bash", "-c", "echo $(< /etc/haskap-image) ok"])
+said["refused"] = run(cid, ["/usr/bin/bash", "-c", "rm -rf /tmp/x"])
+said["cgroup"] = run(cid, ["/usr/bin/bash", "-c", "echo $(< /proc/self/cgroup)"])
+said["removed"] = call("DELETE", f"/containers/{cid}")[0]
+open(os.path.join(os.environ["OUT"], "engine.txt"), "w").write(json.dumps(said))
+"""
+
+
+def _engine_here() -> bool:
+    from harness.runtime import container
+
+    return not container.problem() and _scope_here() and shutil.which("ldd") is not None
+
+
+# The container engine on a machine: the same Haskap engine, started there by the machine's
+# agent before the jail; its pinned image pulled there by digest through the run's pull gate
+# home (the registry here a stand-in) into the entry's own image store there, kept for its next
+# run; its socket the jail's Docker socket; each exec a sandbox on the image, checked by the
+# run's risk service home first and held to its memory limit in a scope there.
+@pytest.mark.skipif(not _engine_here(), reason="containers or a memory limit are not available "
+                                               "here")
+def test_an_entry_that_needs_the_container_engine_runs_its_pinned_image_there(tmp_path,
+                                                                             monkeypatch):
+    from harness.runtime import container
+    from tests.entries.test_needs_jailed import _bash_layer
+    from tests.entries.test_sandbox_needs import _digest, _FakeRegistry
+
+    layer = _bash_layer(tmp_path / "layer.tar.gz")
+    reg = _FakeRegistry(layer.read_bytes(),
+                        arch=container._ARCH.get(os.uname().machine, os.uname().machine))
+    digest = _digest(reg.index)
+    # The registry, as the pull gate here reaches it (nothing of this computer's image store
+    # is used: the machine pulls its own).
+    monkeypatch.setattr(container, "_urlopen", reg)
+    monkeypatch.setattr(container, "images_root", lambda: tmp_path / "no-images-here")
+    w, close = _world(tmp_path, monkeypatch, script=ENGINE_CHECK,
+                      sandbox={"needs": ["container-engine"], "engine_images": [
+                          {"ref": "docker.io/library/haskap-test", "digest": digest,
+                           "tag": "1"}]},
+                      compute={"local": True, "machine": True, "memory_mb": 512})
+    try:
+        outcome = _run(w)
+        said = json.loads((w["run"] / "out" / "engine.txt").read_text())
+        pulled = len(reg.calls)
+        again = _run(w)
+        store = w["root"] / "container-images" / "echo-agent"
+        kept = sorted(p.name for p in store.iterdir())
+    finally:
+        close()
+    assert outcome.status == "completed", outcome
+    assert said["version"] == "1.44" and said["image"] == 200 and said["start"] == 204
+    # Only its pinned image: another is refused.
+    assert said["unpinned"] == 404
+    code, out, _ = said["echo"]
+    assert code == 0 and out.split() == ["in-a-container", "0"], said
+    assert said["image_file"][0] == 0 and said["image_file"][1].strip() == "ok", said
+    # Checked by the run's risk service home before it ran, and never run.
+    code, _, err = said["refused"]
+    assert code == 126 and "Haskap refused" in err, said
+    # Held to its memory limit in a scope of its own there.
+    assert "haskap-entry-exec-" in said["cgroup"][1], said
+    assert said["removed"] == 204
+    # Pulled there by digest through the pull gate, into the entry's own store there, and
+    # kept for its next run (which asked the registry nothing).
+    urls = [u for u, _h in reg.calls]
+    assert urls[0] == ("https://registry-1.docker.io/v2/library/haskap-test/manifests/"
+                       + digest)
+    assert all("/manifests/sha256:" in u or "/blobs/sha256:" in u or u.startswith(reg.realm)
+               for u in urls)
+    assert kept == [digest.removeprefix("sha256:")]
+    assert again.status == "completed", again
+    assert len(reg.calls) == pulled
+    assert not (tmp_path / "no-images-here").exists()
+
+
+# An image Haskap assembles from a lock where its project publishes none for the platform
+# (harness.runtime.deb_image: MLT's arm64 image), on a machine of that platform: its lock
+# shipped, its Debian packages fetched here and shipped, its base pulled there through the pull
+# gate, and the image assembled there under the project's own pin; the entry's containers run
+# on it. (Here, an x86-64 computer, a lock for linux-x64 stands in for MLT's linux-arm64 one.)
+@pytest.mark.skipif(not _engine_here(), reason="containers or a memory limit are not available "
+                                               "here")
+def test_an_assembled_image_is_assembled_on_the_machine(tmp_path, monkeypatch):
+    import hashlib
+
+    from harness.runtime import container, deb_image
+    from tests.entries.test_mlt_pack import SNAPSHOT, _deb
+    from tests.entries.test_needs_jailed import _bash_layer
+    from tests.entries.test_sandbox_needs import _digest, _FakeRegistry
+
+    layer = _bash_layer(tmp_path / "layer.tar.gz")
+    reg = _FakeRegistry(layer.read_bytes(),
+                        arch=container._ARCH.get(os.uname().machine, os.uname().machine))
+    base_digest = _digest(reg.index)
+    monkeypatch.setattr(container, "_urlopen", reg)
+    monkeypatch.setattr(container, "images_root", lambda: tmp_path / "no-images-here")
+    data = _deb({"etc/haskap-assembled": b"from-its-lock\n"})
+    sha = hashlib.sha256(data).hexdigest()
+    cache = tmp_path / "deb-cache"
+    cache.mkdir()
+    (cache / f"{sha}.deb").write_bytes(data)
+    monkeypatch.setattr(remote, "_deb_cache", lambda: cache)
+    lock = tmp_path / "adapters" / "melt-lock.json"
+    lock.parent.mkdir()
+    lock.write_text(json.dumps({
+        "platform": install.platform_key(), "snapshot": "20261122T203011Z",
+        "base": {"ref": "docker.io/library/haskap-test", "digest": base_digest},
+        "debs": [{"package": "melt", "version": "1", "url": f"{SNAPSHOT}pool/main/melt.deb",
+                  "sha256": sha, "size": len(data)}], "links": {}}))
+    real_lock_for = deb_image.lock_for
+    monkeypatch.setattr(deb_image, "lock_for", lambda img, platform=None: (
+        lock if img.ref.endswith("haskap-melt") else real_lock_for(img, platform)))
+    melt = "sha256:" + "c" * 64
+    script = ENGINE_CHECK.replace("haskap-test", "haskap-melt").replace(
+        'said["removed"] =',
+        'said["assembled"] = run(cid, ["/usr/bin/bash", "-c", "echo $(< /etc/haskap-assembled)"])'
+        '\nsaid["removed"] =')
+    w, close = _world(tmp_path, monkeypatch, script=script,
+                      sandbox={"needs": ["container-engine"], "engine_images": [
+                          {"ref": "docker.io/library/haskap-melt", "digest": melt, "tag": "1",
+                           "assembled": {install.platform_key(): "adapters/melt-lock.json"}}]},
+                      compute={"local": True, "machine": True, "memory_mb": 512})
+    try:
+        outcome = _run(w)
+        said = json.loads((w["run"] / "out" / "engine.txt").read_text())
+        kept = sorted(p.name for p in (w["root"] / "container-images" / "echo-agent").iterdir())
+    finally:
+        close()
+    assert outcome.status == "completed", outcome
+    assert said["image"] == 200 and said["start"] == 204, said
+    code, out, _ = said["assembled"]
+    assert code == 0 and out.strip() == "from-its-lock", said
+    # Its base pulled there by digest through the pull gate; the project's own image never.
+    urls = [u for u, _h in reg.calls]
+    assert urls and all("haskap-test" in u or u.startswith(reg.realm) for u in urls), urls
+    # Kept there under the project's pin (and its base's).
+    assert melt.removeprefix("sha256:") in kept and base_digest.removeprefix("sha256:") in kept
+    assert not (tmp_path / "no-images-here").exists()
+
+
+def test_the_pull_gate_fetches_only_a_pinned_repositorys_blobs_by_digest(monkeypatch):
+    from harness.runtime import container
+    from tests.entries.test_sandbox_needs import _FakeRegistry
+
+    reg = _FakeRegistry(b"layer")
+    monkeypatch.setattr(container, "_urlopen", reg)
+    pin = "sha256:" + "a" * 64
+    gate = remote.PullGate({"docker.io/library/haskap-test": pin})
+
+    def ask(url: str) -> int:
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        s.connect(str(gate.path))
+        s.sendall(json.dumps({"url": url, "headers": {"Cookie": "x"}}).encode() + b"\n")
+        f = s.makefile("rb")
+        head = json.loads(f.readline())
+        f.read()
+        s.close()
+        return head["status"]
+
+    base = "https://registry-1.docker.io/v2/library/haskap-test"
+    try:
+        # A tag, another repository, another host, a query, plain http: refused here.
+        assert ask(f"{base}/manifests/latest") == 403
+        assert ask(f"https://registry-1.docker.io/v2/library/other/blobs/{pin}") == 403
+        assert ask(f"https://evil.example/v2/library/haskap-test/blobs/{pin}") == 403
+        assert ask(f"{base}/blobs/{pin}?x=1") == 403
+        assert ask(f"http://registry-1.docker.io/v2/library/haskap-test/blobs/{pin}") == 403
+        # The realm is admitted only once the pinned registry named it.
+        assert ask(reg.realm + "?scope=x") == 403
+        assert ask(f"{base}/blobs/{pin}") == 401
+        assert ask(reg.realm + "?scope=x") == 200
+        # Nothing but Accept and Authorization was sent on.
+        assert all(set(h) <= {"Accept", "Authorization"} for _u, h in reg.calls)
+    finally:
+        gate.close()
+    assert not gate.path.exists()
+
+
+STACK_CHECK = r"""
+import json, os, socket
+def post(msg):
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.connect("/run/haskap-stack.sock")
+    body = json.dumps(msg).encode()
+    s.sendall(b"POST / HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\n"
+              + f"Content-Length: {len(body)}\r\n\r\n".encode() + body)
+    data = b""
+    while True:
+        chunk = s.recv(65536)
+        if not chunk:
+            break
+        data += chunk
+    return data.decode("utf-8", "replace")
+said = {"stray": post({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                       "params": {"name": "rm", "arguments": {}}}),
+        "code": post({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                      "params": {"name": "run", "arguments": {"code": "1"}}})}
+open(os.environ["OUT"] + "/gate.json", "w").write(json.dumps(said))
+"""
+
+
+def _stack_here() -> bool:
+    from tests.entries.test_service_stack import _ready
+
+    return _ready() and _scope_here()
+
+
+# A skill pack's service stack on a machine: the same stack, started there by the machine's
+# agent before the jail, its pinned image pulled there through the pull gate home into the
+# pack's own image store there; its MCP gate there, bound into the jail (a tool its host may
+# not call refused there, a code call with no safety check refused); its end job's export into
+# the run's outputs folder there, which comes home with the rest; its events sent home.
+@pytest.mark.skipif(not _stack_here(), reason="containers, a memory limit or busybox are "
+                                              "missing")
+def test_a_skill_packs_service_stack_runs_there(tmp_path, monkeypatch):
+    from harness.runtime import container, jail
+    from tests.entries.test_sandbox_needs import _digest, _FakeRegistry
+    from tests.entries.test_service_stack import _busybox_layer
+
+    layer = _busybox_layer(tmp_path / "layer.tar.gz")
+    if layer is None:
+        pytest.skip("no static busybox to build a test image from")
+    reg = _FakeRegistry(layer.read_bytes(),
+                        arch=container._ARCH.get(os.uname().machine, os.uname().machine))
+    monkeypatch.setattr(container, "_urlopen", reg)
+    ref, digest = "docker.io/library/haskap-stack-test", _digest(reg.index)
+    run_dir = tmp_path / "run"
+    ws, out, src = run_dir / "ws", run_dir / "out", tmp_path / "src"
+    for d in (ws, out, src):
+        d.mkdir(parents=True)
+    (src / "check.py").write_text(STACK_CHECK)
+    rroot = Path(tempfile.mkdtemp(prefix="hxr-", dir="/tmp"))
+    stand = str(tmp_path / "stack-gate.sock")
+    bb = "/usr/bin/busybox"
+
+    def step(name, script, **kw) -> dict:
+        return {"name": name, "image": ref, "argv": [bb, "sh", "-c", script], "user": 0,
+                "workdir": "/", "env": {}, "port": 0, "ready_file": "", "job": False,
+                "timeout_s": 60, "binds": [], **kw}
+
+    st = {"store": "stack-pack", "name": "stack-pack", "memory_mb": 256,
+          "images": {ref: digest},
+          "steps": [step("setup", "echo made > /www/index.html; echo tok-1 > /state/token",
+                         job=True, binds=[{"kind": "volume", "name": "www", "inside": "/www"},
+                                          {"kind": "state", "inside": "/state"}]),
+                    {**step("web", ""), "argv": [bb, "httpd", "-f", "-p", "127.0.0.1:18080",
+                                                 "-h", "/www"], "port": 18080,
+                     "binds": [{"kind": "volume", "name": "www", "inside": "/www"}]}],
+          "end": [step("export", "cp /www/index.html /out/exported.txt", job=True,
+                       binds=[{"kind": "volume", "name": "www", "inside": "/www"},
+                              {"kind": "outputs", "src": str(out), "inside": "/out"}])],
+          "mcp": {"port": 18080, "path": "/", "tools": ["ok", "run"],
+                  "code_tools": {"run": "code"}, "language": "javascript",
+                  "token_file": "token", "token_param": "t"},
+          "gate": stand, "egress": "", "records": []}
+    launch = remote.Launch(
+        entry_name="Stack test", argv=["/usr/bin/python3", "-I", str(src / "check.py")],
+        env={"PATH": "/usr/bin:/bin", "OUT": str(out)}, writable=[run_dir], stack=st,
+        spec=jail.JailSpec(chdir=ws, mounts=(
+            ("--ro-bind", str(src), str(src)), ("--bind", str(ws), str(ws)),
+            ("--bind", str(out), str(out)), ("--bind", stand, "/run/haskap-stack.sock"),
+            ("--unshare-net",))))
+    events, done = [], threading.Event()
+
+    def send(e: dict) -> None:
+        events.append(e)
+        if e.get("event") == "exited":
+            done.set()
+
+    def ops():
+        done.wait(120)
+        yield from ()
+
+    m = remote.Machine(remote.LocalTransport(), root=str(rroot))
+    try:
+        remote.run(m, launch, send, ops())
+        kept = sorted(p.name for p in (rroot / "container-images" / "stack-pack").iterdir())
+        left = list((rroot / "runs").iterdir())
+    finally:
+        shutil.rmtree(rroot, ignore_errors=True)
+    started = next(e for e in events if e["event"] == "started")
+    exited = next(e for e in events if e["event"] == "exited")
+    assert exited["returncode"] == 0, exited
+    said = json.loads((out / "gate.json").read_text())
+    assert "Haskap does not offer the tool 'rm'" in said["stray"], said
+    assert "no safety check is connected" in said["code"], said
+    # Its end job's export came home with the run's outputs.
+    assert (out / "exported.txt").read_text() == "made\n"
+    controls = [e.get("control") for e in started["stack_events"]]
+    assert "stack_started" in controls, started
+    ended = [e.get("control") for e in exited.get("stack_events") or []]
+    assert "stack_tool_refused" in ended and "stack_stopped" in ended, exited
+    # Pulled there through the pull gate into the pack's own store, kept; the run's folder gone.
+    assert kept == [digest.removeprefix("sha256:")]
+    assert left == []
+    assert any(u.endswith(f"/manifests/{digest}") for u, _h in reg.calls)
 
 
 def test_the_support_matrix_names_the_missing_machine(world, monkeypatch):
@@ -902,7 +1465,703 @@ def test_a_hooks_entry_is_only_recorded_at_exec(tmp_path, monkeypatch):
     assert not [r for r in rows if r["decision"] == "deny"]
 
 
+MARKED = r'''
+import os, subprocess, sys
+out = os.environ["OUT"]
+plain = subprocess.run(["/bin/sh", "-c", "pip install ./x; echo plain-rc=$?"],
+                       capture_output=True, text=True)
+# A process marked for the check (as Haskap's checked server marks a project's MCP server).
+mark = ("import os, subprocess, sys; sys.path.insert(0, os.environ['SHARED'])\n"
+        "import checked_server\n"
+        "assert checked_server.mark()\n"
+        "print(subprocess.run(['/bin/echo', 'marked-benign'], capture_output=True, "
+        "text=True).stdout.strip())\n"
+        "try:\n"
+        "    subprocess.run(['/bin/sh', '-c', 'pip install ./y'])\n"
+        "    print('marked-ran')\n"
+        "except PermissionError as exc:\n"
+        "    print('marked-EPERM', exc)\n")
+marked = subprocess.run([sys.executable, "-I", "-c", mark], capture_output=True, text=True)
+open(os.path.join(out, "report.md"), "w").write(
+    f"# Marked\n\nplain: {plain.stdout.strip()}\nmarked: {marked.stdout.strip()} "
+    f"{marked.stderr.strip()[-300:]}\n")
+'''
+
+
+# A launch whose plan marks its processes for the exec check (LaunchPlan.exec_check_marked:
+# Roo Code CLI's project MCP servers), on a machine as here: the jail's own execs only
+# recorded (its commands checked by its hooks), a marked process's refused at exec there by
+# the machine's exec guard, asking the run's risk service here.
+@pytest.mark.skipif(not _exec_check_here(), reason="no seccomp user notification here")
+@pytest.mark.parametrize("where", ["here", "machine"])
+def test_a_launchs_marked_processes_are_checked_at_exec(tmp_path, monkeypatch, where):
+    w, close = _world(tmp_path, monkeypatch, script=MARKED, controls__risky_commands="hooks",
+                      models=NO_MODEL)
+    runner = w["co"] / "adapters" / "echo_agent_adapter" / "runner.py"
+    runner.write_text(RUNNER.replace("rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch))",
+                                     "rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch),\n"
+                                     "                          exec_check_marked=True)"))
+    checker = _NoInstalls()
+    checker.run_dir = w["run"]
+    try:
+        outcome = _run(w, checker=checker, machine="m1" if where == "machine" else "")
+    finally:
+        close()
+    assert outcome.status == "completed", outcome
+    report = (w["run"] / "out" / "report.md").read_text()
+    # Its own pip ran (only recorded); the marked process's was refused at exec.
+    assert "plain-rc=" in report and "plain-rc=126" not in report, report
+    assert "marked-benign" in report and "marked-EPERM" in report, report
+    assert "marked-ran" not in report
+    from harness.runtime import execve_guard
+
+    rows = execve_guard.read_record(w["run"] / execve_guard.RECORD_NAME)
+    assert any("pip install ./y" in r["command"] and r["decision"] == "deny"
+               for r in rows), rows
+    assert not any("pip install ./x" in r["command"] and r["decision"] == "deny"
+                   for r in rows), rows
+
+
+OWN_CHECK = ECHO + r'''
+import os
+eng = os.environ.get("HX_ENGINE") or open(os.path.join(os.getcwd(), "engine.txt")).read().strip()
+said = [str(os.access(os.path.join(eng, "Engine/Binaries/Linux/UnrealEditor-Cmd"), os.X_OK))]
+try:
+    open(os.path.join(eng, "Engine/x"), "w").write("x")
+    said.append("engine-writable")
+except OSError:
+    said.append("engine-read-only")
+open(os.path.join(eng, "Engine/Saved/log"), "w").write("saved\n")
+said.append("saved-writable")
+open(os.path.join(os.environ["OUT"], "own.txt"), "w").write(" ".join(said))
+'''
+
+
+# A skill pack's own programs on a machine (pack.own_programs: an Unreal Engine): the machine's
+# folder at the path the person saved, checked there by its agent and bound read-only at that
+# path (its Saved folder read-write), never shipped; a machine without it refuses the run.
+@pytest.mark.parametrize("there", [True, False])
+def test_a_persons_own_program_is_the_machines_folder_at_its_path(tmp_path, monkeypatch,
+                                                                  there):
+    import dataclasses
+
+    from tests.entries.test_unity_unreal import _engine
+
+    eng = tmp_path / "machine-UE"
+    if there:
+        _engine(eng)
+    prog = {"name": "Unreal Engine", "path": str(eng),
+            "marks": ["Engine/Binaries/Linux/UnrealEditor-Cmd"], "bin": [],
+            "writes": ["Engine/Saved"], "field": "UNREAL_ENGINE_FOLDER"}
+    real = broker.Broker._launch
+
+    def launch(self, req, **kw):
+        got = real(self, req, **kw)
+        return dataclasses.replace(got, machine_own=(prog,)) if kw.get("remote") else got
+
+    monkeypatch.setattr(broker.Broker, "_launch", launch)
+    w, close = _world(tmp_path, monkeypatch, script=OWN_CHECK)
+    (w["run"] / "ws" / "engine.txt").write_text(str(eng))
+    try:
+        outcome = _run(w)
+        sent = b"".join(w["transport"].sent)
+    finally:
+        close()
+    if not there:
+        assert outcome.status == "failed" and "has no folder" in outcome.detail, outcome
+        assert "Unreal Engine" in outcome.detail
+        return
+    assert outcome.status == "completed", outcome
+    said = (w["run"] / "out" / "own.txt").read_text()
+    assert said == "True engine-read-only saved-writable", said
+    assert (eng / "Engine" / "Saved" / "log").read_text() == "saved\n"
+    assert not (eng / "Engine" / "x").exists()
+    # Never shipped: no tree of it was sent.
+    assert b"stand-in UnrealEditor" not in sent
+
+
 def test_the_broker_socket_is_owner_only_and_needs_no_umask(world):
     mode = os.stat(world["ptmp"] / broker.SOCKET_NAME).st_mode & 0o777
     assert mode == 0o600
     assert json.dumps({"ok": True})
+
+
+# ---------------------------------------------------------------------------------------
+# Account keys on a machine: the jail there holds a placeholder, the key is put in each
+# request to its service's declared host here (harness.entries.intercept.KeyGate)
+
+KEY = "rk-live-REALKEY-0123456789abcdefABCDEF-stays-home"
+OTHER_KEY = "sk-OTHER-never-given-0123456789abcdefghij"
+SVC = "api.rowansci.com"
+
+# What the jail's program does with its account: one request to its service with the key in its
+# documented header, one with the placeholder in a header and a query parameter that are not
+# where the service takes its key (left as they are); then it writes down everything it can see
+# of its environment and of the files of its home and working copy.
+KEY_CHECK = r'''
+import json, os, urllib.request
+key = os.environ.get("ROWAN_API_KEY", "")
+def ask(path, headers):
+    req = urllib.request.Request("https://api.rowansci.com" + path, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return json.loads(r.read())
+    except Exception as exc:
+        return {"failed": repr(exc)}
+said = {"key": key,
+        "first": ask("/user/me", {"X-API-Key": key}),
+        "stray": ask("/echo?q=" + key, {"X-Note": key}),
+        "env": dict(os.environ)}
+seen = {}
+for top in (os.environ["HOME"], os.getcwd()):
+    for d, _dirs, names in os.walk(top):
+        for n in names:
+            p = os.path.join(d, n)
+            try:
+                seen[p] = open(p, "rb").read().decode("utf-8", "replace")
+            except OSError:
+                pass
+said["files"] = seen
+open(os.path.join(os.environ["OUT"], "keys.json"), "w").write(json.dumps(said))
+open(os.path.join(os.environ["OUT"], "report.md"), "w").write("# Keys\n")
+'''
+
+# A runner that gives its program its own account's key under the account's variable and
+# writes it into a .env file of its home (as Hermes Agent's does).
+KEY_RUNNER = r'''
+from pathlib import Path
+from adapters._shared import model_env
+from harness.entries import accounts
+from harness.entries.contract import LaunchPlan, Outcome
+
+class _Runner:
+    def prepare(self, ctx):
+        saved = accounts.env_for(ctx.entry.manifest)
+        (Path(ctx.scratch) / ".svc").mkdir(parents=True, exist_ok=True)
+        (Path(ctx.scratch) / ".svc" / ".env").write_text(
+            "".join(f"{k}={v}\n" for k, v in sorted(saved.items())))
+        env = {**model_env.for_manifest(ctx), "OUT": str(ctx.outputs_dir),
+               "HOME": str(ctx.scratch), **saved}
+        return LaunchPlan(argv=("/usr/bin/python3", str(ctx.entry.source_dir / "echo_agent.py")),
+                          env=env, chdir=ctx.workspace, ro=(ctx.entry.source_dir,),
+                          rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch))
+
+    def interpret(self, ctx, returncode, outputs, problems):
+        if returncode == 0 and not problems:
+            return Outcome(status="completed", outputs=outputs)
+        return Outcome(status="failed", outputs=outputs, problems=problems,
+                       detail=f"exit {returncode}")
+
+RUNNER = _Runner()
+'''
+
+
+# The account's service: an HTTPS server on this computer's loopback answering as SVC with a
+# certificate of an authority of the test's own (which the KeyGate's own TLS client is pointed
+# at, as it is at this computer's authorities in a real run), recording what it is sent.
+class _Service:
+
+    def __init__(self, tmp_path: Path) -> None:
+        import ssl
+        from http.server import BaseHTTPRequestHandler
+
+        from cryptography.hazmat.primitives import serialization
+
+        from harness.entries import intercept
+
+        ca_key, ca_name, ca = intercept._authority()
+        self.ca = tmp_path / "svc-ca.pem"
+        self.ca.write_bytes(ca.public_bytes(serialization.Encoding.PEM))
+        pem = tmp_path / "svc.pem"
+        pem.write_bytes(intercept._leaf(ca_key, ca_name, SVC))
+        seen = self.seen = []
+
+        class H(BaseHTTPRequestHandler):
+            def do_GET(self):
+                seen.append({"path": self.path,
+                             "headers": {k.lower(): v for k, v in self.headers.items()}})
+                out = json.dumps({"key_ok": self.headers.get("X-API-Key") == KEY}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(out)))
+                self.end_headers()
+                self.wfile.write(out)
+
+            def log_message(self, *a):
+                pass
+
+        self.srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.load_cert_chain(pem)
+        self.srv.socket = ctx.wrap_socket(self.srv.socket, server_side=True)
+        self.port = self.srv.server_address[1]
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+
+    def close(self) -> None:
+        self.srv.shutdown()
+
+
+# The service stood up, the KeyGate's TLS client trusting its authority, the run's way out
+# reaching SVC at it, and the person's accounts as saved: the key of ``account`` (and another
+# account's, which is not given on a machine: Haskap does not stand in for its service).
+def _key_service(tmp_path, monkeypatch, account: str = "rowan") -> _Service:
+    from harness.entries import accounts, intercept, way_out
+
+    svc = _Service(tmp_path)
+    monkeypatch.setattr(intercept.KeyGate, "UPSTREAM_CAFILE", str(svc.ca))
+
+    class Gate(way_out.HostsGate):
+        def __init__(self, *a, **kw):
+            kw["resolve"] = lambda host, port: (("127.0.0.1", svc.port) if host == SVC
+                                                else (host, port))
+            super().__init__(*a, **kw)
+
+    monkeypatch.setattr(way_out, "HostsGate", Gate)
+    saved = {account: {"ROWAN_API_KEY": KEY}, "definite": {"DEFINITE_API_KEY": OTHER_KEY}}
+    monkeypatch.setattr(accounts, "_read", lambda: json.loads(json.dumps(saved)))
+    return svc
+
+
+# Returns: Every byte under ``root`` (the machine's folder there), its files' contents.
+def _machine_bytes(root: Path) -> bytes:
+    out = b""
+    for p in root.rglob("*"):
+        if p.is_file() and not p.is_symlink():
+            with contextlib.suppress(OSError):
+                out += p.read_bytes()
+    return out
+
+
+def _assert_stood_in(w, svc, events, said, outcome) -> None:
+    assert outcome.status == "completed", outcome
+    # The service got the real key, in its documented header, from here.
+    assert said["first"] == {"key_ok": True}, said
+    first = svc.seen[0]
+    assert first["path"] == "/user/me" and first["headers"]["x-api-key"] == KEY
+    # Its jail there held a placeholder of the key's shape, never the key; and the placeholder
+    # sent where the service does not take its key (another header, a query) stays as it is.
+    ph = said["key"]
+    assert ph and ph != KEY and len(ph) == len(KEY) and ph.startswith("rk-live-"), ph
+    stray = svc.seen[1]
+    assert stray["path"] == f"/echo?q={ph}" and stray["headers"]["x-note"] == ph
+    # Nowhere in its jail there: not its environment, not its home's or working copy's files.
+    blob = json.dumps(said)
+    assert KEY not in blob and OTHER_KEY not in blob
+    assert ph in said["env"].values()
+    # Its jail trusted the run's authority, bound in from here (no key with it).
+    from harness.entries import intercept
+
+    assert said["env"]["SSL_CERT_FILE"] == f"{intercept.KEYS_CA_INSIDE}/{intercept.BUNDLE}"
+    # Nothing sent to the machine, and nothing left there, holds either key.
+    sent = b"".join(w["transport"].sent)
+    assert KEY.encode() not in sent and OTHER_KEY.encode() not in sent
+    assert b"PRIVATE KEY" not in sent
+    left = _machine_bytes(w["root"])
+    assert KEY.encode() not in left and OTHER_KEY.encode() not in left
+    assert b"PRIVATE KEY" not in left
+    # Recorded: what was given of each account, and each request a key was put in.
+    given = [e for e in events if e.get("control") == "account_keys"]
+    rowan = next(e for e in given if e["account"] == "rowan")
+    assert rowan["given"] == ["ROWAN_API_KEY"] and rowan["hosts"] == [SVC]
+    other = next(e for e in given if e["account"] == "definite")
+    assert other["withheld"] == ["DEFINITE_API_KEY"] and "not given on a machine" in \
+        other["reason"]
+    used = [e for e in events if e.get("control") == "account_key"]
+    assert [(e["host"], e["method"], e["path"], e["status"], e["accounts"], e["where"])
+            for e in used] == [(SVC, "GET", "/user/me", 200, ["rowan"], ["header"])]
+
+
+# An entry's own account on a machine: its adapter gives its program the key under the
+# account's variable and writes it in a .env of its home; there both hold the placeholder.
+def test_an_entrys_own_account_key_is_put_in_its_requests_here(tmp_path, monkeypatch):
+    svc = _key_service(tmp_path, monkeypatch)
+    w, close = _world(tmp_path, monkeypatch, script=KEY_CHECK, accounts=["rowan", "definite"],
+                      network={"models": "proxy-only", "search": "none", "hosts": [SVC]})
+    (w["co"] / "adapters" / "echo_agent_adapter" / "runner.py").write_text(KEY_RUNNER)
+    try:
+        events = []
+        outcome = _run(w, on_event=events.append)
+        said = json.loads((w["run"] / "out" / "keys.json").read_text())
+    finally:
+        close()
+        svc.close()
+    _assert_stood_in(w, svc, events, said, outcome)
+    # Its .env there held the placeholder in the key's place, and the other key not at all.
+    (dotenv,) = [v for p, v in said["files"].items() if p.endswith("/.svc/.env")]
+    assert f"ROWAN_API_KEY={said['key']}\n" in dotenv and "DEFINITE_API_KEY=\n" in dotenv
+    # What came back here is what was there: the placeholder, never put back as the key.
+    assert (w["run"] / "scratch" / ".svc" / ".env").read_text() == dotenv
+
+
+# The host's runner for the pack: its program's environment as the broker gives it (the pack's
+# accounts are the broker's to give), its home the run's scratch.
+HOST_RUNNER = r'''
+from adapters._shared import model_env
+from harness.entries.contract import LaunchPlan, Outcome
+
+class _Runner:
+    def prepare(self, ctx):
+        env = {**model_env.for_manifest(ctx), "OUT": str(ctx.outputs_dir),
+               "HOME": str(ctx.scratch)}
+        return LaunchPlan(argv=("/usr/bin/python3", str(ctx.entry.source_dir / "echo_agent.py")),
+                          env=env, chdir=ctx.workspace, ro=(ctx.entry.source_dir,),
+                          rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch))
+
+    def interpret(self, ctx, returncode, outputs, problems):
+        if returncode == 0 and not problems:
+            return Outcome(status="completed", outputs=outputs)
+        return Outcome(status="failed", outputs=outputs, problems=problems,
+                       detail=f"exit {returncode}")
+
+RUNNER = _Runner()
+'''
+
+
+# Adds to ``w``'s checkout a host entry ("codex", running KEY_CHECK) and a skill pack on it with
+# the Rowan account (its service SVC its declared host), whose tools' .env is written by Haskap
+# (pack.accounts_env).
+def _add_key_pack(w) -> None:
+    from tests.entries.test_manifest_and_registry import COMMIT as C
+
+    co = w["co"]
+    host = co / "adapters" / "codex_adapter"
+    host.mkdir(parents=True)
+    (host / "manifest.yaml").write_text(yaml.safe_dump(_m(
+        id="codex", name="Codex", kind="host-agent", source={"path": "catalog_upstream/codex"},
+        compute={"local": True, "machine": True})))
+    (host / "runner.py").write_text(HOST_RUNNER)
+    src = co / "catalog_upstream" / "codex"
+    src.mkdir(parents=True)
+    (src / "echo_agent.py").write_text(KEY_CHECK)
+    upstream.write_record(src, repo="https://github.com/e/codex", commit=C, tag="v1",
+                          licence="MIT", imported="2026-11-13")
+    pack = co / "adapters" / "key_pack_adapter"
+    pack.mkdir(parents=True)
+    (pack / "manifest.yaml").write_text(yaml.safe_dump({
+        "schema": 1, "id": "key-pack", "name": "Key pack",
+        "summary": "Reaches a service with the person's key.", "outcome": "Use my service",
+        "kind": "skill-pack", "shelf": "research", "group": "answer",
+        "upstream": {"repo": "https://github.com/e/keypack", "commit": C, "tag": "v1",
+                     "licence": "MIT"},
+        "source": {"path": "catalog_upstream/key-pack"}, "install": {"method": "none"},
+        "pack": {"hosts": ["codex"], "accounts_env": ".svc/.env",
+                 "skills": [{"name": "svc", "path": "skills/svc", "risk": "R1"}]},
+        "accounts": ["rowan", "definite"],
+        "entry_points": [{"id": "use", "summary": "Uses the service.", "uses": "run",
+                          "inputs": [{"name": "task", "kind": "task"}],
+                          "outputs": [{"name": "report", "kind": "report",
+                                       "glob": "report.md"}]}],
+        "network": {"models": "proxy-only", "search": "none", "hosts": [SVC]},
+        "compute": {"local": True, "machine": True},
+        "controls": {"pause": "proxy-hold-and-stop", "resume": "restart", "search": "blocked",
+                     "risky_commands": "environment-shim", "result_checks": "by-output-kind",
+                     "approval": "settings-mode", "credit": "graph-node"},
+        "risk": {"tier": "R1", "reasons": ["It reaches its service with the person's key."]}}))
+    psrc = co / "catalog_upstream" / "key-pack"
+    (psrc / "skills" / "svc").mkdir(parents=True)
+    (psrc / "skills" / "svc" / "SKILL.md").write_text(
+        "---\nname: svc\ndescription: Uses the service.\n---\nCall the service.\n")
+    upstream.write_record(psrc, repo="https://github.com/e/keypack", commit=C, tag="v1",
+                          licence="MIT", imported="2026-11-13")
+    (co / "adapters" / "index.yaml").write_text(yaml.safe_dump(
+        {"entries": ["echo-agent", "codex", "key-pack"]}))
+
+
+# A skill pack's account on a machine: its host's jail there is given a placeholder for the key
+# (and its tools' .env, written by Haskap, holds the placeholder there), and the service at the
+# pack's declared host receives the real key, put in here.
+def test_a_skill_packs_account_key_is_put_in_its_requests_here(tmp_path, monkeypatch):
+    svc = _key_service(tmp_path, monkeypatch)
+    w, close = _world(tmp_path, monkeypatch)
+    _add_key_pack(w)
+    try:
+        events = []
+        args = {"proxy_state": w["state"], "proxy_port": w["port"], "provider": "openai",
+                "workspace": w["run"] / "ws", "outputs_dir": w["run"] / "out",
+                "scratch": w["run"] / "scratch", "inputs": {"task": w["task"]},
+                "connection": "api_key", "model": "gpt-x", "checker": _Checker(),
+                "broker_path": str(w["ptmp"] / broker.SOCKET_NAME), "tmp": w["ptmp"],
+                "base": w["co"], "machine": "m1", "on_event": events.append}
+        outcome = entry_run.run_entry("key-pack", "use", **args)
+        said = json.loads((w["run"] / "out" / "keys.json").read_text())
+    finally:
+        close()
+        svc.close()
+    _assert_stood_in(w, svc, events, said, outcome)
+    started = next(e for e in events if e["event"] == "adapter_started")
+    assert started["entry_id"] == "key-pack" and started.get("host") == "codex", started
+    # Its tools' .env there (written by Haskap) held the placeholder, and no other key.
+    (dotenv,) = [v for p, v in said["files"].items() if p.endswith("/.svc/.env")]
+    assert f"ROWAN_API_KEY={said['key']}\n" in dotenv and OTHER_KEY not in dotenv
+
+
+# What the jail's program does with an AWS account: presigns (SigV4, as botocore's
+# S3SigV4QueryAuth does, with no network) one URL over its host alone and one over its host and
+# an x-amz-meta-owner header whose value it writes nowhere, and writes both into its answer.
+PRESIGN = r'''
+import datetime, hashlib, hmac, os
+from urllib.parse import quote
+kid, secret = os.environ["AWS_ACCESS_KEY_ID"], os.environ["AWS_SECRET_ACCESS_KEY"]
+host = "examplebucket.s3.eu-west-1.amazonaws.com"
+now = datetime.datetime.now(datetime.UTC)
+when, day = now.strftime("%Y%m%dT%H%M%SZ"), now.strftime("%Y%m%d")
+def mac(k, m):
+    return hmac.new(k, m.encode(), hashlib.sha256).digest()
+def presign(method, path, heads):
+    signed = ";".join(sorted(["host", *heads]))
+    q = {"X-Amz-Algorithm": "AWS4-HMAC-SHA256",
+         "X-Amz-Credential": f"{kid}/{day}/eu-west-1/s3/aws4_request", "X-Amz-Date": when,
+         "X-Amz-Expires": "900", "X-Amz-SignedHeaders": signed}
+    query = "&".join(f"{quote(k, safe='-_.~')}={quote(v, safe='-_.~')}"
+                     for k, v in sorted(q.items()))
+    all_heads = {"host": host, **heads}
+    canon = "\n".join([method, path, query,
+                       "".join(f"{k}:{all_heads[k]}\n" for k in sorted(all_heads)), signed,
+                       "UNSIGNED-PAYLOAD"])
+    scope = f"{day}/eu-west-1/s3/aws4_request"
+    sts = "\n".join(["AWS4-HMAC-SHA256", when, scope,
+                     hashlib.sha256(canon.encode()).hexdigest()])
+    k = mac(mac(mac(mac(("AWS4" + secret).encode(), day), "eu-west-1"), "s3"), "aws4_request")
+    sig = hmac.new(k, sts.encode(), hashlib.sha256).hexdigest()
+    return f"https://{host}{path}?{query}&X-Amz-Signature={sig}"
+out = os.environ["OUT"]
+open(os.path.join(out, "report.md"), "w").write(
+    "Get: " + presign("GET", "/reports/r.csv", {}) + "\n"
+    "Put: " + presign("PUT", "/in/private-name.bin", {"x-amz-meta-owner": "nobody-said"})
+    + "\n")
+'''
+
+
+# On a machine, a presigned URL its jail made with the placeholder is signed again as what it
+# wrote comes back here, and one signed over a header whose value nothing it wrote gives is left
+# as it is and said in the run's outcome (its problems) and its events: the URL's host, file and
+# that header's name, never its path or query (LocalTransport: the machine's whole path).
+def test_a_presigned_url_that_cannot_be_signed_again_is_said_in_the_outcome(tmp_path,
+                                                                           monkeypatch):
+    from harness.entries import accounts, key_sign
+
+    aws_id, aws_secret = "AKIAEXAMPLE0123456789", "awsREALsecret/0123456789abcdefABCDEF0123"
+    saved = {"aws-sagemaker": {"AWS_ACCESS_KEY_ID": aws_id, "AWS_SECRET_ACCESS_KEY": aws_secret}}
+    monkeypatch.setattr(accounts, "_read", lambda: json.loads(json.dumps(saved)))
+    w, close = _world(tmp_path, monkeypatch, script=PRESIGN, accounts=["aws-sagemaker"])
+    (w["co"] / "adapters" / "echo_agent_adapter" / "runner.py").write_text(KEY_RUNNER)
+    try:
+        events = []
+        outcome = _run(w, on_event=events.append)
+    finally:
+        close()
+    report = (w["run"] / "out" / "report.md").read_text()
+    get, put = (line.split(": ", 1)[1] for line in report.splitlines())
+    # The GET's signature is the real secret's now (checked as the gate checks one).
+    q = dict(p.split("=", 1) for p in get.split("?", 1)[1].split("&"))
+    from urllib.parse import unquote
+
+    scope = unquote(q["X-Amz-Credential"]).split("/")
+    target = get.split("examplebucket.s3.eu-west-1.amazonaws.com", 1)[1]
+    assert key_sign._sigv4_signature(
+        aws_secret, scope, ["host"], "GET", target,
+        [("host", "examplebucket.s3.eu-west-1.amazonaws.com")], b"", when=q["X-Amz-Date"],
+        payload="UNSIGNED-PAYLOAD", presigned=True) == q["X-Amz-Signature"]
+    assert aws_secret not in report
+    # The PUT is left as the machine wrote it, and said.
+    assert "x-amz-meta-owner" in put
+    (problem,) = [p for p in outcome.problems if "presigned URL" in p]
+    assert "examplebucket.s3.eu-west-1.amazonaws.com" in problem
+    assert "x-amz-meta-owner" in problem and "report.md" in problem
+    assert "private-name" not in problem and "X-Amz" not in problem
+    (left,) = [e for e in events if e.get("control") == "presigned_left"]
+    assert left["headers"] == ["x-amz-meta-owner"] and left["accounts"] == ["aws-sagemaker"]
+    finished = next(e for e in events if e["event"] == "adapter_finished")
+    assert problem in finished["problems"]
+    signed = [e for e in events if e.get("control") == "account_key"]
+    assert [(e["method"], e["path"]) for e in signed] == [("GET", "/reports/r.csv")]
+
+
+# An entry point exposing a port of its jail to this computer (ZAP's proxy for the person's own
+# browser), on a machine: its program serves on the jail's loopback there, and a client here
+# reaches it at the address the run listens at on this computer's loopback, each connection
+# carried to the machine through one of the connections the jail's bridge keeps open home
+# through its tunnel (preview_bridge.py --dial; inbound.serve_machine_bridge), every one
+# recorded (LocalTransport: the machine's whole path).
+EXPOSE_SERVER = r'''
+import os
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+class H(BaseHTTPRequestHandler):
+    def do_GET(self):
+        body = ("served on the machine at " + self.path).encode()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *a):
+        pass
+
+srv = HTTPServer(("127.0.0.1", 8090), H)
+srv.timeout = 120
+for _ in range(3):
+    srv.handle_request()
+open(os.path.join(os.environ["OUT"], "report.md"), "w").write("# Served\n")
+'''
+
+EXPOSE_RUNNER = r'''
+from adapters._shared import model_env
+from harness.entries.contract import LaunchPlan, Outcome
+
+class _Runner:
+    def prepare(self, ctx):
+        env = {**model_env.for_manifest(ctx), "OUT": str(ctx.outputs_dir),
+               "HOME": str(ctx.scratch)}
+        return LaunchPlan(argv=("/usr/bin/python3", str(ctx.entry.source_dir / "echo_agent.py")),
+                          env=env, chdir=ctx.workspace, ro=(ctx.entry.source_dir,),
+                          rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch), exposed_port=8090)
+
+    def interpret(self, ctx, returncode, outputs, problems):
+        if returncode == 0 and not problems:
+            return Outcome(status="completed", outputs=outputs)
+        return Outcome(status="failed", outputs=outputs, problems=problems,
+                       detail=f"exit {returncode}")
+
+RUNNER = _Runner()
+'''
+
+
+def test_an_exposed_port_is_carried_to_its_jail_on_a_machine(tmp_path, monkeypatch):
+    import http.client
+
+    point = {"id": "run", "argv": ["echo-agent"], "exposes": True,
+             "inputs": [{"name": "task", "kind": "task"}],
+             "outputs": [{"name": "report", "kind": "report", "glob": "report.md"}]}
+    w, close = _world(tmp_path, monkeypatch, script=EXPOSE_SERVER, entry_points=[point],
+                      sandbox={"preview": True})
+    (w["co"] / "adapters" / "echo_agent_adapter" / "runner.py").write_text(EXPOSE_RUNNER)
+    got: list = []
+    events: list = []
+
+    def fetch(host: str, port: int) -> None:
+        deadline = time.monotonic() + 90
+        n = 0
+        while n < 3 and time.monotonic() < deadline:
+            try:
+                c = http.client.HTTPConnection(host, port, timeout=30)
+                c.request("GET", f"/page-{n}")
+                r = c.getresponse()
+                got.append((r.status, r.read()))
+                c.close()
+                n += 1
+            except (OSError, http.client.HTTPException):
+                time.sleep(0.5)
+
+    def on_event(e: dict) -> None:
+        events.append(e)
+        if e.get("control") == "exposed_port":
+            threading.Thread(target=fetch, args=(e["host"], e["port"]), daemon=True).start()
+
+    try:
+        outcome = _run(w, on_event=on_event)
+    finally:
+        close()
+    assert outcome.status == "completed", (outcome.detail, got)
+    assert got == [(200, f"served on the machine at /page-{n}".encode()) for n in range(3)], got
+    (exposed,) = [e for e in events if e.get("control") == "exposed_port"]
+    assert exposed["host"] == "127.0.0.1" and exposed["inside"] == 8090
+    assert "on the machine" in exposed["reason"]
+    assert sum(e.get("control") == "exposed_connection" for e in events) >= 3
+    # (Its listener here closed with the run.)
+    with pytest.raises(OSError):
+        socket.create_connection((exposed["host"], exposed["port"]), timeout=5).close()
+
+
+# A run's live preview on a machine (manifest sandbox.preview): its program serves a page on the
+# jail's loopback there; the run's page here lists that port (its step's preview folder here,
+# said from the bridge there) and opens it on the same port of this computer for the browser
+# holding its cookie, each connection carried to the machine through one of the connections
+# the jail's bridge keeps open home through its tunnel (preview_bridge.py --dial;
+# inbound.serve_machine_bridge); a browser without the cookie is refused here. Gone with the
+# run (LocalTransport: the machine's whole path).
+PREVIEW_SERVER = r"""
+import os
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+class H(BaseHTTPRequestHandler):
+    def do_GET(self):
+        body = ("the preview on the machine at " + self.path).encode()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *a):
+        pass
+
+srv = HTTPServer(("127.0.0.1", PORT_HERE), H)
+srv.timeout = 120
+for _ in range(3):
+    srv.handle_request()
+open(os.path.join(os.environ["OUT"], "report.md"), "w").write("# Previewed\n")
+"""
+
+
+def test_a_live_preview_of_a_run_on_a_machine_is_opened_here(tmp_path, monkeypatch):
+    import http.client
+
+    from harness.ui import previews
+
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    w, close = _world(tmp_path, monkeypatch,
+                      script=PREVIEW_SERVER.replace("PORT_HERE", str(port)),
+                      sandbox={"preview": True})
+    run = w["run"]
+    scratch = run / "host" / "nodes" / "preview-1" / "scratch"
+    got: list = []
+    seen: dict = {}
+
+    def ask(path: str, cookie: str = ""):
+        c = http.client.HTTPConnection("127.0.0.1", port, timeout=30)
+        c.request("GET", path, headers={"Cookie": cookie} if cookie else {})
+        r = c.getresponse()
+        out = (r.status, dict(r.getheaders()), r.read())
+        c.close()
+        return out
+
+    def browse() -> None:
+        deadline = time.monotonic() + 90
+        while time.monotonic() < deadline:
+            listed = previews.of_run(run)
+            if listed:
+                seen["listed"] = listed
+                break
+            time.sleep(0.3)
+        else:
+            return
+        status, opened = previews.open_preview(run, "preview-1", port)
+        seen["opened"] = status
+        token = opened["url"].split(previews.QUERY + "=", 1)[1]
+        seen["refused"] = ask("/page-0")[0]
+        status, headers, _ = ask(f"/page-0?{previews.QUERY}={token}")
+        seen["redirect"] = (status, headers.get("Location"))
+        cookie = headers["Set-Cookie"].split(";", 1)[0]
+        for n in range(3):
+            status, _, body = ask(f"/page-{n}", cookie)
+            got.append((status, body))
+
+    threading.Thread(target=browse, daemon=True).start()
+    try:
+        outcome = _run(w, scratch=scratch)
+    finally:
+        close()
+        previews.close_preview(port)
+    assert outcome.status == "completed", (outcome.detail, seen, got)
+    assert seen["listed"] == [{"step": "preview-1", "port": port, "open": False,
+                               "url": f"http://localhost:{port}/"}], seen
+    assert seen["opened"] == 200 and seen["refused"] == 403
+    assert seen["redirect"] == (302, "/page-0")
+    assert got == [(200, f"the preview on the machine at /page-{n}".encode())
+                   for n in range(3)], got
+    # (Its bridge here was taken away with the run: nothing is listed, nothing is served.)
+    assert previews.of_run(run) == []
+    assert not (scratch / previews.DIR / "bridge.sock").exists()

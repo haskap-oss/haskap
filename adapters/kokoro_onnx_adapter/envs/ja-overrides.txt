@@ -1,0 +1,6 @@
+# adapters/kokoro_onnx_adapter/envs/ja-overrides.txt
+# Purpose: The ja layer's dependencies published only as source, kept out of its wheel lock and
+#   built at install instead (ja.builds): misaki's pyopenjtalk and unidic.
+# Used by: ja.in's compile command (--overrides ja-overrides.txt).
+pyopenjtalk ; sys_platform == 'never'
+unidic ; sys_platform == 'never'

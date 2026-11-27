@@ -54,6 +54,14 @@ dependencies = [
     # Haskap keeps in SQLite. Its pinned source is system_upstream/langmem (0.0.30). Its model
     # calls go through the conversation's own connection; it is given no provider of its own.
     "langmem==0.0.30",
+    # The way out's MX look-ups for an entry's mail checks (harness.entries.way_out
+    # mx_records: lychee's --include-mail). Already in the lock through the SDK; declared
+    # because Haskap imports it.
+    "dnspython==2.9.2",
+    # HTTP/2 through the KeyGate for a machine's run (harness.entries.key_h2: gRPC clients' keys
+    # put in their metadata here). Already in the lock through httpx; declared because Haskap
+    # imports it.
+    "h2==4.4.1",
 ]
 
 [project.optional-dependencies]

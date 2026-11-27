@@ -64,9 +64,11 @@ class ScriptedChat(BaseHTTPRequestHandler):
         ScriptedChat.seen.append({"path": self.path, "auth": self.headers.get("Authorization"),
                                   "body": body})
         steps = ScriptedChat.steps
-        step = steps[min(n, len(steps) - 1)] if body.get("tools") else None
-        if step is None:
-            delta, finish = {"role": "assistant", "content": "Done."}, "stop"
+        # (A function of the request picks each conversation's own step; a text is an answer.)
+        step = (steps(body) if callable(steps) else
+                steps[min(n, len(steps) - 1)] if body.get("tools") else None)
+        if step is None or isinstance(step, str):
+            delta, finish = {"role": "assistant", "content": step or "Done."}, "stop"
         else:
             name, args = step
             delta = {"role": "assistant", "tool_calls": [{
@@ -263,6 +265,35 @@ def test_its_plugin_fails_closed_without_a_safety_check(tmp_path):
     assert c == {"allowed": False, "reason": "said so"}
     assert d == {"allowed": True, "reason": "said so"}
     assert cmd == "ls" and none is None
+
+
+# Every shell OpenCode starts is checked in the shell hook too (its terminal's `!` shell mode
+# never passes the tool hook): one the tool hook allowed starts unchanged and is not asked
+# about twice; any other is asked about, and a refused one only says so and fails.
+@pytest.mark.skipif(_node() is None, reason="no Node to load the plugin module with")
+def test_every_shell_it_starts_is_checked_once(tmp_path):
+    script = tmp_path / "shell.mjs"
+    script.write_text(
+        f"import {{ checkShell }} from {json.dumps(str(PLUGIN))}\n"
+        "import { execFileSync } from 'node:child_process'\n"
+        "const seen = []\n"
+        "const ask = async (c) => { seen.push(c); return c.startsWith('rm') ? "
+        "{ allowed: false, reason: \"it's destructive\" } : { allowed: true, reason: 'ok' } }\n"
+        "const allowed = new Set(['ls -la'])\n"
+        "const a = await checkShell({ command: 'ls -la', cwd: '/' }, allowed, ask)\n"
+        "const b = await checkShell({ command: 'rm -rf /tmp/x', cwd: '/' }, allowed, ask)\n"
+        "const c = await checkShell({ command: 'echo hi', cwd: '/' }, allowed, ask)\n"
+        "let out = ''\n"
+        "try { execFileSync('/bin/sh', ['-c', b.command], { stdio: 'pipe' }) }\n"
+        "catch (e) { out = String(e.stderr) + '|' + e.status }\n"
+        "console.log(JSON.stringify({ a: a.command, c: c.command, seen, out, "
+        "left: [...allowed] }))\n")
+    got = json.loads(subprocess.run([_node(), str(script)], capture_output=True, text=True,
+                                    timeout=60, check=True).stdout)
+    assert got["a"] == "ls -la" and got["c"] == "echo hi" and got["left"] == []
+    assert got["seen"] == ["rm -rf /tmp/x", "echo hi"]
+    assert got["out"] == ("Haskap's safety check did not allow this command: it's destructive"
+                          "\n|126")
 
 
 def _installed():

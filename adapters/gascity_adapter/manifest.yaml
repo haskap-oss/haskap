@@ -20,15 +20,25 @@
 #   dolt   Dolt v2.7.3 (Apache-2.0), DoltHub's own release build (the release asset's
 #          published sha256 digest); Gas City needs >= 2.1.0.
 #   tmux, jq, lsof and the libraries they need that a computer without them may lack
-#          (libevent-core, libjemalloc2, libjq1, libonig5, liblsof0, libtirpc3t64): Ubuntu
-#          26.04's own packages (.deb), their data unpacked into the installation (their
-#          control files and scripts are never read or run). tmux ISC, libevent BSD-3-Clause,
+#          (libevent-core, libjemalloc2, libjq1, libonig5, liblsof0, libtirpc3t64): Debian 13
+#          (trixie)'s own packages (.deb), built for glibc 2.41 (their programs and libraries
+#          need at most GLIBC_2.39, so they run on Debian 13, Ubuntu 24.04 and later), their
+#          data unpacked into the installation (their control files and scripts are never read
+#          or run): tmux 3.5a-3, jq and libjq1 1.7.1-6+deb13u4, libonig5 6.9.9-1+b1, lsof and
+#          liblsof0 4.99.4+dfsg-2, libtirpc3t64 1.3.6+ds-1, libevent-core-2.1-7t64
+#          2.1.13-stable-1~deb13u1, libjemalloc2 5.3.0-3. tmux ISC, libevent BSD-3-Clause,
 #          jemalloc BSD-2-Clause, jq and libjq MIT, Oniguruma BSD-2-Clause, lsof its own
-#          permissive licence, libtirpc BSD-3-Clause. Each sha256 and size is the archive's,
-#          from the Packages index of resolute(-updates) main (ports for arm64), each index
-#          checked against InRelease, whose signature (Ubuntu Archive Automatic Signing Key
-#          2018) was verified on 2026-11-19. A computer's own tmux, jq and lsof, when it has
-#          all three, are used instead.
+#          permissive licence, libtirpc BSD-3-Clause. Each from snapshot.debian.org at the one
+#          snapshot 20261122T203011Z, its sha256 and size from that snapshot's trixie main
+#          Packages index for the platform (amd64 sha256 be3d7d96a040eda0505c1808cccc67f1
+#          83bbc05dff0842c50f88e6c396557412, arm64 5b9a010e6730e4019e90fcb81c92ad59f0619558
+#          90d691b7d111637d3f8d3dab), each index checked against the snapshot's InRelease
+#          (sha256 bfacad4ca61899ce20d4a0d439f29339f66541561b67506364efb88e27dee870), whose
+#          signatures (Debian Archive Automatic Signing Keys 12/bookworm and 13/trixie, Debian
+#          Stable Release Key 13/trixie) gpgv verified against the snapshot's own
+#          debian-archive-keyring 2025.1 on 2026-11-27. A computer's own tmux, jq and lsof, when
+#          it has all three, are used instead; on a machine that is decided there, as the city
+#          starts (runner.tools).
 schema: 1
 id: gascity
 name: Gas City
@@ -52,7 +62,7 @@ source:
 install:
   # Linux only so far: Gas City, beads and Dolt all publish macOS builds of this version (their
   # checksums files cover them), but the city needs flock, and tmux, jq and lsof are pinned here
-  # as Ubuntu packages, so a Mac would have to bring all four itself.
+  # as Debian packages, so a Mac would have to bring all four itself.
   method: release
   release:
     linux-x64:
@@ -84,51 +94,51 @@ install:
         to: dolt
         strip: 1
         size: 44108427
-      - url: https://archive.ubuntu.com/ubuntu/pool/main/t/tmux/tmux_3.6a-2ubuntu0.2_amd64.deb
-        sha256: 59190339beb7b7327384a4258b8d40aded25eee8a876207b8d6ddd8fe9e28e71
+      - url: https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/t/tmux/tmux_3.5a-3_amd64.deb
+        sha256: e6b6aa51780044e2c4a0e618c33f832b70ec80caa30303e6c254a0c851b5af78
         unpack: deb
         to: tools
-        size: 517156
-      - url: https://archive.ubuntu.com/ubuntu/pool/main/libe/libevent/libevent-core-2.1-7t64_2.1.12-stable-10ubuntu0.2_amd64.deb
-        sha256: 234686b4ff695c2a1c937282ef4e8e2e37abef8a064dfa8a6eaa365ab6a45400
+        size: 490296
+      - url: https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libe/libevent/libevent-core-2.1-7t64_2.1.13-stable-1~deb13u1_amd64.deb
+        sha256: faa7d20cc8fa05ac3b0497065fa60bc920eacd3711ff039649d43a7aa34421ce
         unpack: deb
         to: tools
-        size: 92624
-      - url: https://archive.ubuntu.com/ubuntu/pool/main/j/jemalloc/libjemalloc2_5.3.0-4_amd64.deb
-        sha256: df00a1d37c735bfb1830418efb721c2c0b79cd0a735c3d35e4015eb6a4d2683d
+        size: 132868
+      - url: https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/j/jemalloc/libjemalloc2_5.3.0-3_amd64.deb
+        sha256: e7d64919e620e8ea46960104efe1e9c977d751e5b610a5d89b0b51aeae9530d7
         unpack: deb
         to: tools
-        size: 263476
-      - url: https://archive.ubuntu.com/ubuntu/pool/main/j/jq/jq_1.8.1-4ubuntu2_amd64.deb
-        sha256: bb7f69de12414f6e52eea1da952ed7226b8e3fd9db74f93bb8ea3f2f39f4836f
+        size: 274324
+      - url: https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/j/jq/jq_1.7.1-6+deb13u4_amd64.deb
+        sha256: 7350392f700e20e46b7ae174a57f54e4ea106dd559753646d629b4e618bf2bff
         unpack: deb
         to: tools
-        size: 72432
-      - url: https://archive.ubuntu.com/ubuntu/pool/main/j/jq/libjq1_1.8.1-4ubuntu2_amd64.deb
-        sha256: 3ced45ef4154cce59ce9fc74cc606b7361fa1b2f088b31a903d54fbcee75cb43
+        size: 78900
+      - url: https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/j/jq/libjq1_1.7.1-6+deb13u4_amd64.deb
+        sha256: 70bb2cbd66d5ada4349067ae9f61d0560b3b359d4203f2c051ca5773153ae0ba
         unpack: deb
         to: tools
-        size: 146208
-      - url: https://archive.ubuntu.com/ubuntu/pool/main/libo/libonig/libonig5_6.9.10-1build1_amd64.deb
-        sha256: 050ad79c8c02956d896407ff66fddcb24e114b307cde196a0226697cf643ef88
+        size: 167808
+      - url: https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libo/libonig/libonig5_6.9.9-1+b1_amd64.deb
+        sha256: 3abee130696244050500bcc7870e3b4cb82ddd87149ece3fd55010c3d4e1d18c
         unpack: deb
         to: tools
-        size: 174350
-      - url: https://archive.ubuntu.com/ubuntu/pool/main/l/lsof/lsof_4.99.4+dfsg-2build2_amd64.deb
-        sha256: 4f61cd2ad30fc73f53d66d769395d343c268a526f7901e14ae69f530b468435b
+        size: 189396
+      - url: https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/l/lsof/lsof_4.99.4+dfsg-2_amd64.deb
+        sha256: 76ca9b82da6d5dabd66609937675768a593c20c5e544171a2d9544060a1780b7
         unpack: deb
         to: tools
-        size: 238920
-      - url: https://archive.ubuntu.com/ubuntu/pool/main/l/lsof/liblsof0_4.99.4+dfsg-2build2_amd64.deb
-        sha256: 86ba7fb7ceee83651a60616891b5a216c5c62631d4b3d482f63a0fc9cc0f7be7
+        size: 315732
+      - url: https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/l/lsof/liblsof0_4.99.4+dfsg-2_amd64.deb
+        sha256: 9d21722d696fb8c7fd92f389ab84f0919455c77ea736c6f43d8e98b6751cca5a
         unpack: deb
         to: tools
-        size: 56480
-      - url: https://archive.ubuntu.com/ubuntu/pool/main/libt/libtirpc/libtirpc3t64_1.3.7-0.1_amd64.deb
-        sha256: a6c68bbbcbaf2941aee004e581289958c690d17b867be510940a82df2a5572c1
+        size: 133732
+      - url: https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libt/libtirpc/libtirpc3t64_1.3.6+ds-1_amd64.deb
+        sha256: ef4536c09bf5063554310e22d586ae90990100ba66d2fe7c35660e9e658913b6
         unpack: deb
         to: tools
-        size: 80910
+        size: 83300
     linux-arm64:
       - url: https://github.com/gastownhall/beads/releases/download/v1.3.2/beads_1.3.2_linux_arm64.tar.gz
         sha256: 39b34a1246b7216031a98ae838c785a7dbba29cf9f50f109114ac462a4b85e7c
@@ -142,51 +152,51 @@ install:
         to: dolt
         strip: 1
         size: 40829258
-      - url: https://ports.ubuntu.com/ubuntu-ports/pool/main/t/tmux/tmux_3.6a-2ubuntu0.2_arm64.deb
-        sha256: cf986eeafe31091a89009929450d526469b7ecea5a8a7bc251983cee02698884
+      - url: https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/t/tmux/tmux_3.5a-3_arm64.deb
+        sha256: 835d23b320f5d0457f7a695d90d1c5cca5c2b4a6481fa28b06ad14b18dcabff2
         unpack: deb
         to: tools
-        size: 497174
-      - url: https://ports.ubuntu.com/ubuntu-ports/pool/main/libe/libevent/libevent-core-2.1-7t64_2.1.12-stable-10ubuntu0.2_arm64.deb
-        sha256: b592fc20f7db7e9ec4a3b1648a2c8cf43e87bb8656b23bbc82532b808d4b8a1b
+        size: 454600
+      - url: https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libe/libevent/libevent-core-2.1-7t64_2.1.13-stable-1~deb13u1_arm64.deb
+        sha256: 6e278da8ab4c1b4e15689483a0727f76146d7b9d9b11df4cd53f90034a649517
         unpack: deb
         to: tools
-        size: 90494
-      - url: https://ports.ubuntu.com/ubuntu-ports/pool/main/j/jemalloc/libjemalloc2_5.3.0-4_arm64.deb
-        sha256: 393bc51bf9d4c527abb95a0f50280b63f4882374b52d6cf261267f7ebb43d232
+        size: 126560
+      - url: https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/j/jemalloc/libjemalloc2_5.3.0-3_arm64.deb
+        sha256: 437c48a6d591579bc812fc583ff0f28ac34a7d5c36b7d4e9f4f8809650430f3e
         unpack: deb
         to: tools
-        size: 204790
-      - url: https://ports.ubuntu.com/ubuntu-ports/pool/main/j/jq/jq_1.8.1-4ubuntu2_arm64.deb
-        sha256: cce43b39016580187284dbff0f2c0843225772e31ec30b039dd46f7b9231c781
+        size: 216460
+      - url: https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/j/jq/jq_1.7.1-6+deb13u4_arm64.deb
+        sha256: 5d77ae282441d3ef0560141d55b4ac562d2cba7a873eb9ad7572ccfe69471ebf
         unpack: deb
         to: tools
-        size: 72216
-      - url: https://ports.ubuntu.com/ubuntu-ports/pool/main/j/jq/libjq1_1.8.1-4ubuntu2_arm64.deb
-        sha256: 4d497013ca8167da61c173c60ced41ac1a190b776b637a1dd051d00dcce10142
+        size: 78424
+      - url: https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/j/jq/libjq1_1.7.1-6+deb13u4_arm64.deb
+        sha256: 400a7367f8acf48d48776a877a8d08b237804546ab598affd0fe15e6e7ab84e5
         unpack: deb
         to: tools
-        size: 140486
-      - url: https://ports.ubuntu.com/ubuntu-ports/pool/main/libo/libonig/libonig5_6.9.10-1build1_arm64.deb
-        sha256: ccd57631285e57e0a509d3177153288689770ff65fdf16f3086eac8c799aa637
+        size: 151980
+      - url: https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libo/libonig/libonig5_6.9.9-1+b1_arm64.deb
+        sha256: 137e708575c0622d347815d19cb471a107546b16e9602805ee27afad7bba107f
         unpack: deb
         to: tools
-        size: 170694
-      - url: https://ports.ubuntu.com/ubuntu-ports/pool/main/l/lsof/lsof_4.99.4+dfsg-2build2_arm64.deb
-        sha256: 4da1191fa535da37635ad7961ab23c232a5f41e1d7884c3d8b33addbc2495009
+        size: 180512
+      - url: https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/l/lsof/lsof_4.99.4+dfsg-2_arm64.deb
+        sha256: c15929d5a0263ca10659f6549d9f1037e2d62871837a1819b0d26db0e6807706
         unpack: deb
         to: tools
-        size: 235888
-      - url: https://ports.ubuntu.com/ubuntu-ports/pool/main/l/lsof/liblsof0_4.99.4+dfsg-2build2_arm64.deb
-        sha256: f4ddcd4cc990b72604f71d5da18d44358a9c997a3625528535b22e03894cf1ec
+        size: 306172
+      - url: https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/l/lsof/liblsof0_4.99.4+dfsg-2_arm64.deb
+        sha256: a1ab035a948e010207680635ad7fedfb27cd69a43ab53bd5a4d647775bdf3020
         unpack: deb
         to: tools
-        size: 54540
-      - url: https://ports.ubuntu.com/ubuntu-ports/pool/main/libt/libtirpc/libtirpc3t64_1.3.7-0.1_arm64.deb
-        sha256: 7979a282196e6ad1be6a1a63fde1b693b9e906ae04c45254a43c65b5f34409aa
+        size: 127540
+      - url: https://snapshot.debian.org/archive/debian/20261122T203011Z/pool/main/libt/libtirpc/libtirpc3t64_1.3.6+ds-1_arm64.deb
+        sha256: ae390ce96435829f0d5252305fb9b22001f5bcc85477e452373ddb2a4fa4dbc1
         unpack: deb
         to: tools
-        size: 80706
+        size: 79084
 entry_points:
   - id: collaborate
     summary: >-
@@ -210,8 +220,9 @@ entry_points:
       - {name: record, kind: data, glob: collaborate.json}
     timeout_s: 5400
 # The agents it starts: Claude Code, Gas City's default provider; on the ChatGPT plan the
-# plan's own client, Codex, whose terminal Gas City drives (runner.py).
-agents: [claude-code, codex]
+# plan's own client, Codex, whose terminal Gas City drives; or Gemini CLI, OpenCode, pi, GitHub
+# Copilot CLI or Kimi CLI, when a task names it (runner.py).
+agents: [claude-code, codex, gemini-cli, opencode, pi, copilot-cli, kimi-cli]
 models:
   # Its agents' protocols: Claude Code's Messages, or Codex's Responses API on a connection
   # that serves them (adapters/_shared/host_agents.py chooses).
@@ -235,12 +246,17 @@ models:
 network:
   models: proxy-only
   search: none
+  # A hosted Claude Code's project MCP servers by https off this computer (the working copy's
+  # .mcp.json): exactly their hosts, port 443, through its one way out, recorded with the run
+  # (host_agents.Hosted.hosts).
+  input_hosts: true
 sandbox:
   workspace: rw
   # Claude Code's own sign-in, for its agents on the Claude plan.
   signin: claude-code
-  # Gas City drives every agent in a tmux pane: Claude Code, or Codex's terminal.
-  terminal_agents: [claude-code, codex]
+  # Gas City drives every agent in a tmux pane: Claude Code, or the terminal of Codex, Gemini
+  # CLI, OpenCode, pi, GitHub Copilot CLI or Kimi CLI.
+  terminal_agents: [claude-code, codex, gemini-cli, opencode, pi, copilot-cli, kimi-cli]
 compute:
   local: true
   machine: true
@@ -277,19 +293,6 @@ tests:
 # The cells it does not support, on purpose (tests/entries/test_contract.py): its Claude
 # Code agents on the Claude plan, as Claude Code's own; its Codex terminals on the ChatGPT
 # plan, whose checked shell is given only on this computer so far.
-exceptions:
-  - connection: claude_sub
-    compute: [machine]
-    reason: >-
-      Claude Code on the Claude plan uses Claude Code's own sign-in, and the plan's
-      rules let only that program on this computer hold it, so it never goes to a
-      machine. Use the Claude plan here, or another connection on a machine.
-  - connection: chatgpt_sub
-    compute: [machine]
-    reason: >-
-      On the ChatGPT plan its agents are Codex's terminal, and Haskap checks the commands
-      that terminal runs through a login shell of its own, which it gives only on this
-      computer so far. Use the ChatGPT plan here, or another connection on a machine.
 # Its own steps, from Gas City's docs (docs/getting-started/coming-from-gastown.md: the
 # Mayor files work and dispatches it to polecats, the Refinery merges; docs/guides/
 # gastown-config-recipes.md) and its Gastown pack as the pinned gc bundles it (agents/mayor,
@@ -372,8 +375,14 @@ graph:
     - {from: tests, to: polecat-2, back: true, label: "Tests fail"}
 # A note while it runs cannot reach its agents on the Claude plan (harness.entries.injection).
 injection:
-  exceptions:
-    - connection: claude_sub
-      reason: >-
-        On the Claude plan its Claude Code agents use their own sign-in, not Haskap's proxy,
-        and a note through their hooks is not delivered or tested yet.
+  inside:
+    # On the Claude plan its Claude Code agents use their own sign-in, not Haskap's proxy: a
+    # note reaches them with the answer of their next command's check (their PreToolUse hook
+    # gives it to the model, adapters/_shared/host_agents.py HASKAP_HOOK_NOTES).
+    - id: before-command
+      at: hook
+      event: PreToolUse
+      tools: [Bash]
+      step: polecat-1
+      label: Before its agent's next command
+      carries: [note]

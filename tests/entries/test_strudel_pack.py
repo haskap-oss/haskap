@@ -40,7 +40,7 @@ def test_it_is_a_sound_pack_of_the_pinned_packages():
     assert m.upstream.licence == "AGPL-3.0-or-later" and e.source_refusal() == ""
     assert (e.source_dir / "LICENSE").read_text().lstrip().startswith(
         "GNU AFFERO GENERAL PUBLIC LICENSE")
-    assert packs.problems(e) == [] and list(m.pack.hosts) == ["claude-code", "codex"]
+    assert packs.problems(e) == [] and list(m.pack.hosts) == ["claude-code", "codex", "opencode"]
     assert m.install.method == "npm-ci" and m.compute.machine is True
     assert set(m.pack.tools) == {"node", "chromium"} and m.pack.env == {}
     assert m.pack.workdir.links == {"node_modules": "node_modules"}

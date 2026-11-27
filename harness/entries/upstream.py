@@ -20,7 +20,7 @@
 # A vendor with no licensed repository at all (Google's Android SDK: programs published
 # only as downloads, under the vendor's own terms) has a "vendor terms" record instead
 # (VENDOR_TERMS, only in nonfree_upstream/): the terms' URL, how the terms' text is taken from
-# that page (``extract``: the page whole, or the text of one XML element), the sha256 of that
+# that page (``extract``: the page whole, or the text of one XML or HTML element), the sha256 of that
 # text and the date the vendor gives it, and no commit. Its folder holds that text alone
 # (TERMS.txt), fetched from the URL by ``restore`` and kept only when its sha256 is the record's:
 # the terms an entry is used under are the ones pinned, and a vendor who changes them is found
@@ -144,7 +144,7 @@ def write_terms_record(root: Path, *, terms: dict, licence: str, imported: str) 
 def extract_terms(page: bytes, extract: dict) -> bytes:
     if extract == {"whole": True}:
         return page
-    if set(extract) == {"xml_element", "id"}:
+    if set(extract) in ({"xml_element", "id"}, {"xml_element", "id", "lines"}):
         import xml.etree.ElementTree as ET
 
         try:
@@ -156,9 +156,96 @@ def extract_terms(page: bytes, extract: dict) -> bytes:
         if len(found) != 1:
             raise ValueError(f"the terms page has {len(found)} <{extract['xml_element']} "
                              f"id={extract['id']!r}> elements, not one")
+        if extract.get("lines") is True:
+            # The element's whole text, a line per piece of text in it (MotherDuck's terms in
+            # its page's <main id="main-content">, whose banner and build id change around it).
+            return ("\n".join(t.strip() for t in found[0].itertext() if t.strip())
+                    + "\n").encode("utf-8")
+        if "lines" in extract:
+            raise ValueError(f"a terms extract's lines is true: {extract!r}")
         return (found[0].text or "").encode("utf-8")
-    raise ValueError(f"no such terms extract: {extract!r} (whole; or xml_element and "
-                     "id)")
+    if set(extract) == {"html_element", "attr", "value"}:
+        return _html_terms(page, str(extract["html_element"]), str(extract["attr"]),
+                           str(extract["value"]))
+    raise ValueError(f"no such terms extract: {extract!r} (whole; xml_element and id, with "
+                     "lines; or html_element, attr and value)")
+
+
+# The HTML elements that end a line of a terms page's text (html_element extracts).
+_HTML_BLOCKS = frozenset({"address", "article", "aside", "blockquote", "br", "dd", "div", "dl",
+                          "dt", "footer", "h1", "h2", "h3", "h4", "h5", "h6", "header", "hr",
+                          "li", "main", "nav", "ol", "p", "pre", "section", "table", "td", "th",
+                          "tr", "ul"})
+
+
+# Returns: The text of the one element ``tag`` of HTML page ``page`` whose attribute ``attr``
+#   has ``value`` among its space-separated words (Unity's terms in the one
+#   <div data-block-type="mangoRichText"> of its page; Epic's Unreal Engine EULA in its page's
+#   <div class="eula-key-body ...">, whose scripts, styles and build ids change around it), as
+#   UTF-8 bytes: a line per paragraph, heading, list item or other block in it, runs of white
+#   space as one space, no empty lines, ending in a newline. Nothing in it is run.
+# Errors: ValueError when the page has no such element or more than one.
+def _html_terms(page: bytes, tag: str, attr: str, value: str) -> bytes:
+    from html.parser import HTMLParser
+
+    class Terms(HTMLParser):
+        def __init__(self) -> None:
+            super().__init__(convert_charrefs=True)
+            self.found = 0
+            self.depth = 0
+            self.lines: list[str] = []
+            self.line: list[str] = []
+            self.skip = 0
+
+        def _end_line(self) -> None:
+            text = " ".join("".join(self.line).split())
+            if text:
+                self.lines.append(text)
+            self.line = []
+
+        def handle_starttag(self, t, attrs) -> None:
+            if self.depth == 0:
+                if t == tag and value in (dict(attrs).get(attr) or "").split():
+                    self.found += 1
+                    if self.found == 1:
+                        self.depth = 1
+                return
+            if t == tag:
+                self.depth += 1
+            if t in ("script", "style", "template"):
+                self.skip += 1
+            if t in _HTML_BLOCKS:
+                self._end_line()
+
+        def handle_startendtag(self, t, attrs) -> None:
+            if self.depth and t in _HTML_BLOCKS:
+                self._end_line()
+
+        def handle_endtag(self, t) -> None:
+            if self.depth == 0:
+                return
+            if t in ("script", "style", "template") and self.skip:
+                self.skip -= 1
+            if t in _HTML_BLOCKS:
+                self._end_line()
+            if t == tag:
+                self.depth -= 1
+                if self.depth == 0:
+                    self._end_line()
+
+        def handle_data(self, data) -> None:
+            if self.depth and not self.skip:
+                self.line.append(data)
+
+    p = Terms()
+    p.feed(page.decode("utf-8", errors="strict"))
+    p.close()
+    if p.found != 1:
+        raise ValueError(f"the terms page has {p.found} <{tag} {attr}~={value!r}> elements, "
+                         "not one")
+    if p.depth:
+        p._end_line()
+    return ("\n".join(p.lines) + "\n").encode("utf-8")
 
 
 # Returns: The terms text's file name for ``extract``.

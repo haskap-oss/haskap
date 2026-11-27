@@ -8,8 +8,9 @@ Used by: harness.entries.packs.brief (manifest pack.brief). -->
 
 MLT 7.42.0 (https://www.mltframework.org), the engine of Shotcut and Kdenlive, is on your
 PATH as `melt`, with the FFmpeg its build made as `ffmpeg` and `ffprobe`: no account, no API
-key, no network. Each of these commands runs in a fresh container of MLT's own image (its
-modules: FFmpeg's formats and filters as `avformat` and `avfilter.*`, Qt titles and
+key, no network. Each of these commands runs in a fresh container of MLT's own image (on
+Linux arm64, where MLT publishes none, one Haskap makes from Debian's build of the same
+release, with the same commands at the same paths; its modules: FFmpeg's formats and filters as `avformat` and `avfilter.*`, Qt titles and
 compositing, Kdenlive titles, Glaxnimate animations, frei0r, LADSPA and LV2 audio plugins, SoX,
 Rubber Band, vid.stab and more, with fonts). That container sees only this working copy, the
 outputs folder `{outputs}` and your scratch, at the same paths as you do; nothing else of this

@@ -11,7 +11,7 @@ not part of Haskap. Those in `nonfree_upstream/` are carried under their own lic
 which allow redistribution, but for Rowan's skill, whose terms do not: Haskap keeps only its
 record, and each install fetches it from its original repository at the pinned commit.
 Claude Code, and the publishers' own programs that some of them install (the Android SDK,
-Burp Suite, CodeQL and SteamCMD), are downloaded from their publishers at
+CodeQL, GitHub Copilot CLI, MotherDuck's extension, opengrep-rules, SteamCMD, the Unity CLI and Paper2All), are downloaded from their publishers at
 install and never carried.
 Nothing in Haskap requires any of them. Every entry ships its licence text word for word, in
 its upstream folder. Which licences are free is decided by one list,
@@ -50,12 +50,20 @@ licence.
   [`catalog_upstream/mini-swe-agent/LICENSE.md`](catalog_upstream/mini-swe-agent/LICENSE.md). Source:
   https://github.com/SWE-agent/mini-swe-agent at
   a83fcae82d2a08f0ee0c688f9d137b3566c097f8.
+  Its inspector's terminal: ttyd 1.7.7 (Shuanglei Tao, MIT, https://github.com/tsl0922/ttyd;
+  its static builds, with libwebsockets, libuv and json-c, MIT), and its JSON viewer jless
+  0.9.0 (Paul Julius Martinez, MIT, https://github.com/PaulJuliusMartinez/jless; its Linux
+  x86-64 build), each downloaded unmodified from its GitHub release at install. The SWE-bench
+  datasets and instance images its benchmark reads are fetched by the run from the Hugging
+  Face Hub and Docker Hub, under their own licences; nothing of them is redistributed.
 - **pr-agent** v0.50.0, in `catalog_upstream/pr-agent/`. Copyright (c) 2026 The PR Agent. MIT
   License (its LICENSE was AGPL-3.0 until 2026-05-20 and Apache-2.0 until 2026-07-09; MIT at
   this release); the full text is in [`catalog_upstream/pr-agent/LICENSE`](catalog_upstream/pr-agent/LICENSE).
   Source: https://github.com/The-PR-Agent/pr-agent at
-  e673a02076ce09a4726c3d0c3cc85780e59ca52b. Its 97 locked dependencies are all under
-  open-source licences (MIT, Apache-2.0, BSD, MPL-2.0, PSF-2.0; html2text GPL-3.0-or-later),
+  e673a02076ce09a4726c3d0c3cc85780e59ca52b. Its 123 locked dependencies (its own lock,
+  with its github and bitbucket extras and its similar-issue group) are all under open-source
+  licences (MIT, Apache-2.0, BSD, ISC, MPL-2.0, PSF-2.0; html2text GPL-3.0-or-later; PyGithub
+  LGPL-3.0),
   LiteLLM among them (MIT; no folder named enterprise/ is installed).
 - **OpenHands** software-agent SDK v1.62.0 (openhands-sdk and openhands-tools), in
   `catalog_upstream/openhands/`. Copyright (c) 2026 OpenHands contributors. MIT License; the full text
@@ -65,6 +73,10 @@ licence.
   licences; left out of its installation are func-timeout (published only as a source
   archive, for the browser tool, which is not offered) and lmnr-claude-code-proxy (a
   proprietary module Laminar loads only beside the Claude Agent SDK).
+- **OpenHands/extensions** (its public skills), commit 87bd17d7fdcfc25917a38dc055ea0d4837effd55:
+  MIT, Copyright (c) 2025 OpenHands. Downloaded unmodified at install by its source archive's
+  sha256 into the OpenHands entry's installation, read only when a task asks for its public
+  skills.
 - **goose** v1.59.1, the project's own release builds (downloaded at install, each checked by
   the sha256 GitHub records), with its source at
   e62a656f460d6399b34c747014d810727ff70b05 in `catalog_upstream/goose/`. Copyright Block, Inc. and the
@@ -77,10 +89,17 @@ licence.
   License; the full text is in
   [`catalog_upstream/hermes-agent/LICENSE`](catalog_upstream/hermes-agent/LICENSE). Source:
   https://github.com/NousResearch/hermes-agent at caafe5389ae585ef77387a962aee05b1bcf17029. Its
-  113 locked dependencies (with its mcp, anthropic, edge-tts, messaging and fal extras) are all
+  114 locked dependencies (with its mcp, anthropic, edge-tts, messaging, fal and acp extras;
+  agent-client-protocol 0.9.0, Apache-2.0) are all
   under open-source licences (MIT, Apache-2.0, BSD, ISC, MPL-2.0, PSF-2.0, MIT-CMU; edge-tts and
   python-telegram-bot LGPL-3.0), NVIDIA's NeMo Relay (Apache-2.0) among them; left out is psutil
-  built from a git commit for Android only. Its environment is built on python-build-standalone's
+  built from a git commit for Android only. Its apps/shared and apps/desktop workspace packages
+  (same MIT licence) are downloaded when it is installed, from GitHub's archive of its pinned
+  commit, by sha256. The first time its dashboard or Webapp runs, it builds their pages with its
+  own package manager's Node 26.12.1 and pnpm 12.15.0, each by the sha256 in its pm/lock.json,
+  from the npm packages its pnpm-lock.yaml pins, under open-source licences except gsap 3.15.0,
+  under GreenSock's Standard "no charge" license (https://gsap.com/standard-license); none is
+  redistributed. Its environment is built on python-build-standalone's
   CPython 3.14.10 (release 20261026; PSF License, with the licences of the libraries it bundles in
   its own archive), pinned by sha256 in `config/toolchains.yaml` (entry_python_3_14) and
   downloaded when it is installed. Its computer use drives trycua's cua-driver 0.52.0 (MIT,
@@ -532,10 +551,52 @@ are Haskap's own, written from the skills' descriptions.
   redistributed. Its W&B logging stays off and it fetches no price table.
 * **promptfoo** 0.125.1 (https://github.com/promptfoo/promptfoo, commit
   8569e72ed6cf7737082a6042be8d925e40f9739d). Copyright Ian Webster and the promptfoo
-  contributors. MIT. Run unmodified from its npm release with the 685 packages
-  `adapters/promptfoo_adapter/package-lock.json` pins (among them libsql's Linux build, MIT, and
-  esbuild's, MIT). Installed from the npm registry, not redistributed. Its telemetry, update
-  check, sharing and remote generation are off by its own settings.
+  contributors. MIT. Run unmodified from its npm release with the 773 packages
+  `adapters/promptfoo_adapter/package-lock.json` pins (among them libsql's Linux build, MIT,
+  esbuild's, MIT, and the optional packages its providers load: @huggingface/transformers
+  4.3.1, Apache-2.0, with @huggingface/tokenizers, Apache-2.0, @huggingface/jinja, MIT, and
+  onnxruntime-node 1.30.0 and onnxruntime-web, MIT; playwright and playwright-core 1.64.1,
+  Apache-2.0; playwright-extra 4.3.6 and puppeteer-extra-plugin-stealth 2.11.2, MIT;
+  @openai/agents 0.14.3, MIT; @openai/codex-sdk and @openai/codex 0.156.1, Apache-2.0; and
+  @anthropic-ai/claude-agent-sdk 0.3.296 with the Claude Code build it ships, under
+  Anthropic's own terms (its LICENSE.md: https://code.claude.com/docs/en/legal-and-compliance),
+  not open source). Chrome Headless Shell 156.0.8078.4 (BSD-3-Clause and its components'
+  licences), from Playwright's CDN, by sha256. Its scan-model's ModelAudit 0.2.54 (MIT,
+  https://github.com/promptfoo/modelaudit) and the 102 wheels `modelaudit.lock` pins (each
+  under its own free licence: numpy, scipy and scikit-learn BSD-3-Clause, h5py BSD-3-Clause,
+  onnx Apache-2.0, safetensors Apache-2.0, protobuf BSD-3-Clause, pydantic MIT, py7zr
+  LGPL-2.1-or-later, among them), on python-build-standalone's CPython 3.11.18 (PSF-2.0 and its
+  components' licences), fetched when a run first scans. Installed from the npm registry,
+  PyPI and GitHub releases, not redistributed. Its telemetry, update check, sharing and
+  remote generation are off by its own settings (ModelAudit's telemetry by the same switch).
+* **Browser Use MCP** (browser-use-mcp) 1.0.5 (https://github.com/browser-use/browser-use, commit
+  e717df1839a2d7368b108de6694f01e9c659b0de). Copyright (c) 2024 Gregor Zunic. MIT. The same
+  browser-use, its MCP server (`browser-use --cli-mcp`) given to a host agent; its part of the
+  source (its library, licence, README and pyproject.toml) kept unmodified in
+  catalog_upstream/browser-use-mcp, run on the same 59 wheels as browser-use
+  (`adapters/browser_use_mcp_adapter/requirements.lock`, a copy), installed from PyPI by hash
+  and not redistributed, and the browser relay's pinned Chrome for Testing.
+* **promptfoo MCP** (promptfoo-mcp) 0.125.1 (https://github.com/promptfoo/promptfoo, commit
+  8569e72ed6cf7737082a6042be8d925e40f9739d). Copyright Ian Webster and the promptfoo
+  contributors. MIT. The same promptfoo, its MCP server (`promptfoo mcp`) given to a host
+  agent; its part of the source kept unmodified in catalog_upstream/promptfoo-mcp, run from
+  the same npm packages as promptfoo (`adapters/promptfoo_mcp_adapter/package-lock.json`, a
+  copy, under the licences listed for promptfoo above), installed from the npm registry and
+  not redistributed, with the same pinned Node and Chrome Headless Shell by sha256.
+* **GPT Researcher MCP** (gptr-mcp) v0.0.1 (https://github.com/assafelovic/gptr-mcp, commit
+  e8ba77d530c468b62af072e9a631ec83aa83ccd3). Copyright (c) 2025 Assaf Elovic. MIT. Kept
+  unmodified in catalog_upstream/gptr-mcp and run on the 198 wheels
+  `adapters/gptr_mcp_adapter/requirements.lock` pins (gpt-researcher 0.17.0 among them: its
+  LICENSE is Apache-2.0, its metadata says MIT; and PyMuPDF, AGPL-3.0, as for GPT Researcher
+  above), with sgmllib3k, langdetect and docopt built from their PyPI sources; installed from
+  PyPI by hash, not redistributed.
+* **PDFMathTranslate MCP** (pdf-math-translate-mcp) v1.9.11 (commit
+  0f0618d3303d064d97e7adb77557b21236c6cee0). AGPL-3.0-only, © Byaidu and contributors. The same
+  PDFMathTranslate, its MCP server (`pdf2zh --mcp`) given to a host agent; its part of the
+  source (pdf2zh/, pyproject.toml, README, LICENSE) kept unmodified in
+  catalog_upstream/pdf-math-translate-mcp, run on the same wheels as PDFMathTranslate
+  (`adapters/pdf_math_translate_mcp_adapter/requirements.lock`, a copy) and its pinned layout
+  model and fonts, by sha256.
 * **AI-Scientist-v3** (https://github.com/SakanaAI/AI-Scientist-v3, commit
   df8313889a004f8a44a472e19a833cd547bb828a, its main branch; it has no tags or releases).
   Copyright 2026 Sakana AI. Apache-2.0 (LICENSE). Kept unmodified in
@@ -548,7 +609,9 @@ are Haskap's own, written from the skills' descriptions.
   93cd9b06b85f848af1308c41e018991b33907c5e, the commit AI-Scientist-v3 pins), downloaded with
   the npm packages its package-lock.json pins (each under its own licence) and run on Node
   24.21.0 (MIT), each by sha256, not redistributed. It is free, but needs Claude Code, which is
-  not ("contrib"). Not listed in the catalog.
+  not ("contrib"). Its paper's pdflatex, bibtex and latexmk come from TinyTeX v2026.11
+  (rstudio/tinytex-releases; TeX Live under its free licences, mostly LPPL, GPL and public
+  domain), downloaded unmodified at install.
 
 **GPT Researcher**
 
@@ -571,14 +634,32 @@ are Haskap's own, written from the skills' descriptions.
   https://pypi.org/project/PyMuPDF/2.0/ and
   https://mupdf.com/downloads/archive/mupdf-1.28.5-source.tar.gz.
 
-**PaperQA (paper-qa, paper-qa-pypdf)**
+**PaperQA (paper-qa, paper-qa-pypdf, paper-qa-pymupdf, paper-qa-docling, paper-qa-nemotron)**
 
 * Source: https://github.com/Future-House/paper-qa, commit
   57e89f7223b0960d5ee5ea048c69e3c47e088572 (v2026.08.12).
 * Copyright FutureHouse.
 * Licence: Apache License 2.0 (LICENSE).
 * Kept unmodified in catalog_upstream/paper-qa, and installed from the project's release wheels of that
-  commit.
+  commit. paper-qa-pymupdf is AGPL-3.0; the other readers are Apache-2.0.
+* Dependencies of its readers: PyMuPDF 1.27.2.2 (Artifex, AGPL-3.0, an unmodified library);
+  pdfplumber 0.11.9 and pdfminer.six (MIT); Docling 2.80.0, docling-core, docling-parse and
+  docling-ibm-models (IBM, MIT); PyTorch 2.10.0 (CPU build) and torchvision 0.25.0
+  (BSD-3-Clause); RapidOCR 3.7.0 and its PP-OCRv4 models (Apache-2.0); docling-layout-heron
+  (Apache-2.0); TableFormer from docling-models (CDLA-Permissive-2.0); aiobotocore and
+  botocore (Apache-2.0); antlr4-python3-runtime 4.9.3 (BSD-3-Clause).
+* Its local, qdrant and zotero extras: sentence-transformers 5.3.0 (Apache-2.0), scikit-learn
+  1.8.0 and threadpoolctl 3.6.0 (BSD-3-Clause); the model sentence-transformers/all-MiniLM-L6-v2
+  at 1110a243 (Apache-2.0), fetched from huggingface.co when asked; qdrant-client 1.17.1
+  (Apache-2.0), grpcio 1.78.0 (Apache-2.0), protobuf 7.34.0 (BSD-3-Clause), h2, hpack and
+  hyperframe (MIT), portalocker 3.2.0 (BSD-3-Clause); pyzotero 1.11.0 (BlueOak-1.0.0),
+  feedparser 6.0.12 (BSD-2-Clause), sgmllib3k 1.0.0 (BSD), bibtexparser 1.4.4 (LGPL-3.0 or
+  BSD, an unmodified library built from its PyPI source), pyparsing 3.3.2 (MIT), whenever
+  0.9.5 (MIT).
+  Also sentence-transformers' all-MiniLM-L12-v2 (a50ef001), all-mpnet-base-v2 (e8c3b32e),
+  all-distilroberta-v1 (842eaed4), paraphrase-multilingual-MiniLM-L12-v2 (e8f8c211) and
+  paraphrase-multilingual-mpnet-base-v2 (4328cf26), each Apache-2.0, fetched from
+  huggingface.co when asked.
 
 **BambooAI**
 
@@ -681,10 +762,26 @@ LangSmith tracing is never turned on.
   092c80faa0817840228349f93eff12a50fb9cf6b (also in catalog_upstream/opengrep).
 * **OSV-Scanner** 2.7.0. Google LLC. Apache-2.0. Its source is in catalog_upstream/osv-scanner
   (github.com/google/osv-scanner, commit bfe2f84abd2f09fe0b83ba7f6dad40d296762f40). It queries
-  osv.dev at run time; no vulnerability data is pinned or redistributed.
+  osv.dev at run time; no vulnerability data is pinned or redistributed. Its Go call analysis
+  uses **Go** 1.27.4 (The Go Authors, BSD-3-Clause), the Go project's own Linux build from
+  go.dev/dl, downloaded at install and checked by sha256, not redistributed. Its Rust call
+  analysis uses **Rust** 1.100.0 (rustc, cargo and the standard library; The Rust Project
+  Developers, MIT OR Apache-2.0, with the third-party licences its own LICENSE-THIRD-PARTY and
+  COPYRIGHT name), the Rust project's own Linux builds from static.rust-lang.org, fetched the
+  first time a run asks and checked by sha256, not redistributed.
+* **OSV-Scanner MCP** (osv-scanner-mcp) 2.7.0. Google LLC. Apache-2.0. The same OSV-Scanner
+  release binary as above, downloaded from github.com/google/osv-scanner at install, not
+  redistributed, run as its own MCP server (`osv-scanner experimental-mcp`) for a host agent.
+  The part of its source it uses (cmd/osv-scanner/mcp and LICENSE) is in
+  catalog_upstream/osv-scanner-mcp (commit bfe2f84abd2f09fe0b83ba7f6dad40d296762f40); the whole
+  tree is in catalog_upstream/osv-scanner. It queries osv.dev at run time; no vulnerability
+  data is pinned or redistributed. Its Go call analysis uses the same pinned Go 1.27.4 (BSD-3-Clause).
 * **Syft** 1.57.2. Copyright (c) Anchore, Inc. Apache-2.0. The release binary is downloaded
   from github.com/anchore/syft at install, not redistributed; its source is in
   catalog_upstream/syft (commit 1a72047fd46c72e0a12ee77e24b23d2316753d08, the v1.57.2 tag).
+  Its attest runs **cosign** 3.1.4 (Copyright The Sigstore Authors, Apache-2.0): its release
+  binary downloaded from github.com/sigstore/cosign by sha256 the first time Syft's attest runs,
+  not redistributed.
 * **Trivy** 0.76.2. Copyright (c) Aqua Security Software Ltd. and the Trivy contributors.
   Apache-2.0. The release binary is downloaded from github.com/aquasecurity/trivy at install,
   not redistributed; its source is in catalog_upstream/trivy (commit
@@ -717,23 +814,33 @@ LangSmith tracing is never turned on.
 * **Lighthouse CI** 0.16.1 (@lhci/cli) with **Lighthouse** 13.6.0. Copyright Google LLC.
   Apache-2.0, run unmodified from their npm releases with the 342 packages
   `adapters/lighthouse_ci_adapter/package-lock.json` pins. Installed from the npm registry,
-  not redistributed. Nothing is uploaded (`lhci upload` is never run). Lighthouse CI's source
+  not redistributed. It uploads only when the task asks; with @lhci/server 0.16.1
+  (Apache-2.0) and sqlite3 6.0.1 (BSD-3-Clause; SQLite public domain), its prebuilt N-API
+  binary from github.com/TryGhost/node-sqlite3 v6.0.1, and the 441 packages its lockfile now
+  pins (sequelize 6.37.8 MIT and others: MIT, ISC, Apache-2.0, BSD, BlueOak-1.0.0, 0BSD).
+  Lighthouse CI's source
   is in catalog_upstream/lighthouse-ci (github.com/GoogleChrome/lighthouse-ci, commit
   b0c42f47e6abef0801e90e7ef54e2b22c4c1443f).
 * Both draw in **Chrome Headless Shell** 156.0.8078.4 and run on **Node** 24.21.0, the same
   pinned builds as the mermaid-cli entry's (see that entry).
 * **adapters/opengrep_adapter/rules/haskap-security.yaml** is Haskap's own (Apache-2.0). No
-  Semgrep or opengrep community rules are included.
+  Semgrep or opengrep community rules are included; opengrep-rules (below) fetches them at
+  install, once its licence is accepted.
 * **Bandit** 1.9.4. PyCQA and the Bandit contributors. Apache-2.0, run unmodified from its
-  source in catalog_upstream/bandit (commit 92ae8b82fb422a639f0ed8d99e96cea769594e08), with the 12
+  source in catalog_upstream/bandit (commit 92ae8b82fb422a639f0ed8d99e96cea769594e08), with the 15
   wheels `adapters/bandit_adapter/requirements.lock` pins (its sarif extra's sarif-om and
-  jschema-to-python, MIT; stevedore, pbr and PyYAML; rich; all MIT, BSD or Apache-2.0).
+  jschema-to-python, MIT; its baseline extra's GitPython, gitdb and smmap, BSD-3-Clause;
+  stevedore, pbr and PyYAML; rich; all MIT, BSD or Apache-2.0).
 * **markdownlint-cli2** 0.24.1 with **markdownlint-cli2-formatter-sarif** 0.0.5. Copyright
   David Anson. MIT, run unmodified from their npm releases (source in
   catalog_upstream/markdownlint-cli2, commit c01a1853c19b175aee6a09f24e2ad9b748c485ad) with the 89
   packages `adapters/markdownlint_cli2_adapter/package-lock.json` pins (markdownlint and
   markdown-it MIT; the rest MIT, ISC, BSD-2-Clause, BSD-3-Clause, and argparse PSF-2.0).
-  Installed from the npm registry, not redistributed. It runs on the same pinned Node.
+  Installed from the npm registry, not redistributed. It runs on the same pinned Node. With
+  npm 11.20.0 (Artistic-2.0; its bundled packages ISC, MIT, BlueOak-1.0.0, Apache-2.0,
+  BSD-2-Clause, BSD-3-Clause, CC0-1.0, and spdx-exceptions' data CC-BY-3.0), its registry
+  tarball checked by sha256, run unmodified to install the custom rules a project names; not
+  redistributed.
 * **Vale** 3.27.0. Copyright Joseph Kato and the Vale contributors. MIT. Its project's own
   release builds, downloaded at install and checked by sha256, not redistributed; its source
   is in catalog_upstream/vale (commit 4ce91ef208b37f9ac2894766e8cd7b33ffe3baed). The 57 Go modules
@@ -743,6 +850,22 @@ LangSmith tracing is never turned on.
   its licence, as are its **Google** (v0.7.2, MIT), **write-good** (v0.4.1, MIT),
   **proselint** (v0.3.4, BSD-3-Clause), **Readability** (v0.2.0, MIT) and **alex** (v0.2.3,
   MIT) styles (vale-cli, Joseph Kato), each with its licence file from the same commit.
+  Vale reads other formats through programs downloaded at install, each checked by sha256,
+  run unmodified and not redistributed: **Docutils** 0.23 (David Goodger and the Docutils
+  contributors; public domain, a few files BSD-2-Clause, BSD-3-Clause or 0BSD), its wheel from
+  PyPI; **Asciidoctor** 2.0.26 (Copyright (C) 2012-present Dan Allen, Sarah White, Ryan
+  Waldron, and the individual contributors to Asciidoctor; MIT), with its licence; **Ruby**
+  3.4.6, Homebrew's portable build (Ruby licence or BSD-2-Clause); the **DITA Open Toolkit**
+  4.4.2 (the DITA-OT project; Apache-2.0), with its LICENSE and NOTICES.txt; **Eclipse
+  Temurin** 25.0.5.1+2 Java runtime (Eclipse Adoptium; GPL-2.0 with the Classpath Exception);
+  on Linux **xsltproc**, **libxslt** 1.1.45 and **libxml2** 2.15.2 (Daniel Veillard and the
+  libxml2/libxslt contributors; MIT), Ubuntu 26.04's builds with their copyright files; on
+  Linux **typst2vast** 0.2.0 (Joseph Kato; MIT per its Cargo.toml, its repository holding no
+  licence file), built at install from its crate and 48 crates (typst-syntax, typst-utils and
+  typst-timing 0.13.1 Apache-2.0; the rest MIT, MIT OR Apache-2.0, Unlicense OR MIT, or with
+  Unicode-3.0), with Rust 1.99.1, which is removed once it is built; and Vale's own
+  **tree-sitter grammars** from its v3.27.0 release (built from the go-tree-sitter bindings'
+  grammar sources, MIT).
 * **GuardDog** 3.2.0. Copyright Datadog, Inc. Apache-2.0; its NOTICE and third-party list are
   kept in catalog_upstream/guarddog (commit 3da172679cb58b1c9a780f9f5d640f855be016dc), from which it
   runs unmodified. Its YARA rules are its own. Its 33 locked wheels are open source; among
@@ -757,6 +880,9 @@ LangSmith tracing is never turned on.
   41353df71526c8309e77521b9342a539dd434479), with the 18 wheels
   `adapters/mutmut_adapter/requirements.lock` pins (pytest, coverage Apache-2.0, libcst,
   textual and the rest MIT, BSD or Apache-2.0).
+  Its browse terminal: ttyd 1.7.7 (Shuanglei Tao, MIT, https://github.com/tsl0922/ttyd; its
+  static builds, with libwebsockets, libuv and json-c, MIT), downloaded unmodified from its
+  GitHub release at install.
 * **Pynguin** 0.48.0. Copyright the Pynguin contributors. MIT (its docs' files CC-BY-4.0, a
   few source files Apache-2.0 or BSD-2-Clause, as their SPDX lines say; the texts are in
   catalog_upstream/pynguin/LICENSES), run unmodified from its source in catalog_upstream/pynguin (commit
@@ -771,7 +897,11 @@ LangSmith tracing is never turned on.
   its npm release (@openai/codex-security 0.8.3) with the 126 packages
   `adapters/codex_security_adapter/package-lock.json` pins (MIT, Apache-2.0, ISC and
   BSD-3-Clause; type-fest MIT OR CC0-1.0), on Node 24.21.0 (MIT). Installed from the npm
-  registry with install scripts off, not redistributed.
+  registry with install scripts off, not redistributed. With GitHub CLI 2.105.0 (MIT),
+  GitHub's release builds checked by sha256, run unmodified; not redistributed.
+  With SonarQube CLI 1.13.1.18209 (https://github.com/SonarSource/sonarqube-cli, LGPL-3.0;
+  Copyright SonarSource Sàrl), SonarSource's builds from binaries.sonarsource.com checked by
+  sha256 and their signatures, run unmodified with its telemetry off; not redistributed.
 * **Strix** v1.7.1 (https://github.com/usestrix/strix, commit
   685bbc8138d35fc9fe378ac37ec0d9198b9c46a3). Copyright 2025 OmniSecure Inc. Apache-2.0
   (LICENSE); the project ships no NOTICE file. Kept unmodified in catalog_upstream/strix and run
@@ -779,10 +909,16 @@ LangSmith tracing is never turned on.
   OpenAI Agents SDK 0.19.4, openai 2.54.0, LiteLLM 1.109.1, docker 7.2.0 and Caido's
   caido-sdk-client 0.3.2), installed from PyPI by hash, not redistributed, each under its own
   licence. The containers it starts run Strix's own image, `ghcr.io/usestrix/strix-sandbox`
-  1.4.1, pulled by its digest
-  (sha256:69755eba2748fef0e998077018b71733a1f75fb2690bb6662c8a23612ac4f74a) and never changed:
-  a Kali Linux base with nmap, nuclei, opengrep, sqlmap and other tools, each under its own
-  licence; not redistributed by Haskap. Its telemetry is off.
+  1.4.1, pulled by its index digest
+  (sha256:c8e70302ba4a69b678b4001c909b134d8d0b84625d7b23feed59ece02672c1d2, its linux/amd64 and
+  linux/arm64 builds) and never changed: a Kali Linux base with nmap, nuclei, opengrep, sqlmap
+  and other tools, each under its own licence; not redistributed by Haskap. Its telemetry is
+  off. Its terminal interface's program, strix/bin/strix-tui, is the project's own build from
+  its v1.7.1 release wheels (Apache-2.0), checked by sha256 and run unmodified, not
+  redistributed; it is statically linked with Go modules under their own licences
+  (Charmbracelet's Bubble Tea, Bubbles, Lip Gloss and others, MIT; golang.org/x/sys and x/text,
+  BSD-3-Clause). Its terminal: ttyd 1.7.7 (Shuanglei Tao, MIT), the project's static builds by
+  sha256.
 * **OWASP ZAP** 2.17.0 (https://github.com/zaproxy/zaproxy, commit
   8a1bff313f4d183dba5aa154ecbe89ad751c9153, the v2.17.0 tag). Copyright © 2010-2024 ZAP
   Development Team (its LEGALNOTICE.md). Apache-2.0 (LICENSE). Its LICENSE, LEGALNOTICE.md and
@@ -821,27 +957,22 @@ LangSmith tracing is never turned on.
   packs are GitHub's own CodeQL bundle (github/codeql-action's codeql-bundle-v2.27.5 release),
   downloaded from GitHub at install by the sha256 GitHub records, never carried. The terms name
   no copyright line; GitHub, Inc. is the party they name.
-* **Burp Suite** desktop 2026.11.2 (PortSwigger Ltd). **Non-free, not part of Haskap.**
-  PortSwigger's terms (LicenseRef-PortSwigger-Burp-Terms): Community free, Professional on the
-  person's own paid licence. Its record, `nonfree_upstream/burp-suite`, keeps PortSwigger's
-  burp-extensions-montoya-api repository at commit daccdcaafb47025eb9c6c6d61f7700e95059a719,
-  its LICENSE (the Burp Suite Professional Licence Agreement, word for word) and README only.
-  The JAR is downloaded from portswigger.net at install by the sha256 PortSwigger publishes,
-  never carried, and runs on Eclipse Temurin JDK 25.0.5.1 (GPL-2.0 with the Classpath
-  exception), downloaded from Adoptium's GitHub release by sha256. The skill it gives is Trail
-  of Bits Skills' burpsuite-project-parser (CC-BY-SA-4.0, see that pack), read from that pack's
-  pinned source.
-
-## Catalog entries: skill packs
-
-Each pack is kept unmodified in catalog_upstream/<id>, in full or in part as its record lists.
+* **GitHub Copilot CLI** v1.0.112 (GitHub, Inc.). **Non-free, not part of Haskap.** The GitHub
+  Copilot CLI License (LicenseRef-GitHub-Copilot-CLI): install and run copies as published,
+  redistribute unmodified only as part of an application that does more than it; no
+  modification. Its record, `nonfree_upstream/copilot-cli`, keeps GitHub's github/copilot-cli
+  repository at commit a0d26c24bac920219dccbd39ee99632d67fe1cbe (the v1.0.112 tag): its
+  LICENSE.md (word for word), README, changelog, install script and container files, no
+  program. The program is Haskap's pinned toolchain of it (`config/toolchains.yaml` copilot:
+  GitHub's npm package for this computer, its binary checked against GitHub's release),
+  downloaded from its publisher, never carried.
 
 * Marketing Skills (coreyhaines31/marketingskills, commit
   1f837447b20bb6f0e72d87b80ece1c221c362c7d): MIT, Copyright (c) 2025 Corey Haines. Its
   collector runs on Node.js 24.21.0 (MIT), downloaded unmodified from nodejs.org at install.
 * scientific-agent-skills, for the scientific-skills entry (Scientific Skills)
   (K-Dense-AI/scientific-agent-skills, commit 2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5; in
-  part in catalog_upstream/scientific-skills: 174 of its 177 skills and the licence, 155 offered):
+  part in catalog_upstream/scientific-skills: 174 of its 177 skills and the licence, every one offered):
   MIT, Copyright (c) 2025 K-Dense Inc.; most skills name a licence in their front matter,
   often that of the tool they describe (MIT, Apache-2.0, BSD, GPL, CC-BY-4.0 and others), and
   primekg, glycoengineering and phylogenetics say "Unknown". The three skills whose licences
@@ -858,6 +989,33 @@ Each pack is kept unmodified in catalog_upstream/<id>, in full or in part as its
   skills that need an older Python have environments of their own on python-build-standalone's
   CPython 3.11.18 and 3.10.22 (PSF License; `config/toolchains.yaml` entry_python_3_11 and
   entry_python_3_10), downloaded by sha256 when it is installed.
+  * Its other programs and environments: Eclipse Temurin JDK 17.0.21.1+2 (Eclipse Adoptium,
+    GPL-2.0 with the Classpath Exception); PathML 3.0.8 (GPL-2.0), python-bioformats 4.1.0 and
+    Bio-Formats (GPL-2.0), python-javabridge 4.0.4 (BSD-3-Clause), OpenSlide and
+    openslide-python (LGPL-2.1); MAGeCK 0.5.9.5 (BSD-3-Clause), built with GNU Make 4.4.1
+    (GPL-3.0); PufferLib 3.0.0, gym 0.23.1 and Box2D (MIT), Raylib 5.5 (zlib); GCC 13.3's
+    libstdc++ headers (GPL-3.0 with the GCC Runtime Library Exception), used only to compile;
+    omero-py 5.22.1 (GPL-2.0-or-later), ZeroC IcePy 3.6.5 in Glencoe Software's build (GPL-2.0
+    with the Ice exception), OMERO.java 5.6.18 (GPL-2.0, with Apache, BSD and MIT parts);
+    TileDB-Py 0.36.1, tiledb-cloud 0.14.4 and the TileDB-VCF 0.40.3 images (MIT), bcftools and
+    htslib 1.24 (MIT/Expat); DiffDock v1.1.3 and its models, fair-esm 2.0.0 and the ESM2 650M
+    weights, ProDy 2.2.0, PyTorch Geometric 2.2.0 with its scatter, cluster, sparse and
+    spline-conv builds, e3nn 0.5.1 (MIT); Nextflow 26.04.6 (Apache-2.0), nf-core tools 4.1.0
+    and nf-test 0.9.5 (MIT); RELION 5.0.1 (GPL-2.0) with MPICH 4.3.2 (BSD-style), FFTW 3.3.10
+    (GPL-2.0-or-later), LLVM OpenMP 22.1.8 (Apache-2.0 with LLVM exceptions), libtiff 4.7.2
+    (BSD-style), libpng 1.6.59 (PNG Reference Library License v2) and zlib 1.3.2 (zlib), all
+    statically linked into RELION's GPL-2.0 programs; latch 2.77.1 and pz 0.7.1 (MIT); Pi
+    0.99.2 with pi-subagents, pi-mcp-adapter, pi-interview and pi-web-access (MIT; their
+    dependencies MIT, Apache, BSD, ISC and similar). The QIIME 2 and CellProfiler images
+    (BSD-3-Clause) are pulled at run time, never pinned or redistributed.
+  * autoskill's environment (`adapters/scientific_skills_adapter/envs/autoskill.lock`):
+    sentence-transformers 6.1.0 (Apache-2.0), Transformers 5.22.2 (Apache-2.0), PyTorch 2.9.0
+    on the CPU (BSD-3-Clause), httpx 0.28.1 (BSD-3-Clause), PyYAML 6.0.3 (MIT), scikit-learn
+    and SciPy (BSD-3-Clause) and their dependencies, each under its own open-source licence;
+    and its embedding model, sentence-transformers/all-MiniLM-L6-v2 (Apache-2.0, the
+    Sentence-Transformers authors) at commit 1110a243fdf4706b3f48f1d95db1a4f5529b4d41, each
+    file by sha256 from Hugging Face, downloaded unmodified at install. Screenpipe and LM
+    Studio, which it reads, are the person's own programs, never installed by Haskap.
 * awesome-gamedev-agent-skills (gamedev-skills/awesome-gamedev-agent-skills, commit
   c6ca6c41c839b68319ffc08430b99ab768debc32): Apache-2.0, Copyright 2026 Abhishek Barali and
   contributors. Its NOTICE is kept in `catalog_upstream/gamedev-skills/NOTICE`.
@@ -874,24 +1032,119 @@ Each pack is kept unmodified in catalog_upstream/<id>, in full or in part as its
   as its licence allows; free for non-commercial use only, and Haskap asks before a plan uses
   it.
 * claude-scientific-writer v2.9.1 (K-Dense-AI/claude-scientific-writer, commit
-  a2cbb1cc004014493dfe3dcd043f8f3a18134f86; part: 19 skill folders and the licence, 18
-  offered): MIT, Copyright (c) 2025 K-Dense Inc.;
+  a2cbb1cc004014493dfe3dcd043f8f3a18134f86; part: 19 skill folders and the licence, all
+  offered: paper-2-web runs Paper2All, below, where it is installed): MIT, Copyright (c) 2025 K-Dense Inc.;
   its markitdown skill's LICENSE.txt is Microsoft's MIT. Its scripts' Python wheels are pinned
   by hash in `adapters/scientific_writer_adapter/requirements.lock` (markitdown MIT, magika
   Apache-2.0 with its small built-in file-type model, lifelines MIT, autograd-gamma MIT,
-  python-pptx MIT, pdf2image MIT, and the rest BSD, MIT or Apache-2.0).
+  python-pptx MIT, pdf2image MIT, pypdf BSD-3-Clause, reportlab BSD-3-Clause, pytesseract
+  Apache-2.0, and the rest BSD, MIT or Apache-2.0). Its docx, pdf, pptx and xlsx skills are
+  Anthropic Skills' own (anthropics/skills, Apache-2.0, below), read from that entry's pinned
+  source where it is installed, never copied into this one.
 * **TinyTeX** v2026.11 (rstudio/tinytex-releases; TeX Live 2026 under its free licences,
-  mostly LPPL, GPL and public domain), and from TeX Live 2025's frozen archive tikzposter,
-  beamerposter, a0poster, type1cm, pgfplots, qrcode, sfmath and xurl (LPPL or GPL), for
-  Scientific Writer and Scientific Skills; downloaded unmodified at install.
+  mostly LPPL, GPL and public domain), for Scientific Writer, Scientific Skills and Pandoc;
+  and from TeX Live 2025's frozen archive, for Scientific Writer and Scientific Skills
+  tikzposter, beamerposter, a0poster, type1cm, pgfplots, qrcode, sfmath and xurl (LPPL or
+  GPL), and for Pandoc cancel (public domain), luacolor, lua-ul, selnolig, xurl, xecjk, ctex,
+  luatexbase, ctablestack, everyhook, cyrillic, lh, xetex-devanagari and 51 babel language
+  packages (LPPL-1.3 or 1.3c), greek-fontenc (LPPL-1.3 and BSD-2-Clause), luatexja (BSD),
+  velthuis (GPL) and the HaranoAji fonts (OFL-1.1); for Pandoc also hyph-utf8's hyphen-*
+  pattern packages (each under its own free licence: LPPL, MIT, public domain, GPL, LGPL,
+  BSD-style; hyphen-polish Knuth's), ruhyphen and ukrhyph (LPPL), cbfonts (LPPL), cbfonts-fd and
+  greek-inputenc (LPPL-1.3) and cm-super (GPL), configured at install by TeX Live's own tlmgr
+  library, updmap-sys and fmtutil-sys; downloaded unmodified at install.
+* **NVIDIA CUDA libraries** (the nvidia-*-cu12 and nvidia-* CUDA 13 wheels from PyPI: cuBLAS,
+  CUDA runtime, NVRTC, cuFFT, cuRAND, cuSOLVER, cuSPARSE, cuSPARSELt, NCCL, NVSHMEM, NVTX,
+  nvJitLink, cuFile, CUPTI, cuDNN), Copyright NVIDIA Corporation, under NVIDIA's own licence
+  (LicenseRef-NVIDIA-Proprietary: the CUDA End User License Agreement and the cuDNN Software
+  License Agreement, each in the wheel's `dist-info/licenses/License.txt`). **Not free
+  software.** Installed, unmodified, as the GPU layers of Kokoro TTS (with onnxruntime-gpu
+  1.31.0, MIT, Microsoft), Docling and AIDE (with PyTorch 2.9.0, torchvision 0.24.0 and
+  torchaudio 2.9.0 cu128, BSD-3-Clause, and Triton 3.5.0, MIT), and in godogen's asset-gen
+  environment (onnxruntime-gpu 1.31.1 with its cuda and cudnn extras); loaded only on a
+  computer with an NVIDIA GPU, and installed only on one (never on a computer without). These
+  entries run fully without them, so they stay in "main".
+* **CUDA build toolchain** (config/cuda-toolchains.yaml), downloaded at install only where a GPU
+  environment compiles CUDA code, used only to build, never in a run: conda-forge's GCC and G++
+  11.4.0, libgcc, libstdc++, libgomp and libsanitizer (GPL-3.0 with the GCC Runtime Library
+  Exception), binutils 2.40 (GPL-3.0), the glibc 2.17 sysroot (LGPL-2.1-or-later, with
+  GPL-2.0-or-later parts) and Linux 3.10's kernel headers (GPL-2.0 with the syscall note); and
+  NVIDIA's conda packages of the CUDA 11.7 toolkit (nvcc 11.7.99, cudart 11.7.99 and its dev
+  files, CCCL 11.7.91, and the cuBLAS 11.10.3.66, cuSPARSE 11.7.4.91, cuSOLVER 11.4.0.1 and
+  cuRAND 10.2.10.91 headers), Copyright NVIDIA Corporation, under the CUDA Toolkit End User
+  License Agreement. **Not free software.**
+* **godogen_assets** (https://github.com/htdt/godogen_assets, commit
+  d637eba8e149548b7410f12de5cdf901eea30c59, by godogen's author): no licence file at that
+  commit. **Not free software**: not part of godogen's installation and never carried by Haskap;
+  downloaded from its repository only once the person says yes to its having no licence, on a
+  godogen run's page. With it, as its setup fetches them: Make-It-Animatable (jasongzy/Make-It-
+  Animatable @8fb51382, MIT, Zhiyang Guo) with its submodules Auto-Rig Pro
+  (jasongzy/auto_rig_pro @614be17f: GPL-3.0 code, CC0 and royalty-free assets) and KIRI Engine's
+  3DGS Render Blender add-on (@c87e663b, GPL-2.0), and FBX2glTF 0.9.7's Linux program
+  (BSD-3-Clause, Facebook), which is built with Autodesk's FBX SDK 2019.2 under Autodesk's own
+  licence (**not free**); Make-It-Animatable's weights and data (jasongzy/Make-It-Animatable on
+  Hugging Face @ca0daf6c), Blender 4.5.14 LTS (GPL-2.0-or-later, the Blender Foundation's Linux
+  build), Rhubarb Lip Sync 1.14.0 (MIT, Daniel S. Wolf, with its bundled libraries' licences in
+  its LICENSE.md) and MediaPipe's Face Landmarker model (Apache-2.0, Google), each downloaded
+  unmodified only after that. Its rig part runs on PyTorch 2.1.2 and torchvision 0.16.2 (CPU
+  builds, BSD-3-Clause), torch-cluster 1.6.3 (MIT), pytorch3d 0.7.7 (BSD-3-Clause, Meta;
+  MiroPsota's CPU build), fvcore (Apache-2.0) and iopath (MIT) built from their sdists, bpy
+  4.3.0 (GPL-2.0-or-later) and gradio 6.28.0 (Apache-2.0); its lipsync part on mediapipe 1.0.1
+  (Apache-2.0) with OpenCV contrib 5.0 (Apache-2.0), and PortAudio 19.7.0 (Ross Bencina, Phil
+  Burk and the PortAudio contributors; the PortAudio licence, MIT-style, its LICENSE.txt kept
+  beside it), built at install from its release's source without a host audio API, for
+  sounddevice. Its mesh part runs, on a computer with an NVIDIA GPU, on PyTorch 2.6.0 and
+  torchvision 0.21.0 cu124 (BSD-3-Clause, with NVIDIA's CUDA 12 wheels under NVIDIA's licence,
+  not free), flash-attn 2.7.3 (BSD-3-Clause), utils3d (MIT), CuMesh, FlexGEMM and TRELLIS.2's
+  o-voxel (MIT, Jianfeng Xiang and Microsoft), cubvh (MIT, with parts under NVIDIA's instant-ngp
+  Source Code License) and Eigen (MPL-2.0), and NVIDIA's nvdiffrast and nvdiffrec (NVIDIA Source
+  Code Licenses: research or evaluation use only, **not free**), built at install on the pinned
+  CUDA 12.4 build toolchain (conda-forge's packages of NVIDIA's CUDA 12.4.1: the CUDA Toolkit
+  EULA, **not free**, used only to build), with TRELLIS.2-4B, BiRefNet and TRELLIS-image-large's
+  decoder (MIT) and the DINOv3 ViT-L/16 mirror (Meta's DINOv3 License, **not free**, accepted
+  with the download) downloaded on first use. Its motion part runs on PyTorch 2.6.0 cu124 with
+  Kimodo 1.0.0 (Apache-2.0, NVIDIA; its MotionCorrection built with GCC 11.4 against pybind11
+  2.11.1, BSD-3-Clause, and Eigen 3.4.0 from cmeel-eigen, MPL-2.0), kimodo-viser and SOMA-X
+  (Apache-2.0, NVIDIA; kimodo-viser's web client built at install from its own package-
+  lock.json's npm packages: React and React DOM, three.js, Mantine, @react-three/fiber and drei,
+  Vite and the rest, MIT for most, others ISC, Apache-2.0 (@mediapipe/tasks-vision,
+  @dimforge/rapier3d-compat, draco3d, hls.js, colortranslator, promise-worker-transferable,
+  @ampproject/remapping), BSD-3-Clause (react-transition-group, ieee754, source-map, source-map-
+  js, @webgpu/types), BSD-2-Clause (css-what, entities), 0BSD (tslib), Python-2.0 (argparse),
+  CC-BY-4.0 (caniuse-lite's data) and MIT OR CC0-1.0 (type-fest), each package's licence in its
+  folder, only the built client kept; SOMA-X's body model assets, nvidia/SOMA-X v0.3.3,
+  Apache-2.0, downloaded once godogen_assets is here) and kimodo-practical (MIT, godogen's
+  author), with Meta Llama 3 8B Instruct (the Meta Llama 3 Community License, **not free**: its
+  Acceptable Use Policy, no use to improve another large language model, a licence from Meta
+  above 700 million monthly users; accepted with the download; "Built with Meta Llama 3"),
+  McGill NLP's LLM2Vec adapters (MIT) and Kimodo-SOMA-RP v1.1 (the NVIDIA Open Model License,
+  accepted with the download) downloaded on first use on an NVIDIA GPU. Its sfx part runs on
+  PyTorch and torchaudio 2.7.1 cu126 with stable-audio-3 (MIT, Stability AI), its Stable Audio 3
+  small-sfx model (the Stability AI Community License, with T5Gemma under Google's Gemma Terms
+  of Use, **not free**) downloaded with the person's own Hugging Face account once it has
+  accepted them. Its image and voice parts run on PyTorch 2.14.0 (BSD-3-Clause) with NVIDIA's
+  CUDA 13 wheels (NVIDIA's licence, not free), diffusers @8b3c707e, transformers, accelerate
+  (Apache-2.0), bitsandbytes (MIT), torchao (BSD-3-Clause) and qwen-tts 0.1.1 @022e286b
+  (Apache-2.0, Alibaba's Qwen team), installed only on a computer with an NVIDIA GPU. Their
+  weights are downloaded on first use, after the person says yes: Qwen-Image-2.1 (the Qwen
+  Research License: research use only, **not free**, accepted with the download) and
+  Qwen3-TTS-12Hz-1.7B VoiceDesign and Base (Apache-2.0).
+* **DiffDock's ESMFold path** (Scientific Skills), on an NVIDIA GPU: PyTorch 1.13.1+cu117
+  (BSD-3-Clause, with NVIDIA's CUDA 11.7, cuBLAS, cuDNN and NVRTC libraries under NVIDIA's
+  licence) and nvidia-cuda-runtime-cu11 11.7.99 (NVIDIA's licence), PyG's pt113cu117 builds
+  (MIT), OpenFold @4b410596, DeepSpeed 0.5.9 and DLLogger 1.1.0 (Apache-2.0), fair-esm's esmfold
+  extra (dm-tree, ml-collections Apache-2.0; omegaconf BSD-3-Clause; einops MIT), and the
+  ESMFold v1 and ESM-2 3B weights (MIT, Meta), installed only on a computer with an NVIDIA GPU,
+  the weights downloaded on first use.
+* **librsvg** 2.61.3 (its rsvg-convert; LGPL-2.1-or-later), Ubuntu 26.04's librsvg2-bin
+  package, for the SVG pictures of Pandoc's LaTeX PDFs; downloaded unmodified at install.
+* **baposter** 2.0 (Brian Amberg and Reinhold Kainhofer; GPL-3.0, its COPYING), for
+  Scientific Writer's latex-posters: baposter.cls and COPYING from Google's Code Archive of
+  code.google.com/p/baposter (by sha256), downloaded unmodified at install.
 * **poppler-utils** 26.01 (GPL-2.0-or-later), Ubuntu's package, for their slide pictures.
-* knowledge-work-plugins (anthropics/knowledge-work-plugins; part: its legal, finance and data
-  plugins): Apache-2.0, Anthropic, PBC (the manifests' authors; its LICENSE is the Apache
+* knowledge-work-plugins (anthropics/knowledge-work-plugins; part: its data plugin): Apache-2.0, Anthropic, PBC (the manifests' authors; its LICENSE is the Apache
   License 2.0 text with no copyright line of the project's, followed by a few lines of
   unrelated text, kept as they are).
-  * legal and finance, commit e91a1345: kept unmodified in catalog_upstream/knowledge-work-legal
-    and catalog_upstream/knowledge-work-finance; their connector settings are kept and never
-    used. Not listed in the catalog.
   * data, for the knowledge-work-data entry (Knowledge Work Data), commit
     0e0fcacddcc892eb92a1b7873ff9d68159c47571: its data plugin (all 10 skills, README,
     CONNECTORS.md and .mcp.json, with the plugin's own LICENSE, the Apache License 2.0 text) and
@@ -960,9 +1213,6 @@ Each pack is kept unmodified in catalog_upstream/<id>, in full or in part as its
   (DISABLE_TELEMETRY=1). The `npx` wrapper that makes the skill's documented
   `npx -y modern-web-guidance@latest ...` resolve to the pinned CLI offline is Haskap's own
   (adapters/modern_web_guidance_adapter/shim/npx.mjs), not part of the upstream.
-* **Humanizer** (https://github.com/blader/humanizer, commit
-  a32f24407364c74c812b43c15926d638bee1e072; kept whole: one skill at its root): MIT, Copyright
-  (c) 2025 Siqi Chen. Kept unmodified in catalog_upstream/humanizer. It installs nothing.
 * **Matt Pocock Skills** v1.3.2 (matt-pocock-skills; https://github.com/mattpocock/skills, commit
   d1478fcb140db0b93c0c8df17bcfd311844749d0; kept whole, the 27 skills its plugin ships offered):
   MIT, Copyright (c) 2026 Matt Pocock. Its pr skill credits Dex Horthy (HumanLayer)'s show-me,
@@ -1001,12 +1251,12 @@ Each pack is kept unmodified in catalog_upstream/<id>, in full or in part as its
   4.4.1 (GPL-3.0); and on Linux AFL++ 5.03c (AGPL-3.0-or-later) and ProVerif 2.05 (GPL-2.0),
   built at install from their pinned sources, ProVerif with OCaml 5.5.2 (LGPL-2.1 with the
   OCaml linking exception) built on the pinned Zig 0.17.1 (MIT). Its container steps run on
-  rootless Podman 6.1.4 as podman-static builds it (Podman Apache-2.0; crun, passt and
+  rootless Podman 6.2.0 as podman-static builds it (Podman Apache-2.0; crun, passt and
   fuse-overlayfs GPL-2.0-or-later; libfuse LGPL-2.1), the Docker CLI 29.10.0 (Apache-2.0,
   Docker's static build) and kind 0.33.0 (Apache-2.0), each pinned by sha256 in
-  `config/toolchains.yaml` (podman, docker_cli, kind), Linux only. CodeQL and Burp Suite, which
-  some of its skills name, are not part of it: they are their own entries, in the non-free
-  area.
+  `config/toolchains.yaml` (podman, docker_cli, kind), Linux only. CodeQL, which some of its
+  skills name, is not part of it: it is its own entry, in the non-free area; Burp Suite is
+  not in the catalog.
 * **What-If Oracle** (what-if-oracle; the what-if-oracle skill of
   https://github.com/K-Dense-AI/scientific-agent-skills, commit
   2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5, by AHK Strategies (ashrafkahoush-ux), in K-Dense
@@ -1070,7 +1320,7 @@ Each pack is kept unmodified in catalog_upstream/<id>, in full or in part as its
   * lxml, pandas and numpy: BSD-3-Clause.
   * pillow: MIT-CMU.
   * hatchling (build only): MIT.
-  * Its models' runtime: PyTorch 2.9.0 and torchvision 0.24.0 (BSD-3-Clause, the PyTorch
+  * Its models' runtime: PyTorch 2.9.0, torchvision 0.24.0 and torchaudio 2.9.0 (BSD-3-Clause, the PyTorch
     project's CPU-only builds), docling-ibm-models (MIT), transformers, accelerate,
     huggingface_hub, tokenizers, safetensors and hf-xet (Apache-2.0), opencv-python-headless
     (Apache-2.0; its bundled FFmpeg LGPL-2.1), SciPy (BSD-3-Clause), Rtree (MIT), and the
@@ -1079,8 +1329,49 @@ Each pack is kept unmodified in catalog_upstream/<id>, in full or in part as its
   * docling-layout-heron (commit 8f39ad3c): Apache-2.0, IBM Research.
   * TableFormer, accurate and fast, from docling-models v2.3.0 (commit fc0f2d45):
     CDLA-Permissive-2.0, IBM Research.
-* Its OCR: Tesseract 5.5.0 and Leptonica 1.86 (Ubuntu's packages) and the tessdata_fast
+* Its OCR: Tesseract 5.5.0 and Leptonica 1.86 (Ubuntu 26.04's packages, amd64 and arm64) and the tessdata_fast
   language data, the same pins and licences as OCRmyPDF's below.
+* Its other engines and models: openai-whisper 20250625 (MIT), built from source, and the
+  Whisper checkpoints (MIT, fetched on request); tesserocr 2.12.0 (MIT; it bundles libtesseract
+  5.5.3 and Leptonica 1.87, Apache-2.0 / BSD-2-Clause); rapidocr 3.10.0 and its PP-OCR ONNX
+  models (Apache-2.0); onnxruntime 1.31.0 (MIT); easyocr 1.7.2 (Apache-2.0) with its CRAFT,
+  english_g2 and latin_g2 weights (Apache-2.0); python-bidi 0.6.12 (LGPL-3.0); scikit-image,
+  shapely, omegaconf and protobuf (BSD-3-Clause), pyclipper and colorlog (MIT), flatbuffers
+  (Apache-2.0); semchunk, mpire and tiktoken (MIT), multiprocess and dill (BSD-3-Clause),
+  tree-sitter and its C, JavaScript, Python and TypeScript grammars (MIT); numba and llvmlite
+  (BSD-2-Clause; llvmlite bundles LLVM, Apache-2.0 with LLVM exception); CodeFormulaV2
+  (CDLA-Permissive-2.0, fetched on request), DocumentFigureClassifier v2.5 (MIT), the
+  all-MiniLM-L6-v2 tokenizer (Apache-2.0); FFmpeg and FFprobe 9.0.2 (GPL-3.0-or-later, run
+  unmodified as separate programs; corresponding source named in the wheel's SOURCE.txt).
+* Its speech, speaker and other OCR parts:
+  * whisper-s2t-reborn 1.8.0 (MIT); CTranslate2 4.8.3 (MIT, OpenNMT; its x86-64 wheel carries
+    Intel oneMKL, Intel Simplified Software License, and oneDNN, Apache-2.0); PyAV 19.0.2
+    (BSD-3-Clause; its wheel bundles FFmpeg's libraries, LGPL-2.1-or-later).
+  * Resemblyzer 0.1.4 and its bundled voice encoder weights (Apache-2.0); webrtcvad 2.0.10
+    (MIT; its WebRTC VAD code BSD-3-Clause), built from source; librosa 1.0.0 (ISC);
+    soundfile 0.14.0 (BSD-3-Clause; it bundles libsndfile, LGPL-2.1); scikit-learn 1.9.1,
+    joblib, threadpoolctl (BSD-3-Clause); soxr 1.1.0 (LGPL-2.1, libsoxr); pooch, decorator,
+    msgpack, audioread, narwhals, cffi, pycparser, cloudpickle, platformdirs (BSD, MIT or
+    Apache-2.0).
+  * Its KServe v2 client: tritonclient 2.73.0 (BSD-3-Clause, NVIDIA), grpcio 1.84.1
+    (Apache-2.0), python-rapidjson 1.25 (MIT) and ml-dtypes 0.5.4 (Apache-2.0).
+* Its optional models, fetched unmodified only when a task asks, not redistributed:
+  * RapidOCR's PP-OCRv4/v5/v6 ONNX models (Apache-2.0, RapidAI/PaddleOCR).
+  * EasyOCR's recognition models (Apache-2.0, JaidedAI).
+  * Distil-Whisper small.en, medium.en, large-v3 and large-v3.5 (MIT, Hugging Face).
+  * Whisper tiny, base, small, medium and large on Transformers (Apache-2.0, OpenAI), and
+    large-v3-turbo (MIT).
+  * WhisperS2T's CTranslate2 conversions by ctranslate2-4you (Apache-2.0; distil-large-v3.5
+    MIT).
+  * Granite 4.0 1B Speech and Granite Speech 4.1 2B, 4.1 2B Plus, 5.0 2B and 5.0 470M TurboCTC
+    (Apache-2.0, IBM).
+  * Nemotron Speech Streaming English 0.6B (NVIDIA Open Model License) and Nemotron 3.5 ASR
+    Streaming 0.6B (OpenMDW-1.1, NVIDIA).
+  * Parakeet CTC 1.1B (CC-BY-4.0, NVIDIA).
+  * Tokenizers of all-mpnet-base-v2, paraphrase-multilingual-MiniLM-L12-v2, Granite Embedding
+    125M English and 278M Multilingual, nomic-embed-text-v1.5, Qwen3-Embedding-0.6B and
+    mxbai-embed-large-v1 (Apache-2.0), and of bge-small-en-v1.5, bge-base-en-v1.5, bge-m3 and
+    multilingual-e5-base (MIT).
 
 **PDFMathTranslate (pdf2zh) v1.9.11**
 
@@ -1090,7 +1381,21 @@ Each pack is kept unmodified in catalog_upstream/<id>, in full or in part as its
 * Dependencies, from PyPI wheels pinned by hash:
   * BabelDOC 0.2.33: AGPL-3.0 (funstory-ai).
   * PyMuPDF 1.25.2: AGPL-3.0 (Artifex).
+  * For its Argos translator (a layer of its own): argostranslate 1.11.0, MIT or CC0 (Argos
+    Open Technologies); MiniSBD 0.9.5, AGPL-3.0 (LibreTranslate), run unmodified; Stanza
+    1.10.1, Apache-2.0 (Stanford NLP); CTranslate2, MIT (OpenNMT); SentencePiece, Apache-2.0
+    (Google); spaCy and thinc, MIT (Explosion); PyTorch 2.14.1 (CPU build), BSD-3-Clause.
+  * For its backend and mcp extras: Flask 3.1.3, Werkzeug, itsdangerous, Celery 5.6.3, kombu,
+    billiard, amqp, vine, click-didyoumean, click-repl (BSD-3-Clause), click-plugins, blinker,
+    redis 8.1.0, mcp 1.30.0, pydantic-settings, PyJWT, httpx-sse, jsonschema, referencing,
+    rpds-py, tzlocal, wcwidth (MIT), sse-starlette, python-dotenv, prompt-toolkit
+    (BSD-3-Clause).
 * Data:
+  * the argospm-index package index (commit ff90de60728f7c1338ff6b75974e4c89b2442d22): MIT
+    or CC0. Argos Translate language packages from argos-net.com, fetched only when a run asks:
+    MIT or CC0 per Argos, or their training data's terms (the English-German pair is
+    Helsinki-NLP's Opus-MT, CC-BY-4.0). MiniSBD's sentence models (LibreTranslate/MiniSBD
+    v0.0.1), converted from Stanza's tokenizers.
   * the DocLayout-YOLO-DocStructBench ONNX export: Apache-2.0 per its model card. It is
     derived from DocLayout-YOLO (opendatalab), which is AGPL-3.0.
   * Go Noto Kurrent: Unlicense.
@@ -1130,6 +1435,11 @@ Each pack is kept unmodified in catalog_upstream/<id>, in full or in part as its
 * GTS 0.7.6 (LGPL-2.0-or-later, Stephane Popinet and contributors), Ubuntu 26.04's build
   (libgts-0.7-5t64), is installed beside it for its neato-family layouts; its copyright
   notice is kept with it.
+* On Linux arm64: Debian's binary packages of Graphviz 16.1.1 (graphviz 16.1.1-1, EPL-2.0,
+  Debian's copyright file kept at share/doc/graphviz/copyright) and Ubuntu's
+  libgts-0.7-5t64 0.7.6+darcs121130-5.2build2 arm64 (LGPL-2.0-or-later, its copyright kept).
+* On macOS: the Graphviz project's own Darwin build (EPL-2.0), which loads the person's
+  Homebrew libraries (each under its own licence); Haskap ships none of them.
 
 **Spec Kit v1.4.0**
 
@@ -1145,12 +1455,14 @@ Each pack is kept unmodified in catalog_upstream/<id>, in full or in part as its
   d54cbbe3df17e8e5ce68312f483b4155836112aa; its licence and README are in `catalog_upstream/duckdb`.
 * The project's own command-line release builds are run unmodified (checked by the sha256
   GitHub records).
-* Its extensions avro, delta, ducklake, encodings, excel, fts, iceberg, inet, lance, spatial,
-  sqlite_scanner, tpcds, tpch, vortex and vss: MIT, the DuckDB Foundation's, downloaded
+* Its extensions httpfs, aws, azure, postgres_scanner, mysql_scanner, ui, unity_catalog, avro,
+  delta, ducklake, encodings, excel, fts, iceberg, inet, lance, spatial, sqlite_scanner, tpcds,
+  tpch, vortex and vss: MIT, the DuckDB Foundation's, downloaded
   unmodified (signed by the project) from extensions.duckdb.org at install, with the
   open-source libraries each builds in under their own licences (spatial: GDAL and PROJ MIT,
   GEOS LGPL-2.1; delta, lance and vortex: their Rust libraries, Apache-2.0 or MIT; SQLite:
-  public domain; fts: the Snowball stemmers, BSD-3-Clause).
+  public domain; fts: the Snowball stemmers, BSD-3-Clause). MotherDuck's extension is not
+  part of this entry (see MotherDuck, below).
 
 **OCRmyPDF v17.14.1**
 
@@ -1173,6 +1485,25 @@ Each pack is kept unmodified in catalog_upstream/<id>, in full or in part as its
 * Tesseract's language data from tessdata_fast, commit
   87416418657359cb625c412a48b6e1d6d41c29bd (English, orientation and 16 more languages):
   Apache-2.0, Google and the Tesseract contributors.
+
+* Its rapidocr and heic extras, in the same lockfile: rapidocr (Apache-2.0, RapidAI; it bundles
+  PaddleOCR's PP-OCRv6 models, Apache-2.0), onnxruntime (MIT), opencv-python-headless (Apache-2.0;
+  its bundled libraries under their own licences), shapely (BSD-3-Clause), pyclipper (MIT),
+  omegaconf (BSD-3-Clause), numpy (BSD-3-Clause), protobuf (BSD-3-Clause), flatbuffers
+  (Apache-2.0), requests (Apache-2.0), pyyaml, six, colorlog, tqdm (MIT/MPL-2.0); pillow-heif
+  (BSD-3-Clause; its wheel bundles libheif, LGPL-3.0, and x265, GPL-2.0).
+* RapidOCR's other models, fetched on request: PaddlePaddle's PP-LCNet_x1_0_doc_ori (Apache-2.0,
+  huggingface.co/PaddlePaddle/PP-LCNet_x1_0_doc_ori_onnx at 7330ab70) and the PP-OCRv5/v4
+  recognition models (Apache-2.0, RapidAI/RapidOCR on ModelScope, tag v3.10.0).
+* Its helper programs, Ubuntu 26.04's own packages, unmodified and run as separate programs, each
+  package's copyright file kept with it: unpaper 7.0.0 (GPL-2.0); jbig2enc 0.30 (Apache-2.0);
+  pngquant 2.18.0 and libimagequant 4.4.1 (GPL-3.0-or-later); Ghostscript 10.06.0
+  (10.06.0~dfsg-3ubuntu1.2, AGPL-3.0-or-later, Artifex Software; source at
+  https://launchpad.net/ubuntu/+source/ghostscript) with libijs 0.35 (MIT), jbig2dec 0.20
+  (AGPL-3.0-or-later), libidn 1.43 (LGPL-3.0-or-later or GPL-2.0-or-later), libpaper 2.2.5
+  (GPL-3.0), the URW base 35 fonts 20200910 (AGPL-3.0 with a font exception) and poppler-data
+  0.4.12's CMaps (BSD-3-Clause, Adobe).
+* Every other language of tessdata_fast at the same commit (Apache-2.0), fetched on request.
 
 **Excalidraw CLI 0.3.0**
 
@@ -1270,32 +1601,6 @@ Each pack is kept unmodified in catalog_upstream/<id>, in full or in part as its
 * It renders in Chrome Headless Shell 156.0.8078.4 and runs on Node 24.21.0, the same pinned
   builds as Playwright Test (see there).
 
-## Catalog entries: trading
-
-* **TradingAgents** (https://github.com/TauricResearch/TradingAgents), v0.7.1, commit
-  c4544913a14e. Apache License 2.0, © Tauric Research and contributors. A copy is in
-  catalog_upstream/tradingagents.
-* **SEC EDGAR company facts** (data.sec.gov, www.sec.gov): US Government works in the
-  public domain, in adapters/tradingagents_adapter/snapshot.
-* **zipline-reloaded** 3.2.1 (https://github.com/stefan-jansen/zipline-reloaded, commit
-  f131a72e2705). Apache License 2.0, © Quantopian Inc., Stefan Jansen and the zipline
-  contributors (its AUTHORS file). Its source and licence are kept unmodified in
-  catalog_upstream/zipline-reloaded; it runs as the project's own 3.2.1 wheel, downloaded from PyPI
-  at install by its sha256, not redistributed.
-  * Its dependencies, as wheels pinned by hash in
-    `adapters/zipline_reloaded_adapter/requirements.lock` (70), downloaded at install:
-    empyrical-reloaded 0.7.1 (Apache-2.0), exchange-calendars 4.13.2 (Apache-2.0),
-    bcolz-zipline 1.13.0, NumPy, pandas, SciPy, statsmodels, PyTables, h5py, Bottleneck,
-    numexpr, NetworkX, patsy, Click, toolz (BSD), SQLAlchemy, Alembic, lru-dict, iso3166,
-    pyluach, korean-lunar-calendar (MIT), intervaltree, requests, tzdata (Apache-2.0),
-    iso4217 (public domain), matplotlib (its PSF-style licence) and the rest MIT, BSD or
-    Apache-2.0; certifi is MPL-2.0.
-  * The package itself carries two small data files of its own, as its source and every
-    wheel do: `zipline/resources/market_data/SPY_benchmark.csv` (SPY daily returns,
-    1993 to 2018) and `treasury_curves.csv` (US Treasury yield curves, 1990 to 2017).
-    Haskap never reads them: a backtest's benchmark is one of your own symbols, or none.
-  * No market data comes with the entry or is downloaded: the person gives their own.
-
 ## Catalog entries: orchestrators
 
 **Bernstein** v3.24.1 (https://github.com/sipyourdrink-ltd/bernstein, commit
@@ -1339,9 +1644,7 @@ Each pack is kept unmodified in catalog_upstream/<id>, in full or in part as its
 
 The entries below install a publisher's own program, which Haskap downloads from that
 publisher at install and never carries. Each is **non-free and not part of Haskap**; nothing
-in Haskap requires it. The skill SteamCMD gives is Game Dev Skills' (awesome-gamedev-agent-skills,
-Apache-2.0, above), read unmodified from that pack's pinned source; the Android SDK is what
-Android Skills (below) needs.
+in Haskap requires it. The Android SDK is what Android Skills (below) needs.
 
 * **Android SDK** (Google LLC), a program Android Skills needs (adapters/index.yaml
   requirements; until 2026-11 an entry of its own). Google's Android Software Development Kit
@@ -1356,16 +1659,109 @@ Android Skills (below) needs.
   build-tools 36, the Android 36 and 37 platforms, NDK r27c and CMake 3.22.1, with Eclipse
   Temurin JDK 17.0.21.1 (GPL-2.0 with the Classpath exception, the Eclipse Adoptium project),
   downloaded from Adoptium's GitHub release. The agreement names no copyright line.
-* **SteamCMD** (Valve Corporation). The Steam Subscriber Agreement
-  (LicenseRef-Steam-Subscriber-Agreement). Its record, `nonfree_upstream/steamcmd`, is the
-  agreement's text (`TERMS.html`, last updated 2026-09-10), as
-  https://store.steampowered.com/subscriber_agreement/english/ gives it (its `ssa_body`
-  element), pinned by sha256 629ad7b9c489210d5f26a585cf975c09c3597dae6c368083e454dd64edc60d91.
-  Valve's bootstrappers for Linux and macOS are downloaded from Valve's CDN at install, each by
-  sha256; SteamCMD then updates itself, as Valve publishes it, in its own account folder. On
-  Linux it runs on Ubuntu 26.04's i386 glibc 2.43 (LGPL-2.1-or-later), libgcc-s1 (GPL-3.0 with
-  the GCC runtime library exception) and zlib 1.3.1 (Zlib), downloaded from archive.ubuntu.com
-  by sha256. It gives Game Dev Skills' steam-publish skill.
+* **MotherDuck** (MotherDuck Corporation), an entry of its own. MotherDuck's terms of service,
+  its Master Subscription Agreement (LicenseRef-MotherDuck-Terms), which license its DuckDB
+  extension (the "MotherDuck Plug-In") to its customers for reaching MotherDuck's service, and
+  which the person reads and accepts in its Setup before anything is installed. Its record,
+  `nonfree_upstream/motherduck`, is the agreement's text (`TERMS.txt`, last updated
+  2026-10-05), as https://motherduck.com/terms-of-service/ gives it (its
+  `<main id="main-content">`, a line per text), pinned by sha256
+  c468eda6a058a95b020f205acbd01fc0adefa7a0ca47a4ea26c6326845280470. Installed from the
+  publishers' own downloads, each by sha256: DuckDB v1.5.6's command-line builds (MIT,
+  Stichting DuckDB Foundation; commit 069cc9f9b5be802405797faecc284961b07c70ef) and its
+  extensions as for DuckDB above, at v1.5.6, from GitHub and extensions.duckdb.org; MotherDuck's
+  extension loader (motherduck, extensions.duckdb.org) and the build it loads
+  (motherduck_impl v1.5.6-2026-11-616, ext.motherduck.com). The agreement names no copyright
+  line.
+* **opengrep-rules** (Semgrep, Inc. and the opengrep contributors), an entry of its own:
+  https://github.com/opengrep/opengrep-rules, commit f1d2b562b414783763fd02a6ed2736eaed622efa (no
+  tag; the repository is archived), the opengrep project's fork of semgrep-rules. Its licence,
+  LicenseRef-Commons-Clause-LGPL-2.1, is the "Commons Clause" License Condition v1.0 on the LGPL
+  2.1 (licensor Semgrep, Inc.), which does not grant the right to sell the rules or a product or
+  service whose value derives from them. The person reads and accepts it in its Setup before
+  its rules are fetched. Its record, `nonfree_upstream/opengrep-rules`, keeps only its `LICENSE`
+  and `README.md`. The rules are downloaded at install from GitHub's archive of that commit
+  (codeload.github.com), by sha256
+  9a5f1cd5c625418cc1c776120123e2d4371df9bb66e099426b17c3488e13619d, and never carried. It runs
+  opengrep 1.33.1 (LGPL-2.1-only, as above).
+* **Paper2All** (`paper2all`; Yuhang Chen, Tianpeng Lv, Siyi Zhang, Yixiang Yin, Yao Wan,
+  Philip S. Yu and Dongping Chen), an entry of its own: https://github.com/YuhangChen1/Paper2All,
+  commit 0639654f6dc023c0372de5e7f0484e03e5b25c25. It has no licence (LicenseRef-No-Licence: no
+  licence file at its root, none named in its README; its bundled hallo2 is MIT), so no one is
+  given permission to use, copy, change or share it; the person reads and accepts what that means
+  in its Setup before anything is fetched, and uses it at their own discretion. Its record,
+  `nonfree_upstream/paper2all`, is choosealicense.com's "No License" page (`TERMS.txt`:
+  github/choosealicense.com, `no-permission.md` at commit
+  c2a822fb9f7fdc045b5e5364213a797fe07d4cbd, CC BY 3.0), pinned by sha256
+  27590aa84038ff7b4430e5af950023a77057e4183d77f2194f730a9c9da3d7bb. Paper2All is downloaded at
+  install from GitHub's archive of that commit (codeload.github.com, sha256
+  0ab9c01ea8d12bb153dabfff6d60b77b176a77e1ea8d956e4252bccb6ce9d530) and its DocLayout-YOLO model
+  (AGPL-3.0) from the same repository's Git LFS storage (sha256
+  9a2ee0220fe3d9ad31b47e1d9f1282f46959a54e4618fce9cffcc9715b8286e2), never carried; it vendors
+  camel (Apache-2.0, CAMEL-AI.org) and docling (MIT). Beside its poster module: Paper2Poster
+  (Paper2Poster/Paper2Poster, commit 70fc6f7b778bc8c9bfecc22875eff66f4eb65f93; MIT, Copyright
+  (c) 2025 Paper2Poster), its utils, camel, docling, config and logo_store with its LICENSE,
+  from GitHub's archive of that commit (sha256
+  3f6fa9f3a74c48bfd85f1e75dcb4fc43269fdf01b130d720a7fb3087d78447ae). Also pinned, each by sha256:
+  docling-models v2.1.0 (docling-project, commit 36bebf56681740529abd09f5473a93a69373fbf0,
+  CDLA-Permissive-2.0), EasyOCR's craft_mlt_25k and latin_g2 (JaidedAI, Apache-2.0), tiktoken's
+  o200k_base and cl100k_base (OpenAI, MIT), Chromium Headless Shell 134.0.6998.35 (Playwright's
+  build 1161), and LibreOffice 26.8.2 and poppler-utils 26.01.0 as for Anthropic Skills. For
+  Paper2Video, on a computer with an NVIDIA GPU: Tectonic 0.17.0 (MIT) and FFmpeg 9.0.2
+  (GPL-3.0-or-later, the portable-ffmpeg-full 0.5.0 wheel) as above; an environment of its own
+  hash-locked in `adapters/paper2all_adapter/envs/paper2video.lock` (PyTorch 2.7.0 BSD-3-Clause
+  with NVIDIA's CUDA 12.6 libraries under NVIDIA's own licence, WhisperX BSD-2-Clause,
+  elevenlabs MIT, the rest under their own licences), with openai-whisper 20250625 (MIT), moviepy
+  1.0.3 (MIT), julius 0.2.7 (MIT), docopt 0.6.2 (MIT) and antlr4-python3-runtime 4.9.3
+  (BSD-3-Clause) built from PyPI's sources; and its speech models fetched on first use, each by
+  sha256: Systran/faster-whisper-large-v3 (commit edaa852ec7e145841d8ffdb056a99866b5f0a478, MIT),
+  torchaudio's wav2vec2_fairseq_base_ls960_asr_ls960 (download.pytorch.org; fairseq's, MIT) and
+  openai-whisper's base.pt (MIT). marker's fallback models, fetched on first use on an NVIDIA
+  GPU after the person accepts their terms: vikp/surya_det3 (467ee9ec33e6e6c5f73e57dbc1415b14032f5b95),
+  vikp/surya_rec2 (6611509b2c3a32c141703ce19adc899d9d0abf41), datalab-to/surya_layout
+  (7ac8e390226ee5fa2125dd303d827f79d31d1a1f) and vikp/surya_tablerec
+  (8bca165f81e9cee5fb382413eb23175079917d14), each CC BY-NC-SA 4.0 (**non-commercial, not free**),
+  and vikp/texify (ce49c1fe10842e78b8be61f9e762b85ac952807d, CC BY-SA 4.0), as their model cards
+  say. Its
+  Python environment is its own requirements.txt, hash-locked in
+  `adapters/paper2all_adapter/requirements.lock` (each package under its own licence; PyTorch's
+  CPU builds BSD-3-Clause; python-pptx from Force1ess/python-pptx commit dc356685, MIT), and on an
+  NVIDIA GPU its CUDA 12.4 builds with NVIDIA's libraries (NVIDIA's own licence). It gives
+  Scientific Writer's paper-2-web skill (MIT, as above). Paper2All names no copyright line.
+* **SteamCMD** (`steamcmd`, Valve Corporation), an entry of its own. Valve's Steam Subscriber
+  Agreement (LicenseRef-Steam-Subscriber-Agreement), which SteamCMD is used under with the
+  person's own Steam account, and which the person reads and accepts in its Setup before
+  anything is installed. Its record, `nonfree_upstream/steamcmd`, is the agreement's text
+  (`TERMS.txt`, last updated 2026-09-10) as Open Terms Archive recorded
+  https://store.steampowered.com/subscriber_agreement/english/ (OpenTermsArchive/contrib-versions,
+  commit 70b40b5ea16f152a30f852587da7a5057a2fd2ab, `Steam/Terms of Service.md`), pinned by sha256
+  c6608fe707e0d7fe8db0b7875091a3be928bbed296342181f97898afbe5a7c1f. Installed from Valve's own
+  bootstrapper (steamcmd_linux.tar.gz from steamcdn-a.akamaihd.net, by sha256
+  cebf0046bfd08cf45da6bc094ae47aa39ebf4155e5ede41373b579b8f1071e7c), never carried; SteamCMD then
+  updates itself from Valve's servers. It gives Game Dev Skills' steam-publish skill (Apache-2.0,
+  as above). The agreement names no copyright line.
+* **Unity CLI** (`unity-cli`, Unity Technologies), an entry of its own. Unity's Terms of Service
+  (LicenseRef-Unity-Terms-of-Service), which the Unity CLI and the person's own Unity editors are
+  used under with their own Unity account and licence, and which the person reads and accepts in
+  its Setup before anything is installed. Its record, `nonfree_upstream/unity-cli`, is the terms'
+  text (`TERMS.txt`, last updated 2026-11-16) taken from https://unity.com/legal/terms-of-service
+  (the text of its one `div data-block-type="mangoRichText"`), pinned by sha256
+  ca412d2523182af32e6ebc426cb3249853b371b79ff7bedde36679dd56c09e14. The Unity CLI 1.1.0 is
+  downloaded at install from public-cdn.cloud.unity3d.com (unity-linux-x64, sha256
+  780c785eda7479eed2edb8d151c490bf33b540ebb08972965e8d48263bb68ab0; unity-linux-arm64, sha256
+  f981954e87c08cef32df5084acaea0cc88c714db2e238ab9a42f0b46ea872a51), never carried; the editors
+  are the person's own. It gives Game Dev Skills' unity-* skills (Apache-2.0, as above). The
+  terms name no copyright line.
+* **Unreal Engine** (`unreal-engine`, Epic Games, Inc.), an entry of its own with nothing
+  installed. Epic's Unreal Engine End User License Agreement (LicenseRef-Unreal-Engine-EULA),
+  which the person's own Unreal Engine installation is used under, and which the person reads
+  and accepts in its Setup. Its record, `nonfree_upstream/unreal-engine`, is the EULA's text
+  (`TERMS.txt`) as the Internet Archive recorded https://www.unrealengine.com/en-US/eula/unreal
+  on 2026-03-01
+  (https://web.archive.org/web/20260301073606id_/https://www.unrealengine.com/en-US/eula/unreal,
+  the text of its one `div class="eula-key-body"`), pinned by sha256
+  49b69dd12597d181a38e3980a145c33383959a04a7217a2b1f5ab43f4db102c7. The engine is never
+  downloaded or carried. It gives Game Dev Skills' unreal-* skills (Apache-2.0, as above).
 
 ## Catalog entries: media
 
@@ -1377,22 +1773,32 @@ Android Skills (below) needs.
     espeakng-loader 0.2.4, which bundles espeak-ng (GPL-3.0-or-later), and phonemizer
     3.6.0 (GPL-3.0).
   * onnxruntime 1.31.0: MIT.
-* **Manim** v0.22.1 (3Blue1Brown LLC and the Manim Community Developers): MIT,
-  https://github.com/ManimCommunity/manim; its source is in `catalog_upstream/manim` at commit
-  16ea443e2a5f1d79db0a721161411ce916d6e733 (the v0.22.1 tag).
-  * Run unmodified as Manim's own image, `docker.io/manimcommunity/manim` at the v0.22.1 tag,
-    pulled by its digest (sha256:af29da8765a26ab1f9f1d61d401e95d50520753634ed8e343fd5c05283a459e7)
-    and never changed: built by the Manim project from its `docker/Dockerfile` on Debian
-    (`python:3.14-slim`), with Python 3.14 (PSF), Manim and the Python packages its `uv.lock`
-    pins, each under its own licence (pycairo LGPL-2.1 or MPL-1.1, ManimPango MIT, PyAV
-    BSD-3-Clause with the FFmpeg libraries its wheel carries, LGPL-2.1 or later and GPL parts,
-    NumPy BSD-3-Clause, Pillow MIT-CMU, moderngl MIT, JupyterLab BSD-3-Clause and the
-    others), Debian's Cairo (LGPL-2.1 or MPL-1.1), Pango (LGPL-2.0 or later), Mesa (MIT),
-    Ghostscript (AGPL-3.0) and Noto fonts (OFL-1.1), and TeX Live 2025 (each package under its
-    own free licence, most of them LPPL-1.3c; https://tug.org/texlive/copying.html).
-  * The TeX packages its image lacks, from TeX Live 2025's frozen final archive, each by
-    sha256, unmodified: ctex 2.5.10, xeCJK 3.9.1, zhnumber 3.0 and tools (LPPL-1.3c), and the
-    Fandol fonts 0.3 (GPL).
+  * Its Japanese (Linux), installed as a layer and run unmodified: misaki-fork 0.9.6
+    (Apache-2.0), fugashi 1.5.2 (MIT; its wheel bundles MeCab, BSD-3-Clause, also GPL/LGPL),
+    jaconv 0.5.0 (MIT), mojimoji 0.0.13 (Apache-2.0), unidic 1.1.0 (MIT, built from PyPI's
+    source), pyopenjtalk 0.4.1 (MIT, built from PyPI's source, with its bundled Open JTalk 1.10
+    and hts_engine API, Modified BSD, Nagoya Institute of Technology), plac 1.4.7 (BSD), wasabi
+    0.10.1 (MIT), requests 2.34.2 (Apache-2.0), tqdm 4.70.1 (MPL-2.0 and MIT), urllib3 (MIT),
+    idna (BSD-3-Clause), certifi (MPL-2.0), charset-normalizer (MIT).
+  * UniDic 3.1.0 (unidic-cwj, the UniDic Consortium): BSD-3-Clause, GPL-2.0 or LGPL-2.1 at the
+    user's choice (its licenses/COPYING), the archive unidic-py's `python -m unidic download`
+    fetches, fetched only when Japanese is first read.
+  * Kokoro-82M v1.0 and v1.1-zh at full precision (kokoro-v1.0.onnx, kokoro-v1.1-zh.onnx) and
+    half precision (.fp16.onnx), hexgrad's weights (Apache-2.0) as kokoro-onnx's own
+    `model-files-v1.1` release exports them, fetched only when a task asks for that precision.
+  * Its Hebrew (every platform), installed as a layer and run unmodified: renikud-onnx 0.1.1
+    (CC-BY-4.0, thewh1teagle), with its declared huggingface-hub 2.4.0 and hf-xet 1.8.0
+    (Apache-2.0), httpx2 and httpcore2 2.16.2 (BSD-3-Clause), anyio, filelock, h11, PyYAML and
+    truststore (MIT), click, fsspec and idna (BSD-3-Clause), tqdm (MPL-2.0 and MIT).
+  * renikud's Hebrew G2P model (CC-BY-4.0, Maxim Melichov, Yakov Kolani and Morris Alper,
+    huggingface.co/renikud/renikud at a59c632c), fetched only when Hebrew is first read.
+  * Kokoro Hebrew NC (thewh1teagle/kokoro-hebrew-nc at 07e2334f: model, voices-hebrew.bin with
+    he_shaul, config.json), converted from avris/kokoro-hebrew-saspeech, trained on SASPEECH
+    (© the Israeli Public Broadcasting Corporation, recordings of Shaul Amsterdamski): free for
+    non-commercial use only under SASPEECH's terms (https://www.openslr.org/134/: not for
+    commercial, broadcast or political needs, nor in a way that harms Shaul Amsterdamski or the
+    IPBC or suggests their endorsement). Fetched unmodified only for a run its person says is
+    non-commercial, never carried.
 * **MLT** v7.42.0 (Meltytech, LLC and the MLT contributors): LGPL-2.1 (some of its modules
   GPL-2.0 or GPL-3.0, in its `GPL` and `GPLv3`), https://github.com/mltframework/mlt; its
   source is in `catalog_upstream/mlt` at commit 11e84ecf42e1a7bc885953afa58ba35d228a76ad (the v7.42.0
@@ -1406,15 +1812,27 @@ Android Skills (below) needs.
     (GPL-2.0), Glaxnimate (GPL-3.0), Qt 6 (LGPL-3.0), SDL 2 (Zlib), Xvfb (MIT), dumb-init
     (MIT), Ubuntu's LADSPA, LV2 and VST audio plugins (GPL) and fonts (each under its own free
     licence).
-* **MoneyPrinterTurbo** v1.3.10 (harry0703): MIT, https://github.com/harry0703/MoneyPrinterTurbo,
-  commit 8b0206be2c7977e3bc3cf25ff99a2adc3c9c65f9, in `catalog_upstream/moneyprinter-turbo`
-  (partial).
-  * Be Vietnam Pro fonts: OFL-1.1.
-  * MoviePy 2.2.1: MIT.
-  * imageio-ffmpeg 0.6.0: BSD-2-Clause. It bundles an FFmpeg 7.0.2 build (GPL, with
-    libx264).
-  * edge-tts 7.3.1: LGPL-3.0, installed but not used.
-  * khatt 0.4.0, with uharfbuzz and freetype-py, as pinned in its own lockfile.
+  * On Linux arm64, where the MLT project publishes no image, run unmodified as Debian's own
+    binary packages, from snapshot.debian.org at snapshot 20261122T203011Z (sid, arm64 and
+    all), each by the sha256 of Debian's signed package index, unpacked over Debian's
+    `docker.io/library/debian` image (tag sid-20261123-slim, index
+    sha256:221cb1673dc474811ff69c5d40750ad1c7043b45df553072709a58328b6a156e); the full list
+    of 427 packages, their versions, sha256s and licences is in
+    `adapters/mlt_adapter/debian-arm64.json` (`debs`, `licences`), each package's copyright
+    file kept in the image at /usr/share/doc/<package>/copyright. Among them: MLT 7.42.0-1
+    (melt, libmlt7, libmlt++7, libmlt-data: LGPL-2.1+, some modules GPL-2+ or GPL-3+), FFmpeg
+    7:9.0.2-6+b1 (LGPL-2.1+ and GPL-2+/GPL-3+ parts, with libx264, GPL-2+), Qt 6.11 (LGPL-3 or
+    GPL-2, GPL-3 with the Qt exception), OpenCV 4.10 (Apache-2.0, BSD-3-Clause), frei0r-plugins
+    3.7.1 (GPL-2+, some AGPL-3+, LGPL and Expat parts), vid.stab (GPL-2+), Rubber Band (GPL-2+),
+    SDL 2 (Zlib), Xvfb and the X libraries (MIT/X11), dumb-init (Expat), the LADSPA and VST
+    plugins blepvco, blop, bs2b-ladspa, caps, cmt, csladspa, fil-plugins, mcp-plugins, omins,
+    rev-plugins, ste-plugins, swh-plugins, tap-plugins, vco-plugins, wah-plugins,
+    lsp-plugins-ladspa/-vst and dpf-plugins-ladspa/-vst (GPL-2+, LGPL), fonts-liberation
+    (SIL-OFL-1.1), fonts-dejavu-core and ttf-bitstream-vera (Bitstream Vera); all from
+    Debian's main archive, so free under the Debian Free Software Guidelines (the licences
+    the lock records: GPL-2+, Expat, LGPL-2.1+, BSD-3-Clause, Apache-2.0, ISC, public
+    domain, GPL-3+, BSD-2-Clause, LGPL-2+, MIT, Zlib, CC0-1.0, LGPL-3, BSL-1.0, MPL-2.0, FTL,
+    IJG, OFL-1.1 and others as each copyright file says).
 * **Motion Canvas** v3.17.2 (the Motion Canvas contributors): MIT,
   https://github.com/motion-canvas/motion-canvas; its source is in `catalog_upstream/motion-canvas` at
   commit e735a995aa738ca682feb4204a39ee7db7b5d279 (the v3.17.2 tag).
@@ -1436,6 +1854,12 @@ Android Skills (below) needs.
   * It renders in Chrome Headless Shell 156.0.8078.4 and runs on Node 24.21.0, the same pinned
     builds as Playwright Test (see there), and encodes with FFmpeg and FFprobe 9.0.2
     (GPL-3.0-or-later, from the PyPI wheel portable-ffmpeg-full 0.5.0 Haskap pins; see FFmpeg).
+    On a Mac that wheel carries Martin Riedl's GPL build of FFmpeg 9.0.2 (its source in
+    mrkbac/portable-ffmpeg release ffmpeg-9.0.2-1, macos sources).
+  * Its lockfile also installs sharp 0.35.5 (Apache-2.0) with `@img/sharp-<platform>` and
+    `@img/sharp-libvips-<platform>` 1.3.4 (libvips 8.18.7, LGPL-3.0-or-later, with the libraries
+    it bundles under their own licences, as a separate shared library), and
+    `@esbuild/<platform>` 0.28.2 (MIT).
 * **VHS** v0.12.1 (Charmbracelet, Inc): MIT, https://github.com/charmbracelet/vhs; its source
   is in `catalog_upstream/vhs` at commit 24fa2254a9806091e6ee6a980e9f3bcfe0a9ba53 (the v0.12.1 tag).
   Its release build (Go, with go-rod, MIT, and its other Go modules under MIT, BSD and
@@ -1446,6 +1870,8 @@ Android Skills (below) needs.
   * The same FFmpeg 4.1 build (GPL-3.0) as Motion Canvas's, from the
     @ffmpeg-installer/linux-x64 4.1.0 npm tarball, and the same Chrome Headless Shell
     156.0.8078.4 as Playwright Test (see there), each run unmodified.
+  * On Linux arm64: `@ffmpeg-installer/linux-arm64` 4.1.4 (GPL-3.0; johnvansickle.com's static
+    build N-49006-gd81913e680) and ttyd 1.7.7's aarch64 build.
 * **VideoLingo** v3.2.0 (Huanshere and the VideoLingo contributors): Apache-2.0,
   https://github.com/Huanshere/VideoLingo; its source is in `catalog_upstream/videolingo` at commit
   96d3fd20ad86aaa037e3c337041e700ba3f2ac14 (the v3.2.0 tag), with its own fonts (Noto Sans,
@@ -1457,7 +1883,10 @@ Android Skills (below) needs.
   * spaCy 3.8 (MIT) and 16 of its pipelines 3.8.0: English, German, Russian and Chinese (MIT),
     Spanish and Polish (GPL-3.0), French (LGPL-LR), Japanese, Korean, Portuguese, Dutch,
     Swedish, Danish, Finnish, Romanian and Macedonian (CC BY-SA 4.0); with sudachipy and
-    SudachiDict (Apache-2.0), spacy-pkuseg (MIT) and pymorphy3 (MIT).
+    SudachiDict (Apache-2.0), spacy-pkuseg (MIT) and pymorphy3 (MIT). Its Italian and Greek
+    pipelines 3.8.0 (CC BY-NC-SA 3.0, from the UD Italian ISDT and UD Greek GDT treebanks) are
+    fetched unmodified from explosion/spacy-models only for a run its person says is
+    non-commercial, never carried.
   * nagisa (MIT) and soynlp (GPL-3.0), which qwen-asr imports; syllables (GPL-3.0) with
     cmudict (GPL-3.0 code, BSD data); gradio (Apache-2.0), installed for qwen-asr, unused.
   * Noto Sans SC, TC, HK and JP (OFL-1.1), from google/fonts at the commit VideoLingo names.
@@ -1469,24 +1898,6 @@ Android Skills (below) needs.
     included").
   * Its other dependencies, each hash-pinned in `adapters/videolingo_adapter/requirements.lock`,
     under MIT, BSD, Apache-2.0, ISC, PSF, MPL-2.0 and LGPL licences.
-* **Podcastfy** 0.4.3 (Tharsis T. P. Souza and the Podcastfy contributors): Apache-2.0, with
-  its NOTICE, https://github.com/souzatharsis/podcastfy; its package and guides are in
-  `catalog_upstream/podcastfy` at commit cc3b30c08312074accdfb1e7b4769a660919652a (its 0.4.3 release).
-  * Its two conversation prompts (souzatharsis/podcastfy_multimodal_cleanmarkup and
-    podcastfy_longform on LangChain Hub, the project author's), as LangSmith's public API
-    serves the commits its config names, fetched at install and pinned by sha256.
-  * LangChain 0.3 and LangSmith (MIT), LiteLLM 1.80.0 (MIT), the OpenAI Python library
-    (Apache-2.0), PyMuPDF 1.28.2 (AGPL-3.0, run unmodified), BeautifulSoup (MIT), pydub
-    (MIT); installed because they are imported, never used: elevenlabs (MIT), edge-tts
-    (LGPL-3.0), google-genai and google-cloud-texttospeech (Apache-2.0),
-    youtube-transcript-api (MIT) and playwright (Apache-2.0, no browser).
-  * Kokoro TTS for its two voices: the same kokoro-onnx, Kokoro-82M files, espeak-ng and
-    phonemizer as Kokoro TTS's entry (see there).
-  * FFmpeg and FFprobe 9.0.2 (GPL-3.0-or-later), from the same `portable-ffmpeg-full` 0.5.0
-    wheel as Haskap's own FFmpeg, with its licence and `SOURCE.txt` (see "Installed, not
-    included").
-  * Its other dependencies, each hash-pinned in `adapters/podcastfy_adapter/requirements.lock`,
-    under MIT, BSD, Apache-2.0, ISC, PSF and MPL-2.0 licences.
 
 **Strudel 1.3.0**
 
@@ -1527,6 +1938,77 @@ Android Skills (below) needs.
   fedc6f208aa2bd54c1019227214568083f6380ad): MIT, © 2025 opencode. Its release build is run
   unmodified; its source is kept in part under `catalog_upstream/opencode`.
 * **ripgrep** 15.1.0: Unlicense OR MIT, Andrew Gallant. Downloaded at install.
+* **pi** v0.85.1 (https://github.com/earendil-works/pi, commit
+  d981de1229ef899957bbe968bc8dcda02a21f477): MIT, © 2025 Mario Zechner. Its npm release
+  (`@earendil-works/pi-coding-agent` 0.85.1, with `pi-ai`, `pi-agent-core`, `pi-tui`, `chord` and
+  `pi-telemetry`) is installed by npm ci from its own shrinkwrapped tree, run unmodified; its
+  dependencies (165 packages: MIT, Apache-2.0, BSD-3-Clause, ISC, BlueOak-1.0.0, 0BSD,
+  Unlicense) are downloaded at install, each by its registry integrity. Its source is kept
+  under `catalog_upstream/pi`.
+* **Gemini CLI** v0.68.0 (https://github.com/google-gemini/gemini-cli, commit
+  5a5c7180ff3f0a02511f54b54db7f228d4982a30): Apache-2.0, © 2025 Google LLC. Its npm release
+  (`@google/gemini-cli` 0.68.0, one bundle) is installed by npm ci from the adapter's lockfile,
+  run unmodified, with its optional native terminal module for this platform
+  (`@lydell/node-pty` 1.1.0, MIT); `@github/keytar` (MIT) is listed by it but never built.
+  Each package is downloaded at install by its registry integrity. Its source is kept under
+  `catalog_upstream/gemini-cli`.
+* **Qwen Code** v0.27.2 (https://github.com/QwenLM/qwen-code, commit
+  f42fe0f3251172c1174d00382ece522eafb3c6c2): Apache-2.0, © 2025 Google LLC, © 2025 Qwen. Its
+  npm release (`@qwen-code/qwen-code` 0.27.2, one bundle) is installed by npm ci from the
+  adapter's lockfile, run unmodified, with its optional packages for this platform: its
+  terminal module (`@lydell/node-pty` 1.2.0-beta.10, MIT), its image library (`sharp` 0.35.4,
+  Apache-2.0, with libvips's prebuilt build `@img/sharp-libvips-*` 1.3.3, LGPL-3.0-or-later,
+  used as the shared library it ships as), Bun 1.4.4 for its full-screen renderer
+  (`@oven/bun-*`, MIT), its clipboard (`@teddyzhu/clipboard` 0.0.5, MIT) and audio capture
+  (`@qwen-code/audio-capture` 0.27.2, Apache-2.0, its prebuilt module; no install script
+  runs). Each package is downloaded at install by its registry integrity. Its source is kept
+  under `catalog_upstream/qwen-code`.
+* **Aider** v0.86.2 (https://github.com/Aider-AI/aider, commit
+  253f0368b873ba30d8ee26e463718f0c03614ddf): Apache-2.0, © Paul Gauthier and the Aider
+  contributors. Run unmodified from its source under `catalog_upstream/aider`, on an
+  environment of its own declared requirements with its browser GUI's (Streamlit, Apache-2.0)
+  and page scraper's (Playwright for Python, Apache-2.0), pinned by its release's own
+  constraints and hash-locked in `adapters/aider_adapter/requirements.lock` (litellm MIT,
+  tree-sitter and its language pack MIT and others, each under its own licence as its wheel
+  states).
+  Its help extra: llama-index-core 0.14.14 and llama-index-embeddings-huggingface 0.6.1 (MIT,
+  LlamaIndex), sentence-transformers 5.2.2 (Apache-2.0), Transformers 5.1.0 and tokenizers
+  0.22.2 (Apache-2.0), safetensors 0.7.0 (Apache-2.0), scikit-learn 1.8.0 and threadpoolctl
+  3.6.0 (BSD-3-Clause), nltk 3.9.2 (Apache-2.0), and PyTorch 2.10.0 (BSD-3-Clause; the PyTorch
+  project's CPU-only builds from download.pytorch.org on Linux, PyPI's on a Mac with Apple
+  silicon), by hash. Its embedding model BAAI/bge-small-en-v1.5 (MIT, the Beijing Academy of
+  Artificial Intelligence) at 5c38ec7c405ec4b44b94cc5a9bb96e735b38267a, fetched from
+  huggingface.co by sha256 when a run first asks /help. Its scraper's browser: Chrome Headless
+  Shell 145.0.7632.6 (BSD-3-Clause and its components' licences), the build its Playwright
+  1.58.0 pins (revision 1208), from Playwright's CDN by sha256; and pandoc 3.13
+  (GPL-2.0-or-later, its static build from github.com/jgm/pandoc, by sha256), run unmodified.
+  None is redistributed.
+* **Kimi CLI** 1.51.0 (https://github.com/MoonshotAI/kimi-cli, commit
+  5c7db06c24a175b17a3fb44fa58872235c1888e8): Apache-2.0, © 2025 Moonshot AI (its NOTICE also
+  credits OpenAI Codex, Apache-2.0, for its skill-creator skill). Run unmodified from its
+  release wheels (kimi-cli, and its workspace packages kosong 0.56.0 and pykaos 0.9.0, each
+  Apache-2.0), on an environment pinned by its own uv.lock and hash-locked in
+  `adapters/kimi_cli_adapter/requirements.lock` (each package under its own licence as its
+  wheel states). ripgrepy 2.2.0 (GPL-3.0, https://github.com/securisec/ripgrepy), a dependency
+  it declares and does not import, is built from PyPI's source archive at install and
+  installed as a separate, unmodified package. ripgrep 15.0.0 (Unlicense OR MIT,
+  https://github.com/BurntSushi/ripgrep) is downloaded from its GitHub release. Its source,
+  with its LICENSE and NOTICE, is kept under `catalog_upstream/kimi-cli`.
+* **Roo Code CLI** 0.1.17 (https://github.com/RooCodeInc/Roo-Code, tag cli-v0.1.17, commit
+  3e237e60616a1ea9c0b8477de3a74ba942de7af2): Apache-2.0, © 2025 Roo Code, Inc. Its release
+  tarball (the CLI's bundle and the Roo Code extension's bundle, with the npm packages they
+  bundle, each under its own licence; esbuild-wasm, MIT; tree-sitter grammars and tiktoken as
+  WebAssembly, MIT; ripgrep, Unlicense OR MIT) is downloaded unmodified from its GitHub release
+  by its sha256. Its Node packages are installed by npm ci from
+  `adapters/roo_cli_adapter/package-lock.json` (ink, react, @inkjs/ui, @trpc/client and
+  @trpc/server, commander, fuzzysort, p-wait-for, superjson, zustand and their dependencies:
+  MIT, with signal-exit ISC, type-fest MIT OR CC0-1.0 and typescript Apache-2.0), each by its
+  registry integrity, no install script run. Its source, with its LICENSE, is kept under
+  `catalog_upstream/roo-cli`.
+* **butler** 15.32.0 (https://github.com/itchio/butler, tag v15.32.0): MIT, itch.io. Claude Code
+  Game Studios' upload tool, downloaded unmodified at install from itch.io's own builds
+  (broth.itch.zone), each by its sha256; it bundles 7-Zip's 7z.so (LGPL-2.1 with unRAR
+  restriction) and libc7zip (MIT).
 * **Playwright** (`@playwright/test`, `playwright`, `playwright-core`) 1.64.1
   (https://github.com/microsoft/playwright, commit cfe490d941f992655948eee8fd4fd94e1c4234bf):
   Apache-2.0, © Microsoft Corporation. Its `LICENSE` and `NOTICE` are in
@@ -1547,18 +2029,6 @@ Android Skills (below) needs.
   the same LICENSE. Its build entry point runs the code-assist hat collection built into that
   binary, unmodified.
 
-**Gas Town** v1.2.1 (https://github.com/gastownhall/gastown, commit
-319d33a91b2deca59bba6dd26be6b9daf8eaacf6).
-
-* MIT License, Steve Yegge and contributors. Run unmodified, as its release binary.
-  Not listed in the catalog (it does not work on the ChatGPT plan); its source is kept
-  unmodified in catalog_upstream/gastown, and its adapter in adapters/gastown_adapter.
-* **beads** v1.0.4 (https://github.com/gastownhall/beads): MIT, release binary.
-* **Dolt** v2.7.3 (https://github.com/dolthub/dolt): Apache-2.0, DoltHub. Release binary;
-  its `LICENSES` file is kept in the installation.
-* **tmux** 3.6a (ISC), **libevent-core** 2.1.12 (BSD-3-Clause) and **sqlite3** 3.46.1
-  (public domain): Ubuntu 26.04 packages, downloaded at install, not redistributed.
-
 **Gas City** v1.5.1 (https://github.com/gastownhall/gascity, commit
 4f698fe2a7eefae49e545c5e38189f1b63fb9b39).
 
@@ -1567,10 +2037,10 @@ Android Skills (below) needs.
   catalog_upstream/gascity, and its adapter in adapters/gascity_adapter.
 * **beads** v1.3.2 (https://github.com/gastownhall/beads): MIT, release binary.
 * **Dolt** v2.7.3 (https://github.com/dolthub/dolt): Apache-2.0, DoltHub. Release binary.
-* **tmux** 3.6a (ISC), **libevent-core** 2.1.12 (BSD-3-Clause), **jemalloc** 5.3.0
-  (BSD-2-Clause), **jq** and **libjq** 1.8.1 (MIT), **Oniguruma** 6.9.10 (BSD-2-Clause),
-  **lsof** 4.99.4 (its own permissive licence) and **libtirpc** 1.3.7 (BSD-3-Clause): Ubuntu
-  26.04 packages, downloaded at install, not redistributed.
+* **tmux** 3.5a (ISC), **libevent-core** 2.1.13 (BSD-3-Clause), **jemalloc** 5.3.0
+  (BSD-2-Clause), **jq** and **libjq** 1.7.1 (MIT), **Oniguruma** 6.9.9 (BSD-2-Clause),
+  **lsof** 4.99.4 (its own permissive licence) and **libtirpc** 1.3.6 (BSD-3-Clause): Debian
+  13 (trixie) packages from snapshot.debian.org, downloaded at install, not redistributed.
 
 **Android Skills** (https://github.com/android/skills) v1.0.24, commit
 7f7b21730a605d112ca9f79b6e40105ce7b670ee.
@@ -1645,15 +2115,31 @@ ce92fb43e4ade9c701f4c869e286f13fce743c72.
   trafilatura, htmldate, courlan, regex and tzdata (Apache-2.0); beautifulsoup4, urllib3,
   charset-normalizer, pytz and tzlocal (MIT); lxml, lxml-html-clean, babel, dateparser, idna
   and python-dateutil (BSD-3-Clause); jusText (BSD-2-Clause); certifi (MPL-2.0); tld
-  (MPL-1.1, GPL-2.0 or LGPL-2.1-or-later, used under MPL-1.1).
+  (MPL-1.1, GPL-2.0 or LGPL-2.1-or-later, used under MPL-1.1); since its whole
+  requirements.txt is installed, also Playwright 1.64.1 (Apache-2.0), WeasyPrint (BSD-3-Clause),
+  matplotlib (its PSF-style licence), numpy, openpyxl (MIT), Pillow (MIT-CMU), PySocks (BSD),
+  and Google's API, auth, Analytics Data and Ads clients (Apache-2.0), with their dependencies,
+  each under its own licence.
+* Its browser: the Chrome Headless Shell 156.0.8078.4 Playwright 1.64.1 pins (Chromium's
+  BSD-3-Clause), downloaded unmodified at install, not redistributed.
+* **banana-claude** (https://github.com/AgriciDaniel/banana-claude), its seo-image-gen
+  extension, commit 08e329b37dae396fc869c10d3494c5950d1d61c2: MIT License, Copyright (c) 2026
+  AgriciDaniel; its source archive downloaded unmodified at install by its sha256, not
+  redistributed.
 
 **AIDE ML** (https://github.com/WecoAI/aideml), v0.2.2, commit
 6568c8bc27af51fe90ac83cdc87eb59512e4f527. MIT License, Copyright Weco AI. Run unmodified;
 its source is fetched at install. Its environment's wheels are pinned by hash in
-`adapters/aide_adapter/requirements.lock`, among them **PyTorch** 2.9.0 and **torchvision**
-0.24.0 (BSD-3-Clause, © the PyTorch contributors; the PyTorch project's own CPU-only builds,
-downloaded unmodified from download.pytorch.org at install) with sympy, mpmath, networkx,
-Jinja2 and fsspec (BSD) and filelock (Unlicense).
+`adapters/aide_adapter/requirements.lock`, among them **PyTorch** 2.9.0, **torchvision** 0.24.0
+and **torchaudio** 2.9.0 (BSD-3-Clause, © the PyTorch contributors; the PyTorch project's own
+CPU-only builds, downloaded unmodified from download.pytorch.org at install) with sympy,
+mpmath, networkx, Jinja2 and fsspec (BSD), filelock (Unlicense), **Streamlit** 1.40.2
+(Apache-2.0, its web UI) and gym-notices 0.1.0 (MIT). Built from their PyPI source archives at
+install, by sha256, unmodified (`adapters/aide_adapter/source-builds.txt`), not
+redistributed: **bayespy** 0.6.2 (MIT, © 2011-2015 BayesPy developers), **truncnorm** 0.0.2
+(MIT, © 2019 Jaakko Luttinen) and **gym** 0.26.2 (MIT, © 2016 OpenAI; its MuJoCo models'
+notice in its LICENSE.md), with setuptools, wheel and setuptools-scm (MIT) as build
+requirements.
 
 
 ## Project memory

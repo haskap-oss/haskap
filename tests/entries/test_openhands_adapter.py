@@ -6,7 +6,9 @@
 #   and no enterprise code; and, where it is installed, the real broker and jail against a
 #   stand-in model: OpenHands' default agent writes a file with its terminal, a download fed
 #   to a shell is refused by its PreToolUse hook (Haskap's check) and never run, a command
-#   sees none of the run's grant token, and it finishes.
+#   sees none of the run's grant token, and it finishes; its other presets and tools: the
+#   task's preset: and tools: lines (those refused and why), its GPT-5 preset's apply_patch
+#   with its Oracle on the run's model, and its planning preset's PLAN.md as the run's report.
 # Used by: pytest (scripts/run_tests.py collects it). Live: scripts/live_entry.py openhands
 #   claude-code/<model> solve.
 
@@ -58,8 +60,11 @@ def test_its_lock_leaves_out_only_what_it_says():
     # func-timeout comes from its lock's own source archive, by its sha256.
     data = _entry().manifest.install.data
     sha = "74cd3c428ec94f4edfba81f9b2f14904846d5ffccc27c92433b8b5939b5575dd"
-    assert [d.sha256 for d in data] == [sha]
+    assert data[0].sha256 == sha
     assert sha in (_entry().source_dir / "uv.lock").read_text()
+    # Its public skills: OpenHands/extensions at a pinned commit, by its archive's sha256.
+    (ext,) = data[1:]
+    assert ext.to == "extensions" and "/OpenHands/extensions/tar.gz/" in ext.url
 
 
 @pytest.mark.skipif(install.installed(registry.get("openhands")) is None,
@@ -85,6 +90,10 @@ def test_every_installed_package_is_open_source():
     assert not [p for p in site.rglob("enterprise") if p.is_dir()]
 
 
+# What the stand-in model answers a request with no tools (its Oracle's).
+ORACLE_SAYS = "HASKAP-ORACLE: write the file first."
+
+
 # The Responses API, standing in (OpenHands' LiteLLM speaks it for an OpenAI model): answers
 # each request, not streamed, with the next scripted output item.
 class ScriptedModel(BaseHTTPRequestHandler):
@@ -96,12 +105,18 @@ class ScriptedModel(BaseHTTPRequestHandler):
         ScriptedModel.seen.append({"path": self.path, "auth": self.headers.get("Authorization"),
                                    "body": body})
         n = len(ScriptedModel.seen)
-        name, args = ScriptedModel.script[min(n, len(ScriptedModel.script)) - 1]
+        # A request with no tools (its Oracle's) is answered in words; the agent's, by the
+        # next scripted tool call.
+        k = sum(1 for s in ScriptedModel.seen if s["body"].get("tools"))
+        name, args = ScriptedModel.script[max(1, min(k, len(ScriptedModel.script))) - 1]
+        item = ({"type": "function_call", "id": f"fc_{n}", "call_id": f"call_{n}",
+                 "name": name, "arguments": json.dumps(args), "status": "completed"}
+                if body.get("tools") else
+                {"type": "message", "id": f"msg_{n}", "role": "assistant", "status": "completed",
+                 "content": [{"type": "output_text", "text": ORACLE_SAYS, "annotations": []}]})
         out = json.dumps({
             "id": f"resp_{n}", "object": "response", "created_at": 0, "status": "completed",
-            "model": body.get("model", "m"),
-            "output": [{"type": "function_call", "id": f"fc_{n}", "call_id": f"call_{n}",
-                        "name": name, "arguments": json.dumps(args), "status": "completed"}],
+            "model": body.get("model", "m"), "output": [item],
             "usage": {"input_tokens": 10, "output_tokens": 5, "total_tokens": 15}}).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
@@ -181,3 +196,221 @@ def test_the_jail_runs_its_agent_and_its_hook_refuses_what_haskap_refuses(tmp_pa
     tools = json.dumps(ScriptedModel.seen[0]["body"].get("tools") or [])
     assert "browser_navigate" in tools and "browser_click" in tools
     assert "browser" in _entry().manifest.sandbox.needs
+
+
+# The project's own AGENTS.md reaches its model (its project skills and memory, as its CLI
+# loads them), and its sub-agents are offered when the task asks for them.
+@pytest.mark.skipif(not _ready(), reason="OpenHands or bubblewrap is missing")
+def test_the_project_s_agents_md_and_its_sub_agents_reach_its_model(tmp_path):
+    from harness.entries import run as entry_run
+    from harness.runtime import proxy
+
+    ScriptedModel.seen, Checker.asked = [], []
+    ScriptedModel.script = [("finish", {"message": "Done."})]
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), ScriptedModel)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "AGENTS.md").write_text("Always answer in haiku form: HASKAP-PROJECT-RULE.\n")
+    task = tmp_path / "task.md"
+    task.write_text("Say hello.\nsubagents: on\n")
+    ptmp = Path(tempfile.mkdtemp(prefix="hxo-", dir="/tmp"))
+    b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
+    try:
+        outcome = entry_run.run_entry(
+            "openhands", "solve", proxy_state=proxy.ProxyState({}, generations={}),
+            proxy_port=srv.server_address[1], provider="openai", workspace=ws,
+            outputs_dir=tmp_path / "out", scratch=tmp_path / "scratch",
+            inputs={"task": task}, connection="api_key", model="openai/gpt-4.1-mini",
+            checker=Checker(), broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp)
+    finally:
+        b.stop()
+        srv.shutdown()
+        shutil.rmtree(ptmp, ignore_errors=True)
+    assert outcome.status == "completed", outcome
+    first = json.dumps(ScriptedModel.seen[0]["body"])
+    assert "HASKAP-PROJECT-RULE" in first
+    tools = {t.get("name") or (t.get("function") or {}).get("name")
+             for t in ScriptedModel.seen[0]["body"].get("tools") or []}
+    assert any("task" in str(t) for t in tools), tools
+
+
+# Its public skills (OpenHands/extensions, pinned in its installation), when the task asks:
+# read from the pinned copy, nothing cloned (its jail reaches no GitHub), and offered to its
+# model by name.
+@pytest.mark.skipif(not _ready(), reason="OpenHands or bubblewrap is missing")
+def test_its_public_skills_are_read_from_their_pinned_copy(tmp_path):
+    from harness.entries import run as entry_run
+    from harness.runtime import proxy
+
+    ScriptedModel.seen, Checker.asked = [], []
+    ScriptedModel.script = [("finish", {"message": "Done."})]
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), ScriptedModel)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    task = tmp_path / "task.md"
+    task.write_text("Say hello.\npublic-skills: on\nmarketplace: all\n")
+    ptmp = Path(tempfile.mkdtemp(prefix="hxo-", dir="/tmp"))
+    b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
+    try:
+        outcome = entry_run.run_entry(
+            "openhands", "solve", proxy_state=proxy.ProxyState({}, generations={}),
+            proxy_port=srv.server_address[1], provider="openai", workspace=ws,
+            outputs_dir=tmp_path / "out", scratch=tmp_path / "scratch",
+            inputs={"task": task}, connection="api_key", model="openai/gpt-4.1-mini",
+            checker=Checker(), broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp)
+    finally:
+        b.stop()
+        srv.shutdown()
+        shutil.rmtree(ptmp, ignore_errors=True)
+    assert outcome.status == "completed", outcome
+    first = json.dumps(ScriptedModel.seen[0]["body"])
+    assert "github-pr-review" in first and "kubernetes" in first
+
+
+def test_its_presets_and_tools_come_from_the_tasks_lines_and_three_are_refused():
+    from adapters.openhands_adapter import runner
+
+    assert runner.tools_of("Fix it.\n") == ("default", [])
+    assert runner.tools_of("Fix it.\npreset: gpt5\ntools: glob, grep ask_oracle\n") == (
+        "gpt5", ["glob", "grep", "ask_oracle"])
+    assert runner.tools_of("tools: gemini, tom\n")[1] == [
+        "read_file", "write_file", "edit", "list_directory", "tom_consult", "sleeptime_compute"]
+    for line, why in (("preset: hal", "no preset"), ("tools: nope", "no tool"),
+                      ("tools: workflow", "holds the run's grant"),
+                      ("tools: start_child_conversation", "agent server"),
+                      ("tools: delegate", "deprecated")):
+        with pytest.raises(ValueError, match=why):
+            runner.tools_of(line + "\n")
+
+
+def test_its_tom_agent_is_on_the_runs_model_its_key_held_and_its_user_model_kept(tmp_path):
+    from adapters.openhands_adapter import runner
+    from harness.entries import broker as entry_broker
+    from harness.entries import homes
+    from harness.entries.contract import RunContext
+
+    e = _entry()
+    for d in ("ws", "out", "scratch"):
+        (tmp_path / d).mkdir()
+    task = tmp_path / "task.md"
+    task.write_text("Fix it.\ntools: tom\n")
+    ctx = RunContext(entry=e, entry_point=e.manifest.entry_points[0],
+                     install_dir=install.installed(e) or tmp_path / "inst",
+                     workspace=tmp_path / "ws", outputs_dir=tmp_path / "out",
+                     scratch=tmp_path / "scratch", inputs={"task": task}, connection="api_key",
+                     model="openai/gpt-4.1-mini", proxy_port=entry_broker.PROXY_PORT,
+                     proxy_token="hx-" + "t" * 32)
+    plan = runner.RUNNER.prepare(ctx)
+    env = plan.env
+    # Its key the grant, read in its process only; its model and base the run's.
+    assert env["LITELLM_API_KEY"] == ctx.proxy_token
+    assert "LITELLM_API_KEY" in env["HASKAP_CLIENT_ONLY"].split(",")
+    assert env["LITELLM_BASE_URL"] == env["HASKAP_OH_BASE_URL"]
+    assert env["DEFAULT_LLM_MODEL"] == env["HASKAP_OH_MODEL"]
+    # OpenHands' user folder, and this run's conversation, kept in its home.
+    user = homes.home("openhands") / "openhands"
+    assert env["OH_PERSISTENCE_DIR"] == str(user) and user in plan.rw
+    assert env["HASKAP_OH_STATE"] == str(user / "conversations")
+    assert e.manifest.sandbox.home
+    assert json.loads(env["HASKAP_OH_TOOLS"]) == ["tom_consult", "sleeptime_compute"]
+
+
+def _run_jailed(tmp_path, text: str, script: list):
+    from harness.entries import run as entry_run
+    from harness.runtime import proxy
+
+    ScriptedModel.seen, Checker.asked = [], []
+    ScriptedModel.script = script
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), ScriptedModel)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    ws = tmp_path / "ws"
+    ws.mkdir(exist_ok=True)
+    task = tmp_path / "task.md"
+    task.write_text(text)
+    ptmp = Path(tempfile.mkdtemp(prefix="hxo-", dir="/tmp"))
+    b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
+    try:
+        return entry_run.run_entry(
+            "openhands", "solve", proxy_state=proxy.ProxyState({}, generations={}),
+            proxy_port=srv.server_address[1], provider="openai", workspace=ws,
+            outputs_dir=tmp_path / "out", scratch=tmp_path / "scratch",
+            inputs={"task": task}, connection="api_key", model="openai/gpt-4.1-mini",
+            checker=Checker(), broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp)
+    finally:
+        b.stop()
+        srv.shutdown()
+        shutil.rmtree(ptmp, ignore_errors=True)
+
+
+def _tool_names(body: dict) -> set:
+    return {t.get("name") or (t.get("function") or {}).get("name")
+            for t in body.get("tools") or []}
+
+
+# Its GPT-5 preset (apply_patch for its edits, no file_editor), with tools the task adds: its
+# Oracle (the run's model, asked with no tools, its answer back to the agent) and glob.
+@pytest.mark.skipif(not _ready(), reason="OpenHands or bubblewrap is missing")
+def test_its_gpt5_preset_patches_and_its_oracle_is_the_runs_model(tmp_path):
+    patch = ("*** Begin Patch\n*** Add File: hello.txt\n+hello from apply_patch\n"
+             "*** End Patch")
+    outcome = _run_jailed(tmp_path, "Write hello.txt.\npreset: gpt5\ntools: ask_oracle, glob\n", [
+        ("ask_oracle", {"question": "What first?"}),
+        ("apply_patch", {"patch": patch}),
+        ("finish", {"message": "Done."}),
+    ])
+    assert outcome.status == "completed", outcome
+    assert (tmp_path / "ws" / "hello.txt").read_text().strip() == "hello from apply_patch"
+    first = ScriptedModel.seen[0]["body"]
+    names = _tool_names(first)
+    assert {"apply_patch", "terminal", "ask_oracle", "glob"} <= names, names
+    assert "file_editor" not in names
+    # Its Oracle was asked at the proxy, on the run's grant and model, with no tools, and its
+    # answer reached the agent.
+    oracle = [s for s in ScriptedModel.seen if not s["body"].get("tools")]
+    assert oracle and all("hx-" in str(s["auth"]) for s in oracle)
+    assert {s["body"].get("model") for s in oracle} == {first.get("model")}
+    assert ORACLE_SAYS in json.dumps(ScriptedModel.seen[-1]["body"])
+    # No profile file holds its key.
+    assert not list((tmp_path / "scratch").rglob("oracle.json"))
+
+
+# Its planning preset: read-only tools and its planning file editor, whose PLAN.md is the
+# run's report (its plan_path in the run's outputs), the working copy unchanged.
+@pytest.mark.skipif(not _ready(), reason="OpenHands or bubblewrap is missing")
+def test_its_planning_preset_writes_its_plan_as_the_runs_report(tmp_path):
+    plan = tmp_path / "out" / "PLAN.md"
+    outcome = _run_jailed(tmp_path, "Plan writing hello.txt.\npreset: planning\n", [
+        ("planning_file_editor", {"command": "str_replace", "path": str(plan),
+                                  "old_str": "# 1. OBJECTIVE\n",
+                                  "new_str": "# 1. OBJECTIVE\nHASKAP-PLAN: write hello.txt.\n"}),
+        ("finish", {"message": "Planned."}),
+    ])
+    assert outcome.status == "completed", outcome
+    names = _tool_names(ScriptedModel.seen[0]["body"])
+    assert {"glob", "grep", "planning_file_editor"} <= names and "terminal" not in names, names
+    assert "HASKAP-PLAN: write hello.txt." in plan.read_text()
+    assert "# 5. TESTING AND VALIDATION" in plan.read_text()
+    assert any(o.name == "plan" for o in outcome.outputs), outcome.outputs
+    assert not list((tmp_path / "ws").rglob("*"))
+
+
+# Its Tom agent ("tools: tom"): offered, asked at the proxy on the run's grant (tom-swe's own
+# client, given the run's model by its variables), and this run's conversation kept in
+# OpenHands' user folder in its home, where its sleeptime_compute indexes it.
+@pytest.mark.skipif(not _ready(), reason="OpenHands or bubblewrap is missing")
+def test_its_tom_agent_is_asked_at_the_proxy_and_its_conversations_kept(tmp_path):
+    from harness.entries import homes
+
+    conversations = homes.home("openhands") / "openhands" / "conversations"
+    before = set(conversations.iterdir()) if conversations.is_dir() else set()
+    outcome = _run_jailed(tmp_path, "Say hello.\ntools: tom\n", [
+        ("tom_consult", {"reason": "What does the person prefer?"}),
+        ("finish", {"message": "Done."}),
+    ])
+    assert outcome.status == "completed", outcome
+    assert {"tom_consult", "sleeptime_compute"} <= _tool_names(ScriptedModel.seen[0]["body"])
+    tom = [s for s in ScriptedModel.seen if not s["body"].get("tools")]
+    assert tom and all("hx-" in str(s["auth"]) for s in tom)
+    assert set(conversations.iterdir()) - before

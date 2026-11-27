@@ -16,7 +16,10 @@
 # Used by: harness.runtime.jail (JailSpec with a transparent Forward; the argv starts with
 #   this script), harness.runtime.confine_check.jailed (checks what follows it).
 #
-#   python3 -I netjail.py TCP_PORT DNS_PORT -- BWRAP [ARGS...]
+#   python3 -I netjail.py TCP_PORT DNS_PORT [--whois] [--ports P,P...] -- BWRAP [ARGS...]
+#   (--whois: TCP to port 43 is redirected to the relay too, for an entry's WHOIS look-ups,
+#   manifest network.whois; --ports: TCP to those ports too, for the person's own service
+#   hosts its accounts name, manifest network.account_ports.)
 
 import os
 import subprocess
@@ -31,7 +34,7 @@ NFT = "/usr/sbin/nft"
 RULES = """table ip haskap {{
  chain out {{
   type nat hook output priority -100;
-  ip daddr != 127.0.0.0/8 tcp dport {{ 80, 443 }} redirect to :{tcp};
+  ip daddr != 127.0.0.0/8 tcp dport {{ {ports} }} redirect to :{tcp};
   udp dport 53 redirect to :{dns};
   tcp dport 53 redirect to :{dns};
  }}
@@ -70,17 +73,31 @@ def _run(*argv: str, stdin: str | None = None) -> None:
 
 
 def main() -> None:
-    if len(sys.argv) < 5 or sys.argv[3] != "--":
-        _fail("usage: netjail.py TCP_PORT DNS_PORT -- BWRAP [ARGS...]")
+    at, whois, extra = 3, False, []
+    while at < len(sys.argv) and sys.argv[at] in ("--whois", "--ports"):
+        if sys.argv[at] == "--whois":
+            whois, at = True, at + 1
+        else:
+            try:
+                extra = [int(p) for p in sys.argv[at + 1].split(",") if p]
+            except (IndexError, ValueError):
+                _fail("--ports takes a comma-separated list of ports")
+            if any(not 1 <= p <= 65535 or p == 53 for p in extra):
+                _fail("--ports takes TCP ports other than 53")
+            at += 2
+    if len(sys.argv) < at + 2 or sys.argv[at] != "--":
+        _fail("usage: netjail.py TCP_PORT DNS_PORT [--whois] [--ports P,...] -- BWRAP [ARGS...]")
     tcp, dns = int(sys.argv[1]), int(sys.argv[2])
-    command = sys.argv[4:]
+    command = sys.argv[at + 1:]
     for tool in (IP, NFT):
         if not os.access(tool, os.X_OK):
             _fail(f"{tool} is not installed here")
     _namespaces()
     _run(IP, "link", "set", "lo", "up")
     _run(IP, "route", "add", "default", "dev", "lo", "src", "127.0.0.1")
-    _run(NFT, "-f", "-", stdin=RULES.format(tcp=tcp, dns=dns))
+    ports = sorted({80, 443, *((43,) if whois else ()), *extra})
+    _run(NFT, "-f", "-", stdin=RULES.format(tcp=tcp, dns=dns,
+                                           ports=", ".join(str(p) for p in ports)))
     os.execv(command[0], command)
 
 

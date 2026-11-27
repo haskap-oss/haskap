@@ -12,11 +12,23 @@
    "repo": "addyosmani/agent-skills",
    "stars": 120167
   },
+  "ai-scientist-v3": {
+   "forge": "github",
+   "read": "2026-11-25",
+   "repo": "SakanaAI/AI-Scientist-v3",
+   "stars": 757
+  },
   "aide": {
    "forge": "github",
    "read": "2026-11-20",
    "repo": "WecoAI/aideml",
    "stars": 1627
+  },
+  "aider": {
+   "forge": "github",
+   "read": "2026-11-26",
+   "repo": "Aider-AI/aider",
+   "stars": 50266
   },
   "android-skills": {
    "forge": "github",
@@ -72,6 +84,12 @@
    "repo": "browser-use/browser-use",
    "stars": 121555
   },
+  "browser-use-mcp": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "browser-use/browser-use",
+   "stars": 121555
+  },
   "claude-bughunter": {
    "forge": "github",
    "read": "2026-11-25",
@@ -113,6 +131,12 @@
    "read": "2026-11-20",
    "repo": "openai/codex-security",
    "stars": 14203
+  },
+  "copilot-cli": {
+   "forge": "github",
+   "read": "2026-11-26",
+   "repo": "github/copilot-cli",
+   "stars": 11477
   },
   "crewai": {
    "forge": "github",
@@ -180,6 +204,12 @@
    "repo": "gastownhall/gascity",
    "stars": 1554
   },
+  "gemini-cli": {
+   "forge": "github",
+   "read": "2026-11-26",
+   "repo": "google-gemini/gemini-cli",
+   "stars": 109142
+  },
   "gitleaks": {
    "forge": "github",
    "read": "2026-11-20",
@@ -210,6 +240,12 @@
    "repo": "assafelovic/gpt-researcher",
    "stars": 30791
   },
+  "gptr-mcp": {
+   "forge": "github",
+   "read": "2026-11-26",
+   "repo": "assafelovic/gptr-mcp",
+   "stars": 379
+  },
   "graphviz": {
    "forge": "gitlab",
    "read": "2026-11-20",
@@ -239,6 +275,12 @@
    "read": "2026-11-20",
    "repo": "pbakaus/impeccable",
    "stars": 113970
+  },
+  "kimi-cli": {
+   "forge": "github",
+   "read": "2026-11-26",
+   "repo": "MoonshotAI/kimi-cli",
+   "stars": 11400
   },
   "knowledge-work-data": {
    "forge": "github",
@@ -312,6 +354,13 @@
    "repo": "GoogleChrome/modern-web-guidance",
    "stars": 25874
   },
+  "motherduck": {
+   "forge": null,
+   "read": "2026-11-26",
+   "repo": "",
+   "stars": 0,
+   "why": "It has no repository to read stars from (its upstream is its maker's terms), so it is ordered last in its group and is not installed by default."
+  },
   "motion-canvas": {
    "forge": "github",
    "read": "2026-11-20",
@@ -342,6 +391,12 @@
    "repo": "opengrep/opengrep",
    "stars": 3365
   },
+  "opengrep-rules": {
+   "forge": "github",
+   "read": "2026-11-26",
+   "repo": "opengrep/opengrep-rules",
+   "stars": 6
+  },
   "openhands": {
    "forge": "github",
    "read": "2026-11-20",
@@ -349,6 +404,12 @@
    "stars": 1414
   },
   "osv-scanner": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "google/osv-scanner",
+   "stars": 11570
+  },
+  "osv-scanner-mcp": {
    "forge": "github",
    "read": "2026-11-20",
    "repo": "google/osv-scanner",
@@ -366,7 +427,20 @@
    "repo": "Future-House/paper-qa",
    "stars": 9627
   },
+  "paper2all": {
+   "forge": null,
+   "read": "2026-11-26",
+   "repo": "github/choosealicense.com/c2a822fb9f7fdc045b5e5364213a797fe07d4cbd/no-permission.md",
+   "stars": 0,
+   "why": "Its upstream record is choosealicense.com's page on having no licence, not a repository this reads (Paper2All itself has no licence), so it is ordered last in its group and is not installed by default."
+  },
   "pdf-math-translate": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "PDFMathTranslate/PDFMathTranslate",
+   "stars": 38548
+  },
+  "pdf-math-translate-mcp": {
    "forge": "github",
    "read": "2026-11-20",
    "repo": "PDFMathTranslate/PDFMathTranslate",
@@ -377,6 +451,12 @@
    "read": "2026-11-20",
    "repo": "penpot/penpot",
    "stars": 62564
+  },
+  "pi": {
+   "forge": "github",
+   "read": "2026-11-26",
+   "repo": "earendil-works/pi",
+   "stars": 123904
   },
   "plan-critique": {
    "forge": "github",
@@ -420,11 +500,23 @@
    "repo": "promptfoo/promptfoo",
    "stars": 27480
   },
+  "promptfoo-mcp": {
+   "forge": "github",
+   "read": "2026-11-20",
+   "repo": "promptfoo/promptfoo",
+   "stars": 27480
+  },
   "pynguin": {
    "forge": "github",
    "read": "2026-11-20",
    "repo": "se2p/pynguin",
    "stars": 1395
+  },
+  "qwen-code": {
+   "forge": "github",
+   "read": "2026-11-26",
+   "repo": "QwenLM/qwen-code",
+   "stars": 30949
   },
   "ralph-orchestrator": {
    "forge": "github",
@@ -437,6 +529,12 @@
    "read": "2026-11-20",
    "repo": "morluto/rea",
    "stars": 470519
+  },
+  "roo-cli": {
+   "forge": "github",
+   "read": "2026-11-26",
+   "repo": "RooCodeInc/Roo-Code",
+   "stars": 24237
   },
   "rowan": {
    "forge": "github",
@@ -485,6 +583,13 @@
    "read": "2026-11-20",
    "repo": "github/spec-kit",
    "stars": 150747
+  },
+  "steamcmd": {
+   "forge": null,
+   "read": "2026-11-26",
+   "repo": "OpenTermsArchive/contrib-versions/70b40b5ea16f152a30f852587da7a5057a2fd2ab/Steam/Terms%20of%20Service.md",
+   "stars": 0,
+   "why": "It has no repository to read stars from (its upstream is its maker's terms, as Open Terms Archive recorded them), so it is ordered last in its group and is not installed by default."
   },
   "strix": {
    "forge": "github",
@@ -546,6 +651,20 @@
    "repo": "nextlevelbuilder/ui-ux-pro-max-skill",
    "stars": 151924
   },
+  "unity-cli": {
+   "forge": null,
+   "read": "2026-11-26",
+   "repo": "legal/terms-of-service",
+   "stars": 0,
+   "why": "It has no repository to read stars from (its upstream is its maker's terms), so it is ordered last in its group and is not installed by default."
+  },
+  "unreal-engine": {
+   "forge": null,
+   "read": "2026-11-26",
+   "repo": "web/20260301073606id_/https://www.unrealengine.com/en-US/eula/unreal",
+   "stars": 0,
+   "why": "It has no repository to read stars from (its upstream is its maker's terms), so it is ordered last in its group and is not installed by default."
+  },
   "vale": {
    "forge": "github",
    "read": "2026-11-20",
@@ -579,5 +698,5 @@
  },
  "format": 1,
  "note": "Each catalog entry's star count on its repository's forge (GitHub unless it says otherwise), read from the forge's public API without a token on the day it says. Written by scripts/entry_stars.py; read by harness.entries.stars (the Catalog's order within a group, and which entries setup installs by default).",
- "read": "2026-11-25"
+ "read": "2026-11-26"
 }

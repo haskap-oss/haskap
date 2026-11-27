@@ -2,7 +2,7 @@
  "format": 1,
  "note": "The install sizes the desktop app's first start offers and ./setup.sh --size installs: each size's parts and catalog entries and their disk space, from harness.entries.sizes (entries) and harness.setup_sizes.part_bytes (the rest). Written by scripts/install_sizes.py; read by ./setup.sh check and the desktop app before Haskap's Python environment exists.",
  "measured": {
-  "entries": "2026-11-25",
+  "entries": "2026-11-27",
   "parts": "2026-11-22"
  },
  "default": "medium",
@@ -10,8 +10,8 @@
   "light": {
    "name": "Light",
    "default": false,
-   "bytes": 7664340195,
-   "needs_bytes": 9077459171,
+   "bytes": 10037976291,
+   "needs_bytes": 11574849763,
    "unknown_entries": 0,
    "parts": [
     {
@@ -32,7 +32,7 @@
     {
      "id": "entries",
      "name": "Catalog entries (18)",
-     "bytes": 5125373952
+     "bytes": 7499010048
     }
    ],
    "components": [
@@ -154,8 +154,8 @@
   "medium": {
    "name": "Medium",
    "default": true,
-   "bytes": 24450477283,
-   "needs_bytes": 26036266211,
+   "bytes": 35698842851,
+   "needs_bytes": 37585288419,
    "unknown_entries": 0,
    "parts": [
     {
@@ -185,8 +185,8 @@
     },
     {
      "id": "entries",
-     "name": "Catalog entries (57)",
-     "bytes": 19859894272
+     "name": "Catalog entries (58)",
+     "bytes": 31108259840
     }
    ],
    "components": [
@@ -354,6 +354,11 @@
     {
      "id": "paper-qa",
      "name": "PaperQA",
+     "area": "main"
+    },
+    {
+     "id": "ai-scientist-v3",
+     "name": "AI-Scientist-v3",
      "area": "main"
     },
     {
@@ -505,8 +510,8 @@
   "full": {
    "name": "Full",
    "default": false,
-   "bytes": 127810895075,
-   "needs_bytes": 135754085603,
+   "bytes": 173855468771,
+   "needs_bytes": 183996720355,
    "unknown_entries": 0,
    "parts": [
     {
@@ -546,8 +551,8 @@
     },
     {
      "id": "entries",
-     "name": "Catalog entries (96)",
-     "bytes": 121708965888
+     "name": "Catalog entries (115)",
+     "bytes": 167753539584
     }
    ],
    "components": [
@@ -577,6 +582,41 @@
     {
      "id": "opencode",
      "name": "OpenCode",
+     "area": "main"
+    },
+    {
+     "id": "pi",
+     "name": "pi",
+     "area": "main"
+    },
+    {
+     "id": "gemini-cli",
+     "name": "Gemini CLI",
+     "area": "main"
+    },
+    {
+     "id": "qwen-code",
+     "name": "Qwen Code",
+     "area": "main"
+    },
+    {
+     "id": "copilot-cli",
+     "name": "GitHub Copilot CLI",
+     "area": "non-free"
+    },
+    {
+     "id": "kimi-cli",
+     "name": "Kimi CLI",
+     "area": "main"
+    },
+    {
+     "id": "roo-cli",
+     "name": "Roo Code CLI",
+     "area": "main"
+    },
+    {
+     "id": "aider",
+     "name": "Aider",
      "area": "main"
     },
     {
@@ -667,6 +707,11 @@
     {
      "id": "browser-use",
      "name": "browser-use",
+     "area": "main"
+    },
+    {
+     "id": "browser-use-mcp",
+     "name": "Browser Use MCP",
      "area": "main"
     },
     {
@@ -805,6 +850,21 @@
      "area": "contrib"
     },
     {
+     "id": "steamcmd",
+     "name": "SteamCMD",
+     "area": "non-free"
+    },
+    {
+     "id": "unity-cli",
+     "name": "Unity CLI",
+     "area": "non-free"
+    },
+    {
+     "id": "unreal-engine",
+     "name": "Unreal Engine",
+     "area": "non-free"
+    },
+    {
      "id": "blender-mcp",
      "name": "Blender MCP",
      "area": "main"
@@ -825,6 +885,11 @@
      "area": "main"
     },
     {
+     "id": "gptr-mcp",
+     "name": "GPT Researcher MCP",
+     "area": "main"
+    },
+    {
      "id": "paper-qa",
      "name": "PaperQA",
      "area": "main"
@@ -840,6 +905,11 @@
      "area": "main"
     },
     {
+     "id": "paper2all",
+     "name": "Paper2All",
+     "area": "non-free"
+    },
+    {
      "id": "academic-research-skills",
      "name": "Academic Research Skills",
      "area": "non-free"
@@ -850,6 +920,11 @@
      "area": "main"
     },
     {
+     "id": "ai-scientist-v3",
+     "name": "AI-Scientist-v3",
+     "area": "main"
+    },
+    {
      "id": "shinka-evolve",
      "name": "ShinkaEvolve",
      "area": "main"
@@ -857,6 +932,11 @@
     {
      "id": "promptfoo",
      "name": "promptfoo",
+     "area": "main"
+    },
+    {
+     "id": "promptfoo-mcp",
+     "name": "promptfoo MCP",
      "area": "main"
     },
     {
@@ -905,6 +985,11 @@
      "area": "main"
     },
     {
+     "id": "pdf-math-translate-mcp",
+     "name": "PDFMathTranslate MCP",
+     "area": "main"
+    },
+    {
      "id": "explain-simply",
      "name": "Explain Simply",
      "area": "main"
@@ -913,6 +998,11 @@
      "id": "duckdb",
      "name": "DuckDB",
      "area": "main"
+    },
+    {
+     "id": "motherduck",
+     "name": "MotherDuck",
+     "area": "non-free"
     },
     {
      "id": "bambooai",
@@ -940,6 +1030,11 @@
      "area": "main"
     },
     {
+     "id": "opengrep-rules",
+     "name": "opengrep-rules",
+     "area": "non-free"
+    },
+    {
      "id": "bandit",
      "name": "Bandit",
      "area": "main"
@@ -957,6 +1052,11 @@
     {
      "id": "osv-scanner",
      "name": "OSV-Scanner",
+     "area": "main"
+    },
+    {
+     "id": "osv-scanner-mcp",
+     "name": "OSV-Scanner MCP",
      "area": "main"
     },
     {
@@ -1049,5 +1149,5 @@
    "sources": []
   }
  },
- "min_needs_bytes": 9077459171
+ "min_needs_bytes": 11574849763
 }

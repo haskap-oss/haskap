@@ -178,7 +178,9 @@ def step(entry: str, entry_point: str, model: str, runs: list[dict],
     except ValueError:
         e = None
     m = e.manifest if e is not None else None
-    if m is not None and m.models is not None and m.models.protocol == "none":
+    from harness.entries.manifest import calls_model
+
+    if m is not None and m.models is not None and not calls_model(m, entry_point):
         return {**out, "calls_model": False, "requests": {"low": 0, "median": 0, "high": 0},
                 "basis": "calls no model"}
     if basis == "runs":

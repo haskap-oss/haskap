@@ -75,7 +75,7 @@ def test_godogen_is_a_sound_pack_on_claude_code():
     assert e.source_refusal() == ""
     for f in ("publish.sh", "prompts/runtime.md", "engines/godot-gdscript.md"):
         assert (e.source_dir / f).is_file(), f
-    assert m.pack.hosts == ("claude-code", "codex") and m.pack.tools["godot"] == GODOT
+    assert m.pack.hosts == ("claude-code", "codex", "opencode") and m.pack.tools["godot"] == GODOT
     assert packs.problems(e) == []
     host = registry.get("claude-code").manifest
     assert m.controls == host.controls and m.risk.tier == "R1" == m.pack.tier
@@ -85,7 +85,8 @@ def test_godogen_is_a_sound_pack_on_claude_code():
     kinds = {o.name: (o.kind, o.glob, o.required) for o in point.outputs}
     assert kinds == {"game": ("files", "", True),
                      "build": ("game-build", "web/index.html", True),
-                     "screenshot": ("image", "screenshot.png", False)}
+                     "screenshot": ("image", "screenshot.png", False),
+                     "video": ("video", "video.mp4", False)}
     assert m.sandbox.needs == ("display",) and m.compute.gpu == "optional"
 
 
@@ -96,7 +97,7 @@ def test_its_godot_is_the_projects_own_472_build_with_only_the_web_templates():
     # Checked against Godot's published SHA512-SUMS.txt when pinned.
     assert build.url == RELEASES + "Godot_v4.7.2-stable_linux.x86_64.zip"
     assert build.sha256 == "cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4"
-    (templates,) = i.data
+    (templates,) = [d for d in i.data if d.url.endswith("export_templates.tpz")]
     assert not build.only
     assert templates.url == RELEASES + "Godot_v4.7.2-stable_export_templates.tpz"
     assert templates.sha256 == \
@@ -105,7 +106,7 @@ def test_its_godot_is_the_projects_own_472_build_with_only_the_web_templates():
 
 
 @pytest.mark.parametrize("change,error", [
-    ({"install": {"method": "none"}}, "installs them as a release"),
+    ({"install": {"method": "none"}}, "pack.python is its own Python environment"),
     ({"pack": {"hosts": ["claude-code"], "tools": {"godot": "bin/other"},
                "brief": "brief.md"}}, "must be one of its tools"),
     ({"pack": {"hosts": ["claude-code"], "tools": {"Godot Engine": GODOT}}}, "command name"),
@@ -197,6 +198,8 @@ def test_a_tar_xz_release_is_unpacked_with_its_top_folder_left_out(world):  # no
 
 # Makes ``inst`` a stand-in installation holding each of godogen's tools.
 def _tools_in(inst: Path) -> None:
+    (inst / "venv" / "bin").mkdir(parents=True, exist_ok=True)
+    (inst / "venv" / "bin" / "python3").write_bytes(b"#!/bin/sh\n")
     for rel in _godogen().manifest.pack.tools.values():
         (inst / rel).parent.mkdir(parents=True, exist_ok=True)
         (inst / rel).write_bytes(b"#!/bin/sh\n")
@@ -350,7 +353,23 @@ def test_its_targets_toolchains_are_pinned_and_open_source():
         "libwayland-cursor0_1.24.0-2_amd64.deb", "libwayland-egl1_1.24.0-2_amd64.deb",
         "libwayland-server0_1.24.0-2_amd64.deb", "libxkbcommon-dev_1.13.1-1_amd64.deb",
         "libxkbcommon0_1.13.1-1_amd64.deb",
-        "node-v24.21.0-linux-x64.tar.xz", "chrome-headless-shell-linux64.zip"}
+        "node-v24.21.0-linux-x64.tar.xz", "chrome-headless-shell-linux64.zip",
+        # asset-gen's tools: FFmpeg (Haskap's own pin), ImageMagick, and Tripo's CLI with its
+        # dependencies.
+        "portable_ffmpeg_full-0.5.0-py3-none-manylinux_2_28_x86_64.whl",
+        "ImageMagick-7.1.2-35-gcc-x86_64.AppImage", "tripo-cli-0.11.2.tgz", "core-1.6.0.tgz",
+        "prompts-1.9.0.tgz", "commander-15.1.0.tgz", "fast-string-truncated-width-3.0.3.tgz",
+        "fast-string-width-3.0.2.tgz", "fast-wrap-ansi-0.2.2.tgz", "picocolors-1.1.1.tgz",
+        "sisteransi-2.0.0.tgz", "undici-6.29.1.tgz", "yaml-2.9.1.tgz",
+        # PortAudio's source, built at install for lipsync's environment.
+        "v19.7.0.tar.gz"}
+    (pa,) = m.install.builds["linux-x64"]
+    assert pa.source == extra["v19.7.0.tar.gz"].to and "portaudio/libportaudio.so.2" in pa.makes
+    assert "-Wl,-soname,libportaudio.so.2" in pa.steps[0][2] and "alsa" not in pa.steps[0][2]
+    assert m.install.environments["assets-lipsync"].preload == (
+        "{install}/portaudio/libportaudio.so.2",)
+    # godogen_assets has no licence: none of it is installed with godogen (an optional data
+    # set the person says yes to first, tests/entries/test_pack_checkout.py).
     # Rust's components unpacked together into one sysroot; the packages Bevy links against
     # beside it, never over the system's.
     assert {d.to for n, d in extra.items() if n.startswith(("rust", "cargo"))} == {"rust"}
@@ -366,8 +385,9 @@ def test_its_targets_toolchains_are_pinned_and_open_source():
         assert name in tools, name
     assert m.pack.env["CARGO_BUILD_JOBS"] == "2" and m.compute.memory_mb == 8192
     assert m.pack.env["DOTNET_CLI_TELEMETRY_OPTOUT"] == "1"
-    # The game's own libraries come from the package registries, its only hosts.
-    assert m.network.hosts == REGISTRIES and m.network.web == "none"
+    # The game's own libraries come from the package registries; asset-gen's paid APIs through the
+    # public-web way out.
+    assert m.network.hosts == REGISTRIES and m.network.web == "public"
 
 
 @pytest.mark.parametrize("point_id", sorted(TARGETS))
@@ -392,7 +412,8 @@ def test_each_targets_brief_publishes_its_engine_and_is_filled_in(tmp_path, monk
         assert f"--outDir {tmp_path / 'outputs'}/web" in text
         assert {o.glob for o in point.outputs if o.kind == "game-build"} == {"web/index.html"}
     if point_id == "make-game-babylon":
-        assert "Not Havok" in text
+        # Havok, as godogen's Babylon.js guide uses it (its npm package, MIT).
+        assert "@babylonjs/havok" in text and "Not Havok" not in text
     # The GDScript entry point keeps the pack's own brief.
     gd = packs.brief(e, tmp_path / "outputs", point=e.manifest.entry_points[0])
     assert "--engine godot-gdscript" in gd
@@ -464,6 +485,13 @@ def test_a_targets_run_reaches_the_registries_with_its_own_brief(tmp_path, monke
 
     monkeypatch.setattr(entry_run, "_way_out", way_out)
     monkeypatch.setattr(entry_run, "_model_grant", lambda *a, **k: ("hx-t", "grant-t"))
+    # The run asks about godogen_assets once (its having no licence) and goes on at once
+    # without it, on the paid APIs.
+    from harness import paths
+    from harness.entries import ask_person
+
+    monkeypatch.setattr(paths, "state_dir", lambda: tmp_path / "state")
+    monkeypatch.setattr(ask_person, "question_max_s", lambda: 0)
     task = tmp_path / "task.md"
     task.write_text("Make a tiny game.\n")
     with pytest.raises(Stop):
@@ -474,6 +502,9 @@ def test_a_targets_run_reaches_the_registries_with_its_own_brief(tmp_path, monke
             model="anthropic/claude-haiku-5-5", checker=SimpleNamespace(run_dir=str(tmp_path)),
             broker_path="", runner=SimpleNamespace(prepare=prepare))
     assert seen["extra_hosts"] == REGISTRIES
+    from harness.entries import optional_terms
+
+    assert optional_terms.answer(registry.load_one("godogen"), "godogen-assets") == "asked"
     assert f"--engine {TARGETS[point_id][1]} " in seen["task"]
     assert seen["task"].rstrip().endswith("Make a tiny game.")
 
@@ -481,7 +512,8 @@ def test_a_targets_run_reaches_the_registries_with_its_own_brief(tmp_path, monke
 # Runs ``script`` with /bin/sh in godogen's host's real jail (the pinned toolchains on PATH,
 # its source and installation read-only, a display), offline, in working folder ``ws``.
 # Returns: The finished process.
-def _jailed(tmp_path: Path, script: str, timeout: int = 600) -> subprocess.CompletedProcess:
+def _jailed(tmp_path: Path, script: str, timeout: int = 600,
+            headless: bool = False) -> subprocess.CompletedProcess:
     from harness.runtime.run_env import subprocess_env
 
     run, ptmp = tmp_path / "run", tmp_path / "ptmp"
@@ -494,7 +526,8 @@ def _jailed(tmp_path: Path, script: str, timeout: int = 600) -> subprocess.Compl
            "plan": {"argv": ["/bin/sh", "-c", script],
                     "env": {"HOME": str(run / "home"), "TMPDIR": str(run / "home")},
                     "chdir": str(ws), "ro": [], "rw": [str(run)]}}
-    screen = b.display_for(req)
+    # ``headless``: tools that need no display (Blender run with -b) get an empty one.
+    screen = _NoScreen() if headless else b.display_for(req)
     cmd, env, tok = b.command(req, display=screen)
     screen.start()
     try:
@@ -503,6 +536,20 @@ def _jailed(tmp_path: Path, script: str, timeout: int = 600) -> subprocess.Compl
     finally:
         screen.close()
         relay.close()
+
+
+class _NoScreen:
+    def mounts(self):
+        return ()
+
+    def env(self):
+        return {}
+
+    def start(self):
+        pass
+
+    def close(self):
+        pass
 
 
 def _workdir(tmp_path: Path, files: dict[str, str]) -> Path:
@@ -610,3 +657,113 @@ def test_the_jail_runs_node_and_webgl_in_the_pinned_chrome(tmp_path):
     assert proc.returncode == 0, (proc.stdout[-2000:], proc.stderr[-2000:])
     assert "node=v24.21.0" in proc.stdout and "11.19.0" in proc.stdout
     assert "webgl=WebGL 2.0" in proc.stdout, proc.stdout[-2000:]
+
+
+# Its asset-gen skill works as upstream's publish.sh sets it up without a godogen_assets
+# checkout (the paid APIs): its Python and tools pinned in the installation, rembg's model
+# installed so nothing downloads at run time, Gemini through Haskap's route on the run's grant
+# (Google's SDK's own variables, no key of anyone's in the jail), Grok and Tripo on the
+# person's own accounts, every one optional.
+def test_its_asset_gen_runs_on_haskaps_gemini_route_and_the_persons_accounts():
+    m = _godogen().manifest
+    assert m.install.lockfile == "requirements.lock" and m.pack.python == "venv"
+    # Its tools run from the pinned source: nothing of it is installed as a package (a release
+    # with a lockfile would otherwise try to).
+    assert m.install.source_use == "path"
+    for tool in ("ffmpeg", "ffprobe", "magick", "tripo"):
+        assert tool in m.pack.tools, tool
+    (model,) = [d for d in m.install.data if d.url.endswith(".onnx")]
+    assert model.to == "rembg/birefnet-general.onnx" and model.size == 972666916
+    assert m.pack.env["U2NET_HOME"] == "{install}/rembg"
+    (route,) = m.pack.tool_routes
+    assert (route.provider, route.base_url_env, route.key_env) == (
+        "gemini", "GOOGLE_GEMINI_BASE_URL", "GEMINI_API_KEY")
+    assert m.network.gemini and m.network.web == "public"
+    assert m.accounts == ("xai", "tripo", "huggingface")
+    assert not any(u.required for u in m.account_use.values())
+    lock = (m and _godogen().adapter_dir / "requirements.lock").read_text()
+    for pkg in ("xai-sdk==", "google-genai==", "rembg==", "pymatting==", "onnxruntime=="):
+        assert pkg in lock, pkg
+    # onnxruntime-gpu with NVIDIA's CUDA and cuDNN wheels is its GPU layer, installed only on a
+    # computer with an NVIDIA GPU; the main environment holds no NVIDIA library.
+    assert "onnxruntime-gpu==" not in lock and "nvidia-" not in lock
+    cuda = m.install.environments["cuda"]
+    assert cuda.gpu == "nvidia" and cuda.layered and cuda.platforms == ("linux-x64",)
+    layer = (_godogen().adapter_dir / cuda.lockfile).read_text()
+    version = next(ln for ln in lock.splitlines() if ln.startswith("onnxruntime=="))
+    assert f"onnxruntime-gpu=={version.split('==')[1].split()[0]}" in layer
+    assert "nvidia-cudnn-cu13==" in layer
+    # The briefs say how it works here, and none of them says it does not.
+    for f in sorted(_godogen().adapter_dir.glob("brief*.md")):
+        text = f.read_text()
+        assert "asset-gen" in text and "video.mp4" in text, f.name
+        assert "not available" not in text and "do not try" not in text, f.name
+        # godogen_assets' CPU parts are named for any computer, its GPU ones for an NVIDIA GPU.
+        assert "`mia-rig`, `lipsync` and `asset-blender` on any" in text, f.name
+        assert "make_templates.py" in text and "RENDER_CPU=1" in text, f.name
+
+
+# Returns: Whether godogen_assets' CPU parts are here to run in the real jail: godogen installed
+#   with its rig and lipsync environments, and godogen_assets, Blender, lipsync's tools and
+#   Make-It-Animatable's weights fetched.
+def _assets_ready() -> bool:
+    e = registry.get("godogen")
+    root = install.installed(e) if e is not None and shutil.which("bwrap") else None
+    if root is None:
+        return False
+    return all(install.optional_ready(e, n) is not None
+               for n in ("godogen-assets", "blender", "lipsync", "make-it-animatable")) \
+        and all(install.gpu_environment_ready(e, root, n) is not None
+                for n in ("assets-rig", "assets-lipsync"))
+
+
+# A voice line for the test: 1.5 s of a tone that rises and falls four times a second (16 kHz).
+def _voice_line(path: Path) -> None:
+    import math
+    import struct
+    import wave
+
+    rate = 16000
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(b"".join(
+            struct.pack("<h", int(12000 * (0.5 + 0.5 * math.sin(2 * math.pi * 4 * t / rate))
+                                  * math.sin(2 * math.pi * 180 * t / rate)))
+            for t in range(int(rate * 1.5))))
+
+
+# The real jail, offline, on the CPU: godogen_assets' own tools from its checkout, as its host
+# runs them: mediapipe imports (sounddevice finds the PortAudio built at install, with no host
+# audio API, ahead of the computer's own, so no audio server is needed), mia-rig's skeleton
+# templates are built once, mia-rig rigs Make-It-Animatable's example character, and lipsync
+# gives it a mouth and a lip-synced "speak" clip for a short voice line (its check renders on
+# the CPU, RENDER_CPU=1, as its README says).
+@pytest.mark.skipif(not _assets_ready(), reason="godogen with godogen_assets' rig and lipsync "
+                    "parts, or bubblewrap, is not installed")
+def test_the_jail_rigs_and_lip_syncs_a_character_on_the_cpu(tmp_path):
+    e = registry.get("godogen")
+    packs.prepare_checkout(e)
+    ws = _workdir(tmp_path, {"line.txt": "Halt, traveller.\n"})
+    _voice_line(ws / "line.wav")
+    script = """set -e
+test -n "$GODOGEN_ASSETS"
+"$GODOGEN_ASSETS/lipsync/.venv/bin/python" -c 'import sounddevice, mediapipe; print("audio-devices", len(sounddevice.query_devices()))'
+test -f "$GODOGEN_ASSETS/rig/Make-It-Animatable/data/Mixamo/bones.fbx" \\
+  || "$GODOGEN_ASSETS/rig/.conda/bin/python" "$GODOGEN_ASSETS/rig/make_templates.py" >/dev/null 2>&1
+mia-rig "$GODOGEN_ASSETS/rig/Make-It-Animatable/data/examples/obama.glb" --anim none -o out/rig 2>rig.err
+RENDER_CPU=1 lipsync out/rig/obama_rigged.glb line.wav -t line.txt --no-render --json -o out/talk 2>talk.err
+"""
+    proc = _jailed(tmp_path, script, timeout=1200, headless=True)
+    out = proc.stdout + proc.stderr
+    tails = "".join((ws / f).read_text()[-1500:] for f in ("rig.err", "talk.err")
+                    if (ws / f).is_file())
+    assert proc.returncode == 0, (out + tails)[-4000:]
+    assert "audio-devices 0" in proc.stdout
+    import json
+
+    result = json.loads(proc.stdout.strip().splitlines()[-1])
+    for key in ("output", "mouth", "face", "check_sheet"):
+        assert Path(result[key]).is_file() and Path(result[key]).stat().st_size > 1000, key
+    assert (ws / "out" / "rig" / "obama_rigged.glb").stat().st_size > 100_000

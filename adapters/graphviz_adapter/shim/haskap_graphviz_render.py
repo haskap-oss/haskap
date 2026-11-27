@@ -3,13 +3,18 @@
 #   draws each DOT source it is given with the pinned dot program, unmodified, once per
 #   output format (dot writes one format per run), and writes a summary of what was drawn.
 #   The sources are the *.dot and *.gv files of a folder, or else the ```dot (```graphviz,
-#   ```gv) blocks of the task. Each dot is held to an address-space limit and a time
-#   limit. A source dot could not draw leaves no file (a partial one is removed) and is
-#   named, with dot's own words, in the summary.
+#   ```gv) blocks of the task. Each dot is held to an address-space limit (on Linux: macOS
+#   does not hold a process to one) and a time limit. A source dot could not draw leaves no
+#   file (a partial one is removed) and is named, with dot's own words, in the summary.
+#   With --libs (a build whose programs carry no run path and whose plugins have no
+#   configuration: Debian's arm64 packages), each program finds the build's libraries
+#   through LD_LIBRARY_PATH, and its plugins through a configuration dot -c writes into a
+#   folder of this run's own first, as Debian's own installer does.
 # Used by: adapters/graphviz_adapter/runner.py (the launch it prepares).
 #
 #   python3 -I haskap_graphviz_render.py --dot PROGRAM --out DIR [--sources DIR | --task
 #       FILE --work DIR] [--formats svg,png,pdf] [--timeout SECONDS] [--memory-mb MB]
+#       [--libs DIR]
 #
 # Exit codes: 0 every source drawn; 2 some; 3 none; 4 nothing to draw.
 
@@ -17,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import resource
 import shutil
@@ -68,14 +74,44 @@ def dot_words(text: str, root: Path) -> str:
 
 
 # Returns: A function limiting the process it runs in (before dot starts) to ``memory_mb``
-#   of address space and ``seconds`` of processor time.
+#   of address space (not on macOS, which cannot lower it: setrlimit refuses, and its kernel
+#   would not hold a process to it) and ``seconds`` of processor time.
 def _limits(memory_mb: int, seconds: int):
     def apply() -> None:
-        if memory_mb > 0:
+        if memory_mb > 0 and sys.platform != "darwin":
             size = memory_mb << 20
             resource.setrlimit(resource.RLIMIT_AS, (size, size))
         resource.setrlimit(resource.RLIMIT_CPU, (seconds, seconds + 5))
     return apply
+
+
+# Returns: None (every program runs with this environment) when ``libs`` is None; else the
+#   environment each program of a build laid out as Debian's packages are (no run path, no
+#   plugin configuration) runs with: this one, LD_LIBRARY_PATH at ``libs`` and its graphviz/
+#   folder of plugins, and GVBINDIR at a new folder holding a link to each plugin and the
+#   configuration ``dot`` -c wrote there (the plugins that load on this computer), as
+#   Debian's installer writes it beside them.
+# Errors: RuntimeError with dot's own words when it wrote no configuration.
+def runtime_env(dot: str, libs: Path | None, timeout: int, memory_mb: int) -> dict | None:
+    if libs is None:
+        return None
+    import tempfile
+
+    plugins = Path(tempfile.mkdtemp(prefix="haskap-gvplugins-"))
+    for p in sorted((libs / "graphviz").glob("libgvplugin_*.so.8")):
+        (plugins / p.name).symlink_to(p)
+    env = {**os.environ, "LD_LIBRARY_PATH": f"{libs}:{libs / 'graphviz'}",
+           "GVBINDIR": str(plugins)}
+    try:
+        done = subprocess.run([dot, "-c"], env=env, capture_output=True, text=True,
+                              timeout=timeout + 30, check=False,
+                              preexec_fn=_limits(memory_mb, timeout))
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise RuntimeError(f"dot -c could not run: {exc}") from None
+    if done.returncode != 0 or not (plugins / "config8").is_file():
+        raise RuntimeError("dot -c wrote no plugin configuration: " + (
+            dot_words(done.stderr + done.stdout, plugins) or f"exit status {done.returncode}"))
+    return env
 
 
 # Returns: The name each source's files take under the graphs folder: its path without its
@@ -88,10 +124,12 @@ def names_for(rels: list[str]) -> dict[str, str]:
 # Draws source ``rel`` (under ``root``) to each of ``formats`` under ``out`` as ``name``,
 # each into a staging file first, moved into place only when dot succeeded and wrote
 # something.
+# ``env``: runtime_env's (None: this one).
 # Returns: Its summary row: source, status ("rendered" or "failed"), outputs (paths under
 #   ``out``), warnings (dot's, "" when none), error (dot's words, "" when drawn).
 def draw(dot: str, root: Path, rel: str, name: str, out: Path, formats: list[str],
-         timeout: int, memory_mb: int) -> dict:
+         timeout: int, memory_mb: int, options: list[str] = (), env: dict | None = None
+         ) -> dict:
     src = root / rel
     stem = Path(GRAPHS) / name
     made: list[str] = []
@@ -101,9 +139,9 @@ def draw(dot: str, root: Path, rel: str, name: str, out: Path, formats: list[str
         stage = out / f".stage-{fmt}" / final
         stage.parent.mkdir(parents=True, exist_ok=True)
         try:
-            done = subprocess.run([dot, f"-T{fmt}", "-o", str(stage), str(src)],
+            done = subprocess.run([dot, *options, f"-T{fmt}", "-o", str(stage), str(src)],
                                   cwd=str(src.parent), capture_output=True, text=True,
-                                  timeout=timeout + 30, check=False,
+                                  timeout=timeout + 30, check=False, env=env,
                                   preexec_fn=_limits(memory_mb, timeout))
             ok = done.returncode == 0 and stage.is_file() and stage.stat().st_size > 0
             words = dot_words(done.stderr + done.stdout, root)
@@ -127,6 +165,30 @@ def draw(dot: str, root: Path, rel: str, name: str, out: Path, formats: list[str
             "warnings": "; ".join(warnings), "error": ""}
 
 
+# Returns: (the graph ``src`` became through ``pipe``'s tools in order, "") or (None, why not):
+#   each tool of the folder ``tools`` (beside dot) reading the last one's output, with ``env``
+#   (runtime_env's; None: this one).
+def piped(tools: Path, src: Path, pipe: list[list[str]], timeout: int, memory_mb: int,
+          env: dict | None = None):
+    data = src.read_text(encoding="utf-8", errors="replace")
+    for tool, *args in pipe:
+        try:
+            done = subprocess.run([str(tools / tool), *args], input=data, cwd=str(src.parent),
+                                  capture_output=True, text=True, timeout=timeout + 30,
+                                  check=False, env=env,
+                                  preexec_fn=_limits(memory_mb, timeout))
+        except subprocess.TimeoutExpired:
+            return None, f"{tool} did not finish within {timeout} s"
+        except OSError as exc:
+            return None, f"{tool} could not start: {exc}"
+        # (tred, acyclic and some others exit 1 when they changed the graph, as documented.)
+        if done.returncode not in (0, 1) or not done.stdout.strip():
+            return None, f"{tool}: " + (done.stderr.strip().splitlines() or
+                                        [f"exit status {done.returncode}"])[-1][:300]
+        data = done.stdout
+    return data, ""
+
+
 # Draws every source and writes the summary.
 # Returns: The exit code (module header).
 def main(argv: list[str] | None = None) -> int:
@@ -139,7 +201,16 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--formats", default="svg,png,pdf")
     ap.add_argument("--timeout", type=int, default=120)
     ap.add_argument("--memory-mb", type=int, default=1024)
+    # Its own options (the task's): its layout engine, graph, node and edge attributes.
+    ap.add_argument("--opt", action="append", default=[])
+    # Graphviz's own tools each source is piped through first (JSON: [[tool, args...]]),
+    # each one beside dot in its pinned build.
+    ap.add_argument("--pipe", default="")
+    # Its build's libraries folder, for a build laid out as Debian's packages are (no run path,
+    # no plugin configuration: runtime_env).
+    ap.add_argument("--libs", type=Path)
     args = ap.parse_args(argv)
+    pipe = json.loads(args.pipe) if args.pipe else []
     if args.sources is not None:
         root = args.sources
     elif args.task is not None and args.work is not None:
@@ -149,8 +220,43 @@ def main(argv: list[str] | None = None) -> int:
     formats = [f for f in args.formats.split(",") if f]
     rels = sources_in(root)
     names = names_for(rels)
-    rows = [draw(args.dot, root, rel, names[rel], args.out, formats, args.timeout,
-                 args.memory_mb) for rel in rels]
+    env, setup = None, ""
+    try:
+        env = runtime_env(args.dot, args.libs, args.timeout, args.memory_mb) if rels else None
+    except RuntimeError as exc:
+        setup = str(exc)
+    if setup:
+        # Its plugins could not be set up: no source can be drawn, each says why.
+        rows = [{"source": rel, "status": "failed", "outputs": [], "warnings": "",
+                 "error": setup} for rel in rels]
+    elif pipe:
+        # Each source through the tools in order (its result kept as graphs/<name>.piped.gv),
+        # then drawn from what they made.
+        import tempfile
+
+        piped_root = Path(tempfile.mkdtemp(prefix="haskap-piped-"))
+        tools = Path(args.dot).parent
+        rows = []
+        for rel in rels:
+            got, why = piped(tools, root / rel, pipe, args.timeout, args.memory_mb, env)
+            if got is None:
+                rows.append({"source": rel, "status": "failed", "outputs": [], "warnings": "",
+                             "error": why})
+                continue
+            dest = piped_root / rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_text(got, encoding="utf-8")
+            kept = args.out / GRAPHS / f"{names[rel]}.piped.gv"
+            kept.parent.mkdir(parents=True, exist_ok=True)
+            kept.write_text(got, encoding="utf-8")
+            row = draw(args.dot, piped_root, rel, names[rel], args.out, formats, args.timeout,
+                       args.memory_mb, args.opt, env)
+            if row["status"] == "rendered":
+                row["outputs"].append(kept.relative_to(args.out).as_posix())
+            rows.append(row)
+    else:
+        rows = [draw(args.dot, root, rel, names[rel], args.out, formats, args.timeout,
+                     args.memory_mb, args.opt, env) for rel in rels]
     drawn = sum(r["status"] == "rendered" for r in rows)
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / SUMMARY).write_text(json.dumps(

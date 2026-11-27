@@ -10,8 +10,9 @@
 #     and each attempt's subtask are filed and claimed, and which the agents report to;
 #   * its agent prompt (spawn_prompt.render_prompt with its packaged role templates);
 #   * its agent adapters (adapters.registry.get_adapter), which start the CLI agent by name
-#     from PATH: Haskap's pinned Claude Code or Codex, through the wrappers its adapter
-#     writes (adapters/_shared/host_agents.py), with Haskap's controls;
+#     from PATH: Haskap's pinned Claude Code, Codex, OpenCode, pi, goose, Gemini CLI, Qwen
+#     Code, Aider, GitHub Copilot CLI or Kimi CLI, through the wrappers its adapter writes (adapters/_shared/host_agents.py), with
+#     Haskap's controls;
 #   * its best-of-N runner, score and winner selection (core.orchestration.best_of_n), its
 #     default review rubric, and its command evaluator for the tests
 #     (core.tournament.evaluators.command_status_output).
@@ -247,7 +248,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--workspace", required=True, type=Path)
     ap.add_argument("--work", required=True, type=Path)
     ap.add_argument("--out", required=True, type=Path)
-    ap.add_argument("--agent", required=True, choices=("claude", "codex"))
+    ap.add_argument("--agent", required=True,
+                    choices=("claude", "codex", "opencode", "pi", "goose", "gemini", "qwen", "aider",
+                             "copilot", "kimi"))
     ap.add_argument("--model", required=True)
     ap.add_argument("--attempts", type=int, default=2)
     ap.add_argument("--review", choices=("on", "off"), default="on")
@@ -287,7 +290,9 @@ def main(argv: list[str] | None = None) -> int:
         if args.agent == "codex":
             # Bernstein's documented host-isolation declaration (#5341): Haskap's jail is
             # the boundary, so Codex runs without a sandbox of its own inside it (nested
-            # sandboxes cannot start there).
+            # sandboxes cannot start there). (OpenCode runs unattended by its own strategy;
+            # its permission policy and --auto are replaced by its adapter's own rules in
+            # Haskap's wrapper, every command checked.)
             a.host_isolation = "container"
             a.host_isolation_evidence = "Haskap's bubblewrap jail for this entry"
         return a

@@ -155,10 +155,16 @@ def test_both_runners_name_it_for_a_run_that_holds_its_grant(tmp_path, monkeypat
     (srv,) = web_tool.servers(_ctx(tmp_path, "", refusal="no search connection")).values()
     assert srv["tools"] == ["fetch"] and "HASKAP_SEARCH_URL" not in srv["env"]
     monkeypatch.setattr(install, "installed", lambda entry: tmp_path)
+    # Its banana server runs on its own Python, in its installation.
+    (tmp_path / "venv" / "bin").mkdir(parents=True)
+    (tmp_path / "venv" / "bin" / "python").write_text("")
     mod = _claude_runner_module()
     settings = {"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": []}]}}
     args, code = mod._mcp(_ctx(tmp_path, "claude-seo"), settings, "HOOK")
-    assert args[2:] == ["mcp__haskap-web__fetch", "mcp__haskap-web__search"] and code == {}
+    banana = ["banana_models", "banana_plan", "banana_generate", "banana_edit",
+              "banana_portfolio_plan", "banana_portfolio_generate", "banana_typeset"]
+    assert args[2:] == [*(f"mcp__banana__{t}" for t in banana),
+                        "mcp__haskap-web__fetch", "mcp__haskap-web__search"] and code == {}
     config = json.loads((tmp_path / "pack-mcp.json").read_text())
     assert config["mcpServers"]["haskap-web"]["command"] == "/usr/bin/python3"
     from adapters.codex_adapter import runner as codex
@@ -177,10 +183,13 @@ def test_claude_seo_is_a_sound_pack_that_reads_pages_through_haskap():
     assert "MIT License" in (e.source_dir / "LICENSE").read_text()
     assert e.source_refusal() == "" and packs.problems(e) == []
     offered = [s.name for s in m.pack.skills]
-    assert offered[:2] == ["seo-page", "seo-audit"] and m.pack.python == "venv"
-    # Nothing that needs a third-party service account.
-    assert not set(offered) & {"seo-google", "seo-dataforseo", "seo-maps", "seo-backlinks",
-                               "seo-image-gen"}
+    # Every one of its skills, and its agents on every host.
+    upstream = {d.name for d in (e.source_dir / "skills").iterdir() if (d / "SKILL.md").is_file()}
+    assert set(offered) == upstream and m.pack.python == "venv"
+    assert m.pack.plugin.agents == "agents" and m.pack.plugin.everywhere
+    # Its services on the person's own accounts, each optional.
+    assert {"dataforseo", "moz", "google-service-account"} <= set(m.accounts)
+    assert not any(u.required for u in m.account_use.values())
     assert all((e.source_dir / s.path / "SKILL.md").is_file() for s in m.pack.skills)
     assert (m.network.fetch, m.network.search, m.network.hosts, m.network.web) == (
         "haskap", "none", (), "public")
@@ -191,8 +200,11 @@ def test_claude_seo_is_a_sound_pack_that_reads_pages_through_haskap():
     reqs = [r for r in text.splitlines() if r.strip() and not r.lstrip().startswith("#")]
     assert all("==" in r and "--hash=sha256:" in r for r in reqs)
     names = {r.split("==")[0] for r in reqs}
-    assert {"beautifulsoup4", "lxml", "requests", "trafilatura"} <= names
-    assert not names & {"playwright", "weasyprint", "google-ads", "matplotlib"}
+    # Its whole requirements.txt, Playwright at the version of Haskap's pinned browser.
+    assert {"beautifulsoup4", "lxml", "requests", "trafilatura", "playwright", "weasyprint",
+            "google-ads", "matplotlib", "google-analytics-data"} <= names
+    assert "playwright==1.64.1" in text and m.pack.env["PLAYWRIGHT_BROWSERS_PATH"] == \
+        "{install}/browsers"
 
 
 @pytest.mark.skipif(install.installed(registry.get("claude-seo")) is None,

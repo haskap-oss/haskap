@@ -98,7 +98,8 @@ desktop/windows/icon.ico
 # is the one that was imported.
 # Each <id>/ folder is ignored whole, not file by file: a restored tree carries upstream's own
 # .gitignore, whose "!" rules (FFmpeg's !/.forgejo/) would otherwise bring its files back. The
-# records stay tracked; a new one is added with `git add -f` (scripts/upstream_import.py says so).
+# records stay tracked; a new one is added with `git add -f` (scripts/upstream_import.py says so,
+# and tests/infra/test_upstream_records_tracked.py fails while one is not).
 /catalog_upstream/*/
 /system_upstream/*/
 /nonfree_upstream/*/

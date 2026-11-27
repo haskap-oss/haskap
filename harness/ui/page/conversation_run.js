@@ -2,7 +2,8 @@
 // Purpose: A run lives in the conversation it was started from. While a run exists, a status
 //   strip sits at the top of the conversation (a dot and where it is in words, "step 2 of 4",
 //   the agent and model of that step, how long, what it spent of its limit, and Pause, Stop or
-//   Resume as the run allows; amber while it waits for you); its Workflow (the live graph),
+//   Resume as the run allows; amber while it waits for you; while it runs, the addresses its
+//   entries expose to this computer, with Copy, and its live previews, each with Open); its Workflow (the live graph),
 //   Deliverables and Activity open from the strip as a panel beside the chat, the chat staying in
 //   view (a full-screen sheet with Close at phone width). The run's progress is quiet one-line
 //   notes among the messages ("✓ gitleaks finished · 40 s"), with a divider where it started and
@@ -30,6 +31,11 @@ const CONV_RUN_CSS = `
 .cr-strip .cr-acts button{min-height:32px}
 .cr-strip .cr-acts button[aria-pressed=true]{background:var(--accent-soft);border-color:var(--accent-ring);color:var(--ink)}
 .cr-strip .cr-said:empty{display:none}.cr-strip .cr-said{font-size:13px;color:var(--dim);flex-basis:100%}
+.cr-strip .cr-live{flex-basis:100%;display:grid;gap:6px;min-width:0;padding-top:6px;border-top:1px solid var(--line-soft)}
+.cr-live-row{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;min-width:0}
+.cr-live-row code{font-size:13px;overflow-wrap:anywhere;padding:1px 6px;border-radius:min(6px,var(--r-cap));background:var(--panel);border:1px solid var(--line-soft)}
+.cr-live-row .dim{font-size:12.5px;flex-basis:100%}
+.cr-live-acts{display:flex;flex-wrap:wrap;gap:6px}
 .cr-note{margin:0 0 0 40px;color:var(--dim);font-size:13px;line-height:1.45;overflow-wrap:anywhere}
 .cr-note[data-tone=bad]{color:var(--st-failed)}.cr-note[data-tone=live]{color:var(--link)}
 .cr-divider{display:flex;align-items:center;gap:10px;margin:4px 0 4px 40px;color:var(--dim);font-size:13px}
@@ -233,7 +239,41 @@ function crStrip(box, v, activity, ctl){
     x.title = 'Ends it now, with its whole sandbox. Its records stay.';
     x.onclick = () => { if (!confirm('Stop this run now? Any question it asked is withdrawn. What it recorded stays, and you can resume it later.')) return;
       x.disabled = true; entryRunAct(v, 'stop', {}, say, ctl.again); }; acts.append(x); }
-  box.append(what, acts, say);
+  const liveRow = crLive(v, say);
+  box.append(what, acts, ...(liveRow ? [liveRow] : []), say);
+}
+
+// While run view v runs: the ports its entries expose to this computer for your own programs
+// (v.exposed, harness.ui.previews.exposed_of: ZAP's proxy for your browser), each address with
+// Copy, and its live previews (v.previews: each server listening in its jail now), each opened on
+// the same port of this computer for this browser in a new tab (POST /api/run/<id>/preview);
+// what went wrong said in say. Returns its element, or null when there is neither.
+function crLive(v, say){
+  const shown = v.exposed || [], pages = v.previews || [];
+  if (!shown.length && !pages.length) return null;
+  const box = el('div', 'cr-live'); box.dataset.part = 'run-live';
+  for (const x of shown) {
+    const row = el('div', 'cr-live-row'); row.dataset.part = 'run-exposed'; row.dataset.address = x.address;
+    row.append(el('span', null, (x.what || 'It') + ' is at'), el('code', null, x.address), copyBtn(x.address, 'Copy address'),
+      el('span', 'dim', 'On this computer only, while this run lasts: point your own program at it (your browser’s proxy setting, for a proxy).'));
+    box.append(row);
+  }
+  if (pages.length) {
+    const row = el('div', 'cr-live-acts');
+    for (const pv of pages) {
+      const b = el('button', 'ghost small', 'Open live preview (port ' + pv.port + ')'); b.type = 'button';
+      b.dataset.control = 'preview'; b.dataset.port = String(pv.port);
+      b.title = 'Opens what it serves on port ' + pv.port + ' in its sandbox, in a new tab, while it runs.';
+      b.onclick = async () => {
+        const tab = window.open('', '_blank');
+        const out = await post('/api/run/' + encodeURIComponent(v.run_id) + '/preview', {step: pv.step, port: pv.port}).catch(err => reachError(err));
+        if (out && out.url && tab) tab.location = out.url; else { if (tab) tab.close(); say.textContent = (out && out.error) || ''; }
+      };
+      row.append(b);
+    }
+    box.append(row);
+  }
+  return box;
 }
 
 // One run, read while it is under way: its view (GET /api/entry-runs/<id>), its live signals,
@@ -332,7 +372,8 @@ function crRun(rid, hooks){
       (v.browser || []).length, v.browser_approval, (v.asking || []).map(q => q.id).join(','), (v.checks || []).map(c => c.check + c.status), v.needs_you,
       (v.explanations || []).length, (v.estimate || {}).actual, (v.connect || []).map(n => n.id || n.account.id), v.progress, v.rounds,
       me.proposals.map(p => p.id + p.status), v.finish, v.decision, v.budget, v.plan_limit, v.failure, v.left, v.scheduled, (v.retries || []).length]);
-    const lk = JSON.stringify([v.state, v.spent_usd, live && live.count, live && (live.notes || []).map(n => n.id), v.progress]);
+    const lk = JSON.stringify([v.state, v.spent_usd, live && live.count, live && (live.notes || []).map(n => n.id), v.progress,
+      (v.previews || []).map(p => p.step + ':' + p.port), (v.exposed || []).map(x => x.address)]);
     if (key !== lastKey) {
       lastKey = key;
       entryRunEvents(happened, v); entryRunChecks(checksBox, v); entryRunEstimate(estimate, v); entryRunPublish(publishBox, v, me.again);

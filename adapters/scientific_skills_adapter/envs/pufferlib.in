@@ -1,0 +1,22 @@
+# adapters/scientific_skills_adapter/envs/pufferlib.in
+# Purpose: pufferlib: PufferLib 3.0.0, the release its SKILL.md installs (`pufferlib==3.0.0` on Python 3.11; PyPI publishes it only as source), with its own requirements (NumPy below 2, gym 0.23, Gymnasium 0.29.1, PettingZoo 1.24.1, Shimmy's gym-v21 bridge, rich, pyro-ppl, heavyball, and its optional Neptune and W&B loggers, which stay off unless the person opts in) and PyTorch 2.12.0, the PyTorch project's CPU-only build by its download address; built from source in the install's jail (pufferlib.builds): gym (pure Python), and pufferlib with its Ocean C environments and its PuffeRL C++ advantage kernel (on GCC's libstdc++ headers: pufferlib.builds says why)
+#   Compiled: uv pip compile --python-version 3.11 --python-platform x86_64-manylinux_2_28 --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-06 --override pufferlib-overrides.txt pufferlib.in -o pufferlib.lock
+# Used by: maintainers, when a pin moves.
+torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.12.0%2Bcpu-cp311-cp311-manylinux_2_28_x86_64.whl
+numpy<2.0
+gymnasium==0.29.1
+pettingzoo==1.24.1
+shimmy[gym-v21]
+setuptools
+psutil
+pynvml
+rich
+rich_argparse
+imageio
+pyro-ppl
+heavyball
+neptune
+wandb
+# gym 0.23.1's own requirements (gym itself is built, pufferlib.builds).
+cloudpickle
+gym-notices

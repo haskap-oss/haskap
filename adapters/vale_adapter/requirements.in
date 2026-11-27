@@ -1,0 +1,13 @@
+# adapters/vale_adapter/requirements.in
+# Purpose: Docutils, whose rst2html Vale runs to read reStructuredText (internal/lint/rst.go:
+#   rstExe looks for rst2html on PATH; its pooled reader imports docutils with the Python
+#   rst2html's own first line names), wheels only, compiled into requirements.lock:
+#   uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 \
+#     --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-13 \
+#     requirements.in -o requirements.lock
+#   The newest release on PyPI the day after Vale v3.27.0 (2026-11-12). Docutils is in the
+#   public domain, a few of its files under BSD-2-Clause, BSD-3-Clause and BSD-0-Clause
+#   (its COPYING.rst; its GPL-3.0 file, an Emacs mode, is not in the wheel); it needs
+#   nothing else.
+# Used by: maintainers, when the pin moves.
+docutils==0.23

@@ -1,0 +1,294 @@
+// adapters/opencode_adapter/preload/haskap_preload.js
+// Purpose: Haskap's code in OpenCode's own process (a compiled Bun program), loaded before
+//   OpenCode by Bun's preload variable (BUN_INSPECT_PRELOAD, which the pinned build honours:
+//   its own bunfig and BUN_OPTIONS are off; set by adapters/opencode_adapter/runner.py for a
+//   run given the working copy's own plugins), in both of its processes: `opencode run` and
+//   the `serve` process it starts, which loads the plugins. A plugin is code OpenCode imports
+//   into its own process (packages/plugin/src/source.bun.ts: a plain import() of its file), so
+//   it is checked as it loads, as Roo Code CLI's custom tools are:
+//   * before OpenCode starts (in its serve process): each plugin Haskap gives (HASKAP_OC_PLUGINS
+//     "entries": a project plugin file or folder, given in place, its folder read-only to the
+//     run) and every file of its import graph (its imports and requires, relative ones and
+//     packages alike, found as Bun finds them: Bun.Transpiler's scan and Bun.resolveSync), each
+//     code file read and shown to Haskap's safety check (the run's risk service, through
+//     injail/code_check.py) as the program it is; one longer than the check reads at once in
+//     overlapping parts, each checked; a native addon (.node) by its path and sha256. A file
+//     allowed is then loaded by Bun itself, as it is;
+//   * every other file of code this process loads from outside OpenCode's own program, Haskap's
+//     folders and those checked files (a Bun.plugin onLoad hook, for import and require alike:
+//     a file a plugin imports by a name only known as it runs, or one written since) is shown to
+//     the check as it loads, and the bytes checked are the bytes Bun runs (the hook returns
+//     them as the module's source): TypeScript and ES modules as they are, CommonJS through
+//     Node's own module wrapper (its exports given as an object's, so an import of it has its
+//     named exports and a default). A file refused, or unreadable, is not loaded: its import
+//     throws, and OpenCode does without the plugin that needed it, as it does for a plugin that
+//     fails to load. What loaded or was refused is said on standard error and kept in Haskap's
+//     list of it (HASKAP_OC_PLUGINS "record"), which the outcome names. With "recheck" (a
+//     hosted session's plugins, or packages Haskap installed: folders the run can write), the
+//     files checked before it starts are checked again as they load, so the bytes checked are
+//     always the bytes run (an unchanged file's answer is kept, not asked for again).
+//   In its serve process its variables are then taken out of the environment, so no program
+//   OpenCode starts loads this file or sees them; `opencode run` keeps them for its serve
+//   process.
+// Used by: adapters/opencode_adapter/runner.py and injail/project_session.py (a hosted
+//   session's), BUN_INSPECT_PRELOAD=<this file>. Bun's and
+//   Node's own modules only.
+
+import crypto from "node:crypto";
+import fs from "node:fs";
+import Module, { isBuiltin } from "node:module";
+import path from "node:path";
+
+const env = process.env;
+let spec = {};
+try {
+	spec = JSON.parse(env.HASKAP_OC_PLUGINS || "{}") || {};
+} catch {
+	spec = {};
+}
+const serving = process.argv.includes("serve");
+if (serving) {
+	delete env.BUN_INSPECT_PRELOAD;
+	delete env.HASKAP_OC_PLUGINS;
+}
+const CHECK = spec.check || "";
+const RECORD = spec.record || "";
+// Whether the files checked before OpenCode starts are checked again as they load (a hosted
+// session's plugins, or packages Haskap installed, in folders the run can write): the bytes
+// checked are then always the bytes run, a file changed since its check checked anew.
+const RECHECK = !!spec.recheck;
+// Haskap's check refuses a longer command line (harness.runtime.risk_checker.MAX_COMMAND_CHARS),
+// and what each part of a longer file overlaps the one before by.
+const MAX_SHOWN = 16000;
+const OVERLAP = 2000;
+// How long one file's check may take (its answer can wait for the person's approval).
+const ASK_TIMEOUT_MS = 600000;
+const CODE = /\.(?:[cm]?[jt]sx?)$/;
+// The packages OpenCode gives a plugin itself (packages/plugin/src/runtime.ts), which it refuses
+// from a plugin's own node_modules: left to it.
+const FOREIGN = /\/node_modules\/(?:@opencode\/plugin|effect)\//;
+const OWN_SPEC = /^(?:@opencode\/plugin|effect)(?:\/|$)/;
+
+const sha256 = (bytes) => crypto.createHash("sha256").update(bytes).digest("hex");
+const real = (p) => {
+	try {
+		return fs.realpathSync(p);
+	} catch {
+		return path.resolve(p);
+	}
+};
+const trusted = (spec.trusted || []).map(real);
+const isTrusted = (f) => f.startsWith("/$bunfs/") || f.startsWith("B:/~BUN/")
+	|| trusted.some((r) => f === r || f.startsWith(r + path.sep));
+
+// Returns: How ``file`` is named to the person and the check: relative to the working folder
+//   when it is there, its path otherwise.
+function named(file) {
+	const cwd = process.cwd();
+	return file.startsWith(cwd + path.sep) ? path.relative(cwd, file) : file;
+}
+
+// Writes one row of what loaded (or was refused) to Haskap's list of it (best effort).
+function noted(row) {
+	if (!RECORD) return;
+	try {
+		fs.appendFileSync(RECORD, JSON.stringify(row) + "\n");
+	} catch {
+		// (The list is the person's account of the run; the check itself is below.)
+	}
+}
+
+// Returns: ``text`` in a heredoc ``node`` reads (an end word no line of it is).
+function heredoc(text) {
+	let end = "HASKAP_OPENCODE_CODE";
+	while (text.split("\n").includes(end)) end += "_";
+	return `node --input-type=module <<'${end}'\n${text}\n${end}`;
+}
+
+// Returns: The parts ``text`` is shown to the check in, each with ``head`` (its first line,
+//   given the part's number and their count): the whole text when it fits, else overlapping
+//   parts.
+function parts(text, head) {
+	const whole = head(0, 1) + heredoc(text);
+	if (whole.length <= MAX_SHOWN) return [whole];
+	const room = MAX_SHOWN - head(99999, 99999).length - 64;
+	const step = room - OVERLAP;
+	const count = Math.ceil(Math.max(text.length - OVERLAP, 1) / step);
+	const out = [];
+	for (let i = 0; i < count; i++) {
+		out.push(head(i + 1, count) + heredoc(text.slice(i * step, i * step + room)));
+	}
+	return out;
+}
+
+// Returns: Haskap's answer ({allowed, reason}) about ``commands`` (the parts of one file, as
+//   shown), waiting for it; every failure is a refusal.
+function ask(commands) {
+	if (!CHECK) return { allowed: false, reason: "Haskap's safety check is not reachable" };
+	try {
+		const r = Bun.spawnSync(["/usr/bin/python3", "-I", CHECK], {
+			stdin: Buffer.from(JSON.stringify({ commands, cwd: process.cwd() })),
+			stdout: "pipe", stderr: "inherit",
+			env: { HASKAP_RISK_SOCKET: env.HASKAP_RISK_SOCKET || "" },
+			timeout: ASK_TIMEOUT_MS * Math.max(commands.length, 1),
+		});
+		const a = JSON.parse(r.stdout.toString("utf8").trim().split("\n").pop() || "{}");
+		return typeof a.allowed === "boolean" ? a : { allowed: false, reason: "no answer" };
+	} catch (e) {
+		return { allowed: false, reason: `the check could not be asked (${e.code || e})` };
+	}
+}
+
+// Haskap's answers by sha256: each file's code is asked about once.
+const answers = new Map();
+
+// Returns: Haskap's answer about ``file``'s ``bytes``, shown as ``what``.
+function verdict(file, bytes, what) {
+	const sha = sha256(bytes);
+	if (answers.has(sha)) return { ...answers.get(sha), sha };
+	let answer;
+	if (file.endsWith(".node")) {
+		answer = ask([`# ${what}: a native addon, loaded into OpenCode's own process\n`
+			+ `node -e 'process.dlopen(module, ${JSON.stringify(file)})'  # sha256 ${sha}`]);
+	} else {
+		answer = ask(parts(bytes.toString("utf8"), (i, n) =>
+			`# ${what}${n > 1 ? ` (part ${i} of ${n})` : ""}, loaded into OpenCode's own `
+			+ "process\n"));
+	}
+	answer = { allowed: !!answer.allowed, reason: answer.reason || "" };
+	answers.set(sha, answer);
+	return { ...answer, sha };
+}
+
+// Returns: The Bun loader for ``file``'s extension.
+function loaderOf(file) {
+	if (/\.[cm]?ts$/.test(file)) return "ts";
+	if (file.endsWith(".tsx")) return "tsx";
+	if (file.endsWith(".jsx")) return "jsx";
+	return "js";
+}
+
+// Returns: The files ``entry`` (a plugin file, or a folder Bun resolves to its main file)
+//   loads: it and every file of its import graph, as Bun resolves each import.
+function graph(entry) {
+	let start = entry;
+	try {
+		if (fs.statSync(entry).isDirectory()) start = Bun.resolveSync(entry, process.cwd());
+	} catch {
+		return [];
+	}
+	const seen = new Set();
+	const stack = [real(start)];
+	while (stack.length) {
+		const file = stack.pop();
+		if (seen.has(file) || isTrusted(file) || FOREIGN.test(file)) continue;
+		seen.add(file);
+		if (!CODE.test(file)) continue;
+		let text = "";
+		try {
+			text = fs.readFileSync(file, "utf8");
+		} catch {
+			continue;
+		}
+		let imports = [];
+		try {
+			imports = new Bun.Transpiler({ loader: loaderOf(file) }).scanImports(text);
+		} catch {
+			imports = [];
+		}
+		for (const i of imports) {
+			const s = i.path;
+			if (!s || isBuiltin(s) || /^(?:node|bun):/.test(s) || OWN_SPEC.test(s)) continue;
+			try {
+				stack.push(real(Bun.resolveSync(s, path.dirname(file))));
+			} catch {
+				// (One Bun cannot find fails as OpenCode loads it, as without Haskap.)
+			}
+		}
+	}
+	return [...seen].filter((f) => CODE.test(f) || f.endsWith(".node"));
+}
+
+// The files checked and allowed before OpenCode starts: loaded by Bun itself.
+const allowed = new Set();
+if (serving) {
+	for (const e of spec.entries || []) {
+		const what = `OpenCode plugin ${e.rel}`;
+		let refused = 0;
+		for (const file of graph(e.path)) {
+			let bytes;
+			try {
+				bytes = fs.readFileSync(file);
+			} catch (err) {
+				noted({ plugin: e.rel, file: named(file), allowed: false,
+					reason: `unreadable (${err.code || err})` });
+				refused++;
+				continue;
+			}
+			const a = verdict(file, bytes, `${what}: ${named(file)}`);
+			noted({ plugin: e.rel, file: named(file), sha256: a.sha, allowed: a.allowed,
+				reason: a.reason });
+			if (a.allowed) {
+				allowed.add(file);
+			} else {
+				refused++;
+				process.stderr.write(`Haskap's safety check refused ${named(file)} of the `
+					+ `project's plugin ${e.rel}: ${a.reason || "no reason given"}.\n`);
+			}
+		}
+		if (!refused) process.stderr.write(`Haskap checked the project's plugin ${e.rel}.\n`);
+	}
+}
+
+const quote = (s) => s.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+// Every file of code but OpenCode's own program, Haskap's folders, the packages OpenCode gives
+// a plugin, and the files allowed above (those too with RECHECK: their answers are kept, so
+// each is asked about again only when its bytes changed).
+const skip = [
+	"/\\$bunfs/", "B:/~BUN/",
+	...trusted.map((r) => quote(r + path.sep)),
+	...(RECHECK ? [] : [...allowed].map((f) => quote(f) + "$")),
+];
+const FILTER = new RegExp(`^(?!(?:${skip.join("|")}))(?!.*${FOREIGN.source}).*${CODE.source}`);
+
+// Returns: What Bun loads for ``file`` (its checked ``text``): TypeScript and ES modules as
+//   they are; CommonJS through Node's module wrapper, its exports given as an object's.
+function contents(file, text) {
+	const cjs = file.endsWith(".cjs") || file.endsWith(".cts") || (file.endsWith(".js")
+		&& /\b(?:module\.exports|exports\.[\w$]+\s*=|require\s*\()/.test(text)
+		&& !/^\s*(?:import\s[^(]|export\s)/m.test(text));
+	if (!cjs) return { contents: text, loader: loaderOf(file) };
+	const m = new Module(file, null);
+	m.filename = file;
+	m.paths = Module._nodeModulePaths(path.dirname(file));
+	m._compile(text, file);
+	m.loaded = true;
+	const ex = m.exports;
+	return { exports: ex && typeof ex === "object" ? { default: ex, ...ex } : { default: ex },
+		loader: "object" };
+}
+
+Bun.plugin({
+	name: "haskap-check",
+	setup(build) {
+		build.onLoad({ filter: FILTER }, (args) => {
+			const file = args.path;
+			let bytes;
+			try {
+				bytes = fs.readFileSync(file);
+			} catch (e) {
+				throw new Error(`Haskap could not read ${named(file)} to check it (${e.code || e})`);
+			}
+			const a = verdict(file, bytes, `a file loaded into OpenCode: ${named(file)}`);
+			noted({ file: named(file), sha256: a.sha, allowed: a.allowed, reason: a.reason,
+				as: "loaded" });
+			if (!a.allowed) {
+				process.stderr.write(`Haskap's safety check refused ${named(file)}: `
+					+ `${a.reason || "no reason given"}.\n`);
+				throw new Error(`Haskap's safety check refused ${named(file)}: `
+					+ `${a.reason || "no reason given"}`);
+			}
+			return contents(file, bytes.toString("utf8"));
+		});
+	},
+});

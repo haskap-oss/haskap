@@ -1,0 +1,156 @@
+# adapters/qwen_code_adapter/manifest.yaml
+# Qwen Code: the Qwen team's open-source terminal coding agent (QwenLM/qwen-code), run as itself
+# from its npm release (@qwen-code/qwen-code's bundle) installed by npm ci from the adapter's
+# lockfile (every package by its registry integrity, no install script), on the pinned Node.
+# Its own OpenAI-compatible client is answered by Haskap's proxy: forwarded on a provider that
+# speaks Chat Completions, translated into the provider's protocol on every other connection.
+schema: 1
+id: qwen-code
+name: Qwen Code
+summary: >-
+  The Qwen team's terminal coding agent: it reads the repository, runs commands and edits files
+  in its working copy until the task is done, with its own sub-agents, skills and context files.
+outcome: Runs any coding task or skill pack
+kind: host-agent
+shelf: software
+group: coding-agents
+upstream:
+  repo: https://github.com/QwenLM/qwen-code
+  commit: f42fe0f3251172c1174d00382ece522eafb3c6c2
+  tag: v0.27.2
+  licence: Apache-2.0
+  licence_files: [LICENSE]
+  authors: Qwen Team, Google LLC
+source:
+  path: catalog_upstream/qwen-code
+install:
+  method: npm-ci
+  lockfile: package-lock.json
+  node: "24.21.0"
+  # Its terminal's native module (node-pty's prebuilt build), its image library (sharp's
+  # prebuilt build) and Bun for its full-screen terminal renderer are optional packages npm ci
+  # takes for the computer it installs on; none runs an install script.
+  optional_packages: true
+  extra:
+    linux-x64:
+      - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-x64.tar.xz
+        sha256: fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6
+        unpack: tar.xz
+        to: node
+        strip: 1
+        only: [node-v24.21.0-linux-x64/bin/node, node-v24.21.0-linux-x64/LICENSE]
+    linux-arm64:
+      - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-arm64.tar.xz
+        sha256: 6ad1325edbdb5649c379b75a237147a666c95d4f9ae8d340fef2d1575d289ad2
+        unpack: tar.xz
+        to: node
+        strip: 1
+        only: [node-v24.21.0-linux-arm64/bin/node, node-v24.21.0-linux-arm64/LICENSE]
+    darwin-x64:
+      - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-darwin-x64.tar.xz
+        sha256: 0ae5a24c24bb7d015cd816c5036b3f90f2945aa872fcf54e58da054753b3a299
+        unpack: tar.xz
+        to: node
+        strip: 1
+        only: [node-v24.21.0-darwin-x64/bin/node, node-v24.21.0-darwin-x64/LICENSE]
+    darwin-arm64:
+      - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-darwin-arm64.tar.xz
+        sha256: 6239d4cf92d864487ec8cd3615038f7b67e7f58b77b21cd2f09ea9fbd68065fe
+        unpack: tar.xz
+        to: node
+        strip: 1
+        only: [node-v24.21.0-darwin-arm64/bin/node, node-v24.21.0-darwin-arm64/LICENSE]
+entry_points:
+  - id: change
+    summary: Makes the change the task asks for in the working copy.
+    argv: [qwen, -p]
+    inputs:
+      - {name: task, kind: task}
+      # Files from the person's Library, read-only, outside the working copy
+      # (harness.record.library_inputs; harness.entries.run binds them and names
+      # each in the task).
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: change, kind: files}
+    timeout_s: 3600
+models:
+  # Its own client speaks OpenAI's Chat Completions (its "openai" sign-in): forwarded by
+  # Haskap's proxy on a provider that speaks it, translated for every other provider and plan
+  # (harness.providers.translation, harness.entries.rehost).
+  protocol: openai-chat
+  connections:
+    api_key: proxy
+    openrouter: proxy
+    local: proxy
+    claude_sub: rehost
+    chatgpt_sub: rehost
+    kimi_sub: rehost
+    glm_sub: rehost
+    copilot_sub: rehost
+network:
+  models: proxy-only
+  # Haskap's search and fetch, offered as its web tools when the run's settings allow them
+  # (adapters/_shared/web_tool.py); its own web_search and web_fetch stay off.
+  search: haskap
+sandbox:
+  workspace: rw
+compute:
+  local: true
+  machine: true
+  gpu: none
+  memory_mb: 2048
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search: recorded
+  # Its own PreToolUse hook (Haskap's check, in its system settings) before every shell command
+  # and monitor, which is refused unless allowed.
+  risky_commands: hooks
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R0
+  reasons:
+    - "Works in its sandbox on a copy of your project: every command it runs is checked first, and what it changes reaches your project only when you approve it."
+    - "Its web searches and page reads go through Haskap's search and fetch, each recorded; its model requests go through Haskap's proxy; its usage statistics, telemetry, update checks and model-catalogue download are off."
+    - "Its model grant (valid only for this run, revoked when it ends) never reaches a command or hook it runs: each runs in a Landlock domain of its own, without the grant. On a computer whose kernel cannot do that (Linux older than 5.19, or Landlock off), a command could read the grant from its process; the run records which protection applied."
+tests:
+  offline: [tests/entries/test_qwen_code_adapter.py]
+  live: [api_key]
+# Its own steps, from its agent loop (packages/core/src/core/client.ts, turn.ts) and its
+# headless mode (packages/cli/src/nonInteractiveCli.ts), as this adapter runs it: one agent;
+# each turn is one model request, its tool calls run before the next; it ends when a turn
+# calls no tool (Haskap's timeout bounds it). It compresses its history when it is nearly full.
+graph:
+  rows:
+    - id: think
+      label: Decide
+      steps:
+        - id: agent
+          kind: agent
+          label: Qwen Code
+          note: One model request a turn
+          does: >-
+            Its agent reads the task and the session so far, with the last tools' results,
+            and decides its next tool calls, or answers when the task is done.
+    - id: act
+      label: Act
+      steps:
+        - id: shell
+          kind: tool
+          label: Shell
+          note: Runs commands
+          does: Runs a command in the working copy (tests, builds, git), or watches one that keeps running.
+        - id: files
+          kind: tool
+          label: Files
+          note: Read, edit, write
+          does: Reads files, searches them by name or content, edits part of one or writes a whole one.
+  loops:
+    - {id: turns, rows: [think, act], label: Turns until it calls no tool}
+  edges:
+    - {from: agent, to: [shell, files]}
+    - {from: shell, to: agent, back: true, label: "The results: its next turn"}
+    - {from: files, to: agent, back: true, label: "The results: its next turn"}
+    - {from: agent, to: end, label: When it answers with no tool call}

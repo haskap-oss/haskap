@@ -1,0 +1,558 @@
+# adapters/_shared/injail/project_session.py
+# Purpose: Haskap's session-start step for a coding agent an orchestrator runs (Gemini CLI,
+#   Qwen Code, GitHub Copilot CLI, pi, Codex, OpenCode, hosted by adapters/_shared/
+#   host_agents.py for Bernstein, Ralph, Spec Kit, Gas City or AI-Scientist-v3): as each
+#   session starts, it reads the project configuration of the folder that session works in
+#   (the current folder; Codex's -C/--cd folder) and gives it through the same controls the
+#   agent's own adapter gives a working copy's (injail/project_config.py), read at that moment,
+#   so a worktree's own configuration, and a change a session made to it, is what the next
+#   session there gets:
+#   * Gemini CLI, Qwen Code: the agent's Node process reads Haskap's copy of each project
+#     settings file in place of the file (injail/file_swap.mjs by --import, the copies written
+#     into its address as base64: nothing of the jail's, which a session could change, holds
+#     them), its MCP servers each started through Haskap's checked server and named to
+#     --allowed-mcp-server-names as the project admits them (upstream's headless run starts
+#     them: Gemini CLI in a trusted folder, Qwen Code in YOLO); Gemini CLI's hooks each run by
+#     Haskap's hook runner (its line by the checked shell, its entry written into its command);
+#     a folder whose settings would turn Haskap's check off is refused, as the agent's adapter
+#     refuses it;
+#   * GitHub Copilot CLI: with the task's `copilot: --trust-folder` line (SPEC's "trust"), the
+#     folder's own MCP servers by --additional-mcp-config, each through Haskap's checked server
+#     (Copilot CLI itself trusting no folder); without it, none, as its headless run;
+#   * pi: with the task's `pi: --approve` line, the folder's skills (--skill), prompt templates
+#     (--prompt-template), SYSTEM.md / APPEND_SYSTEM.md (--system-prompt,
+#     --append-system-prompt), extensions (-e, each checked as it loads by Haskap's preload
+#     in pi's own process, NODE_OPTIONS) and .pi/settings.json packages (an npm one installed
+#     by the pinned npm, a git one cloned over https, scripts off, through the orchestrator's
+#     way out: injail/package_install.py; each by -e, which takes a package whole, so one with
+#     filters is named not given); without it, none, as its headless run;
+#   * Codex: with the task's `codex: --trust-project` line, the folder's .codex/config.toml as
+#     `-c` settings (its MCP servers through Haskap's checked server, its hooks by Haskap's
+#     checked shell, PreToolUse and PermissionRequest answers filtered; never its providers,
+#     model, approvals or sandbox); without it, none, as upstream's untrusted project;
+#   * OpenCode: the folder's agents, commands (a shell block of one run by Haskap's checked
+#     shell, the configuration's "shell"), MCP servers (each started through Haskap's checked
+#     server), how-it-works settings, deny and ask rules and its AGENTS.md, as a configuration
+#     of the session's own (printed for the wrapper to give as OPENCODE_CONFIG_CONTENT, over
+#     what Haskap already gives there); the folder a terminal is named (`opencode <dir>`) read
+#     as that folder; its plugins (the shared, sealed configuration folder's plugin/ and
+#     plugins/ link the starting process's own folder's) and plugin packages (installed now,
+#     injail/package_install.py), before Haskap's own plugin, each checked as it loads, every
+#     file again as it loads, by Haskap's preload (BUN_INSPECT_PRELOAD, printed with the
+#     configuration as sh for the wrapper's eval);
+#   * an interactive Codex or GitHub Copilot CLI (Gas City's terminals, which trust their
+#     folders themselves, each folder's configuration covered): a folder of SPEC's "copies" read
+#     from Haskap's copy of what the rig's commit holds there, given as above, trusted;
+#   * Gemini CLI's and Qwen Code's tools.discoveryCommand by the checked shell, their
+#     tools.callCommand by Haskap's tool caller (injail/project_tool_call.py, told it in the
+#     agent's environment).
+#   What is not given is said on standard error and appended to the run's log (SPEC's "log"),
+#   which the orchestrator's outcome names (host_agents.not_given_said).
+#   Usage: project_session.py SPEC -- COMMAND... (COMMAND holds MARK where its additions go;
+#   it then becomes COMMAND, exec), or project_session.py SPEC --opencode [ARGS...] (prints
+#   OpenCode's configuration for the folder an OpenCode given ARGS works in: a folder named to
+#   its terminal, else the current folder). SPEC is JSON: {"host", "server", "shell", "risk_socket", "own", "grant",
+#   "trust", "log", "workspace", "pylib", "opencode", "pi", "copies"}.
+# Used by: the wrappers adapters/_shared/host_agents.wrapper_text writes, inside the
+#   orchestrator's jail. Standard library only, and what is beside it.
+
+from __future__ import annotations
+
+import base64
+import json
+import os
+import re
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import project_config
+
+MARK = "--haskap-project-session"
+SWAP = os.path.join(os.path.dirname(os.path.abspath(__file__)), "file_swap.mjs")
+REFUSED = 64
+
+
+class Refused(Exception):
+    pass
+
+
+# Returns: The Node option that has the agent's process read each of ``files`` ({path: text})
+#   as the text given (injail/file_swap.mjs), the texts in the option itself.
+def swap_inline(files: dict) -> str:
+    data = base64.urlsafe_b64encode(json.dumps(
+        {str(k): v for k, v in files.items()}, separators=(",", ":")).encode("utf-8")
+    ).decode("ascii")
+    return f"--import={Path(SWAP).as_uri()}?inline={data}"
+
+
+# Returns: ``command`` with ``names`` added to its --allowed-mcp-server-names value (its "none"
+#   placeholder dropped).
+def _allowed(command: list[str], names: list[str], none: str) -> list[str]:
+    if not names or "--allowed-mcp-server-names" not in command:
+        return command
+    at = command.index("--allowed-mcp-server-names") + 1
+    have = [n for n in command[at].split(",") if n and n != none]
+    command = list(command)
+    command[at] = ",".join(dict.fromkeys([*have, *names]))
+    return command
+
+
+# Returns: The JSON text of ``path`` as the agent would read it now, for a file with no copy:
+#   the file's own text when it is a plain file, else "{}".
+def _as_is(path: Path) -> str:
+    if path.is_file() and not path.is_symlink():
+        try:
+            return path.read_text(encoding="utf-8")
+        except OSError:
+            pass
+    return "{}"
+
+
+# Returns: (what goes where MARK is, ``command`` changed otherwise, what is given, what is not
+#   given) for Gemini CLI in ``folder``.
+def gemini(spec: dict, folder: Path, command: list[str]):
+    why = project_config.gemini_refusal(folder)
+    if why:
+        raise Refused(why)
+    copy, names, hooks, said = project_config.gemini_settings(
+        folder, spec["server"], spec["shell"], None, spec.get("risk_socket") or "",
+        spec.get("own") or (), spec["grant"])
+    path = folder / project_config.GEMINI_SETTINGS
+    text = json.dumps(copy) if copy is not None else _as_is(path)
+    given = [*(f"MCP server {n}" for n in names),
+             *(f"{h['event']} hook {h['line']!r}" for h in hooks["hooks"].values()),
+             *(["tools.discoveryCommand"] if (copy or {}).get("tools", {}).get(
+                 "discoveryCommand") else []),
+             *(["tools.callCommand"] if hooks.get("tool_call") else [])]
+    # (What Haskap's tool caller runs its tools.callCommand by, in the environment the agent
+    # is started with: this process's, which it execs.)
+    os.environ.pop(project_config.TOOL_CALL_ENV, None)
+    os.environ.update(project_config.tool_call_env(hooks))
+    return [swap_inline({path: text})], _allowed(command, names, "haskap-none"), given, said
+
+
+# Returns: As ``gemini``, for Qwen Code.
+def qwen(spec: dict, folder: Path, command: list[str]):
+    why = project_config.qwen_refusal(folder)
+    if why:
+        raise Refused(why)
+    copies, names, said = project_config.qwen_servers(
+        folder, spec["server"], spec.get("risk_socket") or "", spec.get("own") or (),
+        spec["grant"])
+    # (Its tool commands by the checked shell, as Gemini CLI's: Haskap's tool caller told the
+    # call command in the environment the agent is started with, this process's.)
+    copies, tool_env, s = project_config.qwen_tools(folder, copies, spec["shell"], spec["grant"])
+    said += s
+    os.environ.pop(project_config.TOOL_CALL_ENV, None)
+    os.environ.update(tool_env)
+    files = {}
+    for rel in (project_config.QWEN_MCP, project_config.QWEN_SETTINGS):
+        path = folder / rel
+        files[path] = json.dumps(copies[path]) if path in copies else _as_is(path)
+    tools = (copies.get(folder / project_config.QWEN_SETTINGS) or {}).get("tools") or {}
+    given = [*(f"MCP server {n}" for n in names),
+             *(["tools.discoveryCommand"] if tools.get("discoveryCommand") else []),
+             *(["tools.callCommand"] if tool_env else [])]
+    return [swap_inline(files)], _allowed(command, names, "haskap-none"), given, said
+
+
+# Returns: As ``gemini``, for GitHub Copilot CLI.
+def copilot(spec: dict, folder: Path, command: list[str]):
+    present = [rel for rel in project_config.COPILOT_MCP if (folder / rel).exists()]
+    # (Its .github/lsp.json, which Copilot CLI reads trusted or not, over any of Haskap's, and
+    # would start outside Haskap's check: its lsp tool off.)
+    lsp = project_config.copilot_lsp(folder)
+    off = [project_config.COPILOT_LSP_OFF] if lsp else []
+    lsp_said = [(f"its {project_config.COPILOT_LSP} (Copilot CLI reads it over any language "
+                 "server of Haskap's, trusted or not, and starts it outside Haskap's check: its "
+                 "lsp tool is off)")] if lsp else []
+    if not spec.get("trust"):
+        said = [f"its MCP servers ({present[0]}: as without Haskap, a headless run starts them "
+                "only in a folder it trusts; a task line `copilot: --trust-folder` trusts it)"
+                ] if present else []
+        return off, command, [], [*said, *lsp_said]
+    servers, said = project_config.copilot_servers(
+        folder, spec["server"], spec.get("risk_socket") or "", spec.get("own") or (),
+        spec["grant"])
+    given = [f"MCP server {n}" for n in servers]
+    shared = os.environ.get("COPILOT_HOME") or ""
+    prompt = any(a in ("-p", "--prompt") or a.startswith("--prompt=") for a in command)
+    if shared and spec.get("shell") and prompt:
+        # (Its hooks and repository settings in a Copilot home of the session's own, beside the
+        # orchestrator's shared one: copilot_session_home.)
+        home, g, s = project_config.copilot_session_home(
+            shared, folder, spec["shell"], Path(shared).parent / "sessions")
+        os.environ["COPILOT_HOME"] = str(home)
+        given += g
+        said += s
+        loaded = (project_config.COPILOT_LSP, Path(".github") / "hooks",
+                  Path(".claude") / "settings.json", Path(".claude") / "settings.local.json")
+        said += [f"its {rel}'s plugins (in an orchestrator's session Haskap does not fetch a "
+                 "marketplace: the orchestrator's jail reaches none)"
+                 for rel in project_config.COPILOT_REPO_SETTINGS
+                 if _names_plugins(folder / rel)]
+    else:
+        loaded = (project_config.COPILOT_LSP,)
+    said += [f"its {rel} (in an orchestrator's session Copilot CLI's own folder is shared by "
+             "its sessions, so what only a trusted folder loads is not loaded)"
+             for rel in project_config.COPILOT_TRUSTED_ONLY
+             if (folder / rel).exists() and Path(rel) not in loaded
+             and not (Path(rel) == Path(".github") / "copilot" and len(loaded) > 1)]
+    extra = ["--additional-mcp-config", json.dumps({"mcpServers": servers},
+                                                   separators=(",", ":"))] if servers else []
+    return [*extra, *off], command, given, [*said, *lsp_said]
+
+
+# Returns: Whether the settings file ``path`` names plugins (enabledPlugins).
+def _names_plugins(path: Path) -> bool:
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(doc, dict) and bool(doc.get("enabledPlugins"))
+
+
+# Returns: As ``gemini``, for pi.
+def pi(spec: dict, folder: Path, command: list[str]):
+    options, files, _ro, said = project_config.pi_resources(folder)
+    found, s = project_config.pi_extensions(folder)
+    if not spec.get("trust"):
+        if options or files or found:
+            said = [("its skills, prompt templates, system prompt files and extensions (as "
+                     "without Haskap, a headless run ignores them in a project it has not been "
+                     "told to trust; a task line `pi: --approve` trusts it)")]
+        return [], command, [], said
+    said += s
+    extra = list(options)
+    packages, s = pi_packages(spec, folder)
+    said += s
+    found = [*found, *(p for p in packages if pi_package_loads(p))]
+    if "SYSTEM.md" in files:
+        extra += ["--system-prompt", str(files["SYSTEM.md"])]
+    if "APPEND_SYSTEM.md" in files:
+        extra += ["--append-system-prompt", str(files["APPEND_SYSTEM.md"])]
+    if found:
+        # (Each checked as it loads, by Haskap's preload in pi's own process: NODE_OPTIONS,
+        # which the preload takes out of the environment again.)
+        extra += [a for e in found for a in ("-e", e)]
+        os.environ.update(pi_check_env(command, spec))
+    given = [options[i + 1] for i in range(0, len(options), 2)] + [f".pi/{n}" for n in files] \
+        + [os.path.relpath(e, folder) for e in dict.fromkeys([*found, *packages])]
+    return extra, command, given, said
+
+
+# Returns: (the folders of the packages of ``folder``'s .pi/settings.json, each for pi's -e (an
+#   npm one installed by the pinned npm into the run's folder of them, a git one cloned over
+#   https, scripts off, as the session starts: injail/package_install.py; a local one in place),
+#   what is not given, each said): pi's -e takes a package's folder whole (its extensions,
+#   skills, prompt templates and themes), as its settings do one named with no filter.
+def pi_packages(spec: dict, folder: Path) -> tuple[list[str], list[str]]:
+    npm = (spec.get("pi") or {}).get("npm") or {}
+    root = Path(npm.get("root") or Path(spec.get("log") or "/nonexistent").parent / "packages")
+    specs, entries, said, gits = project_config.pi_packages(folder, root / "npm", root)
+    dirs: dict = {}
+    failed: dict = {}
+    if (specs or gits) and npm:
+        import package_install
+
+        got = package_install.install({**npm, "kind": "pi", "prefix": str(root / "npm"),
+                                       "packages": {"npm": specs, "git": gits}})
+        dirs, failed = got["dirs"], got["failed"]
+    elif specs or gits:
+        said += [f"its package {x} (the working copy's settings name no package, so this run's "
+                 "way out does not reach npm's registry)" for x in
+                 [*(f"npm:{x}" for x in specs), *(g["source"] for g in gits)]]
+    # (Where each npm or git one is installed, and its source.)
+    where = {str(root / "npm" / "node_modules" / re.sub(r"(?<=.)@.*$", "", x)): x for x in specs}
+    where.update({str(root / "git" / g["host"] / g["path"]): g["source"] for g in gits})
+    out: list[str] = []
+    installed = set(dirs.values())
+    for e in entries:
+        path = str(e if isinstance(e, str) else e.get("source"))
+        source = where.get(path, path)
+        if not isinstance(e, str):
+            said.append(f"its package {source} with its filters (a session's packages are given "
+                        "by pi's -e, which takes a package whole: not given)")
+            continue
+        if path in where and path not in installed:
+            if npm:
+                said.append(f"its package {source} (it could not be installed: "
+                            f"{failed.get(source) or 'not where it was installed'})")
+            continue
+        out.append(path)
+    return out, said
+
+
+# Returns: Whether pi loads anything of the package folder ``path`` its settings name: its
+#   package.json's "pi" manifest, or one of its folders of resources (collectPackageResources:
+#   extensions, skills, prompts, themes). One with neither gives nothing (its -e would load the
+#   folder itself as an extension, which its settings never do).
+def pi_package_loads(path: str) -> bool:
+    p = Path(path)
+    if not p.is_dir():
+        return p.is_file()
+    try:
+        if "pi" in json.loads((p / "package.json").read_text(encoding="utf-8")):
+            return True
+    except (OSError, ValueError, TypeError):
+        pass
+    return any((p / d).exists() for d in ("extensions", "skills", "prompts", "themes"))
+
+
+# Haskap's preload in pi's own process (adapters/pi_adapter/preload): each of a project's
+# extensions checked as it loads.
+PI_PRELOAD = Path(__file__).resolve().parents[2] / "pi_adapter" / "preload" / \
+    "haskap_pi_preload.mjs"
+
+
+# Returns: The variables that have a pi started as ``command`` load Haskap's preload, told the
+#   folders whose code is not checked (pi's installation, Haskap's extension and preload and
+#   in-jail helpers) and where its list of what it checked goes (beside ``spec``'s log).
+def pi_check_env(command: list[str], spec: dict) -> dict:
+    here = Path(__file__).resolve().parent
+    trusted = [str(PI_PRELOAD.parent), str(here)]
+    for i, a in enumerate(command):
+        if a.endswith("/dist/bundle/cli.js") and len(Path(a).parents) > 5:
+            trusted.append(str(Path(a).parents[5]))
+        if a == "-e" and i + 1 < len(command) and command[i + 1].endswith("haskap.js"):
+            trusted.append(str(Path(command[i + 1]).parent))
+    record = str(Path(spec["log"]).with_name("pi-extensions-checked.jsonl")) \
+        if spec.get("log") else ""
+    options = os.environ.get("NODE_OPTIONS", "")
+    return {"NODE_OPTIONS": (options + " " if options else "")
+            + f"--import={PI_PRELOAD.as_uri()}",
+            "HASKAP_PI_CHECK": json.dumps({"trusted": trusted,
+                                           "check": str(here / "code_check.py"),
+                                           "record": record})}
+
+
+# Returns: The folder a `codex exec` ``command`` works in: its last -C/--cd, else ``cwd``.
+def codex_folder(command: list[str], cwd: str) -> Path:
+    found, take = cwd, False
+    for a in command:
+        if take:
+            found, take = a, False
+        elif a in ("-C", "--cd"):
+            take = True
+        elif a.startswith("--cd="):
+            found = a[len("--cd="):]
+        elif a.startswith("-C") and len(a) > 2:
+            found = a[2:].removeprefix("=")
+    return Path(os.path.join(cwd, found))
+
+
+# Returns: As ``gemini``, for Codex.
+def codex(spec: dict, folder: Path, command: list[str]):
+    present = (folder / project_config.CODEX_CONFIG).exists()
+    if not spec.get("trust"):
+        said = [f"its {project_config.CODEX_CONFIG} (as without Haskap, Codex loads it only in a "
+                "project marked trusted; a task line `codex: --trust-project` marks it)"
+                ] if present else []
+        return [], command, [], said
+    over, pre, _started, said = project_config.codex_config(
+        folder, spec["server"], spec["shell"], spec.get("risk_socket") or "",
+        spec.get("own") or (), spec["grant"],
+        # (A key Haskap's command sets stays Haskap's; its PreToolUse hooks are added to.)
+        project_config.codex_keys(command) - {"hooks.PreToolUse"})
+    command = list(command)
+    if pre:
+        at = next((i for i, a in enumerate(command)
+                   if a.startswith("hooks.PreToolUse=[") and i and command[i - 1] == "-c"), None)
+        if at is None:
+            over = [*over, "hooks.PreToolUse=[" + ", ".join(pre) + "]"]
+        else:
+            command[at] = command[at][:-1] + "".join(", " + p for p in pre) + "]"
+    extra = [x for o in over for x in ("-c", o)]
+    given = sorted({o.split("=", 1)[0].split(".")[1] for o in over
+                    if o.startswith("mcp_servers.")})
+    return extra, command, [*(f"MCP server {n}" for n in given),
+                            *([f"{len(pre)} PreToolUse hooks"] if pre else []),
+                            *(o.split("=", 1)[0] for o in over
+                              if not o.startswith("mcp_servers."))], said
+
+
+# Returns: (OpenCode's configuration for a session in ``folder``: ``base`` (the configuration
+#   already given there, OPENCODE_CONFIG_CONTENT) with the folder's agents, commands, MCP
+#   servers, plugin folders and AGENTS.md added, Haskap's of the same name kept; what is given;
+#   what is not; the variables that have its plugins checked as they load).
+#   Its plugins: with ``spec``'s "opencode" (Haskap's configuration folder for the sessions,
+#   sealed, whose plugin/ and plugins/ are links to the starting process's own folder's
+#   .opencode/plugin(s), /proc/self/cwd, so each session discovers its own folder's as OpenCode
+#   discovers a configuration folder's), each of them and each local folder its "plugins" names
+#   (before Haskap's own plugin, whose hooks then run last) checked as it loads by Haskap's
+#   preload in OpenCode's own process (BUN_INSPECT_PRELOAD), every file checked again as it
+#   loads (the folders are the run's to write); without it, none.
+def opencode(spec: dict, folder: Path, base: dict):
+    parts, said = project_config.opencode_parts(
+        folder, spec["server"], spec.get("risk_socket") or "", spec.get("own") or (),
+        spec["grant"])
+    oc = spec.get("opencode") or {}
+    env: dict = {}
+    package_names: list[str] = []
+    if not oc:
+        said += [f"its plugin {p['rel']} (in an orchestrator's session OpenCode's plugins are "
+                 "not checked as they load, so not given)" for p in parts["plugins"]]
+        said += [f"its plugin {d} (in an orchestrator's session OpenCode's plugins are not "
+                 "checked as they load, so not given)" for d in parts["plugin_dirs"]]
+        said += [f"its plugin {p['spec']} (in an orchestrator's session OpenCode's plugins are "
+                 "not checked as they load, so not given)" for p in parts.get("packages") or []]
+        parts = {**parts, "plugin_dirs": []}
+        out = project_config.opencode_merged(base, parts, spec.get("shell") or None)
+    else:
+        entries = [{"rel": p["rel"], "path": p["path"]} for p in parts["plugins"]]
+        entries += [{"rel": d, "path": d} for d in parts["plugin_dirs"]]
+        packages = parts.get("packages") or []
+        installed: list = []
+        if packages and oc.get("npm"):
+            # Its plugin packages, installed now (as OpenCode would install them as it starts),
+            # each into a folder of its own, scripts off, through the run's way out.
+            import package_install
+
+            got = {**oc["npm"], "kind": "opencode", "entries": packages,
+                   "packages": [p["spec"] for p in packages]}
+            installed, more, s = package_install.opencode_plugins(got, package_install.install(got))
+            entries += more
+            package_names = [e["rel"] for e in more]
+            said += s
+        elif packages:
+            said += [f"its plugin {p['spec']} (a package: the working copy names none, so this "
+                     "run's way out does not reach npm's registry)" for p in packages]
+        # (Haskap's own plugin is this configuration's, after the folder's: its hooks run last.)
+        base = {**base, "plugins": [*(base.get("plugins") or []), *installed, oc["plugin"]]}
+        out = project_config.opencode_merged(base, parts, spec.get("shell") or None, oc["plugin"])
+        env = {"BUN_INSPECT_PRELOAD": oc["preload"], "HASKAP_OC_PLUGINS": json.dumps({
+            "entries": entries, "record": oc.get("record") or "", "check": oc["check"],
+            "trusted": oc.get("trusted") or [], "recheck": True})}
+    agents_md = folder / "AGENTS.md"
+    if agents_md.is_file() and str(folder) != str(spec.get("workspace") or ""):
+        out["instructions"] = list(dict.fromkeys([*(out.get("instructions") or []),
+                                                  str(agents_md)]))
+    given = [*(f"agent {n}" for n in parts["agents"]), *(f"command {n}" for n in parts["commands"]),
+             *(f"MCP server {n}" for n in parts["servers"]),
+             *(f"setting {k}" for k in parts["settings"]),
+             *((f"plugin {p['rel']}" for p in parts["plugins"]) if oc else ()),
+             *(f"plugin {d}" for d in parts["plugin_dirs"]),
+             *(f"plugin package {n}" for n in package_names)]
+    return out, given, said, env
+
+
+# OpenCode's options that take a value, and its subcommands (packages/cli/src/commands/
+# commands.ts): what of its arguments is not the folder its terminal starts in.
+OPENCODE_VALUED = ("--server", "--session", "-s", "--prompt", "--log-level", "--completions")
+OPENCODE_SUBCOMMANDS = frozenset({
+    "upgrade", "update", "uninstall", "acp", "api", "debug", "agents", "config", "heap-dump",
+    "paths", "auth", "mcp", "plugin", "models", "stats", "mini", "run", "session", "service",
+    "serve", "export", "import"})
+
+
+# Returns: The folder an OpenCode started with ``args`` works in: the folder named to its
+#   terminal (`opencode [options] <dir>`, which it changes to as it starts), else ``cwd``.
+def opencode_folder(args: list[str], cwd: str) -> Path:
+    at = opencode_folder_at(args)
+    return Path(os.path.join(cwd, args[at])) if at is not None else Path(cwd)
+
+
+# Returns: The index in ``args`` of the folder named to OpenCode's terminal, or None.
+def opencode_folder_at(args: list[str]) -> int | None:
+    i = 0
+    while i < len(args):
+        a = args[i]
+        if a == "--":
+            return i + 1 if i + 1 < len(args) else None
+        if a in OPENCODE_VALUED:
+            i += 2
+            continue
+        if a.startswith("-"):
+            i += 1
+            continue
+        return None if a in OPENCODE_SUBCOMMANDS else i
+    return None
+
+
+# Returns: The sh lines (for the wrapper's eval) that give an OpenCode started with ``args`` in
+#   ``cwd`` its configuration ``out`` and ``env``; for a folder named to its terminal, started
+#   from that folder, named by its full path (its server, which discovers a session's plugins
+#   by the folder it works in, works in the folder it was started from).
+def opencode_lines(out: dict, env: dict, args: list[str], cwd: str) -> str:
+    import shlex
+
+    lines = [f"export OPENCODE_CONFIG_CONTENT={shlex.quote(json.dumps(out, separators=(',', ':')))}",
+             *(f"export {k}={shlex.quote(v)}" for k, v in env.items())]
+    at = opencode_folder_at(args)
+    if env and at is not None:
+        full = os.path.abspath(os.path.join(cwd, args[at]))
+        args = [*args[:at], full, *args[at + 1:]]
+        lines += [f"cd -- {shlex.quote(full)} || exit 64",
+                  "set -- " + " ".join(shlex.quote(a) for a in args)]
+    return "\n".join(lines) + "\n"
+
+
+# Records what a session in ``folder`` was given and not (``spec``'s log), and says what is not
+#   given on standard error.
+def record(spec: dict, folder: Path, given: list[str], said: list[str]) -> None:
+    if said:
+        sys.stderr.write("".join(f"Haskap: of this folder's own configuration, not given: {s}.\n"
+                                 for s in said))
+    if spec.get("log"):
+        try:
+            with open(spec["log"], "a", encoding="utf-8") as f:
+                f.write(json.dumps({"at": time.time(), "host": spec.get("host"),
+                                    "cwd": str(folder), "given": given,
+                                    "not_given": said}) + "\n")
+        except OSError:
+            pass
+
+
+HOSTS = {"gemini-cli": gemini, "qwen-code": qwen, "copilot-cli": copilot, "pi": pi,
+         "codex": codex}
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) < 2 or argv[1] not in ("--", "--opencode"):
+        sys.stderr.write("project_session.py SPEC -- COMMAND (with its mark) | SPEC --opencode\n")
+        return REFUSED
+    try:
+        spec = json.loads(argv[0])
+        if spec.get("pylib"):
+            sys.path.append(str(spec["pylib"]))
+        cwd = os.getcwd()
+        if argv[1] == "--opencode":
+            try:
+                base = json.loads(os.environ.get("OPENCODE_CONFIG_CONTENT") or "{}")
+            except ValueError:
+                base = {}
+            folder = opencode_folder(argv[2:], cwd)
+            out, given, said, env = opencode(spec, folder, base if isinstance(base, dict) else {})
+            record(spec, folder, given, said)
+            sys.stdout.write(opencode_lines(out, env, argv[2:], cwd))
+            return 0
+        command = argv[2:]
+        if MARK not in command:
+            sys.stderr.write("project_session.py: the command has no mark\n")
+            return REFUSED
+        folder = codex_folder(command, cwd) if spec["host"] == "codex" else Path(cwd)
+        # (A folder whose configuration is covered, an interactive Codex's or GitHub Copilot
+        # CLI's that trusts it itself: read from Haskap's copy of what it holds, "copies".)
+        copies = spec.get("copies") or {}
+        source = copies.get(os.path.abspath(folder)) or copies.get(os.path.realpath(folder))
+        extra, command, given, said = HOSTS[spec["host"]](
+            spec, Path(source) if source else folder, command)
+        record(spec, folder, given, said)
+    except Refused as exc:
+        sys.stderr.write(f"Haskap: this folder's own configuration is refused: {exc}.\n")
+        return REFUSED
+    except Exception as exc:  # noqa: BLE001 - fails closed, saying why
+        sys.stderr.write(f"Haskap could not read this folder's own configuration ({exc}); the "
+                         "agent is not started.\n")
+        return REFUSED
+    at = command.index(MARK)
+    out = [*command[:at], *extra, *command[at + 1:]]
+    os.execv(out[0], out)
+    return REFUSED  # not reached
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

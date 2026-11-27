@@ -1,6 +1,7 @@
 # adapters/graphviz_adapter/runner.py
-# Purpose: How Haskap starts Graphviz as a catalog entry (its project's own pinned build,
-#   unmodified) and reads how it ended. The sources are the *.dot and *.gv files of the
+# Purpose: How Haskap starts Graphviz as a catalog entry (its pinned build, unmodified: the
+#   project's own on Linux x64 and macOS, Debian's packages of the same release on Linux
+#   arm64) and reads how it ended. The sources are the *.dot and *.gv files of the
 #   ``sources`` folder (else of the workspace), or when there are none the ```dot
 #   (```graphviz, ```gv) blocks of the task. dot writes one format per run, so a small
 #   program of the adapter's (shim/haskap_graphviz_render.py, on the system's python3) runs
@@ -8,12 +9,16 @@
 #   writes a summary. Everything dot is given is its documented command line: the format,
 #   the output file and the source; it reads no environment of the person's (no
 #   GVBINDIR, GV_FILE_PATH or font settings), so a graph's look is what its source says.
+#   (Debian's arm64 build is given its own libraries and plugins by the shim: --libs.) On a
+#   Mac its build loads Homebrew's libraries (HOMEBREW), and a run where one is missing does
+#   not start: what to install is named instead.
 # Used by: harness.entries.run (loaded from this file as RUNNER).
 
 from __future__ import annotations
 
 import json
 import re
+import sys
 from pathlib import Path
 
 from adapters._shared import scanner
@@ -26,6 +31,80 @@ SHIM = HERE / "shim" / "haskap_graphviz_render.py"
 PYTHON = "/usr/bin/python3"
 SUMMARY = "render.json"
 FORMATS = ("svg", "png", "pdf")
+# Every format its build writes that a formats: line may ask for (its -T).
+ALL_FORMATS = ("svg", "png", "pdf", "json", "json0", "dot", "xdot", "gv", "canon", "plain",
+               "plain-ext", "eps", "ps", "svgz", "jpg", "jpeg", "gif", "webp", "bmp", "tif",
+               "tiff", "cmapx", "imap", "imap_np", "ismap", "fig", "pic", "pov", "vdx", "vml",
+               "mp", "tk")
+# Its options a "graphviz:" line may not give: its output and format (its formats: line), and
+# what would read or write files outside its sources.
+REFUSED = ("-o", "-O", "-T", "-l", "-v", "-V", "-?")
+# Graphviz's own graph tools a task may pipe each source through before dot draws it ("pipe:"
+# lines, in order: "pipe: unflatten -l 3", "pipe: tred", "pipe: gvpr -f prog.gvpr"), each of
+# its pinned build, reading the graph on its standard input and writing it to its output.
+TOOLS = ("tred", "unflatten", "acyclic", "ccomps", "bcomps", "sccmap", "gvpack", "nop",
+         "gvcolor", "edgepaint", "gvpr", "dijkstra", "cluster", "prune")
+# What a pipe: line may not give a tool: where it writes (its standard output is the pipe's) or
+# a file to run from outside the working copy.
+TOOL_REFUSED = ("-o", "-O", "-v", "-V", "-?")
+
+
+# Returns: [[tool, args...]] of the task's "pipe:" lines, each tool one of TOOLS with its own
+#   options; a gvpr program file (-f) taken from the working copy.
+# Errors: ValueError for another tool, a refused option, or a gvpr file outside the working
+#   copy.
+def pipe_of(ctx, text: str) -> list[list[str]]:
+    import re
+    import shlex
+
+    out = []
+    for line in re.findall(r"^\s*pipe:\s*(.+?)\s*$", text, re.MULTILINE | re.IGNORECASE):
+        try:
+            words = shlex.split(line)
+        except ValueError as exc:
+            raise ValueError(f"a pipe: line could not be read ({exc})") from None
+        if not words or words[0] not in TOOLS:
+            raise ValueError(f"pipe: runs one of Graphviz's tools ({', '.join(TOOLS)})")
+        if any(w in TOOL_REFUSED or w.startswith(("-o", "-O")) for w in words[1:]):
+            raise ValueError("a pipe: tool writes to the pipe: it is given no -o")
+        if words[0] == "gvpr" and "-f" in words:
+            i = words.index("-f")
+            path = (ctx.workspace / words[i + 1]).resolve() if i + 1 < len(words) else None
+            if path is None or not path.is_relative_to(ctx.workspace.resolve()) \
+                    or not path.is_file():
+                raise ValueError("gvpr -f names a program file of the working copy")
+            words[i + 1] = str(path)
+        out.append(words)
+    return out
+
+
+# The Homebrew libraries the project's macOS build links by their place under
+# /opt/homebrew/opt (its programs' and plugins' load commands), by formula: libtool's libltdl
+# for every program and plugin (dot does not start without it); gts, glib and gettext for its
+# neato_layout plugin (neato, fdp, sfdp, circo, twopi, osage, patchwork) and the cluster,
+# edgepaint and gvpack tools; pango, cairo and harfbuzz for its cairo renderer (dot's PNG and
+# PDF, which it prefers to Quartz's). Its other plugins load more of Homebrew's only when a
+# formats: line asks for theirs: gd (gd), webp (webp), librsvg and gdk-pixbuf (rsvg), devil
+# (devil), libx11 and libxrender (xlib); without them dot names the one it could not load.
+HOMEBREW = {
+    "libtool": ("libltdl.7.dylib",),
+    "gts": ("libgts-0.7.5.dylib",),
+    "glib": ("libglib-2.0.0.dylib", "libgobject-2.0.0.dylib", "libgmodule-2.0.0.dylib",
+             "libgthread-2.0.0.dylib"),
+    "gettext": ("libintl.8.dylib",),
+    "pango": ("libpango-1.0.0.dylib", "libpangocairo-1.0.0.dylib"),
+    "cairo": ("libcairo.2.dylib",),
+    "harfbuzz": ("libharfbuzz.0.dylib",),
+}
+HOMEBREW_OPT = Path("/opt/homebrew/opt")
+
+
+# Returns: The Homebrew formulae (HOMEBREW) whose libraries are not under ``opt``, in order.
+def homebrew_missing(opt: Path = HOMEBREW_OPT) -> list[str]:
+    return [f for f, libs in HOMEBREW.items()
+            if not all((opt / f / "lib" / lib).is_file() for lib in libs)]
+
+
 SUFFIXES = (".dot", ".gv")
 # The longest one picture may take (the shim's time limit for each dot).
 PICTURE_TIMEOUT = 120
@@ -82,15 +161,50 @@ def _summary(outputs) -> dict | None:
 class _Runner:
 
     # Returns: The launch of the shim over what to draw, the pinned dot its program.
-    # Errors: ValueError when there is nothing to draw or dot is not in its installation.
+    # Errors: ValueError when there is nothing to draw, dot or a pipe: tool is not in its
+    #   installation, or (on a Mac) a Homebrew library its build loads is missing.
     def prepare(self, ctx):
         what = what_to_draw(ctx)
-        argv = [PYTHON, "-I", str(SHIM), "--dot", str(scanner.program(ctx)),
-                "--out", str(ctx.outputs_dir), *what, "--formats", ",".join(FORMATS),
+        import re
+
+        task = ctx.inputs.get("task")
+        text = Path(task).read_text(encoding="utf-8") if task is not None else ""
+        m = re.search(r"^\s*formats?:\s*(.+?)\s*$", text, re.MULTILINE | re.IGNORECASE)
+        formats = [f.strip().lower() for f in m.group(1).split(",") if f.strip()] if m \
+            else list(FORMATS)
+        bad = [f for f in formats if f not in ALL_FORMATS]
+        if bad:
+            raise ValueError(f"dot writes no {', '.join(bad)} ({', '.join(ALL_FORMATS)})")
+        options = scanner.task_options(ctx, "graphviz", REFUSED)
+        import json
+
+        pipe = pipe_of(ctx, text)
+        dot = scanner.program(ctx)
+        absent = [w[0] for w in pipe if not (dot.parent / w[0]).is_file()]
+        if absent:
+            names = list(dict.fromkeys(absent))
+            raise ValueError(f"{', '.join(names)} {'is' if len(names) == 1 else 'are'} not in "
+                             "Graphviz's build for this computer (Debian's Linux arm64 packages "
+                             "leave acyclic, cluster and dijkstra out)")
+        if sys.platform == "darwin":
+            missing = homebrew_missing(HOMEBREW_OPT)
+            if missing:
+                raise ValueError(
+                    "Graphviz's macOS build loads Homebrew's libraries from "
+                    f"{HOMEBREW_OPT}, and this Mac lacks those of {', '.join(missing)}: "
+                    f"install them with `brew install {' '.join(missing)}`")
+        # A build with no plugin configuration of its own (Debian's): the shim gives each
+        # program its libraries and writes one for the run.
+        lib = dot.parent.parent / "lib"
+        libs = () if (lib / "graphviz" / "config8").is_file() else ("--libs", str(lib))
+        argv = [PYTHON, "-I", str(SHIM), "--dot", str(dot), *libs,
+                *(("--pipe", json.dumps(pipe)) if pipe else ()),
+                "--out", str(ctx.outputs_dir), *what, "--formats", ",".join(formats),
+                *(f"--opt={o}" for o in options),
                 "--timeout", str(PICTURE_TIMEOUT),
                 "--memory-mb", str(ctx.entry.manifest.compute.memory_mb)]
         given = Path(what[1])
-        ro = [SHIM.parent, *((given,) if given != ctx.workspace else ())]
+        ro = [SHIM.parent, ctx.workspace, *((given,) if given != ctx.workspace else ())]
         return scanner.plan(ctx, argv, scanner.env(ctx), ro=ro, chdir=ctx.scratch)
 
     # Returns: Completed when every source was drawn (or some, the rest named as problems

@@ -11,8 +11,11 @@
 #   Haskap's search service when the run has a search grant (HaskapWebSearch: each search
 #   recorded and held to the run's search limit, as every entry's is), in place of Browser
 #   Use's paid search service, which needs its key: the same search() in the same shape.
+#   With ``browser: cloud`` (its options' "browser") its browser is its own default, a Browser
+#   Use Cloud browser on the person's account (Browser() with its cloud options), reached
+#   through the run's one way out (its adapter sets it up).
 #   Writes its answer (result.md) and its record (run.json: status, steps, usage, error,
-#   downloads, searches) to the outputs folder.
+#   downloads, searches, browser) to the outputs folder.
 # Used by: adapters/browser_use_adapter/runner.py (the entry point's command).
 #
 # Exit codes: 0 it finished; 3 it ended without finishing (its own error or limit, said in
@@ -102,9 +105,25 @@ async def _run(args) -> int:
         # Its search() on Haskap's search service: the Agent's own way to get its search
         # object (Agent._web_search), given Haskap's in place of Browser Use's paid one.
         Agent._web_search = lambda self: search if self.web_search else None
+    # Its own options from the task (its adapter checked them): the Browser's, the Agent's.
+    given = json.loads(Path(args.options).read_text(encoding="utf-8")) if args.options else {}
+    options = dict(given.get("options") or {})
+    browser_opts = {k: options.pop(k) for k in ("allowed_domains", "prohibited_domains",
+                                                "block_ip_addresses", "cloud_profile_id",
+                                                "cloud_proxy_country_code", "cloud_timeout",
+                                                "captcha_solver") if k in options}
+    kind = options.pop("browser", "haskap")
+    library = given.get("library") or []
+    if library:
+        where = Path(args.workspace) / "library"
+        note = ("Files you may upload (upload_file with its path): "
+                + ", ".join(str(where / n) for n in library) + ".")
+        options["extend_system_message"] = "\n\n".join(
+            x for x in (options.get("extend_system_message"), note) if x)
     agent = Agent(task, llm=model_for(args.model, args.provider),
-                  browser=Browser(cdp_url=os.environ["HASKAP_BROWSER_CDP"]),
-                  workspace=args.workspace, web_search=search is not None)
+                  browser=(Browser(**browser_opts) if kind == "cloud" else
+                           Browser(cdp_url=os.environ["HASKAP_BROWSER_CDP"], **browser_opts)),
+                  workspace=args.workspace, web_search=search is not None, **options)
     result = await agent.run(max_steps=args.max_steps, timeout=args.timeout)
     final = result.final_result() or ""
     (out / "result.md").write_text((final.strip() or "(browser-use gave no answer)") + "\n",
@@ -114,12 +133,24 @@ async def _run(args) -> int:
               "duration_s": round(float(result.duration_s or 0), 1),
               "usage": dict(result.usage or {}), "error": result.error or "",
               "downloads": [p.name for p in result.downloads],
-              "searches": search.searches if search is not None else []}
+              "searches": search.searches if search is not None else [],
+              "browser": kind}
     judged = getattr(result, "judgement", None)
     if judged is not None:
         record["judgement"] = {k: getattr(judged, k, None) for k in (
             "success", "failure_reason", "description", "prompt_injection_detected",
             "bot_block_or_captcha_detected")}
+    # What it wrote in its workspace (not the Library's copies), kept.
+    import shutil
+
+    ws = Path(args.workspace)
+    made = [p for p in ws.rglob("*") if p.is_file() and not p.is_symlink()
+            and p.relative_to(ws).parts[0] != "library"]
+    for p in made:
+        dest = out / "files" / p.relative_to(ws)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(p, dest)
+    record["files"] = sorted(str(p.relative_to(ws)) for p in made)
     (out / "run.json").write_text(json.dumps(record, indent=1, default=str) + "\n",
                                   encoding="utf-8")
     return 0 if result.is_done() else 3
@@ -134,6 +165,7 @@ def main() -> int:
     ap.add_argument("--provider", choices=("openai", "anthropic"), default="openai")
     ap.add_argument("--max-steps", type=int, default=25)
     ap.add_argument("--timeout", type=float, default=1500)
+    ap.add_argument("--options", default="")
     args = ap.parse_args()
     try:
         return asyncio.run(_run(args))

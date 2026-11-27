@@ -52,7 +52,8 @@ def test_the_checkout_s_estimates_cover_every_entry_with_the_day_measured():
             assert row["basis"] == "unknown" and row["why"], i
         else:
             assert row["basis"] in ("measured", "earlier-pin") and row["measured"], i
-    assert sizes.estimate("godogen")["words"] == "about 2.1 GB"
+    # (godogen with its pinned tools, generators' weights and Tripo CLI: measured.)
+    assert sizes.estimate("godogen")["words"] == "about 6.6 GB"
 
 
 def test_an_unknown_size_says_why(tmp_path, monkeypatch):

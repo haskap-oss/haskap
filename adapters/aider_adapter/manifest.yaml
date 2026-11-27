@@ -1,0 +1,239 @@
+# adapters/aider_adapter/manifest.yaml
+# Aider: AI pair programming in the terminal (Aider-AI/aider), run as itself from its pinned
+# source on its own hash-locked environment. Its OpenAI-compatible client (litellm) is answered
+# by Haskap's proxy: forwarded on a provider that speaks Chat Completions, translated on every
+# other connection.
+schema: 1
+id: aider
+name: Aider
+summary: >-
+  AI pair programming in your terminal: it maps the repository, edits files by its own edit
+  formats, runs the shell commands, linter and tests it needs, and commits each change with git.
+outcome: Runs any coding task
+kind: host-agent
+shelf: software
+group: coding-agents
+upstream:
+  repo: https://github.com/Aider-AI/aider
+  commit: 253f0368b873ba30d8ee26e463718f0c03614ddf
+  tag: v0.86.2
+  licence: Apache-2.0
+  licence_files: [LICENSE.txt]
+  authors: Paul Gauthier and the Aider contributors
+source:
+  path: catalog_upstream/aider
+install:
+  method: pip-venv
+  lockfile: requirements.lock
+  python: "3.12"
+  # Run from the read-only upstream folder (python -m aider); nothing is built. Its own
+  # requirements with its browser GUI's (Streamlit), its page scraper's (Playwright) and its
+  # interactive help's (llama-index, sentence-transformers, PyTorch's CPU build), each at its
+  # release's own constraints (requirements.in says which).
+  source_use: path
+  # Its page scraper's browser and converter, for each platform it runs on, laid out where
+  # each is looked for (runner.py): Chrome Headless Shell 145.0.7632.6, the build its
+  # Playwright 1.58.0 pins (its driver's browsers.json: chromium-headless-shell revision 1208,
+  # what `playwright install chromium` fetches), from the addresses Playwright downloads it
+  # from (cdn.playwright.dev: Chrome for Testing's builds, and Playwright's own build for
+  # Linux arm64), at PLAYWRIGHT_BROWSERS_PATH; and pandoc 3.13 (its own static builds, the
+  # sha256 Haskap pins for pandoc elsewhere), on its PATH, which pypandoc finds there instead
+  # of downloading one. Google publishes no digest for Chrome for Testing: the sha256 is the
+  # one each file had when pinned (the Linux x86-64 build the same at Google's own
+  # storage.googleapis.com/chrome-for-testing-public/145.0.7632.6/...).
+  extra:
+    linux-x64:
+      - url: https://cdn.playwright.dev/chrome-for-testing-public/145.0.7632.6/linux64/chrome-headless-shell-linux64.zip
+        sha256: 2536e97d8f410df0394b3e7c4252e88ce9f239f04f3af4e247a26caf45baf49e
+        size: 116288461
+        unpack: zip
+        to: browsers/chromium_headless_shell-1208
+      - url: https://github.com/jgm/pandoc/releases/download/3.13/pandoc-3.13-linux-amd64.tar.gz
+        sha256: 38aa33b325a2bc96a4c39409631212db55702f564250bcdbead180b3bf646389
+        size: 36101020
+        unpack: tar.gz
+        to: pandoc
+        strip: 1
+    linux-arm64:
+      - url: https://cdn.playwright.dev/dbazure/download/playwright/builds/chromium/1208/chromium-headless-shell-linux-arm64.zip
+        sha256: 6bdb4349429ec33e7c0267e0eaa039c2131fa0b3b2997dec0ec96b0d40f579fd
+        size: 111562127
+        unpack: zip
+        to: browsers/chromium_headless_shell-1208
+      - url: https://github.com/jgm/pandoc/releases/download/3.13/pandoc-3.13-linux-arm64.tar.gz
+        sha256: 21e1d4ba09bd0b334590d204580fd4f6629b21be4ab6a32b26cc98982e9e0c68
+        size: 38662042
+        unpack: tar.gz
+        to: pandoc
+        strip: 1
+    darwin-x64:
+      - url: https://cdn.playwright.dev/chrome-for-testing-public/145.0.7632.6/mac-x64/chrome-headless-shell-mac-x64.zip
+        sha256: 4316f7f98213a173e2356406203359cd4ab5b2b2db36cb219b9d99edec746819
+        size: 99890653
+        unpack: zip
+        to: browsers/chromium_headless_shell-1208
+      - url: https://github.com/jgm/pandoc/releases/download/3.13/pandoc-3.13-x86_64-macOS.zip
+        sha256: 1823278715aa405aaf21b59cde5dc789346aa8d4fc307467f9a9ee84162bedc5
+        size: 26891866
+        unpack: zip
+        to: pandoc
+        strip: 1
+    darwin-arm64:
+      - url: https://cdn.playwright.dev/chrome-for-testing-public/145.0.7632.6/mac-arm64/chrome-headless-shell-mac-arm64.zip
+        sha256: 8510b9b1575538aa6a092ed16d981738b2ebf52c5e41ea4c54a7ce16756cdcf5
+        size: 95530994
+        unpack: zip
+        to: browsers/chromium_headless_shell-1208
+      - url: https://github.com/jgm/pandoc/releases/download/3.13/pandoc-3.13-arm64-macOS.zip
+        sha256: f436d18bebbfb3ddd326597686dacab9fac5dc23bd060495020f35a28a43a7c3
+        size: 43148194
+        unpack: zip
+        to: pandoc
+        strip: 1
+  # Its interactive help's embedding model (aider/help.py: HuggingFaceEmbedding of
+  # BAAI/bge-small-en-v1.5, MIT), at its revision 5c38ec7c (the one current on Hugging Face
+  # when pinned), its sentence-transformers files only (not its ONNX and PyTorch-pickle
+  # copies of the same weights): fetched into Haskap's data store the first time a run may
+  # ask for /help (a task's message that is a /help question, or its browser GUI), each
+  # checked against its sha256, and read offline from a Hugging Face cache the run lays out
+  # over it (runner.help_cache).
+  optional_data:
+    help-embeddings:
+      why: "BAAI/bge-small-en-v1.5: the embedding model Aider's /help searches its documentation with."
+      files:
+        - {url: https://huggingface.co/BAAI/bge-small-en-v1.5/resolve/5c38ec7c405ec4b44b94cc5a9bb96e735b38267a/model.safetensors,
+           sha256: 3c9f31665447c8911517620762200d2245a2518d6e7208acc78cd9db317e21ad, size: 133466304, unpack: file, to: model.safetensors}
+        - {url: https://huggingface.co/BAAI/bge-small-en-v1.5/resolve/5c38ec7c405ec4b44b94cc5a9bb96e735b38267a/config.json,
+           sha256: 094f8e891b932f2000c92cfc663bac4c62069f5d8af5b5278c4306aef3084750, size: 743, unpack: file, to: config.json}
+        - {url: https://huggingface.co/BAAI/bge-small-en-v1.5/resolve/5c38ec7c405ec4b44b94cc5a9bb96e735b38267a/1_Pooling/config.json,
+           sha256: d1caf60c96f5fba2157c0c26b76d80818fad6cf0b8eb5e73ec372ff9818eba5c, size: 190, unpack: file, to: 1_Pooling/config.json}
+        - {url: https://huggingface.co/BAAI/bge-small-en-v1.5/resolve/5c38ec7c405ec4b44b94cc5a9bb96e735b38267a/config_sentence_transformers.json,
+           sha256: 940d5f50db195fa6e5e6a4f122c095f77880de259d74b14a65779ed48bdd7c56, size: 124, unpack: file, to: config_sentence_transformers.json}
+        - {url: https://huggingface.co/BAAI/bge-small-en-v1.5/resolve/5c38ec7c405ec4b44b94cc5a9bb96e735b38267a/modules.json,
+           sha256: 84e40c8e006c9b1d6c122e02cba9b02458120b5fb0c87b746c41e0207cf642cf, size: 349, unpack: file, to: modules.json}
+        - {url: https://huggingface.co/BAAI/bge-small-en-v1.5/resolve/5c38ec7c405ec4b44b94cc5a9bb96e735b38267a/sentence_bert_config.json,
+           sha256: 84e39fda68ccbff05bfa723ae9c0e70e23e2ec373b76e0f8c6e71af72a693cbf, size: 52, unpack: file, to: sentence_bert_config.json}
+        - {url: https://huggingface.co/BAAI/bge-small-en-v1.5/resolve/5c38ec7c405ec4b44b94cc5a9bb96e735b38267a/special_tokens_map.json,
+           sha256: b6d346be366a7d1d48332dbc9fdf3bf8960b5d879522b7799ddba59e76237ee3, size: 125, unpack: file, to: special_tokens_map.json}
+        - {url: https://huggingface.co/BAAI/bge-small-en-v1.5/resolve/5c38ec7c405ec4b44b94cc5a9bb96e735b38267a/tokenizer.json,
+           sha256: d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66, size: 711396, unpack: file, to: tokenizer.json}
+        - {url: https://huggingface.co/BAAI/bge-small-en-v1.5/resolve/5c38ec7c405ec4b44b94cc5a9bb96e735b38267a/tokenizer_config.json,
+           sha256: 9261e7d79b44c8195c1cada2b453e55b00aeb81e907a6664974b4d7776172ab3, size: 366, unpack: file, to: tokenizer_config.json}
+        - {url: https://huggingface.co/BAAI/bge-small-en-v1.5/resolve/5c38ec7c405ec4b44b94cc5a9bb96e735b38267a/vocab.txt,
+           sha256: 07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3, size: 231508, unpack: file, to: vocab.txt}
+        - {url: https://huggingface.co/BAAI/bge-small-en-v1.5/resolve/5c38ec7c405ec4b44b94cc5a9bb96e735b38267a/README.md,
+           sha256: ddb964361a55c6e5dfca6361615854b260c9c960205d04c7520151aaa1d75837, size: 94783, unpack: file, to: README.md}
+entry_points:
+  - id: change
+    summary: Makes the change the task asks for in the working copy.
+    argv: [python, -m, haskap_aider, --message-file]
+    inputs:
+      - {name: task, kind: task}
+      # Optional: "aider: <its options>" lines (aider/args.py), e.g. --auto-test --test-cmd,
+      # --architect, --lint-cmd, --edit-format. Files from the person's Library, read-only,
+      # outside the working copy: given to it as read-only files of its chat (--read).
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: change, kind: files}
+      # Its chat history, as it writes it (--chat-history-file).
+      - {name: history, kind: files, required: false}
+    timeout_s: 3600
+  - id: gui
+    summary: >-
+      Opens Aider's browser GUI while it runs: you chat with it in your browser, on the working
+      copy, and approve its edits and commands there.
+    argv: [python, -m, haskap_aider, --gui]
+    inputs:
+      - {name: task, kind: task, required: false}
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: change, kind: files}
+      - {name: history, kind: files, required: false}
+    timeout_s: 28800
+models:
+  # Its client is litellm's OpenAI-compatible route ("openai/<model>"): forwarded by Haskap's
+  # proxy on a provider that speaks Chat Completions, translated for every other provider and
+  # plan (harness.providers.translation, harness.entries.rehost).
+  protocol: openai-chat
+  connections:
+    api_key: proxy
+    openrouter: proxy
+    local: proxy
+    claude_sub: rehost
+    chatgpt_sub: rehost
+    kimi_sub: rehost
+    glm_sub: rehost
+    copilot_sub: rehost
+network:
+  models: proxy-only
+  search: none
+  # The pages it reads itself: a URL in the task, which it scrapes as its /web does
+  # (--detect-urls, answered yes).
+  web: public
+sandbox:
+  workspace: rw
+  # Its browser GUI (the gui entry point), opened by the person from the run's page while it
+  # runs (Haskap's preview of its loopback port).
+  preview: true
+  # Its caches across its runs (~/.aider/caches: the index its /help builds of its
+  # documentation), as Aider keeps them in its user folder.
+  home: true
+compute:
+  local: true
+  machine: true
+  gpu: none
+  memory_mb: 4096
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search: blocked
+  # Its shell commands run by its own subprocess calls, with no hook of its own Haskap could
+  # use: every program its tree starts is checked at the kernel before it runs.
+  risky_commands: execve-audit
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R0
+  reasons:
+    - "Works in its sandbox on a copy of your project: every program it starts (its shell commands, git, its linter and tests) is checked first, and what it changes reaches your project only when you approve it."
+    - "Its model requests go through Haskap's proxy, the pages it reads go through Haskap's way out, each recorded; its update check, release notes and analytics are off."
+    - "Its model grant (valid only for this run, revoked when it ends) is read in its own process only: every program it starts runs without it, in a Landlock domain of its own."
+tests:
+  offline: [tests/entries/test_aider_adapter.py]
+  live: [api_key]
+# Its own steps, from its coder loop (aider/coders/base_coder.py), as this adapter runs it:
+# one message; each model reply's edits are applied, then its lint and test results (and a
+# failed edit) go back to the model as a reflection, up to its own reflection limit.
+graph:
+  rows:
+    - id: think
+      label: Decide
+      steps:
+        - id: agent
+          kind: agent
+          label: Aider
+          note: One model request a turn
+          does: >-
+            Its agent reads the task and the session so far, with the last tools' results,
+            and decides its next tool calls, or answers when the task is done.
+    - id: act
+      label: Act
+      steps:
+        - id: shell
+          kind: tool
+          label: Shell
+          note: Runs commands
+          does: Runs the shell commands it suggests, its linter and the project's tests, and commits each change it makes with git.
+        - id: files
+          kind: tool
+          label: Files
+          note: Edit files
+          does: Edits the files of its chat by its edit format (search-and-replace blocks, a whole file, or a diff), reading the rest of the repository through its repo map.
+  loops:
+    - {id: turns, rows: [think, act], label: Reflections until its edits apply cleanly}
+  edges:
+    - {from: agent, to: [shell, files]}
+    - {from: shell, to: agent, back: true, label: "The results: its next turn"}
+    - {from: files, to: agent, back: true, label: "The results: its next turn"}
+    - {from: agent, to: end, label: When its edits apply and nothing needs another reflection}

@@ -76,7 +76,7 @@ optional_tools:
     Install the ones you want with your system's package manager (its sandbox sees the
     programs your system installs); REA finds them on its next run.
 pack:
-  hosts: [claude-code, codex]
+  hosts: [claude-code, codex, opencode]
   tools: {}
   mcp:
     rea:

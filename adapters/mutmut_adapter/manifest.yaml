@@ -4,7 +4,7 @@
 #   project's code and runs the project's own tests against each; its result is a score (how
 #   many the tests caught) and a report of the ones they missed, for writing tests first.
 # Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.run,
-#   tests/entries/test_code_quality_entries.py.
+#   tests/entries/test_code_quality_entries.py, tests/entries/test_mutmut_browse.py.
 schema: 1
 id: mutmut
 name: mutmut
@@ -33,6 +33,22 @@ install:
   lockfile: requirements.lock
   python: "3.12"
   source_use: path
+  # Its browse entry point's terminal: ttyd 1.7.7 (tsl0922/ttyd, MIT), the project's own static
+  # builds, the sha256 its release's SHA256SUMS gives (the same pins as VHS's), for the
+  # platforms a live preview runs on (Linux).
+  extra:
+    linux-x64:
+      - url: https://github.com/tsl0922/ttyd/releases/download/1.7.7/ttyd.x86_64
+        sha256: 8a217c968aba172e0dbf3f34447218dc015bc4d5e59bf51db2f2cd12b7be4f55
+        size: 1362040
+        unpack: file
+        to: bin/ttyd
+    linux-arm64:
+      - url: https://github.com/tsl0922/ttyd/releases/download/1.7.7/ttyd.aarch64
+        sha256: b38acadd89d1d396a0f5649aa52c539edbad07f4bc7348b27b4f4b7219dd4165
+        size: 1370112
+        unpack: file
+        to: bin/ttyd
 entry_points:
   - id: score
     summary: >-
@@ -42,9 +58,41 @@ entry_points:
     outputs:
       # The score, mutmut's counts and each mutant's status.
       - {name: score, kind: data, glob: mutation.json}
-      # The score and each mutant the tests missed, as a diff.
+      # The score and each mutant the tests missed, as a diff, with the tests that cover it.
       - {name: report, kind: document, glob: mutation-report.md}
+      # Its badge (shields.io's endpoint JSON: the score and its colour).
+      - {name: badge, kind: data, glob: mutation-badge.json, required: false}
+      # What of the project's own dependencies was installed for it.
+      - {name: dependencies, kind: data, glob: project-deps.txt, required: false}
+    inputs:
+      # Optional: "mutants: <names or patterns>" (as its results list them), "workers: N".
+      - {name: task, kind: task, required: false}
     timeout_s: 3600
+  - id: apply
+    summary: >-
+      Applies one mutant from its last results to the working copy ("mutant: <name>"), as
+      mutmut apply does, so you can look at it or write the test that catches it.
+    argv: [python, -m, haskap_mutmut]
+    workspace: rw
+    inputs:
+      - {name: task, kind: task}
+    outputs:
+      - {name: change, kind: files}
+    timeout_s: 600
+  - id: browse
+    summary: >-
+      Opens mutmut browse (its terminal UI over its last results) in a terminal in your browser
+      while it runs: each file's mutants and their diffs; retest a mutant, its function or its
+      module, see the tests for one, or apply one to the working copy.
+    argv: [python, -m, haskap_mutmut]
+    # The mutants it applies are its change (as the apply entry point's).
+    workspace: rw
+    inputs:
+      # Optional: "show-killed: on" (its --show-killed).
+      - {name: task, kind: task, required: false}
+    outputs:
+      - {name: change, kind: files}
+    timeout_s: 28800
 models:
   protocol: none
   connections:
@@ -60,8 +108,13 @@ network:
   models: proxy-only
   search: none
 sandbox:
-  # The working copy is read; mutmut works in a copy of it in its scratch.
+  # The working copy is read; mutmut works in a copy of it in its scratch (its apply entry
+  # point writes the mutant into it). Its results are kept in its home across runs.
   workspace: ro
+  home: true
+  # Its browse entry point's terminal (the pinned ttyd on the jail's loopback), opened from the
+  # run's page.
+  preview: true
 compute:
   local: true
   machine: true
@@ -84,7 +137,7 @@ risk:
   reasons:
     - Runs the project's own tests (its code) many times, in a copy of the working copy, with no network; every program they start is checked at the kernel first. Calls no model.
 tests:
-  offline: [tests/entries/test_code_quality_entries.py]
+  offline: [tests/entries/test_code_quality_entries.py, tests/entries/test_mutmut_browse.py]
 # Its own steps, from mutmut's run (src/mutmut/__main__.py: _run: generate the mutants, the
 # type checker's filter when one is set, the tests' stats, the clean test run, the forced
 # failure, then each mutant, fastest tests first, with a time limit from the clean run) and

@@ -1,0 +1,24 @@
+# adapters/godogen_adapter/envs/assets-sfx.in
+# Purpose: godogen_assets' sfx part (stable-audio: Stable Audio 3 small-sfx), its sfx/setup.sh's
+#   environment (sfx/.venv, Python 3.12): torch 2.7.1 and torchaudio 2.7.1 (PyTorch's CUDA 12.6
+#   builds, as upstream installs them on every computer: `--device cpu` works without a GPU),
+#   then sfx/requirements.txt: stable-audio-3 from git at its pinned commit (779434a9) is
+#   published only as source, so kept out of this lock (assets-sfx-overrides.txt) and built in
+#   the install's jail (assets-sfx.builds), its own requirements listed below; soundfile 0.14.0
+#   and numpy 2.5.3. Installed once godogen_assets is here, on any computer. The nvidia-* wheels
+#   are under NVIDIA's own licence.
+#   Compiled: uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-06 --override assets-sfx-overrides.txt assets-sfx.in -o assets-sfx.lock
+# Used by: maintainers, when a pin moves.
+torch @ https://download-r2.pytorch.org/whl/cu126/torch-2.7.1%2Bcu126-cp312-cp312-manylinux_2_28_x86_64.whl
+torchaudio @ https://download-r2.pytorch.org/whl/cu126/torchaudio-2.7.1%2Bcu126-cp312-cp312-manylinux_2_28_x86_64.whl
+soundfile==0.14.0
+numpy==2.5.3
+# stable-audio-3 0.1.0's own requirements (its pyproject.toml), and hatchling, which builds it.
+einops>=0.8.2
+einops-exts>=0.0.4
+packaging>=26.0
+safetensors>=0.7.0
+tqdm>=4.67.3
+huggingface-hub>=1.7.1
+transformers>=5.8.0
+hatchling

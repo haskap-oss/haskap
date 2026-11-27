@@ -28,12 +28,28 @@ install:
   lockfile: requirements.lock
   python: "3.12"
   # Run from the read-only upstream copy (its `aide` command, aide.run:run, by the
-  # adapter's shim); nothing is built. Its declared environment (torch, datasets==2.1.0,
-  # bayespy and about 70 more) is trimmed to what it imports, a CPU-only tabular and
-  # time-series set its scripts may use, and PyTorch 2.9.0 and torchvision 0.24.0 as the
-  # PyTorch project's own CPU-only builds (requirements.in says what and why): 82 wheels,
-  # every one hash-pinned; about 340 MB to download, 1.2 GB installed.
+  # adapter's shim; its web UI from a copy of its package in the run's scratch). Its declared
+  # environment, its "agent requirements" (the libraries its prompt tells its model are
+  # installed) and its web UI's (Streamlit): 231 wheels, every one hash-pinned, PyTorch 2.9.0,
+  # torchvision 0.24.0 and torchaudio 2.9.0 as the PyTorch project's own CPU-only builds, for
+  # x86-64 and for arm64 (requirements.in says what and why); bayespy 0.6.2 (its own pin,
+  # 0.5.1, cannot be imported beside its scipy pin), its truncnorm and gym 0.26.2, published
+  # only as source, are built into wheels at install with no network (source-builds.txt).
   source_use: path
+  source_builds: source-builds.txt
+  source_build_requirements: build-requirements.lock
+  environments:
+    # Its NVIDIA GPU: PyTorch 2.9.0, torchvision 0.24.0 and torchaudio 2.9.0 as the PyTorch
+    # project's CUDA 12.8 builds (download.pytorch.org, cu128: the CUDA PyPI's torch 2.9.0 is
+    # built for), with the NVIDIA CUDA libraries and Triton they require from PyPI, every wheel
+    # hash-pinned (envs/cuda.in says what and why): a layer over the main environment,
+    # installed only on a computer with an NVIDIA GPU (gpu: nvidia; when one comes later, on the
+    # first run given it) and put before the main one only when the run is given it
+    # (runner.nvidia_gpu), so the code its model writes can use torch.cuda as on such a
+    # computer without Haskap. x86-64 Linux only
+    # (no arm64 CUDA builds of torchvision and torchaudio at these releases). NVIDIA's
+    # libraries are under NVIDIA's own licence, not a free one; the CPU path never loads them.
+    cuda: {lockfile: envs/cuda.lock, layered: true, gpu: nvidia, platforms: [linux-x64]}
 entry_points:
   - id: experiment
     summary: >-
@@ -48,6 +64,9 @@ entry_points:
       # A folder of data (CSV, JSON, archives it unpacks); without it, the files in its
       # workspace.
       - {name: data, kind: files, required: false}
+      # Files from your Library, read-only (harness.entries.run).
+      - {name: library, kind: files, required: false}
+    library_as: data
     outputs:
       # Its best solution, put into the workspace as best_solution.py.
       - {name: solution, kind: files}
@@ -58,6 +77,22 @@ entry_points:
       # Its journal: every attempt's plan, code, output, review and metric (journal.json).
       - {name: journal, kind: data, glob: "*/journal.json"}
     timeout_s: 14400
+  - id: webui
+    summary: >-
+      Opens AIDE's own web UI (its Streamlit app) while it runs: upload your data (or load its
+      example), give the goal and its metric and the number of steps, and watch it draft,
+      debug and improve solutions, with its solution tree, best solution, journal and
+      validation plot.
+    argv: [python, -m, haskap_aide_run, --webui]
+    inputs:
+      # Optional: "aide:" lines of its configuration (key=value), as for experiment; its
+      # models are the run's.
+      - {name: task, kind: task, required: false}
+    outputs:
+      # Each experiment it ran: its best_solution.py, journal.json, config.yaml and
+      # tree_plot.html, in <index>-<name>/.
+      - {name: experiments, kind: data, glob: "**/*", required: false}
+    timeout_s: 28800
 models:
   # Its OpenAI client speaks Chat Completions at OPENAI_BASE_URL; a Claude model goes
   # through its Anthropic client (Messages) at ANTHROPIC_BASE_URL instead; both are the
@@ -82,13 +117,20 @@ sandbox:
   # It writes its best solution into the workspace; its data is copied into its own
   # workspace in the run's scratch, where its scripts run.
   workspace: rw
+  # Its web UI (the webui entry point), opened by the person from the run's page while it
+  # runs (Haskap's preview of its loopback port).
+  preview: true
 compute:
   local: true
   machine: true
-  # Linux x86-64 only: the PyTorch project publishes its CPU-only builds for it alone,
-  # and xgboost-cpu, which the code it writes may use, has no macOS wheel at all.
-  platforms: [linux-x64]
-  gpu: none
+  # Linux, x86-64 and arm64 (the PyTorch project's CPU-only builds for each; requirements.in
+  # says what differs on arm64). Not macOS itself: every program its scripts start is checked
+  # at Linux's kernel (execve-audit), so on a Mac it runs in the Mac's Linux VM, as arm64
+  # Linux (harness.machines.local_vm).
+  platforms: [linux-x64, linux-arm64]
+  # This computer's GPU device nodes when it has any: on an NVIDIA one its PyTorch is the CUDA
+  # build (its cuda layer), on any other computer the CPU build.
+  gpu: optional
   memory_mb: 4096
 controls:
   pause: proxy-hold-and-stop
@@ -110,6 +152,7 @@ risk:
     - Its jail has no network of its own; its model is reached only through Haskap's proxy, on the run's grant and limits.
     - It reads only the data it is given (copied into its scratch) and writes only its outputs, its scratch and best_solution.py in the workspace.
     - "The Python its model writes runs in a fork of the same process as its model client: confined, and without the grant in its environment, but with a copy of that process's memory, where the grant is held. The grant is valid only for this run and revoked when it ends."
+    - "In its web UI, its sidebar's API key fields show what its process holds, the run's grant (masked); its models are the run's through Haskap's proxy, so no key of yours is needed there."
 tests:
   offline: [tests/entries/test_aide_adapter.py]
   live: [claude_sub, chatgpt_sub]

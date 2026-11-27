@@ -1,0 +1,57 @@
+# adapters/godogen_adapter/envs/assets-motion.in
+# Purpose: godogen_assets' motion part (gen-moves, add-moves, grip-prop: NVIDIA Kimodo @6bb58488
+#   with kimodo-practical @036f0fdb), its motion/setup.sh's environment (motion/kimenv, Python
+#   3.12): cmake 4.4.3, ninja 1.13.2, hatchling 1.32.4 and scikit-build-core 1.0.3, torch 2.6.0
+#   (PyTorch's CUDA 12.4 build, as upstream installs it on every computer: add-moves and
+#   grip-prop run on the CPU), then Kimodo with its [all] extras: Kimodo itself (its
+#   MotionCorrection extension built with CMake), kimodo-viser and SOMA-X from git (their heads
+#   at godogen_assets' pinned commit's date) are published only as source, so kept out of this
+#   lock (assets-motion-overrides.txt) and built in the install's jail (assets-motion.builds),
+#   their own requirements listed below. Installed once godogen_assets is here, on any
+#   computer. The nvidia-* wheels are under NVIDIA's own licence.
+#   Compiled: uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-06 --override assets-motion-overrides.txt assets-motion.in -o assets-motion.lock
+# Used by: maintainers, when a pin moves.
+cmake==4.4.3
+ninja==1.13.2
+hatchling==1.32.4
+scikit-build-core==1.0.3
+torch @ https://download-r2.pytorch.org/whl/cu124/torch-2.6.0%2Bcu124-cp312-cp312-linux_x86_64.whl
+# Kimodo 1.0.0's own requirements (its pyproject.toml).
+hydra-core>=1.3
+omegaconf>=2.3
+numpy>=1.23
+scipy>=1.10
+transformers==5.1.0
+urllib3>=2.6.3
+boto3
+peft>=0.18
+einops>=0.7
+tqdm>=4.0
+packaging>=21.0
+pydantic>=2.0
+filelock>=3.20.3
+gradio>=6.8.0
+gradio_client>=1.0
+trimesh>=3.21.7
+scenepic>=1.1.0
+pillow>=9.0
+av>=16.1.0
+bvhio
+# kimodo-viser's (viser 1.x, its pyproject.toml).
+requests>=2.0.0,<3.0.0
+websockets>=13.1,<16.0.0
+msgspec>=0.18.6,<1.0.0
+imageio>=2.0.0,<3.0.0
+rich>=13.3.3,<15.0.0
+yourdfpy>=0.0.53,<1.0.0
+typing_extensions>=4.0.0
+nodeenv>=1.9.1,<2.0.0
+# SOMA-X's (py-soma-x 0.3.3, its setup.cfg).
+warp-lang
+rtree
+cholespy
+huggingface_hub
+usd-core
+# What builds them: setuptools and wheel (Kimodo, SOMA-X), hatchling (above, kimodo-viser).
+setuptools>=61
+wheel

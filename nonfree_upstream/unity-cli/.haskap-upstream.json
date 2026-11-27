@@ -1,0 +1,20 @@
+{
+  "kind": "vendor-terms",
+  "repo": "https://unity.com/legal/terms-of-service",
+  "commit": "",
+  "tag": "2026-11-16",
+  "licence": "LicenseRef-Unity-Terms-of-Service",
+  "imported": "2026-11-27",
+  "terms": {
+    "url": "https://unity.com/legal/terms-of-service",
+    "extract": {
+      "html_element": "div",
+      "attr": "data-block-type",
+      "value": "mangoRichText"
+    },
+    "file": "TERMS.txt",
+    "sha256": "ca412d2523182af32e6ebc426cb3249853b371b79ff7bedde36679dd56c09e14",
+    "date": "2026-11-16"
+  },
+  "tree_sha256": "12949ad47c7c26191f391f0da9ed8606bdaf100af3ba5cce49925bb275278cad"
+}

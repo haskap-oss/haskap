@@ -80,7 +80,8 @@ def pictures(target: Path, out: Path) -> list[str]:
 # boards d2 replaces the whole folder it writes, which would remove the other format's.
 # Returns: Its summary row: source, status ("rendered" or "failed"), outputs (paths under
 #   ``out``), error (d2's words, "" when drawn).
-def draw(d2: str, root: Path, rel: str, out: Path, formats: list[str], timeout: int) -> dict:
+def draw(d2: str, root: Path, rel: str, out: Path, formats: list[str], timeout: int,
+         options: list[str] = ()) -> dict:
     src = root / rel
     stem = Path(DIAGRAMS) / Path(rel).with_suffix("")
     made: list[str] = []
@@ -89,7 +90,8 @@ def draw(d2: str, root: Path, rel: str, out: Path, formats: list[str], timeout: 
         target = stage / stem.with_suffix(f".{fmt}")
         target.parent.mkdir(parents=True, exist_ok=True)
         try:
-            done = subprocess.run([d2, f"--timeout={timeout}", str(src), str(target)],
+            done = subprocess.run([d2, f"--timeout={timeout}", *options, str(src),
+                                   str(target)],
                                   cwd=str(src.parent), capture_output=True, text=True,
                                   timeout=timeout + 30, check=False)
             drawn = pictures(target, stage) if done.returncode == 0 else []
@@ -120,6 +122,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--task", type=Path)
     ap.add_argument("--work", type=Path)
     ap.add_argument("--formats", default="svg,png")
+    # Its own options (the task's), each passed to every picture.
+    ap.add_argument("--opt", action="append", default=[])
     ap.add_argument("--timeout", type=int, default=120)
     args = ap.parse_args(argv)
     if args.sources is not None:
@@ -129,7 +133,7 @@ def main(argv: list[str] | None = None) -> int:
     else:
         ap.error("give --sources, or --task with --work")
     formats = [f for f in args.formats.split(",") if f]
-    rows = [draw(args.d2, root, rel, args.out, formats, args.timeout)
+    rows = [draw(args.d2, root, rel, args.out, formats, args.timeout, args.opt)
             for rel in sources_in(root)]
     drawn = sum(r["status"] == "rendered" for r in rows)
     args.out.mkdir(parents=True, exist_ok=True)

@@ -40,8 +40,19 @@ def test_a_note_reaches_it_while_it_runs_or_its_exception_says_why(entry_id):
 def test_the_known_running_exceptions_are_the_deliberate_ones():
     found = {(e, x.connection) for e in LISTED
              for x in injection.of(registry.load_one(e).manifest).exceptions}
-    assert found == {("bernstein", "claude_sub"), ("ralph-orchestrator", "claude_sub"),
-                     ("gascity", "claude_sub")}
+    # None: a note reaches every entry while it runs, on every connection.
+    assert found == set()
+
+
+# The orchestrators' Claude Code agents on the Claude plan (their own sign-in, no proxy) take a
+# note with the answer of their next command's check: their PreToolUse hook gives it to the
+# model, which Haskap's wrapper switches on for every Claude Code it hosts.
+def test_an_orchestrators_claude_code_takes_a_note_through_its_hook():
+    for e in ("bernstein", "ralph-orchestrator", "gascity", "ai-scientist-v3"):
+        how, why = injection.running_delivery(registry.load_one(e).manifest, "claude_sub")
+        assert how.startswith("hook:") and not why, (e, how, why)
+    hook = (registry.root() / "adapters" / "_shared" / "injail" / "pretooluse_hook.py").read_text()
+    assert "HASKAP_HOOK_NOTES" in hook and '"additionalContext": note' in hook
 
 
 def test_how_a_note_is_delivered_by_kind_of_connection():

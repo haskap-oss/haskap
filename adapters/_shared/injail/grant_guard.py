@@ -16,6 +16,12 @@
 #   * with ``forked=True``, a child made by fork alone (multiprocessing's fork start method,
 #     os.fork) that runs code of the model's is confined the same way and forgets them.
 #   install() returns what applied, for the shim's record.
+#   check_shell_lines(), for a program whose own shell mode runs a typed line with no hook
+#   (an interactive Kimi CLI): its asyncio shell lines through Haskap's checked shell.
+#   hand_on(), for a program whose own worker processes need the grant (Kimi CLI's web server,
+#   whose sessions each run in a worker of its own): a worker it starts as `python -m MODULE`
+#   is started under the same guard instead (grant_run.py), given the grant; every other
+#   program it starts still runs without it.
 #   confine_others(), for a program whose own processes hand the grant to one another (Hermes
 #   Agent's chat, gateway and workers): every program one of them starts without the grant is
 #   confined the same way; one started with it (its own next process) is not.
@@ -38,6 +44,10 @@ if os.path.dirname(os.path.abspath(__file__)) not in sys.path:
 import confine
 
 _INSTALLED: dict = {}
+# The variables install() holds ({name: value}) and the worker modules hand_on() names.
+_HELD: dict = {}
+_HAND_ON: dict = {}
+GRANT_RUN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "grant_run.py")
 
 
 class _Held(type(os.environ)):
@@ -72,8 +82,10 @@ def install(*, forked: bool = False) -> dict:
         guarded.__dict__["_held"] = held
         os.environ = guarded
     child = confine.prepared()
+    _HELD.update(held)
     _patch_popen(child, set(names))
     _patch_system()
+    _no_uvloop()
     if forked:
         def after_fork() -> None:
             child()
@@ -121,9 +133,82 @@ def confine_others() -> dict:
         init(self, *args, **kw)
 
     subprocess.Popen.__init__ = guarded_init
+    _no_uvloop()
     version = 0 if getattr(child, "unconfined", False) else confine.abi()
     _INSTALLED.update(landlock=version, held=sorted(names))
     return dict(_INSTALLED)
+
+
+# Sends every command line the program runs through asyncio.create_subprocess_shell to
+# ``checked`` (Haskap's checked shell, which checks the line before it runs it: `checked -c
+# LINE`, with the call's own options) in place of /bin/sh, but a call made from one of the
+# modules ``exempt`` names (a program's own hook runner, whose hooks are Haskap's): an
+# interactive Kimi CLI's shell mode runs a line a person types (or an orchestrator types into
+# its pane) with no hook of its own, so it is checked there. The caller is told by the module of
+# the frame that calls (code the model writes never runs in this process). Fails closed: a
+# call from any other module is checked.
+def check_shell_lines(checked: str, exempt: tuple[str, ...] = ()) -> None:
+    import asyncio
+    import asyncio.subprocess as aio_subprocess
+
+    shell, run = asyncio.create_subprocess_shell, asyncio.create_subprocess_exec
+
+    def create_subprocess_shell(cmd, *args, **kw):
+        caller = sys._getframe(1).f_globals.get("__name__", "")
+        if caller in exempt:
+            return shell(cmd, *args, **kw)
+        line = os.fsdecode(cmd) if isinstance(cmd, bytes) else str(cmd)
+        return run(checked, "-c", line, *args, **kw)
+
+    asyncio.create_subprocess_shell = create_subprocess_shell
+    aio_subprocess.create_subprocess_shell = create_subprocess_shell
+    _INSTALLED["checked_shell"] = checked
+
+
+# For a program whose own worker processes read the grant themselves (Kimi CLI's web server:
+# each session's worker, `sys.executable -m kimi_cli.web.runner.worker SESSION`, runs its agent
+# and its model client): every program it starts as `sys.executable -m MODULE ...` with MODULE
+# in ``workers`` ({MODULE: SCRIPT}) is started as `sys.executable grant_run.py SCRIPT ...`
+# instead (SCRIPT: Haskap's script that runs MODULE, or MODULE itself), given the variables
+# this guard holds, so it runs under the same guard: non-dumpable, the grant read in its own
+# process only and kept from every program it starts, each in a Landlock domain of its own.
+# It is itself started in a Landlock domain of its own (as every program this process starts),
+# so no program another worker starts can read it. Only a launch of exactly this Python with
+# -m and a module named here is handed on; any other keeps none of the grant.
+# uvloop is made unimportable in this process: an event loop of uvloop's (uvicorn's choice when
+# it is installed, as for Kimi CLI's web server) starts its subprocesses through libuv, never
+# through subprocess.Popen, so neither this hand-on nor the guard's confinement would apply to
+# them; asyncio's own loop (uvicorn's choice without uvloop) starts them through Popen.
+# Errors: RuntimeError before install().
+def hand_on(workers: dict) -> None:
+    if not _INSTALLED:
+        raise RuntimeError("hand_on() needs install() first")
+    _no_uvloop()
+    _HAND_ON.update({str(k): str(v) for k, v in workers.items()})
+    _INSTALLED["hand_on"] = sorted(_HAND_ON)
+
+
+# Makes uvloop unimportable in this process: an event loop of uvloop's (uvicorn's choice when
+# it is installed: Kimi CLI's web server, any guarded program serving with uvicorn) starts its
+# subprocesses through libuv, never through subprocess.Popen, so the guard's confinement and
+# grant stripping would not apply to them; asyncio's own loop starts them through Popen.
+def _no_uvloop() -> None:
+    sys.modules["uvloop"] = None  # `import uvloop` now raises ImportError
+
+
+# Returns: (argv, env) for a launch of ``argv`` with ``env`` (None: this process's) when it
+#   starts a worker hand_on() names; None otherwise.
+def _handed_on(argv, env):
+    if not _HAND_ON or isinstance(argv, (str, bytes)):
+        return None
+    try:
+        a = [os.fsdecode(x) for x in argv]
+    except TypeError:
+        return None
+    if len(a) < 3 or a[0] != sys.executable or a[1] != "-m" or a[2] not in _HAND_ON:
+        return None
+    given = dict(os.environ if env is None else env)
+    return ([a[0], GRANT_RUN, _HAND_ON[a[2]], *a[3:]], {**given, **_HELD})
 
 
 # os.system as subprocess runs a shell (so its command is started as every other one is),
@@ -142,7 +227,15 @@ def _patch_popen(child, names: set) -> None:
 
     def guarded_init(self, *args, **kw):
         env = kw.get("env")
-        if env is not None:
+        handed = _handed_on(args[0] if args else kw.get("args"), env) \
+            if len(args) <= 1 and "executable" not in kw else None
+        if handed is not None:
+            # A worker of its own, given the grant under the same guard (hand_on).
+            argv, kw["env"] = handed
+            args = (argv, *args[1:]) if args else ()
+            if not args:
+                kw["args"] = argv
+        elif env is not None:
             kw["env"] = {k: v for k, v in dict(env).items() if k not in names}
         if len(args) < 7:  # preexec_fn given by keyword, or not at all
             own = kw.get("preexec_fn")

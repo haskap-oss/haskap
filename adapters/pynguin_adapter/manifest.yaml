@@ -41,15 +41,25 @@ source:
   path: catalog_upstream/pynguin
 install:
   method: pip-venv
-  # Its dependencies (requirements.in says how): 30 wheels, without its extras.
+  # Its dependencies (requirements.in says how): 49 wheels, with its openai, numpy and typing
+  # extras.
   lockfile: requirements.lock
   python: "3.12"
   source_use: path
+  environments:
+    # Its fandango-faker extra (grammar-based inputs: Fandango and Faker), a layer its main
+    # Python imports from too; three of its packages are published only as source and built in
+    # bubblewrap's sandbox, so it is installed on Linux (on a Mac Pynguin runs without it).
+    fandango: {lockfile: envs/fandango.lock, layered: true, builds: envs/fandango.builds,
+               build_requirements: envs/fandango-build.lock,
+               platforms: [linux-x64, linux-arm64]}
 entry_points:
   - id: generate
     summary: >-
       Writes unit tests for each module the task names (else the project's own modules) into
       tests/pynguin/.
+    # It calls no model (its other entry point does).
+    model: false
     argv: [python, -m, haskap_pynguin]
     inputs:
       # Optional: "module: pkg.mod" lines naming the modules to test, and "seconds: N" (5 to
@@ -60,6 +70,10 @@ entry_points:
       - {name: change, kind: files}
       # Each module's coverage as Pynguin measured it, and the modules it could not test.
       - {name: report, kind: data, glob: pynguin.json}
+      # Its own reports: its statistics (CSV) and, when asked for, its coverage reports.
+      - {name: reports, kind: data, glob: "pynguin-report/**/*", required: false}
+      # What of the project's own dependencies was installed for it.
+      - {name: dependencies, kind: data, glob: project-deps.txt, required: false}
     timeout_s: 3600
   - id: generate-with-model
     summary: >-
@@ -71,6 +85,10 @@ entry_points:
     outputs:
       - {name: change, kind: files}
       - {name: report, kind: data, glob: pynguin.json}
+      # Its own reports: its statistics (CSV) and, when asked for, its coverage reports.
+      - {name: reports, kind: data, glob: "pynguin-report/**/*", required: false}
+      # What of the project's own dependencies was installed for it.
+      - {name: dependencies, kind: data, glob: project-deps.txt, required: false}
     timeout_s: 3600
 models:
   # Its OpenAI client speaks Chat Completions at OPENAI_BASE_URL (its llm_url left empty),
@@ -92,6 +110,9 @@ network:
   search: none
 sandbox:
   workspace: rw
+  # The project's own dependencies, installed for it once per set of declarations and kept
+  # there (adapters/_shared/project_deps.py).
+  home: true
 compute:
   local: true
   machine: true

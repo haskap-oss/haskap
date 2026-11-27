@@ -1,44 +1,136 @@
 # adapters/docling_adapter/constraints.txt
 # Purpose: The versions Docling's own lockfile (uv.lock at v2.150.1) pins for docling-slim's
-#   base dependencies and its format-pdf, format-office, format-web and convert-core extras,
-#   exported from that commit's uv.lock and pyproject.toml with
+#   base dependencies and its format-pdf, format-office, format-web, convert-core,
+#   feat-chunking, feat-ocr-tesserocr, feat-ocr-rapidocr-onnx, feat-ocr-easyocr,
+#   format-audio, feat-asr-transformers, format-video and models-remote extras, exported from that commit's uv.lock and pyproject.toml with
 #   uv export --frozen --no-dev --no-hashes --no-emit-workspace --no-default-groups \
 #     --no-header --no-annotate --extra format-pdf --extra format-office \
-#     --extra format-web --extra convert-core --package docling-slim
-#   so requirements.lock is the dependency set the project released and tested.
+#     --extra format-web --extra convert-core --extra feat-chunking \
+#     --extra feat-ocr-tesserocr --extra feat-ocr-rapidocr-onnx --extra feat-ocr-easyocr \
+#     --extra format-audio --extra feat-asr-transformers --extra format-video \
+#     --extra models-remote --package docling-slim
+#   less PyTorch, torchvision, torchaudio and their CUDA and triton packages (the CPU-only
+#   builds are named in requirements.in), openai-whisper and webrtcvad (built from source,
+#   source-builds.txt), "typing" (the standard library's on Python 3.12), the macOS-only
+#   mlx packages, and opencv-python-headless
+#   (5.0, which RapidOCR takes; docling-ibm-models' own opencv extra, its table model's, asks
+#   for a 4.x release), so requirements.lock is
+#   the dependency set the project released and tested.
 # Used by: requirements.in's compile command.
 annotated-doc==0.0.5
 annotated-types==0.8.0
+anyio==4.15.1
 attrs==26.1.0
+audioread==3.1.0 ; python_full_version < '3.12'
+av==19.0.2 ; python_full_version >= '3.12' and (platform_machine != 'arm64' or sys_platform != 'darwin')
 beautifulsoup4==4.15.0
 certifi==2026.10.19
+cffi==2.1.1
 charset-normalizer==3.5.2
+click==8.5.0
+cloudpickle==3.1.2
 colorama==0.4.6 ; sys_platform == 'win32'
+coloredlogs==15.0.1 ; python_full_version < '3.11'
+colorlog==6.12.0
+ctranslate2==4.8.3 ; platform_machine != 'arm64' or sys_platform != 'darwin'
+cuda-bindings==13.4.4 ; python_full_version < '3.15' and sys_platform == 'linux'
+cuda-pathfinder==1.8.3 ; python_full_version < '3.11' and sys_platform == 'linux'
+cuda-pathfinder==1.8.4 ; python_full_version >= '3.11' and python_full_version < '3.15' and sys_platform == 'linux'
+cuda-toolkit==13.0.2 ; python_full_version == '3.12.*' and platform_machine == 'x86_64' and sys_platform == 'linux'
+cuda-toolkit==13.0.3.0 ; (python_full_version != '3.12.*' and sys_platform == 'linux') or (platform_machine != 'x86_64' and sys_platform == 'linux')
+decorator==5.3.1
 defusedxml==0.7.1
+dill==0.3.8
 doclang==0.9.0
 docling-core==2.106.0
 docling-parse==7.23.0
+easyocr==1.7.2
 et-xmlfile==2.0.0
+exceptiongroup==1.3.1 ; python_full_version < '3.11'
+filelock==4.1.0 ; python_full_version < '3.11'
+filelock==4.2.4 ; python_full_version >= '3.11'
 filetype==1.2.0
+flatbuffers==25.12.19
+fsspec==2024.6.1
+grpcio==1.84.1
+h11==0.16.0
+hf-xet==1.7.0 ; platform_machine == 'AMD64' or platform_machine == 'aarch64' or platform_machine == 'amd64' or platform_machine == 'arm64' or platform_machine == 'x86_64'
+httpcore==1.0.9
+httpx==0.28.1
+huggingface-hub==1.33.0
+humanfriendly==10.0 ; python_full_version < '3.11'
 idna==3.20
+imageio==2.38.0 ; python_full_version < '3.11'
+imageio==2.38.1 ; python_full_version >= '3.11'
+jinja2==3.1.6
+joblib==1.6.0
 jsonref==1.1.0
 jsonschema==4.26.0
 jsonschema-specifications==2025.9.1
 langcodes==3.5.1
 latex2mathml==3.81.1
+lazy-loader==0.6
+librosa==0.11.0 ; python_full_version < '3.12'
+librosa==1.0.0 ; python_full_version >= '3.12'
+llvmlite==0.50.0
 lxml==6.1.3
 markdown-it-py==4.2.0
 marko==2.2.4
+markupsafe==3.0.4
 mdurl==0.1.2
+ml-dtypes==0.5.4
+more-itertools==11.1.0 ; python_full_version < '3.11'
+more-itertools==11.2.1 ; python_full_version >= '3.11'
+mpire==2.10.2
+mpmath==1.3.0
+msgpack==1.2.3
+multiprocess==0.70.16
+narwhals==2.27.1 ; python_full_version >= '3.11'
+networkx==3.4.2 ; python_full_version < '3.11'
+networkx==3.6.1 ; python_full_version == '3.11.*'
+networkx==3.7 ; python_full_version >= '3.12'
+ninja==1.13.2
+numba==0.68.0
 numpy==2.2.6 ; python_full_version < '3.11'
 numpy==2.4.6 ; python_full_version == '3.11.*'
 numpy==2.5.4 ; python_full_version >= '3.12'
+nvidia-cublas==13.1.0.3 ; python_full_version == '3.12.*' and platform_machine == 'x86_64' and sys_platform == 'linux'
+nvidia-cublas==13.1.1.3 ; (python_full_version != '3.12.*' and sys_platform == 'linux') or (platform_machine != 'x86_64' and sys_platform == 'linux')
+nvidia-cuda-cupti==13.0.85 ; (platform_machine == 'aarch64' and sys_platform == 'linux') or (platform_machine == 'x86_64' and sys_platform == 'linux')
+nvidia-cuda-nvrtc==13.0.88 ; sys_platform == 'linux'
+nvidia-cuda-runtime==13.0.96 ; (platform_machine == 'aarch64' and sys_platform == 'linux') or (platform_machine == 'x86_64' and sys_platform == 'linux')
+nvidia-cudnn-cu13==9.19.0.56 ; python_full_version == '3.12.*' and platform_machine == 'x86_64' and sys_platform == 'linux'
+nvidia-cudnn-cu13==9.24.0.43 ; (python_full_version != '3.12.*' and sys_platform == 'linux') or (platform_machine != 'x86_64' and sys_platform == 'linux')
+nvidia-cufft==12.0.0.61 ; (platform_machine == 'aarch64' and sys_platform == 'linux') or (platform_machine == 'x86_64' and sys_platform == 'linux')
+nvidia-cufile==1.15.1.6 ; (platform_machine == 'aarch64' and sys_platform == 'linux') or (platform_machine == 'x86_64' and sys_platform == 'linux')
+nvidia-curand==10.4.0.35 ; (platform_machine == 'aarch64' and sys_platform == 'linux') or (platform_machine == 'x86_64' and sys_platform == 'linux')
+nvidia-cusolver==12.0.4.66 ; (platform_machine == 'aarch64' and sys_platform == 'linux') or (platform_machine == 'x86_64' and sys_platform == 'linux')
+nvidia-cusparse==12.6.3.3 ; (platform_machine == 'aarch64' and sys_platform == 'linux') or (platform_machine == 'x86_64' and sys_platform == 'linux')
+nvidia-cusparselt-cu13==0.8.0 ; python_full_version == '3.12.*' and platform_machine == 'x86_64' and sys_platform == 'linux'
+nvidia-cusparselt-cu13==0.8.1 ; (python_full_version != '3.12.*' and sys_platform == 'linux') or (platform_machine != 'x86_64' and sys_platform == 'linux')
+nvidia-nccl-cu13==2.28.9 ; python_full_version == '3.12.*' and platform_machine == 'x86_64' and sys_platform == 'linux'
+nvidia-nccl-cu13==2.30.7 ; (python_full_version != '3.12.*' and sys_platform == 'linux') or (platform_machine != 'x86_64' and sys_platform == 'linux')
+nvidia-nvjitlink==13.0.88 ; python_full_version == '3.12.*' and platform_machine == 'x86_64' and sys_platform == 'linux'
+nvidia-nvjitlink==13.4.92 ; (python_full_version != '3.12.*' and platform_machine == 'x86_64' and sys_platform == 'linux') or (platform_machine == 'aarch64' and sys_platform == 'linux')
+nvidia-nvshmem-cu13==3.4.5 ; sys_platform == 'linux'
+nvidia-nvtx==13.0.85 ; (platform_machine == 'aarch64' and sys_platform == 'linux') or (platform_machine == 'x86_64' and sys_platform == 'linux')
+omegaconf==2.4.0
+onnxruntime==1.23.2 ; python_full_version < '3.11'
+onnxruntime==1.31.0 ; python_full_version >= '3.11'
 openpyxl==3.1.5
+packaging==26.3
 pandas==2.3.3 ; python_full_version < '3.11'
 pandas==3.1.0 ; python_full_version >= '3.11'
 pillow==12.3.0 ; python_full_version < '3.11'
 pillow==13.0.0 ; python_full_version >= '3.11'
+platformdirs==4.12.4 ; python_full_version < '3.11'
+platformdirs==4.13.5 ; python_full_version >= '3.11'
 pluggy==1.7.0
+pooch==1.9.0
+protobuf==6.33.6
+pyclipper==1.4.0
+pycparser==3.11 ; python_full_version < '3.11' and implementation_name != 'PyPy'
+pycparser==3.12 ; python_full_version >= '3.11' and implementation_name != 'PyPy'
 pydantic==2.14.1
 pydantic-core==2.50.1
 pydantic-settings==2.15.0 ; python_full_version < '3.11'
@@ -46,31 +138,67 @@ pydantic-settings==2.16.1 ; python_full_version >= '3.11'
 pygments==2.21.0
 pylatexenc==2.11
 pypdfium2==5.14.0
+pyreadline3==3.5.6 ; python_full_version < '3.11' and sys_platform == 'win32'
+python-bidi==0.6.12
 python-dateutil==2.9.0.post0
 python-docx==1.2.0
 python-dotenv==1.2.4
 python-pptx==1.0.2
+python-rapidjson==1.25
 pytz==2026.5 ; python_full_version < '3.11'
 pywin32==312 ; sys_platform == 'win32'
 pyyaml==6.0.3
+rapidocr==3.10.0
 referencing==0.37.0
+regex==2026.9.29
 requests==2.34.2
+resemblyzer==0.1.4
 rich==15.0.0
 rpds-py==0.30.0 ; python_full_version < '3.11'
 rpds-py==2026.9.1 ; python_full_version >= '3.11'
 rtree==1.4.1
+safetensors==0.8.0
+scikit-image==0.25.2 ; python_full_version < '3.11'
+scikit-image==0.26.0 ; python_full_version >= '3.11'
+scikit-learn==1.7.2 ; python_full_version < '3.11'
+scikit-learn==1.9.1 ; python_full_version >= '3.11'
 scipy==1.15.3 ; python_full_version < '3.11'
 scipy==1.17.1 ; python_full_version == '3.11.*'
 scipy==1.18.1 ; python_full_version >= '3.12'
+semchunk==3.2.5
+setuptools==81.0.0 ; python_full_version == '3.12.*' and platform_machine == 'x86_64' and sys_platform == 'linux'
+setuptools==84.2.1 ; python_full_version != '3.12.*' or platform_machine != 'x86_64' or sys_platform != 'linux'
+shapely==2.1.2 ; python_full_version < '3.11'
+shapely==2.2.0 ; python_full_version >= '3.11'
 shellingham==1.5.4
 six==1.17.0
+soundfile==0.14.0
 soupsieve==2.10 ; python_full_version < '3.11.5'
 soupsieve==3.0.4 ; python_full_version >= '3.11.5'
+soxr==1.1.0
+sympy==1.14.0
 tabulate==0.10.0
+tesserocr==2.12.0
+threadpoolctl==3.7.0
+tifffile==2025.5.10 ; python_full_version < '3.11'
+tifffile==2026.3.3 ; python_full_version == '3.11.*'
+tifffile==2026.10.15 ; python_full_version >= '3.12'
+tiktoken==0.14.0
+tokenizers==0.23.3
+tomli==2.5.0 ; python_full_version < '3.11'
 tqdm==4.70.1
+transformers==5.16.1 ; python_full_version >= '3.12' and python_full_version < '3.14' and sys_platform == 'darwin'
+transformers==5.20.2 ; python_full_version < '3.12' or python_full_version >= '3.14' or sys_platform != 'darwin'
+tree-sitter==0.26.0
+tree-sitter-c==0.24.2
+tree-sitter-javascript==0.25.0
+tree-sitter-python==0.25.0
+tree-sitter-typescript==0.23.2
+tritonclient==2.73.0
 typer==0.26.8
 typing-extensions==4.16.0
 typing-inspection==0.4.4
 tzdata==2026.5 ; python_full_version < '3.11' or sys_platform == 'emscripten' or sys_platform == 'win32'
 urllib3==2.8.0
+whisper-s2t-reborn==1.8.0 ; platform_machine != 'arm64' or sys_platform != 'darwin'
 xlsxwriter==3.3.0

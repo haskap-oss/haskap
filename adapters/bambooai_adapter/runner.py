@@ -44,6 +44,17 @@ SEATS = ("Analyst", "Figures", "Rewriter", "Reader", "Coder", "Reviewer", "Promo
 DATA_TYPES = frozenset({"csv", "tsv", "tab", "json", "parquet", "xlsx", "xls"})
 MODES = ("quick", "deep", "adaptive")
 _SETTING = re.compile(r"^\s*(mode|search):\s*(\w+)\s*$", re.IGNORECASE)
+# Its custom prompts file (its custom_prompt_file, a YAML of its own prompts): a task line
+# "prompts: <file in the working copy>".
+_PROMPTS = re.compile(r"^\s*prompts:\s*(\S.*?)\s*$", re.IGNORECASE)
+# The documents it reads (its documents.parse): from the person's Library.
+DOCUMENT_TYPES = frozenset({"pdf", "docx", "md", "txt"})
+# Its auxiliary datasets beside the main one (it reads three).
+AUXILIARY = 3
+# Its single user's memory, which its web app builds and its analyst recalls: the same file
+# for both (web_app/app.py user_memory_path: BAMBOO_MEMORY_DIR/<user>/memory_pack.yaml, its
+# single user "local").
+MEMORY = Path("memory") / "local" / "memory_pack.yaml"
 SEARCHES = ("haskap", "gemini")
 # Its own Gemini search's model (its "Google Search Executor" seat), priced on Haskap's Gemini
 # route (config/gemini-prices.yaml).
@@ -54,16 +65,34 @@ GEMINI_SEARCH_MODEL = "gemini-3-flash-preview"
 #   workspace.
 # Errors: ValueError when there is none.
 def data_file(ctx) -> Path:
+    return data_files(ctx)[0]
+
+
+# Returns: Every data file of the ``data`` input, else of the workspace, in order: the first
+#   is the one it analyses, the next (up to three) its auxiliary datasets.
+# Errors: ValueError when there is none.
+def data_files(ctx) -> list[Path]:
     given = ctx.inputs.get("data")
     folder = Path(given) if given is not None else ctx.workspace
     if folder.is_file():
-        return folder
+        return [folder]
     files = sorted(p for p in folder.rglob("*") if p.is_file() and not p.is_symlink()
                    and p.suffix.lower().lstrip(".") in DATA_TYPES) if folder.is_dir() else []
     if not files:
         raise ValueError(f"{folder} holds no data file it reads ("
                          + ", ".join(sorted(DATA_TYPES)) + ")")
-    return files[0]
+    return files
+
+
+# Returns: The documents of the person's Library it reads (PDF, Word, Markdown, text).
+def documents_of(ctx) -> list[Path]:
+    given = (getattr(ctx, "inputs", None) or {}).get("library")
+    if given is None:
+        return []
+    lib = Path(given)
+    found = [lib] if lib.is_file() else sorted(lib.rglob("*")) if lib.is_dir() else []
+    return [p for p in found if p.is_file() and not p.is_symlink()
+            and p.suffix.lower().lstrip(".") in DOCUMENT_TYPES]
 
 
 # Returns: (the question, the mode) from the task's text: a first line ``mode: ...``, if any,
@@ -73,22 +102,23 @@ def question_of(text: str) -> tuple[str, str]:
     return got["question"], got["mode"]
 
 
-# Returns: {"question", "mode", "search"} from the task's text: its first lines ``mode: ...``
-#   and ``search: ...``, in either order, are its settings.
+# Returns: {"question", "mode", "search", "prompts"} from the task's text: its first lines
+#   ``mode: ...``, ``search: ...`` and ``prompts: <file>``, in any order, are its settings.
 # Errors: ValueError for a search it does not have.
 def settings_of(text: str) -> dict:
     lines = text.strip().splitlines()
-    out = {"mode": "quick", "search": "haskap"}
-    while lines and _SETTING.match(lines[0]):
-        key, value = _SETTING.match(lines[0]).group(1).lower(), _SETTING.match(lines[0]).group(
-            2).lower()
-        if key == "mode" and value in MODES:
-            out["mode"] = value
-        elif key == "search":
-            if value not in SEARCHES:
+    out = {"mode": "quick", "search": "haskap", "prompts": ""}
+    while lines:
+        prompts, setting = _PROMPTS.match(lines[0]), _SETTING.match(lines[0])
+        if prompts:
+            out["prompts"] = prompts.group(1)
+        elif setting and setting.group(1).lower() == "mode" and setting.group(2).lower() in MODES:
+            out["mode"] = setting.group(2).lower()
+        elif setting and setting.group(1).lower() == "search":
+            if setting.group(2).lower() not in SEARCHES:
                 raise ValueError("search: is haskap (Haskap's search service) or gemini (its "
                                  "own Gemini search, on your Gemini API key)")
-            out["search"] = value
+            out["search"] = setting.group(2).lower()
         else:
             break
         lines = lines[1:]
@@ -129,11 +159,48 @@ def llm_config(bare: str, provider: str = "openai", gemini_search: bool = False)
             "analyst_review_every": 0}
 
 
+# Effect: Its web app's seats on the run's model: its own template (every tier's seats, which
+#   it copies into a user's LLM_CONFIG.json the first time they use it) written into its
+#   working folder, and each user's copy already there (config/<user>/LLM_CONFIG.json) moved to
+#   the run's model too. Only the model and provider of a seat change; its other settings (its
+#   temperature, tokens, reasoning effort, the person's own edits) stay as they are.
+def app_config(source: Path, home: Path, bare: str, provider: str) -> None:
+    props = llm_config(bare, provider)["model_properties"]
+
+    def moved(cfg: dict) -> dict:
+        for key, seats in cfg.items():
+            if key.endswith("agent_configs") and isinstance(seats, list):
+                for s in seats:
+                    if isinstance(s, dict) and isinstance(s.get("details"), dict):
+                        s["details"].update(model=bare, provider=provider)
+        if isinstance(cfg.get("model_properties"), dict):
+            cfg["model_properties"].update(props)
+        return cfg
+
+    template = json.loads((source / "web_app" / "LLM_CONFIG_template.json").read_text(
+        encoding="utf-8"))
+    (home / "LLM_CONFIG_template.json").write_text(json.dumps(moved(template), indent=1),
+                                                    encoding="utf-8")
+    for own in sorted((home / "config").glob("*/LLM_CONFIG.json")):
+        try:
+            cfg = json.loads(own.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(cfg, dict):
+            own.write_text(json.dumps(moved(cfg), indent=1), encoding="utf-8")
+
+
+# Its web app's port (bambooai serve --port), on loopback in the jail.
+APP_PORT = 5000
+
+
 class _Runner:
 
     # Returns: The launch of the shim over the task's question and the data.
     # Errors: ValueError without a question or data.
     def prepare(self, ctx):
+        if getattr(getattr(ctx, "entry_point", None), "id", "") == "app":
+            return self._app(ctx)
         task = ctx.inputs.get("task")
         if task is None:
             raise ValueError("BambooAI needs a question (the task)")
@@ -142,7 +209,20 @@ class _Runner:
         if not question:
             raise ValueError("the question is empty")
         provider = provider_of(ctx)
-        data = data_file(ctx)
+        files = data_files(ctx)
+        data, auxiliary = files[0], files[1:1 + AUXILIARY]
+        documents = documents_of(ctx)
+        prompts = None
+        if got["prompts"]:
+            prompts = (ctx.workspace / got["prompts"]).resolve()
+            if not prompts.is_relative_to(ctx.workspace.resolve()) or not prompts.is_file():
+                raise ValueError(f"prompts: {got['prompts']} is not a file of the working copy")
+        from harness.entries import homes
+
+        # Its memory, kept across runs in the home Haskap keeps for it: the one its web app
+        # (the app entry point) builds, which its analyst recalls here as there.
+        memory = homes.home(ctx.entry.id) / "bambooai" / MEMORY
+        memory.parent.mkdir(parents=True, exist_ok=True)
         bare = ctx.model.split("/", 1)[1] if "/" in ctx.model else ctx.model
         ctx.scratch.mkdir(parents=True, exist_ok=True)
         (ctx.scratch / "LLM_CONFIG.json").write_text(
@@ -152,7 +232,11 @@ class _Runner:
         argv = (str(python), "-m", "haskap_bamboo_run", "--question", question,
                 "--data", str(data), "--out", str(ctx.outputs_dir), "--mode", mode,
                 *(("--web",) if web else ()),
-                *(("--gemini-search",) if gemini_search else ()))
+                *(("--gemini-search",) if gemini_search else ()),
+                *(a for p in auxiliary for a in ("--auxiliary", str(p))),
+                *(a for p in documents for a in ("--document", str(p))),
+                *(("--prompts", str(prompts)) if prompts else ()),
+                "--memory", str(memory))
         env = {
             "HOME": str(ctx.scratch), "TMPDIR": str(ctx.scratch), "LANG": "C.UTF-8",
             "TERM": "dumb", "NO_COLOR": "1", "PYTHONDONTWRITEBYTECODE": "1",
@@ -180,17 +264,60 @@ class _Runner:
         interpreter = install.interpreter_root(ctx.install_dir)
         ro = [ctx.install_dir, ctx.entry.source_dir, HERE / "shim", ctx.workspace,
               *((interpreter,) if interpreter else ())]
-        if data.parent != ctx.workspace and not str(data).startswith(str(ctx.workspace)):
-            ro.append(data.parent)
+        for f in (*files[:1 + AUXILIARY], *documents):
+            if not f.is_relative_to(ctx.workspace) and f.parent not in ro:
+                ro.append(f.parent)
         # With Haskap's grant guard in its process: the Python its model writes runs in its
         # kernel's worker process, which neither holds nor can read the grant token.
         return grant_env.guard_python(LaunchPlan(argv=argv, env=env, chdir=ctx.scratch,
-                                                 ro=tuple(ro), rw=(ctx.outputs_dir, ctx.scratch)))
+                                                 ro=tuple(ro), rw=(ctx.outputs_dir, ctx.scratch,
+                                                                   memory.parent)))
+
+    # Returns: The launch of its web app (`bambooai serve`), on the run's model through the
+    #   proxy, its working folder (its threads, datasets, memory and settings) kept across runs
+    #   in the home Haskap keeps for it, its analysis kernel local (no Docker in the jail),
+    #   opened by the person from the run's page (Haskap's preview of its loopback port).
+    def _app(self, ctx):
+        from harness.entries import homes
+
+        provider = provider_of(ctx)
+        bare = ctx.model.split("/", 1)[1] if "/" in ctx.model else ctx.model
+        home = homes.home(ctx.entry.id) / "bambooai"
+        home.mkdir(parents=True, exist_ok=True)
+        app_config(ctx.entry.source_dir, home, bare, provider)
+        python = ctx.install_dir / "venv" / "bin" / "python"
+        argv = (str(python), "-m", "bambooai.cli", "serve", "--home", str(home),
+                "--host", "127.0.0.1", "--port", str(APP_PORT), "--no-browser",
+                "--compute", "local")
+        env = {
+            "HOME": str(ctx.scratch), "TMPDIR": str(ctx.scratch), "LANG": "C.UTF-8",
+            "TERM": "dumb", "NO_COLOR": "1", "PYTHONDONTWRITEBYTECODE": "1",
+            "PYTHONUNBUFFERED": "1", "XDG_CACHE_HOME": str(ctx.scratch / "cache"),
+            "MPLBACKEND": "Agg", "MPLCONFIGDIR": str(ctx.scratch / "matplotlib"),
+            "PYTHONPATH": str(ctx.entry.source_dir),
+            "BAMBOO_COMPUTE": "local", "DO_NOT_TRACK": "1", "ANONYMIZED_TELEMETRY": "false",
+            **model_env.for_manifest(ctx),
+            "ANTHROPIC_BASE_URL": model_env.base_url(ctx), "ANTHROPIC_API_KEY": ctx.proxy_token,
+            **search_env.for_run(ctx),
+        }
+        from harness.entries import install
+
+        interpreter = install.interpreter_root(ctx.install_dir)
+        ro = [ctx.install_dir, ctx.entry.source_dir, *((interpreter,) if interpreter else ())]
+        return grant_env.guard_python(LaunchPlan(
+            argv=argv, env=env, chdir=ctx.scratch, ro=tuple(ro),
+            rw=(ctx.outputs_dir, ctx.scratch, home.parent), preview_exclude=()))
 
     # Returns: Completed when it answered with a report and its replay reproduced what the
     #   report cites; failed when it ended on a question to the person (exit 3), without a
     #   report, or otherwise.
     def interpret(self, ctx, returncode, outputs, problems):
+        if getattr(getattr(ctx, "entry_point", None), "id", "") == "app":
+            if not problems and returncode in (0, -15, 143):
+                return Outcome(status="completed", outputs=outputs,
+                               detail="BambooAI's web app was closed.")
+            return Outcome(status="failed", outputs=outputs, problems=problems,
+                           detail=f"BambooAI's web app exited with status {returncode}.")
         try:
             record = json.loads((ctx.outputs_dir / "run.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):

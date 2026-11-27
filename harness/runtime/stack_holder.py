@@ -177,12 +177,23 @@ def _relay(srv: socket.socket, port: int) -> None:
 
 
 def _listen(path: str) -> socket.socket:
+    import tempfile
+
+    # Bound in a private folder beside it, made owner-only, then renamed into place (as
+    # harness.runtime.sock_compat.bind_private does: this runs on its own, standard library
+    # only): the process's umask is never changed.
     srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    old = os.umask(0o177)
+    where = tempfile.mkdtemp(prefix=".hxsock-", dir=os.path.dirname(os.path.abspath(path)))
     try:
-        srv.bind(path)
+        inner = os.path.join(where, "s")
+        srv.bind(inner)
+        os.chmod(inner, 0o600)
+        os.rename(inner, path)
     finally:
-        os.umask(old)
+        try:
+            os.rmdir(where)
+        except OSError:
+            pass
     srv.listen(32)
     return srv
 

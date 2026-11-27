@@ -1,10 +1,18 @@
 # adapters/aide_adapter/requirements.in
 # Purpose: AIDE's dependencies, trimmed to a CPU-only, wheels-only set that runs its own
-#   example tasks (house prices, bitcoin price), compiled into requirements.lock:
-#   uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 \
+#   example tasks (house prices, bitcoin price), compiled into requirements.lock for each
+#   platform it runs on, PLATFORM x86_64-manylinux_2_28 and aarch64-manylinux_2_28 in turn:
+#   uv pip compile --python-version 3.12 --python-platform PLATFORM \
 #     --only-binary :all: --generate-hashes --no-header --exclude-newer 2025-11-05 \
 #     --exclude-newer-package omegaconf=2026-11-01 \
-#     --overrides overrides.txt requirements.in -o requirements.lock
+#     --overrides overrides.txt requirements.in -o PLATFORM.lock
+#   then merged into one (each package pinned the same everywhere written once, Linux
+#   x86-64's lock exactly; the rest each with its platforms' marker):
+#   python scripts/merge_locks.py -o requirements.lock linux-x64=x86_64-manylinux_2_28.lock \
+#     linux-arm64=aarch64-manylinux_2_28.lock
+#   (one universal compile would fork on Pythons it never runs on: bayesian-optimization's
+#   numpy and scipy markers). On Linux arm64, spaCy (which fastai needs) is 3.7.5 with thinc
+#   8.2.5: thinc 8.3.4, which spaCy 3.8.7 needs, has no aarch64 wheel.
 #   Everything as it was on PyPI the day v0.2.2 was released (2025-11-05), so its open
 #   ranges (openai, anthropic) resolve to what its release ran with; omegaconf excepted:
 #   2.3.0, the last before then, needs antlr4-python3-runtime 4.9.3, published only as
@@ -13,8 +21,8 @@
 #   (source_use: path).
 #
 # What it imports, as its pinned requirements.txt declares them ("AIDE requirements"; its
-# own pins kept). Left out: pytest (declared, imported nowhere) and streamlit (its web UI,
-# which the entry does not run).
+# own pins kept). Left out: pytest (declared, imported nowhere). Its web UI's (streamlit,
+# python-dotenv) are at the end.
 black==24.3.0
 funcy==2.0
 humanize==4.8.0
@@ -37,18 +45,75 @@ igraph>=0.11.3
 genson>=1.2.0
 backoff
 #
-# What the code it writes may use, from its "agent requirements": the CPU-only tabular and
-# time-series libraries its prompt names (lightGBM, xgboost, statsmodels; xgboost as its
-# CPU-only build), and the plotting it declares. PyTorch and torchvision (BSD-3-Clause) as
-# the PyTorch project's own CPU-only builds of the releases current then (2.9.0, 0.24.0),
-# named by their download address and hash-locked like the rest, so its deep-learning
-# scripts run on the CPU. Left out: the rest of its deep learning, audio and NLP stack
-# (several GB; a script that imports one fails, which AIDE's debug step sees and works
-# around).
+# What the code it writes may use: its "agent requirements" (its requirements.txt), the
+# packages its prompt tells its model are installed. The CPU-only tabular and time-series
+# libraries its prompt names (lightGBM, xgboost as its CPU-only build, statsmodels), its
+# deep-learning, vision, audio and NLP stack (PyTorch, torchvision and torchaudio as the
+# PyTorch project's own CPU-only builds of the releases current then, for x86-64 and for
+# arm64, named by their download address and hash-locked like the rest; transformers, timm,
+# kornia, fastai, lightning, torchmetrics, sentencepiece, gensim, librosa, opencv,
+# scikit-image), and its optimisation, plotting, notebook and file libraries, each at what PyPI
+# held on its release day. bayespy (0.6.2, with its truncnorm; its own pin, 0.5.1, cannot be
+# imported beside its scipy pin) and gym (0.26.2, its last release), published only as source,
+# are built from their sdists at install (source-builds.txt), not here; gym's one dependency
+# missing from this set, gym_notices, is a wheel, below. Left out:
+# torchtext (its last release builds only against PyTorch 2.3) and TensorFlow (commented out
+# upstream too).
 lightgbm
 xgboost-cpu
 statsmodels
 matplotlib
 seaborn
-torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.9.0%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl
-torchvision @ https://download-r2.pytorch.org/whl/cpu/torchvision-0.24.0%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl
+torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.9.0%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl ; sys_platform == "linux" and platform_machine == "x86_64"
+torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.9.0%2Bcpu-cp312-cp312-manylinux_2_28_aarch64.whl ; sys_platform == "linux" and platform_machine == "aarch64"
+torchvision @ https://download-r2.pytorch.org/whl/cpu/torchvision-0.24.0%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl ; sys_platform == "linux" and platform_machine == "x86_64"
+torchvision @ https://download-r2.pytorch.org/whl/cpu/torchvision-0.24.0-cp312-cp312-manylinux_2_28_aarch64.whl ; sys_platform == "linux" and platform_machine == "aarch64"
+torchaudio @ https://download-r2.pytorch.org/whl/cpu/torchaudio-2.9.0%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl ; sys_platform == "linux" and platform_machine == "x86_64"
+torchaudio @ https://download-r2.pytorch.org/whl/cpu/torchaudio-2.9.0-cp312-cp312-manylinux_2_28_aarch64.whl ; sys_platform == "linux" and platform_machine == "aarch64"
+gensim
+scikit-image
+opencv-python
+biopython
+imbalanced-learn
+h5py
+numba
+arrow
+markovify
+imgaug
+scikit-optimize
+plotly
+hyperopt
+bayesian-optimization
+imagecodecs
+hmmlearn
+sklearn-pandas
+tensorpack
+sentencepiece
+librosa
+ipykernel
+ipython
+nbformat
+kornia
+Pillow
+pyparsing
+pytz
+PyYAML
+fastai
+optuna
+transformers
+datasets==2.1.0
+torchmetrics
+pytorch-lightning
+sympy
+timm
+torchinfo
+pdf2image
+PyPDF
+pyocr
+pyarrow
+xlrd
+# gym's dependency (gym itself: source-builds.txt).
+gym_notices
+# Its web UI (aide/webui/app.py).
+streamlit==1.40.2
+python-dotenv

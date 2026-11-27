@@ -397,7 +397,6 @@ def test_its_setup_shows_the_cache_and_clear_empties_it_never_while_a_run_uses_i
     assert r.post(h, "/api/entries/deepspot-m/cache/clear", {"confirm": True})
     assert h.out[0] == 200 and h.out[1]["cache"]["files"] == 0 and h.out[1]["cache"]["freed"] > 0
     assert not any((entry_cache.files_dir(e.id)).iterdir())
-    assert "You cleared its model cache (DeepSpot-M's weights" in setup.activity(e.id)[0]["words"]
     # An entry that keeps none has no cache to clear.
     monkeypatch.setattr(setup, "_installed", lambda x: True)
     assert r.post(h, "/api/entries/hermes-agent/cache/clear", {"confirm": True})

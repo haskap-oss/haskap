@@ -1,0 +1,6 @@
+# adapters/godogen_adapter/envs/assets-motion-overrides.txt
+# Purpose: Kimodo, kimodo-viser (viser) and SOMA-X (py-soma-x), published only as their commits' source, kept out of the wheel lock and built from their archives instead (assets-motion.builds).
+# Used by: maintainers, when a pin moves.
+kimodo ; sys_platform == "never"
+viser ; sys_platform == "never"
+py-soma-x ; sys_platform == "never"

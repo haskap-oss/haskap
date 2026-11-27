@@ -176,21 +176,47 @@ def test_the_broker_refuses_an_outputs_folder_it_may_not_write(tmp_path, monkeyp
         b._stack_for(e, "", {"outputs": str(run)}, [(run, run)])
 
 
-def test_a_stack_is_given_only_on_this_computer(tmp_path):
+def test_a_stack_is_given_on_a_machine_too(tmp_path):
     from harness.entries import install, support
 
     m = registry.get("penpot").manifest
     assert "service-stack" in support.AVAILABLE_NEEDS
-    assert "service-stack" not in support.REMOTE_NEEDS
-    assert "only on this computer" in support._machine_gap(m, "claude_sub")
-    # The broker refuses it there whatever the run asks.
+    assert "service-stack" in support.REMOTE_NEEDS
+    assert support._machine_gap(m, "claude_sub") == ""
+    # The broker builds it for the machine from the manifest alone, as here: its steps, their
+    # adapter folders, volumes and state, one secret; its gate's socket bound where the
+    # machine's agent makes it; its egress gate here, closed when the launch ends.
     if install.installed(registry.get("codex")) is None:
         pytest.skip("the pinned Codex is not installed here")
     b = broker.Broker(tmp_path / "b.sock", private_tmp=tmp_path, writable=[tmp_path])
-    with pytest.raises(broker.Refused, match="only on this computer"):
-        b._launch({"entry": "codex", "pack": "penpot", "no_way_out": True,
-                   "plan": {"argv": ["/usr/bin/true"], "chdir": str(tmp_path),
-                            "ro": [str(tmp_path)]}}, remote=True)
+    out = tmp_path / "out"
+    out.mkdir()
+    got = b._launch({"entry": "codex", "pack": "penpot", "no_way_out": True,
+                     "outputs": str(out),
+                     "plan": {"argv": ["/usr/bin/true"], "chdir": str(tmp_path),
+                              "ro": [], "rw": [str(tmp_path), str(out)]}}, remote=True)
+    try:
+        st = got.machine_stack
+        assert got.stack is None and got.gate is None and st is not None
+        steps = {s["name"]: s for s in (*st["steps"], *st["end"])}
+        assert list(steps) == ["postgres", "valkey", "backend", "exporter", "mcp", "frontend",
+                               "setup", "workspace", "export"]
+        shim = (registry.get("penpot").adapter_dir / "shim").resolve()
+        assert steps["setup"]["binds"] == [{"kind": "adapter", "src": str(shim),
+                                            "inside": "/opt/haskap"},
+                                           {"kind": "state", "inside": "/haskap-state"}]
+        assert {"kind": "outputs", "src": str(out.resolve()), "inside": "/haskap-out"} in \
+            steps["export"]["binds"]
+        secret = steps["backend"]["env"]["PENPOT_SECRET_KEY"]
+        assert secret == steps["exporter"]["env"]["PENPOT_SECRET_KEY"] and len(secret) >= 40
+        assert set(st["images"]) == {i.ref for i in m.sandbox.stack.images}
+        assert st["mcp"]["port"] == 4401 and st["mcp"]["token_param"] == "userToken"
+        assert ("--bind", st["gate"], packs.STACK_MCP_INSIDE) in got.layout.mounts
+        egress = Path(st["egress"])
+        assert egress.exists()
+    finally:
+        got.unmake()
+    assert not egress.exists()
 
 
 def test_the_host_is_given_the_bridge_and_never_the_token():

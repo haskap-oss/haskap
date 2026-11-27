@@ -436,10 +436,131 @@ def _no_answer(exc: BaseException | None) -> bool:
     return False
 
 
+# The project's checkpoints (its CheckpointConfig's default location) and trained agents file
+# (its TRAINED_AGENTS_DATA_FILE), as its own commands find them in the project's folder.
+CHECKPOINTS = ".checkpoints"
+TRAINED = "trained_agents_data.pkl"
+
+
+# Effect: What is kept for the project in ``storage`` given back before it runs: its
+#   checkpoints into its folder (unless it has its own), and its trained agents (its
+#   CREWAI_TRAINED_AGENTS_FILE, unless its folder has its own file).
+def restore(project: Path, storage: Path) -> None:
+    import shutil
+
+    if (storage / "checkpoints").is_dir() and not (project / CHECKPOINTS).exists():
+        shutil.copytree(storage / "checkpoints", project / CHECKPOINTS, symlinks=True)
+    if (storage / TRAINED).is_file() and not (project / TRAINED).exists():
+        os.environ.setdefault("CREWAI_TRAINED_AGENTS_FILE", str(storage / TRAINED))
+
+
+# Effect: Its checkpoints kept in ``storage`` for its next run (in place of the last).
+def keep(project: Path, storage: Path) -> None:
+    import shutil
+
+    if not (project / CHECKPOINTS).is_dir():
+        return
+    fresh = storage / "checkpoints.new"
+    shutil.rmtree(fresh, ignore_errors=True)
+    shutil.copytree(project / CHECKPOINTS, fresh, symlinks=True)
+    shutil.rmtree(storage / "checkpoints", ignore_errors=True)
+    fresh.rename(storage / "checkpoints")
+
+
+# Returns: Its last kickoff's stored task outputs (what replay starts from), as its
+#   log-tasks-outputs command lists them: [{"task_id", "task", "index"}].
+def stored_tasks() -> list[dict]:
+    try:
+        from crewai.memory.storage.kickoff_task_outputs_storage import (
+            KickoffTaskOutputsSQLiteStorage,
+        )
+
+        rows = KickoffTaskOutputsSQLiteStorage().load() or []
+    except Exception:  # noqa: BLE001 - nothing stored yet
+        return []
+    return [{"task_id": str(r.get("task_id")), "index": r.get("task_index"),
+             "task": _short((r.get("output") or {}).get("description")
+                            or r.get("expected_output") or "", 200)} for r in rows]
+
+
+# Returns: The result of crewAI's own command ``command`` ([name, args...]) on ``thing`` (its
+#   crew or flow) with ``inputs``, run as its command line runs it; for a command that gives no
+#   result of its own, the text it printed.
+# Errors: Refused for a command its kind has not (a flow's plot, a crew's train...).
+def run_command(command: list[str], kind: str, thing, inputs: dict, out: Path,
+                storage: Path | None):
+    import asyncio
+    import contextlib
+    import io
+
+    name, args = command[0], command[1:]
+    crew_only, flow_only = ("train", "test", "replay", "tasks"), ("plot",)
+    if (name in crew_only and kind != "crew") or (name in flow_only and kind != "flow"):
+        raise Refused(f"{name} is a {'crew' if name in crew_only else 'flow'}'s command; "
+                      f"this project is a {kind}")
+    if name == "tasks":
+        rows = stored_tasks()
+        return "\n".join(f"{r['index']}. {r['task_id']}: {r['task']}" for r in rows) \
+            or "No task outputs are stored yet: run the crew once first."
+    if name == "replay":
+        return thing.replay(task_id=args[0], inputs=inputs or None)
+    if name == "plot":
+        path = thing.plot(filename=str(out / "crewai_flow.html"), show=False)
+        return f"Its flow's plot: {Path(path).name if path else 'crewai_flow.html'}"
+    if name == "resume":
+        from crewai_cli.checkpoint_cli import _entity_type_from_meta, _resolve_checkpoint
+
+        from crewai.state.checkpoint_config import CheckpointConfig
+
+        meta = _resolve_checkpoint(CHECKPOINTS, args[0] if args else None)
+        if meta is None:
+            raise Refused("no checkpoint" + (f" {args[0]}" if args else "") + " is kept for "
+                          "this project: a run with its checkpointing on keeps them")
+        restore_path = meta.get("path") or meta.get("source", "")
+        if meta.get("db"):
+            restore_path = f"{meta['db']}#{meta['name']}"
+        config = CheckpointConfig(restore_from=restore_path)
+        given = meta.get("inputs") or None
+        entity = _entity_type_from_meta(meta)
+        if entity == "flow":
+            from crewai.flow.flow import Flow
+
+            return asyncio.run(Flow.from_checkpoint(config).kickoff_async(inputs=given))
+        if entity == "agent":
+            from crewai.agent import Agent
+
+            return asyncio.run(Agent.from_checkpoint(config).akickoff(
+                messages="Resume execution."))
+        from crewai.crew import Crew
+
+        return asyncio.run(Crew.from_checkpoint(config).akickoff(inputs=given))
+    n = int(args[0])
+    printed = io.StringIO()
+    with contextlib.redirect_stdout(printed):
+        if name == "train":
+            target = str(storage / TRAINED) if storage is not None else TRAINED
+            thing.train(n_iterations=n, filename=target, inputs=inputs or None)
+        else:
+            thing.test(n_iterations=n, eval_llm=os.environ["HASKAP_CREWAI_MODEL"],
+                       inputs=inputs or None)
+    text = printed.getvalue()
+    if name == "train" and storage is not None and (storage / TRAINED).is_file():
+        import shutil
+
+        shutil.copyfile(storage / TRAINED, out / TRAINED)
+        text += f"\nIts trained agents ({TRAINED}) are kept for this project's next runs."
+    (out / f"{name}.txt").write_text(text, encoding="utf-8")
+    return text or f"crewAI's {name} ran {n} iteration(s)."
+
+
 def main(argv: list[str]) -> int:
     s = json.loads(Path(argv[1]).read_text(encoding="utf-8"))
     project, out = Path(s["project"]), Path(s["out"])
     out.mkdir(parents=True, exist_ok=True)
+    storage = Path(s["storage"]) if s.get("storage") else None
+    command = list(s.get("command") or [])
+    if storage is not None:
+        restore(project, storage)
     import haskap_crewai_embed
 
     # Before crewAI is imported: where its OpenAI embedder finds its address.
@@ -473,7 +594,11 @@ def main(argv: list[str]) -> int:
             else:
                 inputs = flow_inputs(thing, s.get("inputs") or {}, s.get("words") or "")
             record["inputs"] = sorted(inputs)
-            result = thing.kickoff(inputs=inputs or None)
+            if command:
+                record["command"] = " ".join(command)
+                result = run_command(command, kind, thing, inputs, out, storage)
+            else:
+                result = thing.kickoff(inputs=inputs or None)
             if hasattr(result, "get_full_text") or type(result).__name__.endswith("StreamingOutput"):
                 # A crew or flow that streams: its chunks read to the end, then its result.
                 for _chunk in result:
@@ -506,6 +631,11 @@ def main(argv: list[str]) -> int:
         if events is not None:
             # Its events are handled in threads of its own: wait for the ones under way.
             events.crewai_event_bus.flush(timeout=10)
+        if storage is not None:
+            keep(project, storage)
+        if record.get("kind") == "crew":
+            # Its stored task outputs, by id (what "command: replay <task id>" starts from).
+            record["tasks"] = stored_tasks()
         record["made"], record["not_kept"] = keep_made(project, before, out)
         tools = sys.modules.get("haskap_crewai_tools")
         with rec.lock:

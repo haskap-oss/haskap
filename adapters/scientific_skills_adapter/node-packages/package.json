@@ -1,0 +1,13 @@
+{
+  "name": "haskap-scientific-skills-node-packages",
+  "private": true,
+  "description": "pi-agent's Pi (the release its SKILL.md reviews) and the Pi packages it names (pi-subagents, pi-mcp-adapter, pi-interview, pi-web-access), locked in package-lock.json (npm install --package-lock-only --ignore-scripts --before 2026-11-12).",
+  "license": "MIT",
+  "dependencies": {
+    "@earendil-works/pi-coding-agent": "0.99.2",
+    "pi-interview": "0.13.0",
+    "pi-mcp-adapter": "4.0.0",
+    "pi-subagents": "0.74.0",
+    "pi-web-access": "0.35.0"
+  }
+}

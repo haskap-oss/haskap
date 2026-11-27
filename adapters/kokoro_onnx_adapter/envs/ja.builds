@@ -1,0 +1,13 @@
+# adapters/kokoro_onnx_adapter/envs/ja.builds
+# Purpose: The ja layer's dependencies PyPI publishes only as source (ja-overrides.txt keeps them
+#   out of its wheel lock), PyPI's archives by their sha256, built into wheels in the install's
+#   jail with no network (harness.entries.py_source_build), their build requirements in
+#   ja-build.lock:
+#   * unidic 1.1.0 (MIT): where fugashi finds the UniDic dictionary (pure Python; the
+#     dictionary itself is the optional data set "unidic", fetched when Japanese is first read).
+#   * pyopenjtalk 0.4.1 (MIT): misaki/ja.py imports it, with its bundled OpenJTalk and HTS
+#     Engine API (both Modified BSD), compiled by the pinned Zig, its config.h made by the
+#     pinned CMake.
+# Used by: adapters/kokoro_onnx_adapter/manifest.yaml (install.environments "ja").
+https://files.pythonhosted.org/packages/5a/09/271dfbf8d5b56adddc70e30fa94249f5d3ab35f615bf278d65258045564a/unidic-1.1.0.tar.gz --hash=sha256:0ab91c05de342c84d2a6314901fd3afb9061ecd7534dd4a0431dccbb87d921b7
+https://files.pythonhosted.org/packages/58/74/ccd31c696f047ba381f9b11a504bf1199756c3f30f3de64e3eeb83e10b4a/pyopenjtalk-0.4.1.tar.gz --hash=sha256:d5ada46f7fc2b52c1c79c273eb9668ff6ad7ab276a8db9d8be119ef93440f0dc

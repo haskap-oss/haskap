@@ -1241,12 +1241,18 @@ entry_points:
       # A folder of Mermaid sources (*.mmd, *.mermaid); without it, the Mermaid files in
       # its workspace.
       - {name: sources, kind: files, required: false}
+      # Files from your Library, read-only (harness.entries.run).
+      - {name: library, kind: files, required: false}
+    library_as: sources
     outputs:
       # Pictures and PDFs, checked as every result is (the file is what it says, a reviewer
       # from another model family).
-      - {name: svg, kind: image, glob: "diagrams/**/*.svg"}
-      - {name: png, kind: image, glob: "diagrams/**/*.png"}
-      - {name: pdf, kind: pdf, glob: "diagrams/**/*.pdf"}
+      - {name: svg, kind: image, glob: "diagrams/**/*.svg", required: false}
+      - {name: png, kind: image, glob: "diagrams/**/*.png", required: false}
+      - {name: pdf, kind: pdf, glob: "diagrams/**/*.pdf", required: false}
+      # Its Markdown mode ("markdown: on"): each Markdown file with its diagrams drawn in place,
+      # their pictures beside it.
+      - {name: markdown, kind: data, glob: "markdown/**/*", required: false}
       # Each source: drawn or not, its files, and mmdc's own words when it was not.
       - {name: summary, kind: data, glob: render.json}
     timeout_s: 1800

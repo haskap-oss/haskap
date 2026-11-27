@@ -1,14 +1,18 @@
 # adapters/kokoro_onnx_adapter/manifest.yaml
-# Kokoro TTS through kokoro-onnx: reads a text aloud on this computer's CPU, giving each
-# character of a script a voice of its own. Run with no model and no network.
+# Kokoro TTS through kokoro-onnx: reads a text aloud on this computer's CPU (or its NVIDIA
+# GPU, when it has one), giving each character of a script a voice of its own. Run with no
+# model and no network.
 schema: 1
 id: kokoro-onnx
 name: Kokoro TTS
 summary: >-
-  Kokoro-82M, a small open text-to-speech model, run on the CPU with ONNX Runtime by
+  Kokoro-82M, a small open text-to-speech model, run with ONNX Runtime by
   kokoro-onnx. It reads a text aloud in American or British English, Spanish, French,
-  Italian, Brazilian Portuguese or Hindi; a text written as a script (Name: line) gets one
-  voice per character. Nothing leaves this computer.
+  Italian, Brazilian Portuguese or Hindi, on Linux Mandarin Chinese and Japanese, and Hebrew
+  for non-commercial work (its Hebrew model's terms); a text written as a script (Name: line)
+  gets one voice per character. Its int8 model by default, or its full-precision or
+  half-precision export when the task asks. On an NVIDIA GPU when this computer has one, as
+  kokoro-onnx[gpu] runs it; otherwise on the CPU. Nothing leaves this computer.
 outcome: Read this aloud; give my characters voices
 kind: own-client
 shelf: content
@@ -49,6 +53,118 @@ install:
       size: 28214398
       unpack: file
       to: assets/voices-v1.0.bin
+    # Its Chinese: the Kokoro-82M-v1.1-zh int8 export (kokoro-onnx's own release
+    # model-files-v1.1), its voices (100 Chinese, 3 English: af_maple, af_sol, bf_vale, read on
+    # it too) and its configuration from hexgrad/Kokoro-82M-v1.1-zh at this revision
+    # (Apache-2.0), as its examples/chinese.py and with_timestamps.py use them. Every export of
+    # that release, v1.0's too, reports each phoneme's duration: timed and continuous speech
+    # in every language, on the model that reads it.
+    - url: https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/kokoro-v1.1-zh.int8.onnx
+      sha256: 11751c087b4bbeed031e2b687b11dda698bd27ba0509472f960b57f835a999f7
+      size: 114120125
+      unpack: file
+      to: assets/kokoro-v1.1-zh.int8.onnx
+    - url: https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/voices-v1.1-zh.bin
+      sha256: 14cb6186c99e4f6016871405f62046c5df863ae27465cbdc4ee08be7dd703acd
+      size: 53815880
+      unpack: file
+      to: assets/voices-v1.1-zh.bin
+    - url: https://huggingface.co/hexgrad/Kokoro-82M-v1.1-zh/resolve/01e7505bd6a7a2ac4975463114c3a7650a9f7218/config.json
+      sha256: bc333efa5ce4ceff433c8c8e5d027a1eca0166001e4e4a62bea2d26ff7a46890
+      size: 3228
+      unpack: file
+      to: assets/config.json
+  environments:
+    # Its Chinese G2P (misaki with its zh extra), a layer its main Python imports from too;
+    # jieba is published only as source and built in bubblewrap's sandbox, so it is installed
+    # on Linux (on a Mac it speaks every other language).
+    zh: {lockfile: envs/zh.lock, layered: true, builds: envs/zh.builds,
+         build_requirements: envs/zh-build.lock, platforms: [linux-x64, linux-arm64]}
+    # Its Japanese G2P (misaki with its ja extra), a layer the same way: pyopenjtalk (with its
+    # bundled OpenJTalk, compiled by the pinned Zig) and unidic are published only as source and
+    # built in bubblewrap's sandbox, so it is installed on Linux too.
+    ja: {lockfile: envs/ja.lock, layered: true, builds: envs/ja.builds,
+         build_requirements: envs/ja-build.lock, platforms: [linux-x64, linux-arm64]}
+    # Its Hebrew G2P (renikud-onnx, CC-BY-4.0, as its examples/hebrew.py installs it, with its
+    # declared huggingface-hub), a layer the same way; every package a wheel, so on every
+    # platform.
+    he: {lockfile: envs/he.lock, layered: true}
+    # Its NVIDIA GPU (kokoro-onnx's gpu extra): onnxruntime-gpu 1.31.0 with NVIDIA's CUDA 13 and
+    # cuDNN 9 libraries from their PyPI wheels (its own cuda and cudnn extras), a layer the same
+    # way, installed only on a computer with an NVIDIA GPU (gpu: nvidia; when one comes later,
+    # on the first run given it) and put first on the speak program's path only when the run is
+    # given it (runner.nvidia_gpu); on Linux, where those wheels are published. NVIDIA's libraries are
+    # under NVIDIA's own licence, not a free one; the CPU path never loads them.
+    cuda: {lockfile: envs/cuda.lock, layered: true, gpu: nvidia, platforms: [linux-x64, linux-arm64]}
+  # Its Japanese dictionary, UniDic 3.1.0 (BSD, GPL or LGPL, at the user's choice): the archive
+  # `python -m unidic download` fetches (unidic 1.1.0's dicts.json, "latest"), with the size
+  # its host gives, which fugashi reads for misaki's JAG2P. Fetched the first time a text in
+  # Japanese is read, never at install (526 MB, 812 MB unpacked), unpacked into its folder.
+  # (pyopenjtalk's own dictionary is not pinned: misaki's JAG2P, as kokoro-onnx's example makes
+  # it, only imports pyopenjtalk; its other G2P, version="pyopenjtalk", appends a pitch track
+  # to its phonemes that Kokoro's vocabulary cannot speak.)
+  optional_data:
+    unidic:
+      why: "UniDic 3.1.0: the dictionary misaki's Japanese reads words with (through fugashi)."
+      files:
+        - {url: https://cotonoha-dic.s3-ap-northeast-1.amazonaws.com/unidic-3.1.0.zip,
+           sha256: 638718c4c63625ab300de4c92c67925d54c0e9e3830009eaa992f29819d59c43,
+           size: 525943040, unpack: zip, to: unidic, strip: 1}
+    # Its other precisions of Kokoro-82M, from the same release model-files-v1.1, chosen by a
+    # task's "model: fp32" (full precision, 326 MB; kokoro-onnx's README and examples use it) or
+    # "model: fp16" (164 MB), each with the sha256 GitHub publishes for the asset; the v1.0 one
+    # for every language but Chinese, the v1.1-zh one for Chinese and its English voices.
+    # Fetched the first time a task asks for it, never at install. Same voices, same
+    # vocabulary.
+    fp32:
+      why: "Kokoro-82M v1.0 at full precision (fp32): what kokoro-onnx's README uses; slower than int8 on a CPU."
+      files:
+        - {url: https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/kokoro-v1.0.onnx,
+           sha256: beb0d1848dee9a49da392cc3df26958d46cfa35d321edf434f52949153f0df3a,
+           size: 325505369, unpack: file, to: kokoro-v1.0.onnx}
+    fp32-zh:
+      why: "Kokoro-82M v1.1-zh at full precision (fp32), for Chinese and its English voices."
+      files:
+        - {url: https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/kokoro-v1.1-zh.onnx,
+           sha256: 859f9ded9f53be16c24857cdab3254a45da53c3afd5ba6ef134c7de3f822e326,
+           size: 325506167, unpack: file, to: kokoro-v1.1-zh.onnx}
+    fp16:
+      why: "Kokoro-82M v1.0 at half precision (fp16)."
+      files:
+        - {url: https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/kokoro-v1.0.fp16.onnx,
+           sha256: f3a290d384fbb27966d462905c71a46cef9e5fd00516b40df32a0b4afe77ac96,
+           size: 163527961, unpack: file, to: kokoro-v1.0.fp16.onnx}
+    fp16-zh:
+      why: "Kokoro-82M v1.1-zh at half precision (fp16), for Chinese and its English voices."
+      files:
+        - {url: https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/kokoro-v1.1-zh.fp16.onnx,
+           sha256: a628ea5d6fbde96d1a85f691a6a00847829937f9e488021ba2c5359bc6ea08b5,
+           size: 163528759, unpack: file, to: kokoro-v1.1-zh.fp16.onnx}
+    # Its Hebrew, as its examples/hebrew.py downloads it: thewh1teagle/kokoro-hebrew-nc's model,
+    # voices (he_shaul) and vocabulary at this revision, and renikud's Hebrew G2P model
+    # (renikud/renikud, which the example's thewh1teagle/renikud now redirects to, CC-BY-4.0) at
+    # this revision; each by its size and sha256 (Hugging Face's LFS oid for the large ones).
+    # NON-COMMERCIAL: the Hebrew model is converted from avris/kokoro-hebrew-saspeech, trained on
+    # SASPEECH (the Israeli Public Broadcasting Corporation's recordings of Shaul Amsterdamski),
+    # whose terms (openslr.org/134) allow non-commercial use only: not for commercial, broadcast
+    # or political needs, nor in a way that harms Shaul Amsterdamski or the IPBC or suggests
+    # they endorse it. So it is fetched and used only for a task that says its work is
+    # non-commercial ("non-commercial: yes"), never at install.
+    hebrew:
+      why: "Kokoro Hebrew (kokoro-hebrew-nc, from SASPEECH: non-commercial use only) and renikud's Hebrew G2P, for reading Hebrew."
+      files:
+        - {url: https://huggingface.co/thewh1teagle/kokoro-hebrew-nc/resolve/07e2334fc252d7965cb8dbd503bf7565bad71228/kokoro.onnx,
+           sha256: 6b9b16fbba87fec17a21cd3b11203286e1e657014dbab236703fdf0cf13a9a2f,
+           size: 325505393, unpack: file, to: kokoro.onnx}
+        - {url: https://huggingface.co/thewh1teagle/kokoro-hebrew-nc/resolve/07e2334fc252d7965cb8dbd503bf7565bad71228/voices-hebrew.bin,
+           sha256: 5efaa05741532c144a535677f02e02fd72c76fd8ec45840d6e3194b38194e9a7,
+           size: 522510, unpack: file, to: voices-hebrew.bin}
+        - {url: https://huggingface.co/thewh1teagle/kokoro-hebrew-nc/resolve/07e2334fc252d7965cb8dbd503bf7565bad71228/config.json,
+           sha256: 042f62ac55870757c2945a3a8d4b7fb01a9f9f775c12b1ef09f41fef1efd24f5,
+           size: 2526, unpack: file, to: config.json}
+        - {url: https://huggingface.co/renikud/renikud/resolve/a59c632c8cbac0f8c63f298cad77ef3a3a2547c9/model.onnx,
+           sha256: 8b881a3a8f00283d86c6d1feea44d37e09c1ea6609a4de7d820d937e7f3dbbca,
+           size: 20620594, unpack: file, to: renikud.onnx}
 entry_points:
   - id: speak
     summary: >-
@@ -57,8 +173,13 @@ entry_points:
     argv: [python, -m, haskap_kokoro_speak]
     inputs:
       # The text, optionally starting with settings (voice:, voices: Name=voice, ...,
-      # language:, speed:).
-      - {name: task, kind: task}
+      # language:, speed:, model:, timing:, continuous:, phonemes:, non-commercial:).
+      - {name: task, kind: task, required: false}
+      # Text files (.txt, .md) to read aloud after it, each in turn.
+      - {name: texts, kind: files, required: false}
+      # Files from your Library, read-only: its texts when none are given.
+      - {name: library, kind: files, required: false}
+    library_as: texts
     outputs:
       # The speech (16-bit mono WAV), in its outputs folder.
       - {name: speech, kind: audio, glob: speech.wav}
@@ -88,7 +209,9 @@ compute:
   # No macOS Intel wheels: onnxruntime publishes macOS wheels for Apple silicon only, and
   # they need macOS 14 or newer.
   platforms: [linux-x64, linux-arm64, darwin-arm64]
-  gpu: none
+  # This computer's GPU device nodes when it has any: it reads on an NVIDIA one through its cuda
+  # layer, as kokoro-onnx[gpu] does, and on the CPU otherwise.
+  gpu: optional
   memory_mb: 2048
 controls:
   pause: proxy-hold-and-stop
@@ -108,8 +231,9 @@ tests:
 # Its own steps, from this adapter's program (shim/haskap_kokoro_speak.py: the settings, a
 # script or a plain text, each line's voice, the silence between a script's lines, the WAV
 # and its summary) and kokoro-onnx's own create (catalog_upstream/kokoro-onnx/src/kokoro_onnx/
-# __init__.py: phonemes by espeak-ng, split into batches at punctuation, the model run with
-# ONNX Runtime). One program; no model is called and nothing leaves this computer.
+# __init__.py: phonemes by espeak-ng, or by misaki's G2P for Chinese and Japanese and
+# renikud's for Hebrew as its examples/chinese.py, japanese.py and hebrew.py make them, split into batches at punctuation, the model
+# run with ONNX Runtime). One program; no model is called and nothing leaves this computer.
 graph:
   rows:
     - id: read
@@ -139,18 +263,22 @@ graph:
         - id: phonemes
           kind: tool
           label: Phonemes
-          note: espeak-ng
+          note: espeak-ng or misaki
           does: >-
-            Turns each line into phonemes in the language chosen and splits long ones into
-            batches at punctuation.
+            Turns each line into phonemes in the language chosen (espeak-ng; misaki's G2P for
+            Chinese, and for Japanese with the UniDic dictionary; renikud's for Hebrew) and
+            splits long ones into batches at punctuation.
     - id: speak
       label: Speak
       steps:
         - id: speak
           kind: tool
           label: Kokoro-82M
-          note: On the CPU
-          does: Runs Kokoro-82M with ONNX Runtime on this computer, in each line's voice and speed.
+          note: On the CPU, or an NVIDIA GPU
+          does: >-
+            Runs Kokoro-82M (int8, or fp16 or fp32 when asked; its Hebrew model for Hebrew)
+            with ONNX Runtime on this computer (on its NVIDIA GPU when it has one, else the
+            CPU), in each line's voice and speed.
     - id: write
       label: Write
       steps:

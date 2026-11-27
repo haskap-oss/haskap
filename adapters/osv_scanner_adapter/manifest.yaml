@@ -66,15 +66,109 @@ install:
   programs:
     windows-x64: osv-scanner.exe
     windows-arm64: osv-scanner.exe
+  # Go, for its call analysis (upstream's default for every go.mod it scans: `go version`,
+  # then govulncheck's package loading, `go list`, over the module; it runs no code of the
+  # project): the Go project's own build of Go 1.27.4 (go.mod of v2.7.0 says go 1.27.0), each
+  # sha256 and size as go.dev/dl publishes them, unpacked into go/ and found first on its PATH
+  # (runner.py). Linux only; elsewhere osv-scanner skips the analysis without a `go`, as it
+  # does on a computer without Go.
+  extra:
+    linux-x64:
+      - {url: https://go.dev/dl/go1.27.4.linux-amd64.tar.gz,
+         sha256: 7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840,
+         size: 70680823, unpack: tar.gz, to: go, strip: 1}
+    linux-arm64:
+      - {url: https://go.dev/dl/go1.27.4.linux-arm64.tar.gz,
+         sha256: 3392582988a273a87ab5043ee1b2c9c17a2c3c00580bf9326c47a2e0aaaeac92,
+         size: 67129258, unpack: tar.gz, to: go, strip: 1}
+  # Rust, for its Rust call analysis (--call-analysis=rust or all on an osv-scanner: line:
+  # `cargo build --workspace --all-targets --release` of each Cargo.lock's project, its
+  # binaries' debug information then read): the Rust project's own 1.100.0 stable builds of
+  # rustc, cargo and the standard library (static.rust-lang.org/dist/2026-11-12, each sha256
+  # as channel-rust-stable.toml and its .sha256 file give it), unpacked together into rust/
+  # (bin/rustc, bin/cargo, lib/rustlib/<target>/lib) as its installer lays them out; fetched
+  # the first time a run asks for it, not part of the installation (runner.py).
+  optional_data:
+    rust-linux-x64:
+      why: "Rust 1.100.0 (rustc, cargo, the standard library), which its Rust call analysis builds the project with."
+      files:
+        - {url: https://static.rust-lang.org/dist/2026-11-12/rustc-1.100.0-x86_64-unknown-linux-gnu.tar.xz,
+           sha256: f1d0b1dec81dab6f523cd098507763487b0d4bd7fd2c87582f154128719be03b,
+           size: 84955936, unpack: tar.xz, to: rust, strip: 2,
+           only: [rustc-1.100.0-x86_64-unknown-linux-gnu/rustc]}
+        - {url: https://static.rust-lang.org/dist/2026-11-12/cargo-1.100.0-x86_64-unknown-linux-gnu.tar.xz,
+           sha256: 7e29ce07d7c6e92d1826870575ba27d57fff6cb3e754aa57d99099cb88fab35d,
+           size: 10946408, unpack: tar.xz, to: rust, strip: 2,
+           only: [cargo-1.100.0-x86_64-unknown-linux-gnu/cargo]}
+        - {url: https://static.rust-lang.org/dist/2026-11-12/rust-std-1.100.0-x86_64-unknown-linux-gnu.tar.xz,
+           sha256: 4591b6486594ded52ecd6135db95bf9355bbd3ca7a380888b141528bbcf9a5d4,
+           size: 31283108, unpack: tar.xz, to: rust, strip: 2,
+           only: [rust-std-1.100.0-x86_64-unknown-linux-gnu/rust-std-x86_64-unknown-linux-gnu]}
+    rust-linux-arm64:
+      why: "Rust 1.100.0 (rustc, cargo, the standard library), which its Rust call analysis builds the project with."
+      files:
+        - {url: https://static.rust-lang.org/dist/2026-11-12/rustc-1.100.0-aarch64-unknown-linux-gnu.tar.xz,
+           sha256: fcbfa5b8a0cb28f0c4edfb6dda6910ee910993db31f05258613f5cd5b851263a,
+           size: 69831548, unpack: tar.xz, to: rust, strip: 2,
+           only: [rustc-1.100.0-aarch64-unknown-linux-gnu/rustc]}
+        - {url: https://static.rust-lang.org/dist/2026-11-12/cargo-1.100.0-aarch64-unknown-linux-gnu.tar.xz,
+           sha256: d07ee80eb6ba3c5845c554ac88086e1ff5d63f83d99c3c09cb32504cbedd6844,
+           size: 10568184, unpack: tar.xz, to: rust, strip: 2,
+           only: [cargo-1.100.0-aarch64-unknown-linux-gnu/cargo]}
+        - {url: https://static.rust-lang.org/dist/2026-11-12/rust-std-1.100.0-aarch64-unknown-linux-gnu.tar.xz,
+           sha256: c73f62fbe5d837f9807ed9e0076575dd8d3475c79af2b30e3570d328e6713f8f,
+           size: 31553000, unpack: tar.xz, to: rust, strip: 2,
+           only: [rust-std-1.100.0-aarch64-unknown-linux-gnu/rust-std-aarch64-unknown-linux-gnu]}
 entry_points:
   - id: scan
     summary: Checks every lockfile and manifest in the working copy against osv.dev's live vulnerability database.
     argv: [osv-scanner, scan, source]
+    inputs:
+      # Optional: "osv-scanner: <its options>" lines (--licenses, --all-packages, --all-vulns,
+      # --experimental-exclude...), and a "formats:" line for its other reports.
+      - {name: task, kind: task, required: false}
+      # Files from your Library, read-only (harness.entries.run).
+      - {name: library, kind: files, required: false}
     outputs:
       # SARIF 2.1.0 (checked by the runner).
       - {name: findings, kind: scan-findings, glob: findings.sarif.json}
-    timeout_s: 1800
+      # Its other reports, as the task's formats: line asks (table, html, vertical, json,
+      # markdown, gh-annotations, cyclonedx-1-4 to cyclonedx-1-7, spdx-2-3), each its own run.
+      - {name: reports, kind: document, glob: "reports/*", required: false}
+    # (A Rust call analysis builds the project in release mode.)
+    timeout_s: 3600
     # It can act as a check of a result or the working copy; its findings decide it.
+    check: {findings: findings}
+  - id: fix
+    summary: >-
+      Changes the working copy's dependencies to versions without the known vulnerabilities
+      it can fix (osv-scanner fix: package.json, package-lock.json, pom.xml).
+    argv: [osv-scanner, fix]
+    # Its change, to a copy of the working copy, is its result.
+    workspace: rw
+    inputs:
+      # Optional: "manifest: package.json", "lockfile: package-lock.json", and
+      # "osv-scanner: <its options>" (--strategy relax, --upgrade-config minor, --min-severity
+      # 7, --ignore-dev...).
+      - {name: task, kind: task, required: false}
+    outputs:
+      - {name: change, kind: files}
+      # Its own report of what it changed and what it could not fix.
+      - {name: fixes, kind: data, glob: fix.json}
+    timeout_s: 1800
+  - id: image
+    summary: Scans a container image archive from your Library (docker save) for its packages' known vulnerabilities.
+    argv: [osv-scanner, scan, image, --archive]
+    inputs:
+      - {name: task, kind: task, required: false}
+      # The image archive, from your Library.
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: findings, kind: scan-findings, glob: findings.sarif.json}
+      # Its other reports, as the task's formats: line asks (table, html, vertical, json,
+      # markdown, gh-annotations, cyclonedx-1-4 to cyclonedx-1-7, spdx-2-3), each its own run.
+      - {name: reports, kind: document, glob: "reports/*", required: false}
+    timeout_s: 3600
     check: {findings: findings}
 models:
   protocol: none
@@ -99,22 +193,42 @@ network:
   # * api.deps.dev: its gRPC resolver, for the dependencies a manifest (requirements.txt,
   #   pom.xml) implies but does not pin;
   # * repo.maven.apache.org: Maven Central, for a pom.xml's parent and imported POMs.
-  # Any other host (a private Maven registry a pom.xml names) is refused and recorded.
+  # Its call analysis (runner.py), each on 443 the same way:
+  # * proxy.golang.org and sum.golang.org: the Go command's module proxy and checksum
+  #   database (Go's own defaults, its go.env), for the modules of a go.mod its Go call
+  #   analysis loads (and, for a go.mod asking for a newer Go, that toolchain, as Go's
+  #   GOTOOLCHAIN=auto fetches it, checked against sum.golang.org);
+  # * index.crates.io and static.crates.io: crates.io's index and downloads, for the crates
+  #   of a Cargo.lock its Rust call analysis builds;
+  # * repo1.maven.org: Maven Central as its Java reachability analysis (--call-analysis=jar,
+  #   osv-scalibr's enricher/reachability/java: MavenBaseURL) fetches each dependency's jar.
+  # Any other host (a private Maven registry a pom.xml names, a private Go module's or a git
+  # dependency's repository) is refused and recorded.
   hosts:
     - api.osv.dev
     - api.deps.dev
     - repo.maven.apache.org
+    - proxy.golang.org
+    - sum.golang.org
+    - index.crates.io
+    - static.crates.io
+    - repo1.maven.org
 sandbox:
   workspace: ro
 compute:
   local: true
   machine: true
   gpu: none
-  memory_mb: 2048
+  # Its call analysis loads a Go module's whole package graph, or builds a Rust project with
+  # link-time optimisation.
+  memory_mb: 8192
 controls:
   pause: proxy-hold-and-stop
   resume: restart
   search: blocked
+  # It runs no command a task or a model chooses: only what its own call analysis starts
+  # (the pinned go, and on an osv-scanner line's request the pinned cargo and rustc), in its
+  # jail, each exec recorded.
   risky_commands: no-commands
   result_checks: by-output-kind
   approval: settings-mode
@@ -122,15 +236,16 @@ controls:
 risk:
   tier: R0
   reasons:
-    - Reads the working copy read-only and writes only its findings; calls no model and runs no command of its own (no call analysis, which would run build scripts).
-    - "Reaches only osv.dev's API, deps.dev's resolver and Maven Central (network.hosts): the names and versions of the working copy's dependencies (a private package's name among them) leave this computer for those services, as with osv-scanner run by hand."
+    - "Reads the working copy read-only and writes only its findings; calls no model. Its Go call analysis (upstream's default) runs the pinned Go's package loading over a go.mod, which runs none of the project's code; its Rust call analysis, only when an osv-scanner line asks for it and never as a check, builds a copy of the project with the pinned Rust, which runs the project's build scripts in the jail."
+    - "Reaches only osv.dev's API, deps.dev's resolver and Maven Central, and for its call analysis Go's module proxy and checksum database and crates.io (network.hosts): the names and versions of the working copy's dependencies (a private package's name among them) leave this computer for those services, as with osv-scanner run by hand."
     - "Its findings are osv.dev's data at the time of the run, not a pinned snapshot: the same working copy can give different findings on another day."
 tests:
   offline: [tests/entries/test_scanner_entries.py]
 # Its own steps, from OSV-Scanner's source scan (cmd/osv-scanner/scan/source/command.go;
 # pkg/osvscanner/osvscanner.go: DoScan; pkg/osvscanner/scan.go: getPlugins, scan; internal/
-# scalibrplugin/presets.go), as this adapter runs it (runner.py: scan source -r, its own empty
-# settings, the online OSV.dev database, no call analysis, no lockfiles is not an error,
+# scalibrplugin/presets.go; internal/sourceanalysis: Run, goAnalysis, rustAnalysis), as this
+# adapter runs it (runner.py: scan source -r, the online OSV.dev database, its call analysis
+# as upstream's defaults have it or as an osv-scanner line asks, no lockfiles is not an error,
 # SARIF). No model; no rounds.
 graph:
   rows:
@@ -160,6 +275,16 @@ graph:
           label: OSV.dev lookup
           note: Online
           does: Looks up each package version in the OSV vulnerability database.
+    - id: analyse
+      label: Analyse
+      steps:
+        - id: calls
+          kind: check
+          label: Call analysis
+          note: Go; Rust if asked
+          when: When it finds a go.mod (Go), or a Cargo.lock and an osv-scanner line asks for Rust.
+          when_tag: If Go or asked
+          does: Marks each vulnerability whose code the project calls, from govulncheck over the Go module or a release build of the Rust project.
     - id: write
       label: Write
       steps:
@@ -172,4 +297,6 @@ graph:
     - {from: find, to: deps}
     - {from: find, to: osv}
     - {from: deps, to: osv}
+    - {from: osv, to: calls}
     - {from: osv, to: findings}
+    - {from: calls, to: findings}

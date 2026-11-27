@@ -5,22 +5,36 @@
 # Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.run,
 #   adapters/ocrmypdf_adapter/runner.py, tests/entries/test_ocrmypdf_adapter.py.
 #
-# Installed: its dependencies as hash-locked wheels (pikepdf, pypdfium2 to draw its pages, so
-# no Ghostscript is needed, and the rest); Tesseract 5.5.0 and its libraries (libtesseract5,
-# Leptonica 1.86) as Ubuntu 26.04's own packages, each by its archive's sha256, unpacked (no
-# script run); the language data from tesseract-ocr/tessdata_fast at a pinned commit:
-# English, and the script and orientation data for rotating pages. Tesseract's other
-# libraries (libarchive, Cairo, Pango, ICU) are the system's. PDF/A on request, through
-# OCRmyPDF's own internal backend (pikepdf repairs, declares and validates it); Ghostscript
-# (AGPL-3.0) is not installed, so a file that needs its colour conversion or font embedding to
-# become PDF/A fails plainly instead.
+# Installed: its dependencies as hash-locked wheels (pikepdf, pypdfium2 to draw its pages, and
+# the rest, with its rapidocr and heic extras: RapidOCR on ONNX Runtime, an OCR engine a task
+# may pick instead of Tesseract, and pillow-heif for HEIC/HEIF photos); Tesseract 5.5.0 and
+# its libraries (libtesseract5, Leptonica 1.86) as Ubuntu 26.04's own packages, each by its
+# archive's sha256, unpacked (no script run); the language data from
+# tesseract-ocr/tessdata_fast at a pinned commit: English, the script and orientation data
+# for rotating pages and 16 more languages, with every other language and script that
+# commit has (145 more) fetched the first time a task asks for one (install.optional_data).
+# Tesseract's other libraries (libarchive, Cairo, Pango, ICU) are the system's.
+# The helper programs it runs for its optional steps, each Ubuntu 26.04's own package of the
+# version that release ships (security updates included), unpacked into tools/ the same way:
+# unpaper 7.0 (--clean, --clean-final; GPL-2.0; it uses the system's FFmpeg 8 libraries,
+# libavcodec62, libavformat62 and libavutil60), jbig2enc 0.30 (JBIG2 at --optimize 2 and 3;
+# Apache-2.0), pngquant 2.18 with libimagequant 4.4 (--optimize 2 and 3; GPL-3.0-or-later)
+# and Ghostscript 10.06 (gs, with its libgs, its resources and the URW base 35 fonts;
+# AGPL-3.0-or-later, the fonts AGPL-3.0 with a font exception; libijs MIT, jbig2dec
+# AGPL-3.0, libidn LGPL-3.0/GPL-2.0, libpaper GPL-3.0). Each is the distribution's
+# unmodified program, run as a separate program, never linked into Haskap. PDF/A on request
+# through OCRmyPDF's own internal backend by default (pikepdf repairs, declares and
+# validates it), as before Ghostscript was added; "ocrmypdf: --pdfa-backend auto" (or
+# ghostscript, or a Ghostscript-only option) uses Ghostscript as upstream does, and
+# "--rasterizer ghostscript" draws pages with it.
 schema: 1
 id: ocrmypdf
 name: OCRmyPDF
 summary: >-
   Makes a scanned PDF searchable: it reads each page with the Tesseract OCR engine and adds
   an invisible text layer, so the PDF can be searched and copied from, and writes the text.
-  No model; English by default, 16 more languages on request.
+  No model; English by default, 16 more languages installed and every other Tesseract
+  language fetched on request.
 outcome: Make a scanned PDF searchable
 kind: own-client
 shelf: docs
@@ -41,23 +55,148 @@ install:
   method: release
   release:
     linux-x64:
-      url: https://archive.ubuntu.com/ubuntu/pool/universe/t/tesseract/tesseract-ocr_5.5.0-1build1_amd64.deb
+      url: https://launchpadlibrarian.net/835080542/tesseract-ocr_5.5.0-1build1_amd64.deb
       sha256: b3c3dc68fdc96ddad655f523194bc2a84c243648cffb9dc6a734877acc31ede8
       unpack: deb
       to: tesseract
       size: 331084
   extra:
     linux-x64:
-      - url: https://archive.ubuntu.com/ubuntu/pool/universe/t/tesseract/libtesseract5_5.5.0-1build1_amd64.deb
+      - url: https://launchpadlibrarian.net/835080540/libtesseract5_5.5.0-1build1_amd64.deb
         sha256: 67a4c0589b2178ea82db69cb83d0fdcee21f3e509b52819fcc359d8461555d6d
         unpack: deb
         to: tesseract
         size: 1382526
-      - url: https://archive.ubuntu.com/ubuntu/pool/universe/l/leptonlib/libleptonica6_1.86.0-1_amd64.deb
+      - url: https://launchpadlibrarian.net/834744044/libleptonica6_1.86.0-1_amd64.deb
         sha256: 02cf6d56ec1b2b906a4039e93119ba04a56098efb775ca7c5791528a41ec43f0
         unpack: deb
         to: tesseract
         size: 1158536
+      # Its optional helper programs, Ubuntu 26.04's own packages from its archive (the ones its
+      # release and its security updates publish), by the sha256 and size Launchpad records for
+      # each, into tools/ (only the program and library folders: no maintainer script, no link
+      # out to /etc or /var).
+      # unpaper 7.0.0 (GPL-2.0), for --clean and --clean-final; it links the system's FFmpeg 8
+      # libraries (libavcodec62, libavformat62, libavutil60).
+      - url: https://launchpadlibrarian.net/840389906/unpaper_7.0.0-5build1_amd64.deb
+        sha256: 5fba7c3eda2854c3c6d73b069dcc2b6300814ec826d1ece98c2d9c7df2132ec3
+        unpack: deb
+        to: tools
+        only: [usr/bin]
+        size: 206072
+      # jbig2enc 0.30 (Apache-2.0), JBIG2 for --optimize 2 and 3; its library beside it, with the
+      # Leptonica above.
+      - url: https://launchpadlibrarian.net/845897160/jbig2_0.30-2_amd64.deb
+        sha256: a09a3ef75b0c4c7ab411cf70cc0b949de9918a1693c95aa5bbaec2c0883805e6
+        unpack: deb
+        to: tools
+        only: [usr/bin]
+        size: 9636
+      - url: https://launchpadlibrarian.net/845897161/libjbig2enc0t64_0.30-2_amd64.deb
+        sha256: aad17fa0a75531aa28a395672d11e32fa863c0b9392bfa048b2892fddc4ef178
+        unpack: deb
+        to: tools
+        only: [usr/lib]
+        size: 34292
+      # pngquant 2.18.0 and libimagequant 4.4.1 (GPL-3.0-or-later), for --optimize 2 and 3.
+      - url: https://launchpadlibrarian.net/838213026/pngquant_2.18.0-1build3_amd64.deb
+        sha256: 3b577cfe2bb7cc9d5986a8d0bd5cda44fb5085cb46f0cf57022a8cec1f65477b
+        unpack: deb
+        to: tools
+        only: [usr/bin]
+        size: 20064
+      - url: https://launchpadlibrarian.net/837512438/libimagequant0_4.4.1-1_amd64.deb
+        sha256: da65f428985ce4cf9ee3cd4f845749812f006909ba6c130bd6c9fa7d1d491988
+        unpack: deb
+        to: tools
+        only: [usr/lib]
+        size: 264352
+      # Ghostscript 10.06.0 with Ubuntu's security fixes (10.06.0~dfsg-3ubuntu1.2;
+      # AGPL-3.0-or-later: Artifex's unmodified program run as a separate program, its source at
+      # https://launchpad.net/ubuntu/+source/ghostscript), for PDF/A through Ghostscript and
+      # --rasterizer ghostscript: gs, libgs, its resources (all but Resource/CMap, a link Ubuntu
+      # points at /var/lib/ghostscript), its ICC profiles, the URW base 35 fonts its resources
+      # name (AGPL-3.0 with a font exception), and the libraries libgs needs that a desktop may
+      # lack: libijs (MIT), jbig2dec (AGPL-3.0), libidn (LGPL-3.0 or GPL-2.0), libpaper
+      # (GPL-3.0). Its other libraries (FreeType, fontconfig, libtiff, libjpeg, OpenJPEG, CUPS,
+      # X11) are the system's. runner.py gives gs its folders through GS_LIB and GS_OPTIONS, and
+      # makes in the run's scratch what Ubuntu's maintainer scripts would make in
+      # /var/lib/ghostscript (its CMap folder of links, its Fontmap and cidfmap).
+      - url: https://launchpadlibrarian.net/881878389/ghostscript_10.06.0~dfsg-3ubuntu1.2_amd64.deb
+        sha256: 072bd72e537233d3e813388879729088eac87dd9d73f8f360008193781268907
+        unpack: deb
+        to: tools
+        only: [usr/bin]
+        size: 43158
+      - url: https://launchpadlibrarian.net/881878391/libgs10_10.06.0~dfsg-3ubuntu1.2_amd64.deb
+        sha256: 99555ef09e8755218f873d3345fd246dc2bda662fb2df9995a391ef04454c8ff
+        unpack: deb
+        to: tools
+        only: [usr/lib]
+        size: 4399864
+      - url: https://launchpadlibrarian.net/881878386/libgs10-common_10.06.0~dfsg-3ubuntu1.2_all.deb
+        sha256: d1ad70aec64bbf2ee82c9f34938ee1976cc41fe6b64121ea93208cce91cb3545
+        unpack: deb
+        to: tools
+        only:
+          - usr/share/ghostscript/10.06.0/lib
+          - usr/share/ghostscript/10.06.0/iccprofiles
+          - usr/share/ghostscript/10.06.0/Resource/CIDFSubst
+          - usr/share/ghostscript/10.06.0/Resource/CIDFont
+          - usr/share/ghostscript/10.06.0/Resource/ColorSpace
+          - usr/share/ghostscript/10.06.0/Resource/Decoding
+          - usr/share/ghostscript/10.06.0/Resource/Encoding
+          - usr/share/ghostscript/10.06.0/Resource/Font
+          - usr/share/ghostscript/10.06.0/Resource/IdiomSet
+          - usr/share/ghostscript/10.06.0/Resource/Init
+          - usr/share/ghostscript/10.06.0/Resource/SubstCID
+        size: 492196
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/g/ghostscript/libgs-common_10.06.0~dfsg-3ubuntu1.2_all.deb
+        sha256: 148b71130b724512a693409707d69c63ec5711665364ef61f4468a01b0a73619
+        unpack: deb
+        to: tools
+        only: [usr/share/color]
+        size: 170076
+      - url: https://launchpadlibrarian.net/834739945/fonts-urw-base35_20200910-8build1_all.deb
+        sha256: be59254289c670d5c6580ce381995292aa05c9dd4bc5fa65b9dbaa527b55adda
+        unpack: deb
+        to: tools
+        only: [usr/share/fonts, etc/ghostscript/fontmap.d]
+        size: 10937814
+      # poppler-data 0.4.12 (Adobe's CMaps, BSD-3-Clause), the CMaps libgs depends on: Ghostscript
+      # reads a CMap (Identity-H, the one OCRmyPDF's own text layer is written with, or a CJK one)
+      # by its name, so without them it drops that text layer from the PDF/A it writes. With
+      # its CJK font map entries (etc/ghostscript/cidfmap.d).
+      - url: https://launchpadlibrarian.net/834773417/poppler-data_0.4.12-1build1_all.deb
+        sha256: 6d2d873d2a77a76ea2a156c15a5ae798fe3711d8736cd2ff3872f53d57567e0e
+        unpack: deb
+        to: tools
+        only: [usr/share/poppler/cMap, etc/ghostscript/cidfmap.d]
+        size: 2000170
+      - url: https://launchpadlibrarian.net/827212764/libijs-0.35_0.35-16_amd64.deb
+        sha256: 9f65ccd8b1afde140286b2890064bb1119afabc5aead01ed0aa741134ee8cc94
+        unpack: deb
+        to: tools
+        only: [usr/lib]
+        size: 15582
+      - url: https://launchpadlibrarian.net/869173839/libjbig2dec0_0.20-1ubuntu0.26.04.1_amd64.deb
+        sha256: 5c95617786982adc08f0991900400802b4e7037dda3e2f3a6bc9d0a6c6f04841
+        unpack: deb
+        to: tools
+        only: [usr/lib]
+        size: 63576
+      - url: https://launchpadlibrarian.net/867956581/libidn12_1.43-2ubuntu0.26.04.1_amd64.deb
+        sha256: 93f52978f16f850f0a27891d373304f41a0aa986f82921b3267224b26fdcc2f5
+        unpack: deb
+        to: tools
+        only: [usr/lib]
+        size: 57800
+      - url: https://launchpadlibrarian.net/854818761/libpaper2_2.2.5-0.3maysync1_amd64.deb
+        sha256: e667f3a89b8237f15f43bc837f1f6606fdf5164a7670338573a4dc16a04c0fb4
+        unpack: deb
+        to: tools
+        only: [usr/lib]
+        size: 17218
   program: tesseract/usr/bin/tesseract
   data:
     # tesseract-ocr/tessdata_fast at 87416418 (Apache-2.0): English, and orientation and
@@ -156,7 +295,801 @@ install:
       unpack: file
       to: tesseract/usr/share/tesseract-ocr/5/tessdata/hin.traineddata
       size: 1122751
-  # Its dependencies (requirements.in says which and how): 29 wheels on Haskap's Python 3.12.
+  # Fetched the first time a task asks for one, each into Haskap's data store, checked against
+  # its sha256 and size (install.optional_data), and given to Tesseract beside the installed
+  # ones (runner.py: a tessdata folder of links in the run's scratch):
+  # - every other language and script tessdata_fast has at the same commit (Apache-2.0), 145
+  #   sets named tessdata-<its code> (script/Latin: tessdata-script-Latin), for a task's
+  #   "language:" line;
+  # - for the RapidOCR engine ("engine: rapidocr"), whose wheel bundles its PP-OCRv6 detection
+  #   and multilingual recognition models (Chinese, Japanese, English and about fifty Latin-script
+  #   languages): the page orientation model OCRmyPDF pins in its source (PaddlePaddle's
+  #   PP-LCNet_x1_0_doc_ori, Apache-2.0, at its Hugging Face revision), and the other
+  #   recognition models its plugin picks for a language (rapidocr_ocr.py _OTHER_LANGUAGES), at
+  #   the paths and sha256 RapidOCR 3.10.0's own default_models.yaml pins (RapidAI/RapidOCR on
+  #   ModelScope, tag v3.10.0; Apache-2.0).
+  optional_data:
+    tessdata-afr:
+      why: "Tesseract's afr language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/afr.traineddata,
+           sha256: 126d480bfae95be2a911ed4916465e27bde75fea2da631e21b96762e5f239646, size: 2652786, unpack: file, to: afr.traineddata}
+    tessdata-amh:
+      why: "Tesseract's amh language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/amh.traineddata,
+           sha256: 3ec3311833a108e07d58a1152b00c0cf1848752e4f85769d46e8ca2b718a2ccc, size: 5470094, unpack: file, to: amh.traineddata}
+    tessdata-asm:
+      why: "Tesseract's asm language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/asm.traineddata,
+           sha256: 299c7f6135ac72ca4820d4c39e3cf65b32b24127fc78c4938d11153adbb9fa77, size: 2045427, unpack: file, to: asm.traineddata}
+    tessdata-aze:
+      why: "Tesseract's aze language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/aze.traineddata,
+           sha256: a365310848aecb739f19369cb3831d4660fcd9345d798e91a3042455f9ccc9f0, size: 3524799, unpack: file, to: aze.traineddata}
+    tessdata-aze_cyrl:
+      why: "Tesseract's aze_cyrl language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/aze_cyrl.traineddata,
+           sha256: 2e96ab67817819e14a3a2d6250261130457c8e78dde3077841ab391fe003551c, size: 1943672, unpack: file, to: aze_cyrl.traineddata}
+    tessdata-bel:
+      why: "Tesseract's bel language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/bel.traineddata,
+           sha256: 9c6668a0b202f3dcfe074b64620d108e1902ca7498a40b5a11b4a3da6112d58f, size: 3692098, unpack: file, to: bel.traineddata}
+    tessdata-ben:
+      why: "Tesseract's ben language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/ben.traineddata,
+           sha256: 31163084c279aaebd376216f0c3d5c17ad4b5fee8db49dae79c20000b5de5964, size: 855841, unpack: file, to: ben.traineddata}
+    tessdata-bod:
+      why: "Tesseract's bod language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/bod.traineddata,
+           sha256: 1aab1db8dae337dfc8fa0f94a1c137c47e4c7857c3e6b30093ec726cef912a0b, size: 1966440, unpack: file, to: bod.traineddata}
+    tessdata-bos:
+      why: "Tesseract's bos language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/bos.traineddata,
+           sha256: 6cc8cc87cf1afbfa6a41febb725dbadb14bed96a46685906440a6eb8a7892f04, size: 2498242, unpack: file, to: bos.traineddata}
+    tessdata-bre:
+      why: "Tesseract's bre language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/bre.traineddata,
+           sha256: db8b31f76b986d63b82dfff9e84e252bf5f7dc53d9128167aaab18b3ec96dd49, size: 6335007, unpack: file, to: bre.traineddata}
+    tessdata-bul:
+      why: "Tesseract's bul language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/bul.traineddata,
+           sha256: aebc9b0fcc8cfaf8a9f38a02bb7b85052bd850744696a2c11cf0081820e5b21e, size: 1675212, unpack: file, to: bul.traineddata}
+    tessdata-cat:
+      why: "Tesseract's cat language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/cat.traineddata,
+           sha256: 250db73cd5b380d2798581295dc12f20d0828cdb335a65d833d12dfdbf57117d, size: 1146012, unpack: file, to: cat.traineddata}
+    tessdata-ceb:
+      why: "Tesseract's ceb language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/ceb.traineddata,
+           sha256: 346a39de801495c93ece6656d018d7d19d298af7db42d82ebae99dfe8ee14961, size: 716214, unpack: file, to: ceb.traineddata}
+    tessdata-ces:
+      why: "Tesseract's ces language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/ces.traineddata,
+           sha256: 934bcaf97ef3348413263331131c9fa7f55f30db333c711929c124fb635f7e1b, size: 3795684, unpack: file, to: ces.traineddata}
+    tessdata-chi_sim_vert:
+      why: "Tesseract's chi_sim_vert language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/chi_sim_vert.traineddata,
+           sha256: 20590de84725bab69cde93bd6e8ed360a13cc5421a7e7364ddeb93e9af53d6da, size: 1927902, unpack: file, to: chi_sim_vert.traineddata}
+    tessdata-chi_tra_vert:
+      why: "Tesseract's chi_tra_vert language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/chi_tra_vert.traineddata,
+           sha256: 1df02a4b210e5c217b783819538b63e9dfe6904e2b5e53b62664f1b9f7a989d0, size: 1824756, unpack: file, to: chi_tra_vert.traineddata}
+    tessdata-chr:
+      why: "Tesseract's chr language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/chr.traineddata,
+           sha256: a4da60d844ebb9dbaeb8843a92290083c1fd275b167fc9c9686d790ccd311fab, size: 374944, unpack: file, to: chr.traineddata}
+    tessdata-cos:
+      why: "Tesseract's cos language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/cos.traineddata,
+           sha256: 018952d1b4b3d4fd6ee5ebbacf90603c9cef6221951359937c274fe1f190f8d3, size: 2299099, unpack: file, to: cos.traineddata}
+    tessdata-cym:
+      why: "Tesseract's cym language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/cym.traineddata,
+           sha256: 7f6ee3374749645a7c92dfe773f5c3d6492194d371712ecfd775edc53c363fb4, size: 2208919, unpack: file, to: cym.traineddata}
+    tessdata-dan:
+      why: "Tesseract's dan language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/dan.traineddata,
+           sha256: acb1fd074487a31d1294fcdfd7d7c673467ffd8aeacb2ccd61ebcbf04eb4e2fa, size: 2580059, unpack: file, to: dan.traineddata}
+    tessdata-deu_latf:
+      why: "Tesseract's deu_latf language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/deu_latf.traineddata,
+           sha256: 7cd1b541e9d3884b9546a7d292c4f349cdb45ff646b4b43166dfc5099a8ad1a1, size: 6423052, unpack: file, to: deu_latf.traineddata}
+    tessdata-div:
+      why: "Tesseract's div language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/div.traineddata,
+           sha256: 06051412588963b34b663cc59a468dbf10753329f015ccd574ee711e8c6b84c3, size: 1774535, unpack: file, to: div.traineddata}
+    tessdata-dzo:
+      why: "Tesseract's dzo language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/dzo.traineddata,
+           sha256: 364d244fad3f8d4438c9f7ee7642b9b876a4620cf76c0115619b979d6bfef1fa, size: 449596, unpack: file, to: dzo.traineddata}
+    tessdata-ell:
+      why: "Tesseract's ell language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/ell.traineddata,
+           sha256: 4fba8a0b461038d51f1c20d043d4f2ac38c4e778f1b90830847f7bd8fa3ba726, size: 1419514, unpack: file, to: ell.traineddata}
+    tessdata-enm:
+      why: "Tesseract's enm language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/enm.traineddata,
+           sha256: d312ab5aafc9f99a78082c75e035b0873d2da6cb6d95cde03e219c1b26750034, size: 3101551, unpack: file, to: enm.traineddata}
+    tessdata-epo:
+      why: "Tesseract's epo language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/epo.traineddata,
+           sha256: 71181a6a07af3812aeedfa1aa993623424f4b8a6aac3e271b36ec11774e674d9, size: 4728393, unpack: file, to: epo.traineddata}
+    tessdata-equ:
+      why: "Tesseract's equ language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/equ.traineddata,
+           sha256: 8f660323d8a7b7a0e8d2fae1a3439e6e470222bfbb990b2ab7fe9e1fb4791c0b, size: 2251950, unpack: file, to: equ.traineddata}
+    tessdata-est:
+      why: "Tesseract's est language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/est.traineddata,
+           sha256: 515d4a773682b286369511e83fe412bcff16a92a886f99c761c1d760a7e30456, size: 4458101, unpack: file, to: est.traineddata}
+    tessdata-eus:
+      why: "Tesseract's eus language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/eus.traineddata,
+           sha256: 40e7418296c355d9fd9ca843d115c51e740089e576e887443e61704823cd6624, size: 5175921, unpack: file, to: eus.traineddata}
+    tessdata-fao:
+      why: "Tesseract's fao language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/fao.traineddata,
+           sha256: 0ed46203c283c952b7de0530d1c6e6ac9a25a79773fb89cadd149275ffea9a80, size: 3439772, unpack: file, to: fao.traineddata}
+    tessdata-fas:
+      why: "Tesseract's fas language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/fas.traineddata,
+           sha256: db1c0a91208aff00d3cf1ed2c1d23f76419afd5f024688b4f71adc3f2ce4a505, size: 431500, unpack: file, to: fas.traineddata}
+    tessdata-fil:
+      why: "Tesseract's fil language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/fil.traineddata,
+           sha256: 2b17f68014ab44b88b5e2334ebcd0ce0090d9af7c6fbef6fab22e0bbd9a934dd, size: 1841715, unpack: file, to: fil.traineddata}
+    tessdata-fin:
+      why: "Tesseract's fin language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/fin.traineddata,
+           sha256: 61a04cd62b507c3d9ae0e1cda399e6715ebf49dea9df47897c8acdcd3bd3e13c, size: 7865732, unpack: file, to: fin.traineddata}
+    tessdata-frk:
+      why: "Tesseract's frk language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/frk.traineddata,
+           sha256: c10cde70e87aa83d0996c0ffdf6afe1e5ba9938b8f78a4f78e879e78da147ae9, size: 20, unpack: file, to: frk.traineddata}
+    tessdata-frm:
+      why: "Tesseract's frm language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/frm.traineddata,
+           sha256: 3fe6eed7108136a85dbbf53baf23d9fb435afe1262323f5fba7711b6c6048728, size: 2024948, unpack: file, to: frm.traineddata}
+    tessdata-fry:
+      why: "Tesseract's fry language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/fry.traineddata,
+           sha256: 7c9dbc47ef3848e33b623d1b927dd4d998ed39ff750fbc0f14aeb0f627b5da15, size: 1906018, unpack: file, to: fry.traineddata}
+    tessdata-gla:
+      why: "Tesseract's gla language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/gla.traineddata,
+           sha256: cb7b206d9f56b601d1666683ea8a516c8bb9c04362dbb874fc9665b339b72adf, size: 3068307, unpack: file, to: gla.traineddata}
+    tessdata-gle:
+      why: "Tesseract's gle language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/gle.traineddata,
+           sha256: 2fe9ba6119aac7e2a20d6cfb69ed91afe9520f41bc7e3a903f84280f2663858d, size: 1181824, unpack: file, to: gle.traineddata}
+    tessdata-glg:
+      why: "Tesseract's glg language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/glg.traineddata,
+           sha256: 7947619c5544d86849f563bd737ad90dbea9f5319fbd838c4747a7a1cd40b260, size: 2554555, unpack: file, to: glg.traineddata}
+    tessdata-grc:
+      why: "Tesseract's grc language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/grc.traineddata,
+           sha256: 57b735557eeb67503803cf9f99786dd0b62417931352601952a0b1a23b6c4759, size: 2246328, unpack: file, to: grc.traineddata}
+    tessdata-guj:
+      why: "Tesseract's guj language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/guj.traineddata,
+           sha256: fa69658614b4946a9afae8853d67e0689838803dfa3d12c2e35ec53ee6f8df34, size: 1418394, unpack: file, to: guj.traineddata}
+    tessdata-hat:
+      why: "Tesseract's hat language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/hat.traineddata,
+           sha256: 842e489a0e0eb12c72b5cb12e9e6624aae5928de1d097d76445474c263ce8b5a, size: 1976902, unpack: file, to: hat.traineddata}
+    tessdata-heb:
+      why: "Tesseract's heb language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/heb.traineddata,
+           sha256: 11f9e43ab227f786352a50f75c94c2e9906f1baba86d93276da19da7ce0904db, size: 961404, unpack: file, to: heb.traineddata}
+    tessdata-hrv:
+      why: "Tesseract's hrv language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/hrv.traineddata,
+           sha256: 9e515d9832ce259dbab550b1cc6b998f8b929faf2edacaaca981b05adb130571, size: 4103348, unpack: file, to: hrv.traineddata}
+    tessdata-hun:
+      why: "Tesseract's hun language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/hun.traineddata,
+           sha256: 35067e7cfe102dcdc953f9a758fdfaa6296b17a1ee6d874ee780fa306430b9fb, size: 5296273, unpack: file, to: hun.traineddata}
+    tessdata-hye:
+      why: "Tesseract's hye language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/hye.traineddata,
+           sha256: b701d0d95799a716143dedb0197504e56f27a1bb133d6607ff5778c6988cb67c, size: 3463717, unpack: file, to: hye.traineddata}
+    tessdata-iku:
+      why: "Tesseract's iku language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/iku.traineddata,
+           sha256: 81ef16ee0fa0a3548c8a2d1ff10786e3278b6720e51cefd9a81a506f52660223, size: 2802266, unpack: file, to: iku.traineddata}
+    tessdata-ind:
+      why: "Tesseract's ind language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/ind.traineddata,
+           sha256: 69786901da87ab8766c1ea7fbb10b28f2110c14da3f6c8f2735df131fba95d88, size: 1122661, unpack: file, to: ind.traineddata}
+    tessdata-isl:
+      why: "Tesseract's isl language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/isl.traineddata,
+           sha256: 5ec828c363f3f0062c3caf08216677cf5f3c0c981b05fab445123a16b98f10a9, size: 2278973, unpack: file, to: isl.traineddata}
+    tessdata-ita_old:
+      why: "Tesseract's ita_old language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/ita_old.traineddata,
+           sha256: ee85de25acf70d5eeefdb3012424814a18ab368183099cc2c3f2fe2d3dce3b02, size: 3286123, unpack: file, to: ita_old.traineddata}
+    tessdata-jav:
+      why: "Tesseract's jav language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/jav.traineddata,
+           sha256: 46107b6bed3bf2d9617e5e192e52524e368242543fead1a7175c363dddd400f2, size: 2982741, unpack: file, to: jav.traineddata}
+    tessdata-jpn_vert:
+      why: "Tesseract's jpn_vert language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/jpn_vert.traineddata,
+           sha256: bf1e2640954691797e2dc14f38533e601b59ee37958698ae0f0b81dc6f09c71b, size: 3037480, unpack: file, to: jpn_vert.traineddata}
+    tessdata-kan:
+      why: "Tesseract's kan language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/kan.traineddata,
+           sha256: bd31e6b6ae93271e3bcf5383d306d8eefbb91542937cd6d735a5930c970e61d8, size: 3608331, unpack: file, to: kan.traineddata}
+    tessdata-kat:
+      why: "Tesseract's kat language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/kat.traineddata,
+           sha256: 557abb6f1c68bc1b286f1bdd00bb6b82f85a427a91899807dab6c2f6c7986731, size: 2524769, unpack: file, to: kat.traineddata}
+    tessdata-kat_old:
+      why: "Tesseract's kat_old language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/kat_old.traineddata,
+           sha256: 7b77290303d5d88db6adc5b679d1eb876e3c62f64c8999e919bcb4608af379bc, size: 423167, unpack: file, to: kat_old.traineddata}
+    tessdata-kaz:
+      why: "Tesseract's kaz language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/kaz.traineddata,
+           sha256: fcc01eed3815a42b9c6321c4c9d3606f39b166cbf95ade98b7d8d12063eae53d, size: 4734644, unpack: file, to: kaz.traineddata}
+    tessdata-khm:
+      why: "Tesseract's khm language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/khm.traineddata,
+           sha256: 47f110575341b322052f3becbefee61a3ecf1ef549352b5d4d33d28afe30d099, size: 1446926, unpack: file, to: khm.traineddata}
+    tessdata-kir:
+      why: "Tesseract's kir language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/kir.traineddata,
+           sha256: 9777956300900b528d26932cf80693f95e75143433fb851d567194bcc38a31ae, size: 9928497, unpack: file, to: kir.traineddata}
+    tessdata-kmr:
+      why: "Tesseract's kmr language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/kmr.traineddata,
+           sha256: a3ef2daa828399ca8d6ae69edfa21ed21aa5abb3f868e2024d3235406312e7b6, size: 3568615, unpack: file, to: kmr.traineddata}
+    tessdata-kor_vert:
+      why: "Tesseract's kor_vert language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/kor_vert.traineddata,
+           sha256: c28f19dee36927baba5215fb793a3c00fff3ef2cfbcaa100122401d8f4374869, size: 1113715, unpack: file, to: kor_vert.traineddata}
+    tessdata-lao:
+      why: "Tesseract's lao language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/lao.traineddata,
+           sha256: 20124962e93e68121e02c49a949d1f9df5db87dd62e5e4aa578362ca532444f8, size: 6386744, unpack: file, to: lao.traineddata}
+    tessdata-lat:
+      why: "Tesseract's lat language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/lat.traineddata,
+           sha256: 3859d8ba60404f4b79830622625bbc76fb4ee2808eac1ad360ffa77f0a533328, size: 3187463, unpack: file, to: lat.traineddata}
+    tessdata-lav:
+      why: "Tesseract's lav language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/lav.traineddata,
+           sha256: 7d9eaf22254b381f18b806cd6cb647862a397a7221adbce3e22cc421793a8847, size: 2717247, unpack: file, to: lav.traineddata}
+    tessdata-lit:
+      why: "Tesseract's lit language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/lit.traineddata,
+           sha256: 1e383df5b055583bc01cb5764ecdf74c540753f2cb3f8205e7105361da4bc989, size: 3154896, unpack: file, to: lit.traineddata}
+    tessdata-ltz:
+      why: "Tesseract's ltz language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/ltz.traineddata,
+           sha256: 5516a78efa30c050da7eb0727fec3de59670c19735c00678a67fdad98e4b3ec1, size: 2606426, unpack: file, to: ltz.traineddata}
+    tessdata-mal:
+      why: "Tesseract's mal language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/mal.traineddata,
+           sha256: bd05cbf1b197e7810d2903419aedb06f9ef77bfedf50b358673c1d18d707cdb4, size: 5275996, unpack: file, to: mal.traineddata}
+    tessdata-mar:
+      why: "Tesseract's mar language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/mar.traineddata,
+           sha256: 0ba3f2d116972e72fe9e176bc84c38e81dfb6670f4ed1f7f6c8e16a27da7cb61, size: 2118233, unpack: file, to: mar.traineddata}
+    tessdata-mkd:
+      why: "Tesseract's mkd language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/mkd.traineddata,
+           sha256: 58622bf154830fa62103359938564aeb8112b929759e22a48224f3ecfaac34c6, size: 1600188, unpack: file, to: mkd.traineddata}
+    tessdata-mlt:
+      why: "Tesseract's mlt language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/mlt.traineddata,
+           sha256: 3040b443d5d49e4183da0eaaf58d1033c3a616153d35d2342a56777f9bbb31c7, size: 2308796, unpack: file, to: mlt.traineddata}
+    tessdata-mon:
+      why: "Tesseract's mon language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/mon.traineddata,
+           sha256: a151a3806d61ac43619cd383896d551ba5c3b07388ffec6fc83c8c604d677570, size: 2137042, unpack: file, to: mon.traineddata}
+    tessdata-mri:
+      why: "Tesseract's mri language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/mri.traineddata,
+           sha256: 8552be985e8fa0210d6d815d736151d645089b590a56f2d92391fb864e8bf9c9, size: 862973, unpack: file, to: mri.traineddata}
+    tessdata-msa:
+      why: "Tesseract's msa language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/msa.traineddata,
+           sha256: e41a3e5febfec50c90371eb1cbb17a48b10cad387900e3420b1f134c1b766cba, size: 1747801, unpack: file, to: msa.traineddata}
+    tessdata-mya:
+      why: "Tesseract's mya language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/mya.traineddata,
+           sha256: 02aa6c25cfe9e583fa7b5d4131eac948f962308983f0f397df077dea58212b03, size: 4640561, unpack: file, to: mya.traineddata}
+    tessdata-nep:
+      why: "Tesseract's nep language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/nep.traineddata,
+           sha256: 280ba9450b4f21afbf5985e0de87857b75a972577c50ef0603c141ddde4f1cb8, size: 1002911, unpack: file, to: nep.traineddata}
+    tessdata-nor:
+      why: "Tesseract's nor language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/nor.traineddata,
+           sha256: 0451eb4f8049ae78196806bf878a389a2f40f1386fe038568cf4441226ba6ef2, size: 3610079, unpack: file, to: nor.traineddata}
+    tessdata-oci:
+      why: "Tesseract's oci language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/oci.traineddata,
+           sha256: 747b9be4c5b80b4c730ce4f426a3b85060a1bb0de54cd566fcbdcb7f407940c9, size: 6322087, unpack: file, to: oci.traineddata}
+    tessdata-ori:
+      why: "Tesseract's ori language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/ori.traineddata,
+           sha256: 36f3135e61d501a3acfad41f5fe60b8e791274fff4c5375c969fdcca980cdbac, size: 1480066, unpack: file, to: ori.traineddata}
+    tessdata-pan:
+      why: "Tesseract's pan language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/pan.traineddata,
+           sha256: 1ec0907fc3534065ea9ae190c6bb7ec9e5c74fd9d2fa996aaec7407f11ad8131, size: 497721, unpack: file, to: pan.traineddata}
+    tessdata-pus:
+      why: "Tesseract's pus language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/pus.traineddata,
+           sha256: f15550bfe3a20ca781cf5afb7b2af6ee769c6521cf4bb990848e72856b484600, size: 1772087, unpack: file, to: pus.traineddata}
+    tessdata-que:
+      why: "Tesseract's que language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/que.traineddata,
+           sha256: 9a3f78b010254ae237a7ca89e65e6d0c349221e437ac1575df1877e63a76bf57, size: 5026336, unpack: file, to: que.traineddata}
+    tessdata-ron:
+      why: "Tesseract's ron language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/ron.traineddata,
+           sha256: 9adfde6b51ba4b97efd10ea37c3070fd3fc2bad7815e81f5c3c198cd96216cc9, size: 2376323, unpack: file, to: ron.traineddata}
+    tessdata-san:
+      why: "Tesseract's san language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/san.traineddata,
+           sha256: a399958921c64e7d2319369ade1e74b4db2577744ac5bfeabd16663cf743b91c, size: 12404677, unpack: file, to: san.traineddata}
+    tessdata-script-Arabic:
+      why: "Tesseract's Arabic script data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/script/Arabic.traineddata,
+           sha256: 47c262ac4e843c024df87ffa1363b77a821a843c069c71ef7650f4d2ecfea1e8, size: 9311038, unpack: file, to: script/Arabic.traineddata}
+    tessdata-script-Armenian:
+      why: "Tesseract's Armenian script data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/script/Armenian.traineddata,
+           sha256: e94e3cfcb79dc6bc24b819ce01340b690f2aabe4c5ac295545ae1bca5d7472f4, size: 7879909, unpack: file, to: script/Armenian.traineddata}
+    tessdata-script-Bengali:
+      why: "Tesseract's Bengali script data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/script/Bengali.traineddata,
+           sha256: d04c2064bd0ffcd18488c4048d40d88ab056185f3462c2337b52f9e6c51158e5, size: 5712242, unpack: file, to: script/Bengali.traineddata}
+    tessdata-script-Canadian_Aboriginal:
+      why: "Tesseract's Canadian_Aboriginal script data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/script/Canadian_Aboriginal.traineddata,
+           sha256: ec11e31e65541a2040982ee8a08514278f850127908df71553f0958cd02609f8, size: 7180795, unpack: file, to: script/Canadian_Aboriginal.traineddata}
+    tessdata-script-Cherokee:
+      why: "Tesseract's Cherokee script data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/script/Cherokee.traineddata,
+           sha256: 76df30145426bde13c7ab07a2cb9a27b415a7d703472424801b35c3c3da3aab7, size: 4231619, unpack: file, to: script/Cherokee.traineddata}
+    tessdata-script-Cyrillic:
+      why: "Tesseract's Cyrillic script data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/script/Cyrillic.traineddata,
+           sha256: a80325ebb1c7aa2dca5002ec05b15052a51dcb2e9e65373c264a3df7ac284358, size: 29252466, unpack: file, to: script/Cyrillic.traineddata}
+    tessdata-script-Devanagari:
+      why: "Tesseract's Devanagari script data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/script/Devanagari.traineddata,
+           sha256: 3bbb87c1de2a6a2ef0a97dc041e6eea2723a1c22d638f5e38157a5cd441c12b7, size: 17943870, unpack: file, to: script/Devanagari.traineddata}
+    tessdata-script-Ethiopic:
+      why: "Tesseract's Ethiopic script data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/script/Ethiopic.traineddata,
+           sha256: 4856c53285f9dd28dd130228316cdd506a5172505c99f367d63d84e6467c15f4, size: 9074416, unpack: file, to: script/Ethiopic.traineddata}
+    tessdata-script-Fraktur:
+      why: "Tesseract's Fraktur script data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/script/Fraktur.traineddata,
+           sha256: ac985c3020e42986f8a19e07f1c1b501d47ed7d8e96de69f685bb907aa8db55c, size: 10915632, unpack: file, to: script/Fraktur.traineddata}
+    tessdata-script-Georgian:
+      why: "Tesseract's Georgian script data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/script/Georgian.traineddata,
+           sha256: 8da5cc7e2af2c8da04d126ab1f2604904305e548bc3fc20d3c0bae6d519ca013, size: 6949865, unpack: file, to: script/Georgian.traineddata}
+    tessdata-script-Greek:
+      why: "Tesseract's Greek script data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/script/Greek.traineddata,
+           sha256: 52e201e4a22336d89ee202b579aca04f15ffd6e5e6af1fe164498f2c7de898e6, size: 3041556, unpack: file, to: script/Greek.traineddata}
+    tessdata-script-Gujarati:
+      why: "Tesseract's Gujarati script data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/script/Gujarati.traineddata,
+           sha256: 94643022c1dc06a6b1a96f7dbc3bcc77f455b38e6843cc115a4c9c460b0b32aa, size: 5017100, unpack: file, to: script/Gujarati.traineddata}
+    tessdata-script-Gurmukhi:
+      why: "Tesseract's Gurmukhi script data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/script/Gurmukhi.traineddata,
+           sha256: 34c36da0fc59198f009ebbe8646708255fa3ca2553e62645a7b584cbceca8b24, size: 4213597, unpack: file, to: script/Gurmukhi.traineddata}
+    tessdata-script-HanS:
+      why: "Tesseract's HanS script data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/script/HanS.traineddata,
+           sha256: d03c250faaa48015bfde2213f3d7d5bda82bcee93422fceac5906a32073d9152, size: 5972903, unpack: file, to: script/HanS.traineddata}
+    tessdata-script-HanS_vert:
+      why: "Tesseract's HanS_vert script data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/script/HanS_vert.traineddata,
+           sha256: b555a9a60c88e5e27ddd34541d055200c05492d1f184732518a721faf1db979b, size: 5429738, unpack: file, to: script/HanS_vert.traineddata}
+    tessdata-script-HanT:
+      why: "Tesseract's HanT script data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/script/HanT.traineddata,
+           sha256: 29588327f0d830b5c112209045d826b9be014138266b20f2b08843aac2730fbb, size: 5448070, unpack: file, to: script/HanT.traineddata}
+    tessdata-script-HanT_vert:
+      why: "Tesseract's HanT_vert script data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/script/HanT_vert.traineddata,
+           sha256: ec4e31daec478e61216b1d9f34e0441fc1fcefacfe4fb28f1ea8bcfcc97ba302, size: 5448267, unpack: file, to: script/HanT_vert.traineddata}
+    tessdata-script-Hangul:
+      why: "Tesseract's Hangul script data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/script/Hangul.traineddata,
+           sha256: cae2d12b8cdac6b62643b65915bec347e80970adc55228ca42ac1ec8909b198a, size: 4845849, unpack: file, to: script/Hangul.traineddata}
+    tessdata-script-Hangul_vert:
+      why: "Tesseract's Hangul_vert script data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/script/Hangul_vert.traineddata,
+           sha256: 8fbbd6366654e043038bbcf78b2b8e031c64c2b65f133593d097edee6c7e2ea8, size: 4725034, unpack: file, to: script/Hangul_vert.traineddata}
+    tessdata-script-Hebrew:
+      why: "Tesseract's Hebrew script data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/script/Hebrew.traineddata,
+           sha256: 4f4f3405404a61e21e5c16316ed5c3052ddb3572a75e0b3dc3fe118b12dea76e, size: 4866337, unpack: file, to: script/Hebrew.traineddata}
+    tessdata-script-Japanese:
+      why: "Tesseract's Japanese script data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/script/Japanese.traineddata,
+           sha256: c176cdca0c17e9be97bda854ac91baea90b92e2813b45749ad05e409477ba8b2, size: 5877645, unpack: file, to: script/Japanese.traineddata}
+    tessdata-script-Japanese_vert:
+      why: "Tesseract's Japanese_vert script data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/script/Japanese_vert.traineddata,
+           sha256: 1d463a4811f3ae174e11b3f87773e07130c1c6aca042f31f7a90c41d939f1538, size: 6445356, unpack: file, to: script/Japanese_vert.traineddata}
+    tessdata-script-Kannada:
+      why: "Tesseract's Kannada script data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/script/Kannada.traineddata,
+           sha256: 1252172cbbe99d27e5e52009a0e79444d555329b82e0b88d6e1f2a601a1b7d86, size: 6777791, unpack: file, to: script/Kannada.traineddata}
+    tessdata-script-Khmer:
+      why: "Tesseract's Khmer script data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/script/Khmer.traineddata,
+           sha256: 330366535d1155974af0f99630df3060c9a98c657b1e4b29f458125f1d10e44a, size: 4476365, unpack: file, to: script/Khmer.traineddata}
+    tessdata-script-Lao:
+      why: "Tesseract's Lao script data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/script/Lao.traineddata,
+           sha256: 6bdca344c3ed9ecf405e2f8b5eb0af9832c1de7d92af2f4891867549c1d1fb63, size: 10103937, unpack: file, to: script/Lao.traineddata}
+    tessdata-script-Latin:
+      why: "Tesseract's Latin script data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/script/Latin.traineddata,
+           sha256: 6dbdaf8ecc6c40f025c2648bf3b3f3fbffe073e1fd2df2047fde2e2b2f020d53, size: 89384811, unpack: file, to: script/Latin.traineddata}
+    tessdata-script-Malayalam:
+      why: "Tesseract's Malayalam script data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/script/Malayalam.traineddata,
+           sha256: 822ad7ed9fb2eba0b0da5c788ed8710eba651d91777fc659ce0d700cfb99be06, size: 9007302, unpack: file, to: script/Malayalam.traineddata}
+    tessdata-script-Myanmar:
+      why: "Tesseract's Myanmar script data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/script/Myanmar.traineddata,
+           sha256: 78f95e6033824b7c197a099e9fdef55e0742146619d822c9b8d81f933f2b27df, size: 7840489, unpack: file, to: script/Myanmar.traineddata}
+    tessdata-script-Oriya:
+      why: "Tesseract's Oriya script data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/script/Oriya.traineddata,
+           sha256: 39fc17f9e30eee261ac08b2d9d3c82bf28e69cff7c38d0a3aea19f1023410ade, size: 5744929, unpack: file, to: script/Oriya.traineddata}
+    tessdata-script-Sinhala:
+      why: "Tesseract's Sinhala script data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/script/Sinhala.traineddata,
+           sha256: ce202bfbdc65e677abd76f5349f4765296b3d2b01c87608f49154ad7fa12ec4a, size: 4782577, unpack: file, to: script/Sinhala.traineddata}
+    tessdata-script-Syriac:
+      why: "Tesseract's Syriac script data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/script/Syriac.traineddata,
+           sha256: a89964433928a74de707e6fb61df1e933660de19c969f5301e8195e0219ea9bc, size: 5803220, unpack: file, to: script/Syriac.traineddata}
+    tessdata-script-Tamil:
+      why: "Tesseract's Tamil script data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/script/Tamil.traineddata,
+           sha256: 6857e222c6977986915bd073f669c2cde33039dedde26603ed6be87b0a8d62bb, size: 7089032, unpack: file, to: script/Tamil.traineddata}
+    tessdata-script-Telugu:
+      why: "Tesseract's Telugu script data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/script/Telugu.traineddata,
+           sha256: 615dd18355098058d77a45ee3bacc5d36aca574880c1b6099011f2aca09f2d1c, size: 6485174, unpack: file, to: script/Telugu.traineddata}
+    tessdata-script-Thaana:
+      why: "Tesseract's Thaana script data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/script/Thaana.traineddata,
+           sha256: aae14e808cc783e00fe37af8afa67ff09c8d01b454065b7633e014eb2b5b6e2d, size: 6048323, unpack: file, to: script/Thaana.traineddata}
+    tessdata-script-Thai:
+      why: "Tesseract's Thai script data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/script/Thai.traineddata,
+           sha256: d9e34be94556ddb65fd7e04892ff606e1a5b696d0eb422b5a7efc6859943702d, size: 4249016, unpack: file, to: script/Thai.traineddata}
+    tessdata-script-Tibetan:
+      why: "Tesseract's Tibetan script data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/script/Tibetan.traineddata,
+           sha256: 0c869d52597d5b03eb6f52c5d0c217514e883259ead05765c0329e5a536538ae, size: 5699531, unpack: file, to: script/Tibetan.traineddata}
+    tessdata-script-Vietnamese:
+      why: "Tesseract's Vietnamese script data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/script/Vietnamese.traineddata,
+           sha256: 30546eea618459e79761f962391e6879778b026ad7b4459a11664a1b654758bd, size: 1667794, unpack: file, to: script/Vietnamese.traineddata}
+    tessdata-sin:
+      why: "Tesseract's sin language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/sin.traineddata,
+           sha256: bc75c6df2375a30c9f7e759fa7d4b58ae3ecf9ce72668a702d01acb13e551422, size: 1727413, unpack: file, to: sin.traineddata}
+    tessdata-slk:
+      why: "Tesseract's slk language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/slk.traineddata,
+           sha256: fbcc400a9c74c6a13d922fcb1211b655d1b165387b675ed75cd2dbd756b974a5, size: 4427661, unpack: file, to: slk.traineddata}
+    tessdata-slv:
+      why: "Tesseract's slv language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/slv.traineddata,
+           sha256: b937632c17ce5fdf20535d25feec044da10a0c4c8234f4302d5606fd671cf60d, size: 3003829, unpack: file, to: slv.traineddata}
+    tessdata-snd:
+      why: "Tesseract's snd language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/snd.traineddata,
+           sha256: f25cae3b325b0a6dc4dd5d8aeb3ac40b129a18bdd92666317022ee198f7878a7, size: 1694035, unpack: file, to: snd.traineddata}
+    tessdata-spa_old:
+      why: "Tesseract's spa_old language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/spa_old.traineddata,
+           sha256: 11d89a6763ff134ef8f7e41b995974d36fba5d1a807156d3202d7bf991bb1823, size: 2894755, unpack: file, to: spa_old.traineddata}
+    tessdata-sqi:
+      why: "Tesseract's sqi language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/sqi.traineddata,
+           sha256: 1d89621d9afe8ddf35b403ecf8951edea52c3a960d241f287b1a7b2c5ba8daac, size: 1874705, unpack: file, to: sqi.traineddata}
+    tessdata-srp:
+      why: "Tesseract's srp language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/srp.traineddata,
+           sha256: aa41ae3d9cc705e60d398ab38a5c3cc8b772c0d420c7d4f0859beb13d0e321b6, size: 2149931, unpack: file, to: srp.traineddata}
+    tessdata-srp_latn:
+      why: "Tesseract's srp_latn language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/srp_latn.traineddata,
+           sha256: 54b2e001bd8a336bdffc249c1487b8b7cb712f0a031f2551930ba050ebefa2a0, size: 3281787, unpack: file, to: srp_latn.traineddata}
+    tessdata-sun:
+      why: "Tesseract's sun language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/sun.traineddata,
+           sha256: fa939213b005b3477a1032b7222f63cd0b0ac486f83fd9554caf653d6e6c6ffe, size: 1369500, unpack: file, to: sun.traineddata}
+    tessdata-swa:
+      why: "Tesseract's swa language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/swa.traineddata,
+           sha256: 395439d1ec308535066cbaea9b15e0e4cc81f8609170af76ab7e7e8d3ec42f3e, size: 2167651, unpack: file, to: swa.traineddata}
+    tessdata-swe:
+      why: "Tesseract's swe language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/swe.traineddata,
+           sha256: f7304988d41f833efebcc2d529df54b1903ecebbc3da1faabd19a0fddd4fe586, size: 4167034, unpack: file, to: swe.traineddata}
+    tessdata-syr:
+      why: "Tesseract's syr language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/syr.traineddata,
+           sha256: 7435b43466da8343619bdc43c4da8dc8581f21aab3337fa1bd22ed8a8c10af04, size: 2207208, unpack: file, to: syr.traineddata}
+    tessdata-tam:
+      why: "Tesseract's tam language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/tam.traineddata,
+           sha256: d02fbec24be4b07e32e80d0ccfc3b6b67a3c5d61c9d0a7c8532677990912c6ec, size: 3237963, unpack: file, to: tam.traineddata}
+    tessdata-tat:
+      why: "Tesseract's tat language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/tat.traineddata,
+           sha256: 7ad946d753f4b9688e4e4bcf525a931f486da4aaa9020e32b6a7262718bdf093, size: 1072896, unpack: file, to: tat.traineddata}
+    tessdata-tel:
+      why: "Tesseract's tel language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/tel.traineddata,
+           sha256: d10691fddd5b67802e1c12800ebb321d3b8bcd8d24a2ac3ff206f93188c04ab5, size: 2769654, unpack: file, to: tel.traineddata}
+    tessdata-tgk:
+      why: "Tesseract's tgk language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/tgk.traineddata,
+           sha256: 7b32ed1374649b9b44b9a20ed07f1e86c1e1004c3bd11ce182496a47a18cb321, size: 2602685, unpack: file, to: tgk.traineddata}
+    tessdata-tha:
+      why: "Tesseract's tha language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/tha.traineddata,
+           sha256: 294227cc2d1292b0acb28d61d4115c88252b96d466ca90b417cf4cf0c67bf07c, size: 1072600, unpack: file, to: tha.traineddata}
+    tessdata-tir:
+      why: "Tesseract's tir language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/tir.traineddata,
+           sha256: 73d7430c22a062b061f603a2c1d70c4ea4aa092f7a932a97921926e15b4fdb3d, size: 378822, unpack: file, to: tir.traineddata}
+    tessdata-ton:
+      why: "Tesseract's ton language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/ton.traineddata,
+           sha256: 23d36448a3c59499da59502419ffcaa279056fa369a0fa2c798e066321d01bd1, size: 947249, unpack: file, to: ton.traineddata}
+    tessdata-uig:
+      why: "Tesseract's uig language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/uig.traineddata,
+           sha256: 163b360268c39fc69e0c0dc9299c06dfe7a6c51ef8f33766da75022217b69b22, size: 2794272, unpack: file, to: uig.traineddata}
+    tessdata-urd:
+      why: "Tesseract's urd language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/urd.traineddata,
+           sha256: 62e8250ce2a994106e313a82e26a516a39e2cf159d0ce3c5b5008387fd0d555f, size: 1398718, unpack: file, to: urd.traineddata}
+    tessdata-uzb:
+      why: "Tesseract's uzb language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/uzb.traineddata,
+           sha256: 0e39021eefe692906b50d9bd22e580fa57fe43fa35db6846ad8b6369ddc21ea8, size: 6470703, unpack: file, to: uzb.traineddata}
+    tessdata-uzb_cyrl:
+      why: "Tesseract's uzb_cyrl language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/uzb_cyrl.traineddata,
+           sha256: a2fe0b3f0eb4a5e46252470160ad51cc5f3c4c0f390ba67d1911beb0dbe80cc8, size: 1563501, unpack: file, to: uzb_cyrl.traineddata}
+    tessdata-vie:
+      why: "Tesseract's vie language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/vie.traineddata,
+           sha256: 79df64caf7bcfb2a27df5042ecb6121e196eada34da774956995747636d5bfa1, size: 531275, unpack: file, to: vie.traineddata}
+    tessdata-yid:
+      why: "Tesseract's yid language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/yid.traineddata,
+           sha256: f9a3d74076460a505dc0c6b59a0f5bd1108c6436d570954223b3695988d1666d, size: 545606, unpack: file, to: yid.traineddata}
+    tessdata-yor:
+      why: "Tesseract's yor language data (tessdata_fast)."
+      files:
+        - {url: https://github.com/tesseract-ocr/tessdata_fast/raw/87416418657359cb625c412a48b6e1d6d41c29bd/yor.traineddata,
+           sha256: 17ab3855f1ba9056183759a84e4c11cebf417a7d3c8c2cdcc37537d7fbffba3d, size: 963400, unpack: file, to: yor.traineddata}
+    rapidocr-orientation:
+      why: "PP-LCNet_x1_0_doc_ori: the page orientation model of OCRmyPDF's RapidOCR engine."
+      files:
+        - {url: https://huggingface.co/PaddlePaddle/PP-LCNet_x1_0_doc_ori_onnx/resolve/7330ab7039123e46af2dc03154b9969aa412c61d/inference.onnx,
+           sha256: af9a0a4f317ff0709ce752067807f819cb15d883f8ecad89f28df1c6ee2d9c92, size: 6788069, unpack: file, to: PP-LCNet_x1_0_doc_ori.onnx}
+    rapidocr-korean:
+      why: "RapidOCR's Korean recognition model (korean_PP-OCRv5_rec_mobile)."
+      files:
+        - {url: https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/rec/korean_PP-OCRv5_rec_mobile.onnx,
+           sha256: cd6e2ea50f6943ca7271eb8c56a877a5a90720b7047fe9c41a2e541a25773c9b, size: 13488748, unpack: file, to: korean_PP-OCRv5_rec_mobile.onnx}
+    rapidocr-eslav:
+      why: "RapidOCR's East Slavic recognition model (eslav_PP-OCRv5_rec_mobile)."
+      files:
+        - {url: https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/rec/eslav_PP-OCRv5_rec_mobile.onnx,
+           sha256: 08705d6721849b1347d26187f15a5e362c431963a2a62bfff4feac578c489aab, size: 7911802, unpack: file, to: eslav_PP-OCRv5_rec_mobile.onnx}
+    rapidocr-cyrillic:
+      why: "RapidOCR's Cyrillic recognition model (cyrillic_PP-OCRv5_rec_mobile)."
+      files:
+        - {url: https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/rec/cyrillic_PP-OCRv5_rec_mobile.onnx,
+           sha256: 90f761b4bfcce0c8c561c0cb5c887b0971d3ec01c32164bdf7374a35b0982711, size: 8074092, unpack: file, to: cyrillic_PP-OCRv5_rec_mobile.onnx}
+    rapidocr-arabic:
+      why: "RapidOCR's Arabic-script recognition model (arabic_PP-OCRv5_rec_mobile)."
+      files:
+        - {url: https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/rec/arabic_PP-OCRv5_rec_mobile.onnx,
+           sha256: c1192e632d0baa9146ae5b756a0e635e3dc63c1733737ebfd1629e87144e9295, size: 8023828, unpack: file, to: arabic_PP-OCRv5_rec_mobile.onnx}
+    rapidocr-devanagari:
+      why: "RapidOCR's Devanagari recognition model (devanagari_PP-OCRv5_rec_mobile)."
+      files:
+        - {url: https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/rec/devanagari_PP-OCRv5_rec_mobile.onnx,
+           sha256: d6f0a906580e3fa6b324a318718f1f31f268b6ea8ef985f91c2012a37f52c91e, size: 7940361, unpack: file, to: devanagari_PP-OCRv5_rec_mobile.onnx}
+    rapidocr-th:
+      why: "RapidOCR's Thai recognition model (th_PP-OCRv5_rec_mobile)."
+      files:
+        - {url: https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/rec/th_PP-OCRv5_rec_mobile.onnx,
+           sha256: de541dd83161c241ff426f7ecfd602a0ba77d686cf3ab9a6c255ea82fd08006e, size: 7915294, unpack: file, to: th_PP-OCRv5_rec_mobile.onnx}
+    rapidocr-el:
+      why: "RapidOCR's Greek recognition model (el_PP-OCRv5_rec_mobile)."
+      files:
+        - {url: https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/rec/el_PP-OCRv5_rec_mobile.onnx,
+           sha256: b4368bccd557123c702b7549fee6cd1e94b581337d1c9b65310f109131542b7f, size: 7832350, unpack: file, to: el_PP-OCRv5_rec_mobile.onnx}
+    rapidocr-ta:
+      why: "RapidOCR's Tamil recognition model (ta_PP-OCRv5_rec_mobile)."
+      files:
+        - {url: https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/rec/ta_PP-OCRv5_rec_mobile.onnx,
+           sha256: a42448808b7dea87597336f12438935f40353f1949e8360acd9e06b4da21bfe1, size: 7909926, unpack: file, to: ta_PP-OCRv5_rec_mobile.onnx}
+    rapidocr-te:
+      why: "RapidOCR's Telugu recognition model (te_PP-OCRv5_rec_mobile)."
+      files:
+        - {url: https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5/rec/te_PP-OCRv5_rec_mobile.onnx,
+           sha256: a3690451b50028a09a3316a1274f7c05728151ea3f8fd392696397a7fefcbd92, size: 7923102, unpack: file, to: te_PP-OCRv5_rec_mobile.onnx}
+    rapidocr-ka:
+      why: "RapidOCR's Georgian recognition model (ka_PP-OCRv4_rec_mobile)."
+      files:
+        - {url: https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv4/rec/ka_PP-OCRv4_rec_mobile.onnx,
+           sha256: 9c1e186ea1d13cf6c853e57b42d382c3961fdd6acc2409e0d0dc44defc9f152b, size: 7681381, unpack: file, to: ka_PP-OCRv4_rec_mobile.onnx}
+  # Its dependencies (requirements.in says which and how): 47 wheels on Haskap's Python 3.12.
   lockfile: requirements.lock
   python: "3.12"
   source_use: path
@@ -167,15 +1100,27 @@ entry_points:
       searchable.pdf, and writes its text as text.txt.
     argv: [python, -m, ocrmypdf]
     inputs:
-      # Optional: "language: eng" (or another whose data is installed; English by default),
-      # and "output: pdfa" (or pdfa-1, pdfa-2, pdfa-3) for PDF/A, made by its internal backend
-      # (pikepdf), never Ghostscript.
+      # Optional: "language: eng" (English by default; deu+eng, script/Latin: any of
+      # tessdata_fast's, those not installed fetched the first time), "output: pdfa" (or
+      # pdfa-1, pdfa-2, pdfa-3, auto) for PDF/A, made by its internal backend (pikepdf) unless
+      # an ocrmypdf: line names --pdfa-backend or a Ghostscript-only option, or "output: none"
+      # for the text alone; "mode: skip" (force, redo, strip...) for a PDF that already has
+      # text; "engine: rapidocr" (or none) for its other OCR engines; "ocrmypdf: <its
+      # options>" for any other (--clean, --clean-final, --optimize 3, --rasterizer
+      # ghostscript, --pages, --image-dpi, --title...).
       - {name: task, kind: task, required: false}
-      # The PDF, or a folder holding exactly one.
+      # The PDF or image (JPEG, PNG, TIFF, HEIC...), or a folder of them.
       - {name: pdf, kind: files, required: false}
+      # Files from your Library, read-only (harness.entries.run).
+      - {name: library, kind: files, required: false}
+    library_as: pdf
     outputs:
-      - {name: searchable, kind: pdf, glob: searchable.pdf}
-      - {name: text, kind: document, glob: text.txt}
+      - {name: searchable, kind: pdf, glob: searchable.pdf, required: false}
+      - {name: text, kind: document, glob: text.txt, required: false}
+      # Several files given: each made searchable, its text beside it, and what each became.
+      - {name: searchables, kind: pdf, glob: "searchable/**/*.pdf", required: false}
+      - {name: texts, kind: document, glob: "text/**/*.txt", required: false}
+      - {name: summary, kind: data, glob: ocr.json, required: false}
     timeout_s: 3600
 models:
   protocol: none
@@ -209,7 +1154,7 @@ controls:
 risk:
   tier: R0
   reasons:
-    - Reads one PDF read-only and writes only the searchable copy and its text; calls no model, reaches no network and runs only its own pinned OCR engine.
+    - Reads one PDF read-only and writes only the searchable copy and its text; calls no model, reaches no network and runs only its own pinned OCR engine and helper programs.
 tests:
   offline: [tests/entries/test_ocrmypdf_adapter.py]
 # Its own steps, from OCRmyPDF's pipeline (src/ocrmypdf/_pipelines/ocr.py: _run_pipeline,

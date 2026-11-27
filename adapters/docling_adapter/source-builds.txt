@@ -1,0 +1,14 @@
+# adapters/docling_adapter/source-builds.txt
+# Purpose: Its dependency published only as source (overrides.txt keeps it out of the wheel
+#   lock), PyPI's archive by its sha256, built into a wheel in the install's jail with no
+#   network and installed into its environment (install.source_builds,
+#   harness.entries.py_source_build); its build requirements are in build-requirements.lock:
+#   * openai-whisper 20250625 (MIT), the version Docling's own lockfile pins: its ASR
+#     pipeline's speech recognition (format-audio), on the CPU with PyTorch; its models are
+#     the pinned checkpoints of the manifest's optional data;
+#   * webrtcvad 2.0.10 (MIT; Google's WebRTC voice activity detector, BSD-3-Clause, inside
+#     it), the version Docling's own lockfile pins: a C extension, compiled with the pinned
+#     Zig, which Resemblyzer, its video pipeline's speaker diarization (format-video), needs.
+# Used by: adapters/docling_adapter/manifest.yaml (install.source_builds).
+https://files.pythonhosted.org/packages/35/8e/d36f8880bcf18ec026a55807d02fe4c7357da9f25aebd92f85178000c0dc/openai_whisper-20250625.tar.gz --hash=sha256:37a91a3921809d9f44748ffc73c0a55c9f366c85a3ef5c2ae0cc09540432eb96
+https://files.pythonhosted.org/packages/89/34/e2de2d97f3288512b9ea56f92e7452f8207eb5a0096500badf9dfd48f5e6/webrtcvad-2.0.10.tar.gz --hash=sha256:f1bed2fb25b63fb7b1a55d64090c993c9c9167b28485ae0bcdd81cf6ede96aea

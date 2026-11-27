@@ -270,7 +270,7 @@ class _Checker:
         raise AssertionError("lychee runs no command to check")
 
 
-def _run_lychee(tmp_path: Path, limit: int, readme: str = ""):
+def _run_lychee(tmp_path: Path, limit: int, readme: str = "", task: str = ""):
     from harness.entries import broker
     from harness.entries import run as entry_run
     from harness.runtime import proxy
@@ -281,6 +281,10 @@ def _run_lychee(tmp_path: Path, limit: int, readme: str = ""):
         f"# Links\n\n[one](http://{SITE}/one)\n[two](http://{NAME}/two)\n"
         f"[gone](http://{SITE}/gone)\n[private](http://10.0.0.1/x)\n"
         f"[other port](http://{SITE}:8080/y)\n"))
+    inputs = {}
+    if task:
+        (tmp_path / "task.md").write_text(task)
+        inputs["task"] = tmp_path / "task.md"
     state = proxy.ProxyState({}, generations={})
     state.web_limit = limit
     events: list[dict] = []
@@ -290,7 +294,7 @@ def _run_lychee(tmp_path: Path, limit: int, readme: str = ""):
         outcome = entry_run.run_entry(
             "lychee", "check-web", proxy_state=state, proxy_port=0, provider="",
             workspace=ws, outputs_dir=tmp_path / "out", scratch=tmp_path / "scratch",
-            inputs={}, connection="api_key", model="", checker=_Checker(tmp_path),
+            inputs=inputs, connection="api_key", model="", checker=_Checker(tmp_path),
             broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp, on_event=events.append)
     finally:
         b.stop()
@@ -313,6 +317,17 @@ def test_lychee_checks_web_links_through_the_way_out(tmp_path, site):
     assert any(not r["allowed"] and r["target"].startswith("10.0.0.1") for r in rows)
     controls = {e.get("control") for e in events if e.get("event") == "adapter_control"}
     assert "web_reached" in controls and "web_limit" not in controls
+
+
+# A page on the web the task names (url:) is checked instead of the working copy, with the
+# task's own options for lychee.
+@pytest.mark.skipif(not _lychee_ready(), reason="lychee is not installed here, or no sandbox")
+def test_lychee_checks_a_page_the_task_names(tmp_path, site):
+    outcome, _events = _run_lychee(tmp_path, limit=20,
+                                   task=f"url: http://{SITE}/one\nlychee: --max-redirects 3\n")
+    assert outcome.status == "completed", outcome
+    # The page itself was read (its links are what it checks), and not the working copy's.
+    assert "/one" in _Pages.paths and "/gone" not in _Pages.paths, _Pages.paths
 
 
 @pytest.mark.skipif(not _lychee_ready(), reason="lychee is not installed here, or no sandbox")

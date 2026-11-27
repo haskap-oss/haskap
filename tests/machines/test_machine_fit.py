@@ -191,12 +191,15 @@ def test_a_step_that_does_not_fit_says_each_reason_plainly(needs, facts, said):
 
 
 def test_the_entrys_own_compute_exception_and_a_machine_not_ready_are_reasons():
-    gascity = entries.get("gascity").manifest
-    needs = fit.step_needs(gascity, None, "claude_sub")
+    claude = entries.get("claude-code").manifest
     lab = _add("m-lab", "lab-box")
-    got = placement.fit(needs, lab)
-    assert not got.ok and got.reasons[0].startswith(
-        "Gas City does not work on a Claude plan on a machine:")
+    # Claude Code on the Claude plan fits a machine (relayed there: its sign-in stays here).
+    assert placement.fit(fit.step_needs(claude, None, "claude_sub"), lab).ok
+    # An entry that does not run on a machine: its own reason.
+    here_only = claude.model_copy(update={"compute": claude.compute.model_copy(
+        update={"machine": False})})
+    got = placement.fit(fit.step_needs(here_only, None, "claude_sub"), lab)
+    assert not got.ok and got.reasons == ["Claude Code's adapter does not run it on a machine"]
     registry.update("m-lab", lambda r: r.update(state="unreachable"))
     got = placement.fit(_needs(), registry.get("m-lab"))
     assert got.reasons == [("lab-box did not answer its last check (Settings, Machines: Check "

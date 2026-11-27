@@ -237,3 +237,101 @@ def test_a_gemini_request_nested_past_the_parser_is_refused_as_not_json():
     deep = b"[" * 100000 + b"]" * 100000
     with pytest.raises(gemini.GeminiError):
         gemini.read("gemini-2.5-flash", deep)
+
+
+# Google's Interactions API (godogen's speech: client.interactions.create with an audio
+# response) and Voices API (its voice design and listing), on the Gemini API key: making one
+# reserved and charged from the usage it reports; listing voices passed on, costing nothing.
+class _GeminiResources:
+    def __init__(self):
+        seen = self.seen = []
+
+        class H(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def _send(self, doc):
+                out = json.dumps(doc).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(out)))
+                self.end_headers()
+                self.wfile.write(out)
+
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                seen.append(("POST", self.path, self.headers.get("x-goog-api-key"), body))
+                usage = {"total_input_tokens": 20, "total_output_tokens": 300,
+                         "total_thought_tokens": 0}
+                if "/voices" in self.path:
+                    self._send({"id": "voice_abc", "sample_audio": {"data": "UklGRg=="},
+                                "usage": usage})
+                else:
+                    self._send({"id": "int-1", "status": "completed",
+                                "output_audio": {"data": "UklGRg=="}, "usage": usage})
+
+            def do_GET(self):
+                seen.append(("GET", self.path, self.headers.get("x-goog-api-key"), None))
+                self._send({"voices": [{"id": "voice_abc", "display_name": "Goblin"}]})
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+
+def test_its_speech_and_voices_are_paid_by_the_gemini_key_and_metered(tmp_path, monkeypatch):
+    up = _GeminiResources()
+    p, led, token = _world(monkeypatch, tmp_path, up)
+    speech = {"model": "gemini-3.8-flash-tts",
+              "input": [{"type": "user_input", "content": [{"type": "text", "text": "Hello."}]}],
+              "response_format": {"type": "audio"},
+              "generation_config": {"speech_config": [{"voice": "Puck"}]}}
+    voice = {"voice": {"model": "gemini-3.8-flash-tts", "type": "prompted",
+                       "display_name": "Goblin", "prompted": {"input": "a gruff goblin"}}}
+    try:
+        code, out = _post(p.base_url, token, "/v1beta/interactions", speech)
+        code2, out2 = _post(p.base_url, token, "/v1beta/voices?store=true", voice)
+        req = urllib.request.Request(p.base_url + "/v1beta/voices?page_size=5",
+                                     headers={"x-goog-api-key": token})
+        with urllib.request.urlopen(req, timeout=20) as r:
+            listed = json.loads(r.read())
+    finally:
+        p.stop()
+        up.close()
+    assert (code, code2) == (200, 200), (out, out2)
+    assert json.loads(out)["output_audio"]["data"] and json.loads(out2)["id"] == "voice_abc"
+    assert listed["voices"][0]["id"] == "voice_abc"
+    assert [(m, path.split("?")[0]) for m, path, *_ in up.seen] == [
+        ("POST", "/v1beta/interactions"), ("POST", "/v1beta/voices"), ("GET", "/v1beta/voices")]
+    assert all(k == KEY for _m, _p, k, _b in up.seen) and "store=true" in up.seen[1][1]
+    rows = [r for r in _records(tmp_path) if r.get("model")]
+    price = gemini.price_of("gemini-3.8-flash-tts")
+    each = (20 * price.rates_for(0).input + 300 * price.rates_for(0).output) / 1e6
+    assert [r["calculated_usd"] for r in rows] == [pytest.approx(each), pytest.approx(each)]
+    assert led.outstanding["call-g"] == pytest.approx(2 * each)
+
+
+def test_its_speech_without_gemini_for_the_entry_is_refused_unsent(tmp_path, monkeypatch):
+    up = _GeminiResources()
+    p, _led, token = _world(monkeypatch, tmp_path, up, uses_gemini=False)
+    try:
+        code, out = _post(p.base_url, token, "/v1beta/interactions",
+                          {"model": "gemini-3.8-flash-tts", "input": "Hi"})
+    finally:
+        p.stop()
+        up.close()
+    assert code == 403 and b"does not use Gemini" in out and up.seen == []
+
+
+# Video Gemini makes (Gemini Omni, Genie 4: the Gemini API's video models, as its pricing page
+# lists them) charged at its video rate: ten seconds of 720p Omni 1.2 Flash about $0.70.
+def test_video_it_makes_is_charged_at_its_video_rate():
+    price = gemini.price_of("gemini-omni-1.2-flash")
+    usage = {"promptTokenCount": 100, "candidatesTokenCount": 57920,
+             "candidatesTokensDetails": [{"modality": "VIDEO", "tokenCount": 57920}]}
+    assert gemini.cost(price, "gemini-omni-1.2-flash", usage) == pytest.approx(0.6952, abs=1e-3)
+    assert gemini.price_of("genie-4") is not None

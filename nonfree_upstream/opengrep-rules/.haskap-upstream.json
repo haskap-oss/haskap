@@ -1,0 +1,12 @@
+{
+  "repo": "https://github.com/opengrep/opengrep-rules",
+  "commit": "f1d2b562b414783763fd02a6ed2736eaed622efa",
+  "tag": "",
+  "licence": "LicenseRef-Commons-Clause-LGPL-2.1",
+  "imported": "2026-11-26",
+  "tree_sha256": "b52951a834bd4ae390362eab9059a5d214394e117663b1ca69a88d3d79e07ae3",
+  "paths": [
+    "LICENSE",
+    "README.md"
+  ]
+}

@@ -1,17 +1,14 @@
 # tests/entries/test_orchestrator_wrappers_sealed.py
 # Purpose: The programs Haskap writes for an orchestrator's run (its agents' wrappers,
-#   adapters/_shared/host_agents.py; Gas Town's bd and tmux programs) are read-only to the
+#   adapters/_shared/host_agents.py; Gas City's programs) are read-only to the
 #   orchestrator and to every agent session it starts, so no session can replace the controls
-#   of the next. For Bernstein, Ralph Orchestrator (both entry points), Gas Town and Gas
-#   City, each run
+#   of the next. For Bernstein, Ralph Orchestrator (both entry points) and Gas City, each run
 #   through its own adapter's launch plan in its real jail by the real broker: a stand-in for
 #   the orchestrator tries to overwrite, remove and replace each program, and to add one in its
 #   folder, and fails each time; then it starts its agent the way the orchestrator does, and
 #   Haskap's wrapper runs (a stand-in for Claude Code's binary answers, given the controls).
 # Used by: pytest, one file at a time. Skipped where an orchestrator or Claude Code is not
 #   installed (test mode hides the toolchains folder) or bubblewrap cannot start a sandbox.
-#   Gas Town is not listed (it does not work on the ChatGPT plan): its adapter is tested as it
-#   was, the registry answering for it (tests/support/unlisted.py).
 
 from __future__ import annotations
 
@@ -27,7 +24,6 @@ from harness.entries import broker, install, registry
 from harness.entries import run as entry_run
 from harness.entries.contract import Outcome
 from harness.runtime import proxy, risk_checker
-from tests.support.unlisted import list_for_test
 
 # A stand-in for Claude Code's binary: says it was started, with the arguments it was given.
 CLAUDE = r'''#!/usr/bin/python3 -I
@@ -71,11 +67,9 @@ json.dump(said, open(out, "w"))
 CASES = [("bernstein", "compete", {"tests": "true\n"}, True, ""),
          ("ralph-orchestrator", "review", {}, True, ""),
          ("ralph-orchestrator", "build", {}, True, ""),
-         ("gastown", "collaborate", {}, True, ""),
          ("gascity", "collaborate", {}, True, ""),
          # On a machine (this computer, through the local transport): the same.
          ("bernstein", "compete", {"tests": "true\n"}, True, "m1"),
-         ("gastown", "collaborate", {}, True, "m1"),
          ("gascity", "collaborate", {}, True, "m1"),
          # The control: the same launch with the seal taken off, where the attack succeeds,
          # so the test above can see the hole it closes.
@@ -88,11 +82,6 @@ class Checker:
 
     async def check(self, action, **kw):
         return risk_checker.Decision(True, "fine")
-
-
-@pytest.fixture(autouse=True)
-def _listed_here(monkeypatch):
-    list_for_test(monkeypatch, "gastown")
 
 
 def _ready(entry_id: str) -> bool:
@@ -129,7 +118,7 @@ def test_an_agent_cannot_replace_the_wrappers_and_the_next_session_runs_haskaps(
                 (Path(f) / n).is_file() and (Path(f) / n).read_text(errors="replace")
                 .startswith("#!/bin/sh\n# ") for n in ("claude", "bd", "tmux"))]
             assert folders, p.sealed
-            # Gas Town's pinned tmux and sqlite3, when unpacked for the run.
+            # Gas City's pinned tmux and sqlite3, when unpacked for the run.
             folders += [f for f in p.sealed if (Path(f) / "usr" / "bin").is_dir()]
             argv = ("/usr/bin/python3", "-I", str(stand / "attack.py"),
                     str(ctx.outputs_dir / "attack.json"), *map(str, folders))

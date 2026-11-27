@@ -17,9 +17,7 @@
 //   optional (catalogOptional), and its accounts (needed, optional, billed outside your
 //   spending limit); its "Works best with" line (catalogWorksBest, on its card too: a GPU, a
 //   companion entry linked to its page, your own programs and how to add them); its own account
-//   with its vendor (Sign in, run in a sandbox: page/entry_setup.js entrySigninBox); a skill
-//   pack's has Use it under them (catalogUse: Ask Haskap to use it, Make an agent with it, Add
-//   to a workflow, or Install first). Where an entry runs is not listed (adapters are to make
+//   with its vendor (Sign in, run in a sandbox: page/entry_setup.js entrySigninBox). Where an entry runs is not listed (adapters are to make
 //   entries work on every major system); an entry this computer cannot run has Install off
 //   with the reason beside it before it is pressed (install_block), and the longer reason in
 //   View workflow's footer (install_block_why). Two looks, never mixed: an entry that can't
@@ -27,7 +25,7 @@
 //   harness.ui.catalog_needs) has an amber "! Needs from you: a Steam account" badge under its
 //   name (the theme's warning tone), quiet once met ("✓ Steam account connected"), and in View
 //   workflow a "Needs from you before it can run" box after its description, each unmet need
-//   with its action there (Sign in to Steam, Read and accept the licence, Connect) and what
+//   with its action there (Sign in to Steam, Connect; a licence's is its Setup's) and what
 //   Haskap holds back until it is done (catalogNeeds, catalogNeedsBox); what one feature needs
 //   (Hermes's bots) is an optional line in the theme's highlight colour marked "*", on its card
 //   and as View workflow's Optional row after Risk, with where that feature is once a bot is
@@ -41,8 +39,7 @@
 //   /api/catalog/<id>/install, /api/catalog/<id>/uninstall and /api/catalog/leftovers/<id>/remove
 //   (harness.ui.entries_routes,
 //   harness.entries.install_queue: the files are the installer's to remove, never this page's), and
-//   GET /api/entry-runs (harness.ui.host_runs). Nothing here starts a run: Use it asks Haskap in a
-//   new conversation. Graphs are drawn by page/graph.js
+//   GET /api/entry-runs (harness.ui.host_runs). Nothing here starts a run. Graphs are drawn by page/graph.js
 //   (window.HaskapGraph.mountGraph); pop-ups are index.html's sheet().
 
 const CATALOG_CSS = `
@@ -180,12 +177,6 @@ const CATALOG_CSS = `
 .cat-optional .cat-optional-go:focus-visible{outline:2px solid var(--link);outline-offset:2px}
 /* Why Install is off here, in full, in View workflow's footer. */
 .cat-pop-foot p.cat-install-blocked-why{flex:1 1 100%;margin:0;color:var(--ink);overflow-wrap:anywhere}
-/* A skill pack's Use it, in its View workflow: three ways to use it, or Install first. */
-.cat-use{display:grid;gap:10px;margin:18px 0 0;padding:14px 0 0;border-top:1px solid var(--line-soft);min-width:0}
-.cat-use h4{margin:0;font-size:14px;font-weight:600;color:var(--ink)}
-.cat-use p{margin:0;font-size:13.5px;color:var(--dim);overflow-wrap:anywhere}
-.cat-use-acts{display:flex;flex-wrap:wrap;gap:8px}
-@media(max-width:620px){.cat-use-acts>button{flex:1 1 100%}}
 `;
 (() => { const s = document.createElement('style'); s.id = 'catalog-css'; s.textContent = CATALOG_CSS; document.head.append(s); })();
 
@@ -301,8 +292,8 @@ function catalogNeeds(e){
 // quiet ("✓ Steam account connected"), then one line of what Haskap holds back until the unmet
 // ones are done (each need's until: "Haskap won't start a plan that uses SteamCMD until this is
 // done."). A need only the computer can meet (a GPU) is headed "Needed before it can run"; with
-// every need met the box turns quiet, headed "What it needs". Returns the element, or null for
-// an entry that needs nothing.
+// every need met the box turns quiet, headed "What it needs". It opens and closes with its >.
+// Returns the element, or null for an entry that needs nothing.
 function catalogNeedsBox(e){
   const needs = e.needs || [];
   if (!needs.length) return null;
@@ -322,14 +313,15 @@ function catalogNeedsBox(e){
   }
   const until = [...new Set(open.map(n => n.until).filter(Boolean))];
   if (until.length) { const p = el('p', 'cat-needs-until', until.join(' ')); p.dataset.part = 'catalog-needs-until'; box.append(p); }
-  return box;
+  // It opens and closes with its >, like every Setup section (page/entry_setup.js setupFold).
+  return typeof setupFold === 'function' ? setupFold(box, e.id + '|catalog-needs') : box;
 }
 // The action of entry e's unmet need n in its View workflow box, the same one its Setup offers:
 // a vendor sign-in, Sign in to <vendor> (presses its Setup's own Sign in: the vendor's sign-in in
-// a sandbox of its own); a required account, Connect <account> (its Setup's Connect pop-up); a
-// licence, Read and accept the licence (scrolls to its text in Setup, where Accept is). Before it
-// is installed a sign-in or an account can't be done yet: its button is off, said why beside it.
-// A GPU or what the computer can't give has no action. Returns the nodes ([] for none).
+// a sandbox of its own); a required account, Connect <account> (its Setup's Connect pop-up).
+// Before it is installed a sign-in or an account can't be done yet: its button is off, said why
+// beside it. A licence has no button here: its text and Accept are right below, in Setup. A GPU
+// or what the computer can't give has no action. Returns the nodes ([] for none).
 function catalogNeedAction(e, n){
   let words = '', go = null, off = '';
   if (n.kind === 'signin') {
@@ -342,9 +334,6 @@ function catalogNeedAction(e, n){
     words = 'Connect ' + (a.name || n.account);
     if (!e.installed) off = 'Install it first; then you can connect it here.';
     go = b => catalogSetupGo(b, '[data-part=entry-account][data-account="' + n.account + '"]', '[data-part=entry-account-connect]', true);
-  } else if (n.kind === 'licence') {
-    words = 'Read and accept the licence';
-    go = b => catalogSetupGo(b, '[data-part=entry-setup-licence]', '[data-part=entry-licence-text]', false);
   } else return [];
   const b = el('button', 'small', words); b.type = 'button'; b.dataset.part = 'catalog-need-action'; b.dataset.kind = n.kind;
   b.onclick = () => go(b);
@@ -364,6 +353,8 @@ async function catalogSetupGo(from, sel, then, click){
   let at = page.querySelector(sel);
   for (let i = 0; !at && i < 40; i++) { await new Promise(r => setTimeout(r, 100)); at = page.querySelector(sel); }
   if (!at) return;
+  // Opens the sections it is in, if the person closed them.
+  for (let d = at.closest('details.es-fold'); d; d = d.parentElement && d.parentElement.closest('details.es-fold')) d.open = true;
   const target = (then && at.querySelector(then)) || at;
   if (target === at && !at.hasAttribute('tabindex')) at.tabIndex = -1;
   at.scrollIntoView({block: 'center'});
@@ -631,6 +622,16 @@ function catalogCard(e){
       acts.append(ins);
       if (e.install) catalogFollow(c, e, ins, box, go, e.install);
     }
+  } else if ((e.needs || []).some(n => n.from_you && !n.met)) {
+    // Installed (or nothing to install: Unreal Engine is the person's own) but still needing
+    // something from the person: its licence to read and accept, or an account or folder to
+    // give. One button opens its Setup, where each is done.
+    const lic = (e.needs || []).some(n => n.kind === 'licence' && !n.met);
+    const set = el('button', 'small', lic ? 'Read licence' : 'Set up'); set.type = 'button';
+    set.dataset.part = 'catalog-setup-button';
+    set.setAttribute('aria-label', (lic ? 'Read and accept the licence of ' : 'Set up ') + e.name);
+    set.onclick = () => catalogPopOpen(e.id, 'workflow', true);
+    acts.append(set);
   }
   if (e.has_graph) gr.onclick = () => catalogPopOpen(e.id, 'graph', true);
   else {
@@ -942,7 +943,7 @@ function catalogFact(dl, name, value){ dl.append(el('dt', null, name)); const dd
 // text: the tier's sentence and the manifest's reasons, risk.about,
 // harness.ui.entries_routes.risk_about), Optional (what one feature needs: catalogOptional) and
 // its accounts, and its "Works best with" line. Where it runs is not listed. Once it is
-// installed, its Setup (catalogSetup): what only this entry needs, never in global Settings. How
+// installed, its Setup (page/entry_setup.js): what only this entry needs, never in global Settings. How
 // it runs is its graph's and Haskap's plan's. Its footer says why Install is off on this
 // computer when it is, and has a quiet Uninstall when it can be (catalogWorkflowFoot).
 function catalogWorkflow(body, e){
@@ -984,7 +985,9 @@ function catalogWorkflow(body, e){
   if (need.length || opt.length || billed.length) {
     const dd = catalogFact(dl, 'Accounts', ''); dd.dataset.part = 'catalog-accounts';
     if (need.length) dd.append(el('div', null, 'Needs your ' + need.map(a => a.name).join(', ') + '.'));
-    if (opt.length) { const o = el('div', null, 'Optional: ' + opt.map(a => a.name).join(', ')); o.dataset.part = 'catalog-accounts-optional'; dd.append(o); }
+    // (Up to four names, else the first three and how many more.)
+    const optNames = opt.map(a => a.name);
+    if (opt.length) { const o = el('div', null, 'Optional: ' + (optNames.length <= 4 ? optNames.join(', ') : optNames.slice(0, 3).join(', ') + ' and ' + (optNames.length - 3) + ' more')); o.dataset.part = 'catalog-accounts-optional'; dd.append(o); }
     if (billed.length) { const b = el('p', 'cat-risk-about', billed.join(', ') + ': billed to your account, outside your spending limit.'); b.dataset.part = 'catalog-accounts-billed'; dd.append(b); }
   }
   const foot = el('div', 'cat-pop-foot'); foot.dataset.part = 'entry-workflow-foot';
@@ -996,100 +999,14 @@ function catalogWorkflow(body, e){
   const best = catalogWorksBest(e, true); if (best) page.append(best);
   // What a person should know before using it (its manifest's notices), each in a notice box.
   for (const n of e.notices || []) { const p = el('p', 'cat-notice', n); p.dataset.part = 'catalog-notice'; p.setAttribute('role', 'note'); page.append(p); }
-  catalogSetup(page, e);
-  // A skill pack: Use it.
-  if (e.kind === 'skill-pack') { const use = el('section', 'cat-use'); use.dataset.part = 'catalog-use'; page.append(use); catalogUse(use, e); }
-  // Its Setup (accounts, services, scheduled jobs, what it keeps), only once it is installed,
-  // and before then the licence it asks to be accepted first, if any (page/entry_setup.js).
-  if ((e.installed || e.licence_accept) && typeof drawEntrySetup === 'function') {
+  // Its one Setup, on every entry: its size, and once installed its accounts and its own
+  // sign-in with its vendor, services, scheduled jobs, who pays for its pictures and what it
+  // keeps; before then the licence it asks to be accepted first, if any (page/entry_setup.js).
+  if (typeof drawEntrySetup === 'function') {
     const setupBox = el('div'); setupBox.dataset.part = 'catalog-setup'; page.append(setupBox); drawEntrySetup(setupBox, e);
   }
   body.append(page, foot);
   catalogWorkflowFoot(foot, e);
-}
-
-// An installed entry's Setup (into page): only what this entry needs, shown once it is
-// installed: Images (which connection pays for its pictures, or what to connect) and its own
-// account with its vendor (catalogAccount). Nothing for an entry that needs none of them.
-function catalogSetup(page, e){
-  if (!e.installed || !(e.images || e.signin)) return;
-  const box = el('section', 'cat-setup'); box.dataset.part = 'catalog-setup';
-  const h = el('h4', null, 'Setup'); h.id = 'cat-setup-h-' + e.id; box.setAttribute('aria-labelledby', h.id);
-  const dl = el('dl', 'cat-facts'); box.append(h, dl);
-  if (e.images) catalogFact(dl, 'Images', e.images.how).dataset.part = 'catalog-images';
-  if (e.signin) catalogAccount(catalogFact(dl, e.signin.name, ''), e);
-  page.append(box);
-}
-
-// Entry e's own account with its vendor (into dd): Signed in, Not signed in (a required one), or
-// "Optional: <what signing in adds>", with Sign in (Sign out, or Open its window, once signed in),
-// which runs the vendor's own sign-in in a sandbox of its own (page/entry_setup.js
-// entrySigninBox). No command or path is shown.
-function catalogAccount(dd, e){
-  dd.dataset.part = 'catalog-account';
-  const a = e.signin;
-  // Signed in or out: its "Needs from you" box here and its badge on its card behind say so at once.
-  dd.append(entrySigninBox(e.id, a, v => { a.signed_in = !!v.signed_in; catalogNeedMet(e, 'signin', a.signed_in); }));
-}
-
-// A skill pack's Use it (into box), in its View workflow: Ask Haskap to use it (a new conversation
-// with "Use <name> to " in the box, not sent), Make an agent with it and Add to a workflow (New
-// agent and New workflow with the pack chosen, page/new_planner.js). Make an agent with it is off,
-// said why, for a pack with no skills an agent can carry. A pack not installed here says so and
-// offers Install first (the Catalog's own install, entryInstall*), the three ways off until it is
-// installed; once it is, they are on and its card behind is drawn again.
-function catalogUse(box, e){
-  box.textContent = '';
-  const h = el('h4', null, 'Use it'); h.id = 'cat-use-h-' + e.id; box.setAttribute('aria-labelledby', h.id); box.append(h);
-  const off = !e.installed, noSkills = !(e.skills || []).length;
-  const leave = fn => () => { if (catalogPop) catalogPop.dismiss(false); fn(); };
-  const acts = el('div', 'cat-use-acts');
-  const act = (part, words, go, cls, why) => {
-    const b = el('button', cls || 'ghost small', words); b.type = 'button'; b.dataset.part = part;
-    b.setAttribute('aria-label', words.replace(/ it$/, ' ' + e.name));
-    b.disabled = off || !!why; if (why) b.title = why;
-    b.onclick = leave(go); acts.append(b); return b;
-  };
-  act('catalog-use-ask', 'Ask Haskap to use it', () => npAskToUse(e.name), 'small');
-  act('catalog-use-agent', 'Make an agent with it', () => npStartAgent({pack: e.id}), '',
-    noSkills ? e.name + ' has no skills an agent can carry. Add it to a workflow instead.' : '');
-  act('catalog-use-workflow', 'Add to a workflow', () => npStartWorkflow({pack: e.id}));
-  if (!off) {
-    box.append(el('p', null, noSkills ? e.name + ' runs as a step: ask Haskap to use it, or add it to a workflow.'
-      : 'Haskap picks skills like these for your plans by itself. You can also ask for this one, build an agent with it, or add it to a workflow.'), acts);
-    return;
-  }
-  const s = e.size || {};
-  const said = el('p', null, e.name + ' isn’t installed yet' + (s.words ? ' (' + s.words + ')' : '') + '. Install it first to use it.');
-  said.dataset.part = 'catalog-use-not-installed';
-  const ins = el('button', 'small', 'Install'); ins.type = 'button'; ins.dataset.part = 'catalog-use-install';
-  ins.setAttribute('aria-label', 'Install ' + e.name + (s.words ? ', ' + s.words : ''));
-  const progress = el('div', 'entry-install'); progress.dataset.part = 'catalog-use-progress';
-  // Shows job j and follows it until it ends: installed, Use it is drawn again with its ways on.
-  const follow = j => {
-    const show = job => {
-      if (job && job.state === 'installed') {
-        e.installed = true; e.install = null; entryUninstalled.delete(e.id);
-        if (box.isConnected) { catalogUse(box, e); const b = box.querySelector('[data-part=catalog-use-ask]'); if (b) b.focus(); }
-        catalogCardRedraw(e);
-        return false;
-      }
-      ins.hidden = entryInstallGoing(job); ins.disabled = entryInstallGoing(job);
-      entryInstallShow(progress, job, e.name, go);
-      return entryInstallGoing(job) && box.isConnected;
-    };
-    if (show(j)) entryInstallsOn(jobs => box.isConnected ? show(jobs[e.id]) : false);
-  };
-  const go = async () => {
-    ins.disabled = true;
-    const j = await entryInstallStart(e.id);
-    if (j.error) { ins.disabled = false; entryInstallShow(progress, {state: 'failed', error: j.error}, e.name, go); return; }
-    follow(j);
-  };
-  ins.onclick = go;
-  const first = el('div', 'cat-use-acts'); first.append(ins);
-  box.append(said, first, progress, acts);
-  if (e.install) follow(e.install);
 }
 
 // View workflow's footer (foot) for entry e: for one not installed that this computer can't run,

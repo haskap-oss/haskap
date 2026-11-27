@@ -9,9 +9,15 @@
 #   max_tokens to it for every request, which that library refuses on Chat Completions), as
 #   Chat Completions' own max_completion_tokens (_chat_output_limit), so its report is written
 #   on its OpenAI-compatible client too. AIDE's own files are not changed.
+#   With --webui APP (the "webui" entry point), its web UI instead: Streamlit's own command
+#   (`streamlit run APP`, as its README starts it) in this process, so its model clients keep
+#   the grant in-process like its command's; the web UI's Experiment loads AIDE's
+#   config.yaml as its own code does, with the given options merged over it as its command
+#   line's would be (its models and folders the run's: _config_options).
 # Used by: adapters/aide_adapter/runner.py (its argv: python -m haskap_aide_run).
 #
 #   python -m haskap_aide_run --workspace DIR -- data_dir=... desc_file=... log_dir=... ...
+#   python -m haskap_aide_run --webui APP -- log_dir=... agent.code.model=... ...
 
 from __future__ import annotations
 
@@ -20,15 +26,14 @@ import sys
 from pathlib import Path
 
 
-# Returns: (the workspace folder, AIDE's own options) from ``argv``.
+# Returns: (--workspace or --webui, its folder or app, AIDE's own options) from ``argv``.
 # Errors: SystemExit(2) when they are not given as above.
-def _args(argv: list[str]) -> tuple[Path, list[str]]:
-    if len(argv) < 3 or argv[0] != "--workspace" or "--" not in argv:
-        print("usage: haskap_aide_run --workspace DIR -- AIDE_OPTION=VALUE ...",
+def _args(argv: list[str]) -> tuple[str, Path, list[str]]:
+    if len(argv) < 3 or argv[0] not in ("--workspace", "--webui") or argv[2] != "--":
+        print("usage: haskap_aide_run --workspace DIR | --webui APP -- AIDE_OPTION=VALUE ...",
               file=sys.stderr)
         raise SystemExit(2)
-    split = argv.index("--")
-    return Path(argv[1]), argv[split + 1:]
+    return argv[0], Path(argv[1]), argv[3:]
 
 
 # Returns: The log_dir option's value among AIDE's ``options`` (its top log folder).
@@ -63,10 +68,52 @@ def _chat_output_limit() -> None:
     Completions.create = wrapped  # type: ignore[method-assign]
 
 
-# Runs AIDE's command, then copies its best solution into the workspace.
+# Has AIDE's Experiment (its web UI's, aide/__init__.py) load its configuration as its own
+#   code does (aide.utils.config._load_cfg: config.yaml, without its command line) with
+#   ``options`` (key=value) merged over it, as its command line's would be.
+# Side effects: Wraps aide._load_cfg, the name its Experiment calls, in this process.
+def _config_options(options: list[str]) -> None:
+    import functools
+
+    import aide
+    from omegaconf import OmegaConf
+
+    load = aide._load_cfg
+    if getattr(load, "_haskap_options", None) is not None:
+        return
+
+    @functools.wraps(load)
+    def wrapped(*args, **kwargs):
+        return OmegaConf.merge(load(*args, **kwargs), OmegaConf.from_dotlist(list(options)))
+
+    wrapped._haskap_options = list(options)  # type: ignore[attr-defined]
+    aide._load_cfg = wrapped  # type: ignore[assignment]
+
+
+# Serves its web UI: Streamlit's `streamlit run APP` in this process (its server settings
+#   from the STREAMLIT_* environment the runner sets), until it is stopped.
+# Returns: Streamlit's exit status.
+def webui(app: Path, options: list[str]) -> int:
+    _chat_output_limit()
+    _config_options(options)
+    from streamlit.web import cli
+
+    sys.argv = ["streamlit", "run", str(app)]
+    try:
+        cli.main()
+    except SystemExit as stop:
+        return stop.code if isinstance(stop.code, int) else 0
+    return 0
+
+
+# Runs AIDE's command, then copies its best solution into the workspace (or, with --webui,
+#   serves its web UI).
 # Returns: 0 when AIDE finished and kept a best solution; 4 when it finished without one.
 def main(argv: list[str]) -> int:
-    workspace, options = _args(argv)
+    mode, path, options = _args(argv)
+    if mode == "--webui":
+        return webui(path, options)
+    workspace = path
     # OmegaConf.from_cli reads sys.argv[1:], as when started as `aide ...`.
     sys.argv = ["aide", *options]
     _chat_output_limit()

@@ -1,0 +1,8 @@
+{
+  "name": "haskap-pi",
+  "private": true,
+  "description": "pi (earendil-works/pi's coding agent) at the release AI-Scientist-v3 pins, installed by npm ci from package-lock.json.",
+  "dependencies": {
+    "@earendil-works/pi-coding-agent": "0.85.1"
+  }
+}

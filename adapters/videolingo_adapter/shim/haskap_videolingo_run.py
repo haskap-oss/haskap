@@ -9,6 +9,11 @@
 #     base URL (normalize_base_url), and the proxy serves /chat/completions, so a request to
 #     /v1/chat/completions here is sent to the proxy's /chat/completions, its body and
 #     Authorization (the run's grant token) as they are. Nothing else is passed on.
+#   With --page (the "app" entry point), its own Streamlit page (st.py, as its launch.py starts
+#   it) is served on loopback port --page-port in the jail instead, which the person opens in
+#   their browser while the run lasts (manifest sandbox.preview); the files it writes to
+#   output/ are copied as above every few seconds while it runs (a stopped run's jail is ended
+#   whole, so nothing waits for its end), and once more when its page's server ends.
 # Used by: adapters/videolingo_adapter/runner.py (this folder and adapters/_shared/injail are
 #   on PYTHONPATH inside the jail; run as ``python -m haskap_videolingo_run``);
 #   tests/entries/test_videolingo_adapter.py. Runs under the entry's own Python.
@@ -37,6 +42,8 @@ KEPT = (".srt", ".mp4", ".mp3")
 MADE = ("output_", "dub")
 # How long one pipeline may run, and how often its status is read.
 POLL_S = 2.0
+# How often its page's files are kept while it is served.
+KEEP_EVERY_S = 5.0
 MAX_WAIT_S = 6 * 3600
 
 
@@ -143,7 +150,9 @@ def start_api(port: int) -> None:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Run VideoLingo's pipeline on one video.")
     ap.add_argument("--app", required=True, help="the run's copy of its source")
-    ap.add_argument("--media", required=True)
+    ap.add_argument("--media", default="")
+    ap.add_argument("--page", action="store_true", help="serve its Streamlit page instead")
+    ap.add_argument("--page-port", type=int, default=8501)
     ap.add_argument("--subtitles", default="")
     ap.add_argument("--stage", default="subtitles",
                     choices=("transcribe", "subtitles", "all"))
@@ -171,6 +180,10 @@ def main(argv: list[str] | None = None) -> int:
     app = Path(args.app)
     os.chdir(app)
     sys.path.insert(0, str(app))
+    if args.page:
+        return page(args, app, loop, speech)
+    if not args.media:
+        ap.error("--media is required without --page")
     start_api(args.api_port)
     base = f"http://127.0.0.1:{args.api_port}"
     steps: list[str] = []
@@ -192,14 +205,7 @@ def main(argv: list[str] | None = None) -> int:
         code = 1
     loop.shutdown()
 
-    out = Path(args.outputs)
-    out.mkdir(parents=True, exist_ok=True)
-    copied = []
-    for p in sorted((app / "output").glob("*")):
-        if p.is_file() and not p.is_symlink() and p.suffix.lower() in KEPT \
-                and (p.suffix.lower() == ".srt" or p.name.startswith(MADE)):
-            shutil.copyfile(p, out / p.name)
-            copied.append(p.name)
+    copied = keep(args, app, summary)
     truncated = []
     try:
         truncated = json.loads((app / "output" / "log" / "dub_truncated.json").read_text())
@@ -214,6 +220,100 @@ def main(argv: list[str] | None = None) -> int:
         print(f"VideoLingo stopped: {status.get('state')}: {status.get('error')}",
               file=sys.stderr)
     return code
+
+
+# Copies ``src`` to ``dst`` unless ``dst`` already holds that version of it (its size and
+# modification time), so keeping its files as it goes copies each once.
+def _copy_changed(src: Path, dst: Path) -> None:
+    st = src.stat()
+    try:
+        was = dst.stat()
+        if was.st_size == st.st_size and was.st_mtime_ns == st.st_mtime_ns:
+            return
+    except OSError:
+        pass
+    shutil.copyfile(src, dst)
+    os.utime(dst, ns=(st.st_atime_ns, st.st_mtime_ns))
+
+
+# Copies the files it wrote to output/ into the outputs folder (KEPT, MADE) and, for a video
+# downloaded by its address, that video and its thumbnail. Returns: the names copied.
+def keep(args, app: Path, summary: dict) -> list[str]:
+    out = Path(args.outputs)
+    out.mkdir(parents=True, exist_ok=True)
+    copied = []
+    for p in sorted((app / "output").glob("*")):
+        if p.is_file() and not p.is_symlink() and p.suffix.lower() in KEPT \
+                and (p.suffix.lower() == ".srt" or p.name.startswith(MADE)):
+            _copy_changed(p, out / p.name)
+            copied.append(p.name)
+    # A video downloaded by its address: the file yt-dlp wrote (its input manifest's) and its
+    # thumbnail, kept too; from its page, its input whichever way it came (uploaded, or
+    # downloaded there), as its output/ holds it.
+    if args.media.startswith(("http://", "https://")) or args.page:
+        try:
+            got_path = json.loads((app / "output" / "input_manifest.json").read_text(
+                encoding="utf-8")).get("path") or ""
+        except (OSError, ValueError):
+            got_path = ""
+        down = (app / got_path) if got_path else None
+        for p in ((down, down.with_suffix(".jpg")) if down is not None else ()):
+            if p.is_file() and not p.is_symlink() and p.parent == app / "output" \
+                    and p.name not in copied:
+                _copy_changed(p, out / p.name)
+                copied.append(p.name)
+        summary["downloaded"] = down.name if down is not None and down.is_file() else None
+    return copied
+
+
+# Serves its Streamlit page (st.py) on 127.0.0.1:--page-port until it ends or the run is
+# stopped (SIGTERM, SIGINT), then keeps the files it wrote. Returns: 0, or its page server's
+# status when it ended on its own with an error.
+def page(args, app: Path, loop, speech) -> int:
+    import signal
+    import subprocess
+
+    # As its launch.py starts it, headless on loopback, without Streamlit's usage statistics.
+    proc = subprocess.Popen([sys.executable, "-m", "streamlit", "run", "st.py",
+                             "--server.address", "127.0.0.1",
+                             "--server.port", str(args.page_port),
+                             "--server.headless", "true",
+                             "--browser.gatherUsageStats", "false",
+                             "--logger.level", "error"], cwd=str(app))
+    stopped = threading.Event()
+
+    def stop(*_a) -> None:
+        stopped.set()
+
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+    print(f"[videolingo] its page is served on port {args.page_port}: open it from the run's "
+          "page", flush=True)
+
+    def kept(state: str) -> None:
+        summary: dict = {"stage": "page", "state": state, "page_status": proc.returncode}
+        summary["files"] = keep(args, app, summary)
+        summary["speech"] = speech.spoken
+        Path(args.summary).write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n",
+                                      encoding="utf-8")
+
+    last = 0.0
+    while proc.poll() is None and not stopped.is_set():
+        stopped.wait(1.0)
+        if time.monotonic() - last >= KEEP_EVERY_S:
+            # What it made so far, kept as it goes.
+            kept("running")
+            last = time.monotonic()
+    if proc.poll() is None:
+        proc.terminate()
+        try:
+            proc.wait(timeout=15)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+    loop.shutdown()
+    kept("stopped" if stopped.is_set() else "ended")
+    return 0 if stopped.is_set() or proc.returncode == 0 else 1
 
 
 if __name__ == "__main__":

@@ -166,6 +166,25 @@ def skills_source(pack: registry.Entry) -> Path | None:
     return found.source_dir
 
 
+# Returns: The pinned source skill ``s`` of ``pack`` is read from: ``own`` (the pack's,
+#   skills_source) for its own; for one of a companion's (PackSkill.source), that entry's
+#   source where the companion is installed here (its licence accepted, if it asks for one)
+#   and its source is as pinned, so its programs are given with it (harness.entries.broker,
+#   _companions); else None, and it is not offered in this run.
+def skill_root(pack: registry.Entry, s, own: Path | None) -> Path | None:
+    if not getattr(s, "source", ""):
+        return own
+    from harness.entries import install, licence_accept
+
+    other = registry.get(s.source)
+    if other is None or other.source_dir is None or other.manifest.pack is None:
+        return None
+    if install.installed(other) is None or not licence_accept.accepted(other) \
+            or other.source_refusal():
+        return None
+    return other.source_dir
+
+
 # Returns: Each skill ``pack`` offers as (its name, its folder in the pinned source, links
 #   resolved), in the manifest's order.
 # Errors: ValueError for a folder that is missing, has no SKILL.md, or leads out of the
@@ -180,9 +199,12 @@ def skills(pack: registry.Entry) -> tuple[tuple[str, Path], ...]:
     source = skills_source(pack)
     if source is None:
         return ()
-    root = source.resolve()
     out = []
     for s in m.pack.skills:
+        root = skill_root(pack, s, source)
+        if root is None:
+            continue
+        root = root.resolve()
         folder = (root / s.path).resolve()
         if folder != root and root not in folder.parents:
             raise ValueError(f"{m.name}: skill {s.name} leads out of its source ({s.path})")
@@ -371,9 +393,44 @@ def plugin_parts(pack: registry.Entry) -> tuple[tuple[str, Path], ...]:
         if root not in folder.parents or not folder.is_dir():
             raise ValueError(f"{m.name}: plugin folder {rel} is not a folder of its source")
         out.append((name, folder))
-    if p.hooks and not (dict(out)["hooks"] / "hooks.json").is_file():
+    if p.hooks and not p.hooks_settings and not (dict(out)["hooks"] / "hooks.json").is_file():
         raise ValueError(f"{m.name}: its hooks folder {p.hooks} has no hooks.json")
+    if p.hooks_settings:
+        settings = (root / p.hooks_settings).resolve()
+        if root not in settings.parents or not settings.is_file():
+            raise ValueError(f"{m.name}: its hooks settings {p.hooks_settings} is not a file "
+                             "of its source")
     return tuple(out)
+
+
+# Returns: ``pack``'s plugin hooks document ({"hooks": {event: [groups]}}): its hooks folder's
+#   hooks.json, or, for a pack whose hooks are in a project settings file (pack.plugin
+#   hooks_settings), that file's "hooks" with each "$CLAUDE_PROJECT_DIR/<hooks folder>/" (as
+#   "$CLAUDE_PROJECT_DIR" or "${CLAUDE_PROJECT_DIR}") made "${CLAUDE_PLUGIN_ROOT}/hooks/".
+# Errors: OSError, ValueError when it cannot be read.
+def hooks_doc(pack: registry.Entry) -> dict:
+    import json
+
+    p = pack.manifest.pack.plugin
+    root = pack.source_dir.resolve()
+    if not p.hooks_settings:
+        return json.loads((root / p.hooks / "hooks.json").read_text(encoding="utf-8"))
+    doc = json.loads((root / p.hooks_settings).read_text(encoding="utf-8"))
+    folder = p.hooks.strip("/")
+
+    def plugin_path(text: str) -> str:
+        for var in ("${CLAUDE_PROJECT_DIR}", "$CLAUDE_PROJECT_DIR"):
+            text = text.replace(f"{var}/{folder}/", "${CLAUDE_PLUGIN_ROOT}/hooks/")
+        return text
+
+    hooks = doc.get("hooks") if isinstance(doc, dict) else None
+    out: dict = {}
+    for event, groups in (hooks or {}).items():
+        out[event] = [{**g, "hooks": [{**h, "command": plugin_path(str(h.get("command") or ""))}
+                                      if isinstance(h, dict) and "command" in h else h
+                                      for h in g.get("hooks") or []]}
+                      if isinstance(g, dict) else g for g in groups or []]
+    return {"hooks": out}
 
 
 # Returns: A line for everything in ``pack``'s plugin agents and hooks that does not hold up
@@ -397,7 +454,11 @@ def plugin_problems(pack: registry.Entry) -> list[str]:
         if not any(parts["agents"].iterdir()):
             out.append("its plugin agents folder is empty")
     if "hooks" in parts:
-        out += _hook_problems(parts["hooks"], parts, "its")
+        try:
+            doc = hooks_doc(pack)
+        except (OSError, ValueError):
+            doc = None
+        out += _hook_problems(parts["hooks"], parts, "its", doc=doc)
     return out
 
 
@@ -428,11 +489,13 @@ def _agent_problems(folder: Path, said: str, any_model: bool = False,
 #   names at its root) by ${CLAUDE_PLUGIN_ROOT}, never leading out of them; with
 #   ``prompts`` (a pack of several plugins) also a prompt hook on Stop or SubagentStop, which
 #   runs no program and can only ask the session to go on.
-def _hook_problems(hooks: Path, parts: dict, said: str, prompts: bool = False) -> list[str]:
+def _hook_problems(hooks: Path, parts: dict, said: str, prompts: bool = False,
+                   doc: dict | None = None) -> list[str]:
     import json
 
     try:
-        doc = json.loads((hooks / "hooks.json").read_text(encoding="utf-8"))
+        if doc is None:
+            doc = json.loads((hooks / "hooks.json").read_text(encoding="utf-8"))
         events = doc["hooks"].items()
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return [f"{said} hooks.json cannot be read"]
@@ -624,11 +687,13 @@ def checked_hooks(p: PackPlugin, shared: Path) -> dict | None:
 # Returns: The hooks.json of hooks folder ``hooks`` (a pack plugin's, or a pack's own plugin's:
 #   pack.plugin) with every command hook's command run through Haskap's check first
 #   (checked_hooks).
-def checked_hooks_of(hooks: Path, shared: Path) -> dict:
+def checked_hooks_of(hooks: Path, shared: Path, doc: dict | None = None) -> dict:
+    import copy
     import json
     import shlex
 
-    doc = json.loads((hooks / "hooks.json").read_text(encoding="utf-8"))
+    doc = (copy.deepcopy(doc) if doc is not None
+           else json.loads((hooks / "hooks.json").read_text(encoding="utf-8")))
     check = f"/usr/bin/python3 -I {shared / 'hook_check.py'} {shared} --"
     for groups in doc.get("hooks", {}).values():
         for group in groups if isinstance(groups, list) else []:
@@ -785,6 +850,129 @@ def prepare_workdir(pack: registry.Entry, scratch: Path) -> Path | None:
     return dest
 
 
+# The marker in a pack's checkout (pack.checkout) of the installation it was copied from.
+CHECKOUT_MARK = ".haskap-checkout"
+
+
+# Returns: The folder of ``pack``'s checkout (manifest pack.checkout) in Haskap's data, kept
+#   across its runs, or None for a pack without one.
+def checkout_dir(pack: registry.Entry) -> Path | None:
+    m = pack.manifest
+    c = m.pack.checkout if m.pack is not None else None
+    if c is None:
+        return None
+    from harness import paths
+
+    return paths.data_dir() / "pack-checkouts" / pack.id / c.name
+
+
+# Returns: The folder ``pack``'s checkout (manifest pack.checkout) is copied from: its
+#   ``source`` in its installation, or with ``optional`` in that optional data set's folder;
+#   None for a pack without one, a source not here (this platform's downloads lack it) or a set
+#   not fetched (the person has not said yes to it).
+# Errors: ValueError when it is not installed as pinned, or its source is outside its folder.
+def checkout_source(pack: registry.Entry) -> Path | None:
+    from harness.entries import install
+
+    c = pack.manifest.pack.checkout if pack.manifest.pack is not None else None
+    if c is None:
+        return None
+    root = install.installed(pack)
+    if root is None:
+        raise ValueError(f"{pack.manifest.name} is not installed as pinned")
+    if c.optional:
+        root = install.optional_ready(pack, c.optional)
+        if root is None:
+            return None
+    root = root.resolve()
+    src = (root / c.source).resolve()
+    if root not in src.parents:
+        raise ValueError(f"{pack.manifest.name}: {c.source} is not in its installation")
+    return src if src.is_dir() else None
+
+
+# Makes or refreshes ``pack``'s checkout (manifest pack.checkout): a copy of its
+# ``source`` folder (checkout_source), copied again over what is there only when that folder
+# changed (its marker; what a tool or the host wrote stays), an empty folder at each of its
+# links (bound read-only by the broker where the installation has that folder); with ``hub``,
+# a Hugging Face Hub cache of its optional data sets that are Hub snapshots and are here:
+# models--<org>--<name>/refs/main (refs/<hub_ref>) and snapshots/<commit>/<file>, each file a
+# link to the set's own (bound read-only at its own path), made anew each time; and with
+# ``data``, each set
+# named there that is here laid out at its folder in the copy the same way (<folder>/<to> a link
+# to the set's file or folder, over the copy's own file there), the links of one that is not
+# here removed.
+# Returns: The checkout's folder, or None for a pack without one or without its source
+#   (checkout_source).
+# Errors: ValueError when it is not installed as pinned, or its source is outside it.
+def prepare_checkout(pack: registry.Entry) -> Path | None:
+    import shutil
+
+    from harness.entries import install
+
+    dest = checkout_dir(pack)
+    if dest is None:
+        return None
+    c = pack.manifest.pack.checkout
+    src = checkout_source(pack)
+    if src is None:
+        return None
+    sets = pack.manifest.install.optional_data
+    data_links = [dest / where / f.to for where, name in sorted(c.data.items())
+                  for f in sets[name].files]
+    mark = dest / CHECKOUT_MARK
+    pin = f"{src}\n"
+    if not mark.is_file() or mark.is_symlink() or mark.read_text(encoding="utf-8") != pin:
+        dest.mkdir(parents=True, exist_ok=True)
+        for place in (*(dest / where for where in c.links), *data_links):
+            # A folder bound over, or a link to a set's file, is never copied into.
+            if place.is_symlink() or place.is_file():
+                place.unlink()
+        shutil.copytree(src, dest, symlinks=True, dirs_exist_ok=True,
+                        ignore=shutil.ignore_patterns(*(Path(w).name for w in c.links)))
+        for f in dest.rglob("*"):
+            # The installation's files are read-only; the copy's are the checkout's own.
+            if not f.is_symlink():
+                f.chmod(f.stat().st_mode | 0o200)
+        mark.write_text(pin, encoding="utf-8")
+    for where in c.links:
+        place = dest / where
+        if place.is_symlink() or place.is_file():
+            place.unlink()
+        place.mkdir(parents=True, exist_ok=True)
+    if c.hub:
+        hub = dest / c.hub
+        shutil.rmtree(hub, ignore_errors=True)
+        hub.mkdir(parents=True)
+        for name, d in sorted(pack.manifest.install.optional_data.items()):
+            ready = install.optional_ready(pack, name) if d.hub else None
+            if ready is None:
+                continue
+            repo, _, commit = d.hub.partition("@")
+            top = hub / ("models--" + repo.replace("/", "--"))
+            (top / "refs").mkdir(parents=True, exist_ok=True)
+            # refs/main, or the tag its tool loads it by (hub_ref), as the Hub's download of
+            # that revision leaves it.
+            (top / "refs" / d.hub_ref).write_text(commit, encoding="utf-8")
+            for f in d.files:
+                link = top / "snapshots" / commit / f.to
+                link.parent.mkdir(parents=True, exist_ok=True)
+                link.symlink_to((ready / f.to).resolve())
+    for where, name in sorted(c.data.items()):
+        # Each set laid out where its setup downloads it, made anew: its links, over the
+        # copy's own file at the same place (as the download replaces it).
+        ready = install.optional_ready(pack, name)
+        for f in sets[name].files:
+            link = dest / where / f.to
+            if link.is_symlink() or link.is_file():
+                link.unlink()
+            if ready is None:
+                continue
+            link.parent.mkdir(parents=True, exist_ok=True)
+            link.symlink_to((ready / f.to).resolve())
+    return dest
+
+
 # Returns: The text of ``pack``'s brief (manifest pack.brief, a file in its adapter folder;
 #   entry point ``point``'s own brief instead, when it names one) with "{outputs}" made ``outputs_dir``, "{workdir}" its working copy (``workdir``,
 #   prepare_workdir), "{install}" its installation, "{source}" its
@@ -828,7 +1016,11 @@ def brief(pack: registry.Entry, outputs_dir: Path, workdir: Path | None = None,
 #   "env", "tools", "code_tools"} with its folders filled in ("{install}", "{source}",
 #   "{adapter}"); {} for a pack without any. Each code tool maps to the argument holding its
 #   code (Python), or to {"arg", "language"} for code in another language (GDScript), as the
-#   shared pre-tool hook (adapters/_shared/injail/pretooluse_hook.py) reads it.
+#   shared pre-tool hook (adapters/_shared/injail/pretooluse_hook.py) reads it. What of a
+#   server needs one of the pack's accounts (its by_account) is in it only when the person
+#   connected that account: those tools added, those variables of its env left out. A server
+#   whose tool waits for the person (its asks) has the run's ask socket in its env and
+#   "tool_timeout_s" too.
 # Errors: ValueError when its installation is not the pinned one, or a server's program is
 #   not in it.
 def mcp_servers(pack: registry.Entry) -> dict[str, dict]:
@@ -852,17 +1044,78 @@ def mcp_servers(pack: registry.Entry) -> dict[str, dict]:
             text = text.replace(token, value)
         return text
 
+    # The accounts the person connected, for what of a server needs one (its by_account).
+    connected: set[str] = set()
+    if any(s.by_account for s in m.pack.mcp.values()):
+        from harness.entries import accounts
+
+        saved = accounts.env_for(m)
+        connected = {a for a in m.accounts if (acc := accounts.ACCOUNTS.get(a)) is not None
+                     and all(saved.get(f.env) for f in acc.fields if f.required)}
     for name, server in sorted(m.pack.mcp.items()):
         command = Path(found) / server.command
         if not command.exists():
             raise ValueError(f"{m.name}: MCP server {name}'s {server.command} is not in its "
                              "installation")
+        mine = [a for n, a in sorted(server.by_account.items()) if n in connected]
+        unset = {v for a in mine for v in a.unset}
         out[name] = {"command": str(command), "args": [fill(a) for a in server.args],
-                     "env": {k: fill(v) for k, v in server.env.items()},
-                     "tools": list(server.tools),
+                     "env": {k: fill(v) for k, v in server.env.items() if k not in unset},
+                     "tools": [*server.tools, *(t for a in mine for t in a.tools)],
                      "code_tools": {t: arg if server.code_language == "python"
                                     else {"arg": arg, "language": server.code_language}
                                     for t, arg in server.code_tools.items()}}
+        if server.asks:
+            # A tool of it waits for the person's answer to its sender's question
+            # (harness.entries.senders): the run's ask socket, and as long as a question waits.
+            from adapters._shared import ask_tool
+            from harness.entries import ask_person
+
+            out[name]["env"][ask_person.SOCKET_ENV] = ask_person.SOCKET_INSIDE
+            out[name]["tool_timeout_s"] = ask_tool.tool_timeout_s()
+    return out
+
+
+# Returns: {name: {"url", "host", "header", "scheme", "token_env"}} for each of ``pack``'s remote
+#   MCP servers (manifest pack.remote_mcp) whose account the person connected (its token, and
+#   its address when the account holds it, saved), {} for a pack with none connected. The
+#   token itself is never in what this returns: the host reads it from its environment
+#   (``token_env``), where the broker puts the pack's connected accounts.
+# Errors: ValueError for a connected account whose saved address is not an https:// URL.
+def remote_mcp_servers(pack: registry.Entry) -> dict[str, dict]:
+    m = pack.manifest
+    if m.pack is None or not m.pack.remote_mcp:
+        return {}
+    from urllib.parse import urlsplit
+
+    from harness.entries import accounts
+
+    saved = accounts.env_for(m)
+    out: dict[str, dict] = {}
+    for name, r in sorted(m.pack.remote_mcp.items()):
+        token = bool(saved.get(r.token_env))
+        if not token and not r.token_optional:
+            continue
+        url = r.url or saved.get(r.url_env, "")
+        if not url:
+            continue
+        parts = urlsplit(url.strip())
+        if parts.scheme != "https" or not parts.hostname or parts.port not in (None, 443):
+            raise ValueError(f"{m.name}: the address saved for its {name} connector is not an "
+                             "https:// address on port 443; connect it again on its page")
+        # ("token_env" "" when no account is connected and the server takes none: no header.
+        # With Basic credentials the variable holds the whole header value, so no scheme.)
+        if r.basic_user_env:
+            from harness.entries.manifest import basic_auth_env
+
+            if not saved.get(basic_auth_env(r.token_env)):
+                continue
+            out[name] = {"url": url.strip(), "host": parts.hostname.lower(),
+                         "header": r.header, "scheme": "",
+                         "token_env": basic_auth_env(r.token_env)}
+            continue
+        out[name] = {"url": url.strip(), "host": parts.hostname.lower(), "header": r.header,
+                     "scheme": r.scheme, "token_env": r.token_env if token else ""}
     return out
 
 

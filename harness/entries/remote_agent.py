@@ -23,14 +23,24 @@
 #                           ("pause", "resume", "stop"); JSON events on standard output.
 #                           End of standard input (the connection gone) stops the jail.
 #                           A request may name a display (its X server's jail, started
-#                           first and stopped after) and a limit (memory and processes: the
+#                           first and stopped after), a container daemon (Podman in its own
+#                           sandbox, as home's harness.runtime.podman_engine starts it, started
+#                           first and stopped after), a container engine (Haskap's, from the
+#                           kit, its pinned images pulled first through the pull gate home),
+#                           a service stack (its steps, then its MCP gate; its end jobs run
+#                           after the jail, before it is torn down) and a limit (memory and processes: the
 #                           jail runs in a systemd user scope held to them, as at home).
 #                           Bubblewrap starts with the request's "env" (home's START_ENV);
 #                           the program's own ("program_env") is written to a pipe the jail
 #                           inherits as "env_fd" (harness.runtime.env_exec), never in a start
 #                           environment. A "login" shell (Haskap's confined shell) is named in
 #                           a passwd written here for this machine's user, bound over the
-#                           jail's /etc/passwd. Its "started" event says which protections
+#                           jail's /etc/passwd. Its "own_programs" (the person's own
+#                           programs' folders on this machine) are checked as home checks them
+#                           and bound read-only at their paths. Its "emulate" pairs (machine, a shipped
+#                           emulator) are registered in a binfmt_misc of the jail's own user
+#                           namespace first (harness.runtime.binfmt_jail, from the kit), for
+#                           another machine's programs. Its "started" event says which protections
 #                           keep the grant from its commands (this kernel's Landlock ABI).
 #   pack PATH...            a tar of each PATH (as "0", "1", ...) on standard output
 #   packto DEST PATH...     the same tar written to the file DEST (for Incus's file pull),
@@ -159,11 +169,13 @@ _LITERAL = None
 #   to ``memory_mb`` and no swap (and ``tasks_max`` processes and threads when given), the
 #   manager's variables removed again before the jail starts (as harness.runtime
 #   .memory_limit.argv at home).
-def _scope_argv(memory_mb: int, unit: str, tasks_max: int = 0) -> list:
+def _scope_argv(memory_mb: int, unit: str, tasks_max: int = 0, delegate: bool = False) -> list:
     tasks = ["-p", f"TasksMax={int(tasks_max)}"] if tasks_max else []
+    # (Delegated: the container daemon divides its scope into a cgroup per container.)
+    given = ["-p", "Delegate=yes"] if delegate else []
     return [shutil.which("systemd-run") or "systemd-run", "--user", "--scope", "--quiet",
             *_literal(), f"--unit={unit}", "-p", f"MemoryMax={int(memory_mb)}M", "-p", "MemorySwapMax=0",
-            *tasks, "--", "/usr/bin/env", *(x for k in BUS_VARS for x in ("-u", k))]
+            *tasks, *given, "--", "/usr/bin/env", *(x for k in BUS_VARS for x in ("-u", k))]
 
 
 # Returns: (whether a memory limit can be set here, why not): a real scope of 64 MB.
@@ -181,6 +193,49 @@ def _scope_works() -> tuple:
             f"exit {p.returncode}"]
         return False, err[0][:300]
     return True, ""
+
+
+# Returns: (whether a user namespace here can mount a binfmt_misc of its own, why not): Linux
+#   6.7 and later ("sandboxed" binfmt_misc), what harness.runtime.binfmt_jail needs to run
+#   another machine's programs in a jail. Tried in a child process, nothing registered.
+def _binfmt() -> tuple:
+    if not os.path.isdir("/proc/sys/fs/binfmt_misc"):
+        return False, "it has no /proc/sys/fs/binfmt_misc"
+    r, w = os.pipe()
+    pid = os.fork()
+    if pid == 0:
+        os.close(r)
+        why = ""
+        try:
+            import ctypes
+
+            uid, gid = os.getuid(), os.getgid()
+            os.unshare(os.CLONE_NEWUSER | os.CLONE_NEWNS)
+            for name, text in (("setgroups", "deny"), ("uid_map", f"0 {uid} 1"),
+                               ("gid_map", f"0 {gid} 1")):
+                with open(f"/proc/self/{name}", "w") as f:
+                    f.write(text)
+            libc = ctypes.CDLL(None, use_errno=True)
+            libc.mount.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p,
+                                   ctypes.c_ulong, ctypes.c_void_p]
+            if libc.mount(b"binfmt_misc", b"/proc/sys/fs/binfmt_misc", b"binfmt_misc",
+                          2 | 4 | 8, None) != 0:
+                why = os.strerror(ctypes.get_errno())
+        except Exception as exc:  # noqa: BLE001 - said, then the child ends
+            why = str(exc) or type(exc).__name__
+        os.write(w, why.encode("utf-8", "replace")[:300])
+        os._exit(0)
+    os.close(w)
+    chunks = []
+    while True:
+        got = os.read(r, 4096)
+        if not got:
+            break
+        chunks.append(got)
+    os.close(r)
+    os.waitpid(pid, 0)
+    why = b"".join(chunks).decode("utf-8", "replace")
+    return not why, why
 
 
 # Prints what this machine has for an entry's jail, as JSON.
@@ -202,13 +257,15 @@ def probe(root: str) -> int:
     home = os.path.expanduser("~")
     root = os.path.expanduser(root) if root else os.path.join(home, ".cache", "haskap-remote")
     scope, scope_why = _scope_works()
+    binfmt, binfmt_why = _binfmt()
     print(json.dumps({
         "platform": _platform(), "python": list(sys.version_info[:2]),
         "python_path": sys.executable, "system_python": os.access("/usr/bin/python3", os.X_OK),
         "tar_filter": hasattr(tarfile, "data_filter"), "bwrap": bwrap, "bwrap_works": works,
         "bwrap_problem": why, "notify": _notify(), "home": home, "root": root,
-        "uid": os.getuid(), "scope": scope, "scope_problem": scope_why,
-        "xvfb": os.access(SYSTEM_XVFB, os.X_OK)}))
+        "uid": os.getuid(), "gid": os.getgid(), "scope": scope, "scope_problem": scope_why,
+        "xvfb": os.access(SYSTEM_XVFB, os.X_OK), "binfmt": binfmt,
+        "binfmt_problem": binfmt_why}))
     return 0
 
 
@@ -354,6 +411,73 @@ def _say(obj: dict) -> None:
         pass
 
 
+# System folders a program of the person's own is never in, nor is one of them itself (as
+# harness.entries.own_programs._SYSTEM at home).
+_SYSTEM = ("/", "/bin", "/boot", "/dev", "/etc", "/lib", "/lib32", "/lib64", "/libx32", "/proc",
+           "/root", "/run", "/sbin", "/sys", "/tmp", "/usr", "/var", "/home", "/mnt", "/media",
+           "/srv", "/opt", "/snap")
+
+
+def _inside(a: str, b: str) -> bool:
+    return a == b or a.startswith(b.rstrip("/") + "/")
+
+
+# Returns: The bwrap arguments binding the person's own programs' folders on this machine
+#   (``spec``: {"programs": [{"name", "path", "marks", "bin", "writes", "field"}],
+#   "secret_rel": [secret places under a home]}, home's harness.entries.own_programs), each
+#   checked as home checks one: an absolute plain path with no link on it, a folder, neither a
+#   system folder nor a home, outside this machine's Haskap folder and every secret place under
+#   its homes and holding none of them, holding the program (one of its marks); bound read-only
+#   at its own path, its writes folders that are there read-write over it.
+# Errors: RuntimeError, in words for the person, naming what is wrong on the machine.
+def _own_programs(spec) -> list:
+    if not spec:
+        return []
+    import glob
+    import pwd
+
+    homes = {os.path.realpath(os.path.expanduser("~"))}
+    try:
+        homes.add(os.path.realpath(pwd.getpwuid(os.getuid()).pw_dir))
+    except KeyError:
+        pass
+    guarded = [os.path.realpath(str(spec.get("root") or os.path.expanduser(
+        "~/.cache/haskap-remote")))]
+    guarded += [os.path.realpath(os.path.join(h, rel)) for h in homes
+                for rel in spec.get("secret_rel") or ()]
+    out = []
+    for prog in spec.get("programs") or ():
+        name, path = str(prog.get("name") or "its program"), str(prog.get("path") or "")
+        if not os.path.isabs(path) or os.path.normpath(path) != path.rstrip("/"):
+            raise RuntimeError(f"{name}: {path!r} is not a full plain path")
+        if path in _SYSTEM or path in homes:
+            raise RuntimeError(f"{name}: {path} is a system or home folder on the machine, not "
+                               "the program's own")
+        try:
+            st = os.lstat(path)
+        except OSError:
+            raise RuntimeError(f"{name}: the machine has no folder {path} (install it there at "
+                               "the same path as on this computer)") from None
+        if stat.S_ISLNK(st.st_mode) or os.path.realpath(path) != path:
+            raise RuntimeError(f"{name}: {path} leads through a link on the machine")
+        if not stat.S_ISDIR(st.st_mode):
+            raise RuntimeError(f"{name}: {path} is not a folder on the machine")
+        for g in guarded:
+            if _inside(path, g) or _inside(g, path):
+                raise RuntimeError(f"{name}: {path} is or holds one of Haskap's own or private "
+                                   "folders on the machine, which no run is given")
+        if not any(os.path.isfile(m) for mark in prog.get("marks") or ()
+                   for m in glob.glob(os.path.join(glob.escape(path), mark))):
+            raise RuntimeError(f"{name}: {path} on the machine does not hold it "
+                               f"({' or '.join(prog.get('marks') or ())} is not there)")
+        out += ["--ro-bind", path, path]
+        for rel in prog.get("writes") or ():
+            d = os.path.join(path, rel)
+            if os.path.isdir(d) and not os.path.islink(d) and os.path.realpath(d) == d:
+                out += ["--bind", d, d]
+    return out
+
+
 # Returns: The jail command home built, with this machine's bwrap first and this machine's
 #   system places (harness.runtime.host_view, from the kit) and GPU nodes (harness.runtime
 #   .gpu) put where home's were taken out.
@@ -378,6 +502,10 @@ def _command(req: dict) -> list:
         if not found.nodes and mode == "required":
             raise RuntimeError(gpu.problem(found) + " (on the machine)")
         extra += [a for group in found.mounts() for a in group]
+    # Programs of the person's own (their folders on this machine), checked and bound
+    # read-only at their own paths, after the jail's own places (as home binds them among the
+    # jail's mounts, over what those hide).
+    own = _own_programs(req.get("own_programs") or None)
     login = req.get("login") or None
     if login:
         # Its login shell (Haskap's confined shell, checked home), named for this machine's
@@ -396,7 +524,7 @@ def _command(req: dict) -> list:
         opts.append(argv[i])
         i += 1
     cut = opts.index("--chdir") if "--chdir" in opts else len(opts)
-    cmd = [bwrap, *argv[1:at], *extra, *opts[:cut]]
+    cmd = [bwrap, *argv[1:at], *extra, *opts[:cut], *own]
     hide = (["--unshare-net"] if req.get("netjail") else []) + cmd
     cmd += [*host_view.resolver_hidden(hide), *opts[cut:], *argv[end:]]
     # The same minimal checks home made (harness.runtime.confine_check.jailed).
@@ -414,7 +542,26 @@ def _command(req: dict) -> list:
                 raise RuntimeError(f"{tool} is not installed on the machine, so its "
                                    "jail's network cannot be made")
         cmd = ["/usr/bin/python3", "-I", netjail.__file__, str(int(net["tcp"])),
-               str(int(net["dns"])), "--", *cmd]
+               str(int(net["dns"])), *(("--whois",) if net.get("whois") is True else ()),
+               *(("--ports", ",".join(str(int(p)) for p in net["ports"]))
+                 if net.get("ports") else ()),
+               "--", *cmd]
+    emulate = req.get("emulate") or []
+    if emulate:
+        # Another machine's programs through its emulators (shipped trees, checked there),
+        # registered in a binfmt_misc of the jail's own user namespace before its network and
+        # bubblewrap start (harness.runtime.binfmt_jail, from the kit), as home does
+        # (harness.runtime.jail.emulated).
+        from harness.runtime import binfmt_jail
+
+        pairs = []
+        for machine, program in emulate:
+            if str(machine) not in binfmt_jail.MAGIC:
+                raise RuntimeError(f"no emulation for {machine} programs")
+            if not (os.path.isfile(str(program)) and os.access(str(program), os.X_OK)):
+                raise RuntimeError(f"the {machine} emulator {program} is not on the machine")
+            pairs.append(f"{machine}={program}")
+        cmd = ["/usr/bin/python3", "-I", binfmt_jail.__file__, *pairs, "--", *cmd]
     return cmd
 
 
@@ -543,6 +690,274 @@ def _wait_sockets(paths: list) -> str:
     return ""
 
 
+# How long the run waits for its container daemon to answer.
+DAEMON_WAIT = 60.0
+
+
+# Returns: bwrap system-place arguments (host_view.runtime_args) as [op, a, b] rows for the
+#   container daemon's sandbox (as harness.runtime.podman_engine._system at home).
+def _daemon_system(args: list) -> list:
+    out, i = [], 0
+    while i < len(args):
+        op = args[i].lstrip("-")
+        if op in ("ro-bind", "symlink", "bind"):
+            out.append(["ro-bind" if op == "bind" else op, args[i + 1], args[i + 2]])
+            i += 3
+        elif op in ("tmpfs", "remount-ro", "dir"):
+            out.append(["tmpfs" if op == "dir" else op, args[i + 1], ""])
+            i += 2
+        else:
+            i += 1
+    return out
+
+
+# Starts the container daemon a request names (its settings and sandbox as home built them;
+# this machine's system places and account filled in), in a scope of its own held to its
+# memory limit when the run has one here, and waits until it answers on its socket.
+# Returns: Its process. Errors: RuntimeError with the end of its log.
+def _start_daemon(spec: dict, kit: str, limit) -> subprocess.Popen:
+    from harness.runtime import host_view
+
+    work = Path(spec["work"])
+    for d in ("config/containers", "networks", "libpod", "runroot", "home", "vartmp", "root"):
+        (work / d).mkdir(parents=True, exist_ok=True)
+    for name, text in spec["files"].items():
+        (work / "config" / "containers" / name).write_text(text, encoding="utf-8")
+    (work / "config" / "containers" / "crun").chmod(0o755)
+    (Path(spec["storage"]) / "storage").mkdir(parents=True, exist_ok=True)
+    sock = Path(spec["socket"])
+    sock.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    plan = dict(spec["spec"])
+    plan["system"] = _daemon_system(host_view.runtime_args())
+    plan["env"] = {**plan["env"], "_CONTAINERS_ROOTLESS_UID": str(os.getuid()),
+                   "_CONTAINERS_ROOTLESS_GID": str(os.getgid())}
+    (work / "sandbox.json").write_text(json.dumps(plan), encoding="utf-8")
+    cmd = [sys.executable, "-I", os.path.join(kit, "harness", "runtime", "podman_sandbox.py"),
+           str(work / "sandbox.json")]
+    # Its own environment, nothing inherited (systemd-run alone is given the user's bus).
+    env = {"PATH": "/usr/bin:/bin", **(_bus_env() if limit else {})}
+    if limit:
+        unit = f"haskap-daemon-remote-{os.getpid()}-{int(time.time() * 1000) % 100000}"
+        cmd = [*_scope_argv(int(spec["memory_mb"]), unit, delegate=True), *cmd]
+    log = open(work / "daemon.log", "ab")  # noqa: SIM115 - the daemon's for its life
+    proc = subprocess.Popen(cmd, env=env, stdin=subprocess.DEVNULL, stdout=log,
+                            stderr=subprocess.STDOUT, start_new_session=True)
+    deadline = time.monotonic() + DAEMON_WAIT
+    while time.monotonic() < deadline:
+        if proc.poll() is not None:
+            break
+        if sock.exists():
+            try:
+                import socket as socket_mod
+
+                with socket_mod.socket(socket_mod.AF_UNIX) as s:
+                    s.settimeout(5)
+                    s.connect(str(sock))
+                    s.sendall(b"GET /_ping HTTP/1.0\r\n\r\n")
+                    if s.recv(64).startswith(b"HTTP/"):
+                        return proc
+            except OSError:
+                pass
+        time.sleep(0.2)
+    _end(proc)
+    tail = (work / "daemon.log").read_bytes()[-1500:].decode("utf-8", "replace")
+    raise RuntimeError(f"the container daemon did not start on the machine: {tail}")
+
+
+# Returns: A fetch for harness.runtime.container.pull (url, headers) -> (status, headers, body)
+#   through the run's pull gate home (harness.entries.remote.PullGate) at socket ``path``.
+def _pull_fetch(path: str):
+    import socket as socket_mod
+
+    def fetch(url: str, headers: dict):
+        s = socket_mod.socket(socket_mod.AF_UNIX, socket_mod.SOCK_STREAM)
+        s.settimeout(300)
+        try:
+            s.connect(path)
+            s.sendall(json.dumps({"url": url, "headers": dict(headers)}).encode() + b"\n")
+            body = s.makefile("rb")
+            head = json.loads(body.readline(64 * 1024) or b"{}")
+        except (OSError, ValueError):
+            s.close()
+            raise OSError("the pull gate home did not answer") from None
+        finally:
+            # The body (a file of the socket) keeps it open until it is closed.
+            s.close()
+        return int(head.get("status") or 502), dict(head.get("headers") or {}), body
+
+    return fetch
+
+
+# Returns: The check every container exec (or stack code call) is shown first: the run's risk
+#   service through its tunnel home at ``path`` (none: every one refused, as at home).
+def _risk_check(path: str):
+    def check(command: str, cwd: str):
+        if not path:
+            return False, "no safety check is connected"
+        from adapters._shared.injail import risk_client
+
+        return risk_client.ask(command, cwd, path=path)
+
+    return check
+
+
+# Pulls each pinned image of ``spec`` (by digest, every blob checked, through the run's pull
+# gate home) into its image store here, the entry's own (kept between its runs), unless it is
+# there as pinned; containers must be able to run here (as harness.runtime.container.problem
+# checks at home) and, with a memory limit, a scope must be settable.
+# Errors: RuntimeError naming what is missing or refused.
+def _images(spec: dict) -> None:
+    from harness.runtime import container
+
+    container.IMAGES_ROOT = Path(spec["store"])
+    why = container.problem()
+    if why:
+        raise RuntimeError(f"it {why} (on the machine)")
+    if int(spec.get("memory_mb") or 0) and not _scope_works()[0]:
+        raise RuntimeError("a memory limit cannot be set on the machine for its containers")
+    fetch = _pull_fetch(str(spec["pull"]))
+    assembled = spec.get("assembled") or {}
+    for ref, digest in sorted(spec["images"].items()):
+        try:
+            pin = container.Pin(ref=ref, digest=digest)
+            if ref in assembled:
+                # Assembled here from its lock (harness.runtime.deb_image, from the kit): its
+                # base pulled through the pull gate home, its Debian packages those home
+                # fetched and shipped (each checked again by its sha256).
+                from harness.runtime import deb_image
+
+                deb_image.assemble(pin, Path(assembled[ref]["lock"]), fetch=fetch,
+                                   cache=Path(assembled[ref]["debs"]))
+            else:
+                container.pull(pin, fetch=fetch)
+        except (container.ImageError, OSError, ValueError) as exc:
+            raise RuntimeError(f"its pinned image {ref}@{digest} could not be pulled on the "
+                               f"machine: {exc}") from None
+
+
+# Returns: systemd-run's prefix for harness.runtime.container_engine and service_stack here
+#   ((memory_mb, unit) -> argv): a user scope held to the limit, as at home.
+def _scope_for(memory_mb: int, unit: str) -> list:
+    return _scope_argv(int(memory_mb), unit)
+
+
+# Starts the container engine a request names (harness.runtime.container_engine, from the kit,
+# with its settings as home made them), its pinned images pulled first.
+# Returns: The engine. Errors: RuntimeError naming what is missing or refused.
+def _start_engine(spec: dict):
+    _images(spec)
+    from harness.runtime import container_engine
+
+    def rows(items) -> list:
+        return [(Path(s), str(t), bool(r)) for s, t, r in items]
+
+    way = (Path(spec["way_out"]), int(spec["port"])) if spec.get("way_out") else None
+    try:
+        return container_engine.Engine(
+            dict(spec["images"]), Path(spec["work"]), way_out=way,
+            risk=_risk_check(str(spec.get("risk") or "")),
+            memory_mb=int(spec.get("memory_mb") or 0), socket_path=Path(spec["socket"]),
+            forwarder=Path(spec["forwarder"]) if spec.get("forwarder") else None,
+            scope_argv=_scope_for, binds=rows(spec.get("binds") or ()),
+            image_binds={k: rows(v) for k, v in (spec.get("image_binds") or {}).items()},
+            covers=[tuple(g) for g in spec.get("covers") or ()],
+            env=dict(spec.get("env") or {}))
+    except OSError as exc:
+        raise RuntimeError(f"its container engine could not start on the machine: {exc}") \
+            from None
+
+
+# Starts the service stack a request names (harness.runtime.service_stack, from the kit, its
+# steps as home built them, their binds the copies here), its pinned images pulled first, and
+# its MCP gate (harness.entries.stack_gate) at the socket the jail binds.
+# Returns: (the stack, its gate or None). Errors: RuntimeError naming the step that failed.
+def _start_stack(spec: dict):
+    from harness.entries import stack_gate
+    from harness.runtime import container, service_stack
+
+    # (A container engine's store, when the run has one too, is the one its engine goes on
+    # finding its images in: the stack's are found once, here.)
+    engine_store = container.IMAGES_ROOT
+    _images(spec)
+
+    work = Path(spec["work"])
+    state = work / "state"
+    state.mkdir(parents=True, exist_ok=True)
+    Path(spec["sockets"]).mkdir(mode=0o700, parents=True, exist_ok=True)
+
+    def step(d: dict):
+        binds = []
+        for b in d.get("binds") or ():
+            if b["kind"] == "path":
+                binds.append((Path(b["src"]), str(b["inside"]), bool(b["ro"])))
+            elif b["kind"] == "volume":
+                shared = work / "volumes" / str(b["name"])
+                shared.mkdir(parents=True, exist_ok=True)
+                binds.append((shared, str(b["inside"]), False))
+            elif b["kind"] == "state":
+                binds.append((state, str(b["inside"]), False))
+        pin = container.Pin(ref=d["image"], digest=spec["images"][d["image"]])
+        rootfs, cfg = container.installed(pin)
+        return service_stack.Step(
+            name=d["name"], rootfs=rootfs, image_env=cfg, argv=tuple(d["argv"]),
+            user=int(d.get("user") or 0), workdir=d.get("workdir") or "/",
+            env=dict(d.get("env") or {}), port=int(d.get("port") or 0),
+            ready_file=d.get("ready_file") or "", job=bool(d.get("job")),
+            timeout_s=int(d.get("timeout_s") or 120), binds=tuple(binds))
+
+    mcp = spec.get("mcp") or None
+    steps, end = [step(d) for d in spec["steps"]], [step(d) for d in spec["end"]]
+    if engine_store is not None:
+        container.IMAGES_ROOT = engine_store
+    stack = service_stack.Stack(
+        steps, end, work=work,
+        memory_mb=int(spec.get("memory_mb") or 0), relays=(int(mcp["port"]),) if mcp else (),
+        socket_dir=Path(spec["sockets"]), name=str(spec["name"]),
+        egress=Path(spec["egress"]) if spec.get("egress") else None, scope_argv=_scope_for)
+    try:
+        stack.start()
+    except service_stack.StackError as exc:
+        raise RuntimeError(f"its server stack did not start on the machine: {exc}") from None
+    if mcp is None:
+        return stack, None
+
+    def token() -> str:
+        if not mcp.get("token_file"):
+            return ""
+        try:
+            with open(state / mcp["token_file"], "rb") as fh:
+                return fh.read(64 * 1024).decode("utf-8", "replace").strip()
+        except OSError:
+            return ""
+
+    try:
+        gate = stack_gate.Gate(
+            stack.socket(int(mcp["port"])), path=mcp["path"], tools=mcp["tools"],
+            code_tools=dict(mcp.get("code_tools") or {}), language=mcp.get("language") or "",
+            token=token, token_param=mcp.get("token_param") or "",
+            risk=_risk_check(str(spec.get("risk") or "")), emit=stack.records.append,
+            socket_path=Path(spec["gate"]))
+    except OSError as exc:
+        stack.close()
+        raise RuntimeError(f"the gate to its stack's MCP server could not be made: {exc}") \
+            from None
+    return stack, gate
+
+
+# Ends what a run started beside its jail (each that is not None): its X server, its container
+# daemon, engine, service stack and that stack's gate.
+def _down(screen=None, daemon=None, engine=None, stack=None, gate=None) -> None:
+    for proc in (screen, daemon):
+        if proc is not None:
+            _end(proc)
+    for thing in (gate, stack, engine):
+        if thing is not None:
+            try:
+                thing.close()
+            except Exception:  # noqa: BLE001, S110 - torn down whatever happens
+                pass
+
+
 # Starts the jail a request describes, relays controls to its tree, reports how it ended.
 def run() -> int:
     line = sys.stdin.buffer.readline()
@@ -567,6 +982,26 @@ def run() -> int:
         except Exception as exc:  # noqa: BLE001 - every refusal is answered, nothing runs
             _say({"event": "refused", "reason": str(exc)})
             return 0
+    daemon = None
+    if req.get("daemon"):
+        try:
+            daemon = _start_daemon(req["daemon"], kit, limit)
+        except Exception as exc:  # noqa: BLE001 - every refusal is answered, nothing runs
+            if screen is not None:
+                _end(screen)
+            _say({"event": "refused", "reason": str(exc)})
+            return 0
+    engine = stack = gate = None
+    try:
+        if req.get("engine"):
+            engine = _start_engine(req["engine"])
+        if req.get("stack"):
+            stack, gate = _start_stack(req["stack"])
+    except Exception as exc:  # noqa: BLE001 - every refusal is answered, nothing runs
+        _down(screen, daemon, engine, stack, gate)
+        _say({"event": "refused", "reason": str(exc)})
+        return 0
+    told = len(stack.records) if stack is not None else 0
     guard = None
     spec = req.get("guard")
     try:
@@ -576,7 +1011,7 @@ def run() -> int:
             guard = execve_guard.ExecGuard(
                 decide=execve_guard.service(spec["risk"]) if spec.get("risk") else None,
                 record=spec.get("record") or None, agent=str(spec.get("agent") or ""),
-                enforce=bool(spec.get("enforce")))
+                enforce=bool(spec.get("enforce")), marked=bool(spec.get("marked")))
             for t in spec.get("trust") or []:
                 guard.trust(t)
             guard.trust(cmd)
@@ -609,8 +1044,7 @@ def run() -> int:
         if env_fd is not None:
             os.close(env_fd)
     except Exception as exc:  # noqa: BLE001
-        if screen is not None:
-            _end(screen)
+        _down(screen, daemon, engine, stack, gate)
         _say({"event": "refused", "reason": f"the jail could not start: {exc}"})
         return 0
     if guard is not None:
@@ -619,8 +1053,7 @@ def run() -> int:
         except Exception as exc:  # noqa: BLE001 - the helper exits 126; nothing ran
             _end(proc)
             guard.close()
-            if screen is not None:
-                _end(screen)
+            _down(screen, daemon, engine, stack, gate)
             _say({"event": "refused", "reason": str(exc)})
             return 0
     tail: list = []
@@ -654,7 +1087,9 @@ def run() -> int:
                           **({"login_shell": "confined"} if req.get("login") else {})},
           **({"memory": {"limit_mb": watch.limit_mb, "unit": watch.unit,
                          **({"tasks_max": int(limit["tasks_max"])}
-                            if limit.get("tasks_max") else {})}} if watch else {})})
+                            if limit.get("tasks_max") else {})}} if watch else {}),
+          # Its stack's events so far (each step up), as home's broker gives them.
+          **({"stack_events": stack.records[:told]} if stack is not None else {})})
     threading.Thread(target=controls, daemon=True).start()
     if watch is not None:
         while proc.poll() is None:
@@ -664,11 +1099,28 @@ def run() -> int:
     reader.join(timeout=5)
     if guard is not None:
         guard.close()
-    if screen is not None:
-        _end(screen)
+    stack_events, stack_problems = [], []
+    if stack is not None:
+        # Its stack's end jobs (exporting what was made into the run's outputs folder here,
+        # which goes home with the rest), then the stack torn down, as at home.
+        if gate is not None:
+            gate.close()
+            gate = None
+        try:
+            stack_problems = stack.finish()
+        except Exception as exc:  # noqa: BLE001 - the stack is torn down whatever happens
+            stack_problems = [f"its stack could not finish: {exc}"]
+        stack_events = stack.records[told:]
+        if stack_problems:
+            tail.append(("\n".join(["Its server stack's last steps:", *stack_problems]) + "\n")
+                        .encode())
+    # The daemon or the engine, and with it every container it started.
+    _down(screen, daemon, engine, stack, gate)
     _say({"event": "exited", "returncode": code, "stopped": stopped.is_set(),
           "output": b"".join(tail).decode("utf-8", "replace")[-4000:],
-          **({"memory": watch.ended()} if watch is not None else {})})
+          **({"memory": watch.ended()} if watch is not None else {}),
+          **({"stack_events": stack_events, "stack_problems": stack_problems}
+             if stack_events or stack_problems else {})})
     return 0
 
 

@@ -1,0 +1,5 @@
+{
+ "name": "haskap-ai-scientist-v3-autoillustrate",
+ "private": true,
+ "dependencies": {"autoillustrate": "0.4.8"}
+}

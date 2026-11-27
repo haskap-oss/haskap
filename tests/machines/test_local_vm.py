@@ -505,7 +505,7 @@ def test_a_mac_offers_the_vm_instead_of_refusing_and_runs_there_once_set_up(monk
     linux_only = registry.get("gpt-researcher").manifest
     assert support.here_refusal(linux_only, "api_key", "local") == ""
     # An x86-only entry stays refused with its platforms (the VM is this Mac's architecture).
-    x86 = registry.get("graphviz").manifest
+    x86 = registry.get("bambooai").manifest
     assert "runs only on" in support.here_refusal(x86, "api_key", "local")
 
 

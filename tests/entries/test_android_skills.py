@@ -65,8 +65,9 @@ def test_it_needs_the_sdk_whose_pin_and_folder_are_the_earlier_entry_s():
     (sdk,) = install.requirements(e)
     assert sdk.id == "android-sdk" and "android-sdk" not in registry.listed()
     assert registry.required() == ["android-sdk"]
-    # The very folder an installation of the earlier entry was made in: nothing to fetch again.
-    assert install.install_dir(sdk).name == "terms20190116-fd97730385cd"
+    # Its folder is its pin's (it moved from terms20190116-fd97730385cd when its Linux arm64
+    # parts were pinned); the licence the person accepted is kept as it was (below).
+    assert install.install_dir(sdk).name == "terms20190116-ddd47f61740d"
     assert e.manifest.pack.requires == {
         "android-sdk": "Google's Android SDK and your acceptance of its licence"}
     # Its licence is the SDK's, recorded under the SDK's own id (an earlier acceptance counts).
@@ -100,10 +101,11 @@ def test_game_dev_skills_android_export_is_its_starred_optional_line(monkeypatch
 
     g = registry.get("gamedev-skills")
     c = entries_routes.card(g)
-    (line,) = [f for f in c["feature_needs"] if f["kind"] == "companion"]
+    (line,) = [f for f in c["feature_needs"] if f["kind"] == "companion"
+               and f["entry"] == "android-skills"]
     assert line["text"] == ("Android export needs Android Skills, installed with the Android "
-                            "SDK licence accepted")
-    assert line["entry"] == "android-skills" and line["met"] is False
+                            "SDK License accepted")
+    assert line["met"] is False
     assert not [w for w in c["works_best"] if w["kind"] == "companion"]
     # Once the SDK is here and its licence accepted: met, whether or not Android Skills itself is.
     sdk = registry.requirement("android-sdk")
@@ -111,7 +113,8 @@ def test_game_dev_skills_android_export_is_its_starred_optional_line(monkeypatch
     real = install.own_installed
     monkeypatch.setattr(install, "own_installed",
                         lambda e: Path("/x") if e.id == "android-sdk" else real(e))
-    (line,) = [f for f in entries_routes.card(g)["feature_needs"] if f["kind"] == "companion"]
+    (line,) = [f for f in entries_routes.card(g)["feature_needs"] if f["kind"] == "companion"
+               and f["entry"] == "android-skills"]
     assert line["met"] and line["done"] == "✓ Android export: Android SDK installed"
 
 
